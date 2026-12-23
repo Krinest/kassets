@@ -31,7 +31,8 @@ impl From<Code> for ExitCode {
 #[derive(Debug)]
 pub struct Failure {
     code: Code,
-    error: Error,
+    /// Apart, as it is large and every command returns it.
+    error: Box<Error>,
 }
 
 #[derive(Debug, Serialize)]
@@ -78,7 +79,7 @@ impl Failure {
     }
 
     pub fn into_error(self) -> Error {
-        self.error
+        *self.error
     }
 
     pub fn usage(message: impl Into<String>) -> Self {
@@ -114,7 +115,10 @@ impl Failure {
             place: None,
             message,
         };
-        Self { code, error }
+        Self {
+            code,
+            error: Box::new(error),
+        }
     }
 
     /// Says the failure on the error output, and in JSON on the standard output too.
@@ -131,7 +135,7 @@ impl Failure {
         print_json(
             &Document {
                 version: VERSION,
-                error: self.error,
+                error: *self.error,
             },
             self.code,
         )

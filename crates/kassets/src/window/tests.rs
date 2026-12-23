@@ -18,11 +18,13 @@ use super::object;
 use super::shared::{Draw, Shared, Shown};
 use super::view::ModelView;
 
+type Painted = (wgpu::Texture, Bounds<Pixels>);
+
 /// The false screen: its device, and what it was given to show.
 #[derive(Clone, Default)]
 struct Screen {
     card: Rc<RefCell<Option<Card>>>,
-    shown: Rc<RefCell<Option<(wgpu::Texture, Bounds<Pixels>)>>>,
+    shown: Rc<RefCell<Option<Painted>>>,
     /// The times the window was painted.
     paints: Rc<Cell<usize>>,
 }
@@ -271,7 +273,7 @@ fn a_lost_device_is_replaced(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_resized_window_keeps_its_proportions(cx: &mut TestAppContext) {
-    let (screen, view, mut cx) = open(cx);
+    let (screen, view, cx) = open(cx);
     let narrow = screen.picture();
     // The pixels of the screen, not those of the interface.
     assert_eq!((narrow.width, narrow.height), (400, 300));
