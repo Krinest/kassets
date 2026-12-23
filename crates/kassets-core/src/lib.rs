@@ -1,8 +1,10 @@
 //! Reading, model, variants and checks: no GPU, no window.
 
 pub mod facts;
+mod fbx;
 pub mod folder;
 mod gltf;
+mod memory;
 pub mod model;
 pub mod report;
 
@@ -18,7 +20,11 @@ use report::Problem;
 
 /// Whether a file is a model Kassets opens, judged on its name alone.
 pub fn is_model(path: &Path) -> bool {
-    has_extension(path, "fbx") || is_gltf(path)
+    is_fbx(path) || is_gltf(path)
+}
+
+fn is_fbx(path: &Path) -> bool {
+    has_extension(path, "fbx")
 }
 
 fn is_gltf(path: &Path) -> bool {
@@ -61,7 +67,7 @@ pub struct Reading {
 /// Reads a model of the opened folder. Nothing outside that folder is read, the model included.
 pub fn read_model(folder: &Folder, path: &Path, limits: &Limits) -> Result<Reading, ReadError> {
     let read = || {
-        if !is_gltf(path) {
+        if !is_model(path) {
             let what = "this kind of file is not read";
             return Err(Problem::new(ReadErrorKind::NotRead, "", what));
         }
@@ -69,7 +75,11 @@ pub fn read_model(folder: &Folder, path: &Path, limits: &Limits) -> Result<Readi
         let bytes = folder
             .read(&real, limits.file)
             .map_err(|e| Problem::file("", e))?;
-        gltf::read(folder, &real, &bytes, limits)
+        if is_fbx(path) {
+            fbx::read(folder, &real, &bytes, limits)
+        } else {
+            gltf::read(folder, &real, &bytes, limits)
+        }
     };
     read().map_err(|problem| ReadError {
         file: path.to_owned(),
