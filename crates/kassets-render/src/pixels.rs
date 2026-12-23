@@ -1,0 +1,303 @@
+//! The pictures of a model: from the bytes of a file to pixels and their smaller levels.
+
+use std::io::Cursor;
+
+use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
+
+/// What the pixels of a picture stand for, which decides how several of them become one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// Numbers.
+    Plain,
+    /// Colours in sRGB.
+    Color,
+    /// Colours in sRGB, and how much of them is there: what is not there does not count.
+    ColorAndOpacity,
+}
+
+/// A picture and its smaller levels, 4 bytes a pixel, from the largest to the one of a pixel.
+#[derive(Clone, Debug)]
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    pub kind: Kind,
+    pub levels: Vec<Vec<u8>>,
+}
+
+/// A picture whose size is known and not its pixels.
+pub struct Header {
+    format: ImageFormat,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Header {
+    /// The bytes of the picture once decoded, for one kind, its levels included.
+    pub fn memory(&self) -> u64 {
+        (u64::from(self.width) * u64::from(self.height)).saturating_mul(6)
+    }
+}
+
+/// Reads the size of a PNG, a JPEG or a TGA. A TGA is only known by its name.
+pub fn header(bytes: &[u8], named_tga: bool) -> Result<Header, String> {
+    let format = match image::guess_format(bytes) {
+        Ok(format) => format,
+        Err(_) if named_tga => ImageFormat::Tga,
+        Err(_) => return Err("it is not a PNG, a JPEG or a TGA".to_owned()),
+    };
+    if !matches!(
+        format,
+        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Tga
+    ) {
+        let name = format.extensions_str().first().unwrap_or(&"");
+        return Err(format!(
+            "this kind of picture is not read ({name}), only PNG, JPEG and TGA are"
+        ));
+    }
+    let (width, height) = ImageReader::with_format(Cursor::new(bytes), format)
+        .into_dimensions()
+        .map_err(|error| reason(&error))?;
+    if width == 0 || height == 0 {
+        return Err("it has no pixel".to_owned());
+    }
+    Ok(Header {
+        format,
+        width,
+        height,
+    })
+}
+
+/// Decodes a picture, 4 bytes a pixel.
+pub fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
+    let decode = || -> Result<DynamicImage, ImageError> {
+        let mut decoder =
+            ImageReader::with_format(Cursor::new(bytes), header.format).into_decoder()?;
+        // The size was accepted: what the decoder needs besides stays in proportion.
+        let mut limits = image::Limits::no_limits();
+        limits.max_alloc = Some(decoder.total_bytes().saturating_mul(2) + (64 << 20));
+        decoder.set_limits(limits)?;
+        DynamicImage::from_decoder(decoder)
+    };
+    // A decoder that fails on a hostile file takes the picture with it, not the window.
+    let decoded = std::panic::catch_unwind(decode)
+        .map_err(|_| "its decoder failed".to_owned())?
+        .map_err(|error| reason(&error))?;
+    Ok(decoded.into_rgba8().into_raw())
+}
+
+fn reason(error: &ImageError) -> String {
+    // What the decoder says may hold text of the file.
+    let reason: String = error.to_string().chars().take(200).collect();
+    reason.replace(|c: char| c.is_control(), " ")
+}
+
+impl Pixels {
+    pub fn new(width: u32, height: u32, rgba: Vec<u8>, kind: Kind) -> Self {
+        let mut levels = vec![rgba];
+        let (mut w, mut h) = (width as usize, height as usize);
+        while w > 1 || h > 1 {
+            let largest = &levels[levels.len() - 1];
+            let next = half(largest, w, h, kind);
+            levels.push(next);
+            (w, h) = ((w / 2).max(1), (h / 2).max(1));
+        }
+        Self {
+            width,
+            height,
+            kind,
+            levels,
+        }
+    }
+
+    /// A picture of one colour.
+    pub fn flat(rgba: [u8; 4]) -> Self {
+        Self::new(1, 1, rgba.to_vec(), Kind::Plain)
+    }
+
+    /// What stands for a picture that cannot be shown: a grey checker.
+    pub fn checker() -> Self {
+        const SIDE: u32 = 256;
+        const SQUARE: u32 = SIDE / 8;
+        let grey = |at: u32| {
+            let odd = (at % SIDE / SQUARE + at / SIDE / SQUARE) % 2 == 1;
+            if odd { 176 } else { 112 }
+        };
+        let pixels = (0..SIDE * SIDE).flat_map(|at| [grey(at), grey(at), grey(at), 255]);
+        Self::new(SIDE, SIDE, pixels.collect(), Kind::Color)
+    }
+
+    /// The first level whose sides are no longer than this.
+    pub fn first_level(&self, longest: u32) -> usize {
+        let fits = |level: &usize| self.size(*level).0.max(self.size(*level).1) <= longest;
+        (0..self.levels.len()).find(fits).unwrap_or(0)
+    }
+
+    pub fn size(&self, level: usize) -> (u32, u32) {
+        ((self.width >> level).max(1), (self.height >> level).max(1))
+    }
+}
+
+/// The next level: each pixel is what it covers of the one before, whatever its size.
+fn half(from: &[u8], width: usize, height: usize, kind: Kind) -> Vec<u8> {
+    let columns = shares(width);
+    let rows = shares(height);
+    let light = to_light();
+    let color = kind != Kind::Plain;
+    let mut next = Vec::with_capacity(columns.len() * rows.len() * 4);
+    for row in &rows {
+        for column in &columns {
+            let (mut sum, mut seen, mut plain) = ([0.0_f32; 3], 0.0_f32, [0.0_f32; 3]);
+            for &(y, high) in row {
+                for &(x, wide) in column {
+                    let at = (y * width + x) * 4;
+                    let share = high * wide;
+                    let there = f32::from(from[at + 3]) * share;
+                    seen += there;
+                    for channel in 0..3 {
+                        let byte = from[at + channel];
+                        let value = if color {
+                            light[usize::from(byte)]
+                        } else {
+                            f32::from(byte)
+                        };
+                        plain[channel] += value * share;
+                        sum[channel] += value * there;
+                    }
+                }
+            }
+            // Where nothing is there at all, its colour is kept: it is what the edges fade to.
+            let mean = if kind == Kind::ColorAndOpacity && seen > 0.0 {
+                sum.map(|value| value / seen)
+            } else {
+                plain
+            };
+            next.extend(mean.map(|value| {
+                let value = if color { to_srgb(value) * 255.0 } else { value };
+                value.round() as u8
+            }));
+            next.push(seen.round() as u8);
+        }
+    }
+    next
+}
+
+/// For each pixel of the next level, the ones it covers and how much of it each makes.
+fn shares(length: usize) -> Vec<Vec<(usize, f32)>> {
+    let next = (length / 2).max(1);
+    // Counted in parts of a pixel, so that nothing is lost: a pixel is `next` parts wide.
+    let share = |index: usize| {
+        let (start, end) = (index * length, (index + 1) * length);
+        (start / next..end.div_ceil(next))
+            .map(|at| {
+                let covered = end.min((at + 1) * next) - start.max(at * next);
+                (at, covered as f32 / length as f32)
+            })
+            .collect()
+    };
+    (0..next).map(share).collect()
+}
+
+fn to_light() -> [f32; 256] {
+    std::array::from_fn(|byte| {
+        let value = byte as f32 / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    })
+}
+
+fn to_srgb(light: f32) -> f32 {
+    if light <= 0.003_130_8 {
+        light * 12.92
+    } else {
+        1.055 * light.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut bytes, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(rgba).unwrap();
+        writer.finish().unwrap();
+        bytes
+    }
+
+    #[test]
+    fn a_picture_of_any_size_goes_down_to_one_pixel_of_its_mean() {
+        // A ramp from left to right: every level has the same mean.
+        for (width, height) in [(8, 8), (7, 5), (1, 9), (13, 1), (1, 1)] {
+            let ramp = (0..height).flat_map(|_| 0..width);
+            let rgba = ramp.flat_map(|x| [(x * 10) as u8, 200, 0, 255]).collect();
+            let pixels = Pixels::new(width, height, rgba, Kind::Plain);
+            let last = pixels.levels.last().unwrap();
+            assert_eq!(last.len(), 4);
+            let mean = (width - 1) as f32 * 5.0;
+            assert!(
+                (f32::from(last[0]) - mean).abs() <= 1.5,
+                "{width}: {last:?}"
+            );
+            assert_eq!(last[1..], [200, 0, 255]);
+            for (level, bytes) in pixels.levels.iter().enumerate() {
+                let (w, h) = pixels.size(level);
+                assert_eq!(bytes.len(), (w * h * 4) as usize);
+            }
+        }
+    }
+
+    #[test]
+    fn colours_are_mixed_as_light() {
+        let rgba = vec![0, 0, 0, 255, 255, 255, 255, 255];
+        let mixed = Pixels::new(2, 1, rgba.clone(), Kind::Color);
+        assert_eq!(mixed.levels[1], [188, 188, 188, 255]);
+        let mixed = Pixels::new(2, 1, rgba, Kind::Plain);
+        assert_eq!(mixed.levels[1], [128, 128, 128, 255]);
+    }
+
+    #[test]
+    fn what_is_not_there_does_not_colour_the_edges() {
+        let rgba = vec![200, 30, 30, 255, 0, 0, 0, 0];
+        let mixed = Pixels::new(2, 1, rgba, Kind::ColorAndOpacity);
+        assert_eq!(mixed.levels[1], [200, 30, 30, 128]);
+    }
+
+    #[test]
+    fn a_picture_too_large_for_the_device_starts_at_a_smaller_level() {
+        let pixels = Pixels::new(64, 16, vec![9; 64 * 16 * 4], Kind::Plain);
+        assert_eq!(pixels.first_level(64), 0);
+        assert_eq!(pixels.first_level(63), 1);
+        assert_eq!(pixels.first_level(10), 3);
+        assert_eq!(pixels.size(3), (8, 2));
+    }
+
+    #[test]
+    fn a_picture_is_read_and_a_cut_one_says_so() {
+        let rgba: Vec<u8> = (0..4 * 4 * 4).map(|v| v as u8).collect();
+        let bytes = png(4, 4, &rgba);
+        let head = header(&bytes, false).unwrap();
+        assert_eq!((head.width, head.height), (4, 4));
+        assert_eq!(decode(&bytes, &head).unwrap(), rgba);
+        assert!(decode(&bytes[..bytes.len() - 30], &head).is_err());
+        assert!(header(&bytes[..10], false).is_err());
+        assert!(header(b"GIF89a and more", false).is_err());
+        assert!(header(b"no picture", false).is_err());
+    }
+
+    #[test]
+    fn a_tga_is_known_by_its_name() {
+        // One pixel of 24 bits, blue first.
+        let mut bytes = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0];
+        bytes.extend([10, 20, 30]);
+        let head = header(&bytes, true).unwrap();
+        assert_eq!(decode(&bytes, &head).unwrap(), [30, 20, 10, 255]);
+        assert!(header(&bytes, false).is_err());
+    }
+}

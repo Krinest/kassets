@@ -41,13 +41,32 @@ What touches 16 pixels or fewer, or moves the whole picture by 2 or less, passes
 detail comes close to it. This tolerance does not hold between lavapipe and a card, so a kept
 picture is always one of lavapipe.
 
+## The renderer
+
+`model.rs` draws the demo chair and small models with the renderer itself. Two of its pictures are
+kept: `chair.png`, 384 x 384, and `materials.png`, 384 x 256, with metal and plastic from smooth to
+rough, glass, bumps and holes. The other tests measure what they are about in the picture: a height,
+a colour, the share of flat pixels.
+
+A renderer takes seconds to make with lavapipe, so these tests share one, except those about devices.
+`how_long_a_picture_takes` prints the times of the chair at 1280 x 800, and fails for none of them:
+
+| Step | On CI |
+|---|---|
+| The renderer made, once for a device | 2.6 s |
+| The chair prepared, away from the card | 0.8 s |
+| The chair sent to the card | 0.9 s |
+| Its first picture, with its shadows | 6.5 s |
+| The next ones, with another camera | 1.1 s |
+
 ## Rules
 
 - The driver is chosen, never guessed. Without lavapipe the tests fail and say what was found; they
   are never skipped.
 - `tools/ci-software-driver.sh` sets `LP_NATIVE_VECTOR_WIDTH` to 256. With 128, Mesa 23.2 draws
   black stripes over textures.
-- A kept picture is small (256 pixels), in `tests/images/kept/`, and listed in `PROVENANCE.md`.
+- A kept picture is small (256 pixels, 384 for those of the renderer), in `tests/images/kept/`, and
+  listed in `PROVENANCE.md`.
 
 ## When a picture is refused
 
