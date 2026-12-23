@@ -1,25 +1,31 @@
 //! The rendering, the same for the window and the command line.
+//!
+//! A model becomes a picture in three steps:
+//!
+//! 1. [`Prepared::new`] decodes its pictures and lays out its geometry. It is slow and needs no
+//!    graphics card: it belongs to a thread that draws nothing.
+//! 2. [`Renderer::upload`] sends it to the card, as a [`Scene`].
+//! 3. [`Renderer::draw`] draws a [`Request`] of it, in a texture given by the caller. Turning the
+//!    camera costs only this one.
+//!
+//! When the device is lost, the renderer and its scenes are dropped. A new renderer takes the same
+//! [`Prepared`] and gives the same pictures.
 
+mod camera;
 mod gpu;
 mod offscreen;
+mod pipelines;
+mod pixels;
+mod prepared;
+mod renderer;
+mod request;
+mod scene;
+mod studio;
 
+pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use gpu::{Driver, Error, Gpu};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
-
-/// The distance, in metres, from which a sphere of this radius fills a vertical field of view
-/// given in radians.
-pub fn framing_distance(radius: f32, field_of_view: f32) -> f32 {
-    radius / (field_of_view / 2.0).sin()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_sphere_is_framed_from_a_distance_that_follows_its_size() {
-        let field_of_view = 60_f32.to_radians();
-        assert!((framing_distance(1.0, field_of_view) - 2.0).abs() < 1e-5);
-        assert!((framing_distance(3.0, field_of_view) - 6.0).abs() < 1e-5);
-    }
-}
+pub use prepared::Prepared;
+pub use renderer::Renderer;
+pub use request::{Background, Filter, Light, Request};
+pub use scene::Scene;

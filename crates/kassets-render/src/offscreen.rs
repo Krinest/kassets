@@ -28,12 +28,7 @@ pub struct Offscreen {
 
 impl Offscreen {
     pub fn new(gpu: &Gpu, width: u32, height: u32) -> Result<Self, Error> {
-        let limits = gpu.device.limits();
-        let sides = 1..=limits.max_texture_dimension_2d;
-        let bytes = u64::from(padded_row(width)) * u64::from(height);
-        if !sides.contains(&width) || !sides.contains(&height) || bytes > limits.max_buffer_size {
-            return Err(Error::Size { width, height });
-        }
+        check_size(&gpu.device, width, height)?;
         let texture = |label, format, sample_count, usage| {
             gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -94,16 +89,45 @@ impl Offscreen {
 
     /// Waits for what was submitted and reads the target.
     pub fn read(&self, gpu: &Gpu) -> Result<Picture, Error> {
-        let row = padded_row(self.width);
-        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+        Picture::read(&gpu.device, &gpu.queue, &self.resolved)
+    }
+}
+
+/// Refuses a picture the device cannot draw, or that could not be read back.
+pub(crate) fn check_size(device: &wgpu::Device, width: u32, height: u32) -> Result<(), Error> {
+    let limits = device.limits();
+    let sides = 1..=limits.max_texture_dimension_2d;
+    let bytes = u64::from(padded_row(width)) * u64::from(height);
+    if !sides.contains(&width) || !sides.contains(&height) || bytes > limits.max_buffer_size {
+        return Err(Error::Size { width, height });
+    }
+    Ok(())
+}
+
+impl Picture {
+    /// Waits for what was submitted and reads a texture of 4 channels of 8 bits, whose usage has
+    /// `COPY_SRC`.
+    pub fn read(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        texture: &wgpu::Texture,
+    ) -> Result<Self, Error> {
+        let (width, height) = (texture.width(), texture.height());
+        let blue_first = match texture.format().remove_srgb_suffix() {
+            wgpu::TextureFormat::Rgba8Unorm => false,
+            wgpu::TextureFormat::Bgra8Unorm => true,
+            other => return Err(Error::Read(format!("its format is {other:?}"))),
+        };
+        let row = padded_row(width);
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("picture"),
-            size: u64::from(row) * u64::from(self.height),
+            size: u64::from(row) * u64::from(height),
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
         encoder.copy_texture_to_buffer(
-            self.resolved.as_image_copy(),
+            texture.as_image_copy(),
             wgpu::TexelCopyBufferInfo {
                 buffer: &buffer,
                 layout: wgpu::TexelCopyBufferLayout {
@@ -112,9 +136,9 @@ impl Offscreen {
                     rows_per_image: None,
                 },
             },
-            extent(self.width, self.height),
+            extent(width, height),
         );
-        gpu.queue.submit([encoder.finish()]);
+        queue.submit([encoder.finish()]);
 
         let (sender, receiver) = std::sync::mpsc::channel();
         buffer.map_async(wgpu::MapMode::Read, .., move |result| {
@@ -122,7 +146,7 @@ impl Offscreen {
             let _ = sender.send(result);
         });
         let failed = |error: &dyn std::fmt::Display| Error::Read(error.to_string());
-        gpu.device
+        device
             .poll(wgpu::PollType::wait_indefinitely())
             .map_err(|error| failed(&error))?;
         receiver
@@ -132,14 +156,19 @@ impl Offscreen {
         let mapped = buffer
             .get_mapped_range(..)
             .map_err(|error| failed(&error))?;
-        let rgba = mapped
+        let mut rgba: Vec<u8> = mapped
             .chunks_exact(row as usize)
-            .flat_map(|padded| &padded[..self.width as usize * 4])
+            .flat_map(|padded| &padded[..width as usize * 4])
             .copied()
             .collect();
-        Ok(Picture {
-            width: self.width,
-            height: self.height,
+        if blue_first {
+            for pixel in rgba.chunks_exact_mut(4) {
+                pixel.swap(0, 2);
+            }
+        }
+        Ok(Self {
+            width,
+            height,
             rgba,
         })
     }
@@ -153,7 +182,7 @@ fn padded_row(width: u32) -> u32 {
         .unwrap_or(u32::MAX)
 }
 
-fn extent(width: u32, height: u32) -> wgpu::Extent3d {
+pub(crate) fn extent(width: u32, height: u32) -> wgpu::Extent3d {
     wgpu::Extent3d {
         width,
         height,

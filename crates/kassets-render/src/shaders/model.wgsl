@@ -1,0 +1,338 @@
+// The model and the ground, in light that has no upper bound: `tone.wgsl` makes the picture.
+
+struct Frame {
+    view_projection: mat4x4<f32>,
+    eye: vec4<f32>,
+    // From the middle of the picture to its right and to its top, one metre away from the camera.
+    right: vec4<f32>,
+    up: vec4<f32>,
+    forward: vec4<f32>,
+    sharp: u32,
+    shadow: u32,
+    grid: u32,
+    transparent: u32,
+    // The size of the picture.
+    size: vec2<f32>,
+}
+
+@group(2) @binding(0) var<uniform> frame: Frame;
+@group(2) @binding(1) var ground_map: texture_2d<f32>;
+
+const PI: f32 = 3.14159265;
+
+fn ground_light(at: vec2<f32>) -> f32 {
+    if frame.shadow == 0u {
+        return 1.0;
+    }
+    return textureSampleLevel(ground_map, smooth_sampler, ground_uv(at), 0.0).r;
+}
+
+// ---- What is behind the model ----
+
+struct Behind {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) direction: vec3<f32>,
+}
+
+@vertex
+fn behind(@builtin(vertex_index) index: u32) -> Behind {
+    let at = vec2(f32((index << 1u) & 2u), f32(index & 2u)) * 2.0 - 1.0;
+    let direction = frame.forward.xyz + frame.right.xyz * at.x + frame.up.xyz * at.y;
+    // The depth of what is infinitely far.
+    return Behind(vec4(at, 0.0, 1.0), direction);
+}
+
+// The light the tone curve turns into this grey.
+fn light_of(grey: f32) -> f32 {
+    return select(grey + 0.04, sqrt(grey) * 0.4, grey < 0.04);
+}
+
+// How much of a line one pixel wide is on this pixel, for lines at every whole number.
+fn line(at: vec2<f32>, width: vec2<f32>) -> f32 {
+    let away = abs(fract(at - 0.5) - 0.5);
+    let on = clamp(1.0 - away / width, vec2(0.0), vec2(1.0));
+    // Lines closer than a few pixels would only be a veil.
+    let apart = clamp(1.4 - width * 5.0, vec2(0.0), vec2(1.0));
+    return max(on.x * apart.x, on.y * apart.y);
+}
+
+@fragment
+fn background(in: Behind) -> @location(0) vec4<f32> {
+    let direction = in.direction;
+    let dx = frame.right.xyz * 2.0 / frame.size.x;
+    let dy = frame.up.xyz * 2.0 / frame.size.y;
+    // How much is left of the light of the ground.
+    var left = 1.0;
+    let height = frame.eye.y - lights.ground;
+    if height > 0.0 && direction.y < 0.0 {
+        let along = height / -direction.y;
+        let at = frame.eye.xz + direction.xz * along;
+        left = ground_light(at);
+        if frame.grid != 0u {
+            let step_x = (dx.xz - direction.xz * dx.y / direction.y) * along;
+            let step_y = (dy.xz - direction.xz * dy.y / direction.y) * along;
+            let width = max(abs(step_x) + abs(step_y), vec2(1e-6));
+            let lines = max(line(at * 10.0, width * 10.0) * 0.16, line(at, width) * 0.34);
+            let away = length(at - lights.center.xz) / max(lights.center.w * 5.0, 2.0);
+            left *= 1.0 - lines * (1.0 - smoothstep(0.35, 1.0, away));
+        }
+    }
+    if frame.transparent != 0u {
+        return vec4(0.0, 0.0, 0.0, 1.0 - left);
+    }
+    // A little lighter where the ground is, without a line at the horizon.
+    let slope = normalize(direction).y;
+    let grey = mix(0.50, 0.40, smoothstep(-0.55, 0.35, slope));
+    return vec4(vec3(light_of(grey * left)), 1.0);
+}
+
+// ---- The model ----
+
+struct Point {
+    @invariant @builtin(position) clip: vec4<f32>,
+    @location(0) position: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) tangent: vec4<f32>,
+    @location(3) uvs: vec4<f32>,
+    @location(4) @interpolate(flat) side: f32,
+}
+
+@vertex
+fn model(in: Vertex, place: Place) -> Point {
+    let point = vec4(in.position, 1.0);
+    let world = vec3(dot(place.x, point), dot(place.y, point), dot(place.z, point));
+    let normal = vec3(
+        dot(place.normal_x.xyz, in.normal),
+        dot(place.normal_y.xyz, in.normal),
+        dot(place.normal_z.xyz, in.normal),
+    );
+    let tangent = vec3(
+        dot(place.x.xyz, in.tangent.xyz),
+        dot(place.y.xyz, in.tangent.xyz),
+        dot(place.z.xyz, in.tangent.xyz),
+    );
+    let side = place.normal_x.w;
+    return Point(
+        frame.view_projection * vec4(world, 1.0),
+        world,
+        unit(normal, vec3(0.0, 1.0, 0.0)),
+        vec4(unit(tangent, vec3(0.0)), in.tangent.w * side),
+        in.uvs,
+        side,
+    );
+}
+
+fn unit(v: vec3<f32>, otherwise: vec3<f32>) -> vec3<f32> {
+    let length = length(v);
+    if length > 1e-20 {
+        return v / length;
+    }
+    return otherwise;
+}
+
+// A point of a surface and all that its light depends on.
+struct Surface {
+    position: vec3<f32>,
+    // Of the triangles, then with the bumps of the normal map.
+    flat_normal: vec3<f32>,
+    normal: vec3<f32>,
+    to_eye: vec3<f32>,
+    // What a colour sends back in every direction, and what is reflected.
+    diffuse: vec3<f32>,
+    reflected: vec3<f32>,
+    // The square of the roughness.
+    alpha: f32,
+    occlusion: f32,
+    emissive: vec3<f32>,
+    // How much of the surface is there, and what goes through it.
+    opacity: f32,
+    through: vec3<f32>,
+}
+
+fn surface(in: Point, front: bool) -> Surface {
+    let uvs = coordinates(in.uvs, frame.sharp != 0u);
+    let base = look.base_color.rgb * texel(0u, base_color_map, base_color_sampler, uvs).rgb;
+    let metallic = clamp(look.metallic * number(2u, metallic_map, metallic_sampler, uvs), 0.0, 1.0);
+    let roughness = look.roughness * number(3u, roughness_map, roughness_sampler, uvs);
+    let occlusion = number(5u, occlusion_map, occlusion_sampler, uvs);
+    let bump = texel(4u, normal_map, normal_sampler, uvs).xyz * 2.0 - 1.0;
+
+    // A mirrored part has its triangles turned over.
+    let turned = select(-1.0, 1.0, front == (in.side > 0.0));
+    let flat_normal = unit(in.normal, vec3(0.0, 1.0, 0.0)) * turned;
+    // As MikkTSpace asks: the axes are used as they come between the corners.
+    let bitangent = cross(in.normal, in.tangent.xyz) * in.tangent.w;
+    let scale = look.normal_scale;
+    let bent = in.tangent.xyz * bump.x * scale + bitangent * bump.y * scale + in.normal * bump.z;
+    var normal = unit(bent, in.normal) * turned;
+
+    let to_eye = normalize(frame.eye.xyz - in.position);
+    // Seen almost from its side, a bump may face away: it is brought back to the limit.
+    let away = dot(normal, to_eye);
+    if away < 0.02 {
+        normal = normalize(normal + to_eye * (0.02 - away));
+    }
+
+    // Bumps too small to be seen make a surface look rougher, and so do edges thinner than a pixel.
+    var alpha = clamp(roughness, 0.045, 1.0);
+    alpha *= alpha;
+    let mean = clamp(length(bump), 0.05, 1.0);
+    let hidden = max((1.0 - mean) / mean - 0.012, 0.0) * scale * scale;
+    let dx = dpdx(bent);
+    let dy = dpdy(bent);
+    let edge = min(0.5 * (dot(dx, dx) + dot(dy, dy)), 0.18);
+    alpha = sqrt(clamp(alpha * alpha + 2.0 * hidden + edge, 0.0, 1.0));
+
+    // How much is reflected from every side, in the approximation of Karis (2014).
+    let facing = clamp(dot(normal, to_eye), 0.0, 1.0);
+    let r = sqrt(alpha) * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    let a = min(r.x * r.x, exp2(-9.28 * facing)) * r.x + r.y;
+    let share = vec2(-1.04, 1.04) * a + r.zw;
+    let color = mix(vec3(0.04), base, metallic);
+    let once = color * share.x + share.y;
+    // Light that bounces several times between the bumps is not lost (Fdez-Agüera, 2019).
+    let reflected = once * (1.0 + color * (1.0 / max(share.x + share.y, 0.1) - 1.0));
+
+    let transmission = look.emissive.w * (1.0 - metallic);
+    let kept = (1.0 - reflected) * (1.0 - metallic);
+    var there = opacity(uvs);
+    if look.cutoff >= 0.0 {
+        // Over the width of a pixel, so that the edge has no stairs.
+        there = clamp((there - look.cutoff) / max(fwidth(there), 1e-4) + 0.5, 0.0, 1.0);
+    }
+    return Surface(
+        in.position,
+        flat_normal,
+        normal,
+        to_eye,
+        base * kept * (1.0 - transmission),
+        reflected,
+        alpha,
+        mix(1.0, occlusion, look.occlusion),
+        look.emissive.rgb * texel(6u, emissive_map, emissive_sampler, uvs).rgb,
+        there,
+        base * kept * transmission,
+    );
+}
+
+fn lit(s: Surface) -> vec3<f32> {
+    let point = s.position + s.flat_normal * lights.lift;
+    let at = (point - lights.center.xyz) / lights.center.w;
+    let mirror = reflect(-s.to_eye, s.normal);
+    // The rays are too far apart to follow the reflection of a mirror: they say how much of what is
+    // around it is hidden.
+    let narrow = mix(24.0, 4.0, s.alpha);
+
+    var sky = 0.0;
+    var below = 0.0;
+    var open = 0.0;
+    var seen = 0.0;
+    var looked = 1e-4;
+    for (var ray = 0u; ray < AROUND; ray++) {
+        let to_light = lights.rays[ray].to_light.xyz;
+        let facing = dot(s.normal, to_light);
+        if facing <= 0.0 {
+            continue;
+        }
+        let arrived = arrives(ray, at);
+        let light = lights.rays[ray].right.w * facing;
+        open += light;
+        if ray < AROUND / 2u {
+            sky += light * arrived;
+        } else {
+            below += light * arrived;
+        }
+        let near = exp2(narrow * (dot(mirror, to_light) - 1.0));
+        looked += near;
+        seen += near * arrived;
+    }
+    var main = 0.0;
+    var main_seen = 0.0;
+    for (var ray = AROUND; ray < RAYS; ray++) {
+        let facing = dot(s.normal, lights.rays[ray].to_light.xyz);
+        if facing <= 0.0 {
+            continue;
+        }
+        let arrived = arrives(ray, at);
+        main += lights.rays[ray].right.w * facing * arrived;
+        main_seen += arrived;
+    }
+    main_seen /= f32(RAYS - AROUND);
+
+    // The ground sends back less where it is in the shadow of the model.
+    let height = max(s.position.y - lights.ground, 0.0);
+    let under = s.position.xz + s.normal.xz * height * 0.5;
+    let wide = height * 0.9 + lights.lift;
+    let ground = (ground_light(under) * 2.0
+        + ground_light(under + vec2(wide, 0.0)) + ground_light(under - vec2(wide, 0.0))
+        + ground_light(under + vec2(0.0, wide)) + ground_light(under - vec2(0.0, wide))) / 6.0;
+    let around = sky + below * ground;
+
+    // What hides the sky is lit too, and has about the same colour (Jimenez and others, 2016).
+    let hidden = clamp(around / max(open, 1e-4), 0.0, 1.0) * s.occlusion;
+    let color = clamp(s.diffuse, vec3(0.0), vec3(1.0));
+    let bounced = max(
+        vec3(hidden),
+        ((hidden * (2.0404 * color - 0.3324) + (-4.7951 * color + 0.6417)) * hidden
+            + (2.7552 * color + 0.6903)) * hidden,
+    );
+    let diffuse = s.diffuse * (bounced * open + main);
+
+    // The studio in the reflection: what is around, then the main light.
+    let level = sqrt(s.alpha) * f32(textureNumLevels(studio) - 1u);
+    let turn = lights.turn.xy;
+    let turned = vec3(
+        mirror.x * turn.x - mirror.z * turn.y,
+        mirror.y,
+        mirror.x * turn.y + mirror.z * turn.x,
+    );
+    var reflection = textureSampleLevel(studio, smooth_sampler, turned, level).r;
+    if mirror.y < 0.0 {
+        let hit = s.position.xz + mirror.xz * height / max(-mirror.y, 0.02);
+        reflection *= mix(1.0, ground_light(hit), smoothstep(0.0, 0.25, -mirror.y));
+    }
+    reflection *= seen / looked * mix(1.0, s.occlusion, 0.7);
+    let to_main = vec3(
+        dot(mirror, lights.main[0].xyz),
+        dot(mirror, lights.main[1].xyz),
+        dot(mirror, lights.main[2].xyz),
+    );
+    reflection += textureSampleLevel(studio, smooth_sampler, to_main, level).g * main_seen;
+    return diffuse + s.reflected * reflection;
+}
+
+@fragment
+fn solid(in: Point, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let s = surface(in, front);
+    return vec4(lit(s) + s.emissive, 1.0);
+}
+
+struct Covered {
+    @location(0) light: vec4<f32>,
+    @builtin(sample_mask) samples: u32,
+}
+
+@fragment
+fn cutout(in: Point, @builtin(front_facing) front: bool) -> Covered {
+    let s = surface(in, front);
+    let count = u32(round(s.opacity * 4.0));
+    if count == 0u {
+        discard;
+    }
+    return Covered(vec4(lit(s) + s.emissive, 1.0), (1u << count) - 1u);
+}
+
+// What is behind a surface one can see through is first dimmed and tinted by it...
+@fragment
+fn dimmed(in: Point, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let s = surface(in, front);
+    let through = 1.0 - s.opacity + s.opacity * s.through;
+    return vec4(through, 1.0 - dot(through, vec3(1.0 / 3.0)));
+}
+
+// ...then its own light is added.
+@fragment
+fn added(in: Point, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let s = surface(in, front);
+    return vec4((lit(s) + s.emissive) * s.opacity, 0.0);
+}

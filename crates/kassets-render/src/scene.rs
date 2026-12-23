@@ -1,0 +1,279 @@
+//! A model on the graphics card.
+
+use kassets_core::glam::Vec3;
+use kassets_core::model::Wrap;
+use kassets_core::{Finding, FindingKind};
+use wgpu::util::DeviceExt;
+
+use crate::Error;
+use crate::camera;
+use crate::gpu::with_memory;
+use crate::offscreen::extent;
+use crate::pipelines::Layouts;
+use crate::pixels::{Kind, Pixels};
+use crate::prepared::{LookKind, Prepared, ROLES};
+
+/// The angles a texture is read from at most, when it is seen almost from its side.
+const ANISOTROPY: u16 = 8;
+
+/// A model that a [`Renderer`](crate::Renderer) has on its device.
+pub struct Scene {
+    /// Not the same for two scenes of a renderer.
+    pub(crate) id: u64,
+    pub(crate) pieces: Vec<Piece>,
+    pub(crate) shapes: Vec<Option<Shape>>,
+    pub(crate) materials: Vec<Material>,
+    pub(crate) places: wgpu::Buffer,
+    /// The ball around the model.
+    pub(crate) center: Vec3,
+    pub(crate) radius: f32,
+    pub(crate) ground: f32,
+    /// What this device could not take as it is.
+    pub findings: Vec<Finding>,
+}
+
+pub(crate) struct Piece {
+    pub part: u32,
+    pub shape: usize,
+    pub material: usize,
+    pub center: Vec3,
+    pub mirrored: bool,
+}
+
+pub(crate) struct Shape {
+    pub vertices: wgpu::Buffer,
+    pub triangles: wgpu::Buffer,
+    pub count: u32,
+}
+
+pub(crate) struct Material {
+    pub values: wgpu::BindGroup,
+    pub kind: LookKind,
+    pub double_sided: bool,
+}
+
+/// A sampler for each way to go past the edges.
+pub(crate) struct Samplers(Vec<wgpu::Sampler>);
+
+const WRAPS: [Wrap; 3] = [Wrap::Repeat, Wrap::Mirror, Wrap::Clamp];
+
+impl Samplers {
+    pub fn new(device: &wgpu::Device) -> Self {
+        let mode = |wrap| match wrap {
+            Wrap::Repeat => wgpu::AddressMode::Repeat,
+            Wrap::Mirror => wgpu::AddressMode::MirrorRepeat,
+            Wrap::Clamp => wgpu::AddressMode::ClampToEdge,
+        };
+        let pairs = WRAPS.iter().flat_map(|&u| WRAPS.map(|v| (u, v)));
+        let sampler = |(u, v)| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("texture"),
+                address_mode_u: mode(u),
+                address_mode_v: mode(v),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                anisotropy_clamp: ANISOTROPY,
+                ..Default::default()
+            })
+        };
+        Self(pairs.map(sampler).collect())
+    }
+
+    fn get(&self, wrap: [Wrap; 2]) -> &wgpu::Sampler {
+        let [u, v] = wrap.map(|wrap| match wrap {
+            Wrap::Repeat => 0,
+            Wrap::Mirror => 1,
+            Wrap::Clamp => 2,
+        });
+        &self.0[u * WRAPS.len() + v]
+    }
+}
+
+impl Scene {
+    pub(crate) fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layouts: &Layouts,
+        samplers: &Samplers,
+        prepared: &Prepared,
+        id: u64,
+    ) -> Result<Self, Error> {
+        let limits = device.limits();
+        let mut findings = Vec::new();
+        let places: &[u8] = bytemuck::cast_slice(&prepared.places);
+        if places.len() as u64 > limits.max_buffer_size {
+            return Err(Error::Memory(format!("{} parts", prepared.places.len())));
+        }
+        let pictures = prepared
+            .pictures
+            .iter()
+            .map(|pixels| {
+                let first = pixels.first_level(limits.max_texture_dimension_2d);
+                if first > 0 {
+                    let (width, height) = pixels.size(first);
+                    findings.push(reduced(format!(
+                        "a picture of {} x {} is too large for this graphics card: it is shown \
+                         at {width} x {height}",
+                        pixels.width, pixels.height
+                    )));
+                }
+                with_memory(device, || texture(device, queue, pixels, first))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let materials = with_memory(device, || {
+            let looks = prepared.materials.iter();
+            looks
+                .map(|look| {
+                    let values = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("material"),
+                        contents: bytemuck::bytes_of(&look.values),
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    });
+                    let mut resources = vec![values.as_entire_binding()];
+                    for (picture, _) in &look.pictures {
+                        let view = &pictures[*picture];
+                        resources.push(wgpu::BindingResource::TextureView(view));
+                    }
+                    for (_, wrap) in &look.pictures {
+                        let sampler = samplers.get(*wrap);
+                        resources.push(wgpu::BindingResource::Sampler(sampler));
+                    }
+                    debug_assert_eq!(resources.len(), 1 + 2 * ROLES);
+                    Material {
+                        values: bind(device, "material", &layouts.material, resources),
+                        kind: look.kind,
+                        double_sided: look.double_sided,
+                    }
+                })
+                .collect()
+        })?;
+        let mut shapes = Vec::with_capacity(prepared.shapes.len());
+        for shape in &prepared.shapes {
+            let vertices: &[u8] = bytemuck::cast_slice(&shape.vertices);
+            let triangles: &[u8] = bytemuck::cast_slice(&shape.triangles);
+            if vertices.len().max(triangles.len()) as u64 > limits.max_buffer_size {
+                findings.push(reduced(format!(
+                    "a surface of {} triangles is too large for this graphics card: it is not \
+                     shown",
+                    shape.triangles.len()
+                )));
+                shapes.push(None);
+                continue;
+            }
+            let buffer = |label, contents, usage| {
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some(label),
+                    contents,
+                    usage,
+                })
+            };
+            shapes.push(Some(with_memory(device, || Shape {
+                vertices: buffer("vertices", vertices, wgpu::BufferUsages::VERTEX),
+                triangles: buffer("triangles", triangles, wgpu::BufferUsages::INDEX),
+                count: shape.triangles.len() as u32 * 3,
+            })?));
+        }
+        let places = with_memory(device, || {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("places"),
+                contents: places,
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        })?;
+        let pieces = prepared.pieces.iter().map(|piece| Piece {
+            part: piece.part as u32,
+            shape: piece.shape,
+            material: piece.material,
+            center: piece.center,
+            mirrored: prepared.places[piece.part][15] < 0.0,
+        });
+        let (center, radius, ground) = match &prepared.bounds {
+            Some(bounds) => (
+                camera::center(bounds),
+                (bounds.size().length() / 2.0).max(1e-6),
+                bounds.min.y,
+            ),
+            None => (Vec3::ZERO, 1.0, 0.0),
+        };
+        Ok(Self {
+            id,
+            pieces: pieces.collect(),
+            shapes,
+            materials,
+            places,
+            center,
+            radius,
+            ground,
+            findings,
+        })
+    }
+}
+
+fn reduced(what: String) -> Finding {
+    Finding {
+        kind: FindingKind::NotRead,
+        place: String::new(),
+        what,
+        count: 1,
+    }
+}
+
+/// A group whose bindings are numbered in this order.
+pub(crate) fn bind(
+    device: &wgpu::Device,
+    label: &str,
+    layout: &wgpu::BindGroupLayout,
+    resources: Vec<wgpu::BindingResource>,
+) -> wgpu::BindGroup {
+    let entries: Vec<_> = (0..)
+        .zip(resources)
+        .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
+        .collect();
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some(label),
+        layout,
+        entries: &entries,
+    })
+}
+
+/// Sends a picture from its level `first` on.
+fn texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pixels: &Pixels,
+    first: usize,
+) -> wgpu::TextureView {
+    let (width, height) = pixels.size(first);
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("texture"),
+        size: extent(width, height),
+        mip_level_count: (pixels.levels.len() - first) as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: match pixels.kind {
+            Kind::Plain => wgpu::TextureFormat::Rgba8Unorm,
+            Kind::Color | Kind::ColorAndOpacity => wgpu::TextureFormat::Rgba8UnormSrgb,
+        },
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    for (level, bytes) in (0..).zip(&pixels.levels[first..]) {
+        let (width, height) = pixels.size(first + level as usize);
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                mip_level: level,
+                ..texture.as_image_copy()
+            },
+            bytes,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: None,
+            },
+            extent(width, height),
+        );
+    }
+    texture.create_view(&Default::default())
+}
