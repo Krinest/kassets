@@ -7,7 +7,11 @@ set -euo pipefail
 
 nightly=nightly-2026-12-15
 formats=$1 minutes=$2
-[ "$formats" != all ] || formats="fbx glb gltf"
+case "$formats" in
+  all) formats="fbx glb gltf" ;;
+  fbx|glb|gltf) ;;
+  *) echo "fuzz: \"$formats\" is not a format" >&2; exit 2 ;;
+esac
 [[ $minutes =~ ^[1-9][0-9]?$ ]] || { echo "fuzz: \"$minutes\" is not a number of minutes" >&2; exit 2; }
 
 seeds=$PWD/target/seeds
