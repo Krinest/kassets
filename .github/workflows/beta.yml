@@ -34,7 +34,7 @@ jobs:
         id: plan
         run: |
           mkdir beta-out
-          tools/beta-plan.sh main "$GITHUB_SHA" beta-out/notes.md >"$RUNNER_TEMP/plan"
+          tools/beta-plan.sh "$GITHUB_REF_NAME" "$GITHUB_SHA" beta-out/notes.md >"$RUNNER_TEMP/plan"
           cat "$RUNNER_TEMP/plan" | tee -a "$GITHUB_OUTPUT"
       - if: steps.plan.outputs.publish == 'true'
         run: rustup toolchain install
@@ -80,7 +80,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -117,7 +117,7 @@ jobs:
             [ "$draft" = true ] || fail "the release $tag exists"
             gh release delete "$tag" --yes
           fi
-          echo gh release create "$tag" --target "$GITHUB_SHA" --title "$VERSION" --notes-file beta-out/notes.md \
+          gh release create "$tag" --target "$GITHUB_SHA" --title "$VERSION" --notes-file beta-out/notes.md \
             --prerelease --latest=false "beta-out/$archive" "beta-out/$archive.sha256"
 
           # The last 20 of the channel stay: the older ones go, tag included.

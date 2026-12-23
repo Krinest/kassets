@@ -182,10 +182,10 @@ jobs:
   # One beta of a branch at a time. Of those that wait, GitHub keeps only the last one.
   beta:
     needs: verify
-    if: ${{ !cancelled() && needs.verify.result == 'success' }}
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.tip == 'true' }}
     concurrency:
       group: beta-${{ github.ref }}
       cancel-in-progress: false
     permissions:
-      contents: read
+      contents: write
     uses: ./.github/workflows/beta.yml
