@@ -149,13 +149,13 @@ fn a_file_replaced_by_a_rename_is_a_change() {
     // Written beside, then renamed over it.
     write(&it.path("chair.glb.tmp"), "second");
     fs::rename(it.path("chair.glb.tmp"), it.path("chair.glb")).unwrap();
-    assert_eq!(it.told(), [vec![], vec!["chair.glb".into()], vec![]]);
+    assert_eq!(it.told(), [vec![], vec!["chair.glb".to_owned()], vec![]]);
     // The old one put aside, the new one written, the old one removed.
     fs::rename(it.path("wood.png"), it.path("wood.png~")).unwrap();
     it.read(Duration::ZERO);
     write(&it.path("wood.png"), "second");
     fs::remove_file(it.path("wood.png~")).unwrap();
-    assert_eq!(it.told(), [vec![], vec!["wood.png".into()], vec![]]);
+    assert_eq!(it.told(), [vec![], vec!["wood.png".to_owned()], vec![]]);
 }
 
 #[test]
@@ -163,17 +163,17 @@ fn a_model_added_or_removed_is_told() {
     let mut it = watching(&["old/table.fbx"]);
     write(&it.path("chair.gltf"), "model");
     write(&it.path("chair.bin"), "shape");
-    let added = vec!["chair.bin".into(), "chair.gltf".into()];
+    let added = vec!["chair.bin".to_owned(), "chair.gltf".to_owned()];
     assert_eq!(it.told(), [added, vec![], vec![]]);
     fs::remove_file(it.path("chair.gltf")).unwrap();
-    assert_eq!(it.told(), [vec![], vec![], vec!["chair.gltf".into()]]);
+    assert_eq!(it.told(), [vec![], vec![], vec!["chair.gltf".to_owned()]]);
 
     // A new folder, holding files before it is watched, and one written after.
     write(&it.path("new/deep/lamp.fbx"), "model");
-    let added = vec!["new/deep/lamp.fbx".into()];
+    let added = vec!["new/deep/lamp.fbx".to_owned()];
     assert_eq!(it.told(), [added, vec![], vec![]]);
     write(&it.path("new/deep/shade.PNG"), "picture");
-    let added = vec!["new/deep/shade.PNG".into()];
+    let added = vec!["new/deep/shade.PNG".to_owned()];
     assert_eq!(it.told(), [added, vec![], vec![]]);
 
     // A folder moved inside, moved out, deleted.
@@ -186,14 +186,14 @@ fn a_model_added_or_removed_is_told() {
     };
     assert_eq!(it.told(), [moved("kept"), vec![], moved("new")]);
     append(&it.path("kept/deep/lamp.fbx"), "more");
-    let changed = vec!["kept/deep/lamp.fbx".into()];
+    let changed = vec!["kept/deep/lamp.fbx".to_owned()];
     assert_eq!(it.told(), [vec![], changed, vec![]]);
     fs::rename(it.path("kept"), it.beside("away")).unwrap();
     assert_eq!(it.told(), [vec![], vec![], moved("kept")]);
     append(&it.beside("away/deep/lamp.fbx"), "more");
     assert_eq!(it.told(), nothing());
     fs::remove_dir_all(it.path("old")).unwrap();
-    let removed = vec!["old/table.fbx".into()];
+    let removed = vec!["old/table.fbx".to_owned()];
     assert_eq!(it.told(), [vec![], vec![], removed]);
 }
 
@@ -248,7 +248,7 @@ fn a_folder_that_cannot_be_watched_says_so() {
     // Once: not for the next folder. What is watched is still told.
     write(&it.path("b/table.fbx"), "model");
     write(&it.path("sofa.fbx"), "model");
-    assert_eq!(it.told(), [vec!["sofa.fbx".into()], vec![], vec![]]);
+    assert_eq!(it.told(), [vec!["sofa.fbx".to_owned()], vec![], vec![]]);
     let folder = Folder::open(&it.root).unwrap();
     assert_eq!(folder.models().files.len(), 4);
 
@@ -287,7 +287,7 @@ fn a_queue_that_overflows_says_list_again() {
     assert!(told.added.is_empty() && told.removed.is_empty());
     // The folder made meanwhile is watched.
     append(&it.path("new/lamp.fbx"), "more");
-    assert_eq!(it.told(), [vec![], vec!["new/lamp.fbx".into()], vec![]]);
+    assert_eq!(it.told(), [vec![], vec!["new/lamp.fbx".to_owned()], vec![]]);
 }
 
 #[test]
