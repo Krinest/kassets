@@ -41,6 +41,46 @@ fn inspect_says_the_chair_in_text() {
 }
 
 #[test]
+fn a_missing_texture_stands_out_in_the_text() {
+    let folder = folder_with_a_picture("gone.png");
+    let output = run(folder.path(), &["inspect", "model.gltf"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert_eq!(text(&output.stdout), include_str!("kept/missing.txt"));
+}
+
+#[test]
+fn double_sided_is_said_when_the_materials_differ() {
+    let said = |sides: [bool; 2]| {
+        let folder = TempDir::new().unwrap();
+        let materials: Vec<_> = sides
+            .iter()
+            .map(|two| json!({"doubleSided": two}))
+            .collect();
+        let model = gltf(json!([{"mesh": 0}]), json!({"materials": materials}));
+        fs::write(folder.path().join("model.gltf"), model).unwrap();
+        let report = text(&run(folder.path(), &["inspect", "model.gltf"]).stdout);
+        report.matches("double sided").count()
+    };
+    assert_eq!(said([true, true]), 0);
+    assert_eq!(said([true, false]), 1);
+}
+
+#[test]
+fn a_long_list_is_cut_with_its_count_in_the_text() {
+    let folder = TempDir::new().unwrap();
+    let mut nodes = vec![json!({"children": (1..100).collect::<Vec<_>>()})];
+    nodes.resize(100, json!({"name": "leg", "mesh": 0}));
+    let model = gltf(Value::from(nodes), json!({}));
+    fs::write(folder.path().join("many.gltf"), model).unwrap();
+
+    let report = text(&run(folder.path(), &["inspect", "many.gltf"]).stdout);
+    assert!(report.contains("\nparts (100)\n"), "{report}");
+    assert_eq!(report.matches("leg").count(), 39, "{report}");
+    let cut = "\n  … 60 more, all listed with --json\n";
+    assert!(report.contains(cut), "{report}");
+}
+
+#[test]
 fn inspect_reads_the_chair_in_fbx_too() {
     let facts = |file: &str| {
         let output = run(&demo(), &["inspect", file, "--json"]);
@@ -275,9 +315,10 @@ fn names_from_a_file_cannot_act_on_the_terminal() {
 #[test]
 fn a_closed_pipe_is_not_an_error() {
     let folder = TempDir::new().unwrap();
-    // Far more text than a pipe holds.
+    // Far more text than a pipe holds, though the lists of the text are cut.
+    let name = "a part among many others ".repeat(100);
     let mut nodes = vec![json!({"children": (1..5000).collect::<Vec<_>>()})];
-    nodes.resize(5000, json!({"name": "a part among many others", "mesh": 0}));
+    nodes.resize(5000, json!({"name": name, "mesh": 0}));
     let model = gltf(Value::from(nodes), json!({}));
     fs::write(folder.path().join("many.gltf"), model).unwrap();
 
