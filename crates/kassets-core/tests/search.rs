@@ -70,7 +70,7 @@ fn every_word_is_found_in_the_name_or_the_folders() {
     // What separates the words of a name does not have to be typed.
     assert_eq!(
         found(&index, "officechair"),
-        paths(&["office-chair.v2.gltf", "OfficeChair_02.fbx"])
+        paths(&["OfficeChair_02.fbx", "office-chair.v2.gltf"])
     );
     assert_eq!(found(&index, "office chair garden"), paths(&[]));
 }

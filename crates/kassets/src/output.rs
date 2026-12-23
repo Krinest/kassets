@@ -174,7 +174,12 @@ fn print_json<T: Serialize>(document: &T, code: Code) -> Code {
 
 /// Writes a text on the standard output.
 pub fn print(text: &str, code: Code) -> Code {
-    written(code, |out| out.write_all(text.as_bytes()))
+    print_bytes(text.as_bytes(), code)
+}
+
+/// The same, for what may not be UTF-8, as the name of a file.
+pub fn print_bytes(bytes: &[u8], code: Code) -> Code {
+    written(code, |out| out.write_all(bytes))
 }
 
 /// A text written on the standard output bit by bit, each one at once.
