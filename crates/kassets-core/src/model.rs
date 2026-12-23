@@ -35,6 +35,8 @@ pub struct Model {
     pub meshes: Vec<Mesh>,
     pub materials: Vec<Material>,
     pub textures: Vec<Texture>,
+    /// Whether the file holds an animation, which is not read.
+    pub animated: bool,
 }
 
 /// An object of the model. One without a mesh only holds others together.

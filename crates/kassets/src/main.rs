@@ -1,5 +1,6 @@
 mod inspect;
 mod output;
+mod validate;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -36,6 +37,15 @@ enum Command {
         #[arg(long)]
         folder: Option<PathBuf>,
     },
+    /// Say whether a model, or every model of a folder, can be used
+    Validate {
+        /// A model (FBX, GLB or glTF), or a folder of models
+        #[arg(value_name = "MODEL OR FOLDER")]
+        path: PathBuf,
+        /// With a model, the folder files may be read from [default: the folder of the model]
+        #[arg(long)]
+        folder: Option<PathBuf>,
+    },
 }
 
 fn main() -> ExitCode {
@@ -55,6 +65,9 @@ fn main() -> ExitCode {
     let done = match cli.command {
         Some(Command::Inspect { model, folder }) => {
             inspect::run(&model, folder.as_deref(), cli.json)
+        }
+        Some(Command::Validate { path, folder }) => {
+            validate::run(&path, folder.as_deref(), cli.json)
         }
         None => Err(Failure::usage("no command is given")),
     };

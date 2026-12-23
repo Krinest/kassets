@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use percent_encoding::percent_decode_str;
 
+use crate::is_model;
+
 use crate::textures::Index;
 
 /// The folder opened by the user. Every file a model names goes through it.
@@ -36,6 +38,28 @@ pub(crate) struct Listing {
     /// It holds more than a search sees: none of it is given, as which part would be read first
     /// depends on the disk.
     pub too_many: bool,
+    /// The folder, or an entry of it, could not be read.
+    unread: bool,
+}
+
+/// What is under a folder.
+pub(crate) struct Walk {
+    /// Every entry that is not a folder, the nearest first.
+    pub files: Vec<PathBuf>,
+    /// A limit was reached: some were not seen.
+    pub cut: bool,
+    unread: Vec<PathBuf>,
+}
+
+/// The models of the opened folder.
+#[derive(Debug)]
+pub struct Models {
+    /// Their paths, sorted.
+    pub files: Vec<PathBuf>,
+    /// The folders that could not be read: what they hold is not listed.
+    pub unread: Vec<PathBuf>,
+    /// The folder is too large or too deep: some of it was not seen.
+    pub cut: bool,
 }
 
 /// Why a file of the folder is not read.
@@ -130,7 +154,7 @@ impl Folder {
         let mut indexed = self.indexed.lock().unwrap_or_else(PoisonError::into_inner);
         let index = indexed.entry(key).or_insert_with(|| {
             Arc::new(if under {
-                let (files, cut) = self.walk(from);
+                let Walk { files, cut, .. } = self.walk(from);
                 Index::of(&files, cut)
             } else {
                 let listing = self.list(from);
@@ -140,16 +164,37 @@ impl Folder {
         index.clone()
     }
 
-    /// The files under a folder, itself included, the nearest first. The flag says that a limit
-    /// was reached and that some were not seen. No link to a folder is followed, and no hidden
+    /// Every model under the folder. A linked folder is not followed, a hidden one is not entered,
+    /// and a link that leads out of the folder is left out.
+    pub fn models(&self) -> Models {
+        let Walk {
+            mut files,
+            cut,
+            unread,
+        } = self.walk(&self.root);
+        files.retain(|file| {
+            // A link to a folder is listed as a file. What cannot be opened is kept: it is a model
+            // with an error.
+            let left_out = |e| matches!(e, FolderError::Outside | FolderError::NotAFile);
+            is_model(file) && !self.locate(file).is_err_and(left_out)
+        });
+        files.sort();
+        Models { files, unread, cut }
+    }
+
+    /// What is under a folder, itself included. No link to a folder is followed, and no hidden
     /// folder is entered.
-    pub(crate) fn walk(&self, from: &Path) -> (Vec<PathBuf>, bool) {
+    pub(crate) fn walk(&self, from: &Path) -> Walk {
         let mut files = Vec::new();
+        let mut unread = Vec::new();
         let mut cut = false;
         let mut left = self.most_entries;
         let mut next = VecDeque::from([(from.to_owned(), 0)]);
         while let Some((folder, depth)) = next.pop_front() {
             let listing = self.list(&folder);
+            if listing.unread {
+                unread.push(folder.clone());
+            }
             let seen = listing.files.len() + listing.folders.len();
             if listing.too_many || seen > left {
                 cut = true;
@@ -164,7 +209,7 @@ impl Folder {
                 cut |= !listing.folders.is_empty();
             }
         }
-        (files, cut)
+        Walk { files, cut, unread }
     }
 
     /// The real path of the folder.
@@ -235,6 +280,7 @@ impl Folder {
 fn listing_of(folder: &Path, most: usize) -> Listing {
     let mut listing = Listing::default();
     let Ok(entries) = fs::read_dir(folder) else {
+        listing.unread = true;
         return listing;
     };
     for (seen, entry) in entries.enumerate() {
@@ -244,9 +290,9 @@ fn listing_of(folder: &Path, most: usize) -> Listing {
                 ..Listing::default()
             };
         }
-        let Ok(entry) = entry else { continue };
         // The type of the entry itself: a link to a folder is not a folder here.
-        let Ok(kind) = entry.file_type() else {
+        let Ok((entry, kind)) = entry.and_then(|e| e.file_type().map(|kind| (e, kind))) else {
+            listing.unread = true;
             continue;
         };
         if !kind.is_dir() {

@@ -89,6 +89,7 @@ pub(crate) fn read(
             meshes,
             materials,
             textures,
+            animated: !root.animations.is_empty(),
         },
         findings: reader.findings,
         lost: reader.lost,
