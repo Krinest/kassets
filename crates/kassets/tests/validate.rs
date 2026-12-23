@@ -11,17 +11,37 @@ use std::process::Stdio;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use common::{command, demo, document, gltf, run, text};
+use common::{TRIANGLE, command, demo, document, gltf, run, text};
+
+/// Three times the normal of the triangle, towards +Z.
+const NORMALS: &str =
+    "data:application/octet-stream;base64,AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/";
+
+/// The triangle with its normals, without which a model has a warning, and whatever else.
+fn with_normals(more: Value) -> String {
+    let mut all = json!({
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}}]}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+        ],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 1, "byteLength": 36}],
+        "buffers": [{"byteLength": 36, "uri": TRIANGLE}, {"byteLength": 36, "uri": NORMALS}],
+    });
+    for (key, value) in more.as_object().unwrap() {
+        all[key] = value.clone();
+    }
+    gltf(json!([{"name": "thing", "mesh": 0}]), all)
+}
 
 /// A model that is right.
 fn right() -> String {
-    gltf(json!([{"name": "thing", "mesh": 0}]), json!({}))
+    with_normals(json!({}))
 }
 
 /// A model whose one picture is missing: a warning.
 fn warned() -> String {
-    let more = json!({"images": [{"uri": "gone.png"}]});
-    gltf(json!([{"name": "thing", "mesh": 0}]), more)
+    with_normals(json!({"images": [{"uri": "gone.png"}]}))
 }
 
 /// A model with a node that names a mesh it does not have: an error.
