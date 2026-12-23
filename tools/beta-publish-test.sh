@@ -73,4 +73,19 @@ printf '%s\n' '2029-01-01T00:00:00Z v0.0.1' '2029-01-01T00:00:00Z v0.2.0-next.1'
 publish beta 0.1.0-beta.22 >/dev/null
 check 'the last 20 betas stay, the older ones go with their tags' "$(grep delete "$tmp/done" | paste -sd'|')" \
   'release delete v0.1.0-beta.2 --yes --cleanup-tag|release delete v0.1.0-beta.1 --yes --cleanup-tag'
+
+# More stable versions than are kept, older than every beta, as many as `gh` lists.
+reset
+{
+  for i in $(seq 1 450); do printf '2029-01-01T00:00:00Z v0.0.%d\n' "$i"; done
+  for i in $(seq 1 25); do printf '2030-01-%02dT00:00:00Z v0.1.0-beta.%d\n' "$i" "$i"; done
+  for i in $(seq 1 25); do printf '2030-02-%02dT00:00:00Z v0.2.0-next.%d\n' "$i" "$i"; done
+} >"$tmp/releases"
+for channel in 'beta 0.1.0-beta.26' 'next 0.2.0-next.26'; do
+  # shellcheck disable=SC2086
+  publish $channel >/dev/null
+done
+check 'cleaning_the_betas_keeps_the_stable_ones' \
+  "$(grep -c '^release delete ' "$tmp/done") $(grep -cE '^release delete v[0-9]+\.[0-9]+\.[0-9]+ ' "$tmp/done" || true)" \
+  '10 0'
 exit $failed

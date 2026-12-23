@@ -1,14 +1,14 @@
 # Versions and betas
 
 A change of the product merged into `main` publishes a beta: a GitHub pre-release with the Linux
-binary, to download. Nothing else is published, and nothing by hand.
+binary, to download. A beta that was accepted is published again as a stable version, on request.
+Nothing else is published.
 
 | Branch | Channel | Version | Tag |
 |---|---|---|---|
+| a commit of `main` that was accepted | stable | `0.1.0` | `v0.1.0` |
 | `main` | beta | `0.1.0-beta.7` | `v0.1.0-beta.7` |
 | `next/X.Y` | next | `X.Y.0-next.12` | `vX.Y.0-next.12` |
-
-A stable version, `vX.Y.Z`, is the one that was accepted; none is published yet.
 
 ## The channel an installation follows
 
@@ -24,6 +24,16 @@ says so and changes nothing. A draft is never given.
 
 `ka update` ([command line](cli.md)) and `tools/install.sh` follow the same rule, tested on the
 cases of `tools/channel-cases.txt`.
+
+## Accepting a version
+
+To publish the beta that was tried, say which one, and type its version to confirm:
+`gh workflow run release -f beta=0.1.0-beta.40 -f version=0.1.0`
+
+`.github/workflows/release.yml` then builds the commit of that beta again, as `stable`, and publishes
+it. `tools/release-plan.sh` refuses a beta that was never published or is no longer kept, a commit
+that is not on `main` or whose `verify` is not green, and a version that is already released or not
+above the last stable one. Its notes list what is new, fixed and faster since the last stable version.
 
 ## The version
 
@@ -54,10 +64,12 @@ crates, `.gitignore` or the tests of a crate (`crates/*/tests/`). Any other path
 - `kassets-<version>-x86_64-linux.tar.gz`: `kassets` without debug symbols, `ka` as a link to it,
   the licence. The same commit and binary give the same bytes.
 - Its `.sha256`.
-- The notes: the subjects of the commits since the previous beta.
+- The notes of a beta: the subjects of the commits since the previous beta.
 
 A release is never edited, and a tag never moved. The last 20 of each channel are kept, the older
 ones are deleted with their tags.
+
+A stable version is never deleted: only betas are.
 
 The job that builds runs the code of the repository with a token that can only read. The job that
 publishes can write releases and runs nothing of the repository. The binary goes from one to the
