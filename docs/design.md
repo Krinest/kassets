@@ -30,7 +30,7 @@ a layer, never notions of the code.
    several models are asked for, the last one wins.
 7. **A file is not trusted.** A broken or hostile model gives an error that says where, never a
    crash, a hang or an unbounded use of memory. Nothing outside the opened folder is read through a
-   model, and the network is never used.
+   model, and the network is never used, with one exception: `ka update`, when it is typed.
 8. **The same things in the window and on the command line**, except what only makes sense for a
    script.
 
@@ -50,6 +50,7 @@ a layer, never notions of the code.
 | What | Where |
 |---|---|
 | Variants, views, rules of the project | In the project, in files Kassets owns: `kassets.toml` and the `kassets/` folder |
+| Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
 | Favourites, tabs, window state | The user's state folder (XDG) |
 | Index and thumbnails | The user's cache folder (XDG): can be deleted at any time |
 

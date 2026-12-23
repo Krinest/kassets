@@ -70,6 +70,11 @@ impl Failure {
         self
     }
 
+    #[cfg(test)]
+    pub fn code(&self) -> Code {
+        self.code
+    }
+
     pub fn into_error(self) -> Error {
         self.error
     }
@@ -87,6 +92,12 @@ impl Failure {
     pub fn unreadable(file: &Path, message: impl Into<String>) -> Self {
         let file = Some(file.to_string_lossy().into_owned());
         Self::new(Code::Unreadable, "unreadable".into(), file, message.into())
+    }
+
+    /// What stopped an update. `kind` is a word that never changes.
+    pub fn update(code: Code, kind: &str, file: Option<&Path>, message: impl Into<String>) -> Self {
+        let file = file.map(|file| file.to_string_lossy().into_owned());
+        Self::new(code, kind.into(), file, message.into())
     }
 
     fn new(code: Code, kind: Value, file: Option<String>, message: String) -> Self {

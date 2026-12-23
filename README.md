@@ -4,7 +4,7 @@ A desktop application to find, look at and vary 3D assets, and a command line th
 
 Open a folder of models as it is. Turn around one, change the texture or the tint of one of its
 parts, keep the result under a name, compare it with another at the same scale. No engine, no
-network, nothing to write by hand, and the models are never modified.
+network but to update, nothing to write by hand, and the models are never modified.
 
 `kassets` and `ka` are the same command.
 
@@ -20,7 +20,10 @@ latest one in `~/.local/bin`, and updates it when it is there already. The repos
 gh api repos/Krinest/kassets/contents/tools/install.sh -H 'Accept: application/vnd.github.raw' | sh
 ```
 
-`… | sh -s -- 0.1.0-beta.11` installs that version. `ka --version` says which one is there.
+`… | sh -s -- 0.1.0-beta.11` installs that version, `… | sh -s -- --channel next` the latest of
+another channel. `ka --version` says which one is there.
+
+Once installed, `ka update` does the same: see [the command line](docs/cli.md#update).
 
 - [What Kassets is and the decisions behind it](docs/design.md)
 - [The command line: commands, exit codes, JSON](docs/cli.md)
