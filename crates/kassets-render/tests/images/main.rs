@@ -1,7 +1,9 @@
 //! Pictures drawn without a window and compared (see docs/image-tests.md).
 
 mod compare;
+mod model;
 mod scene;
+mod shapes;
 
 use std::time::Instant;
 

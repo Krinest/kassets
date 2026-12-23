@@ -78,6 +78,8 @@ know nothing else of a file.
   concerns assets stay here.
 - Rendering: a neutral physically based one, written for Kassets. It does not imitate the shader of
   an engine.
+- A colour is seen as it is in the material: in full light, a mid grey stays a mid grey. The light,
+  the background and the tone curve are set together for that, and never change with the theme.
 - Pictures are tested on CI with a driver that runs on the processor: see
   [`image-tests.md`](image-tests.md).
 - FBX, GLB and glTF from the first version. `.blend` later, through an optional converter.

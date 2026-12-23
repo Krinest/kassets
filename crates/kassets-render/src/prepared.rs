@@ -1,0 +1,722 @@
+//! A model made ready for the graphics card, without one: this part is slow and belongs to a thread
+//! that draws nothing.
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use bevy_mikktspace::{Geometry as MikkGeometry, TangentSpace, generate_tangents};
+use kassets_core::glam::{Mat3, Vec2, Vec3};
+use kassets_core::model::{
+    Bounds, Channel, Map, Material, Part, Surface, Texture, TextureSource, Transparency, Wrap,
+};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model};
+
+use crate::pixels::{self, Header, Kind, Pixels};
+
+/// Position, normal, tangent and its side, two sets of texture coordinates.
+pub(crate) const VERTEX_FLOATS: usize = 14;
+/// The three rows of the place of a part, the rows of the matrix of its normals, and in the last
+/// number of the first of those -1 for a mirrored part.
+pub(crate) const PLACE_FLOATS: usize = 24;
+/// The roles a picture has in a material, in the order of the shader.
+pub(crate) const ROLES: usize = 7;
+/// The sets of texture coordinates a vertex keeps.
+const UV_SETS: usize = 2;
+
+/// The pictures every model has, before its own.
+pub(crate) const WHITE: usize = 0;
+pub(crate) const FLAT_NORMAL: usize = 1;
+const CHECKER: usize = 2;
+
+/// A model ready to be sent to a graphics card, with [`Renderer::upload`](crate::Renderer::upload).
+/// It can be sent again when the device was lost.
+pub struct Prepared {
+    pub(crate) shapes: Vec<Shape>,
+    pub(crate) places: Vec<[f32; PLACE_FLOATS]>,
+    pub(crate) pieces: Vec<Piece>,
+    pub(crate) materials: Vec<Look>,
+    pub(crate) pictures: Vec<Pixels>,
+    /// The box around the model. None when it shows nothing.
+    pub bounds: Option<Bounds>,
+    /// What could not be shown as the model says.
+    pub findings: Vec<Finding>,
+}
+
+/// The triangles of a surface.
+pub(crate) struct Shape {
+    pub vertices: Vec<[f32; VERTEX_FLOATS]>,
+    pub triangles: Vec<[u32; 3]>,
+}
+
+/// A surface of a part, which is what is drawn at once.
+pub(crate) struct Piece {
+    pub part: usize,
+    pub shape: usize,
+    pub material: usize,
+    /// The middle of the box around it.
+    pub center: Vec3,
+}
+
+/// A material, as numbers and as what they are for.
+pub(crate) struct Look {
+    pub values: LookValues,
+    pub pictures: [(usize, [Wrap; 2]); ROLES],
+    pub kind: LookKind,
+    pub double_sided: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LookKind {
+    Opaque,
+    Cutout,
+    /// Something is seen through it.
+    Clear,
+}
+
+/// The same as `Material` in `model.wgsl`.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct LookValues {
+    /// And the opacity.
+    base_color: [f32; 4],
+    /// And the transmission.
+    emissive: [f32; 4],
+    metallic: f32,
+    roughness: f32,
+    normal_scale: f32,
+    occlusion: f32,
+    /// The opacity a point needs to be there. Below 0 when the opacity mixes.
+    cutoff: f32,
+    unused: [f32; 3],
+    maps: [MapValues; ROLES],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct MapValues {
+    /// The two columns of the transform of the coordinates.
+    turn: [f32; 4],
+    shift: [f32; 2],
+    uv_set: u32,
+    channel: u32,
+    /// What is past each side of the picture: 0 to repeat it, 1 to mirror it, 2 to go on with its
+    /// edge.
+    wrap: [u32; 2],
+    unused: [u32; 2],
+}
+
+impl Prepared {
+    /// Decodes the pictures and lays out the geometry. PNG, JPEG and TGA are read.
+    ///
+    /// `limits` holds for the files of the pictures, one by one, and for the memory of all of them
+    /// together once decoded.
+    pub fn new(folder: &Folder, model: &Model, limits: &Limits) -> Self {
+        let mut findings = Vec::new();
+        let mut materials = model.materials.clone();
+        // The one of the surfaces that have none.
+        materials.push(Material::default());
+
+        let (pictures, known) = pictures(folder, model, &materials, limits, &mut findings);
+        let looks = materials
+            .iter()
+            .map(|material| look(material, &known, &mut findings))
+            .collect();
+
+        let mut shapes = Vec::new();
+        let mut shape_of = HashMap::new();
+        for (mesh_index, mesh) in model.meshes.iter().enumerate() {
+            for (index, surface) in mesh.surfaces.iter().enumerate() {
+                if surface.triangles.is_empty() {
+                    continue;
+                }
+                let material = surface.material.unwrap_or(model.materials.len());
+                let shape = Shape::new(surface, materials[material].normal_map.as_ref());
+                shape_of.insert((mesh_index, index), (shapes.len(), material));
+                shapes.push(shape);
+            }
+        }
+
+        let mut pieces = Vec::new();
+        for (part_index, part) in model.parts.iter().enumerate() {
+            let Some(mesh) = part.mesh else { continue };
+            for index in 0..model.meshes[mesh].surfaces.len() {
+                let Some(&(shape, material)) = shape_of.get(&(mesh, index)) else {
+                    continue;
+                };
+                pieces.push(Piece {
+                    part: part_index,
+                    shape,
+                    material,
+                    center: part.world.transform_point3(middle(&shapes[shape])),
+                });
+            }
+        }
+        let places = model.parts.iter().map(place).collect();
+        Self {
+            shapes,
+            places,
+            pieces,
+            materials: looks,
+            pictures,
+            bounds: model.bounds(),
+            findings,
+        }
+    }
+}
+
+fn place(part: &Part) -> [f32; PLACE_FLOATS] {
+    let world = part.world;
+    // The cofactors are the matrix of the normals up to a scale, even for a part that is flat.
+    let [x, y, z] = [world.x_axis, world.y_axis, world.z_axis].map(|axis| axis.truncate());
+    let mirrored = part.is_mirrored();
+    let side = if mirrored { -1.0 } else { 1.0 };
+    let longest = x.length().max(y.length()).max(z.length()).max(1e-30);
+    let [x, y, z] = [x / longest, y / longest, z / longest];
+    let normals = Mat3::from_cols(y.cross(z), z.cross(x), x.cross(y)) * side;
+    let mut place = [0.0; PLACE_FLOATS];
+    for row in 0..3 {
+        place[row * 4..][..4].copy_from_slice(&world.row(row).to_array());
+        place[12 + row * 4..][..3].copy_from_slice(&normals.row(row).to_array());
+    }
+    place[15] = side;
+    place
+}
+
+fn middle(shape: &Shape) -> Vec3 {
+    let mut low = Vec3::INFINITY;
+    let mut high = Vec3::NEG_INFINITY;
+    for vertex in &shape.vertices {
+        let position = Vec3::new(vertex[0], vertex[1], vertex[2]);
+        low = low.min(position);
+        high = high.max(position);
+    }
+    low + (high - low) / 2.0
+}
+
+impl Shape {
+    /// Only the vertices the triangles use are kept. Tangents are computed when a normal map needs
+    /// them and the file has none.
+    fn new(surface: &Surface, normal_map: Option<&Map>) -> Self {
+        let made = normal_map
+            .filter(|_| surface.tangents.is_empty())
+            .and_then(|map| tangents(surface, map));
+        let mut shape = Self {
+            vertices: Vec::new(),
+            triangles: Vec::with_capacity(surface.triangles.len()),
+        };
+        let mut known: HashMap<(u32, [u32; 4]), u32> = HashMap::new();
+        for (face, triangle) in surface.triangles.iter().enumerate() {
+            let mut corner = 0;
+            shape.triangles.push(triangle.map(|index| {
+                let at = index as usize;
+                let tangent = match &made {
+                    Some(made) => made[face * 3 + corner],
+                    None => surface.tangents.get(at).map_or([0.0; 4], |t| t.to_array()),
+                };
+                corner += 1;
+                *known
+                    .entry((index, tangent.map(f32::to_bits)))
+                    .or_insert_with(|| {
+                        let mut vertex = [0.0; VERTEX_FLOATS];
+                        vertex[..3].copy_from_slice(&surface.positions[at].to_array());
+                        vertex[3..6].copy_from_slice(&surface.normals[at].to_array());
+                        vertex[6..10].copy_from_slice(&tangent);
+                        for (set, uvs) in surface.uv_sets.iter().take(UV_SETS).enumerate() {
+                            vertex[10 + set * 2..][..2].copy_from_slice(&uvs[at].to_array());
+                        }
+                        shape.vertices.push(vertex);
+                        (shape.vertices.len() - 1) as u32
+                    })
+            }));
+        }
+        shape
+    }
+}
+
+/// The tangent of each corner of each triangle, as MikkTSpace gives it: normal maps are made for
+/// those. None when the surface has no coordinates for the map.
+fn tangents(surface: &Surface, map: &Map) -> Option<Vec<[f32; 4]>> {
+    struct Corners<'a> {
+        surface: &'a Surface,
+        uvs: Vec<Vec2>,
+        tangents: Vec<[f32; 4]>,
+    }
+
+    impl Corners<'_> {
+        fn at(&self, face: usize, corner: usize) -> usize {
+            self.surface.triangles[face][corner] as usize
+        }
+    }
+
+    impl MikkGeometry for Corners<'_> {
+        fn num_faces(&self) -> usize {
+            self.surface.triangles.len()
+        }
+
+        fn num_vertices_of_face(&self, _: usize) -> usize {
+            3
+        }
+
+        fn position(&self, face: usize, corner: usize) -> [f32; 3] {
+            self.surface.positions[self.at(face, corner)].to_array()
+        }
+
+        fn normal(&self, face: usize, corner: usize) -> [f32; 3] {
+            self.surface.normals[self.at(face, corner)].to_array()
+        }
+
+        fn tex_coord(&self, face: usize, corner: usize) -> [f32; 2] {
+            let uv = self.uvs[self.at(face, corner)];
+            // V goes down here, and up in a normal map.
+            [uv.x, 1.0 - uv.y]
+        }
+
+        fn set_tangent(&mut self, space: Option<TangentSpace>, face: usize, corner: usize) {
+            if let Some(space) = space {
+                self.tangents[face * 3 + corner] = space.tangent_encoded();
+            }
+        }
+    }
+
+    // The coordinates of the picture, once the material has turned or stretched them.
+    let uvs = surface.uv_sets.get(uv_set(map))?;
+    let uvs = uvs.iter().map(|&uv| map.uv_transform.transform_point2(uv));
+    let mut corners = Corners {
+        surface,
+        uvs: uvs.collect(),
+        tangents: vec![[0.0; 4]; surface.triangles.len() * 3],
+    };
+    generate_tangents(&mut corners).ok()?;
+    Some(corners.tangents)
+}
+
+/// The set of coordinates that is used for a map: the first one instead of one that is not kept.
+fn uv_set(map: &Map) -> usize {
+    if map.uv_set < UV_SETS { map.uv_set } else { 0 }
+}
+
+/// The maps of a material in the order of the shader, with what their pixels stand for.
+fn roles(material: &Material) -> [(Option<&Map>, bool); ROLES] {
+    [
+        (material.base_color_map.as_ref(), true),
+        (material.opacity_map.as_ref(), false),
+        (material.metallic_map.as_ref(), false),
+        (material.roughness_map.as_ref(), false),
+        (material.normal_map.as_ref(), false),
+        (material.occlusion_map.as_ref(), false),
+        (material.emissive_map.as_ref(), true),
+    ]
+}
+
+/// The kind of the pixels a map reads. Opacity is often in the picture of the colour, which then
+/// is sent once.
+fn kind(map: &Map, color: bool, with_opacity: &HashSet<usize>) -> Kind {
+    match (
+        color || map.channel == Channel::Alpha,
+        with_opacity.contains(&map.texture),
+    ) {
+        (true, true) => Kind::ColorAndOpacity,
+        (true, false) => Kind::Color,
+        (false, _) => Kind::Plain,
+    }
+}
+
+/// The index of each picture by its texture and its kind.
+struct Known {
+    pictures: HashMap<(usize, Kind), usize>,
+    with_opacity: HashSet<usize>,
+}
+
+fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look {
+    let kind_of = |map: &Map, color| kind(map, color, &known.with_opacity);
+    let roles = roles(material);
+    let mut pictures = [(WHITE, [Wrap::Repeat; 2]); ROLES];
+    let mut maps = [MapValues {
+        turn: [1.0, 0.0, 0.0, 1.0],
+        shift: [0.0; 2],
+        uv_set: 0,
+        channel: 0,
+        wrap: [0; 2],
+        unused: [0; 2],
+    }; ROLES];
+    pictures[4].0 = FLAT_NORMAL;
+    for (role, (map, color)) in roles.into_iter().enumerate() {
+        let Some(map) = map else { continue };
+        if map.uv_set >= UV_SETS {
+            let what = "a texture uses a third set of coordinates or a further one: the first set \
+                        is used instead";
+            add(findings, FindingKind::NotRead, &named(material), what);
+        }
+        match known.pictures.get(&(map.texture, kind_of(map, color))) {
+            Some(&picture) => pictures[role] = (picture, map.wrap),
+            // What is missing has to be seen, but only as a colour: a checker of roughness or of
+            // bumps would be taken for the material.
+            None if role == 0 => pictures[role].0 = CHECKER,
+            None => continue,
+        }
+        let turn = map.uv_transform.matrix2;
+        maps[role] = MapValues {
+            turn: turn.to_cols_array(),
+            shift: map.uv_transform.translation.to_array(),
+            uv_set: uv_set(map) as u32,
+            channel: match map.channel {
+                Channel::Rgb | Channel::Red => 0,
+                Channel::Green => 1,
+                Channel::Blue => 2,
+                Channel::Alpha => 3,
+            },
+            wrap: map.wrap.map(|wrap| match wrap {
+                Wrap::Repeat => 0,
+                Wrap::Mirror => 1,
+                Wrap::Clamp => 2,
+            }),
+            unused: [0; 2],
+        };
+    }
+    let clear = material.transparency == Transparency::Blend || material.transmission > 0.0;
+    let cutoff = match material.transparency {
+        Transparency::Cutout(cutoff) => cutoff.max(0.0),
+        Transparency::Opaque | Transparency::Blend => -1.0,
+    };
+    let opacity = match material.transparency {
+        Transparency::Opaque => 1.0,
+        Transparency::Cutout(_) | Transparency::Blend => material.opacity,
+    };
+    if material.transparency == Transparency::Opaque {
+        pictures[1].0 = WHITE;
+    }
+    Look {
+        values: LookValues {
+            base_color: material.base_color.extend(opacity).to_array(),
+            emissive: material.emissive.extend(material.transmission).to_array(),
+            metallic: material.metallic,
+            roughness: material.roughness,
+            normal_scale: material.normal_scale,
+            occlusion: material.occlusion_strength,
+            cutoff,
+            unused: [0.0; 3],
+            maps,
+        },
+        pictures,
+        kind: match material.transparency {
+            _ if clear => LookKind::Clear,
+            Transparency::Cutout(_) => LookKind::Cutout,
+            _ => LookKind::Opaque,
+        },
+        double_sided: material.double_sided,
+    }
+}
+
+/// A name written in a file, short and without what would act on a terminal.
+fn quoted(name: &str) -> String {
+    let short: String = name.chars().take(200).collect();
+    format!("{short:?}")
+}
+
+fn named(material: &Material) -> String {
+    format!("material {}", quoted(&material.name))
+}
+
+fn add(findings: &mut Vec<Finding>, kind: FindingKind, place: &str, what: &str) {
+    let same = findings
+        .iter_mut()
+        .find(|known| known.kind == kind && known.what == what);
+    match same {
+        Some(known) => known.count += 1,
+        None => findings.push(Finding {
+            kind,
+            place: place.to_owned(),
+            what: what.to_owned(),
+            count: 1,
+        }),
+    }
+}
+
+/// Decodes what the materials use.
+fn pictures(
+    folder: &Folder,
+    model: &Model,
+    materials: &[Material],
+    limits: &Limits,
+    findings: &mut Vec<Finding>,
+) -> (Vec<Pixels>, Known) {
+    let with_opacity: HashSet<usize> = materials
+        .iter()
+        .filter(|material| material.transparency != Transparency::Opaque)
+        .filter_map(|material| material.opacity_map.as_ref())
+        .filter(|map| map.channel == Channel::Alpha)
+        .map(|map| map.texture)
+        .collect();
+    // The kinds of each texture, in the order of the materials so that findings do not move.
+    let mut wanted: Vec<(usize, Vec<Kind>)> = Vec::new();
+    let mut at = HashMap::new();
+    for (map, color) in materials.iter().flat_map(roles) {
+        let Some(map) = map else { continue };
+        let kind = kind(map, color, &with_opacity);
+        let index = *at.entry(map.texture).or_insert_with(|| {
+            wanted.push((map.texture, Vec::new()));
+            wanted.len() - 1
+        });
+        let kinds = &mut wanted[index].1;
+        if !kinds.contains(&kind) {
+            kinds.push(kind);
+        }
+    }
+
+    // One after the other, so that the same pictures are refused each time when the memory allowed
+    // is not enough. No pixel is read before.
+    let mut left = limits.memory;
+    let files: Vec<Result<File, Refused>> = wanted
+        .iter()
+        .map(|(texture, kinds)| {
+            let texture = &model.textures[*texture];
+            File::open(folder, texture, kinds.len(), limits.file, &mut left)
+        })
+        .collect();
+
+    let next = AtomicUsize::new(0);
+    let done: Vec<OnceLock<Result<Vec<Pixels>, String>>> =
+        files.iter().map(|_| OnceLock::new()).collect();
+    let work = || {
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(file) = files.get(index) else { break };
+            if let Ok(file) = file {
+                // Each index is taken once.
+                let _ = done[index].set(file.decode(&wanted[index].1));
+            }
+        }
+    };
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 1..workers.min(files.len()).min(8) {
+            scope.spawn(work);
+        }
+        work();
+    });
+
+    let mut pictures = vec![
+        Pixels::flat([255; 4]),
+        Pixels::flat([128, 128, 255, 255]),
+        Pixels::checker(),
+    ];
+    let mut known = HashMap::new();
+    for (((texture, _), file), done) in wanted.iter().zip(&files).zip(done) {
+        let reason = match (file, done.into_inner()) {
+            // The reader of the model has already said it.
+            (Err(Refused::Missing), _) => continue,
+            (Err(Refused::Because(reason)), _) => reason.clone(),
+            (Ok(_), Some(Ok(made))) => {
+                for picture in made {
+                    known.insert((*texture, picture.kind), pictures.len());
+                    pictures.push(picture);
+                }
+                continue;
+            }
+            (Ok(_), Some(Err(reason))) => reason,
+            (Ok(_), None) => unreachable!("every file that was opened is decoded"),
+        };
+        let place = format!("texture {}", quoted(&model.textures[*texture].name));
+        let what = format!("a picture cannot be shown: {reason}");
+        add(findings, FindingKind::Damaged, &place, &what);
+    }
+    let known = Known {
+        pictures: known,
+        with_opacity,
+    };
+    (pictures, known)
+}
+
+enum Refused {
+    Missing,
+    Because(String),
+}
+
+/// The file of a picture, whose size is known and accepted.
+struct File<'a> {
+    bytes: Cow<'a, [u8]>,
+    header: Header,
+}
+
+impl<'a> File<'a> {
+    fn open(
+        folder: &Folder,
+        texture: &'a Texture,
+        kinds: usize,
+        largest: u64,
+        left: &mut u64,
+    ) -> Result<Self, Refused> {
+        let is_tga = |name: &str| name.to_ascii_lowercase().ends_with(".tga");
+        let (bytes, tga) = match &texture.source {
+            TextureSource::Missing(_) => return Err(Refused::Missing),
+            TextureSource::Embedded(bytes) => (Cow::from(bytes), is_tga(&texture.name)),
+            TextureSource::File(path) => {
+                let bytes = folder
+                    .read(path, largest)
+                    .map_err(|error| Refused::Because(error.to_string()))?;
+                (Cow::from(bytes), is_tga(&path.to_string_lossy()))
+            }
+        };
+        let header = pixels::header(&bytes, tga).map_err(Refused::Because)?;
+        let memory = header.memory().saturating_mul(kinds as u64) + bytes.len() as u64;
+        *left = left.checked_sub(memory).ok_or_else(|| {
+            let (width, height) = (header.width, header.height);
+            let what = format!("its {width} x {height} pixels are more than the memory allowed");
+            Refused::Because(what)
+        })?;
+        Ok(Self { bytes, header })
+    }
+
+    fn decode(&self, kinds: &[Kind]) -> Result<Vec<Pixels>, String> {
+        let rgba = pixels::decode(&self.bytes, &self.header)?;
+        let (width, height) = (self.header.width, self.header.height);
+        let make = |&kind: &Kind| Pixels::new(width, height, rgba.clone(), kind);
+        Ok(kinds.iter().map(make).collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kassets_core::glam::{Affine2, Mat4, Vec4};
+    use kassets_core::model::Mesh;
+
+    fn map(texture: usize) -> Map {
+        Map {
+            texture,
+            channel: Channel::Rgb,
+            uv_set: 0,
+            uv_transform: Affine2::IDENTITY,
+            wrap: [Wrap::Repeat; 2],
+        }
+    }
+
+    /// A square of one metre that faces +Z, its picture upright.
+    fn square() -> Surface {
+        Surface {
+            material: Some(0),
+            positions: vec![Vec3::ZERO, Vec3::X, Vec3::new(1.0, 1.0, 0.0), Vec3::Y],
+            normals: vec![Vec3::Z; 4],
+            tangents: Vec::new(),
+            uv_sets: vec![vec![Vec2::Y, Vec2::ONE, Vec2::X, Vec2::ZERO]],
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+        }
+    }
+
+    fn model(material: Material, sources: Vec<TextureSource>) -> Model {
+        let texture = |(index, source)| Texture {
+            found: None,
+            name: format!("picture {index}"),
+            source,
+        };
+        Model {
+            parts: vec![Part {
+                name: "square".to_owned(),
+                rank: 1,
+                parent: None,
+                local: Mat4::IDENTITY,
+                world: Mat4::IDENTITY,
+                mesh: Some(0),
+            }],
+            meshes: vec![Mesh {
+                name: String::new(),
+                surfaces: vec![square()],
+            }],
+            materials: vec![material],
+            textures: sources.into_iter().enumerate().map(texture).collect(),
+            ..Model::default()
+        }
+    }
+
+    fn prepare(model: &Model, limits: &Limits) -> Prepared {
+        let home = tempfile::tempdir().unwrap();
+        Prepared::new(&Folder::open(home.path()).unwrap(), model, limits)
+    }
+
+    #[test]
+    fn a_tangent_follows_the_picture_and_its_side_goes_up() {
+        let shape = Shape::new(&square(), Some(&map(0)));
+        assert_eq!((shape.vertices.len(), shape.triangles.len()), (4, 2));
+        for vertex in &shape.vertices {
+            let tangent = Vec4::from_slice(&vertex[6..10]);
+            assert!((tangent.truncate() - Vec3::X).length() < 1e-5, "{tangent}");
+            let up = Vec3::Z.cross(tangent.truncate()) * tangent.w;
+            assert!((up - Vec3::Y).length() < 1e-5, "{tangent}");
+        }
+        // Without a normal map nothing is computed.
+        let shape = Shape::new(&square(), None);
+        assert!(shape.vertices.iter().all(|v| v[6..10] == [0.0; 4]));
+    }
+
+    #[test]
+    fn a_picture_that_fails_is_reported_and_seen() {
+        let material = Material {
+            base_color_map: Some(map(0)),
+            roughness_map: Some(map(1)),
+            normal_map: Some(map(2)),
+            ..Material::default()
+        };
+        let sources = vec![
+            TextureSource::Embedded(b"not a picture".to_vec()),
+            TextureSource::Embedded(b"nor this one".to_vec()),
+            TextureSource::Missing("gone.png".to_owned()),
+        ];
+        let prepared = prepare(&model(material, sources), &Limits::default());
+        let look = &prepared.materials[0];
+        assert_eq!(look.pictures[0].0, CHECKER);
+        assert_eq!(look.pictures[3].0, WHITE);
+        assert_eq!(look.pictures[4].0, FLAT_NORMAL);
+        // The missing one was reported by the reader of the model.
+        assert_eq!(prepared.findings.len(), 1, "{:?}", prepared.findings);
+        let finding = &prepared.findings[0];
+        assert_eq!(finding.kind, FindingKind::Damaged);
+        assert_eq!(finding.place, "texture \"picture 0\"");
+        assert_eq!(finding.count, 2);
+    }
+
+    #[test]
+    fn a_picture_over_the_memory_allowed_is_not_decoded() {
+        // The head of a PNG of 30,000 x 30,000 pixels, with almost nothing behind it.
+        let mut bytes = Vec::new();
+        let encoder = png::Encoder::new(&mut bytes, 30_000, 30_000);
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_chunk(png::chunk::IDAT, &[0; 8]).unwrap();
+        drop(writer);
+        let material = Material {
+            base_color_map: Some(map(0)),
+            ..Material::default()
+        };
+        let model = model(material, vec![TextureSource::Embedded(bytes)]);
+        let prepared = prepare(&model, &Limits::default());
+        assert_eq!(prepared.findings.len(), 1);
+        let what = &prepared.findings[0].what;
+        assert!(what.contains("30000 x 30000"), "{what}");
+        assert_eq!(prepared.materials[0].pictures[0].0, CHECKER);
+    }
+
+    #[test]
+    fn a_flat_or_mirrored_part_keeps_its_normals() {
+        let place = |world| {
+            place(&Part {
+                name: String::new(),
+                rank: 1,
+                parent: None,
+                local: world,
+                world,
+                mesh: None,
+            })
+        };
+        let normal = |place: [f32; PLACE_FLOATS], n: Vec3| {
+            let row = |at: usize| Vec3::from_slice(&place[at..]).dot(n);
+            Vec3::new(row(12), row(16), row(20)).normalize()
+        };
+        let mirrored = place(Mat4::from_scale(Vec3::new(-2.0, 1.0, 1.0)));
+        assert_eq!(mirrored[15], -1.0);
+        assert!((normal(mirrored, Vec3::X) - Vec3::NEG_X).length() < 1e-5);
+        assert!((normal(mirrored, Vec3::Z) - Vec3::Z).length() < 1e-5);
+        let flat = place(Mat4::from_scale(Vec3::new(1.0, 1.0, 0.0)));
+        assert!((normal(flat, Vec3::Z) - Vec3::Z).length() < 1e-5);
+    }
+}

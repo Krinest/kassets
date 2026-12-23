@@ -44,6 +44,16 @@ pub enum FindingKind {
     Ambiguous,
     /// The search for textures reached a limit before it saw the whole folder.
     SearchStopped,
+    /// A material has a picture, and a surface has no texture coordinates to put it with.
+    NoUvs,
+    /// The model is under a centimetre.
+    TooSmall,
+    /// The model is over a kilometre.
+    TooBig,
+    /// The file holds an animation and no mesh: nothing to show, and nothing wrong with it.
+    AnimationOnly,
+    /// No triangle is shown.
+    NothingShown,
 }
 
 impl FindingKind {
@@ -58,7 +68,12 @@ impl FindingKind {
             | Self::Damaged
             | Self::NoNormals
             | Self::Ambiguous
-            | Self::SearchStopped => false,
+            | Self::SearchStopped
+            | Self::NoUvs
+            | Self::TooSmall
+            | Self::TooBig
+            | Self::AnimationOnly
+            | Self::NothingShown => false,
         }
     }
 }

@@ -74,9 +74,17 @@ fn choose(driver: Driver, types: &[DeviceType]) -> Option<usize> {
 /// Why nothing could be drawn.
 #[derive(Debug)]
 pub enum Error {
-    NoAdapter { driver: Driver, found: Vec<String> },
+    NoAdapter {
+        driver: Driver,
+        found: Vec<String>,
+    },
     Device(String),
-    Size { width: u32, height: u32 },
+    Size {
+        width: u32,
+        height: u32,
+    },
+    /// The device has no memory left for what was asked.
+    Memory(String),
     Read(String),
 }
 
@@ -98,12 +106,23 @@ impl fmt::Display for Error {
             Self::Size { width, height } => {
                 write!(f, "this device cannot draw a picture of {width} x {height}")
             }
+            Self::Memory(reason) => write!(f, "the graphics device has no memory left: {reason}"),
             Self::Read(reason) => write!(f, "the picture cannot be read back: {reason}"),
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+/// Makes things on the device, or says that its memory is full.
+pub(crate) fn with_memory<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, Error> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let made = make();
+    match pollster::block_on(scope.pop()) {
+        Some(error) => Err(Error::Memory(error.to_string())),
+        None => Ok(made),
+    }
+}
 
 #[cfg(test)]
 mod tests {
