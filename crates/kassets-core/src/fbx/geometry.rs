@@ -91,7 +91,7 @@ impl Reader<'_> {
             let slot = mesh.face_material.get(index).map_or(0, |&s| s as usize);
             let slot = first.get(slot).copied().unwrap_or(usize::MAX);
             let corners = by_slot.entry(slot).or_default();
-            for &[a, b, c] in cut[..count * 3].as_chunks().0 {
+            for &[a, b, c] in cut[..count * 3].as_chunks::<3>().0 {
                 // Seen in a mirror, a triangle turns the other way.
                 corners.extend(if mirrored { [a, c, b] } else { [a, b, c] });
             }
