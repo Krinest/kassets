@@ -3,6 +3,7 @@
 
 mod version;
 
+use std::cmp::Reverse;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, IsTerminal, Write};
@@ -261,7 +262,7 @@ fn changes(
         // The version asked for by name says its own, whatever the channel.
         .filter(|release| release.version.is_in(channel) || release.version == to)
         .collect();
-    newer.sort_by(|a, b| b.version.cmp(&a.version));
+    newer.sort_by_key(|release| Reverse(release.version));
     let mut subjects: Vec<String> = Vec::new();
     for subject in newer.iter().flat_map(|release| &release.changes) {
         if !subjects.contains(subject) {
