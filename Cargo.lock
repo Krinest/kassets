@@ -331,6 +331,10 @@ dependencies = [
 [[package]]
 name = "kassets"
 version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "kassets-core"
