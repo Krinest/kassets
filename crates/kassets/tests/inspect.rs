@@ -90,10 +90,7 @@ fn inspect_says_the_chair_in_text() {
     let output = run(&demo(), &["inspect", "chair.glb"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let report = text(&output.stdout);
-    assert!(report.contains("0.684 × 0.671 × 1.057 m (width × depth × height)"));
-    assert!(report.contains("29096"));
-    assert!(report.contains("armrest_left"));
-    assert!(report.contains("brushed_metal"));
+    assert_eq!(report, include_str!("kept/chair.txt"));
     assert!(!report.contains('\u{1b}'), "no colour");
 }
 
