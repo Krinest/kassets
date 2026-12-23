@@ -2,8 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use std::collections::HashMap;
+
 use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde_json::Value;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -124,6 +127,8 @@ pub struct MaterialExtensions {
     pub transmission: Option<Transmission>,
     #[serde(rename = "KHR_materials_emissive_strength")]
     pub emissive_strength: Option<EmissiveStrength>,
+    #[serde(flatten)]
+    pub other: HashMap<String, Value>,
 }
 
 #[derive(Deserialize)]

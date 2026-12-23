@@ -31,6 +31,10 @@ pub enum FindingKind {
     Damaged,
     /// The model has no normals: they were computed.
     NoNormals,
+    /// Several files could be a texture: none is used.
+    Ambiguous,
+    /// The search for textures reached a limit before it saw the whole folder.
+    SearchStopped,
 }
 
 /// Why a model could not be read.

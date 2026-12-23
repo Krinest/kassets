@@ -23,6 +23,7 @@ mkdir -p ~/.local/bin && gh release download "$tag" -R Krinest/kassets -p '*.tar
 `ka --version` says which one is installed.
 
 - [What Kassets is and the decisions behind it](docs/design.md)
+- [How textures are found](docs/textures.md)
 - [How to work in this repository](AGENTS.md)
 - [Versions and betas](docs/releases.md)
 

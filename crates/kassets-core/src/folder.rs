@@ -1,9 +1,11 @@
 //! The opened folder: the only place files are read from.
 
+use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use percent_encoding::percent_decode_str;
 
@@ -11,6 +13,22 @@ use percent_encoding::percent_decode_str;
 #[derive(Clone, Debug)]
 pub struct Folder {
     root: PathBuf,
+    /// How many entries a search sees, and how many folders deep it goes.
+    most_entries: usize,
+    deepest: usize,
+    /// The folders already listed, shared by the clones: many models are read from one folder,
+    /// which may be a whole home or a network disk.
+    listed: Arc<Mutex<HashMap<PathBuf, Arc<Listing>>>>,
+}
+
+/// What a folder held when it was first listed, sorted.
+#[derive(Debug, Default)]
+pub(crate) struct Listing {
+    pub files: Vec<PathBuf>,
+    folders: Vec<PathBuf>,
+    /// It holds more than a search sees: none of it is given, as which part would be read first
+    /// depends on the disk.
+    pub too_many: bool,
 }
 
 /// Why a file of the folder is not read.
@@ -62,7 +80,65 @@ impl Folder {
         if !root.is_dir() {
             return Err(io::ErrorKind::NotADirectory.into());
         }
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            most_entries: 100_000,
+            deepest: 16,
+            listed: Arc::default(),
+        })
+    }
+
+    /// The same folder, where a search for textures sees at most `entries` files and folders, and
+    /// goes at most `depth` folders down.
+    pub fn searching_at_most(self, entries: usize, depth: usize) -> Self {
+        Self {
+            most_entries: entries,
+            deepest: depth,
+            listed: Arc::default(),
+            ..self
+        }
+    }
+
+    pub(crate) fn search_limits(&self) -> (usize, usize) {
+        (self.most_entries, self.deepest)
+    }
+
+    /// What is directly in a folder of the opened one. It is read from the disk once: open the
+    /// folder again to see what was added since.
+    pub(crate) fn list(&self, folder: &Path) -> Arc<Listing> {
+        // A panic cannot leave the map half written.
+        let mut listed = self.listed.lock().unwrap_or_else(PoisonError::into_inner);
+        let listing = listed.entry(folder.to_owned());
+        listing
+            .or_insert_with(|| Arc::new(listing_of(folder, self.most_entries)))
+            .clone()
+    }
+
+    /// The files under a folder, itself included, the nearest first. The flag says that a limit
+    /// was reached and that some were not seen. No link to a folder is followed, and no hidden
+    /// folder is entered.
+    pub(crate) fn walk(&self, from: &Path) -> (Vec<PathBuf>, bool) {
+        let mut files = Vec::new();
+        let mut cut = false;
+        let mut left = self.most_entries;
+        let mut next = VecDeque::from([(from.to_owned(), 0)]);
+        while let Some((folder, depth)) = next.pop_front() {
+            let listing = self.list(&folder);
+            let seen = listing.files.len() + listing.folders.len();
+            if listing.too_many || seen > left {
+                cut = true;
+                break;
+            }
+            left -= seen;
+            files.extend_from_slice(&listing.files);
+            if depth < self.deepest {
+                let folders = listing.folders.iter();
+                next.extend(folders.map(|folder| (folder.clone(), depth + 1)));
+            } else {
+                cut |= !listing.folders.is_empty();
+            }
+        }
+        (files, cut)
     }
 
     /// The real path of the folder.
@@ -127,6 +203,35 @@ impl Folder {
         file.take(most).read_to_end(&mut bytes)?;
         Ok(bytes)
     }
+}
+
+/// A folder that cannot be read holds nothing.
+fn listing_of(folder: &Path, most: usize) -> Listing {
+    let mut listing = Listing::default();
+    let Ok(entries) = fs::read_dir(folder) else {
+        return listing;
+    };
+    for (seen, entry) in entries.enumerate() {
+        if seen == most {
+            return Listing {
+                too_many: true,
+                ..Listing::default()
+            };
+        }
+        let Ok(entry) = entry else { continue };
+        // The type of the entry itself: a link to a folder is not a folder here.
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if !kind.is_dir() {
+            listing.files.push(entry.path());
+        } else if !entry.file_name().as_encoded_bytes().starts_with(b".") {
+            listing.folders.push(entry.path());
+        }
+    }
+    listing.files.sort();
+    listing.folders.sort();
+    listing
 }
 
 /// The `http` of `http://…`. A drive, `C:`, looks like one.
