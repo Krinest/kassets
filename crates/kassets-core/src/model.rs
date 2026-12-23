@@ -261,11 +261,16 @@ impl Model {
         let mut at = Some(part);
         while let Some(index) = at {
             let part = &self.parts[index];
-            steps.push(key(&part.name, part.rank));
+            steps.push(self.part_step(part));
             at = part.parent;
         }
         steps.reverse();
         steps.join("/")
+    }
+
+    /// The last step of the path of a part.
+    pub(crate) fn part_step(&self, part: &Part) -> String {
+        key(&part.name, part.rank)
     }
 
     /// The part a path names, if the model still has it.

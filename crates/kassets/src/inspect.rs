@@ -1,0 +1,247 @@
+//! `ka inspect`: what a model contains.
+
+use std::fs;
+use std::path::Path;
+
+use kassets_core::facts::{self, Facts, MaterialFacts, PartFacts, TextureFacts};
+use kassets_core::folder::FolderError;
+use kassets_core::{Finding, Folder, Limits, read_model};
+use serde::Serialize;
+
+use crate::output::{self, Code, Failure, shown};
+
+#[derive(Serialize)]
+struct Inspection {
+    /// From the opened folder.
+    model: String,
+    #[serde(flatten)]
+    facts: Facts,
+}
+
+pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> {
+    let (folder, real) = open(model, folder)?;
+    let reading = read_model(&folder, model, &Limits::default())?;
+    let inspection = Inspection {
+        model: facts::relative(&folder, &real),
+        facts: Facts::of(model, &reading, &folder)?,
+    };
+    let findings = &inspection.facts.findings;
+    let code = if findings.iter().any(|finding| finding.kind.is_error()) {
+        Code::ModelErrors
+    } else {
+        Code::Done
+    };
+    if !json {
+        return Ok(output::print(&text(&inspection), code));
+    }
+    let file = model.to_string_lossy();
+    for finding in findings {
+        let message = counted(finding);
+        output::message_line("warning", Some(&file), Some(&finding.place), &message);
+    }
+    Ok(output::print_document(&inspection, code))
+}
+
+/// The folder to open for a model, and the real path of the model in it.
+fn open(model: &Path, folder: Option<&Path>) -> Result<(Folder, std::path::PathBuf), Failure> {
+    let unreadable = |file: &Path, error: FolderError| Failure::unreadable(file, error.to_string());
+    let real = fs::canonicalize(model).map_err(|e| unreadable(model, e.into()))?;
+    // The folder of a file always exists: only the root of the disk has none.
+    let root = folder.or_else(|| real.parent()).unwrap_or(&real);
+    let folder = Folder::open(root).map_err(|e| unreadable(root, e.into()))?;
+    match folder.locate(&real) {
+        Ok(real) => Ok((folder, real)),
+        Err(FolderError::Outside) => Err(Failure::usage_of(
+            model,
+            "the model is not in the folder given by --folder",
+        )),
+        Err(error) => Err(unreadable(model, error)),
+    }
+}
+
+fn counted(finding: &Finding) -> String {
+    match finding.count {
+        1 => finding.what.clone(),
+        count => format!("{} (in {count} places)", finding.what),
+    }
+}
+
+/// The text form. No colour: it reads the same in a terminal and in a file.
+fn text(inspection: &Inspection) -> String {
+    let facts = &inspection.facts;
+    let mut lines = vec![shown(&inspection.model)];
+    let size = match facts.size_m {
+        Some(size) => format!(
+            "{:.3} × {:.3} × {:.3} m (width × depth × height)",
+            size.width, size.depth, size.height
+        ),
+        None => "nothing is shown".into(),
+    };
+    lines.push(format!("size       {size}"));
+    lines.push(format!("triangles  {}", facts.triangles));
+
+    section(&mut lines, "parts", facts.parts.len(), tree(&facts.parts));
+    let materials = facts.materials.iter().map(material).collect();
+    section(
+        &mut lines,
+        "materials",
+        facts.materials.len(),
+        table(materials),
+    );
+
+    let missing = facts.textures.iter().filter(|t| t.source == "missing");
+    let missing = missing.count();
+    let title = format!(
+        "textures: {} found, {missing} missing",
+        facts.textures.len() - missing
+    );
+    lines.push(String::new());
+    lines.push(title);
+    lines.extend(table(facts.textures.iter().map(texture).collect()));
+
+    if !facts.findings.is_empty() {
+        let findings = facts.findings.iter().map(|finding| {
+            let place = match finding.place.as_str() {
+                "" => String::new(),
+                place => format!("{}: ", shown(place)),
+            };
+            format!("  {place}{}", shown(&counted(finding)))
+        });
+        section(
+            &mut lines,
+            "warnings",
+            facts.findings.len(),
+            findings.collect(),
+        );
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+fn section(lines: &mut Vec<String>, title: &str, count: usize, rows: Vec<String>) {
+    lines.push(String::new());
+    lines.push(format!("{title} ({count})"));
+    lines.extend(rows);
+}
+
+/// Indented rows, their columns aligned.
+fn table(rows: Vec<Vec<String>>) -> Vec<String> {
+    // A very long name does not push every other line away.
+    const WIDEST: usize = 48;
+    let mut widths: Vec<usize> = Vec::new();
+    for row in &rows {
+        widths.resize(widths.len().max(row.len()), 0);
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = (*width).max(cell.chars().count().min(WIDEST));
+        }
+    }
+    let line = |row: Vec<String>| {
+        let mut line = String::new();
+        for (cell, &width) in row.iter().zip(&widths) {
+            line.push_str(&format!("  {cell:<width$}"));
+        }
+        line.trim_end().to_owned()
+    };
+    rows.into_iter().map(line).collect()
+}
+
+/// The parts, each one under its parent.
+fn tree(parts: &[PartFacts]) -> Vec<String> {
+    // Deeper than this, the indentation stops growing.
+    const DEEPEST: usize = 16;
+    let index: std::collections::HashMap<&str, usize> = parts
+        .iter()
+        .enumerate()
+        .map(|(index, part)| (part.path.as_str(), index))
+        .collect();
+    let mut children = vec![Vec::new(); parts.len()];
+    let mut next = Vec::new();
+    for (at, part) in parts.iter().enumerate().rev() {
+        match part.parent.as_deref().and_then(|path| index.get(path)) {
+            Some(&parent) => children[parent].push(at),
+            None => next.push((at, 0)),
+        }
+    }
+    // Without recursion: a file may nest its parts very deep.
+    let mut rows = Vec::with_capacity(parts.len());
+    while let Some((at, depth)) = next.pop() {
+        let part = &parts[at];
+        // The last step of the path tells apart those of the same name.
+        let step = part.path.rsplit('/').next().unwrap_or_default();
+        let step = step
+            .replace("~2", "#")
+            .replace("~1", "/")
+            .replace("~0", "~");
+        let materials: Vec<_> = part.materials.iter().map(|key| shown(key)).collect();
+        rows.push(vec![
+            format!("{}{}", "  ".repeat(depth.min(DEEPEST)), shown(&step)),
+            part.triangles.to_string(),
+            materials.join(", "),
+        ]);
+        next.extend(children[at].iter().map(|&child| (child, depth + 1)));
+    }
+    table(rows)
+}
+
+fn material(material: &MaterialFacts) -> Vec<String> {
+    let textures = material.textures;
+    let roles = [
+        ("colour", textures.base_color),
+        ("metallic", textures.metallic),
+        ("roughness", textures.roughness),
+        ("normal", textures.normal),
+        ("occlusion", textures.occlusion),
+        ("opacity", textures.opacity),
+        ("emissive", textures.emissive),
+    ];
+    let mapped: Vec<_> = roles
+        .iter()
+        .filter_map(|(role, texture)| texture.map(|_| *role))
+        .collect();
+    let mut has = vec![match mapped.len() {
+        0 => "no texture".to_owned(),
+        _ => format!("textures: {}", mapped.join(", ")),
+    }];
+    // A value that a texture gives says nothing on its own.
+    if textures.metallic.is_none() {
+        has.push(format!("metallic {:.2}", material.metallic));
+    }
+    if textures.roughness.is_none() {
+        has.push(format!("roughness {:.2}", material.roughness));
+    }
+    if material.transparency != "opaque" {
+        has.push(material.transparency.to_owned());
+    }
+    if material.transmission > 0.0 {
+        has.push(format!("transmission {:.2}", material.transmission));
+    }
+    if material.emissive != [0.0; 3] {
+        has.push("emits light".to_owned());
+    }
+    if material.double_sided {
+        has.push("double sided".to_owned());
+    }
+    vec![shown(&material.key), has.join("; ")]
+}
+
+fn texture(texture: &TextureFacts) -> Vec<String> {
+    // Where the model says is what is expected: only the other ways are said.
+    let state = match (texture.source, texture.found) {
+        ("missing", _) => "missing",
+        (_, Some("name")) => "found by name",
+        (_, Some("role")) => "found by role",
+        _ => "found",
+    };
+    let place = texture.path.as_deref().or(texture.named.as_deref());
+    let place = place.unwrap_or(if texture.source == "embedded" {
+        "in the model"
+    } else {
+        "no file is named"
+    });
+    vec![
+        texture.index.to_string(),
+        state.to_owned(),
+        shown(place),
+        shown(&texture.name),
+    ]
+}
