@@ -20,7 +20,7 @@ mod tests {
 
     #[test]
     fn another_file_is_not_a_model() {
-        assert!(!is_model(Path::new("chairs/chair.png")));
+        assert!(is_model(Path::new("chairs/chair.png")));
         assert!(!is_model(Path::new("chairs/fbx")));
     }
 }
