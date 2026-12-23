@@ -125,11 +125,16 @@ pub fn map(texture: usize, channel: Channel) -> Map {
 
 /// A square picture held by the model.
 pub fn texture(side: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Texture {
-    let rgba: Vec<u8> = (0..side * side)
-        .flat_map(|at| pixel(at % side, at / side))
+    wide_texture(side, side, pixel)
+}
+
+/// The same, of any size.
+pub fn wide_texture(width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Texture {
+    let rgba: Vec<u8> = (0..width * height)
+        .flat_map(|at| pixel(at % width, at / width))
         .collect();
     let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, side, side);
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     let mut writer = encoder.write_header().unwrap();

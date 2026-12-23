@@ -677,23 +677,27 @@ mod tests {
     }
 
     #[test]
-    fn a_picture_over_the_memory_allowed_is_not_decoded() {
-        // The head of a PNG of 30,000 x 30,000 pixels, with almost nothing behind it.
-        let mut bytes = Vec::new();
-        let encoder = png::Encoder::new(&mut bytes, 30_000, 30_000);
-        let mut writer = encoder.write_header().unwrap();
-        writer.write_chunk(png::chunk::IDAT, &[0; 8]).unwrap();
-        drop(writer);
-        let material = Material {
-            base_color_map: Some(map(0)),
-            ..Material::default()
-        };
-        let model = model(material, vec![TextureSource::Embedded(bytes)]);
-        let prepared = prepare(&model, &Limits::default());
-        assert_eq!(prepared.findings.len(), 1);
-        let what = &prepared.findings[0].what;
-        assert!(what.contains("30000 x 30000"), "{what}");
-        assert_eq!(prepared.materials[0].pictures[0].0, CHECKER);
+    fn an_image_that_unpacks_to_a_huge_size_is_refused() {
+        // Too many pixels, then few enough but on one line.
+        for (width, height) in [(30_000, 30_000), (1, 100_000_000)] {
+            // The head of a PNG, with almost nothing behind it.
+            let mut bytes = Vec::new();
+            let encoder = png::Encoder::new(&mut bytes, width, height);
+            let mut writer = encoder.write_header().unwrap();
+            writer.write_chunk(png::chunk::IDAT, &[0; 8]).unwrap();
+            drop(writer);
+            let material = Material {
+                base_color_map: Some(map(0)),
+                ..Material::default()
+            };
+            let model = model(material, vec![TextureSource::Embedded(bytes)]);
+            let prepared = prepare(&model, &Limits::default());
+            assert_eq!(prepared.findings.len(), 1);
+            let what = &prepared.findings[0].what;
+            let size = format!("its {width} x {height} pixels are more than");
+            assert!(what.contains(&size), "{what}");
+            assert_eq!(prepared.materials[0].pictures[0].0, CHECKER);
+        }
     }
 
     #[test]

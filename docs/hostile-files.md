@@ -18,6 +18,7 @@ means a file that is broken, or made to do harm.
 | Time, for an FBX | 60 seconds | See below |
 | Different findings | 100,000 | The rest is counted, not listed |
 | Search for textures | 100,000 files, 16 folders deep, a million looks | See [textures](textures.md) |
+| Pixels of the pictures | The memory of a model again, for all of them, and 65,536 on a side | Known before one is decoded. A decoder may hold about three times that for a moment, by estimate. One larger than the graphics card takes is shown smaller |
 | Paths of the parts, in what `inspect` gives | 16 MiB | A name counts for each part under it |
 
 `Limits` holds those that a caller can change.
