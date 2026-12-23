@@ -378,8 +378,10 @@ fn materials() -> Model {
             [r, g, b, 255]
         }),
         texture(64, |x, y| {
-            let hole = (x as f32 - 31.5).hypot(y as f32 - 31.5) < 18.0;
-            [230, 150, 40, if hole { 0 } else { 255 }]
+            let away = (x as f32 - 31.5).hypot(y as f32 - 31.5) - 18.0;
+            // Its edge is as soft as a drawing program makes it.
+            let there = (away / 4.0 + 0.5).clamp(0.0, 1.0);
+            [230, 150, 40, (there * 255.0).round() as u8]
         }),
     ];
     made
@@ -438,6 +440,8 @@ fn how_long_a_picture_takes() {
 fn look() {
     let gpu = gpu();
     let _ = std::panic::catch_unwind(how_long_a_picture_takes);
+    let _ = std::panic::catch_unwind(the_chair_looks_like_the_kept_picture);
+    let _ = std::panic::catch_unwind(the_materials_look_like_the_kept_picture);
     let folder =
         Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../target/image-tests");
     std::fs::create_dir_all(&folder).unwrap();
@@ -466,7 +470,7 @@ fn look() {
     save(&mut renderer, &scene, "seat-smooth", r);
     let nearer = Camera {
         target: Vec3::new(0.1, 0.45, 0.15),
-        distance: 0.18,
+        distance: 0.05,
         ..close
     };
     r.camera = nearer;
