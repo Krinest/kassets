@@ -224,7 +224,8 @@ fn an_animation_without_a_mesh_is_a_calm_warning() {
     // A text file states its version in its first line.
     let fbx = "; FBX 7.4.0 project file\n\
         FBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 7400\n}\n\
-        Objects:  {\n\tAnimationStack: 100, \"AnimStack::walk\", \"\" {\n\t}\n}\n\
+        Objects:  {\n\tAnimationStack: 100, \"AnimStack::walk\", \"\" {\n\t}\n\
+        \tAnimationCurve: 200, \"AnimCurve::\", \"\" {\n\t}\n}\n\
         Connections:  {\n}\n";
     let folder = folder(&[("walk.gltf", gltf.to_string()), ("run.fbx", fbx.into())]);
 
@@ -239,6 +240,8 @@ fn an_animation_without_a_mesh_is_a_calm_warning() {
         let findings = model["findings"].as_array().unwrap();
         assert!(findings.iter().any(|f| f["kind"] == "animation_only"));
         assert!(!findings.iter().any(|f| f["kind"] == "nothing_shown"));
+        // As every exported animation has: the line above must still gather them.
+        assert!(findings.iter().any(|f| f["place"] == "animations"));
     }
 }
 
