@@ -152,7 +152,7 @@ fn read(path: &Path) -> io::Result<Picture> {
     })
 }
 
-fn write(path: &Path, picture: &Picture) {
+pub fn write(path: &Path, picture: &Picture) {
     let file = io::BufWriter::new(fs::File::create(path).unwrap());
     let mut encoder = png::Encoder::new(file, picture.width, picture.height);
     encoder.set_color(png::ColorType::Rgba);
