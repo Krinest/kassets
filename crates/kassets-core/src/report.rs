@@ -158,6 +158,15 @@ impl Findings {
         });
     }
 
+    /// Puts others after these. No two readings of one thing say the same sentence.
+    pub fn append(&mut self, others: Findings) {
+        for finding in others.list {
+            let key = (finding.kind, finding.what.clone());
+            self.known.insert(key, self.list.len());
+            self.list.push(finding);
+        }
+    }
+
     pub fn into_vec(self) -> Vec<Finding> {
         self.list
     }

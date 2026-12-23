@@ -281,7 +281,9 @@ fn inspect_says_how_a_texture_was_found() {
 
     let found = document(&run(folder.path(), &["inspect", "model.gltf", "--json"]));
     assert_eq!(found["textures"][0]["found"], "name");
-    assert_eq!(found["findings"], json!([]));
+    // Only what there is to say of the geometry: the texture is no warning.
+    assert_eq!(found["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(found["findings"][0]["kind"], "no_normals");
 
     let output = run(folder.path(), &["inspect", "model.gltf"]);
     assert!(text(&output.stdout).contains("found by name"));

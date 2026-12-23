@@ -49,10 +49,12 @@ pub(crate) fn file_name(path: &str) -> &str {
 pub(crate) fn complete(draft: Draft, folder: &Folder, file: &Path) -> Reading {
     let Draft {
         mut model,
-        mut findings,
+        findings: of_reader,
         lost,
         bare,
     } = draft;
+    // What is said of the textures comes first: it is what is looked for.
+    let mut findings = Findings::default();
     let here = file.parent().unwrap_or(folder.root());
     let mut search = Search::new(folder, here);
     for lost in lost {
@@ -67,6 +69,7 @@ pub(crate) fn complete(draft: Draft, folder: &Folder, file: &Path) -> Reading {
         );
         findings.add(FindingKind::SearchStopped, "", what);
     }
+    findings.append(of_reader);
     Reading {
         model,
         findings: findings.into_vec(),
