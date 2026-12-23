@@ -95,6 +95,55 @@ fn inspect_says_the_chair_in_text() {
 }
 
 #[test]
+fn inspect_reads_the_chair_in_fbx_too() {
+    let facts = |file: &str| {
+        let output = run(&demo(), &["inspect", file, "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        document(&output)
+    };
+    let (glb, fbx) = (facts("chair.glb"), facts("chair.fbx"));
+    for side in ["width", "depth", "height"] {
+        let metres = |found: &Value| found["size_m"][side].as_f64().unwrap();
+        assert!((metres(&glb) - metres(&fbx)).abs() < 1e-4, "{side}");
+    }
+    assert_eq!(fbx["triangles"], glb["triangles"]);
+    // Two formats need not list brothers in the same order.
+    let parts = |found: &Value| {
+        let parts = found["parts"].as_array().unwrap().iter();
+        let mut parts: Vec<_> = parts
+            .map(|part| (part["path"].to_string(), part["triangles"].as_u64()))
+            .collect();
+        parts.sort();
+        parts
+    };
+    assert_eq!(parts(&fbx), parts(&glb));
+}
+
+#[test]
+fn a_finding_without_a_place_shows_none() {
+    let folder = TempDir::new().unwrap();
+    // A version nobody knows is said of the file as a whole.
+    let model = "; FBX 7.4.0 project file\n\
+        FBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 8000\n}\n\
+        Objects:  {\n}\nConnections:  {\n}\n";
+    fs::write(folder.path().join("new.fbx"), model).unwrap();
+
+    let output = run(folder.path(), &["inspect", "new.fbx", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = &document(&output)["findings"][0];
+    assert_eq!(found["kind"], "not_read");
+    assert_eq!(found["place"], Value::Null);
+    let message = found["message"].as_str().unwrap();
+    let said = text(&output.stderr);
+    let line = format!("warning: new.fbx: {message}\n");
+    assert!(said.contains(&line), "{said}");
+
+    let output = run(folder.path(), &["inspect", "new.fbx"]);
+    let report = text(&output.stdout);
+    assert!(report.contains(&format!("\n  {message}\n")), "{report}");
+}
+
+#[test]
 fn an_unreadable_file_exits_3_and_is_named() {
     let folder = TempDir::new().unwrap();
     let more = json!({"buffers": [{"byteLength": 36, "uri": "gone.bin"}]});
@@ -127,7 +176,7 @@ fn a_model_with_errors_exits_1_and_says_where() {
     let folder = TempDir::new().unwrap();
     let model = gltf(json!([{"mesh": 7}]), json!({}));
     fs::write(folder.path().join("wrong.gltf"), model).unwrap();
-    fs::write(folder.path().join("chair.fbx"), "not read yet").unwrap();
+    fs::write(folder.path().join("chair.fbx"), "this is not an FBX file").unwrap();
 
     let output = run(folder.path(), &["inspect", "wrong.gltf", "--json"]);
     assert_eq!(output.status.code(), Some(1));

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;
 
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
 use crate::folder::FolderError;
 
@@ -13,13 +13,18 @@ use crate::folder::FolderError;
 pub struct Finding {
     pub kind: FindingKind,
     /// Where in the file, in its own words: `meshes[2].primitives[0]`. The first place when the
-    /// same thing is true of several.
+    /// same thing is true of several. Empty when the reader knows none.
+    #[serde(serialize_with = "or_null")]
     pub place: String,
     /// A plain sentence.
     #[serde(rename = "message")]
     pub what: String,
     /// In how many places.
     pub count: usize,
+}
+
+fn or_null<S: Serializer>(place: &str, serializer: S) -> Result<S::Ok, S::Error> {
+    (!place.is_empty()).then_some(place).serialize(serializer)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]

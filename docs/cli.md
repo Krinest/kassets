@@ -15,7 +15,7 @@ wrong command. A model reached through a link counts where it really is.
 
 ## `inspect`
 
-Says what a model contains: its size in metres, its triangles, its parts, its materials, its
+Says what a model (FBX, GLB or glTF) contains: its size in metres, its triangles, its parts, its materials, its
 textures found and missing, and the warnings.
 
 ## Exit codes
@@ -74,4 +74,4 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one) |
-| `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`), `place`, `message`, `count` (how many places) |
+| `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`), `place` (or `null`), `message`, `count` (how many places) |

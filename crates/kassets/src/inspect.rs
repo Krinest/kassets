@@ -100,10 +100,13 @@ fn text(inspection: &Inspection) -> String {
     lines.extend(table(facts.textures.iter().map(texture).collect()));
 
     if !facts.findings.is_empty() {
-        let findings = facts
-            .findings
-            .iter()
-            .map(|finding| format!("  {}: {}", shown(&finding.place), shown(&counted(finding))));
+        let findings = facts.findings.iter().map(|finding| {
+            let place = match finding.place.as_str() {
+                "" => String::new(),
+                place => format!("{}: ", shown(place)),
+            };
+            format!("  {place}{}", shown(&counted(finding)))
+        });
         section(
             &mut lines,
             "warnings",

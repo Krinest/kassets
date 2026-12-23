@@ -29,7 +29,7 @@ struct Cli {
 enum Command {
     /// Say what a model contains: size, parts, materials, textures, triangles
     Inspect {
-        /// The model: GLB or glTF
+        /// The model: FBX, GLB or glTF
         model: PathBuf,
         /// The folder files may be read from, when the textures are not beside the model
         /// [default: the folder of the model]

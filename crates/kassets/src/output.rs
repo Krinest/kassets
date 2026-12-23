@@ -156,7 +156,8 @@ fn written(code: Code, write: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> 
 /// One line on the error output: `warning: file: place: message`.
 pub fn message_line(level: &str, file: Option<&str>, place: Option<&str>, message: &str) {
     let mut line = format!("{level}: ");
-    for part in [file, place].into_iter().flatten() {
+    let known = [file, place].into_iter().flatten();
+    for part in known.filter(|part| !part.is_empty()) {
         line.push_str(&shown(part));
         line.push_str(": ");
     }
