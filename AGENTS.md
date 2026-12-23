@@ -32,6 +32,19 @@ artifact.** Work as if this repository were public.
 Only `cargo fmt` and `cargo generate-lockfile` run
 there. CI builds and tests; the binary to try is downloaded from it.
 
+- `verify` is the check to read: green when everything that had to run is. Its summary gives the
+  time of each job and the step that failed.
+- `tools/ci-scope.sh` decides what is built: nothing for documents, the core alone for
+  `crates/kassets-core/`, everything for any other path.
+- A title corrected after a red run: `gh run rerun <id> --failed`. A title changed after a green one
+  is judged by the check `title`.
+- One test, or one binary, from a branch:
+
+  ```
+  gh workflow run try --ref <branch> -f action=test -f package=kassets-core -f test=<name>
+  gh workflow run try --ref <branch> -f action=build -f package=kassets
+  ```
+
 No window is ever opened on the maintainer's screens by an agent.
 
 ## Principles
