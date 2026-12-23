@@ -306,7 +306,7 @@ impl Pipelines {
                 },
             )
         };
-        let encodes = f64::from(u8::from(target.is_srgb()));
+        let encodes = f64::from(u8::from(target != target.remove_srgb_suffix()));
         Self {
             depth: ByCull::new(|cull| {
                 pipeline(

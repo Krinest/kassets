@@ -123,9 +123,9 @@ fn model(in: Vertex, place: Place) -> Point {
 }
 
 fn unit(v: vec3<f32>, otherwise: vec3<f32>) -> vec3<f32> {
-    let length = length(v);
-    if length > 1e-20 {
-        return v / length;
+    let long = length(v);
+    if long > 1e-20 {
+        return v / long;
     }
     return otherwise;
 }
