@@ -21,10 +21,12 @@ pub struct Folder {
     /// The folders already listed, shared by the clones: many models are read from one folder,
     /// which may be a whole home or a network disk.
     listed: Arc<Mutex<HashMap<PathBuf, Arc<Listing>>>>,
-    /// The names of those files, sorted once for all the models: by the folder they start from,
-    /// and whether the folders under it are in.
-    indexed: Arc<Mutex<HashMap<(PathBuf, bool), Arc<Index>>>>,
+    /// The names of those files, sorted once for all the models.
+    indexed: Arc<Mutex<Indexes>>,
 }
+
+/// By the folder they start from, and whether the folders under it are in.
+type Indexes = HashMap<(PathBuf, bool), Arc<Index>>;
 
 /// What a folder held when it was first listed, sorted.
 #[derive(Debug, Default)]
