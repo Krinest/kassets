@@ -122,8 +122,8 @@ fn inspect_reads_the_chair_in_fbx_too() {
 #[test]
 fn a_finding_without_a_place_shows_none() {
     let folder = TempDir::new().unwrap();
-    // A version nobody knows is said of the file as a whole.
-    let model = "; FBX 7.4.0 project file\n\
+    // A version nobody knows is said of the file as a whole. A text file states it in its first line.
+    let model = "; FBX 8.0.0 project file\n\
         FBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 8000\n}\n\
         Objects:  {\n}\nConnections:  {\n}\n";
     fs::write(folder.path().join("new.fbx"), model).unwrap();
@@ -176,7 +176,7 @@ fn a_model_with_errors_exits_1_and_says_where() {
     let folder = TempDir::new().unwrap();
     let model = gltf(json!([{"mesh": 7}]), json!({}));
     fs::write(folder.path().join("wrong.gltf"), model).unwrap();
-    fs::write(folder.path().join("chair.fbx"), "this is not an FBX file").unwrap();
+    fs::write(folder.path().join("chair.fbx"), "words, not a model").unwrap();
 
     let output = run(folder.path(), &["inspect", "wrong.gltf", "--json"]);
     assert_eq!(output.status.code(), Some(1));
