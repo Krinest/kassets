@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use glam::{Affine2, Vec3};
 
@@ -106,7 +107,7 @@ enum Role {
 }
 
 /// What a name says a picture holds.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum Holds {
     One(Role),
     /// Occlusion, roughness and metal, in red, green and blue.
@@ -121,7 +122,7 @@ fn holds(end: &str) -> Option<Holds> {
     use Holds::{Not, One, Packed};
     Some(match end {
         "basecolor" | "basecolour" | "albedo" | "diffuse" | "diff" | "color" | "colour" | "col"
-        | "bc" => One(Role::Colour),
+        | "bc" | "albedotransparency" | "basemap" => One(Role::Colour),
         "normal" | "normals" | "normalgl" | "normalopengl" | "nrm" | "nor" | "norgl" | "n" => {
             One(Role::Normal)
         }
@@ -165,9 +166,18 @@ fn plain_names(name: &str, prefixes: &[&str]) -> Vec<String> {
     names.filter(|name| !name.is_empty()).collect()
 }
 
-/// The files of one scope, by what they are looked for.
-#[derive(Default)]
-struct Index {
+/// The formats of editors and engines that a model may name, while the picture beside it was
+/// saved as another. Such a file is never the one chosen.
+const SOURCES: [&str; 17] = [
+    "psd", "psb", "xcf", "kra", "clip", "ase", "aseprite", "spp", "ai", "svg", "ktx", "ktx2",
+    "gif", "iff", "pcx", "sgi", "pict",
+];
+
+/// Files by what they are looked for.
+#[derive(Debug, Default)]
+pub(crate) struct Index {
+    /// Whether a limit kept some files out.
+    cut: bool,
     /// By the name of the file, in lowercase.
     names: HashMap<String, Vec<PathBuf>>,
     /// Pictures, by their name without extension, in lowercase.
@@ -177,8 +187,11 @@ struct Index {
 }
 
 impl Index {
-    fn of(files: &[PathBuf]) -> Self {
-        let mut index = Self::default();
+    pub(crate) fn of(files: &[PathBuf], cut: bool) -> Self {
+        let mut index = Self {
+            cut,
+            ..Self::default()
+        };
         for file in files {
             let Some(name) = file.file_name().and_then(|name| name.to_str()) else {
                 continue;
@@ -225,7 +238,6 @@ struct Search<'a> {
     folder: &'a Folder,
     /// The folder of the model.
     here: &'a Path,
-    indexes: HashMap<Scope, Rc<Index>>,
     /// What `located` answered already.
     known: HashMap<(Scope, bool, String), Rc<Vec<PathBuf>>>,
     /// Whether a limit of the search was reached.
@@ -237,42 +249,31 @@ impl<'a> Search<'a> {
         Self {
             folder,
             here,
-            indexes: HashMap::new(),
             known: HashMap::new(),
             cut: false,
         }
     }
 
-    /// The folders are walked only when something is looked for past the folder of the model.
-    fn index(&mut self, scope: Scope) -> Rc<Index> {
-        if let Some(index) = self.indexes.get(&scope) {
-            return index.clone();
-        }
-        let files = match scope {
-            Scope::Beside => {
-                let listing = self.folder.list(self.here);
-                self.cut |= listing.too_many;
-                listing.files.clone()
-            }
-            Scope::Under | Scope::Anywhere => {
-                let from = if scope == Scope::Under {
-                    self.here
-                } else {
-                    self.folder.root()
-                };
-                let (mut files, cut) = self.folder.walk(from);
-                self.cut |= cut;
-                // Those nearer were looked at, and nothing was there.
-                files.retain(|file| match scope {
-                    Scope::Under => file.parent() != Some(self.here),
-                    _ => !file.starts_with(self.here),
-                });
-                files
-            }
+    /// The files a scope looks in: those that are not of the scope are left aside by
+    /// [`Self::is_in`]. The folders are walked only when something is looked for past the folder
+    /// of the model.
+    fn index(&mut self, scope: Scope) -> Arc<Index> {
+        let index = match scope {
+            Scope::Beside => self.folder.index(self.here, false),
+            Scope::Under => self.folder.index(self.here, true),
+            Scope::Anywhere => self.folder.index(self.folder.root(), true),
         };
-        let index = Rc::new(Index::of(&files));
-        self.indexes.insert(scope, index.clone());
+        self.cut |= index.cut;
         index
+    }
+
+    /// Those nearer were looked at already.
+    fn is_in(&self, scope: Scope, file: &Path) -> bool {
+        match scope {
+            Scope::Beside => true,
+            Scope::Under => file.parent() != Some(self.here),
+            Scope::Anywhere => !file.starts_with(self.here),
+        }
     }
 
     /// The real files of a scope that have this name, or this name without extension.
@@ -287,6 +288,7 @@ impl<'a> Search<'a> {
         // A link may lead out of the folder, and two names may be one file.
         let mut real: Vec<_> = found
             .iter()
+            .filter(|file| self.is_in(scope, file))
             .filter_map(|file| self.folder.locate(file).ok())
             .collect();
         real.sort();
@@ -305,11 +307,17 @@ impl<'a> Search<'a> {
             None => (name.as_str(), None),
         };
         // What is not named as a picture is not searched for: a model must not get hold of any
-        // file of the folder by its name.
-        let is_picture = extension.is_some_and(|extension| PICTURES.contains(&extension));
-        let steps = [false, true].into_iter();
-        let steps = steps.flat_map(|by_stem| SCOPES.map(|scope| (by_stem, scope)));
-        for (by_stem, scope) in steps.filter(|_| is_picture) {
+        // file of the folder by its name. A source format, or no extension at all, says which
+        // picture is wanted, not which file.
+        let ways: &[bool] = match extension {
+            Some(extension) if PICTURES.contains(&extension) => &[false, true],
+            Some(extension) if SOURCES.contains(&extension) => &[true],
+            None if !name.is_empty() => &[true],
+            _ => &[],
+        };
+        let steps = ways.iter();
+        let steps = steps.flat_map(|&by_stem| SCOPES.map(|scope| (by_stem, scope)));
+        for (by_stem, scope) in steps {
             let files = self.located(scope, by_stem, if by_stem { stem } else { &name });
             match files.as_slice() {
                 [] => continue,
@@ -414,6 +422,9 @@ impl<'a> Search<'a> {
             let named = names.iter().filter_map(|name| index.roles.get(name));
             let mut placed = Vec::new();
             for (held, file) in named.flatten() {
+                if !self.is_in(scope, file) {
+                    continue;
+                }
                 let Ok(real) = self.folder.locate(file) else {
                     continue;
                 };

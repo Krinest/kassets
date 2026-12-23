@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use percent_encoding::percent_decode_str;
 
+use crate::textures::Index;
+
 /// The folder opened by the user. Every file a model names goes through it.
 #[derive(Clone, Debug)]
 pub struct Folder {
@@ -19,6 +21,9 @@ pub struct Folder {
     /// The folders already listed, shared by the clones: many models are read from one folder,
     /// which may be a whole home or a network disk.
     listed: Arc<Mutex<HashMap<PathBuf, Arc<Listing>>>>,
+    /// The names of those files, sorted once for all the models: by the folder they start from,
+    /// and whether the folders under it are in.
+    indexed: Arc<Mutex<HashMap<(PathBuf, bool), Arc<Index>>>>,
 }
 
 /// What a folder held when it was first listed, sorted.
@@ -85,6 +90,7 @@ impl Folder {
             most_entries: 100_000,
             deepest: 16,
             listed: Arc::default(),
+            indexed: Arc::default(),
         })
     }
 
@@ -95,6 +101,7 @@ impl Folder {
             most_entries: entries,
             deepest: depth,
             listed: Arc::default(),
+            indexed: Arc::default(),
             ..self
         }
     }
@@ -112,6 +119,23 @@ impl Folder {
         listing
             .or_insert_with(|| Arc::new(listing_of(folder, self.most_entries)))
             .clone()
+    }
+
+    /// The files directly in a folder, or all those under it, by their names. Built once, as the
+    /// listings are.
+    pub(crate) fn index(&self, from: &Path, under: bool) -> Arc<Index> {
+        let key = (from.to_owned(), under);
+        let mut indexed = self.indexed.lock().unwrap_or_else(PoisonError::into_inner);
+        let index = indexed.entry(key).or_insert_with(|| {
+            Arc::new(if under {
+                let (files, cut) = self.walk(from);
+                Index::of(&files, cut)
+            } else {
+                let listing = self.list(from);
+                Index::of(&listing.files, listing.too_many)
+            })
+        });
+        index.clone()
     }
 
     /// The files under a folder, itself included, the nearest first. The flag says that a limit

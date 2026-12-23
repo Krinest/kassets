@@ -14,6 +14,11 @@ The name of the file is kept, the path is dropped. The first step that gives one
 2. the same name with the extension of another kind of picture (`png`, `jpg`, `jpeg`, `tga`, `tif`,
    `tiff`, `bmp`, `webp`, `dds`, `exr`, `hdr`), in the same order.
 
+A name with the extension of an editor or of a format that is not read (`psd`, `psb`, `xcf`,
+`kra`, `clip`, `ase`, `aseprite`, `spp`, `ai`, `svg`, `ktx`, `ktx2`, `gif`, `iff`, `pcx`, `sgi`,
+`pict`), or with no extension, goes to the second step: such a file is never the one chosen. Any
+other file is not searched for.
+
 A step that gives several files stops the search: none is chosen, and they are reported.
 
 ## A material without any picture
@@ -25,7 +30,7 @@ count, and the prefixes `T_` and `TX_` of a file, `M_`, `MI_` and `MAT_` of a ma
 
 | Role | Ends of names |
 |---|---|
-| Colour | `basecolor`, `base_color`, `basecolour`, `albedo`, `diffuse`, `diff`, `color`, `colour`, `col`, `bc` |
+| Colour | `basecolor`, `base_color`, `basecolour`, `albedo`, `diffuse`, `diff`, `color`, `colour`, `col`, `bc`, `albedotransparency`, `basemap` |
 | Normal map (OpenGL) | `normal`, `normals`, `normal_gl`, `normal_opengl`, `nrm`, `nor`, `nor_gl`, `n` |
 | Roughness | `roughness`, `rough`, `rgh` |
 | Metal | `metallic`, `metalness` |

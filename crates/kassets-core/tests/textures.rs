@@ -204,6 +204,60 @@ fn a_picture_of_another_extension_is_found() {
 }
 
 #[test]
+fn a_picture_saved_from_an_editor_file_is_found() {
+    for format in FORMATS {
+        // The source file beside it is not a picture that is read: it is never chosen.
+        for written in ["C:/somebody/Wood_01.psd", "gone/Wood_01"] {
+            let bench = Bench::with(&["models/Wood_01.psd", "models/textures/wood_01.png"]);
+            let reading = bench.read(format, &[("seat", Some(written))]);
+            let wanted = found("models/textures/wood_01.png", Found::Name);
+            assert_eq!(bench.colour(&reading), wanted, "{format:?} {written}");
+        }
+    }
+}
+
+#[test]
+fn two_models_of_one_folder_get_the_same_answers_in_either_order() {
+    let files = [
+        "a/near.png",
+        "a/textures/seat_normal.png",
+        "b/seat_normal.png",
+        "b/textures/near.png",
+        "shared/far.png",
+    ];
+    let materials = [
+        ("leg", Some("gone/near.png")),
+        ("arm", Some("gone/far.png")),
+        ("seat", None),
+    ];
+    let answers = |order: [&str; 2]| {
+        let bench = Bench::with(&files);
+        let mut answers = order.map(|folder| {
+            let name = format!("{folder}/chair.glb");
+            let path = bench.write(&name, &model(Format::Glb, &materials));
+            let reading = read_model(&bench.folder, &path, &Limits::default()).unwrap();
+            let root = bench.folder.root();
+            let textures = reading.model.textures.iter().map(|texture| {
+                let TextureSource::File(path) = &texture.source else {
+                    panic!("{texture:?}");
+                };
+                path.strip_prefix(root).unwrap().to_owned()
+            });
+            (folder.to_owned(), textures.collect::<Vec<_>>())
+        });
+        answers.sort();
+        answers
+    };
+    let first = answers(["a", "b"]);
+    assert_eq!(first, answers(["b", "a"]));
+    let paths = |names: [&str; 3]| names.map(PathBuf::from).to_vec();
+    let of_a = paths(["a/near.png", "shared/far.png", "a/textures/seat_normal.png"]);
+    let of_b = paths(["b/textures/near.png", "shared/far.png", "b/seat_normal.png"]);
+    assert_eq!(first[0].1, of_a);
+    assert_eq!(first[1].1, of_b);
+}
+
+#[test]
 fn the_textures_folder_and_the_rest_of_the_folder_are_searched() {
     for format in FORMATS {
         for file in ["models/textures/wood.png", "shared/deep/wood.png"] {

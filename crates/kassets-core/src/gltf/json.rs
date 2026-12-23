@@ -1,8 +1,6 @@
 //! The JSON of glTF 2.0, limited to what is read. The rest is skipped by the parser.
 
-use std::collections::BTreeMap;
-
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
