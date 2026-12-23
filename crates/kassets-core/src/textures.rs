@@ -97,7 +97,7 @@ enum Scope {
 const SCOPES: [Scope; 3] = [Scope::Beside, Scope::Under, Scope::Anywhere];
 
 /// The kinds of picture a name is looked for among.
-const PICTURES: [&str; 11] = [
+pub(crate) const PICTURES: [&str; 11] = [
     "png", "jpg", "jpeg", "tga", "tif", "tiff", "bmp", "webp", "dds", "exr", "hdr",
 ];
 
