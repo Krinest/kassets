@@ -162,7 +162,7 @@ fn a_linked_folder_is_not_followed_nor_a_hidden_one_entered() {
 fn a_folder_that_cannot_be_read_is_said() {
     let folder = folder(&[("a.gltf", right()), ("locked/b.gltf", right())]);
     let locked = folder.path().join("locked");
-    fs::set_permissions(&locked, fs::Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
     // Root reads it all the same: there is then nothing to see here.
     if fs::read_dir(&locked).is_err() {
         let output = run(folder.path(), &["validate", ".", "--json"]);
