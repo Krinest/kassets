@@ -57,7 +57,7 @@ A renderer takes seconds to make with lavapipe, so these tests share one, except
 | The chair prepared, away from the card | 0.8 s |
 | The chair sent to the card | 0.9 s |
 | Its first picture, with its shadows | 6.5 s |
-| The next ones, with another camera | 1.1 s |
+| The next ones, with another camera | 1.4 s |
 
 ## Rules
 

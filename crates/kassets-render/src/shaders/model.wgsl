@@ -133,7 +133,9 @@ fn unit(v: vec3<f32>, otherwise: vec3<f32>) -> vec3<f32> {
 // A point of a surface and all that its light depends on.
 struct Surface {
     position: vec3<f32>,
-    // Of the triangles, then with the bumps of the normal map.
+    // The side of the triangle that is seen, whatever its corners say.
+    plane: vec3<f32>,
+    // Of the corners, then with the bumps of the normal map.
     flat_normal: vec3<f32>,
     normal: vec3<f32>,
     to_eye: vec3<f32>,
@@ -149,6 +151,13 @@ struct Surface {
     through: vec3<f32>,
 }
 
+// The normals of leaves are bent on purpose. These are cosines of the angle between a triangle and
+// the normal of its corners: up to 18 degrees it is that of a shape, from 45 it is a bent one, and
+// from 72 it nearly lies on the triangle.
+const FOLLOWS: f32 = 0.95;
+const BENT: f32 = 0.7;
+const LIES: f32 = 0.3;
+
 fn surface(in: Point, front: bool) -> Surface {
     let uvs = coordinates(in.uvs, frame.sharp != 0u);
     let base = look.base_color.rgb * texel(0u, base_color_map, base_color_sampler, uvs).rgb;
@@ -157,16 +166,27 @@ fn surface(in: Point, front: bool) -> Surface {
     let occlusion = number(5u, occlusion_map, occlusion_sampler, uvs);
     let bump = texel(4u, normal_map, normal_sampler, uvs).xyz * 2.0 - 1.0;
 
+    let to_eye = normalize(frame.eye.xyz - in.position);
+    let corners = unit(in.normal, vec3(0.0, 1.0, 0.0));
+    var plane = unit(cross(dpdx(in.position), dpdy(in.position)), corners);
+    plane *= select(-1.0, 1.0, dot(plane, to_eye) >= 0.0);
+
     // A mirrored part has its triangles turned over.
-    let turned = select(-1.0, 1.0, front == (in.side > 0.0));
-    let flat_normal = unit(in.normal, vec3(0.0, 1.0, 0.0)) * turned;
+    var turned = select(-1.0, 1.0, front == (in.side > 0.0));
+    // A bent normal says where a leaf gets its light from, on both of its sides. One that is less
+    // bent is left as it is when it looks at the eye, but not when it follows the triangle: near
+    // the edges of a cloth it looks at the eye by a little, and a seam would be seen there.
+    let along = dot(corners, plane);
+    if along > -BENT || (along > -FOLLOWS && dot(corners, to_eye) > 0.0) {
+        turned = 1.0;
+    }
+    let flat_normal = corners * turned;
     // As MikkTSpace asks: the axes are used as they come between the corners.
     let bitangent = cross(in.normal, in.tangent.xyz) * in.tangent.w;
     let scale = look.normal_scale;
     let bent = in.tangent.xyz * bump.x * scale + bitangent * bump.y * scale + in.normal * bump.z;
     var normal = unit(bent, in.normal) * turned;
 
-    let to_eye = normalize(frame.eye.xyz - in.position);
     // Seen almost from its side, a bump may face away: it is brought back to the limit.
     let away = dot(normal, to_eye);
     if away < 0.02 {
@@ -202,6 +222,7 @@ fn surface(in: Point, front: bool) -> Surface {
     }
     return Surface(
         in.position,
+        plane,
         flat_normal,
         normal,
         to_eye,
@@ -215,9 +236,49 @@ fn surface(in: Point, front: bool) -> Surface {
     );
 }
 
+// From where a surface looks for its light, from the middle of the model in sides of a map.
+struct Start {
+    middle: vec3<f32>,
+    // Lifted along the normal of the corners, and how far it is lifted along that of the triangle.
+    lifted: vec3<f32>,
+    across: vec3<f32>,
+    // How much the normal is bent, from 0 to 1, and whether it is too much to leave the triangle.
+    bent: f32,
+    lies: bool,
+}
+
+fn start(s: Surface) -> Start {
+    let middle = (s.position - lights.center.xyz) / lights.center.w;
+    let lift = lights.lift / lights.center.w;
+    let along = dot(s.flat_normal, s.plane);
+    return Start(
+        middle,
+        middle + s.flat_normal * lift,
+        s.plane * lift,
+        1.0 - smoothstep(BENT, FOLLOWS, along),
+        along < LIES,
+    );
+}
+
+// How much of a ray gets there.
+fn reaches(ray: u32, at: Start) -> f32 {
+    let arrived = arrives(ray, at.lifted);
+    if at.bent <= 0.0 || arrived >= 1.0 {
+        return arrived;
+    }
+    // A bent normal takes light from behind the triangle, which then hides it from itself: it is
+    // looked for again from the side it comes from. What is behind a closed object is inside of it,
+    // and stays in the dark.
+    let behind = dot(at.across, lights.rays[ray].to_light.xyz) < 0.0;
+    if !behind && !at.lies {
+        return arrived;
+    }
+    let beside = at.middle + select(at.across, -at.across, behind);
+    return max(arrived, at.bent * arrives(ray, beside));
+}
+
 fn lit(s: Surface) -> vec3<f32> {
-    let point = s.position + s.flat_normal * lights.lift;
-    let at = (point - lights.center.xyz) / lights.center.w;
+    let at = start(s);
     let mirror = reflect(-s.to_eye, s.normal);
     // The rays are too far apart to follow the reflection of a mirror: they say how much of what is
     // around it is hidden.
@@ -234,7 +295,7 @@ fn lit(s: Surface) -> vec3<f32> {
         if facing <= 0.0 {
             continue;
         }
-        let arrived = arrives(ray, at);
+        let arrived = reaches(ray, at);
         let light = lights.rays[ray].right.w * facing;
         open += light;
         if ray < AROUND / 2u {
@@ -253,7 +314,7 @@ fn lit(s: Surface) -> vec3<f32> {
         if facing <= 0.0 {
             continue;
         }
-        let arrived = arrives(ray, at);
+        let arrived = reaches(ray, at);
         main += lights.rays[ray].right.w * facing * arrived;
         main_seen += arrived;
     }
