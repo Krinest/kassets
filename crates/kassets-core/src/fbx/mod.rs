@@ -1,0 +1,408 @@
+//! Reads FBX, binary or text, recent or old, through the C library `ufbx`.
+//!
+//! The library is given bytes and opens no file. It calls nothing of Kassets back, so that no panic
+//! can cross it, and what it gives is checked again here: an index that leads nowhere is an error
+//! or a finding, never a read out of bounds.
+//!
+//! What cannot be shown but leaves the rest right is a finding. What contradicts itself is an
+//! error, that names the object or the mesh. An error of the library itself has no place: it only
+//! knows the file as a whole.
+
+mod geometry;
+mod material;
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use glam::{DMat4, DQuat, DVec3};
+use ufbx::{
+    Allocator, AllocatorOpts, CoordinateAxes, Element, ElementType, ErrorType, FileFormat,
+    IndexErrorHandling, InheritMode, LoadOpts, MirrorAxis, Node, PivotHandling, Scene, SceneRoot,
+    SpaceConversion, WarningType,
+};
+
+use crate::Limits;
+use crate::folder::Folder;
+use crate::memory::Memory;
+use crate::model::{Mesh, Model, Part, RawPart, tree};
+use crate::report::{FindingKind, Findings, Problem, ReadErrorKind, quoted};
+use crate::textures::Draft;
+
+/// Objects inside each other. No tool goes near it.
+const DEEPEST: u32 = 1_000;
+
+/// The library asks for memory by large pieces: a file that needs more of them is a trap.
+const MOST_ALLOCATIONS: usize = 1_000_000;
+
+pub(crate) fn read(
+    folder: &Folder,
+    file: &Path,
+    bytes: &[u8],
+    limits: &Limits,
+) -> Result<Draft, Problem> {
+    let scene = load(bytes, limits)?;
+    let held = scene.metadata.result_memory_used as u64;
+    let mut reader = Reader {
+        scene: &scene,
+        findings: Findings::default(),
+        memory: Memory {
+            left: limits.memory.saturating_sub(held),
+        },
+        limits,
+    };
+    let from = file.parent().unwrap_or(folder.root());
+    let textures = reader.textures(folder, from)?;
+    let (materials, bare) = reader.materials(&textures);
+    let (parts, meshes) = reader.parts()?;
+    reader.report_what_is_not_read();
+    Ok(Draft {
+        model: Model {
+            parts,
+            meshes,
+            materials,
+            textures: textures.list,
+        },
+        findings: reader.findings,
+        lost: textures.lost,
+        bare,
+    })
+}
+
+fn load(bytes: &[u8], limits: &Limits) -> Result<SceneRoot, Problem> {
+    // Half for what the library keeps, half for its work. Zero would mean no limit.
+    let half = usize::try_from(limits.memory / 2).unwrap_or(usize::MAX);
+    let allocator = || AllocatorOpts {
+        memory_limit: half.max(1),
+        allocation_limit: MOST_ALLOCATIONS,
+        ..own_allocator()
+    };
+    let options = LoadOpts {
+        temp_allocator: allocator(),
+        result_allocator: allocator(),
+        file_format: FileFormat::Fbx,
+        load_external_files: false,
+        ignore_animation: true,
+        skip_skin_vertices: true,
+        skip_mesh_parts: true,
+        use_blender_pbr_material: true,
+        index_error_handling: IndexErrorHandling::NoIndex,
+        // From the hard edges and the smoothing groups when there are some, flat otherwise.
+        generate_missing_normals: true,
+        node_depth_limit: DEEPEST,
+        target_axes: CoordinateAxes::right_handed_y_up(),
+        target_unit_meters: 1.0,
+        // On the objects at the root, for now: see `space`.
+        space_conversion: SpaceConversion::AdjustTransforms,
+        handedness_conversion_axis: MirrorAxis::X,
+        // The origin of a part is the point it turns around.
+        pivot_handling: PivotHandling::AdjustToRotationPivot,
+        ..LoadOpts::default()
+    };
+    ufbx::load_memory(bytes, options).map_err(|error| {
+        let problem = refused(error.type_, &error.description);
+        // The library is told that the file is FBX, so as not to read it as something else.
+        if problem.kind != ReadErrorKind::TooLarge && !bytes.is_empty() && !says_fbx(bytes) {
+            return Problem::new(ReadErrorKind::NotRead, "", "it is not an FBX file");
+        }
+        problem
+    })
+}
+
+/// Every FBX file names its format in its first lines, binary or text.
+fn says_fbx(bytes: &[u8]) -> bool {
+    let start = &bytes[..bytes.len().min(1_024)];
+    start.windows(3).any(|word| word == b"FBX")
+}
+
+/// The one of the C library, that calls nothing of Rust.
+fn own_allocator() -> AllocatorOpts {
+    AllocatorOpts {
+        allocator: Allocator::Libc,
+        ..AllocatorOpts::default()
+    }
+}
+
+fn refused(kind: ErrorType, description: &str) -> Problem {
+    let (kind, what) = match kind {
+        ErrorType::MemoryLimit | ErrorType::AllocationLimit | ErrorType::OutOfMemory => (
+            ReadErrorKind::TooLarge,
+            "the model needs more memory than allowed".to_owned(),
+        ),
+        ErrorType::NodeDepthLimit => (
+            ReadErrorKind::TooLarge,
+            format!("more than {DEEPEST} objects are inside each other"),
+        ),
+        ErrorType::UnsupportedVersion => (
+            ReadErrorKind::NotRead,
+            "this version of FBX is not read".to_owned(),
+        ),
+        ErrorType::EmptyFile => (ReadErrorKind::Damaged, "the file is empty".to_owned()),
+        ErrorType::TruncatedFile => (ReadErrorKind::Damaged, "the file is cut".to_owned()),
+        // The name of the check that failed: enough to find it, and nothing of the file.
+        _ => (
+            ReadErrorKind::Damaged,
+            format!("the file is damaged: {}", quoted(description)),
+        ),
+    };
+    Problem::new(kind, "", what)
+}
+
+struct Reader<'a> {
+    scene: &'a Scene,
+    findings: Findings,
+    memory: Memory,
+    limits: &'a Limits,
+}
+
+/// What makes a mesh of the model: one of the file, moved in its object, with its materials.
+#[derive(PartialEq, Eq, Hash)]
+struct MeshKey {
+    mesh: u32,
+    geometry: [u64; 16],
+    materials: Vec<u32>,
+}
+
+impl Reader<'_> {
+    /// The tree of the objects, and the meshes they use.
+    fn parts(&mut self) -> Result<(Vec<Part>, Vec<Mesh>), Problem> {
+        let scene = self.scene;
+        let space = space(scene);
+        let back = space.inverse();
+        let mut raw = Vec::new();
+        // The object each part comes from, for the errors.
+        let mut origin: Vec<&Node> = Vec::new();
+        let mut meshes: Vec<Mesh> = Vec::new();
+        let mut known = HashMap::new();
+        let mut triangles = 0_u64;
+
+        // The last one is the next: the children are pushed backwards.
+        let mut next: Vec<(&Node, Option<usize>)> = Vec::new();
+        next.extend(scene.root_node.children.iter().rev().map(|n| (&**n, None)));
+        while let Some((node, parent)) = next.pop() {
+            let here = place("Model", &node.element);
+            self.report_node(node, &here);
+            let mesh = match node.mesh.as_deref() {
+                Some(mesh) => {
+                    triangles = triangles.saturating_add(mesh.num_triangles as u64);
+                    self.check_triangles(triangles, &here)?;
+                    // Its place in the object, that the objects under it do not follow.
+                    let geometry = space * matrix(&node.geometry_to_node);
+                    let materials = if node.materials.is_empty() {
+                        &mesh.materials
+                    } else {
+                        &node.materials
+                    };
+                    let materials: Vec<u32> =
+                        materials.iter().map(|m| m.element.typed_id).collect();
+                    let key = MeshKey {
+                        mesh: mesh.element.typed_id,
+                        geometry: geometry.to_cols_array().map(f64::to_bits),
+                        materials,
+                    };
+                    let index = match known.get(&key) {
+                        Some(&index) => index,
+                        None => {
+                            meshes.push(self.mesh(mesh, &geometry, &key.materials)?);
+                            known.insert(key, meshes.len() - 1);
+                            meshes.len() - 1
+                        }
+                    };
+                    Some(index)
+                }
+                None => None,
+            };
+            let part = raw.len();
+            raw.push(RawPart {
+                name: node.element.name.to_string(),
+                parent,
+                local: local(node, &space, &back).as_mat4(),
+                mesh,
+            });
+            origin.push(node);
+            next.extend(node.children.iter().rev().map(|n| (&**n, Some(part))));
+        }
+        let parts = tree(raw).map_err(|part| {
+            let what = "its place is not a number, or is far too large";
+            Problem::damaged(place("Model", &origin[part].element), what)
+        })?;
+        Ok((parts, meshes))
+    }
+
+    fn check_triangles(&self, count: u64, place: &str) -> Result<(), Problem> {
+        let most = self.limits.triangles;
+        if count > most {
+            let what = format!("the model has more than {most} triangles");
+            return Err(Problem::new(ReadErrorKind::TooLarge, place, what));
+        }
+        Ok(())
+    }
+
+    fn report_node(&mut self, node: &Node, place: &str) {
+        let mut not_read = |what: &str| self.findings.add(FindingKind::NotRead, place, what);
+        if !node.visible {
+            not_read("an object hidden in the file is shown");
+        }
+        let mut meshes = 0;
+        for attribute in &node.all_attribs {
+            match attribute.type_ {
+                ElementType::Mesh => meshes += 1,
+                ElementType::LineCurve
+                | ElementType::NurbsCurve
+                | ElementType::NurbsSurface
+                | ElementType::NurbsTrimSurface
+                | ElementType::ProceduralGeometry => {
+                    not_read("curves and surfaces that are not polygons are left out");
+                }
+                ElementType::LodGroup => {
+                    not_read("the levels of detail of an object are all shown");
+                }
+                _ => {}
+            }
+        }
+        if meshes > 1 {
+            not_read("only one of the meshes of an object is shown");
+        }
+        if let Some(mesh) = node.mesh.as_deref() {
+            if !mesh.skin_deformers.is_empty() {
+                not_read("the skeleton is not read: the mesh is shown as it was modelled");
+            }
+            if !mesh.blend_deformers.is_empty() {
+                not_read("the shapes a mesh can take (morph targets) are not read");
+            }
+            if !mesh.cache_deformers.is_empty() {
+                not_read("a mesh moved by another file is shown as it was modelled");
+            }
+        }
+    }
+
+    fn report_what_is_not_read(&mut self) {
+        let scene = self.scene;
+        if !scene.anim_curves.is_empty() {
+            let what = "animations are not read";
+            self.findings.add(FindingKind::NotRead, "AnimCurve", what);
+        }
+        for warning in &scene.metadata.warnings {
+            let (kind, what) = match warning.type_ {
+                WarningType::UnsupportedVersion => {
+                    let what = "this version of FBX is not known: some of it may be missing";
+                    (FindingKind::NotRead, what)
+                }
+                WarningType::MissingPolygonMapping => {
+                    let what = "values of a mesh are laid out in a way that is not read";
+                    (FindingKind::NotRead, what)
+                }
+                WarningType::TruncatedArray | WarningType::MissingGeometryData => {
+                    (FindingKind::Damaged, "values of a mesh are missing")
+                }
+                WarningType::BadUnicode => {
+                    let what = "a name holds characters that are not valid";
+                    (FindingKind::Damaged, what)
+                }
+                WarningType::BadBase64Content => (
+                    FindingKind::Damaged,
+                    "a picture inside the model is damaged",
+                ),
+                WarningType::BadElementConnectedToRoot => {
+                    let what = "something is at the root of the file that should not be";
+                    (FindingKind::Damaged, what)
+                }
+                // Nothing is missing because of the others.
+                _ => continue,
+            };
+            let element = scene.elements.get(warning.element_id as usize);
+            let place = element.map(|element| place("Object", element));
+            self.findings.add(kind, place.unwrap_or_default(), what);
+        }
+    }
+}
+
+/// Where something is, in the words of the file: `Model "seat"`.
+fn place(kind: &str, element: &Element) -> String {
+    if element.name.is_empty() {
+        format!("{kind} number {}", element.typed_id)
+    } else {
+        format!("{kind} {}", quoted(&element.name))
+    }
+}
+
+/// From the space of an object to the one of its parent, once both are changed by `space`.
+fn local(node: &Node, space: &DMat4, back: &DMat4) -> DMat4 {
+    let Some(parent) = node.parent.as_deref().filter(|parent| !parent.is_root) else {
+        return matrix(&node.node_to_world) * *back;
+    };
+    let mut local = matrix(&node.node_to_parent);
+    if node.inherit_mode != InheritMode::Normal {
+        // It does not follow the size of its parent as a matrix would: its place in the world says
+        // where it is.
+        let parent = matrix(&parent.node_to_world);
+        if parent.determinant() != 0.0 {
+            local = parent.inverse() * matrix(&node.node_to_world);
+        }
+    }
+    *space * local * *back
+}
+
+/// From the space the file gives to its objects and meshes to the one of the parts: metres, Y up.
+///
+/// The axes and the unit of a file are put on the objects at the root, which are then right in the
+/// world, but keep a size of 0.01 or a turn of 90 degrees that nobody gave them. The same change on
+/// every object and every mesh takes it away, and moves nothing. What it has to be depends on the
+/// tool: most model in the axes and the unit the file declares; Blender models in metres with Z up
+/// whatever it declares, and turns and sizes the objects at the root. So the file is asked: the
+/// change is the one that leaves the least on those objects.
+fn space(scene: &Scene) -> DMat4 {
+    let declared = scene.metadata.root_rotation;
+    let declared = DQuat::from_xyzw(declared.x, declared.y, declared.z, declared.w);
+    let unit = scene.metadata.root_scale;
+    let up = declared.inverse() * DVec3::Y;
+
+    let shown = objects_that_lead_to_a_mesh(scene);
+    let (mut upright, mut sized) = (0_i64, 0_i64);
+    for node in &scene.root_node.children {
+        if !shown.contains(&node.element.typed_id) {
+            continue;
+        }
+        let world = matrix(&node.node_to_world);
+        let height = |axis: DVec3| world.transform_vector3(axis).normalize_or_zero().y;
+        upright += votes(height(DVec3::Z) > height(up) + 1e-6);
+        let size = world.determinant().abs().cbrt();
+        if size > 0.0 && size.is_finite() && unit > 0.0 {
+            sized += votes(size.ln().abs() + 1e-6 < (size / unit).ln().abs());
+        }
+    }
+    let turn = if upright > 0 {
+        DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2)
+    } else {
+        declared
+    };
+    let scale = if sized > 0 || unit <= 0.0 { 1.0 } else { unit };
+    DMat4::from_scale_rotation_translation(DVec3::splat(scale), turn, DVec3::ZERO)
+}
+
+fn votes(yes: bool) -> i64 {
+    if yes { 1 } else { -1 }
+}
+
+fn objects_that_lead_to_a_mesh(scene: &Scene) -> HashSet<u32> {
+    let mut found = HashSet::new();
+    for node in scene.nodes.iter().filter(|node| node.mesh.is_some()) {
+        let mut at = Some(&**node);
+        while let Some(node) = at {
+            // Those above are known already.
+            if !found.insert(node.element.typed_id) {
+                break;
+            }
+            at = node.parent.as_deref();
+        }
+    }
+    found
+}
+
+fn matrix(m: &ufbx::Matrix) -> DMat4 {
+    DMat4::from_cols_array(&[
+        m.m00, m.m10, m.m20, 0.0, //
+        m.m01, m.m11, m.m21, 0.0, //
+        m.m02, m.m12, m.m22, 0.0, //
+        m.m03, m.m13, m.m23, 1.0,
+    ])
+}

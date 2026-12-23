@@ -607,6 +607,7 @@ mod tests {
 
     fn model(material: Material, sources: Vec<TextureSource>) -> Model {
         let texture = |(index, source)| Texture {
+            found: None,
             name: format!("picture {index}"),
             source,
         };

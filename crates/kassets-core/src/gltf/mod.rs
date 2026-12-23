@@ -10,16 +10,19 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use glam::{Affine2, Mat4, Quat, Vec2, Vec3, Vec4};
+use percent_encoding::percent_decode_str;
 
-use self::data::{Data, Fail, Memory, data_uri};
+use self::data::{Data, Fail, data_uri};
 use self::json::{Root, TextureInfo};
+use crate::Limits;
 use crate::folder::{Folder, FolderError};
+use crate::memory::Memory;
 use crate::model::{
-    Channel, FARTHEST, Map, Material, Mesh, Model, Part, Ranks, RawPart, Surface, Texture,
+    Channel, FARTHEST, Found, Map, Material, Mesh, Model, Part, Ranks, RawPart, Surface, Texture,
     TextureSource, Transparency, Wrap, tree,
 };
 use crate::report::{FindingKind, Findings, Problem, ReadErrorKind, quoted};
-use crate::{Limits, Reading};
+use crate::textures::{Bare, Draft, Lost, file_name};
 
 /// The extensions that are read.
 const READ: [&str; 5] = [
@@ -49,7 +52,7 @@ pub(crate) fn read(
     file: &Path,
     bytes: &[u8],
     limits: &Limits,
-) -> Result<Reading, Problem> {
+) -> Result<Draft, Problem> {
     let (text, binary) = if bytes.starts_with(b"glTF") {
         chunks(bytes)?
     } else {
@@ -74,19 +77,22 @@ pub(crate) fn read(
         data,
         findings,
         limits,
+        lost: Vec::new(),
     };
     let textures = reader.textures(folder, from)?;
-    let materials = reader.materials()?;
+    let (materials, bare) = reader.materials()?;
     let (parts, meshes) = reader.parts()?;
     reader.report_what_is_not_read();
-    Ok(Reading {
+    Ok(Draft {
         model: Model {
             parts,
             meshes,
             materials,
             textures,
         },
-        findings: reader.findings.into_vec(),
+        findings: reader.findings,
+        lost: reader.lost,
+        bare,
     })
 }
 
@@ -235,6 +241,8 @@ struct Reader<'a> {
     data: Data<'a>,
     findings: Findings,
     limits: &'a Limits,
+    /// The pictures that are not where the file says.
+    lost: Vec<Lost>,
 }
 
 impl Reader<'_> {
@@ -254,6 +262,7 @@ impl Reader<'_> {
                             textures.push(Texture {
                                 name: image.name.clone().unwrap_or_default(),
                                 source: TextureSource::Missing(String::new()),
+                                found: None,
                             });
                             continue;
                         }
@@ -277,8 +286,15 @@ impl Reader<'_> {
                                 FolderError::Address | FolderError::Outside => FindingKind::Outside,
                                 _ => FindingKind::NotFound,
                             };
-                            let what = format!("the texture {} is left out: {error}", quoted(uri));
-                            self.findings.add(kind, place, what);
+                            let written = percent_decode_str(uri).decode_utf8_lossy().into_owned();
+                            let name = quoted(file_name(&written));
+                            self.lost.push(Lost {
+                                texture: index,
+                                written,
+                                kind,
+                                place,
+                                what: format!("the texture {name} is left out: {error}"),
+                            });
                             TextureSource::Missing(uri.clone())
                         }
                     },
@@ -291,18 +307,27 @@ impl Reader<'_> {
             };
             textures.push(Texture {
                 name: image.name.clone().unwrap_or_default(),
+                found: matches!(source, TextureSource::File(_)).then_some(Found::Path),
                 source,
             });
         }
         Ok(textures)
     }
 
-    fn materials(&mut self) -> Result<Vec<Material>, Problem> {
+    /// The materials, and those the file gives no picture at all.
+    fn materials(&mut self) -> Result<(Vec<Material>, Vec<Bare>), Problem> {
         let root = self.root;
         let mut ranks = Ranks::default();
         let mut materials = Vec::with_capacity(root.materials.len());
+        let mut bare = Vec::new();
         for (index, material) in root.materials.iter().enumerate() {
             let place = format!("materials[{index}]");
+            if !has_pictures(material) {
+                bare.push(Bare {
+                    material: index,
+                    place: place.clone(),
+                });
+            }
             let pbr = &material.pbr_metallic_roughness;
             let extensions = &material.extensions;
 
@@ -374,7 +399,7 @@ impl Reader<'_> {
                 double_sided: material.double_sided,
             });
         }
-        Ok(materials)
+        Ok((materials, bare))
     }
 
     fn map(
@@ -768,6 +793,27 @@ fn local(node: &json::Node) -> Result<Mat4, &'static str> {
         Quat::from_vec4(unit),
         node.translation.unwrap_or_default().into(),
     ))
+}
+
+/// Whether the material names a picture, read or not.
+fn has_pictures(material: &json::Material) -> bool {
+    let pbr = &material.pbr_metallic_roughness;
+    let extensions = &material.extensions;
+    let read = [
+        &pbr.base_color_texture,
+        &pbr.metallic_roughness_texture,
+        &material.normal_texture,
+        &material.occlusion_texture,
+        &material.emissive_texture,
+    ];
+    let transmission = extensions.transmission.as_ref();
+    read.iter().any(|texture| texture.is_some())
+        || transmission.is_some_and(|t| t.transmission_texture.is_some())
+        // Those of the extensions that are not read, such as `diffuseTexture`.
+        || extensions.other.values().any(|extension| {
+            let fields = extension.as_object();
+            fields.is_some_and(|fields| fields.keys().any(|key| key.ends_with("Texture")))
+        })
 }
 
 fn wrap(code: Option<u32>) -> Wrap {

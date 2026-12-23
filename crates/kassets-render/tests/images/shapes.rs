@@ -138,5 +138,6 @@ pub fn texture(side: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Texture {
     Texture {
         name: "made".to_owned(),
         source: TextureSource::Embedded(bytes),
+        found: None,
     }
 }

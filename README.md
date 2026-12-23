@@ -10,19 +10,21 @@ network, nothing to write by hand, and the models are never modified.
 
 **State:** being built. The plan is in the milestones.
 
-## Install the latest beta
+## Install or update
 
-Each change of the product merged into `main` publishes a beta, for Linux x86_64. The repository is
-private: `gh` has to be signed in with an account that can read it.
+Each change of the product merged into `main` publishes a beta, for Linux x86_64. This installs the
+latest one in `~/.local/bin`, and updates it when it is there already. The repository is private:
+`gh` has to be signed in with an account that can read it.
 
 ```sh
-tag=$(gh release list -R Krinest/kassets --limit 100 --json tagName --jq '[.[].tagName | select(contains("-beta."))][0]')
-mkdir -p ~/.local/bin && gh release download "$tag" -R Krinest/kassets -p '*.tar.gz' -O - | tar -xz -C ~/.local/bin kassets ka
+gh api repos/Krinest/kassets/contents/tools/install.sh -H 'Accept: application/vnd.github.raw' | sh
 ```
 
-`ka --version` says which one is installed.
+`… | sh -s -- 0.1.0-beta.11` installs that version. `ka --version` says which one is there.
 
 - [What Kassets is and the decisions behind it](docs/design.md)
+- [The command line: commands, exit codes, JSON](docs/cli.md)
+- [How textures are found](docs/textures.md)
 - [How to work in this repository](AGENTS.md)
 - [Versions and betas](docs/releases.md)
 
