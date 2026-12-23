@@ -164,8 +164,10 @@ impl Renderer {
             })
         };
         let maps = texture("depth maps", MAP_SIDE, RAYS as u32, 1, MAP_FORMAT);
-        let ground =
-            texture("ground", GROUND_SIDE, 1, 1, GROUND_FORMAT).create_view(&Default::default());
+        let [ground_sky, ground_main] = ["ground, sky", "ground, main light"].map(|label| {
+            let ground = texture(label, GROUND_SIDE, 1, 1, GROUND_FORMAT);
+            ground.create_view(&Default::default())
+        });
         let studio = texture("studio", SIDE as u32, 6, REFLECTION_LEVELS, STUDIO_FORMAT);
         reflect(device, queue, &layouts, &pipelines, &smooth, &studio);
 
