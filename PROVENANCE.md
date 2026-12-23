@@ -5,3 +5,23 @@ and under which licence. `tools/private-check.sh` refuses one that is not listed
 
 | File | Made by | Licence |
 |---|---|---|
+| `assets/demo/chair.fbx` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/chair.glb` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/chair_simple.fbx` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/chair_simple.glb` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/brushed_metal_basecolor.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/brushed_metal_normal.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/brushed_metal_roughness.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/chair_simple_basecolor.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/chair_simple_metallic.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/chair_simple_normal.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/chair_simple_roughness.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/fabric_basecolor.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/fabric_normal.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/fabric_roughness.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/painted_metal_basecolor.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/painted_metal_normal.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/painted_metal_roughness.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/plastic_basecolor.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/plastic_normal.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `assets/demo/textures/plastic_roughness.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
