@@ -664,10 +664,12 @@ mod tests {
 
     #[test]
     fn a_picture_over_the_memory_allowed_is_not_decoded() {
-        // The head of a PNG of 30,000 x 30,000 pixels, with nothing behind it.
+        // The head of a PNG of 30,000 x 30,000 pixels, with almost nothing behind it.
         let mut bytes = Vec::new();
         let encoder = png::Encoder::new(&mut bytes, 30_000, 30_000);
-        drop(encoder.write_header().unwrap());
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_chunk(png::chunk::IDAT, &[0; 8]).unwrap();
+        drop(writer);
         let material = Material {
             base_color_map: Some(map(0)),
             ..Material::default()

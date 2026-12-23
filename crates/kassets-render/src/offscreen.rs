@@ -18,8 +18,6 @@ pub struct Picture {
 
 /// A colour target with depth and antialiasing.
 pub struct Offscreen {
-    width: u32,
-    height: u32,
     samples: wgpu::TextureView,
     depth: wgpu::TextureView,
     resolved: wgpu::Texture,
@@ -49,8 +47,6 @@ impl Offscreen {
         let resolved = texture("resolved", COLOR_FORMAT, 1, readable);
         let view = |texture: &wgpu::Texture| texture.create_view(&Default::default());
         Ok(Self {
-            width,
-            height,
             samples: view(&samples),
             depth: view(&depth),
             resolved_view: view(&resolved),
