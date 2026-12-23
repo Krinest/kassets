@@ -1,5 +1,6 @@
 mod inspect;
 mod output;
+mod render;
 mod validate;
 
 use std::ffi::OsString;
@@ -14,7 +15,7 @@ use crate::output::{Code, Failure};
 #[derive(Parser)]
 #[command(name = "kassets", arg_required_else_help = true)]
 #[command(after_help = "\
-Exit codes: 0 done, 1 the model has errors, 2 the command is wrong, 3 a file cannot be read.")]
+Exit codes: 0 done, 1 the model has errors, 2 the command is wrong, 3 a file cannot be read or written,\n4 no picture can be drawn.")]
 struct Cli {
     /// Write one JSON document on the standard output, and nothing else
     #[arg(long, global = true)]
@@ -46,6 +47,8 @@ enum Command {
         #[arg(long)]
         folder: Option<PathBuf>,
     },
+    /// Make a picture of a model, without a window
+    Render(Box<render::Options>),
 }
 
 fn main() -> ExitCode {
@@ -69,6 +72,7 @@ fn main() -> ExitCode {
         Some(Command::Validate { path, folder }) => {
             validate::run(&path, folder.as_deref(), cli.json)
         }
+        Some(Command::Render(options)) => render::run(&options, cli.json),
         None => Err(Failure::usage("no command is given")),
     };
     match done {

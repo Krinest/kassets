@@ -1,5 +1,8 @@
 //! A target that is drawn on without a window, then read back.
 
+use image::codecs::png::PngEncoder;
+use image::{ExtendedColorType, ImageEncoder};
+
 use crate::{Error, Gpu};
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -101,6 +104,20 @@ pub(crate) fn check_size(device: &wgpu::Device, width: u32, height: u32) -> Resu
 }
 
 impl Picture {
+    /// The bytes of a PNG file. The same picture gives the same bytes.
+    pub fn png(&self) -> Result<Vec<u8>, Error> {
+        let mut bytes = Vec::new();
+        PngEncoder::new(&mut bytes)
+            .write_image(
+                &self.rgba,
+                self.width,
+                self.height,
+                ExtendedColorType::Rgba8,
+            )
+            .map_err(|error| Error::Read(error.to_string()))?;
+        Ok(bytes)
+    }
+
     /// Waits for what was submitted and reads a texture of 4 channels of 8 bits, whose usage has
     /// `COPY_SRC`.
     pub fn read(
