@@ -293,84 +293,96 @@
       "name": "plastic_normal",
       "source": "embedded",
       "path": null,
-      "named": null
+      "named": null,
+      "found": null
     },
     {
       "index": 1,
       "name": "plastic_basecolor",
       "source": "embedded",
       "path": null,
-      "named": null
+      "named": null,
+      "found": null
     },
     {
       "index": 2,
       "name": "plastic_roughness",
       "source": "embedded",
       "path": null,
-      "named": null
+      "named": null,
+      "found": null
     },
     {
       "index": 3,
       "name": "painted_metal_normal",
       "source": "embedded",
       "path": null,
-      "named": null
+      "named": null,
+      "found": null
     },
     {
       "index": 4,
       "name": "painted_metal_basecolor",
       "source": "embedded",
       "path": null,
-      "named": null
+      "named": null,
+      "found": null
     },
     {
       "index": 5,
       "name": "painted_metal_roughness",
       "source": "embedded",
       "path": null,
-      "named": null
+      "named": null,
+      "found": null
     },
     {
       "index": 6,
       "name": "fabric_normal",
       "source": "embedded",
       "path": null,
-      "named": null
+      "named": null,
+      "found": null
     },
     {
       "index": 7,
       "name": "fabric_basecolor",
       "source": "embedded",
       "path": null,
-      "named": null
+      "named": null,
+      "found": null
     },
     {
       "index": 8,
       "name": "fabric_roughness",
       "source": "embedded",
       "path": null,
-      "named": null
+      "named": null,
+      "found": null
     },
     {
       "index": 9,
       "name": "brushed_metal_normal",
       "source": "embedded",
       "path": null,
-      "named": null
+      "named": null,
+      "found": null
     },
     {
       "index": 10,
       "name": "brushed_metal_basecolor",
       "source": "embedded",
       "path": null,
-      "named": null
+      "named": null,
+      "found": null
     },
     {
       "index": 11,
       "name": "brushed_metal_roughness",
       "source": "embedded",
       "path": null,
-      "named": null
+      "named": null,
+      "found": null
     }
   ],
   "findings": []

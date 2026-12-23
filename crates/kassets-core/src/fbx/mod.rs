@@ -21,11 +21,12 @@ use ufbx::{
     SpaceConversion, WarningType,
 };
 
+use crate::Limits;
 use crate::folder::Folder;
 use crate::memory::Memory;
 use crate::model::{Mesh, Model, Part, RawPart, tree};
 use crate::report::{FindingKind, Findings, Problem, ReadErrorKind, quoted};
-use crate::{Limits, Reading};
+use crate::textures::Draft;
 
 /// Objects inside each other. No tool goes near it.
 const DEEPEST: u32 = 1_000;
@@ -38,7 +39,7 @@ pub(crate) fn read(
     file: &Path,
     bytes: &[u8],
     limits: &Limits,
-) -> Result<Reading, Problem> {
+) -> Result<Draft, Problem> {
     let scene = load(bytes, limits)?;
     let held = scene.metadata.result_memory_used as u64;
     let mut reader = Reader {
@@ -51,17 +52,19 @@ pub(crate) fn read(
     };
     let from = file.parent().unwrap_or(folder.root());
     let textures = reader.textures(folder, from)?;
-    let materials = reader.materials(&textures);
+    let (materials, bare) = reader.materials(&textures);
     let (parts, meshes) = reader.parts()?;
     reader.report_what_is_not_read();
-    Ok(Reading {
+    Ok(Draft {
         model: Model {
             parts,
             meshes,
             materials,
             textures: textures.list,
         },
-        findings: reader.findings.into_vec(),
+        findings: reader.findings,
+        lost: textures.lost,
+        bare,
     })
 }
 

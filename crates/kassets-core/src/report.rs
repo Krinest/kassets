@@ -40,6 +40,10 @@ pub enum FindingKind {
     Damaged,
     /// The model has no normals: they were computed.
     NoNormals,
+    /// Several files could be a texture: none is used.
+    Ambiguous,
+    /// The search for textures reached a limit before it saw the whole folder.
+    SearchStopped,
 }
 
 impl FindingKind {
@@ -48,9 +52,13 @@ impl FindingKind {
     /// Every command asks here, and a new kind has to answer.
     pub fn is_error(self) -> bool {
         match self {
-            Self::NotRead | Self::Outside | Self::NotFound | Self::Damaged | Self::NoNormals => {
-                false
-            }
+            Self::NotRead
+            | Self::Outside
+            | Self::NotFound
+            | Self::Damaged
+            | Self::NoNormals
+            | Self::Ambiguous
+            | Self::SearchStopped => false,
         }
     }
 }
@@ -148,6 +156,15 @@ impl Findings {
             what,
             count: 1,
         });
+    }
+
+    /// Puts others after these. No two readings of one thing say the same sentence.
+    pub fn append(&mut self, others: Findings) {
+        for finding in others.list {
+            let key = (finding.kind, finding.what.clone());
+            self.known.insert(key, self.list.len());
+            self.list.push(finding);
+        }
     }
 
     pub fn into_vec(self) -> Vec<Finding> {

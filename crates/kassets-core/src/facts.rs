@@ -11,7 +11,7 @@ use serde::Serialize;
 
 use crate::Reading;
 use crate::folder::Folder;
-use crate::model::{Map, Material, Model, TextureSource, Transparency};
+use crate::model::{Found, Map, Material, Model, TextureSource, Transparency};
 use crate::report::{Finding, ReadError, ReadErrorKind};
 
 /// The bytes the paths of the parts and the names of their materials may take together. A path
@@ -89,6 +89,8 @@ pub struct TextureFacts {
     pub path: Option<String>,
     /// What the model names when there is nothing to read there.
     pub named: Option<String>,
+    /// How its file was found: `path`, `name` or `role`.
+    pub found: Option<&'static str>,
 }
 
 impl Facts {
@@ -117,6 +119,11 @@ impl Facts {
                 source,
                 path,
                 named,
+                found: texture.found.map(|found| match found {
+                    Found::Path => "path",
+                    Found::Name => "name",
+                    Found::Role => "role",
+                }),
             }
         });
         Ok(Self {
