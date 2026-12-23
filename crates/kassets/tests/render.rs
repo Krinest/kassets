@@ -1,0 +1,404 @@
+//! `ka render`, through the real binary, with the driver that draws with the processor.
+
+mod common;
+// The comparison of the renderer's tests, and the pictures they keep.
+#[path = "../../kassets-render/tests/images/compare.rs"]
+mod compare;
+
+use std::fs;
+use std::path::Path;
+use std::process::Output;
+
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use common::{command, demo, document, gltf, run, text};
+use compare::Difference;
+use kassets_render::Picture;
+
+/// The faces of the cube, in the order +X, -X, +Y, -Y, +Z, -Z: a colour says which side is seen.
+const RED: [f32; 3] = [0.8, 0.0, 0.0];
+const CYAN: [f32; 3] = [0.0, 0.8, 0.8];
+const GREEN: [f32; 3] = [0.0, 0.8, 0.0];
+const MAGENTA: [f32; 3] = [0.8, 0.0, 0.8];
+const BLUE: [f32; 3] = [0.0, 0.0, 0.8];
+const YELLOW: [f32; 3] = [0.8, 0.8, 0.0];
+
+/// A folder with `cube.gltf`: a cube of 1 m on the ground, one colour a face.
+fn cube() -> TempDir {
+    let faces: [([f32; 3], [f32; 3], [f32; 3]); 6] = [
+        // The colour, then the right and the top of the face seen from outside.
+        (RED, [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
+        (CYAN, [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]),
+        (GREEN, [1.0, 0.0, 0.0], [0.0, 0.0, -1.0]),
+        (MAGENTA, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+        (BLUE, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+        (YELLOW, [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+    ];
+    let mut bytes = Vec::new();
+    let (mut views, mut accessors) = (Vec::new(), Vec::new());
+    let (mut primitives, mut materials) = (Vec::new(), Vec::new());
+    for (at, (color, u, v)) in faces.into_iter().enumerate() {
+        let normal = [
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ];
+        let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+        let positions = corners.map(|(x, y): (f32, f32)| {
+            let middle = [0.0, 0.5, 0.0];
+            std::array::from_fn::<f32, 3, _>(|i| {
+                middle[i] + (normal[i] + x * u[i] + y * v[i]) / 2.0
+            })
+        });
+        let mut add = |data: Vec<u8>, kind: u32, shape: &str, count: usize| {
+            views.push(json!({"buffer": 0, "byteOffset": bytes.len(), "byteLength": data.len()}));
+            accessors.push(json!({
+                "bufferView": views.len() - 1, "componentType": kind, "count": count, "type": shape,
+            }));
+            bytes.extend(data);
+            accessors.len() - 1
+        };
+        let floats = |all: [[f32; 3]; 4]| {
+            let all = all.into_iter().flatten();
+            all.flat_map(f32::to_le_bytes).collect::<Vec<_>>()
+        };
+        let position = add(floats(positions), 5126, "VEC3", 4);
+        let normals = add(floats([normal; 4]), 5126, "VEC3", 4);
+        let indices = [0_u16, 1, 2, 0, 2, 3];
+        let indices = add(
+            indices.into_iter().flat_map(u16::to_le_bytes).collect(),
+            5123,
+            "SCALAR",
+            6,
+        );
+        primitives.push(json!({
+            "attributes": {"POSITION": position, "NORMAL": normals},
+            "indices": indices,
+            "material": at,
+        }));
+        let [r, g, b] = color;
+        materials.push(json!({
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [r, g, b, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0,
+            },
+        }));
+    }
+    let folder = TempDir::new().unwrap();
+    let model = gltf(
+        json!([{"name": "cube", "mesh": 0}]),
+        json!({
+            "meshes": [{"primitives": primitives}],
+            "materials": materials,
+            "accessors": accessors,
+            "bufferViews": views,
+            "buffers": [{"byteLength": bytes.len(), "uri": "cube.bin"}],
+        }),
+    );
+    fs::write(folder.path().join("cube.bin"), bytes).unwrap();
+    fs::write(folder.path().join("cube.gltf"), model).unwrap();
+    folder
+}
+
+fn done(output: &Output) {
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+}
+
+/// `ka render cube.gltf` and the rest, drawn small by the processor.
+fn render(folder: &Path, more: &[&str]) -> Output {
+    let mut args = vec!["render", "cube.gltf", "--driver", "software"];
+    if !more.contains(&"--size") {
+        args.extend(["--size", "128x128"]);
+    }
+    args.extend(more);
+    run(folder, &args)
+}
+
+fn picture(path: &Path) -> Picture {
+    compare::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// The faces of the cube that are seen.
+fn faces(picture: &Picture) -> Vec<&'static str> {
+    let mut counts = [0_usize; 8];
+    for &[r, g, b, _] in picture.rgba.as_chunks::<4>().0 {
+        let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+        if most - least < 30 {
+            continue;
+        }
+        let high = |value: u8| usize::from(u16::from(value) * 5 > u16::from(most) * 3);
+        counts[high(r) * 4 + high(g) * 2 + high(b)] += 1;
+    }
+    let names = ["", "blue", "green", "cyan", "red", "magenta", "yellow", ""];
+    let enough = picture.rgba.len() / 4 / 100;
+    let seen = counts.into_iter().zip(names);
+    seen.filter(|&(count, _)| count > enough)
+        .map(|(_, name)| name)
+        .collect()
+}
+
+#[test]
+fn a_picture_is_made_without_a_display() {
+    // `run` gives the command an empty environment: no display is named in it.
+    let here = TempDir::new().unwrap();
+    let chair = demo().join("chair.fbx");
+    let output = run(here.path(), &["render", chair.to_str().unwrap()]);
+    done(&output);
+    assert_eq!(text(&output.stdout), "chair.png: 1024 x 1024\n");
+    let made = picture(&here.path().join("chair.png"));
+    assert_eq!((made.width, made.height), (1024, 1024));
+    // CI has no card: it is said.
+    let said = text(&output.stderr);
+    assert!(said.contains("no graphics card"), "{said}");
+    let files: Vec<_> = fs::read_dir(here.path()).unwrap().collect();
+    assert_eq!(files.len(), 1, "nothing else is left: {files:?}");
+
+    // The same picture as the renderer's own, from the same model: one request, one picture.
+    let chair = demo().join("chair.glb");
+    let chair = chair.to_str().unwrap();
+    let args = ["render", chair, "--size", "384x384", "--output", "kept.png"];
+    done(&run(here.path(), &args));
+    let made = picture(&here.path().join("kept.png"));
+    let kept = compare::kept("chair").unwrap();
+    let difference = Difference::between(&kept, &made).unwrap();
+    assert!(difference.is_tolerated(), "{difference}");
+}
+
+#[test]
+fn each_named_view_shows_its_side() {
+    let folder = cube();
+    let seen = |view: &str, more: &[&str]| {
+        let mut args = vec!["--view", view, "--output", "view.png", "--force"];
+        args.extend(more);
+        done(&render(folder.path(), &args));
+        faces(&picture(&folder.path().join("view.png")))
+    };
+    assert_eq!(seen("front", &[]), ["blue"]);
+    assert_eq!(seen("right", &[]), ["red"]);
+    assert_eq!(seen("back", &[]), ["yellow"]);
+    assert_eq!(seen("left", &[]), ["cyan"]);
+    assert_eq!(seen("top", &[]), ["green"]);
+    assert_eq!(seen("three-quarters", &[]), ["blue", "green", "red"]);
+    assert_eq!(seen("eye-level", &[]), ["blue", "green", "red"]);
+    // Eyes lower than the top of the cube.
+    assert_eq!(seen("eye-level", &["--eye-height", "0.5"]), ["blue", "red"]);
+}
+
+#[test]
+fn the_json_gives_the_camera_used() {
+    let folder = cube();
+    let args = ["--view", "eye-level", "--distance", "4", "--fov", "45"];
+    let args = [&args[..], &["--output", "first.png", "--json"]].concat();
+    let output = render(folder.path(), &args);
+    done(&output);
+    let found = document(&output);
+    assert_eq!(found["version"], 1);
+    assert_eq!(found["error"], Value::Null);
+    assert_eq!(found["file"], "first.png");
+    assert_eq!(
+        (&found["width"], &found["height"]),
+        (&json!(128), &json!(128))
+    );
+    assert_eq!(found["adapter"]["driver"], "software");
+    assert!(found["adapter"]["name"].is_string());
+    assert_eq!(found["findings"], json!([]));
+    assert_eq!(found["drawing_findings"], json!([]));
+    let camera = &found["camera"];
+    assert_eq!(camera["target"], json!([0.0, 0.5, 0.0]));
+    assert_eq!(camera["field_of_view"], 45.0);
+    assert_eq!(camera["yaw"], 35.0);
+    let distance = camera["distance"].as_f64().unwrap();
+    assert!((distance - 4.0_f64.hypot(1.1)).abs() < 1e-5, "{distance}");
+
+    let first = fs::read(folder.path().join("first.png")).unwrap();
+    fs::write(folder.path().join("camera.json"), camera.to_string()).unwrap();
+    for (name, given) in [
+        ("text.png", camera.to_string()),
+        ("file.png", "camera.json".into()),
+    ] {
+        done(&render(
+            folder.path(),
+            &["--camera", &given, "--output", name],
+        ));
+        assert_eq!(fs::read(folder.path().join(name)).unwrap(), first, "{name}");
+    }
+}
+
+#[test]
+fn an_existing_file_is_not_replaced() {
+    let folder = cube();
+    let path = folder.path().join("cube.png");
+    fs::write(&path, "kept").unwrap();
+    let output = render(folder.path(), &[]);
+    assert_eq!(output.status.code(), Some(2));
+    let said = text(&output.stderr);
+    assert!(
+        said.contains("cube.png") && said.contains("--force"),
+        "{said}"
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"kept");
+    done(&render(folder.path(), &["--force"]));
+    assert_eq!(picture(&path).width, 128);
+}
+
+#[test]
+fn a_picture_of_the_model_is_never_written_over() {
+    let folder = TempDir::new().unwrap();
+    let path = folder.path().join("skin.png");
+    let chair = demo().join("textures/fabric_basecolor.png");
+    fs::copy(chair, &path).unwrap();
+    let model = gltf(
+        json!([{"name": "thing", "mesh": 0}]),
+        json!({
+            "images": [{"uri": "skin.png"}],
+            "textures": [{"source": 0}],
+            "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+        }),
+    );
+    fs::write(folder.path().join("model.gltf"), model).unwrap();
+    let before = fs::read(&path).unwrap();
+    let args = ["render", "model.gltf", "--output", "skin.png", "--force"];
+    let output = run(folder.path(), &args);
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn no_graphics_card_says_so() {
+    let folder = cube();
+    // CI has no card: asking for one finds none.
+    let output = run(
+        folder.path(),
+        &["render", "cube.gltf", "--driver", "card", "--json"],
+    );
+    assert_eq!(output.status.code(), Some(4), "{}", text(&output.stderr));
+    let found = document(&output);
+    assert_eq!(found["error"]["kind"], "no_graphics");
+    let message = found["error"]["message"].as_str().unwrap();
+    assert!(message.starts_with("no graphics card"), "{message}");
+
+    // And without any driver at all.
+    let home = TempDir::new().unwrap();
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let output = command(binary, folder.path(), &home)
+        .args(["render", "cube.gltf"])
+        .env("VK_DRIVER_FILES", "/nonexistent")
+        .env("VK_ICD_FILENAMES", "/nonexistent")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(4));
+    let said = text(&output.stderr);
+    assert!(
+        said.contains("no graphics card") && said.contains("processor"),
+        "{said}"
+    );
+    assert!(!folder.path().join("cube.png").exists());
+}
+
+#[test]
+fn the_other_commands_open_no_device() {
+    // The loader of Vulkan then says everything it does.
+    let loud = |args: &[&str]| {
+        let home = TempDir::new().unwrap();
+        let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+        let folder = cube();
+        let output = command(binary, folder.path(), &home)
+            .args(args)
+            .env("VK_LOADER_DEBUG", "all")
+            .output()
+            .unwrap();
+        done(&output);
+        output.stderr.len()
+    };
+    assert_eq!(loud(&["--version"]), 0);
+    assert_eq!(loud(&["inspect", "cube.gltf"]), 0);
+    assert!(loud(&["render", "cube.gltf", "--size", "16x16"]) > 1000);
+}
+
+#[test]
+fn the_standard_output_takes_the_picture() {
+    let folder = cube();
+    let output = render(folder.path(), &["--output", "-"]);
+    done(&output);
+    assert!(output.stdout.starts_with(b"\x89PNG\r\n"));
+    fs::write(folder.path().join("piped.png"), &output.stdout).unwrap();
+    assert_eq!(picture(&folder.path().join("piped.png")).width, 128);
+    assert!(!folder.path().join("cube.png").exists());
+}
+
+#[test]
+fn the_options_change_the_picture() {
+    let folder = cube();
+    let made = |more: &[&str]| {
+        let args = [&["--output", "a.png", "--force"], more].concat();
+        done(&render(folder.path(), &args));
+        picture(&folder.path().join("a.png"))
+    };
+    let usual = made(&[]);
+    for more in [
+        &["--grid"][..],
+        &["--light", "-120,20"],
+        &["--background", "transparent"],
+    ] {
+        assert!(
+            !Difference::between(&usual, &made(more))
+                .unwrap()
+                .is_tolerated(),
+            "{more:?}"
+        );
+    }
+    assert_eq!(made(&["--background", "transparent"]).rgba[..4], [0; 4]);
+    let wide = made(&["--size", "200x100", "--textures", "sharp"]);
+    assert_eq!((wide.width, wide.height), (200, 100));
+}
+
+#[test]
+fn a_wrong_command_is_refused_before_anything_is_written() {
+    let folder = cube();
+    let camera = r#"{"target":[0,0,0],"yaw":0,"pitch":0,"distance":-1,"field_of_view":30}"#;
+    let wrong: &[&[&str]] = &[
+        &["--output", "cube.jpg"],
+        &["--output", "cube"],
+        &["--output", "-", "--json"],
+        &["--size", "0x10"],
+        &["--size", "10"],
+        &["--size", "8193x10"],
+        &["--view", "below"],
+        &["--eye-height", "1"],
+        &["--view", "eye-level", "--fov", "200"],
+        &["--view", "eye-level", "--distance", "0"],
+        &["--view", "front", "--camera", "{}"],
+        &["--camera", "{}"],
+        &["--camera", camera],
+        &["--light", "0,100"],
+        &["--light", "nan,10"],
+        &["--background", "white"],
+    ];
+    for more in wrong {
+        let output = render(folder.path(), more);
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "{more:?}: {}",
+            text(&output.stderr)
+        );
+        assert!(
+            output.stdout.is_empty() || more.contains(&"--json"),
+            "{more:?}"
+        );
+    }
+    let missing = render(folder.path(), &["--camera", "missing.json"]);
+    assert_eq!(missing.status.code(), Some(3));
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn a_model_that_shows_nothing_has_no_picture() {
+    let folder = TempDir::new().unwrap();
+    let model = gltf(json!([{"name": "empty"}]), json!({}));
+    fs::write(folder.path().join("model.gltf"), model).unwrap();
+    let output = run(folder.path(), &["render", "model.gltf", "--json"]);
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    assert_eq!(document(&output)["error"]["kind"], "nothing_shown");
+}
