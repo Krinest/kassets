@@ -74,15 +74,21 @@ fn texel(map: u32, picture: texture_2d<f32>, filtering: sampler, uvs: Uvs) -> ve
     var uv = turned(map, uvs.at) + look.maps[map].shift;
     let dx = turned(map, uvs.dx);
     let dy = turned(map, uvs.dy);
+    let size = vec2<f32>(textureDimensions(picture));
+    let across = max(length(dx * size), length(dy * size));
     if uvs.sharp {
         // Each pixel of the texture is flat, and only its edge is mixed with the next one, over
         // the width of one pixel of the picture: sharp, and without stairs. When the pixels of the
         // texture are the smaller ones, nothing is changed.
-        let size = vec2<f32>(textureDimensions(picture));
         let at = uv * size;
         let width = clamp((abs(dx) + abs(dy)) * size, vec2(1e-5), vec2(1.0));
         let edge = floor(at + 0.5);
         uv = (edge + clamp((at - edge) / width, vec2(-0.5), vec2(0.5))) / size;
+    }
+    if across <= 1.0 {
+        // The largest level is what is read here. Some drivers also mix its pixels with those
+        // around when they are asked to filter a texture seen from its side.
+        return textureSampleLevel(picture, filtering, uv, 0.0);
     }
     return textureSampleGrad(picture, filtering, uv, dx, dy);
 }

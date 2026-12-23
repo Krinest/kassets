@@ -426,6 +426,15 @@ fn how_long_a_picture_takes() {
         renderer.picture(&scene, &request).unwrap();
         println!("the next one: {:?}", start.elapsed());
     }
+    let cube = prepare(&model([(block(Vec3::ZERO, Vec3::ONE), grey(0.5))]));
+    let scene = renderer.upload(&cube).unwrap();
+    let small = three_quarters(cube.bounds, 64, 64);
+    for name in ["first", "next"] {
+        let start = Instant::now();
+        renderer.picture(&scene, &small).unwrap();
+        println!("the {name} of a cube at 64 x 64: {:?}", start.elapsed());
+    }
+    panic!("to see");
 }
 
 /// TO REMOVE: pictures to look at.

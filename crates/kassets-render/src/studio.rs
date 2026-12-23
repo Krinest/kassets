@@ -49,7 +49,6 @@ pub struct Ray {
 pub fn rays(yaw: f32, pitch: f32) -> Vec<Ray> {
     // The golden angle: whatever the number of points, no two of them are aligned.
     let golden = PI * (3.0 - 5_f32.sqrt());
-    let threshold = |index: usize| (index as f32 * 0.618_034 + 0.5).fract();
     let turn = Quat::from_rotation_y(yaw.to_radians());
 
     let mut rays = Vec::with_capacity(RAYS);
@@ -76,21 +75,37 @@ pub fn rays(yaw: f32, pitch: f32) -> Vec<Ray> {
         ray.light *= SKY / level;
     }
 
+    rays.extend(main_rays(yaw, pitch, MAIN, 0.0));
+    rays
+}
+
+/// As many directions as there are maps, all from the main light, for its shadow on the ground.
+pub fn more_main_rays(yaw: f32, pitch: f32) -> Vec<Ray> {
+    main_rays(yaw, pitch, RAYS, 1.7)
+}
+
+/// Directions spread over the main light, turned by an angle in radians.
+fn main_rays(yaw: f32, pitch: f32, count: usize, turn: f32) -> Vec<Ray> {
+    let golden = PI * (3.0 - 5_f32.sqrt());
     let [right, up, back] = camera::axes(yaw, pitch);
-    for index in 0..MAIN {
-        let out = ((index as f32 + 0.5) / MAIN as f32).sqrt() * MAIN_SPREAD.to_radians().tan();
-        let (sin, cos) = (index as f32 * golden).sin_cos();
+    let ray = |index: usize| {
+        let out = ((index as f32 + 0.5) / count as f32).sqrt() * MAIN_SPREAD.to_radians().tan();
+        let (sin, cos) = (index as f32 * golden + turn).sin_cos();
         let to_light = (back + (right * cos + up * sin) * out).normalize();
         let right = up.cross(to_light).normalize();
-        rays.push(Ray {
+        Ray {
             right,
             up: to_light.cross(right),
             to_light,
-            light: MAIN_LIGHT / MAIN as f32,
+            light: MAIN_LIGHT / count as f32,
             threshold: threshold(index),
-        });
-    }
-    rays
+        }
+    };
+    (0..count).map(ray).collect()
+}
+
+fn threshold(index: usize) -> f32 {
+    (index as f32 * 0.618_034 + 0.5).fract()
 }
 
 /// Directions from above only, for the shadow of the sky on the ground: it is wide and soft, and
@@ -110,7 +125,7 @@ pub fn sky_rays(round: usize) -> Vec<Ray> {
             up: to_light.cross(right),
             to_light,
             light: 1.0,
-            threshold: ((index + round) as f32 * 0.618_034 + 0.5).fract(),
+            threshold: threshold(index + round),
         }
     };
     (0..RAYS).map(ray).collect()

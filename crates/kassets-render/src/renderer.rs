@@ -29,9 +29,10 @@ const GROUND_SIDE: u32 = 1024;
 const GROUND_REACH: f32 = 6.0;
 /// The levels of the studio, from what a mirror reflects to what a matte surface does.
 const REFLECTION_LEVELS: u32 = 6;
-/// The rounds of rays the shadow of the sky on the ground is made with, for a model of a given
-/// number of triangles at most. A heavier one has a coarser shadow rather than a long wait.
-const SKY_ROUNDS: [(u64, usize); 2] = [(500_000, 3), (3_000_000, 1)];
+/// The rounds of rays added for the shadows on the ground, of the sky and of the main light, for a
+/// model of a given number of triangles at most. A heavier one has coarser shadows rather than a
+/// long wait.
+const ROUNDS: [(u64, usize, usize); 2] = [(200_000, 3, 1), (3_000_000, 1, 0)];
 /// Maps drawn in one go. The card is shared: it must not be held for a whole large model.
 const MAPS_AT_ONCE: usize = 16;
 /// Where each ray starts in the buffer of the depth maps: what every device takes.
@@ -459,28 +460,40 @@ impl Renderer {
         lights.main = axes(light.yaw, light.pitch).map(|axis: Vec3| axis.extend(0.0).to_array());
 
         let rays = studio::rays(light.yaw, light.pitch);
+        let (sky_rounds, main_rounds) = ROUNDS
+            .iter()
+            .find(|(most, ..)| scene.triangles <= *most)
+            .map_or((0, 0), |&(_, sky, main)| (sky, main));
+        // The rays that also light the model come last: their maps are the ones that stay.
+        let main = (main_rounds * RAYS + RAYS - AROUND) as f32;
+        for round in 0..main_rounds {
+            let more = studio::more_main_rays(light.yaw, light.pitch);
+            self.set_rays(&mut lights, &more, 0..RAYS);
+            lights.share = RAYS as f32 / main;
+            self.draw_maps(scene, 0..RAYS);
+            self.draw_ground(&lights, &self.ground_main, round == 0);
+        }
         // What comes from around the model does not move with the main light.
         if !known {
-            let rounds = SKY_ROUNDS
-                .iter()
-                .find(|(most, _)| scene.triangles <= *most)
-                .map_or(0, |(_, rounds)| *rounds);
-            let all = (rounds * RAYS + AROUND / 2) as f32;
-            for round in 0..rounds {
+            let sky = (sky_rounds * RAYS + AROUND / 2) as f32;
+            for round in 0..sky_rounds {
                 self.set_rays(&mut lights, &studio::sky_rays(round), 0..RAYS);
-                lights.share = RAYS as f32 / all;
+                lights.share = RAYS as f32 / sky;
                 self.draw_maps(scene, 0..RAYS);
                 self.draw_ground(&lights, &self.ground_sky, round == 0);
             }
             self.set_rays(&mut lights, &rays, 0..AROUND / 2);
-            lights.share = (AROUND / 2) as f32 / all;
+            lights.share = (AROUND / 2) as f32 / sky;
             self.draw_maps(scene, 0..AROUND);
-            self.draw_ground(&lights, &self.ground_sky, rounds == 0);
+            self.draw_ground(&lights, &self.ground_sky, sky_rounds == 0);
+        } else if main_rounds > 0 {
+            self.set_rays(&mut lights, &rays, 0..AROUND / 2);
+            self.draw_maps(scene, 0..AROUND);
         }
         self.set_rays(&mut lights, &rays, AROUND..RAYS);
-        lights.share = 1.0;
+        lights.share = (RAYS - AROUND) as f32 / main;
         self.draw_maps(scene, AROUND..RAYS);
-        self.draw_ground(&lights, &self.ground_main, true);
+        self.draw_ground(&lights, &self.ground_main, main_rounds == 0);
         self.lit = Some((scene.id, light));
     }
 
