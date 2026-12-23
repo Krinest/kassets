@@ -71,7 +71,7 @@ impl Home {
         self.path("config/kassets/settings.toml")
     }
 
-    fn world(&self, installed: &str) -> World<'static> {
+    fn world<'a>(&self, installed: &str) -> World<'a> {
         World {
             installed: Some(Installed {
                 version: Version::parse(installed).unwrap(),

@@ -194,21 +194,17 @@ fn update(options: &Options, world: World) -> Result<Update, Failure> {
     }
 
     if let Some(chosen) = options.channel {
-        let keep = |path: &PathBuf| {
-            settings.set_channel(chosen);
-            settings.write(path).map_err(|error| {
-                let what = format!("{target} is installed, but the channel is not kept: {error}");
-                Failure::update(Code::Unreadable, "settings", Some(path), what)
-            })
+        let not_kept = |path: Option<&Path>, why: &str| {
+            let what = format!("{target} is installed, but the channel is not kept: {why}");
+            Failure::update(Code::Unreadable, "settings", path, what)
         };
-        match &world.settings {
-            Some(path) => keep(path)?,
-            None => {
-                let what =
-                    format!("{target} is installed, but the channel is not kept: HOME is not set");
-                return Err(Failure::update(Code::Unreadable, "settings", None, what));
-            }
-        }
+        let Some(path) = &world.settings else {
+            return Err(not_kept(None, "HOME is not set"));
+        };
+        settings.set_channel(chosen);
+        settings
+            .write(path)
+            .map_err(|error| not_kept(Some(path), &error.to_string()))?;
     }
     Ok(done)
 }

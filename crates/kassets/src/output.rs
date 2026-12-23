@@ -12,7 +12,7 @@ use serde_json::Value;
 /// The version of the JSON documents.
 const VERSION: u32 = 1;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Code {
     Done = 0,
     ModelErrors = 1,
@@ -27,12 +27,13 @@ impl From<Code> for ExitCode {
 }
 
 /// Why a command could not do what was asked.
+#[derive(Debug)]
 pub struct Failure {
     code: Code,
     error: Error,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Error {
     /// A word that never changes.
     kind: Value,
