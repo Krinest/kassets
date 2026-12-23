@@ -4,6 +4,7 @@
 
 ```
 ka inspect <model> [--folder <path>] [--json]
+ka validate <model or folder> [--folder <path>] [--json]
 ka --version
 ```
 
@@ -18,12 +19,30 @@ wrong command. A model reached through a link counts where it really is.
 Says what a model (FBX, GLB or glTF) contains: its size in metres, its triangles, its parts, its materials, its
 textures found and missing, and the warnings.
 
+## `validate`
+
+Says whether a model, or every model of a folder, can be used: the errors (it cannot be shown) and
+the warnings of each.
+
+A folder given is the opened folder, and `--folder` goes with a model only. Its models are those
+found under it, sorted by path. A linked folder is not followed, a hidden one is not entered, and a
+link that leads out of the folder is left out.
+
+A model that fails never stops the others. In a folder, one that cannot be opened is an error of
+that model: the code is 1. The code is 3 when the path given cannot be read, a model given alone
+included, with the same error as `inspect`. A folder without a model is not an error: it is said,
+and the code is 0. A folder under the one given that cannot be read, or a folder too large or too
+deep, is said too, without changing the code.
+
+In text, a model that is right has no line. Those with errors come first, as they are found, then
+those with warnings, then the count of the three.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | Done. Warnings do not change it |
-| 1 | The model has errors: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder |
+| 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder |
 | 2 | The command is wrong |
 | 3 | A file cannot be read: it is missing or cannot be opened, the model or a file it is made of |
 
@@ -75,3 +94,18 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one) |
 | `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`), `place` (or `null`), `message`, `count` (how many places) |
+
+`inspect` and `validate` also say, as findings: `no_uvs` (a material has a picture, and a surface no
+texture coordinates to put it with), `too_small` (the longest side is under 1 cm), `too_big` (over
+1 km) and `nothing_shown` (no triangle).
+
+### `validate`
+
+| Field | |
+|---|---|
+| `models` | By path: `model` (from the opened folder), `error` (as the `error` above, or `null`), `findings` (as for `inspect`, empty with an error) |
+| `counts` | `models`, then `errors`, `warnings` and `right`: each model counts once, under the worst it has |
+| `complete` | `false` when a folder could not be looked into: the error output says which |
+
+With a model that has errors, the `error` of the document is still `null`: the command did what was
+asked.

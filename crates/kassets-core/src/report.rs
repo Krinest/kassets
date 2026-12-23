@@ -40,6 +40,14 @@ pub enum FindingKind {
     Damaged,
     /// The model has no normals: they were computed.
     NoNormals,
+    /// A material has a picture, and a surface has no texture coordinates to put it with.
+    NoUvs,
+    /// The model is under a centimetre.
+    TooSmall,
+    /// The model is over a kilometre.
+    TooBig,
+    /// No triangle is shown.
+    NothingShown,
 }
 
 impl FindingKind {
@@ -48,9 +56,15 @@ impl FindingKind {
     /// Every command asks here, and a new kind has to answer.
     pub fn is_error(self) -> bool {
         match self {
-            Self::NotRead | Self::Outside | Self::NotFound | Self::Damaged | Self::NoNormals => {
-                false
-            }
+            Self::NotRead
+            | Self::Outside
+            | Self::NotFound
+            | Self::Damaged
+            | Self::NoNormals
+            | Self::NoUvs
+            | Self::TooSmall
+            | Self::TooBig
+            | Self::NothingShown => false,
         }
     }
 }

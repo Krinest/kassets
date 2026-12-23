@@ -43,7 +43,10 @@ pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Fail
 }
 
 /// The folder to open for a model, and the real path of the model in it.
-fn open(model: &Path, folder: Option<&Path>) -> Result<(Folder, std::path::PathBuf), Failure> {
+pub(crate) fn open(
+    model: &Path,
+    folder: Option<&Path>,
+) -> Result<(Folder, std::path::PathBuf), Failure> {
     let unreadable = |file: &Path, error: FolderError| Failure::unreadable(file, error.to_string());
     let real = fs::canonicalize(model).map_err(|e| unreadable(model, e.into()))?;
     // The folder of a file always exists: only the root of the disk has none.
@@ -59,7 +62,7 @@ fn open(model: &Path, folder: Option<&Path>) -> Result<(Folder, std::path::PathB
     }
 }
 
-fn counted(finding: &Finding) -> String {
+pub(crate) fn counted(finding: &Finding) -> String {
     match finding.count {
         1 => finding.what.clone(),
         count => format!("{} (in {count} places)", finding.what),
