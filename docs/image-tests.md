@@ -1,0 +1,70 @@
+# Image tests
+
+A test draws a scene without a window and compares it with a picture kept in the repository. CI has
+no graphics card: Mesa's lavapipe, a Vulkan driver that runs on the processor, draws there.
+
+## What was measured
+
+The scene is in `crates/kassets-render/tests/images/`: a cube with a texture and a normal map, a
+sphere, a face of glass, 256 x 256 pixels, 4 samples. The difference of a pixel is that of its
+channel that moved the most, out of 255.
+
+| Compared | Largest | Pixels above 1 | 2 | 4 | 8 |
+|---|---|---|---|---|---|
+| Ten pictures in one process, on two devices | 0 | 0 | 0 | 0 | 0 |
+| Two CI runs | 0 | 0 | 0 | 0 | 0 |
+| Mesa 23.2 (Ubuntu 22.04) and Mesa 25.2 (Ubuntu 24.04) | 0 | 0 | 0 | 0 | 0 |
+| Lavapipe and an NVIDIA GeForce RTX 3070 Ti | 7 | 753 | 152 | 8 | 0 |
+
+With the card, the 152 pixels above 2 are on the texture (122) and on edges (30). Behind the glass
+and on the sphere nothing goes above 2, and the flat background is the same.
+
+A picture takes about 10 ms on CI and the first of a device about 90 ms, up to 340 ms for the first
+of a machine. Installing the driver takes 15 to 30 seconds of a job.
+
+The runs had the same processor (AMD EPYC 7763). Another model was not measured.
+
+## The tolerance
+
+A pixel has changed when it moved by more than **2**. A picture is refused when more than **16**
+pixels have changed. Lavapipe needs none of it today: this leaves room for another version of it.
+What it still refuses, on CI:
+
+| Change | Largest | Changed pixels |
+|---|---|---|
+| The light turned by 2 degrees | 5 | 966 |
+| The normal map inverted (its green) | 123 | 8682 |
+| A side of the cube missing | 122 | 1583 |
+| One triangle of the sphere missing | 75 | 78 |
+
+What touches 16 pixels or fewer, or moves the whole picture by 2 or less, passes: a test for such a
+detail comes close to it. This tolerance does not hold between lavapipe and a card, so a kept
+picture is always one of lavapipe.
+
+## Rules
+
+- The driver is chosen, never guessed. Without lavapipe the tests fail and say what was found; they
+  are never skipped.
+- `tools/ci-software-driver.sh` sets `LP_NATIVE_VECTOR_WIDTH` to 256. With 128, Mesa 23.2 draws
+  black stripes over textures.
+- A kept picture is small (256 pixels), in `tests/images/kept/`, and listed in `PROVENANCE.md`.
+
+## When a picture is refused
+
+The test prints the figures and writes `<name>-obtained.png` and `<name>-difference.png` (16 times
+brighter) in `target/image-tests/`. CI gives them in the artifact `refused-pictures` or, without room
+for one, at the end of the job's log, as a `tar.gz` in base64. To take them from the log:
+
+```
+gh api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/<job>/logs | cut -c30- \
+  | sed -n '/^BEGIN-PICTURES/,/^END-PICTURES/p' | grep -v PICTURES | tr -d ' \r\n' \
+  | base64 -d | tar -xz
+```
+
+When the change is wanted, the picture obtained replaces the kept one in the same pull request,
+after a look at both.
+
+## On a card
+
+`KASSETS_TEST_DRIVER=card` draws on the graphics card. The comparison with the kept picture is then
+refused, and its figures are the distance between the two.

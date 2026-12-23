@@ -7,3 +7,7 @@ version = "0.0.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 publish = false
+
+# What is published holds no debug symbol.
+[profile.release]
+strip = true

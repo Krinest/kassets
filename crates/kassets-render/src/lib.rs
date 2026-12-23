@@ -1,5 +1,11 @@
 //! The rendering, the same for the window and the command line.
 
+mod gpu;
+mod offscreen;
+
+pub use gpu::{Driver, Error, Gpu};
+pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
+
 /// The distance, in metres, from which a sphere of this radius fills a vertical field of view
 /// given in radians.
 pub fn framing_distance(radius: f32, field_of_view: f32) -> f32 {
