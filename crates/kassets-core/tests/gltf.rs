@@ -14,6 +14,8 @@ use kassets_core::{
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+mod common;
+
 // ---------------------------------------------------------------- the demo chair
 
 fn demo(name: &str) -> Model {
@@ -163,6 +165,7 @@ impl Bench {
     fn write(&self, name: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
         let path = self.path(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
+        common::keep_as_seed(&path, bytes.as_ref());
         fs::write(&path, bytes).unwrap();
         path
     }
@@ -1074,6 +1077,7 @@ fn each_limit_is_kept() {
         file: size,
         memory: 78 + 36 + 36 + 6 * 2 + 12,
         triangles: 2,
+        ..Limits::default()
     };
     read_model(&bench.folder, &path, &enough).unwrap();
     let (file, memory, triangles) = (enough.file, enough.memory, enough.triangles);

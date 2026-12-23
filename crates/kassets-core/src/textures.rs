@@ -9,12 +9,12 @@ use std::sync::Arc;
 
 use glam::{Affine2, Vec3};
 
-use crate::Reading;
 use crate::folder::Folder;
 use crate::model::{
     Channel, Found, Map, Material, Model, Texture, TextureSource, Transparency, Wrap,
 };
 use crate::report::{FindingKind, Findings, quoted};
+use crate::{Reading, lfs};
 
 /// What a reader gives, before the search.
 pub(crate) struct Draft {
@@ -62,6 +62,11 @@ pub(crate) fn complete(draft: Draft, folder: &Folder, file: &Path) -> Reading {
         search.by_name(&mut model, &mut findings, lost);
     }
     search.by_role(&mut model, &mut findings, file, &bare);
+    if search.looked > search.most_looked {
+        let what =
+            "the search for textures stopped: too many materials could take the same pictures";
+        findings.add(FindingKind::SearchStopped, "", what);
+    }
     if search.cut {
         let (entries, depth) = folder.search_limits();
         let what = format!(
@@ -70,6 +75,7 @@ pub(crate) fn complete(draft: Draft, folder: &Folder, file: &Path) -> Reading {
         );
         findings.add(FindingKind::SearchStopped, "", what);
     }
+    lfs::report_textures(&mut model, folder, &mut findings);
     findings.append(of_reader);
     Reading {
         model,
@@ -240,6 +246,12 @@ struct Search<'a> {
     here: &'a Path,
     /// What `located` answered already.
     known: HashMap<(Scope, bool, String), Rc<Vec<PathBuf>>>,
+    /// The real path of each picture a material could take. None when it leaves the folder.
+    real: HashMap<PathBuf, Option<PathBuf>>,
+    /// How many times a picture was looked at for a material, and how many are allowed: many
+    /// materials may have the same name, and many pictures too.
+    looked: usize,
+    most_looked: usize,
     /// Whether a limit of the search was reached.
     cut: bool,
 }
@@ -250,6 +262,9 @@ impl<'a> Search<'a> {
             folder,
             here,
             known: HashMap::new(),
+            real: HashMap::new(),
+            looked: 0,
+            most_looked: folder.search_limits().0.saturating_mul(10),
             cut: false,
         }
     }
@@ -422,10 +437,18 @@ impl<'a> Search<'a> {
             let named = names.iter().filter_map(|name| index.roles.get(name));
             let mut placed = Vec::new();
             for (held, file) in named.flatten() {
+                self.looked += 1;
+                if self.looked > self.most_looked {
+                    return Vec::new();
+                }
                 if !self.is_in(scope, file) {
                     continue;
                 }
-                let Ok(real) = self.folder.locate(file) else {
+                if !self.real.contains_key(file) {
+                    let real = self.folder.locate(file).ok();
+                    self.real.insert(file.clone(), real);
+                }
+                let Some(Some(real)) = self.real.get(file).cloned() else {
                     continue;
                 };
                 if let Holds::Not(why) = held {

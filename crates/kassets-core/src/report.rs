@@ -135,6 +135,10 @@ impl Problem {
     }
 }
 
+/// The different sentences a reading may say: a file can name a million textures that are not
+/// there.
+const MOST_FINDINGS: usize = 100_000;
+
 /// The findings of a reading: the same sentence is kept once, with its count.
 #[derive(Default)]
 pub(crate) struct Findings {
@@ -144,11 +148,18 @@ pub(crate) struct Findings {
 
 impl Findings {
     pub fn add(&mut self, kind: FindingKind, place: impl Into<String>, what: impl Into<String>) {
-        let what = what.into();
-        if let Some(&at) = self.known.get(&(kind, what.clone())) {
+        let mut key = (kind, what.into());
+        if self.list.len() >= MOST_FINDINGS && !self.known.contains_key(&key) {
+            key = (
+                FindingKind::NotRead,
+                "what else there is to say is not listed".into(),
+            );
+        }
+        if let Some(&at) = self.known.get(&key) {
             self.list[at].count += 1;
             return;
         }
+        let (kind, what) = key;
         self.known.insert((kind, what.clone()), self.list.len());
         self.list.push(Finding {
             kind,
@@ -172,6 +183,15 @@ impl Findings {
     }
 }
 
+/// A text made by a library, that may hold a whole string of the file.
+pub(crate) fn shortened(text: &str) -> String {
+    const LONGEST: usize = 300;
+    match text.char_indices().nth(LONGEST) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
 /// A name written in a file, fit for a sentence: quoted, short, and without the characters that
 /// would act on a terminal.
 pub(crate) fn quoted(name: &str) -> String {
@@ -179,5 +199,22 @@ pub(crate) fn quoted(name: &str) -> String {
     match name.char_indices().nth(LONGEST) {
         Some((end, _)) => format!("{:?}…", &name[..end]),
         None => format!("{name:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn findings_without_end_are_counted_and_not_kept() {
+        let mut findings = Findings::default();
+        for index in 0..MOST_FINDINGS + 5 {
+            findings.add(FindingKind::NotFound, "", format!("texture {index}"));
+        }
+        findings.add(FindingKind::NotFound, "", "texture 0");
+        let list = findings.into_vec();
+        assert_eq!(list.len(), MOST_FINDINGS + 1);
+        assert_eq!((list[0].count, list[MOST_FINDINGS].count), (2, 5));
     }
 }

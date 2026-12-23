@@ -26,10 +26,13 @@ textures found and missing, and the warnings. A texture that the model does not 
 | 0 | Done. Warnings do not change it |
 | 1 | The model has errors: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder |
 | 2 | The command is wrong |
-| 3 | A file cannot be read: it is missing or cannot be opened, the model or a file it is made of |
+| 3 | A file cannot be read: it is missing or cannot be opened, or Git LFS did not download it. The model or a file it is made of |
 
 A missing texture is a warning: the model is shown without it. Every finding is a warning; an error
 is what stops the model from being shown.
+
+A broken file, or one made to do harm, ends with code 1 in a [bounded time and
+memory](hostile-files.md).
 
 ## Messages
 
@@ -74,5 +77,5 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `materials` (keys) |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
-| `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
+| `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
 | `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`, `ambiguous`, `search_stopped`), `place` (or `null`), `message`, `count` (how many places) |

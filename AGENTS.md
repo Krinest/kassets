@@ -44,6 +44,7 @@ there. CI builds and tests; the binary to try is downloaded from it.
   gh workflow run try --ref <branch> -f action=test -f package=kassets-core -f test=<name>
   gh workflow run try --ref <branch> -f action=build -f package=kassets
   ```
+- A change to the reading of files is [fuzzed](docs/hostile-files.md) from its branch.
 
 No window is ever opened on the maintainer's screens by an agent.
 

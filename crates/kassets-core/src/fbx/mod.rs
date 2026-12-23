@@ -4,15 +4,25 @@
 //! can cross it, and what it gives is checked again here: an index that leads nowhere is an error
 //! or a finding, never a read out of bounds.
 //!
+//! No reference it gives is null, as the options that allow it (`connect_broken_elements`,
+//! `allow_unsafe`, the names left as they are) are not used.
+//!
+//! It works in a thread of its own. Some of its loops grow with the square of what they read, and
+//! nothing can stop them: past [`Limits::time`] the thread is left to itself, and the file is
+//! refused. A panic goes through as if there were no thread.
+//!
 //! What cannot be shown but leaves the rest right is a finding. What contradicts itself is an
 //! error, that names the object or the mesh. An error of the library itself has no place: it only
 //! knows the file as a whole.
 
 mod geometry;
 mod material;
+mod text;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::{panic, thread};
 
 use glam::{DMat4, DQuat, DVec3};
 use ufbx::{
@@ -24,23 +34,61 @@ use ufbx::{
 use crate::Limits;
 use crate::folder::Folder;
 use crate::memory::Memory;
-use crate::model::{Mesh, Model, Part, RawPart, tree};
+use crate::model::{DEEPEST, Mesh, Model, Part, RawPart, too_deep, tree};
 use crate::report::{FindingKind, Findings, Problem, ReadErrorKind, quoted};
 use crate::textures::Draft;
-
-/// Objects inside each other. No tool goes near it.
-const DEEPEST: u32 = 1_000;
 
 /// The library asks for memory by large pieces: a file that needs more of them is a trap.
 const MOST_ALLOCATIONS: usize = 1_000_000;
 
+/// The one of a main thread, whichever thread asks.
+const STACK: usize = 8 << 20;
+
 pub(crate) fn read(
+    folder: &Folder,
+    file: &Path,
+    bytes: Vec<u8>,
+    limits: &Limits,
+) -> Result<Draft, Problem> {
+    let time = limits.time;
+    let (answer, wait) = mpsc::sync_channel(1);
+    let (folder, file, limits) = (folder.clone(), file.to_owned(), limits.clone());
+    let work = move || {
+        // Nobody listens any more when it took too long.
+        let _ = answer.send(read_here(&folder, &file, &bytes, &limits));
+    };
+    let thread = thread::Builder::new().name("fbx".into()).stack_size(STACK);
+    let thread = thread.spawn(work).map_err(|error| {
+        let what = format!("the file cannot be read: {error}");
+        Problem::new(ReadErrorKind::Unreadable, "", what)
+    })?;
+    match wait.recv_timeout(time) {
+        Ok(read) => read,
+        Err(RecvTimeoutError::Timeout) => {
+            let what = format!("it takes more than {} seconds to read", time.as_secs_f32());
+            Err(Problem::new(ReadErrorKind::TooLarge, "", what))
+        }
+        Err(RecvTimeoutError::Disconnected) => match thread.join() {
+            Err(cause) => panic::resume_unwind(cause),
+            Ok(()) => unreachable!("the thread answers before it ends"),
+        },
+    }
+}
+
+fn read_here(
     folder: &Folder,
     file: &Path,
     bytes: &[u8],
     limits: &Limits,
 ) -> Result<Draft, Problem> {
-    let scene = load(bytes, limits)?;
+    let scene = load(bytes, limits).or_else(|problem| {
+        // One that is too large would be again.
+        let clean = match problem.kind {
+            ReadErrorKind::Damaged => text::without_stray_numbers(bytes),
+            _ => None,
+        };
+        clean.map_or(Err(problem), |clean| load(&clean, limits))
+    })?;
     let held = scene.metadata.result_memory_used as u64;
     let mut reader = Reader {
         scene: &scene,
@@ -99,7 +147,7 @@ fn load(bytes: &[u8], limits: &Limits) -> Result<SceneRoot, Problem> {
         ..LoadOpts::default()
     };
     ufbx::load_memory(bytes, options).map_err(|error| {
-        let problem = refused(error.type_, &error.description);
+        let problem = refused(&error);
         // The library is told that the file is FBX, so as not to read it as something else.
         if problem.kind != ReadErrorKind::TooLarge && !bytes.is_empty() && !says_fbx(bytes) {
             return Problem::new(ReadErrorKind::NotRead, "", "it is not an FBX file");
@@ -122,29 +170,46 @@ fn own_allocator() -> AllocatorOpts {
     }
 }
 
-fn refused(kind: ErrorType, description: &str) -> Problem {
-    let (kind, what) = match kind {
+fn refused(error: &ufbx::Error) -> Problem {
+    let (kind, what) = match error.type_ {
         ErrorType::MemoryLimit | ErrorType::AllocationLimit | ErrorType::OutOfMemory => (
             ReadErrorKind::TooLarge,
             "the model needs more memory than allowed".to_owned(),
         ),
-        ErrorType::NodeDepthLimit => (
-            ReadErrorKind::TooLarge,
-            format!("more than {DEEPEST} objects are inside each other"),
-        ),
+        ErrorType::NodeDepthLimit => (ReadErrorKind::TooLarge, too_deep()),
         ErrorType::UnsupportedVersion => (
             ReadErrorKind::NotRead,
             "this version of FBX is not read".to_owned(),
         ),
         ErrorType::EmptyFile => (ReadErrorKind::Damaged, "the file is empty".to_owned()),
         ErrorType::TruncatedFile => (ReadErrorKind::Damaged, "the file is cut".to_owned()),
-        // The name of the check that failed: enough to find it, and nothing of the file.
+        // It has no type of its own.
+        _ if &*error.description == "Cyclic node hierarchy" => (
+            ReadErrorKind::Damaged,
+            "an object of the tree contains itself".to_owned(),
+        ),
         _ => (
             ReadErrorKind::Damaged,
-            format!("the file is damaged: {}", quoted(description)),
+            format!("the file is damaged: {}", detail(error)),
         ),
     };
     Problem::new(kind, "", what)
+}
+
+/// What the library says of an error: its title, which is often only that it failed, then the check
+/// that did not pass and where it is in the library.
+fn detail(error: &ufbx::Error) -> String {
+    let mut detail = error.description.to_string();
+    let info = error.info();
+    if !info.is_empty() {
+        detail.push_str(&format!(", {}", quoted(info)));
+    }
+    // The first one is where it failed, the next ones who called it.
+    if let Some(frame) = error.stack.first().filter(|_| error.stack_size > 0) {
+        let (check, function, line) = (&frame.description, &frame.function, frame.source_line);
+        detail.push_str(&format!(" ({check}, in {function}, ufbx.c line {line})"));
+    }
+    detail
 }
 
 struct Reader<'a> {
@@ -220,6 +285,11 @@ impl Reader<'_> {
             });
             origin.push(node);
             next.extend(node.children.iter().rev().map(|n| (&**n, Some(part))));
+        }
+        // As in a file that is cut before it says which object has which mesh.
+        if meshes.is_empty() && !scene.meshes.is_empty() {
+            let what = "the meshes of the file are on no object: they are not shown";
+            self.findings.add(FindingKind::Damaged, "Geometry", what);
         }
         let parts = tree(raw).map_err(|part| {
             let what = "its place is not a number, or is far too large";
