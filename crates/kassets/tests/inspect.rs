@@ -1,0 +1,341 @@
+//! `ka inspect`, through the real binary, on the demo chair and on small files written here.
+
+use std::ffi::OsStr;
+use std::fs;
+use std::io::Read;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+/// Three corners of a triangle, as the data of a buffer.
+const TRIANGLE: &str =
+    "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA";
+
+fn demo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/demo")
+}
+
+/// The command in a home of its own, so that nothing of the machine is read.
+fn command(program: &Path, from: &Path, home: &TempDir) -> Command {
+    let mut command = Command::new(program);
+    command.current_dir(from).env_clear();
+    for name in [
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+    ] {
+        command.env(name, home.path());
+    }
+    command
+}
+
+fn run<S: AsRef<OsStr>>(from: &Path, args: &[S]) -> Output {
+    let home = TempDir::new().unwrap();
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let output = command(binary, from, &home).args(args).output();
+    output.expect("kassets starts")
+}
+
+/// The whole standard output as one JSON document: anything beside it fails.
+fn document(output: &Output) -> Value {
+    let text = String::from_utf8_lossy(&output.stdout);
+    serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}: {text:?}"))
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8(bytes.to_vec()).expect("UTF-8")
+}
+
+/// A glTF of one triangle, with the given nodes and whatever else is given.
+fn gltf(nodes: Value, more: Value) -> String {
+    let mut root = json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": nodes,
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}],
+        "buffers": [{"byteLength": 36, "uri": TRIANGLE}],
+    });
+    for (key, value) in more.as_object().unwrap() {
+        root[key] = value.clone();
+    }
+    root.to_string()
+}
+
+/// A folder with `model.gltf`, whose one picture is at `picture`.
+fn folder_with_a_picture(picture: &str) -> TempDir {
+    let folder = TempDir::new().unwrap();
+    let more = json!({"images": [{"uri": picture}]});
+    let model = gltf(json!([{"name": "thing", "mesh": 0}]), more);
+    fs::write(folder.path().join("model.gltf"), model).unwrap();
+    folder
+}
+
+#[test]
+fn inspect_gives_the_chair_in_json() {
+    let output = run(&demo(), &["inspect", "chair.glb", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let kept: Value = serde_json::from_str(include_str!("kept/chair.json")).unwrap();
+    assert_eq!(document(&output), kept);
+}
+
+#[test]
+fn inspect_says_the_chair_in_text() {
+    let output = run(&demo(), &["inspect", "chair.glb"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let report = text(&output.stdout);
+    assert_eq!(report, include_str!("kept/chair.txt"));
+    assert!(!report.contains('\u{1b}'), "no colour");
+}
+
+#[test]
+fn inspect_reads_the_chair_in_fbx_too() {
+    let facts = |file: &str| {
+        let output = run(&demo(), &["inspect", file, "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        document(&output)
+    };
+    let (glb, fbx) = (facts("chair.glb"), facts("chair.fbx"));
+    for side in ["width", "depth", "height"] {
+        let metres = |found: &Value| found["size_m"][side].as_f64().unwrap();
+        assert!((metres(&glb) - metres(&fbx)).abs() < 1e-4, "{side}");
+    }
+    assert_eq!(fbx["triangles"], glb["triangles"]);
+    // Two formats need not list brothers in the same order.
+    let parts = |found: &Value| {
+        let parts = found["parts"].as_array().unwrap().iter();
+        let mut parts: Vec<_> = parts
+            .map(|part| (part["path"].to_string(), part["triangles"].as_u64()))
+            .collect();
+        parts.sort();
+        parts
+    };
+    assert_eq!(parts(&fbx), parts(&glb));
+}
+
+#[test]
+fn a_finding_without_a_place_shows_none() {
+    let folder = TempDir::new().unwrap();
+    // A version nobody knows is said of the file as a whole. A text file states it in its first line.
+    let model = "; FBX 8.0.0 project file\n\
+        FBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 8000\n}\n\
+        Objects:  {\n}\nConnections:  {\n}\n";
+    fs::write(folder.path().join("new.fbx"), model).unwrap();
+
+    let output = run(folder.path(), &["inspect", "new.fbx", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = &document(&output)["findings"][0];
+    assert_eq!(found["kind"], "not_read");
+    assert_eq!(found["place"], Value::Null);
+    let message = found["message"].as_str().unwrap();
+    let said = text(&output.stderr);
+    let line = format!("warning: new.fbx: {message}\n");
+    assert!(said.contains(&line), "{said}");
+
+    let output = run(folder.path(), &["inspect", "new.fbx"]);
+    let report = text(&output.stdout);
+    assert!(report.contains(&format!("\n  {message}\n")), "{report}");
+}
+
+#[test]
+fn an_unreadable_file_exits_3_and_is_named() {
+    let folder = TempDir::new().unwrap();
+    let more = json!({"buffers": [{"byteLength": 36, "uri": "gone.bin"}]});
+    let model = gltf(json!([{"mesh": 0}]), more);
+    fs::write(folder.path().join("cut.gltf"), model).unwrap();
+    fs::create_dir(folder.path().join("folder.glb")).unwrap();
+
+    for (file, place) in [
+        ("nothing.glb", Value::Null),
+        ("folder.glb", Value::Null),
+        ("cut.gltf", json!("buffers[0]")),
+    ] {
+        let output = run(folder.path(), &["inspect", file]);
+        assert_eq!(output.status.code(), Some(3), "{file}");
+        assert!(output.stdout.is_empty(), "{file}");
+        assert!(text(&output.stderr).contains(file), "{file}");
+
+        let output = run(folder.path(), &["inspect", file, "--json"]);
+        assert_eq!(output.status.code(), Some(3), "{file}");
+        let document = document(&output);
+        assert_eq!(document["version"], 1);
+        assert_eq!(document["error"]["kind"], "unreadable");
+        assert_eq!(document["error"]["file"], file);
+        assert_eq!(document["error"]["place"], place);
+    }
+}
+
+#[test]
+fn a_model_with_errors_exits_1_and_says_where() {
+    let folder = TempDir::new().unwrap();
+    let model = gltf(json!([{"mesh": 7}]), json!({}));
+    fs::write(folder.path().join("wrong.gltf"), model).unwrap();
+    fs::write(folder.path().join("chair.fbx"), "words, not a model").unwrap();
+
+    let output = run(folder.path(), &["inspect", "wrong.gltf", "--json"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(document(&output)["error"]["kind"], "damaged");
+    assert_eq!(document(&output)["error"]["place"], "nodes[0]");
+
+    let output = run(folder.path(), &["inspect", "wrong.gltf"]);
+    assert!(text(&output.stderr).contains("wrong.gltf: nodes[0]: "));
+
+    let output = run(folder.path(), &["inspect", "chair.fbx", "--json"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(document(&output)["error"]["kind"], "not_read");
+}
+
+#[test]
+fn json_is_alone_on_the_standard_output() {
+    let folder = folder_with_a_picture("gone.png");
+    let output = run(folder.path(), &["inspect", "model.gltf", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "warnings are not errors");
+    let found = document(&output);
+    assert_eq!(found["findings"][0]["kind"], "not_found");
+    assert_eq!(found["findings"][0]["place"], "images[0]");
+    assert_eq!(found["findings"][0]["count"], 1);
+    assert_eq!(found["textures"][0]["source"], "missing");
+    assert_eq!(found["textures"][0]["named"], "gone.png");
+    assert!(text(&output.stderr).contains("warning: model.gltf: images[0]: "));
+
+    // A wrong command answers in JSON too.
+    for args in [
+        &["inspect", "--json"][..],
+        &["inspect", "model.gltf", "--json", "--nothing"],
+        &["--json"],
+    ] {
+        let output = run(folder.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert_eq!(document(&output)["error"]["kind"], "usage", "{args:?}");
+        assert!(!output.stderr.is_empty(), "{args:?}");
+    }
+}
+
+#[test]
+fn ka_and_kassets_answer_the_same() {
+    let links = TempDir::new().unwrap();
+    let ka = links.path().join("ka");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_kassets"), &ka).unwrap();
+    let ka_run = |args: &[&str]| command(&ka, &demo(), &links).args(args).output().unwrap();
+
+    for args in [
+        &["inspect", "chair.glb"][..],
+        &["inspect", "chair.glb", "--json"],
+        &["inspect", "nothing.glb", "--json"],
+        &["--version"],
+    ] {
+        let (one, other) = (ka_run(args), run(&demo(), args));
+        assert_eq!(one.status.code(), other.status.code(), "{args:?}");
+        assert_eq!(text(&one.stdout), text(&other.stdout), "{args:?}");
+        assert_eq!(text(&one.stderr), text(&other.stderr), "{args:?}");
+    }
+    // Only the help says the name it was started by.
+    assert!(text(&ka_run(&["--help"]).stdout).contains("Usage: ka "));
+    assert!(text(&run(&demo(), &["--help"]).stdout).contains("Usage: kassets "));
+}
+
+#[test]
+fn no_argument_shows_the_help_and_exits_2() {
+    let output = run::<&str>(&demo(), &[]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(text(&output.stderr).contains("inspect"));
+}
+
+#[test]
+fn textures_elsewhere_are_read_with_the_folder_given() {
+    let folder = TempDir::new().unwrap();
+    let models = folder.path().join("models");
+    fs::create_dir_all(folder.path().join("textures")).unwrap();
+    fs::create_dir(&models).unwrap();
+    fs::write(folder.path().join("textures/wood.png"), "a picture").unwrap();
+    let more = json!({"images": [{"uri": "../textures/wood.png"}]});
+    let model = gltf(json!([{"mesh": 0}]), more);
+    fs::write(models.join("model.gltf"), model).unwrap();
+
+    let found = document(&run(&models, &["inspect", "model.gltf", "--json"]));
+    assert_eq!(found["textures"][0]["source"], "missing");
+    assert_eq!(found["findings"][0]["kind"], "outside");
+
+    let args = ["inspect", "model.gltf", "--folder", "..", "--json"];
+    let found = document(&run(&models, &args));
+    assert_eq!(found["model"], "models/model.gltf");
+    assert_eq!(found["textures"][0]["source"], "file");
+    assert_eq!(found["textures"][0]["path"], "textures/wood.png");
+}
+
+#[test]
+fn a_model_outside_the_folder_exits_2() {
+    let folder = folder_with_a_picture("gone.png");
+    let elsewhere = TempDir::new().unwrap();
+    let args = [
+        OsStr::new("inspect"),
+        OsStr::new("model.gltf"),
+        OsStr::new("--folder"),
+        elsewhere.path().as_os_str(),
+    ];
+    let output = run(folder.path(), &args);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    assert!(text(&output.stderr).contains("model.gltf"));
+}
+
+#[test]
+fn names_from_a_file_cannot_act_on_the_terminal() {
+    let folder = TempDir::new().unwrap();
+    let nodes = json!([{"name": "red\u{1b}[31m\nline", "mesh": 0}]);
+    // Not UTF-8, which a file of Linux may well be.
+    let name = OsStr::from_bytes(b"ch\xffair.gltf");
+    fs::write(folder.path().join(name), gltf(nodes, json!({}))).unwrap();
+
+    let args = [OsStr::new("inspect"), name];
+    let output = run(folder.path(), &args);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let report = text(&output.stdout);
+    assert!(!report.contains('\u{1b}'));
+    assert!(report.contains("red\\u{1b}[31m\\nline"), "{report}");
+
+    let args = [OsStr::new("inspect"), name, OsStr::new("--json")];
+    let found = document(&run(folder.path(), &args));
+    assert_eq!(found["parts"][0]["name"], "red\u{1b}[31m\nline");
+    assert_eq!(found["model"], "ch\u{fffd}air.gltf");
+}
+
+#[test]
+fn a_closed_pipe_is_not_an_error() {
+    let folder = TempDir::new().unwrap();
+    // Far more text than a pipe holds.
+    let mut nodes = vec![json!({"children": (1..5000).collect::<Vec<_>>()})];
+    nodes.resize(5000, json!({"name": "a part among many others", "mesh": 0}));
+    let model = gltf(Value::from(nodes), json!({}));
+    fs::write(folder.path().join("many.gltf"), model).unwrap();
+
+    for args in [
+        &["inspect", "many.gltf"][..],
+        &["inspect", "many.gltf", "--json"],
+    ] {
+        let home = TempDir::new().unwrap();
+        let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+        let mut child = command(binary, folder.path(), &home)
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut first = [0; 16];
+        let mut out = child.stdout.take().unwrap();
+        out.read_exact(&mut first).unwrap();
+        drop(out);
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{args:?}");
+        // The model has warnings; a broken pipe adds nothing to them.
+        let said = text(&output.stderr);
+        assert!(said.lines().all(|l| l.starts_with("warning: ")), "{said}");
+    }
+}

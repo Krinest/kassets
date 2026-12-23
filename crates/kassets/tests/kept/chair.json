@@ -1,0 +1,377 @@
+{
+  "version": 1,
+  "error": null,
+  "model": "chair.glb",
+  "size_m": {
+    "width": 0.684489,
+    "depth": 0.670917,
+    "height": 1.05724
+  },
+  "triangles": 29096,
+  "parts": [
+    {
+      "path": "chair",
+      "name": "chair",
+      "parent": null,
+      "triangles": 0,
+      "materials": []
+    },
+    {
+      "path": "chair/frame",
+      "name": "frame",
+      "parent": "chair",
+      "triangles": 7016,
+      "materials": [
+        "plastic",
+        "painted_metal",
+        "brushed_metal"
+      ]
+    },
+    {
+      "path": "chair/frame/armrest_left",
+      "name": "armrest_left",
+      "parent": "chair/frame",
+      "triangles": 1620,
+      "materials": [
+        "plastic",
+        "painted_metal",
+        "rubber"
+      ]
+    },
+    {
+      "path": "chair/frame/armrest_right",
+      "name": "armrest_right",
+      "parent": "chair/frame",
+      "triangles": 1620,
+      "materials": [
+        "plastic",
+        "painted_metal",
+        "rubber"
+      ]
+    },
+    {
+      "path": "chair/frame/back",
+      "name": "back",
+      "parent": "chair/frame",
+      "triangles": 4608,
+      "materials": [
+        "fabric",
+        "plastic"
+      ]
+    },
+    {
+      "path": "chair/frame/caster_1",
+      "name": "caster_1",
+      "parent": "chair/frame",
+      "triangles": 1680,
+      "materials": [
+        "plastic",
+        "brushed_metal",
+        "rubber"
+      ]
+    },
+    {
+      "path": "chair/frame/caster_2",
+      "name": "caster_2",
+      "parent": "chair/frame",
+      "triangles": 1680,
+      "materials": [
+        "plastic",
+        "brushed_metal",
+        "rubber"
+      ]
+    },
+    {
+      "path": "chair/frame/caster_3",
+      "name": "caster_3",
+      "parent": "chair/frame",
+      "triangles": 1680,
+      "materials": [
+        "plastic",
+        "brushed_metal",
+        "rubber"
+      ]
+    },
+    {
+      "path": "chair/frame/caster_4",
+      "name": "caster_4",
+      "parent": "chair/frame",
+      "triangles": 1680,
+      "materials": [
+        "plastic",
+        "brushed_metal",
+        "rubber"
+      ]
+    },
+    {
+      "path": "chair/frame/caster_5",
+      "name": "caster_5",
+      "parent": "chair/frame",
+      "triangles": 1680,
+      "materials": [
+        "plastic",
+        "brushed_metal",
+        "rubber"
+      ]
+    },
+    {
+      "path": "chair/frame/gas_lift",
+      "name": "gas_lift",
+      "parent": "chair/frame",
+      "triangles": 1224,
+      "materials": [
+        "plastic",
+        "brushed_metal"
+      ]
+    },
+    {
+      "path": "chair/frame/seat",
+      "name": "seat",
+      "parent": "chair/frame",
+      "triangles": 4608,
+      "materials": [
+        "fabric",
+        "plastic"
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "key": "plastic",
+      "name": "plastic",
+      "base_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 1.0,
+      "opacity": 1.0,
+      "transparency": "opaque",
+      "alpha_cutoff": null,
+      "transmission": 0.0,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "double_sided": false,
+      "textures": {
+        "base_color": 1,
+        "metallic": 2,
+        "roughness": 2,
+        "normal": 0,
+        "occlusion": null,
+        "opacity": null,
+        "emissive": null
+      }
+    },
+    {
+      "key": "painted_metal",
+      "name": "painted_metal",
+      "base_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 1.0,
+      "opacity": 1.0,
+      "transparency": "opaque",
+      "alpha_cutoff": null,
+      "transmission": 0.0,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "double_sided": false,
+      "textures": {
+        "base_color": 4,
+        "metallic": 5,
+        "roughness": 5,
+        "normal": 3,
+        "occlusion": null,
+        "opacity": null,
+        "emissive": null
+      }
+    },
+    {
+      "key": "rubber",
+      "name": "rubber",
+      "base_color": [
+        0.03,
+        0.031,
+        0.034
+      ],
+      "metallic": 0.0,
+      "roughness": 0.62,
+      "opacity": 1.0,
+      "transparency": "opaque",
+      "alpha_cutoff": null,
+      "transmission": 0.0,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "double_sided": false,
+      "textures": {
+        "base_color": null,
+        "metallic": null,
+        "roughness": null,
+        "normal": null,
+        "occlusion": null,
+        "opacity": null,
+        "emissive": null
+      }
+    },
+    {
+      "key": "fabric",
+      "name": "fabric",
+      "base_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0.0,
+      "roughness": 1.0,
+      "opacity": 1.0,
+      "transparency": "opaque",
+      "alpha_cutoff": null,
+      "transmission": 0.0,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "double_sided": false,
+      "textures": {
+        "base_color": 7,
+        "metallic": 8,
+        "roughness": 8,
+        "normal": 6,
+        "occlusion": null,
+        "opacity": null,
+        "emissive": null
+      }
+    },
+    {
+      "key": "brushed_metal",
+      "name": "brushed_metal",
+      "base_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 1.0,
+      "roughness": 1.0,
+      "opacity": 1.0,
+      "transparency": "opaque",
+      "alpha_cutoff": null,
+      "transmission": 0.0,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "double_sided": false,
+      "textures": {
+        "base_color": 10,
+        "metallic": 11,
+        "roughness": 11,
+        "normal": 9,
+        "occlusion": null,
+        "opacity": null,
+        "emissive": null
+      }
+    }
+  ],
+  "textures": [
+    {
+      "index": 0,
+      "name": "plastic_normal",
+      "source": "embedded",
+      "path": null,
+      "named": null
+    },
+    {
+      "index": 1,
+      "name": "plastic_basecolor",
+      "source": "embedded",
+      "path": null,
+      "named": null
+    },
+    {
+      "index": 2,
+      "name": "plastic_roughness",
+      "source": "embedded",
+      "path": null,
+      "named": null
+    },
+    {
+      "index": 3,
+      "name": "painted_metal_normal",
+      "source": "embedded",
+      "path": null,
+      "named": null
+    },
+    {
+      "index": 4,
+      "name": "painted_metal_basecolor",
+      "source": "embedded",
+      "path": null,
+      "named": null
+    },
+    {
+      "index": 5,
+      "name": "painted_metal_roughness",
+      "source": "embedded",
+      "path": null,
+      "named": null
+    },
+    {
+      "index": 6,
+      "name": "fabric_normal",
+      "source": "embedded",
+      "path": null,
+      "named": null
+    },
+    {
+      "index": 7,
+      "name": "fabric_basecolor",
+      "source": "embedded",
+      "path": null,
+      "named": null
+    },
+    {
+      "index": 8,
+      "name": "fabric_roughness",
+      "source": "embedded",
+      "path": null,
+      "named": null
+    },
+    {
+      "index": 9,
+      "name": "brushed_metal_normal",
+      "source": "embedded",
+      "path": null,
+      "named": null
+    },
+    {
+      "index": 10,
+      "name": "brushed_metal_basecolor",
+      "source": "embedded",
+      "path": null,
+      "named": null
+    },
+    {
+      "index": 11,
+      "name": "brushed_metal_roughness",
+      "source": "embedded",
+      "path": null,
+      "named": null
+    }
+  ],
+  "findings": []
+}
