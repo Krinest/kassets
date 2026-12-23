@@ -35,6 +35,8 @@ pub struct Model {
     pub meshes: Vec<Mesh>,
     pub materials: Vec<Material>,
     pub textures: Vec<Texture>,
+    /// Whether the file holds an animation, which is not read.
+    pub animated: bool,
 }
 
 /// An object of the model. One without a mesh only holds others together.
@@ -199,6 +201,20 @@ pub struct Texture {
     /// Empty when the file gives none.
     pub name: String,
     pub source: TextureSource,
+    /// None for a picture held by the model, and for one that is missing.
+    pub found: Option<Found>,
+}
+
+/// How the file of a texture was found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+    /// Where the model says it is.
+    Path,
+    /// By the name of the file the model names, elsewhere in the folder.
+    Name,
+    /// By the name of a material or of the model, and the role that follows it: the model names
+    /// no picture for that material.
+    Role,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

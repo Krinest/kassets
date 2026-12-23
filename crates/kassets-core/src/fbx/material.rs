@@ -16,14 +16,17 @@ use super::geometry::uv_sets;
 use super::{Reader, place};
 use crate::folder::{Folder, FolderError};
 use crate::model::{
-    Channel, FARTHEST, Map, Material, Ranks, Texture, TextureSource, Transparency, Wrap,
+    Channel, FARTHEST, Found, Map, Material, Ranks, Texture, TextureSource, Transparency, Wrap,
 };
 use crate::report::{FindingKind, Findings, Problem, quoted};
+use crate::textures::{Bare, Lost, file_name};
 
 /// The pictures of the file, and which one each texture of the file shows.
 pub(super) struct Textures {
     pub list: Vec<Texture>,
     of: HashMap<u32, usize>,
+    /// Those that are not where the file says.
+    pub lost: Vec<Lost>,
 }
 
 impl Reader<'_> {
@@ -32,6 +35,7 @@ impl Reader<'_> {
         let mut textures = Textures {
             list: Vec::new(),
             of: HashMap::new(),
+            lost: Vec::new(),
         };
         let mut of_file = HashMap::new();
         for texture in &self.scene.textures {
@@ -64,9 +68,14 @@ impl Reader<'_> {
                             FolderError::Address | FolderError::Outside => FindingKind::Outside,
                             _ => FindingKind::NotFound,
                         };
-                        let name = quoted(&last_steps(written));
-                        let what = format!("the texture {name} is left out: {error}");
-                        self.findings.add(kind, here, what);
+                        let name = quoted(file_name(written));
+                        textures.lost.push(Lost {
+                            texture: textures.list.len(),
+                            written: written.to_owned(),
+                            kind,
+                            place: here,
+                            what: format!("the texture {name} is left out: {error}"),
+                        });
                         TextureSource::Missing(written.to_owned())
                     }
                 }
@@ -76,6 +85,7 @@ impl Reader<'_> {
                 name: picture_name(written)
                     .unwrap_or(&texture.element.name)
                     .to_owned(),
+                found: matches!(source, TextureSource::File(_)).then_some(Found::Path),
                 source,
             });
             textures.of.insert(id, index);
@@ -86,12 +96,20 @@ impl Reader<'_> {
         Ok(textures)
     }
 
-    pub(super) fn materials(&mut self, textures: &Textures) -> Vec<Material> {
+    /// The materials, and those the file gives no picture at all.
+    pub(super) fn materials(&mut self, textures: &Textures) -> (Vec<Material>, Vec<Bare>) {
         let scene = self.scene;
         let users = users(scene);
         let mut ranks = Ranks::default();
         let mut materials = Vec::with_capacity(scene.materials.len());
+        let mut bare = Vec::new();
         for material in &scene.materials {
+            if material.textures.is_empty() {
+                bare.push(Bare {
+                    material: materials.len(),
+                    place: place("Material", &material.element),
+                });
+            }
             let users = users.get(&material.element.typed_id);
             let mut reader = MaterialReader {
                 material,
@@ -110,7 +128,7 @@ impl Reader<'_> {
                 ..read
             });
         }
-        materials
+        (materials, bare)
     }
 }
 
@@ -425,13 +443,4 @@ fn picture_name(path: &str) -> Option<&str> {
     let name = path.rsplit(['/', '\\']).next()?;
     let name = name.rsplit_once('.').map_or(name, |(name, _)| name);
     (!name.is_empty()).then_some(name)
-}
-
-/// The end of a path. The rest is about the machine of whoever made the model.
-fn last_steps(path: &str) -> String {
-    let steps: Vec<&str> = path.split(['/', '\\']).collect();
-    match steps.as_slice() {
-        [_, .., folder, name] => format!("…/{folder}/{name}"),
-        _ => steps.join("/"),
-    }
 }

@@ -198,6 +198,31 @@ fn a_model_alone_is_checked_alone() {
 }
 
 #[test]
+fn an_animation_without_a_mesh_is_a_calm_warning() {
+    let gltf =
+        json!({"asset": {"version": "2.0"}, "animations": [{"channels": [], "samplers": []}]});
+    // A text file states its version in its first line.
+    let fbx = "; FBX 7.4.0 project file\n\
+        FBXHeaderExtension:  {\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 7400\n}\n\
+        Objects:  {\n\tAnimationStack: 100, \"AnimStack::walk\", \"\" {\n\t}\n}\n\
+        Connections:  {\n}\n";
+    let folder = folder(&[("walk.gltf", gltf.to_string()), ("run.fbx", fbx.into())]);
+
+    let output = run(folder.path(), &["validate", "."]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let expected = "warning: 2 models hold an animation and no mesh\n\n\
+        2 models: 0 with errors, 2 with warnings, 0 right\n";
+    assert_eq!(text(&output.stdout), expected);
+
+    let found = document(&run(folder.path(), &["validate", ".", "--json"]));
+    for model in found["models"].as_array().unwrap() {
+        let findings = model["findings"].as_array().unwrap();
+        assert!(findings.iter().any(|f| f["kind"] == "animation_only"));
+        assert!(!findings.iter().any(|f| f["kind"] == "nothing_shown"));
+    }
+}
+
+#[test]
 fn a_folder_without_a_model_exits_0_and_says_so() {
     let folder = TempDir::new().unwrap();
     let output = run(folder.path(), &["validate", "."]);
@@ -255,4 +280,23 @@ fn validate_into_a_closed_pipe_keeps_its_code() {
         let said = text(&output.stderr);
         assert!(said.lines().all(|l| l.starts_with("error: ./")), "{said}");
     }
+}
+
+#[test]
+fn a_small_folder_reads_at_once() {
+    let folder = folder(&[
+        ("a.gltf", right()),
+        ("b.gltf", broken()),
+        ("c.gltf", warned()),
+    ]);
+    let output = run(folder.path(), &["validate", "."]);
+    let expected = "\
+error: b.gltf
+  nodes[0]: it uses meshes[7], which does not exist
+warning: c.gltf
+  images[0]: the texture \"gone.png\" is left out: the file is not found
+
+3 models: 1 with errors, 1 with warnings, 1 right
+";
+    assert_eq!(text(&output.stdout), expected);
 }

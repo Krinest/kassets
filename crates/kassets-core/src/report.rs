@@ -40,12 +40,18 @@ pub enum FindingKind {
     Damaged,
     /// The model has no normals: they were computed.
     NoNormals,
+    /// Several files could be a texture: none is used.
+    Ambiguous,
+    /// The search for textures reached a limit before it saw the whole folder.
+    SearchStopped,
     /// A material has a picture, and a surface has no texture coordinates to put it with.
     NoUvs,
     /// The model is under a centimetre.
     TooSmall,
     /// The model is over a kilometre.
     TooBig,
+    /// The file holds an animation and no mesh: nothing to show, and nothing wrong with it.
+    AnimationOnly,
     /// No triangle is shown.
     NothingShown,
 }
@@ -61,9 +67,12 @@ impl FindingKind {
             | Self::NotFound
             | Self::Damaged
             | Self::NoNormals
+            | Self::Ambiguous
+            | Self::SearchStopped
             | Self::NoUvs
             | Self::TooSmall
             | Self::TooBig
+            | Self::AnimationOnly
             | Self::NothingShown => false,
         }
     }
@@ -162,6 +171,15 @@ impl Findings {
             what,
             count: 1,
         });
+    }
+
+    /// Puts others after these. No two readings of one thing say the same sentence.
+    pub fn append(&mut self, others: Findings) {
+        for finding in others.list {
+            let key = (finding.kind, finding.what.clone());
+            self.known.insert(key, self.list.len());
+            self.list.push(finding);
+        }
     }
 
     pub fn into_vec(self) -> Vec<Finding> {

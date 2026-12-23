@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use kassets_core::facts::{self, Facts};
-use kassets_core::{Finding, Folder, Limits, read_model};
+use kassets_core::{Finding, FindingKind, Folder, Limits, read_model};
 use serde::Serialize;
 
 use crate::inspect::{counted, open};
@@ -100,6 +100,8 @@ struct Report {
     out: output::Stream,
     models: Vec<Checked>,
     warnings: String,
+    /// The models that are an animation and nothing else: they are too many to be listed.
+    animations: usize,
     counts: Counts,
 }
 
@@ -110,6 +112,7 @@ impl Report {
             out: output::Stream::default(),
             models: Vec::new(),
             warnings: String::new(),
+            animations: 0,
             counts: Counts::default(),
         }
     }
@@ -149,6 +152,10 @@ impl Report {
         if error.is_none() && findings.is_empty() {
             return;
         }
+        if only_an_animation(&findings) {
+            self.animations += 1;
+            return;
+        }
         let level = if broken { "error" } else { "warning" };
         let mut block = format!("{level}: {}\n", shown(&model));
         let errors = error.iter().map(|e| line(e.place(), e.message()));
@@ -186,6 +193,13 @@ impl Report {
             right,
         } = self.counts;
         let mut end = std::mem::take(&mut self.warnings);
+        match self.animations {
+            0 => {}
+            1 => end.push_str("warning: 1 model holds an animation and no mesh\n"),
+            n => end.push_str(&format!(
+                "warning: {n} models hold an animation and no mesh\n"
+            )),
+        }
         for what in &unseen {
             end.push_str(&format!("not seen: {}\n", shown(what)));
         }
@@ -204,6 +218,18 @@ impl Report {
         self.out.write(&end);
         self.out.end(code)
     }
+}
+
+/// Whether all there is to say is that the file is an animation.
+fn only_an_animation(findings: &[Finding]) -> bool {
+    // What a reader says of the animation itself adds nothing.
+    let of_it = |f: &Finding| f.kind == FindingKind::NotRead && f.place == "animations";
+    findings
+        .iter()
+        .any(|f| f.kind == FindingKind::AnimationOnly)
+        && findings
+            .iter()
+            .all(|f| f.kind == FindingKind::AnimationOnly || of_it(f))
 }
 
 fn line(place: &str, message: &str) -> String {

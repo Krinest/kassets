@@ -228,10 +228,12 @@ fn material(material: &MaterialFacts) -> Vec<String> {
 }
 
 fn texture(texture: &TextureFacts) -> Vec<String> {
-    let state = if texture.source == "missing" {
-        "missing"
-    } else {
-        "found"
+    // Where the model says is what is expected: only the other ways are said.
+    let state = match (texture.source, texture.found) {
+        ("missing", _) => "missing",
+        (_, Some("name")) => "found by name",
+        (_, Some("role")) => "found by role",
+        _ => "found",
     };
     let place = texture.path.as_deref().or(texture.named.as_deref());
     let place = place.unwrap_or(if texture.source == "embedded" {

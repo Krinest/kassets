@@ -8,6 +8,7 @@ mod gltf;
 mod memory;
 pub mod model;
 pub mod report;
+mod textures;
 
 use std::path::Path;
 
@@ -76,11 +77,12 @@ pub fn read_model(folder: &Folder, path: &Path, limits: &Limits) -> Result<Readi
         let bytes = folder
             .read(&real, limits.file)
             .map_err(|e| Problem::file("", e))?;
-        if is_fbx(path) {
+        let draft = if is_fbx(path) {
             fbx::read(folder, &real, &bytes, limits)
         } else {
             gltf::read(folder, &real, &bytes, limits)
-        }
+        }?;
+        Ok(textures::complete(draft, folder, &real))
     };
     read().map_err(|problem| ReadError {
         file: path.to_owned(),

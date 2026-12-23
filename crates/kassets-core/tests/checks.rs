@@ -81,6 +81,20 @@ fn a_model_without_a_triangle_shows_nothing() {
 }
 
 #[test]
+fn an_animation_without_a_mesh_is_said_as_such() {
+    let animation = Model {
+        animated: true,
+        ..Model::default()
+    };
+    assert_eq!(kinds(animation), [FindingKind::AnimationOnly]);
+    // With a mesh that shows nothing, something else is wrong.
+    let mut empty = model(1.0, None, 0);
+    empty.meshes[0].surfaces[0].triangles.clear();
+    empty.animated = true;
+    assert_eq!(kinds(empty), [FindingKind::NothingShown]);
+}
+
+#[test]
 fn a_picture_without_texture_coordinates_is_reported() {
     assert_eq!(kinds(model(1.0, Some(0), 0)), [FindingKind::NoUvs]);
     assert_eq!(kinds(model(1.0, Some(0), 1)), []);

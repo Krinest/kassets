@@ -17,7 +17,8 @@ wrong command. A model reached through a link counts where it really is.
 ## `inspect`
 
 Says what a model (FBX, GLB or glTF) contains: its size in metres, its triangles, its parts, its materials, its
-textures found and missing, and the warnings.
+textures found and missing, and the warnings. A texture that the model does not name rightly is
+[looked for by its name](textures.md), in the opened folder only.
 
 ## `validate`
 
@@ -35,7 +36,9 @@ and the code is 0. A folder under the one given that cannot be read, or a folder
 deep, is said too, without changing the code.
 
 In text, a model that is right has no line. Those with errors come first, as they are found, then
-those with warnings, then the count of the three.
+those with warnings, then the count of the three. A folder of game assets holds many files that are
+an animation without a mesh: they have one line together, with their number. They count as warnings,
+and `--json` lists each.
 
 ## Exit codes
 
@@ -92,12 +95,13 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `materials` (keys) |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
-| `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one) |
-| `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`), `place` (or `null`), `message`, `count` (how many places) |
+| `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
+| `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`, `ambiguous`, `search_stopped`), `place` (or `null`), `message`, `count` (how many places) |
 
 `inspect` and `validate` also say, as findings: `no_uvs` (a material has a picture, and a surface no
 texture coordinates to put it with), `too_small` (the longest side is under 1 cm), `too_big` (over
-1 km) and `nothing_shown` (no triangle).
+1 km), `animation_only` (the file holds an animation and no mesh) and `nothing_shown` (no triangle,
+for another reason).
 
 ### `validate`
 

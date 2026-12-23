@@ -14,6 +14,10 @@ const BIGGEST: f64 = 1000.0;
 pub(crate) fn of(model: &Model, size: Option<Size>) -> Vec<Finding> {
     let mut findings = Findings::default();
     match size {
+        None if model.animated && model.meshes.is_empty() => {
+            let what = "it holds an animation and no mesh";
+            findings.add(FindingKind::AnimationOnly, "", what);
+        }
         None => findings.add(FindingKind::NothingShown, "", "nothing is shown"),
         Some(size) => {
             let longest = size.width.max(size.depth).max(size.height);

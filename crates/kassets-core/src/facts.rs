@@ -10,7 +10,7 @@ use glam::Vec3;
 use serde::Serialize;
 
 use crate::folder::Folder;
-use crate::model::{Map, Material, Model, TextureSource, Transparency};
+use crate::model::{Found, Map, Material, Model, TextureSource, Transparency};
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::{Reading, checks};
 
@@ -89,6 +89,8 @@ pub struct TextureFacts {
     pub path: Option<String>,
     /// What the model names when there is nothing to read there.
     pub named: Option<String>,
+    /// How its file was found: `path`, `name` or `role`.
+    pub found: Option<&'static str>,
 }
 
 impl Facts {
@@ -117,6 +119,11 @@ impl Facts {
                 source,
                 path,
                 named,
+                found: texture.found.map(|found| match found {
+                    Found::Path => "path",
+                    Found::Name => "name",
+                    Found::Role => "role",
+                }),
             }
         });
         let size_m = model.bounds().map(|bounds| size(bounds.size()));

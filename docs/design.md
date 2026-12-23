@@ -65,6 +65,8 @@ know nothing else of a file.
   `chair/frame/leg#2`. Names are neither unique nor always there.
 - What cannot be read but leaves the rest right is a finding, shown with the model. What contradicts
   itself is an error that names the file and the place in it.
+- A picture that a model does not name rightly is looked for by its name, never guessed:
+  [`textures.md`](textures.md).
 
 ## Stack
 
