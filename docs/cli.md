@@ -17,6 +17,9 @@ The window opens, and the command ends with it: code 0 when it is closed. It tak
 `--json` alone is a wrong command. Without a screen (neither Wayland nor X11), or when no window can
 open, it says so and the code is 4.
 
+With `KASSETS_TIMES` set, each picture of the model writes the time it took on the error output, the
+work of the card included.
+
 The commands below open no window and need no screen.
 
 ## The opened folder

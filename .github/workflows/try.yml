@@ -56,6 +56,22 @@ jobs:
         env:
           KASSETS_CHANNEL: ${{ inputs.action == 'build' && 'try' || '' }}
           KASSETS_COMMIT: ${{ inputs.action == 'build' && github.sha || '' }}
+      - name: TEMPORARY, the binary elsewhere
+        if: env.ACTION == 'build'
+        run: |
+          b=target/release/kassets
+          stat -c 'size %s' $b; gzip -n -9 <$b | wc -c
+          readelf -d $b | grep NEEDED
+          objdump -T $b | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          cat >target/elsewhere.sh <<'S'
+          k=/w/target/release/kassets
+          grep PRETTY /etc/os-release
+          $k --version; $k inspect /w/assets/demo/chair.glb | head -5
+          $k; echo "code $?"; DISPLAY=:77 $k; echo "code $?"; WAYLAND_DISPLAY=none $k; echo "code $?"
+          for i in 1 2 3; do s=$(date +%s%N); $k --version >/dev/null; echo "$(( ($(date +%s%N) - s) / 1000 )) us"; done
+          S
+          docker run --rm -v "$PWD:/w" archlinux:latest bash -c '/w/target/release/kassets --version; pacman -Sy --noconfirm libxkbcommon-x11 fontconfig freetype2 vulkan-icd-loader >/dev/null 2>&1; . /w/target/elsewhere.sh' || true
+          docker run --rm -v "$PWD:/w" ubuntu:rolling bash -c 'apt-get update -qq; apt-get install -y -qq sudo >/dev/null 2>&1; /w/tools/packages.sh run 2>&1 | tail -3; . /w/target/elsewhere.sh' || true
       # In a tar: an artifact does not keep the right to execute.
       - if: env.ACTION == 'build'
         run: tar -C target/release -czf kassets.tar.gz kassets

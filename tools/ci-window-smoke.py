@@ -150,7 +150,7 @@ def turn(binary, folder, home, environment, sway):
     # There before the window, as the mouse of a real machine.
     mouse = Mouse(str(display))
     start = time.monotonic()
-    window = subprocess.Popen([binary], env=environment)
+    window = subprocess.Popen([binary], env=environment | {"KASSETS_TIMES": "1"})
 
     def ticks():
         if window.poll() is not None:
@@ -200,9 +200,15 @@ def turn(binary, folder, home, environment, sway):
             mouse.move(500 + step * 10, 400 + step * 5)
         mouse.left(0)
         turned = shot("turned")
-        if turned == still:
+        # The arrow of the mouse is in the pictures: alone, it changes far less.
+        pairs = zip(still[::3], turned[::3])
+        changed = sum(abs(one - other) > 8 for one, other in pairs) / (WIDTH * HEIGHT)
+        print(f"turned: {changed:.1%} of the window changed")
+        if changed < 0.05:
             fail("the mouse does not turn the object")
+        # Away and back, for the arrow to be at the same place.
         mouse.move(300, 200)
+        mouse.move(700, 500)
         if shot("released") != turned:
             fail("the object still turns once the mouse is released")
 

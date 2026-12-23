@@ -1,5 +1,8 @@
 //! The view of a model, turned by the mouse.
 
+use std::env;
+use std::time::Instant;
+
 use gpui_design_system::{Type, palette};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -11,6 +14,7 @@ use kassets_render::{Camera, Prepared, Renderer, Request, Scene, View};
 
 use super::shared::{Shared, Shown};
 use super::turning::Turning;
+use crate::output::message_line;
 
 /// Gives the device that draws the windows now.
 type Current = Box<dyn Fn() -> Option<Box<dyn Shared>>>;
@@ -154,7 +158,16 @@ impl OnDevice {
             self.texture = Some((size, self.shared.texture(size.0, size.1)?));
         }
         let (_, texture) = self.texture.as_ref().expect("it was just made");
-        texture.draw(window, &mut |view| renderer.draw(scene, request, view))
+        let start = Instant::now();
+        texture.draw(window, &mut |view| renderer.draw(scene, request, view))?;
+        if env::var_os("KASSETS_TIMES").is_some() {
+            // The card is waited for only when it is measured.
+            let _ = (self.shared.device()).poll(wgpu::PollType::wait_indefinitely());
+            let time = start.elapsed().as_secs_f64() * 1e3;
+            let what = format!("{} x {} in {time:.2} ms", size.0, size.1);
+            message_line("picture", None, None, &what);
+        }
+        Ok(())
     }
 }
 
