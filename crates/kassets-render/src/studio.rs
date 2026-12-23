@@ -19,11 +19,12 @@ pub const MAIN: usize = 64;
 pub const RAYS: usize = AROUND + MAIN;
 
 /// What an open and level surface receives from the sky, and one that faces the main light from
-/// it. With the light where it is by default, a level white surface is then just white.
-const SKY: f32 = 0.45;
-const MAIN_LIGHT: f32 = 0.72;
+/// it. With the light where it is by default they make a little more than 1, for the part a surface
+/// reflects instead of showing its colour: a grey is then seen as it is.
+const SKY: f32 = 0.49;
+const MAIN_LIGHT: f32 = 0.8;
 /// What the ground sends back up.
-const GROUND: f32 = 0.42;
+const GROUND: f32 = 0.45;
 
 /// Half of the angle the main light covers. It gives shadows their soft edges.
 const MAIN_SPREAD: f32 = 11.0;
@@ -90,6 +91,34 @@ pub fn rays(yaw: f32, pitch: f32) -> Vec<Ray> {
         });
     }
     rays
+}
+
+/// Directions from above only, for the shadow of the sky on the ground: it is wide and soft, and
+/// would show the edges of the shadows of a few rays. Each round has others.
+pub fn sky_rays(round: usize) -> Vec<Ray> {
+    let golden = PI * (3.0 - 5_f32.sqrt());
+    let ray = |index: usize| {
+        let y = (index as f32 + 0.5) / RAYS as f32;
+        // Turned by a part of a turn that no other round has.
+        let turn = index as f32 * golden + round as f32 * 1.7;
+        let (sin, cos) = turn.sin_cos();
+        let level = (1.0 - y * y).sqrt();
+        let to_light = Vec3::new(level * cos, y, level * sin);
+        let right = Vec3::new(sin, 0.0, -cos);
+        Ray {
+            right,
+            up: to_light.cross(right),
+            to_light,
+            light: 1.0,
+            threshold: ((index + round) as f32 * 0.618_034 + 0.5).fract(),
+        }
+    };
+    (0..RAYS).map(ray).collect()
+}
+
+/// How much of the light of an open ground is that of the sky, for a main light at this pitch.
+pub fn sky_share(pitch: f32) -> f32 {
+    SKY / (SKY + MAIN_LIGHT * pitch.to_radians().sin().max(0.0))
 }
 
 /// What comes from a direction, without the main light, in a studio whose main light is at yaw 0.
@@ -167,14 +196,14 @@ mod tests {
     }
 
     #[test]
-    fn a_level_white_surface_is_just_white_and_no_side_is_black() {
+    fn a_level_surface_is_in_full_light_and_no_side_is_black() {
         let rays = rays(-42.0, 50.0);
         assert_eq!(rays.len(), RAYS);
-        assert!((lit(&rays, Vec3::Y) - 1.0).abs() < 0.03);
+        assert!((lit(&rays, Vec3::Y) - 1.1).abs() < 0.03);
         for degrees in (0..360).step_by(10) {
             let side = Quat::from_rotation_y((degrees as f32).to_radians()) * Vec3::Z;
             let lit = lit(&rays, side);
-            assert!((0.35..1.05).contains(&lit), "{degrees}: {lit}");
+            assert!((0.35..1.15).contains(&lit), "{degrees}: {lit}");
         }
     }
 

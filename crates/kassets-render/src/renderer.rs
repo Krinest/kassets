@@ -1,5 +1,7 @@
 //! Draws a request.
 
+use std::ops::Range;
+
 use bytemuck::{Pod, Zeroable, bytes_of};
 use kassets_core::glam::Vec3;
 use wgpu::util::DeviceExt;
@@ -27,10 +29,15 @@ const GROUND_SIDE: u32 = 1024;
 const GROUND_REACH: f32 = 6.0;
 /// The levels of the studio, from what a mirror reflects to what a matte surface does.
 const REFLECTION_LEVELS: u32 = 6;
+/// The rounds of rays the shadow of the sky on the ground is made with, for a model of a given
+/// number of triangles at most. A heavier one has a coarser shadow rather than a long wait.
+const SKY_ROUNDS: [(u64, usize); 2] = [(500_000, 3), (3_000_000, 1)];
 /// Maps drawn in one go. The card is shared: it must not be held for a whole large model.
 const MAPS_AT_ONCE: usize = 16;
 /// Where each ray starts in the buffer of the depth maps: what every device takes.
 const RAY_STRIDE: usize = 256;
+
+const CLEARED: wgpu::LoadOp<wgpu::Color> = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
 
 /// Draws models with a device. It holds what does not depend on the model, and the light of the
 /// last one that was drawn.
@@ -47,7 +54,8 @@ pub struct Renderer {
     rays_group: wgpu::BindGroup,
     lights: wgpu::Buffer,
     lights_group: wgpu::BindGroup,
-    ground: wgpu::TextureView,
+    ground_sky: wgpu::TextureView,
+    ground_main: wgpu::TextureView,
     frame: wgpu::Buffer,
     frame_group: wgpu::BindGroup,
     tone: wgpu::Buffer,
@@ -82,9 +90,13 @@ struct LightsValues {
     ground: f32,
     reach: f32,
     lift: f32,
-    unused: f32,
+    sky_share: f32,
     turn: [f32; 4],
     main: [[f32; 4]; 3],
+    first: u32,
+    last: u32,
+    share: f32,
+    unused: f32,
     rays: [RayValues; RAYS],
 }
 
@@ -193,7 +205,8 @@ impl Renderer {
         let frame = buffer("frame", size_of::<FrameValues>());
         let resources = vec![
             frame.as_entire_binding(),
-            wgpu::BindingResource::TextureView(&ground),
+            wgpu::BindingResource::TextureView(&ground_sky),
+            wgpu::BindingResource::TextureView(&ground_main),
         ];
         let frame_group = bind(device, "frame", &layouts.frame, resources);
         Self {
@@ -206,7 +219,8 @@ impl Renderer {
             rays_group,
             lights,
             lights_group,
-            ground,
+            ground_sky,
+            ground_main,
             frame,
             frame_group,
             tone: buffer("tone", 16),
@@ -360,7 +374,7 @@ impl Renderer {
         }
         drop(pass);
 
-        let mut pass = whole_pass(&mut encoder, "tone", picture);
+        let mut pass = whole_pass(&mut encoder, "tone", picture, CLEARED);
         pass.set_pipeline(&self.pipelines.tone);
         pass.set_bind_group(0, &target.group, &[]);
         pass.draw(0..3, 0..1);
@@ -429,53 +443,79 @@ impl Renderer {
         if self.lit == Some((scene.id, light)) {
             return;
         }
-        // The rays around the model do not move with the main light.
-        let first = match self.lit {
-            Some((id, _)) if id == scene.id => AROUND,
-            _ => 0,
-        };
-        let rays = studio::rays(light.yaw, light.pitch);
+        let known = matches!(self.lit, Some((id, _)) if id == scene.id);
         let half = scene.radius * MAP_AIR;
-        let values = |ray: &Ray| RayValues {
-            right: ray.right.extend(ray.light).to_array(),
-            up: ray.up.extend(ray.threshold).to_array(),
-            to_light: ray.to_light.extend(0.0).to_array(),
-        };
-        let center = scene.center.extend(half).to_array();
         let mut lights = LightsValues::zeroed();
-        lights.center = center;
+        lights.center = scene.center.extend(half).to_array();
         lights.ground = scene.ground;
         lights.reach = scene.radius * GROUND_REACH;
         // A pixel and a half of a map: less, and a surface would be in its own shadow.
         lights.lift = 1.5 * 2.0 * half / MAP_SIDE as f32;
+        lights.sky_share = studio::sky_share(light.pitch);
         let (sin, cos) = light.yaw.to_radians().sin_cos();
         lights.turn = [cos, sin, 0.0, 0.0];
         lights.main = axes(light.yaw, light.pitch).map(|axis: Vec3| axis.extend(0.0).to_array());
+
+        let rays = studio::rays(light.yaw, light.pitch);
+        // What comes from around the model does not move with the main light.
+        if !known {
+            let rounds = SKY_ROUNDS
+                .iter()
+                .find(|(most, _)| scene.triangles <= *most)
+                .map_or(0, |(_, rounds)| *rounds);
+            let all = (rounds * RAYS + AROUND / 2) as f32;
+            for round in 0..rounds {
+                self.set_rays(&mut lights, &studio::sky_rays(round), 0..RAYS);
+                lights.share = RAYS as f32 / all;
+                self.draw_maps(scene, 0..RAYS);
+                self.draw_ground(&lights, &self.ground_sky, round == 0);
+            }
+            self.set_rays(&mut lights, &rays, 0..AROUND / 2);
+            lights.share = (AROUND / 2) as f32 / all;
+            self.draw_maps(scene, 0..AROUND);
+            self.draw_ground(&lights, &self.ground_sky, rounds == 0);
+        }
+        self.set_rays(&mut lights, &rays, AROUND..RAYS);
+        lights.share = 1.0;
+        self.draw_maps(scene, AROUND..RAYS);
+        self.draw_ground(&lights, &self.ground_main, true);
+        self.lit = Some((scene.id, light));
+    }
+
+    /// Gives the rays to the maps that will be drawn next, and says which ones light the ground.
+    fn set_rays(&self, lights: &mut LightsValues, rays: &[Ray], ground: Range<usize>) {
         let mut maps = vec![0; RAY_STRIDE * RAYS];
         for (index, ray) in rays.iter().enumerate() {
-            let values = values(ray);
+            let values = RayValues {
+                right: ray.right.extend(ray.light).to_array(),
+                up: ray.up.extend(ray.threshold).to_array(),
+                to_light: ray.to_light.extend(0.0).to_array(),
+            };
             lights.rays[index] = values;
             let bytes = &mut maps[index * RAY_STRIDE..];
-            bytes[..16].copy_from_slice(bytes_of(&center));
+            bytes[..16].copy_from_slice(bytes_of(&lights.center));
             bytes[16..64].copy_from_slice(bytes_of(&values));
         }
-        self.queue.write_buffer(&self.lights, 0, bytes_of(&lights));
+        lights.first = ground.start as u32;
+        lights.last = ground.end as u32;
         self.queue.write_buffer(&self.rays, 0, &maps);
+    }
 
-        let rays: Vec<usize> = (first..RAYS).collect();
-        for some in rays.chunks(MAPS_AT_ONCE) {
+    fn draw_maps(&self, scene: &Scene, maps: Range<usize>) {
+        let maps: Vec<usize> = maps.collect();
+        for some in maps.chunks(MAPS_AT_ONCE) {
             let mut encoder = self.device.create_command_encoder(&Default::default());
-            for &ray in some {
+            for &map in some {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("depth map"),
                     depth_stencil_attachment: Some(depth(
-                        &self.maps[ray],
+                        &self.maps[map],
                         wgpu::LoadOp::Clear(1.0),
                         wgpu::StoreOp::Store,
                     )),
                     ..Default::default()
                 });
-                pass.set_bind_group(0, &self.rays_group, &[(ray * RAY_STRIDE) as u32]);
+                pass.set_bind_group(0, &self.rays_group, &[(map * RAY_STRIDE) as u32]);
                 for piece in &scene.pieces {
                     let solid = scene.materials[piece.material].kind == LookKind::Opaque;
                     pass.set_pipeline(if solid {
@@ -488,14 +528,19 @@ impl Renderer {
             }
             self.queue.submit([encoder.finish()]);
         }
+    }
+
+    /// Adds the light of some rays to a picture of the ground, or starts it again.
+    fn draw_ground(&self, lights: &LightsValues, ground: &wgpu::TextureView, again: bool) {
+        self.queue.write_buffer(&self.lights, 0, bytes_of(lights));
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let mut pass = whole_pass(&mut encoder, "ground", &self.ground);
+        let load = if again { CLEARED } else { wgpu::LoadOp::Load };
+        let mut pass = whole_pass(&mut encoder, "ground", ground, load);
         pass.set_pipeline(&self.pipelines.ground);
         pass.set_bind_group(0, &self.lights_group, &[]);
         pass.draw(0..3, 0..1);
         drop(pass);
         self.queue.submit([encoder.finish()]);
-        self.lit = Some((scene.id, light));
     }
 }
 
@@ -537,6 +582,7 @@ fn whole_pass<'encoder>(
     encoder: &'encoder mut wgpu::CommandEncoder,
     label: &str,
     view: &wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
 ) -> wgpu::RenderPass<'encoder> {
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
@@ -545,7 +591,7 @@ fn whole_pass<'encoder>(
             depth_slice: None,
             resolve_target: None,
             ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                load,
                 store: wgpu::StoreOp::Store,
             },
         })],
@@ -629,7 +675,7 @@ fn reflect(
     let mut encoder = device.create_command_encoder(&Default::default());
     for level in 0..REFLECTION_LEVELS {
         for side in 0..6 {
-            let mut pass = whole_pass(&mut encoder, "studio", &one(studio, side, level));
+            let mut pass = whole_pass(&mut encoder, "studio", &one(studio, side, level), CLEARED);
             pass.set_pipeline(&pipelines.reflection);
             pass.set_bind_group(0, &group, &[]);
             let instance = level * 6 + side;

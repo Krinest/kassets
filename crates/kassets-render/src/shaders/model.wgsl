@@ -16,7 +16,8 @@ struct Frame {
 }
 
 @group(2) @binding(0) var<uniform> frame: Frame;
-@group(2) @binding(1) var ground_map: texture_2d<f32>;
+@group(2) @binding(1) var ground_sky: texture_2d<f32>;
+@group(2) @binding(2) var ground_main: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
 
@@ -24,7 +25,10 @@ fn ground_light(at: vec2<f32>) -> f32 {
     if frame.shadow == 0u {
         return 1.0;
     }
-    return textureSampleLevel(ground_map, smooth_sampler, ground_uv(at), 0.0).r;
+    let uv = ground_uv(at);
+    let sky = textureSampleLevel(ground_sky, smooth_sampler, uv, 0.0).r;
+    let main = textureSampleLevel(ground_main, smooth_sampler, uv, 0.0).r;
+    return mix(main, sky, lights.sky_share);
 }
 
 // ---- What is behind the model ----
@@ -82,7 +86,7 @@ fn background(in: Behind) -> @location(0) vec4<f32> {
     }
     // A little lighter where the ground is, without a line at the horizon.
     let slope = normalize(direction).y;
-    let grey = mix(0.50, 0.40, smoothstep(-0.55, 0.35, slope));
+    let grey = mix(0.54, 0.44, smoothstep(-0.55, 0.35, slope));
     return vec4(vec3(light_of(grey * left)), 1.0);
 }
 
@@ -291,7 +295,8 @@ fn lit(s: Surface) -> vec3<f32> {
         let hit = s.position.xz + mirror.xz * height / max(-mirror.y, 0.02);
         reflection *= mix(1.0, ground_light(hit), smoothstep(0.0, 0.25, -mirror.y));
     }
-    reflection *= seen / looked * mix(1.0, s.occlusion, 0.7);
+    // What hides the studio is not black: it is lit as well as the place it is seen from.
+    reflection = mix(0.25 * hidden, reflection, seen / looked) * mix(1.0, s.occlusion, 0.7);
     let to_main = vec3(
         dot(mirror, lights.main[0].xyz),
         dot(mirror, lights.main[1].xyz),

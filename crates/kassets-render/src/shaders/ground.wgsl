@@ -1,4 +1,4 @@
-// The light of the ground under the model, against what it would be without the model.
+// How much of the light gets to the ground around the model: from the sky, or from the main light.
 
 struct Corner {
     @builtin(position) clip: vec4<f32>,
@@ -19,8 +19,8 @@ fn ground(in: Corner) -> @location(0) vec4<f32> {
     let at = (point - lights.center.xyz) / lights.center.w;
     var lit = 0.0;
     var open = 0.0;
-    for (var ray = 0u; ray < RAYS; ray++) {
-        let light = lights.rays[ray].right.w * lights.rays[ray].to_light.y;
+    for (var ray = lights.first; ray < lights.last; ray++) {
+        let light = lights.rays[ray].to_light.y;
         if light <= 0.0 {
             continue;
         }
@@ -28,5 +28,6 @@ fn ground(in: Corner) -> @location(0) vec4<f32> {
         lit += light * arrives(ray, at);
     }
     // Nothing is known past the edge: the light comes back before it.
-    return vec4(mix(lit / open, 1.0, smoothstep(0.55, 0.95, length(place))));
+    let seen = mix(lit / max(open, 1e-4), 1.0, smoothstep(0.55, 0.95, length(place)));
+    return vec4(seen * lights.share);
 }

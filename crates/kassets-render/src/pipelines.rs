@@ -75,6 +75,7 @@ pub struct Pipelines {
     pub background: RenderPipeline,
     pub map: RenderPipeline,
     pub map_with_holes: RenderPipeline,
+    /// Adds to what is there.
     pub ground: RenderPipeline,
     pub tone: RenderPipeline,
     pub reflection: RenderPipeline,
@@ -132,7 +133,7 @@ impl Layouts {
             lights: layout("lights", &[values(false), maps, compare, cube, smooth]),
             toward: layout("toward", &[values(true)]),
             material: layout("material", &material),
-            frame: layout("frame", &[values(false), flat]),
+            frame: layout("frame", &[values(false), flat, flat]),
             tone: layout("tone", &[samples, values(false)]),
             reflection: layout("reflection", &[cube, smooth]),
         }
@@ -288,7 +289,7 @@ impl Pipelines {
                 },
             )
         };
-        let whole = |label, layout, shader, fragment, format, constants| {
+        let whole = |label, layout, shader, fragment, target, constants| {
             pipeline(
                 device,
                 Recipe {
@@ -301,7 +302,7 @@ impl Pipelines {
                     cull: None,
                     depth: None,
                     samples: 1,
-                    target: Some(plain(format)),
+                    target: Some(target),
                     constants,
                 },
             )
@@ -353,7 +354,13 @@ impl Pipelines {
                 &layouts.lights,
                 &ground,
                 "ground",
-                GROUND_FORMAT,
+                wgpu::ColorTargetState {
+                    blend: Some(wgpu::BlendState {
+                        color: SUM,
+                        alpha: SUM,
+                    }),
+                    ..plain(GROUND_FORMAT)
+                },
                 &[],
             ),
             tone: whole(
@@ -361,7 +368,7 @@ impl Pipelines {
                 &layouts.tone,
                 &tone,
                 "picture",
-                target,
+                plain(target),
                 &[("encodes", encodes)],
             ),
             reflection: whole(
@@ -369,7 +376,7 @@ impl Pipelines {
                 &layouts.reflection,
                 &reflection,
                 "reflection",
-                STUDIO_FORMAT,
+                plain(STUDIO_FORMAT),
                 &[],
             ),
         }
@@ -387,12 +394,14 @@ const DIM: wgpu::BlendState = wgpu::BlendState {
     alpha: wgpu::BlendComponent::OVER,
 };
 
+const SUM: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::One,
+    dst_factor: wgpu::BlendFactor::One,
+    operation: wgpu::BlendOperation::Add,
+};
+
 const ADD: wgpu::BlendState = wgpu::BlendState {
-    color: wgpu::BlendComponent {
-        src_factor: wgpu::BlendFactor::One,
-        dst_factor: wgpu::BlendFactor::One,
-        operation: wgpu::BlendOperation::Add,
-    },
+    color: SUM,
     alpha: wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::Zero,
         dst_factor: wgpu::BlendFactor::One,
