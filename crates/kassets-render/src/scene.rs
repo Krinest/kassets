@@ -28,8 +28,6 @@ pub struct Scene {
     pub(crate) center: Vec3,
     pub(crate) radius: f32,
     pub(crate) ground: f32,
-    /// Those that are drawn: a shape counts for each part that has it.
-    pub(crate) triangles: u64,
     /// What this device could not take as it is.
     pub findings: Vec<Finding>,
 }
@@ -183,9 +181,6 @@ impl Scene {
                 usage: wgpu::BufferUsages::VERTEX,
             })
         })?;
-        let of_piece =
-            |piece: &crate::prepared::Piece| prepared.shapes[piece.shape].triangles.len();
-        let triangles = prepared.pieces.iter().map(of_piece).sum::<usize>() as u64;
         let pieces = prepared.pieces.iter().map(|piece| Piece {
             part: piece.part as u32,
             shape: piece.shape,
@@ -210,7 +205,6 @@ impl Scene {
             center,
             radius,
             ground,
-            triangles,
             findings,
         })
     }

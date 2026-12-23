@@ -4,7 +4,7 @@
 @group(0) @binding(1) var smooth_sampler: sampler;
 
 const LEVELS: u32 = 6u;
-const SAMPLES: u32 = 256u;
+const SAMPLES: u32 = 64u;
 const PI: f32 = 3.14159265;
 
 struct Corner {

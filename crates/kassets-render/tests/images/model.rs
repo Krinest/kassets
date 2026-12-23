@@ -1,6 +1,7 @@
 //! The renderer, on the demo chair and on small models.
 
 use std::path::Path;
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
 use glam::{Mat4, Vec3};
@@ -30,8 +31,16 @@ fn renderer(gpu: &Gpu) -> Renderer {
     Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap()
 }
 
-fn draw(gpu: &Gpu, prepared: &Prepared, request: &Request) -> Picture {
-    let mut renderer = renderer(gpu);
+/// Making a renderer takes seconds with a driver that draws with the processor: the tests share
+/// one.
+static SHARED: LazyLock<Mutex<Renderer>> = LazyLock::new(|| Mutex::new(renderer(&gpu())));
+
+fn draw(prepared: &Prepared, request: &Request) -> Picture {
+    let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+    draw_with(&mut shared, prepared, request)
+}
+
+fn draw_with(renderer: &mut Renderer, prepared: &Prepared, request: &Request) -> Picture {
     let scene = renderer.upload(prepared).unwrap();
     assert_eq!(scene.findings, []);
     renderer.picture(&scene, request).unwrap()
@@ -76,11 +85,9 @@ fn the_same_request_gives_the_same_image() {
     let mut request = three_quarters(prepared.bounds, 200, 160);
     request.grid = true;
     let shown = gpu();
-    let command_line = draw(&shown, &prepared, &request);
-    assert_eq!(
-        largest_difference(&command_line, &draw(&shown, &prepared, &request)),
-        0
-    );
+    let command_line = draw_with(&mut renderer(&shown), &prepared, &request);
+    let again = draw(&prepared, &request);
+    assert_eq!(largest_difference(&command_line, &again), 0);
 
     let format = wgpu::TextureFormat::Bgra8Unorm;
     let mut window = Renderer::new(&shown.device, &shown.queue, format).unwrap();
@@ -119,23 +126,22 @@ fn a_lost_device_then_a_new_one_gives_the_same_picture() {
     let prepared = chair();
     let request = three_quarters(prepared.bounds, 160, 160);
     let lost = gpu();
-    let before = draw(&lost, &prepared, &request);
+    let before = draw_with(&mut renderer(&lost), &prepared, &request);
     lost.device.destroy();
     drop(lost);
-    let after = draw(&gpu(), &prepared, &request);
+    let after = draw_with(&mut renderer(&gpu()), &prepared, &request);
     assert_eq!(largest_difference(&before, &after), 0);
 }
 
 #[test]
 fn two_objects_keep_their_real_ratio() {
-    let gpu = gpu();
     let camera = in_front(Vec3::new(0.0, 0.4, 0.0), 5.0);
     let mut request = Request::new(camera, 400, 400);
     request.background = Background::Transparent;
     request.shadow = false;
     let seen = |height: f32| {
         let thin = block(Vec3::new(-0.2, 0.0, -0.001), Vec3::new(0.2, height, 0.001));
-        let picture = draw(&gpu, &prepare(&model([(thin, grey(0.5))])), &request);
+        let picture = draw(&prepare(&model([(thin, grey(0.5))])), &request);
         let opaque = |at: u32| u32::from(pixel(&picture, 200, at)[3]);
         (0..400).map(opaque).sum::<u32>() as f32 / 255.0
     };
@@ -147,7 +153,6 @@ fn two_objects_keep_their_real_ratio() {
 
 #[test]
 fn glass_shows_what_is_behind_it() {
-    let gpu = gpu();
     let glass = |color, opacity, transmission| Material {
         base_color: color,
         opacity,
@@ -171,7 +176,7 @@ fn glass_shows_what_is_behind_it() {
         let pane = quad(Vec3::new(0.0, 0.5, 0.0), Vec3::X * 0.3, Vec3::Y * 0.5);
         let made = model([(pane, glass.clone()), (card, behind.clone())]);
         let camera = in_front(Vec3::new(0.0, 0.5, 0.0), 3.0);
-        let picture = draw(&gpu, &prepare(&made), &Request::new(camera, 200, 200));
+        let picture = draw(&prepare(&made), &Request::new(camera, 200, 200));
         // In the middle through the pane, on its side without it.
         (pixel(&picture, 100, 100), pixel(&picture, 40, 100))
     };
@@ -191,7 +196,6 @@ fn glass_shows_what_is_behind_it() {
 
 #[test]
 fn sharp_pixels_stay_sharp() {
-    let gpu = gpu();
     // Its own light, so that nothing but the texture changes across it.
     let material = Material {
         base_color: Vec3::ZERO,
@@ -211,7 +215,7 @@ fn sharp_pixels_stay_sharp() {
         let mut request = Request::new(in_front(Vec3::Y, distance), 256, 256);
         request.textures = textures;
         request.shadow = false;
-        draw(&gpu, &prepared, &request)
+        draw(&prepared, &request)
     };
     // The share of the pixels that have one of the two colours.
     let flat = |picture: &Picture| {
@@ -220,12 +224,6 @@ fn sharp_pixels_stay_sharp() {
         pixels.iter().filter(|pixel| near(pixel)).count() as f32 / pixels.len() as f32
     };
     let (sharp, smooth) = (picture(Filter::Sharp, 1.2), picture(Filter::Smooth, 1.2));
-    println!(
-        "in a row: {:?}",
-        (0..64)
-            .map(|x| pixel(&sharp, x * 4, 100)[0])
-            .collect::<Vec<_>>()
-    );
     let (sharp, smooth) = (flat(&sharp), flat(&smooth));
     println!("flat: {sharp} when sharp, {smooth} when smooth");
     assert!(sharp > 0.93, "{sharp}");
@@ -241,7 +239,6 @@ fn sharp_pixels_stay_sharp() {
 
 #[test]
 fn a_mirrored_part_is_not_inside_out() {
-    let gpu = gpu();
     // The same object, made as it is or as the reflection of its reflection.
     let whole = |mirror: f32| {
         let steps = [
@@ -260,7 +257,7 @@ fn a_mirrored_part_is_not_inside_out() {
         }
         let prepared = prepare(&made);
         let request = three_quarters(prepared.bounds, 256, 256);
-        draw(&gpu, &prepared, &request)
+        draw(&prepared, &request)
     };
     let difference = Difference::between(&whole(1.0), &whole(-1.0)).unwrap();
     assert!(difference.is_tolerated(), "{difference}");
@@ -269,8 +266,8 @@ fn a_mirrored_part_is_not_inside_out() {
 /// The colours of a picture can be trusted: those of a material, in full light, are its own.
 #[test]
 fn a_colour_in_full_light_is_the_one_of_the_material() {
-    let gpu = gpu();
-    for color in [[128, 128, 128], [200, 60, 40], [40, 90, 170], [30, 30, 30]] {
+    let colors = [[128, 128, 128], [200, 60, 40], [40, 90, 170], [30, 30, 30]];
+    let seen = colors.map(|color: [u8; 3]| {
         let plate = block(Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 0.02, 0.5));
         let material = Material {
             base_color: Vec3::ONE,
@@ -283,28 +280,28 @@ fn a_colour_in_full_light_is_the_one_of_the_material() {
         made.textures = vec![texture(1, |_, _| [r, g, b, 255])];
         let prepared = prepare(&made);
         let camera = Camera::named(View::Top, &prepared.bounds.unwrap(), 1.0);
-        let picture = draw(&gpu, &prepared, &Request::new(camera, 64, 64));
-        let seen = pixel(&picture, 32, 32);
-        println!("{color:?} is seen as {seen:?}");
-        if true {
-            continue;
-        }
-        for (channel, wanted) in color.into_iter().enumerate() {
-            assert!(seen[channel].abs_diff(wanted) <= 8, "{color:?}: {seen:?}");
-        }
-    }
+        let picture = draw(&prepared, &Request::new(camera, 64, 64));
+        let [r, g, b, _] = pixel(&picture, 32, 32);
+        [r, g, b]
+    });
+    let wanted = colors.as_flattened().iter();
+    let near = seen
+        .as_flattened()
+        .iter()
+        .zip(wanted)
+        .all(|(a, b)| a.abs_diff(*b) <= 8);
+    assert!(near, "{colors:?} are seen as {seen:?}");
 }
 
 #[test]
 fn a_transparent_background_keeps_only_the_model_and_its_shadow() {
-    let gpu = gpu();
     let block = block(Vec3::new(-0.3, 0.0, -0.3), Vec3::new(0.3, 0.5, 0.3));
     let prepared = prepare(&model([(block, grey(0.5))]));
     let mut request = three_quarters(prepared.bounds, 256, 256);
     request.background = Background::Transparent;
-    let with = draw(&gpu, &prepared, &request);
+    let with = draw(&prepared, &request);
     request.shadow = false;
-    let without = draw(&gpu, &prepared, &request);
+    let without = draw(&prepared, &request);
     let seen = |picture: &Picture, some: fn(u8) -> bool| {
         let pixels = picture.rgba.as_chunks::<4>().0.iter();
         pixels.filter(|pixel| some(pixel[3])).count()
@@ -394,7 +391,7 @@ fn the_materials_look_like_the_kept_picture() {
     let mut request = three_quarters(prepared.bounds, 384, 256);
     request.camera.yaw = 0.0;
     request.camera.pitch = 32.0;
-    let picture = draw(&gpu(), &prepared, &request);
+    let picture = draw(&prepared, &request);
     compare::assert_looks_like_the_kept("materials", &picture);
 }
 
@@ -402,7 +399,7 @@ fn the_materials_look_like_the_kept_picture() {
 fn the_chair_looks_like_the_kept_picture() {
     let prepared = chair();
     let request = three_quarters(prepared.bounds, 384, 384);
-    let picture = draw(&gpu(), &prepared, &request);
+    let picture = draw(&prepared, &request);
     compare::assert_looks_like_the_kept("chair", &picture);
 }
 
@@ -434,13 +431,13 @@ fn how_long_a_picture_takes() {
         renderer.picture(&scene, &small).unwrap();
         println!("the {name} of a cube at 64 x 64: {:?}", start.elapsed());
     }
-    panic!("to see");
 }
 
 /// TO REMOVE: pictures to look at.
 #[test]
 fn look() {
     let gpu = gpu();
+    let _ = std::panic::catch_unwind(how_long_a_picture_takes);
     let folder =
         Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../target/image-tests");
     std::fs::create_dir_all(&folder).unwrap();

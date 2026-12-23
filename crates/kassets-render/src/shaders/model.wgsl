@@ -16,8 +16,7 @@ struct Frame {
 }
 
 @group(2) @binding(0) var<uniform> frame: Frame;
-@group(2) @binding(1) var ground_sky: texture_2d<f32>;
-@group(2) @binding(2) var ground_main: texture_2d<f32>;
+@group(2) @binding(1) var ground_map: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
 
@@ -25,10 +24,7 @@ fn ground_light(at: vec2<f32>) -> f32 {
     if frame.shadow == 0u {
         return 1.0;
     }
-    let uv = ground_uv(at);
-    let sky = textureSampleLevel(ground_sky, smooth_sampler, uv, 0.0).r;
-    let main = textureSampleLevel(ground_main, smooth_sampler, uv, 0.0).r;
-    return mix(main, sky, lights.sky_share);
+    return textureSampleLevel(ground_map, smooth_sampler, ground_uv(at), 0.0).r;
 }
 
 // ---- What is behind the model ----

@@ -20,17 +20,11 @@ struct Lights {
     ground: f32,
     reach: f32,
     lift: f32,
-    // How much of the light of the ground is that of the sky.
-    sky_share: f32,
+    unused: f32,
     // The cosine and the sine of the yaw of the main light.
     turn: vec4<f32>,
     // The axes of the main light: right, up and towards it.
     main: array<vec4<f32>, 3>,
-    // The rays the picture of the ground is made with, from the first to the one after the last,
-    // and what they count for in it.
-    first: u32,
-    last: u32,
-    share: f32,
     rays: array<Ray, RAYS>,
 }
 

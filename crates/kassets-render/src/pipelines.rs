@@ -61,6 +61,7 @@ pub struct Layouts {
     pub toward: BindGroupLayout,
     pub material: BindGroupLayout,
     pub frame: BindGroupLayout,
+    pub hidden: BindGroupLayout,
     pub tone: BindGroupLayout,
     pub reflection: BindGroupLayout,
 }
@@ -75,7 +76,8 @@ pub struct Pipelines {
     pub background: RenderPipeline,
     pub map: RenderPipeline,
     pub map_with_holes: RenderPipeline,
-    /// Adds to what is there.
+    /// What the model hides of the light of the ground, then its shadow.
+    pub hidden: RenderPipeline,
     pub ground: RenderPipeline,
     pub tone: RenderPipeline,
     pub reflection: RenderPipeline,
@@ -133,7 +135,8 @@ impl Layouts {
             lights: layout("lights", &[values(false), maps, compare, cube, smooth]),
             toward: layout("toward", &[values(true)]),
             material: layout("material", &material),
-            frame: layout("frame", &[values(false), flat, flat]),
+            frame: layout("frame", &[values(false), flat]),
+            hidden: layout("hidden", &[flat]),
             tone: layout("tone", &[samples, values(false)]),
             reflection: layout("reflection", &[cube, smooth]),
         }
@@ -289,12 +292,12 @@ impl Pipelines {
                 },
             )
         };
-        let whole = |label, layout, shader, fragment, target, constants| {
+        let whole = |label, groups, shader, fragment, format, constants| {
             pipeline(
                 device,
                 Recipe {
                     label,
-                    groups: &[layout],
+                    groups,
                     shader,
                     vertex: "whole",
                     fragment: Some(fragment),
@@ -302,7 +305,7 @@ impl Pipelines {
                     cull: None,
                     depth: None,
                     samples: 1,
-                    target: Some(target),
+                    target: Some(plain(format)),
                     constants,
                 },
             )
@@ -349,34 +352,36 @@ impl Pipelines {
             ),
             map: map_pipeline("depth map", None),
             map_with_holes: map_pipeline("depth map with holes", Some("holes")),
+            hidden: whole(
+                "hidden",
+                &[&layouts.lights],
+                &ground,
+                "hidden",
+                LIGHT_FORMAT,
+                &[],
+            ),
             ground: whole(
                 "ground",
-                &layouts.lights,
+                &[&layouts.lights, &layouts.hidden],
                 &ground,
                 "ground",
-                wgpu::ColorTargetState {
-                    blend: Some(wgpu::BlendState {
-                        color: SUM,
-                        alpha: SUM,
-                    }),
-                    ..plain(GROUND_FORMAT)
-                },
+                GROUND_FORMAT,
                 &[],
             ),
             tone: whole(
                 "tone",
-                &layouts.tone,
+                &[&layouts.tone],
                 &tone,
                 "picture",
-                plain(target),
+                target,
                 &[("encodes", encodes)],
             ),
             reflection: whole(
                 "reflection",
-                &layouts.reflection,
+                &[&layouts.reflection],
                 &reflection,
                 "reflection",
-                plain(STUDIO_FORMAT),
+                STUDIO_FORMAT,
                 &[],
             ),
         }
@@ -394,14 +399,12 @@ const DIM: wgpu::BlendState = wgpu::BlendState {
     alpha: wgpu::BlendComponent::OVER,
 };
 
-const SUM: wgpu::BlendComponent = wgpu::BlendComponent {
-    src_factor: wgpu::BlendFactor::One,
-    dst_factor: wgpu::BlendFactor::One,
-    operation: wgpu::BlendOperation::Add,
-};
-
 const ADD: wgpu::BlendState = wgpu::BlendState {
-    color: SUM,
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    },
     alpha: wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::Zero,
         dst_factor: wgpu::BlendFactor::One,

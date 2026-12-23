@@ -75,65 +75,32 @@ pub fn rays(yaw: f32, pitch: f32) -> Vec<Ray> {
         ray.light *= SKY / level;
     }
 
-    rays.extend(main_rays(yaw, pitch, MAIN, 0.0));
+    rays.extend(main_rays(yaw, pitch));
     rays
 }
 
-/// As many directions as there are maps, all from the main light, for its shadow on the ground.
-pub fn more_main_rays(yaw: f32, pitch: f32) -> Vec<Ray> {
-    main_rays(yaw, pitch, RAYS, 1.7)
-}
-
-/// Directions spread over the main light, turned by an angle in radians.
-fn main_rays(yaw: f32, pitch: f32, count: usize, turn: f32) -> Vec<Ray> {
+/// Directions spread over the main light.
+fn main_rays(yaw: f32, pitch: f32) -> impl Iterator<Item = Ray> {
     let golden = PI * (3.0 - 5_f32.sqrt());
     let [right, up, back] = camera::axes(yaw, pitch);
-    let ray = |index: usize| {
-        let out = ((index as f32 + 0.5) / count as f32).sqrt() * MAIN_SPREAD.to_radians().tan();
-        let (sin, cos) = (index as f32 * golden + turn).sin_cos();
+    let ray = move |index: usize| {
+        let out = ((index as f32 + 0.5) / MAIN as f32).sqrt() * MAIN_SPREAD.to_radians().tan();
+        let (sin, cos) = (index as f32 * golden).sin_cos();
         let to_light = (back + (right * cos + up * sin) * out).normalize();
         let right = up.cross(to_light).normalize();
         Ray {
             right,
             up: to_light.cross(right),
             to_light,
-            light: MAIN_LIGHT / count as f32,
+            light: MAIN_LIGHT / MAIN as f32,
             threshold: threshold(index),
         }
     };
-    (0..count).map(ray).collect()
+    (0..MAIN).map(ray)
 }
 
 fn threshold(index: usize) -> f32 {
     (index as f32 * 0.618_034 + 0.5).fract()
-}
-
-/// Directions from above only, for the shadow of the sky on the ground: it is wide and soft, and
-/// would show the edges of the shadows of a few rays. Each round has others.
-pub fn sky_rays(round: usize) -> Vec<Ray> {
-    let golden = PI * (3.0 - 5_f32.sqrt());
-    let ray = |index: usize| {
-        let y = (index as f32 + 0.5) / RAYS as f32;
-        // Turned by a part of a turn that no other round has.
-        let turn = index as f32 * golden + round as f32 * 1.7;
-        let (sin, cos) = turn.sin_cos();
-        let level = (1.0 - y * y).sqrt();
-        let to_light = Vec3::new(level * cos, y, level * sin);
-        let right = Vec3::new(sin, 0.0, -cos);
-        Ray {
-            right,
-            up: to_light.cross(right),
-            to_light,
-            light: 1.0,
-            threshold: threshold(index + round),
-        }
-    };
-    (0..RAYS).map(ray).collect()
-}
-
-/// How much of the light of an open ground is that of the sky, for a main light at this pitch.
-pub fn sky_share(pitch: f32) -> f32 {
-    SKY / (SKY + MAIN_LIGHT * pitch.to_radians().sin().max(0.0))
 }
 
 /// What comes from a direction, without the main light, in a studio whose main light is at yaw 0.
