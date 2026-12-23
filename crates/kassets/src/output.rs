@@ -12,7 +12,7 @@ use serde_json::Value;
 /// The version of the JSON documents.
 const VERSION: u32 = 1;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Code {
     Done = 0,
     ModelErrors = 1,
@@ -27,12 +27,13 @@ impl From<Code> for ExitCode {
 }
 
 /// Why a command could not do what was asked.
+#[derive(Debug)]
 pub struct Failure {
     code: Code,
     error: Error,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Error {
     /// A word that never changes.
     kind: Value,
@@ -70,6 +71,11 @@ impl Failure {
         self
     }
 
+    #[cfg(test)]
+    pub fn code(&self) -> Code {
+        self.code
+    }
+
     pub fn into_error(self) -> Error {
         self.error
     }
@@ -87,6 +93,12 @@ impl Failure {
     pub fn unreadable(file: &Path, message: impl Into<String>) -> Self {
         let file = Some(file.to_string_lossy().into_owned());
         Self::new(Code::Unreadable, "unreadable".into(), file, message.into())
+    }
+
+    /// What stopped an update. `kind` is a word that never changes.
+    pub fn update(code: Code, kind: &str, file: Option<&Path>, message: impl Into<String>) -> Self {
+        let file = file.map(|file| file.to_string_lossy().into_owned());
+        Self::new(code, kind.into(), file, message.into())
     }
 
     fn new(code: Code, kind: Value, file: Option<String>, message: String) -> Self {

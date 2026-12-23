@@ -1,0 +1,19 @@
+# Which tag a channel gives, read by the tests of `ka update` and of tools/install.sh.
+# channel  expected  published tags (draft: is a draft)
+stable none      v0.1.0-beta.1 v0.2.0-next.1
+stable v0.1.0    v0.1.0 v0.2.0-beta.1 v0.2.0-next.1
+stable v0.10.0   v0.9.0 v0.10.0 v0.2.0
+stable v0.1.0    v0.1.0 draft:v0.2.0
+beta   none
+beta   v0.1.0-beta.10  v0.1.0-beta.9 v0.1.0-beta.10 v0.1.0-beta.2
+beta   v0.1.0    v0.1.0 v0.1.0-beta.12
+beta   v0.1.1-beta.1   v0.1.0 v0.1.1-beta.1
+beta   v1.0.0    v1.0.0 v0.9.0-beta.3
+beta   v0.1.0-beta.1   v0.1.0-beta.1 v0.2.0-next.4
+beta   v0.1.0-beta.1   v0.1.0-beta.1 draft:v0.1.0-beta.2
+beta   v0.1.0-beta.1   v0.1.0-beta.1 v0.1.0-beta.02 v0.1.0-rc.1 0.3.0 v0.3 v0.3.0-beta
+next   none      v0.1.0-beta.3 v0.1.0
+next   none      draft:v0.2.0-next.1 v0.1.0-beta.3
+next   v0.2.0-next.10  v0.1.0 v0.1.1-beta.2 v0.2.0-next.9 v0.2.0-next.10
+next   v0.2.0-beta.40  v0.2.0-next.12 v0.2.0-beta.40 v0.1.0
+next   v0.2.0    v0.2.0-next.12 v0.2.0

@@ -5,6 +5,7 @@
 ```
 ka inspect <model> [--folder <path>] [--json]
 ka validate <model or folder> [--folder <path>] [--json]
+ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
 ka --version
 ```
 
@@ -40,14 +41,33 @@ those with warnings, then the count of the three. A folder of game assets holds 
 an animation without a mesh: they have one line together, with their number. They count as warnings,
 and `--json` lists each.
 
+## `update`
+
+Installs the latest version of the channel in use, and says the version before, the version after
+and what changed, a dozen lines at most. The [channel](releases.md) is the one chosen last with
+`--channel`, kept in `$XDG_CONFIG_HOME/kassets/settings.toml`, or else the one of the installed
+version. It is kept once the command did what was asked: not by `--check`, not when nothing could
+be installed.
+
+`--check` only says what would be installed. `--version <X>` goes to that version. Going to a lower
+version is asked for in a terminal; elsewhere, and under `--json`, it needs `--yes`.
+
+It is the only command that uses the network, through [`gh`](https://cli.github.com), signed in
+while the repository is private. The file that runs is replaced, by one rename, once the sum of the
+archive is right and the new binary started and said its version. `ka` stays a link to it. A build
+that was not published, or one in a folder that cannot be written, is not replaced.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | Done. Warnings do not change it |
+| 0 | Done. Warnings do not change it. For `update`, also a channel without a version, and an answer of no |
 | 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder |
 | 2 | The command is wrong |
 | 3 | A file cannot be read: it is missing or cannot be opened, the model or a file it is made of |
+
+For `update`, 1 means that it could not update (nothing is changed), 2 that the command is wrong,
+a lower version without `--yes` included, and 3 that the settings cannot be read or written.
 
 A missing texture is a warning: the model is shown without it. Every finding is a warning; an error
 is what stops the model from being shown.
@@ -77,7 +97,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large` |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `message` | A sentence |
@@ -113,3 +133,15 @@ for another reason).
 
 With a model that has errors, the `error` of the document is still `null`: the command did what was
 asked.
+
+### `update`
+
+| Field | |
+|---|---|
+| `from` | The version that was running |
+| `to` | The version installed or that would be, the same as `from` when there is nothing to do, or `null` for a channel without a version |
+| `channel` | `stable`, `beta` or `next` |
+| `action` | `installed`, `available` (`--check`), `current`, `no_version` or `declined` |
+| `older` | `to` is lower than `from` |
+| `changes` | The subjects of what changed between the two, the newest first, a dozen at most; empty for a lower version |
+| `more` | How many are not listed |
