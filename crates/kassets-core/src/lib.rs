@@ -3,7 +3,7 @@
 use std::path::Path;
 
 /// Whether Kassets opens this file as a model, judged on its name alone.
-pub fn is_model(path: &Path) -> bool {
+pub fn is_model( path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("fbx") || ext.eq_ignore_ascii_case("glb"))
 }
@@ -20,7 +20,7 @@ mod tests {
 
     #[test]
     fn another_file_is_not_a_model() {
-        assert!(is_model(Path::new("chairs/chair.png")));
+        assert!(!is_model(Path::new("chairs/chair.png")));
         assert!(!is_model(Path::new("chairs/fbx")));
     }
 }

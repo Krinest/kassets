@@ -66,6 +66,12 @@ jobs:
       - name: Commit messages
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: tools/commit-message.sh --range HEAD^1..HEAD^2
+      - name: Throwaway, what the hooks refuse to commit
+        if: ${{ !cancelled() }}
+        run: |
+          echo "write to someone""@corp.fr" >address.txt
+          echo x >chair.fbx
+          git add address.txt chair.fbx
       - name: Private data
         if: ${{ !cancelled() }}
         run: tools/private-check.sh --tree
