@@ -92,7 +92,6 @@ pub fn choose(
     channel: Channel,
     published: impl Iterator<Item = Version> + Clone,
 ) -> Option<Version> {
-    return None;
     if !published
         .clone()
         .any(|version| version.channel() == channel)

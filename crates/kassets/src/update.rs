@@ -108,7 +108,6 @@ fn installed(version: Option<&str>, channel: Option<&str>) -> Option<Installed> 
 }
 
 fn update(options: &Options, world: World) -> Result<Update, Failure> {
-    return Err(Failure::usage("not written yet"));
     let Some(installed) = world.installed else {
         let what = "this build was not published, so it is not updated: install a published one with tools/install.sh";
         return Err(Failure::update(
