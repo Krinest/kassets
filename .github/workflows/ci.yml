@@ -127,6 +127,9 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
+    outputs:
+      tip: ${{ steps.tip.outputs.tip }}
     steps:
       - name: How long each job took
         # The summary is a comfort: the answer is the next step's.
@@ -166,3 +169,23 @@ jobs:
           check core "$CORE" "$CORE_NEEDED"
           check window "$WINDOW" "$WINDOW_NEEDED"
           exit $status
+      # A commit that is no longer the last of its branch is not published: the last one is.
+      - name: Last commit of its branch
+        id: tip
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" --jq .object.sha)
+          [ "$tip" != "$GITHUB_SHA" ] || echo tip=true >>"$GITHUB_OUTPUT"
+
+  # One beta of a branch at a time. Of those that wait, GitHub keeps only the last one.
+  beta:
+    needs: verify
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.tip == 'true' }}
+    concurrency:
+      group: beta-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    uses: ./.github/workflows/beta.yml
