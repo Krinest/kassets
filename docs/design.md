@@ -38,7 +38,7 @@ a layer, never notions of the code.
 
 | Word | Meaning |
 |---|---|
-| Model | A file that holds geometry: FBX or GLB |
+| Model | A file that holds geometry: FBX, GLB or glTF |
 | Part | A piece of the model that can be chosen: an object, a material, or a zone drawn by the user |
 | Layer | A texture or a colour put over a material, with its strength and its mask |
 | Variant | The differences from the model as it was opened, kept under a name |
@@ -55,6 +55,17 @@ a layer, never notions of the code.
 
 Opening a folder writes nothing in it. The first file appears when something is kept.
 
+## The description of a model
+
+Every reader fills the same one, in `kassets-core`; the renderer, the command line and the window
+know nothing else of a file.
+
+- Metres, right-handed, Y up, the front towards +Z. The reader converts.
+- A part is identified by the names from the root, with a rank among the same ones:
+  `chair/frame/leg#2`. Names are neither unique nor always there.
+- What cannot be read but leaves the rest right is a finding, shown with the model. What contradicts
+  itself is an error that names the file and the place in it.
+
 ## Stack
 
 - Rust 2024. Three crates: `kassets-core` (reading, model, variants, checks: no GPU, no window),
@@ -65,7 +76,7 @@ Opening a folder writes nothing in it. The first file appears when something is 
   concerns assets stay here.
 - Rendering: a neutral physically based one, written for Kassets. It does not imitate the shader of
   an engine.
-- FBX and GLB from the first version. `.blend` later, through an optional converter.
+- FBX, GLB and glTF from the first version. `.blend` later, through an optional converter.
 - Linux first.
 
 ## Not now
