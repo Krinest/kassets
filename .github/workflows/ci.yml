@@ -66,12 +66,6 @@ jobs:
       - name: Commit messages
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: tools/commit-message.sh --range HEAD^1..HEAD^2
-      - name: Throwaway, what the hooks refuse to commit
-        if: ${{ !cancelled() }}
-        run: |
-          echo "write to someone""@corp.fr" >address.txt
-          echo x >chair.fbx
-          git add address.txt chair.fbx
       - name: Private data
         if: ${{ !cancelled() }}
         run: tools/private-check.sh --tree
@@ -101,7 +95,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: core
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
       - name: Clippy
         run: cargo clippy --locked -p kassets-core --all-targets -- -D warnings
       - name: Tests
@@ -120,7 +114,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: window
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: true
       - name: Clippy
         run: cargo clippy --locked --workspace --exclude kassets-core --all-targets -- -D warnings
       - name: Tests
