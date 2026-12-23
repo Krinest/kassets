@@ -23,10 +23,4 @@ mod tests {
         assert!(!is_model(Path::new("chairs/chair.png")));
         assert!(!is_model(Path::new("chairs/fbx")));
     }
-
-    #[test]
-    fn opens() {}
-
-    #[test]
-    fn opens_twice() {}
 }

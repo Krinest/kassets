@@ -2,7 +2,6 @@
 name: try
 
 on:
-  pull_request:
   workflow_dispatch:
     inputs:
       action:
@@ -21,9 +20,9 @@ permissions:
 
 env:
   CARGO_INCREMENTAL: 0
-  ACTION: build
-  PACKAGE: kassets
-  TEST: ''
+  ACTION: ${{ inputs.action }}
+  PACKAGE: ${{ inputs.package }}
+  TEST: ${{ inputs.test }}
 
 jobs:
   try:
@@ -41,10 +40,6 @@ jobs:
         with:
           shared-key: ${{ env.PACKAGE == 'kassets-core' && 'core' || 'window' }}
           save-if: false
-      - run: tools/try.sh test kassets-core opens
-      - run: tools/try.sh test kassets-core another_file
-      - run: "! tools/try.sh test kassets-core no_such_test"
-      - run: tools/try.sh test kassets version_is_printed
       - run: tools/try.sh "$ACTION" "$PACKAGE" "$TEST"
       # In a tar: an artifact does not keep the right to execute.
       - if: env.ACTION == 'build'
