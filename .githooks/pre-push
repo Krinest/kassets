@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Every commit that is about to leave the machine is checked, not only the last one.
+set -euo pipefail
+zero=0000000000000000000000000000000000000000
+while read -r _ sha _ remote; do
+  [ "$sha" != "$zero" ] || continue
+  if [ "$remote" = "$zero" ]; then range=("$sha" --not --remotes); else range=("$remote..$sha"); fi
+  for commit in $(git rev-list "${range[@]}"); do
+    if git rev-parse -q --verify "$commit^" >/dev/null; then r="$commit^..$commit"; else r="$commit"; fi
+    "$(git rev-parse --show-toplevel)/tools/private-check.sh" --range "$r"
+  done
+done

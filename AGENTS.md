@@ -1,0 +1,81 @@
+# AGENTS.md — Kassets
+
+Instructions for any coding agent working in this repository. `CLAUDE.md` is a symbolic link to
+this file. Read [`docs/design.md`](docs/design.md) before any work: it is the specification, this
+file is how to work.
+
+## Privacy (non-negotiable)
+
+**No private data in a commit, an issue, a pull request, a comment, a branch name, a CI log or an
+artifact.** Work as if this repository were public.
+
+- Never name a project Kassets is used on, its files, its figures or its paths. Say "a large
+  model", "a real folder"; give a number only when it was measured on a file of this repository.
+- Models, textures, pictures and logs of a real project stay outside this repository and never
+  reach CI. Tests use files made for Kassets, listed in `PROVENANCE.md`.
+- Code, shaders and presets are written for Kassets, never copied from a private project.
+- Authors use a noreply address.
+- The hooks refuse what breaks these rules. Once per clone:
+
+  ```
+  git config core.hooksPath .githooks
+  git config kassets.privateWords <the word list, outside the repository>
+  ```
+
+- A text written on GitHub goes through the same check first: write it to a file, run
+  `tools/private-check.sh <file>`, then post that file. A refusal is fixed in the text, never
+  bypassed.
+
+## Building
+
+**Nothing is compiled on the maintainer's machine**: no `cargo build`, `test`, `clippy` or `run`.
+Only `cargo fmt` runs there. CI builds and tests; the binary to try is downloaded from it.
+
+No window is ever opened on the maintainer's screens by an agent.
+
+## Principles
+
+- **Think before coding.** Say what is assumed. When the code and the issue disagree, the issue
+  wins; when the issue is wrong, say so.
+- **The minimum that solves the problem.** No feature, option or abstraction nobody asked for.
+- **Surgical changes.** Every changed line comes from the task.
+- **The failing test first.** Every scenario of an issue has a test with its name. The test is seen
+  failing for the right reason before the fix.
+- Tests run in a temporary home, with temporary XDG folders. No network.
+
+## Code
+
+- Rust 2024, clean under `cargo fmt` and `clippy -D warnings`.
+- Code, comments, documents, issues, commits and the interface are in English.
+- A comment says why, not what.
+- Versions of dependencies are exact. A dependency of weight is said in the pull request.
+
+## Window
+
+- A screen that is new or changes a lot starts with an HTML mockup the maintainer accepts.
+- Everything that moves is animated, with the helpers of the kit.
+- A component that is missing goes into the kit, in a generic form, in its own pull request first.
+- What the command line does has its place in the window, and the other way round.
+
+## Git and pull requests
+
+- `main` is the only long-lived branch. Work happens on a branch, `feat/…` or `fix/…`, and is
+  squashed into `main` through a pull request.
+- Commits and pull request titles: `<type>(<scope>): <subject>`, in lowercase, 72 characters at
+  most, no final period.
+- Types: feat, fix, refactor, test, docs, chore, build, ci, perf.
+- Scopes: `core`, `import`, `render`, `cli`, `gui`, `repo`.
+- No `Co-Authored-By`, no mention of a tool.
+- One issue is one behaviour, one pull request closes it.
+- **A pull request is merged only when CI is green.** GitHub does not enforce it here: it is on you.
+- A change to file reading, to what is written on disk, to the CI or to privacy has a second,
+  independent review before the merge.
+- CI minutes are counted: check with `cargo fmt` and a careful reading before a push, and group
+  the pushes.
+
+## Issues
+
+- `What`, `Scenarios` (the names of the tests), and what is out of it.
+- The milestone is the version it ships in. Feedback of the maintainer goes to `Feedback`.
+- Only the current version and the next are detailed. The label `to detail` marks an issue that is
+  a direction, not yet a task.

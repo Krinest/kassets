@@ -1,0 +1,74 @@
+# Design
+
+What Kassets is, and what has been decided. An issue that contradicts this file changes it in the
+same pull request.
+
+## What it is for
+
+From one window: find all the chairs, look at one from every side, change only its seat, judge the
+result at the distance it will be seen from, and find that configuration again later. The command
+line gives the same results, so that a script or an agent can do it too.
+
+Kassets is generic. It knows models, parts, materials, textures and layers. It knows no game, no
+engine and no naming scheme of a given project. "Wear", "rust" or "snow" are names a user gives to
+a layer, never notions of the code.
+
+## Rules
+
+1. **Nothing to declare.** A model opens as it is, with no file beside it. Its parts and materials
+   are read from it, and each of them has the same controls: texture, tint, roughness, metal,
+   shown or hidden.
+2. **The sources are never modified.** Models and textures are read only. Kassets writes only files
+   of its own.
+3. **Nobody writes TOML.** Kassets writes its files when something is kept. They are text, stable
+   and readable, so that they can be versioned and read by a script.
+4. **One picture.** The window and the command line render through the same request: the same model,
+   variant, camera and light give the same image.
+5. **Real sizes.** The camera works in metres. Two objects shown at the same scale keep their real
+   ratio.
+6. **The window never waits.** Reading, decoding and indexing happen away from the interface. When
+   several models are asked for, the last one wins.
+7. **A file is not trusted.** A broken or hostile model gives an error that says where, never a
+   crash, a hang or an unbounded use of memory. Nothing outside the opened folder is read through a
+   model, and the network is never used.
+8. **The same things in the window and on the command line**, except what only makes sense for a
+   script.
+
+## Words
+
+| Word | Meaning |
+|---|---|
+| Model | A file that holds geometry: FBX or GLB |
+| Part | A piece of the model that can be chosen: an object, a material, or a zone drawn by the user |
+| Layer | A texture or a colour put over a material, with its strength and its mask |
+| Variant | The differences from the model as it was opened, kept under a name |
+| View | A camera kept under a name |
+| Project | The opened folder |
+
+## Where things are kept
+
+| What | Where |
+|---|---|
+| Variants, views, rules of the project | In the project, in files Kassets owns: `kassets.toml` and the `kassets/` folder |
+| Favourites, tabs, window state | The user's state folder (XDG) |
+| Index and thumbnails | The user's cache folder (XDG): can be deleted at any time |
+
+Opening a folder writes nothing in it. The first file appears when something is kept.
+
+## Stack
+
+- Rust 2024. Three crates: `kassets-core` (reading, model, variants, checks: no GPU, no window),
+  `kassets-render` (wgpu) and `kassets` (command line and window). The core is tested without
+  building the interface.
+- Window: GPUI, through [`gpui-design-system`](https://github.com/KristenJestin/gpui-design-system).
+  That kit serves several applications: what goes into it is generic, and the 3D view and all that
+  concerns assets stay here.
+- Rendering: a neutral physically based one, written for Kassets. It does not imitate the shader of
+  an engine.
+- FBX and GLB from the first version. `.blend` later, through an optional converter.
+- Linux first.
+
+## Not now
+
+Assemblies and anchors, generators in Luau, scenes, engine adapters. They are in the `Later`
+milestone and nothing is prepared for them in the code.

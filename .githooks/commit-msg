@@ -1,0 +1,3 @@
+#!/bin/sh
+top=$(git rev-parse --show-toplevel)
+"$top/tools/commit-message.sh" "$1" && "$top/tools/private-check.sh" "$1"
