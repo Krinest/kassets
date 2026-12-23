@@ -8,10 +8,23 @@ network, nothing to write by hand, and the models are never modified.
 
 `kassets` and `ka` are the same command.
 
-**State:** being built, nothing to download yet. The plan is in the milestones.
+**State:** being built. The plan is in the milestones.
+
+## Install the latest beta
+
+Each change of the product merged into `main` publishes a beta, for Linux x86_64. The repository is
+private: `gh` has to be signed in with an account that can read it.
+
+```sh
+tag=$(gh release list -R Krinest/kassets --limit 100 --json tagName --jq '[.[].tagName | select(contains("-beta."))][0]')
+mkdir -p ~/.local/bin && gh release download "$tag" -R Krinest/kassets -p '*.tar.gz' -O - | tar -xz -C ~/.local/bin kassets ka
+```
+
+`ka --version` says which one is installed.
 
 - [What Kassets is and the decisions behind it](docs/design.md)
 - [How to work in this repository](AGENTS.md)
+- [Versions and betas](docs/releases.md)
 
 ## Licence
 

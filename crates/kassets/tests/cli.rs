@@ -13,7 +13,7 @@ fn version_is_printed() {
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
-        format!("kassets {}\n", env!("CARGO_PKG_VERSION"))
+        format!("kassets {} (local)\n", env!("CARGO_PKG_VERSION"))
     );
 }
 
