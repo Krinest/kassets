@@ -183,8 +183,10 @@ impl MaterialReader<'_> {
         let emissive = self.value(&pbr.emission_color, &emissive_map);
         let emissive = emissive.unwrap_or(DVec3::ZERO) * factor(&pbr.emission_factor);
 
+        let normal_map = self.map(&pbr.normal_map, Channel::Rgb);
+        // Blender writes 0 where there is no picture.
         let strength = &fbx.bump_factor;
-        let normal_scale = if self.is_blender() && strength.has_value {
+        let normal_scale = if normal_map.is_some() && self.is_blender() && strength.has_value {
             first(strength) as f32
         } else {
             1.0
@@ -205,7 +207,7 @@ impl MaterialReader<'_> {
             metallic_map,
             roughness,
             roughness_map,
-            normal_map: self.map(&pbr.normal_map, Channel::Rgb),
+            normal_map,
             normal_scale: if normal_scale.is_finite() {
                 normal_scale
             } else {

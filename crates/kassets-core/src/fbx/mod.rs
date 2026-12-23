@@ -95,7 +95,20 @@ fn load(bytes: &[u8], limits: &Limits) -> Result<SceneRoot, Problem> {
         pivot_handling: PivotHandling::AdjustToRotationPivot,
         ..LoadOpts::default()
     };
-    ufbx::load_memory(bytes, options).map_err(|error| refused(error.type_, &error.description))
+    ufbx::load_memory(bytes, options).map_err(|error| {
+        let problem = refused(error.type_, &error.description);
+        // The library is told that the file is FBX, so as not to read it as something else.
+        if problem.kind != ReadErrorKind::TooLarge && !bytes.is_empty() && !says_fbx(bytes) {
+            return Problem::new(ReadErrorKind::NotRead, "", "it is not an FBX file");
+        }
+        problem
+    })
+}
+
+/// Every FBX file names its format in its first lines, binary or text.
+fn says_fbx(bytes: &[u8]) -> bool {
+    let start = &bytes[..bytes.len().min(1_024)];
+    start.windows(3).any(|word| word == b"FBX")
 }
 
 /// The one of the C library, that calls nothing of Rust.
@@ -116,9 +129,6 @@ fn refused(kind: ErrorType, description: &str) -> Problem {
             ReadErrorKind::TooLarge,
             format!("more than {DEEPEST} objects are inside each other"),
         ),
-        ErrorType::UnrecognizedFileFormat => {
-            (ReadErrorKind::NotRead, "it is not an FBX file".to_owned())
-        }
         ErrorType::UnsupportedVersion => (
             ReadErrorKind::NotRead,
             "this version of FBX is not read".to_owned(),

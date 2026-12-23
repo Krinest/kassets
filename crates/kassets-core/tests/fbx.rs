@@ -695,7 +695,7 @@ fn a_mesh_is_cut_by_material() {
         .map(|n| [2 * n, 2 * n + 2, 2 * n + 3, 2 * n + 1])
         .collect();
     let squares: Vec<&[i64]> = squares.iter().map(|s| &s[..]).collect();
-    // The last one has a material that does not exist.
+    // The last one has a material that does not exist: it takes the first.
     let layers = normals([0.0, 0.0, 1.0], 16) + &material_of(&[1, 0, 1, 7]);
     let mut fbx = Fbx::new();
     fbx.geometry(1, &points, &squares, &layers);
@@ -707,7 +707,7 @@ fn a_mesh_is_cut_by_material() {
         let name = surface.material.map(|m| model.materials[m].name.as_str());
         (name, surface.triangles.len(), surface.positions.len())
     });
-    let wanted = [(Some("red"), 2, 4), (Some("blue"), 4, 8), (None, 2, 4)];
+    let wanted = [(Some("red"), 4, 8), (Some("blue"), 4, 8)];
     assert_eq!(surfaces.collect::<Vec<_>>(), wanted);
 }
 
@@ -1068,5 +1068,11 @@ fn objects_too_deep_are_refused() {
 fn a_file_that_is_not_fbx_is_refused() {
     let read = |bytes: &[u8]| Bench::new().read_bytes(bytes, &Limits::default());
     assert_eq!(refusal(read(b"\x89PNG\r\n")), ReadErrorKind::NotRead);
+    let longer = [&b"\x89PNG\r\n"[..], &[0; 200]].concat();
+    assert_eq!(refusal(read(&longer)), ReadErrorKind::NotRead);
     assert_eq!(refusal(read(b"")), ReadErrorKind::Damaged);
+    // One that is cut is still an FBX file.
+    let cut = &plate().text().into_bytes()[..400];
+    assert!(cut.windows(3).any(|word| word == b"FBX"));
+    assert_eq!(refusal(read(cut)), ReadErrorKind::Damaged);
 }
