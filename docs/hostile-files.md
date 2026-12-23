@@ -1,0 +1,57 @@
+# Broken and hostile files
+
+Whatever its bytes, a model is read or refused in a bounded time and memory. An error names the file
+and, when it is known, the place in it. The limits are far above any real model: one that is reached
+means a file that is broken, or made to do harm.
+
+## What bounds a reading
+
+| What | Limit | How it was chosen |
+|---|---|---|
+| A file, the model or one it is made of | 1 GiB | The reader holds it in memory |
+| Memory for what the model holds | 2 GiB, counted before it is asked for | 50 million triangles of a usual model |
+| Memory of the FBX library, while it reads | The same again, and 1,000,000 allocations | It takes large pieces: a real file needs a few hundred |
+| Values in the JSON of a glTF | 2,000,000 | A list of 100,000 objects needs about ten each. At worst 1.6 GiB once parsed, by estimate |
+| Lists inside each other in that JSON | 128 | The one of the JSON library |
+| Triangles shown | 50 million | A mesh counts each time it is used |
+| Objects inside each other | 1,000 | A skeleton goes to some tens |
+| Time, for an FBX | 60 seconds | See below |
+| Different findings | 100,000 | The rest is counted, not listed |
+| Search for textures | 100,000 files, 16 folders deep, a million looks | See [textures](textures.md) |
+| Pixels of the pictures | The memory of a model again, for all of them, and 65,536 on a side | Known before one is decoded. A decoder may hold about three times that for a moment, by estimate. One larger than the graphics card takes is shown smaller |
+| Paths of the parts, in what `inspect` gives | 16 MiB | A name counts for each part under it |
+
+`Limits` holds those that a caller can change.
+
+## FBX
+
+The library that reads FBX is written in C. It checks the bounds of what it reads and takes its
+memory through a counter. What it gives is checked again before it is used. Its version is exact:
+read the options of `fbx/mod.rs` again before changing it.
+
+It is built with `UFBX_ENABLE_ERROR_STACK` (`.cargo/config.toml`), to say which check failed and where.
+It does not see that a text file ends inside a block: Kassets checks it.
+
+A few of its loops grow with the square of a list, so a file of a megabyte could keep it for hours,
+and it cannot be stopped from outside. It works in a thread of its own. After 60 seconds the file is
+refused and the thread is left to itself: the command ends, and the thread with it; the window keeps
+a busy thread until that work ends or the window closes.
+
+## Panics
+
+A panic is a bug, and no file should cause one. The published binary unwinds, as a build of
+development does: a panic in a thread ends that thread, and `join` gives an error. The window reads
+in another thread and has to turn that into an error on the screen. A fault in the C library would
+stop the program: that is what the fuzzing looks for.
+
+## Fuzzing
+
+Started by hand, on CI. It starts from the small files of the tests and from the demo chair:
+
+```
+gh workflow run try --ref <branch> -f action=fuzz -f format=all -f minutes=5
+```
+
+The Rust code and the C library are both watched by AddressSanitizer. A file that fails is printed in
+the log in base64, when it is small. It becomes a test, under a name that says what is wrong, before
+the fix.

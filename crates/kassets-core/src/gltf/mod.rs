@@ -16,12 +16,13 @@ use self::data::{Data, Fail, data_uri};
 use self::json::{Root, TextureInfo};
 use crate::Limits;
 use crate::folder::{Folder, FolderError};
+use crate::lfs;
 use crate::memory::Memory;
 use crate::model::{
-    Channel, FARTHEST, Found, Map, Material, Mesh, Model, Part, Ranks, RawPart, Surface, Texture,
-    TextureSource, Transparency, Wrap, tree,
+    Channel, DEEPEST, FARTHEST, Found, Map, Material, Mesh, Model, Part, Ranks, RawPart, Surface,
+    Texture, TextureSource, Transparency, Wrap, too_deep, tree,
 };
-use crate::report::{FindingKind, Findings, Problem, ReadErrorKind, quoted};
+use crate::report::{FindingKind, Findings, Problem, ReadErrorKind, quoted, shortened};
 use crate::textures::{Bare, Draft, Lost, file_name};
 
 /// The extensions that are read.
@@ -138,8 +139,13 @@ fn parse(text: &[u8]) -> Result<Root, Problem> {
         return Err(Problem::new(ReadErrorKind::TooLarge, "JSON", what));
     }
     let root: Root = serde_json::from_slice(text).map_err(|error| {
-        // The parser gives the line and the column.
-        Problem::damaged("JSON", format!("it is not valid: {error}"))
+        // What the parser found there may be a string of any length.
+        let (line, column) = (error.line(), error.column());
+        let said = error.to_string();
+        let end = format!(" at line {line} column {column}");
+        let said = shortened(said.strip_suffix(&end).unwrap_or(&said));
+        let what = format!("it is not valid at line {line}, column {column}: {said}");
+        Problem::damaged("JSON", what)
     })?;
     let version = root.asset.min_version.as_ref();
     let version = version.unwrap_or(&root.asset.version);
@@ -216,6 +222,10 @@ fn buffers<'a>(
                     let most = limits.file.min(memory.left);
                     let bytes = folder.read(&path, most).map_err(error)?;
                     memory.take(&place, bytes.len(), 1)?;
+                    if lfs::is_pointer(&bytes) {
+                        let what = format!("{}: {}", quoted(uri), lfs::NOT_DOWNLOADED);
+                        return Err(Problem::new(ReadErrorKind::Unreadable, place, what));
+                    }
                     Cow::Owned(bytes)
                 }
             }
@@ -342,7 +352,10 @@ impl Reader<'_> {
 
             let transparency = match material.alpha_mode.as_deref() {
                 None | Some("OPAQUE") => Transparency::Opaque,
-                Some("MASK") => Transparency::Cutout(material.alpha_cutoff.unwrap_or(0.5)),
+                Some("MASK") => {
+                    let cutoff = material.alpha_cutoff.filter(|cutoff| cutoff.is_finite());
+                    Transparency::Cutout(cutoff.unwrap_or(0.5))
+                }
                 Some("BLEND") => Transparency::Blend,
                 Some(other) => {
                     let what = format!("{} is not a kind of transparency", quoted(other));
@@ -473,9 +486,9 @@ impl Reader<'_> {
         let mut triangles = 0_u64;
 
         // The last one is the next: the children are pushed backwards.
-        let mut next: Vec<(usize, Option<usize>)> = Vec::new();
-        next.extend(self.roots()?.into_iter().rev().map(|node| (node, None)));
-        while let Some((index, parent)) = next.pop() {
+        let mut next: Vec<(usize, Option<usize>, u32)> = Vec::new();
+        next.extend(self.roots()?.into_iter().rev().map(|node| (node, None, 1)));
+        while let Some((index, parent, depth)) = next.pop() {
             let place = format!("nodes[{index}]");
             let Some(node) = nodes.get(index) else {
                 return Err(Problem::damaged(place, "it is used but does not exist"));
@@ -483,6 +496,9 @@ impl Reader<'_> {
             if std::mem::replace(&mut seen[index], true) {
                 let what = "it is in the tree twice, or contains itself";
                 return Err(Problem::damaged(place, what));
+            }
+            if depth > DEEPEST {
+                return Err(Problem::new(ReadErrorKind::TooLarge, place, too_deep()));
             }
             if node.skin.is_some() {
                 let what = "the skeleton is not read: the mesh is shown as it was modelled";
@@ -516,7 +532,8 @@ impl Reader<'_> {
                 mesh,
             });
             origin.push(index);
-            next.extend(node.children.iter().rev().map(|&child| (child, Some(part))));
+            let children = node.children.iter().rev();
+            next.extend(children.map(|&child| (child, Some(part), depth + 1)));
         }
         let parts = tree(raw).map_err(|part| {
             let what = "its place is not a number, or is far too large";
@@ -653,6 +670,13 @@ impl Reader<'_> {
                 return Err(Problem::damaged(place, what).into());
             }
         };
+        // Kept, they would be counted again for each part: a small file can have a hundred thousand
+        // of both.
+        if shown == 0 {
+            let what = "a surface without triangles is left out";
+            self.findings.add(FindingKind::Damaged, place, what);
+            return Ok(None);
+        }
         self.check_triangles(shown as u64, place)?;
         self.data.memory.take(place, shown, size_of::<[u32; 3]>())?;
         let corner = |at: usize| match &corners {

@@ -28,6 +28,7 @@ Once installed, `ka update` does the same: see [the command line](docs/cli.md#up
 - [What Kassets is and the decisions behind it](docs/design.md)
 - [The command line: commands, exit codes, JSON](docs/cli.md)
 - [How textures are found](docs/textures.md)
+- [Broken and hostile files: the limits, the fuzzing](docs/hostile-files.md)
 - [How to work in this repository](AGENTS.md)
 - [Versions and betas](docs/releases.md)
 

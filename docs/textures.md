@@ -49,9 +49,15 @@ These are reported and never used as something else: `gloss`, `glossiness`, `smo
 - A material with a picture of its own, even a missing one, is left as it is.
 - A picture used this way gives the whole value: colour, roughness and metal become 1.
 
+## Files that Git LFS did not download
+
+A picture that is only the pointer of Git LFS is reported as missing, with the command to run
+(`git lfs pull`). No other picture takes its place.
+
 ## Limits of the search
 
 The folders past that of the model are only read when something was not beside it. A search sees at
 most 100,000 files and folders, 16 folders deep, follows no link to a folder, enters no hidden
-folder, and never reads outside the opened folder. A limit that is reached is reported. An opened
+folder, and never reads outside the opened folder. Many materials of one name and many pictures of
+one name are looked at ten times that many times in all. A limit that is reached is reported. An opened
 folder is listed once: open it again to see files added since.

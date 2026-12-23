@@ -13,7 +13,7 @@ use kassets_render::{
 
 use crate::compare::{self, Difference};
 use crate::gpu;
-use crate::shapes::{block, map, model, prepare, quad, sphere, texture};
+use crate::shapes::{block, map, model, prepare, quad, sphere, texture, wide_texture};
 
 fn chair() -> Prepared {
     let folder = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
@@ -192,6 +192,36 @@ fn glass_shows_what_is_behind_it() {
     let ([r, g, _, _], [bare, ..]) = through(&green, &white);
     assert!(g > r + 40, "the glass has no colour: {r} {g}");
     assert!(g + 40 > bare, "the glass is dark: {g} {bare}");
+}
+
+#[test]
+fn a_texture_larger_than_the_card_accepts_is_reduced_and_reported() {
+    let longest = gpu().device.limits().max_texture_dimension_2d;
+    let draw = |width: u32| {
+        let material = Material {
+            base_color: Vec3::ZERO,
+            emissive: Vec3::ONE,
+            emissive_map: Some(map(0, Channel::Rgb)),
+            roughness: 1.0,
+            ..Material::default()
+        };
+        let mut made = model([(quad(Vec3::Y, Vec3::X, Vec3::Y), material)]);
+        made.textures = vec![wide_texture(width, 2, |_, _| [200, 90, 30, 255])];
+        let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+        let scene = shared.upload(&prepare(&made)).unwrap();
+        let mut request = Request::new(in_front(Vec3::Y, 1.2), 64, 64);
+        request.shadow = false;
+        (shared.picture(&scene, &request).unwrap(), scene.findings)
+    };
+    let (expected, findings) = draw(longest);
+    assert_eq!(findings, []);
+    let (reduced, findings) = draw(longest + 2);
+    assert_eq!(findings.len(), 1);
+    let sizes = format!("{} x 2 is too large", longest + 2);
+    let shown = format!("shown at {} x 1", longest / 2 + 1);
+    let what = &findings[0].what;
+    assert!(what.contains(&sizes) && what.contains(&shown), "{what}");
+    assert!(largest_difference(&reduced, &expected) <= 1);
 }
 
 #[test]
