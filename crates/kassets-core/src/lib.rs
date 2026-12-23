@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-/// Whether a file is a model Kassets opens, judged on its name alone.
+/// Whether Kassets opens this file as a model, judged on its name alone.
 pub fn is_model(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("fbx") || ext.eq_ignore_ascii_case("glb"))
