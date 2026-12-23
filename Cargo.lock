@@ -433,6 +433,8 @@ version = "0.0.0"
 dependencies = [
  "clap",
  "kassets-core",
+ "kassets-render",
+ "png",
  "serde",
  "serde_json",
  "tempfile",

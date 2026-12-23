@@ -111,7 +111,7 @@ fn installed(version: Option<&str>, channel: Option<&str>) -> Option<Installed> 
 fn update(options: &Options, world: World) -> Result<Update, Failure> {
     let Some(installed) = world.installed else {
         let what = "this build was not published, so it is not updated: install a published one with tools/install.sh";
-        return Err(Failure::update(
+        return Err(Failure::of_kind(
             Code::ModelErrors,
             "local_build",
             None,
@@ -132,7 +132,7 @@ fn update(options: &Options, world: World) -> Result<Update, Failure> {
     let mut kept = None;
     if let Some(path) = &world.settings {
         let failed = |error: io::Error| {
-            Failure::update(Code::Unreadable, "settings", Some(path), error.to_string())
+            Failure::of_kind(Code::Unreadable, "settings", Some(path), error.to_string())
         };
         settings = Settings::read(path).map_err(failed)?;
         kept = settings.channel().map_err(failed)?;
@@ -144,7 +144,7 @@ fn update(options: &Options, world: World) -> Result<Update, Failure> {
         Some(wanted) => {
             if !releases.iter().any(|release| release.version == wanted) {
                 let what = format!("there is no release {wanted}");
-                return Err(Failure::update(Code::Usage, "no_release", None, what));
+                return Err(Failure::of_kind(Code::Usage, "no_release", None, what));
             }
             Some(wanted)
         }
@@ -182,7 +182,7 @@ fn update(options: &Options, world: World) -> Result<Update, Failure> {
             let question = format!("{target} is older than {from}. Install it?");
             let Some(confirm) = world.confirm else {
                 let what = format!("{target} is older than {from}: add --yes to install it");
-                return Err(Failure::update(Code::Usage, "older", None, what));
+                return Err(Failure::of_kind(Code::Usage, "older", None, what));
             };
             if !confirm(&question) {
                 done.action = Action::Declined;
@@ -196,7 +196,7 @@ fn update(options: &Options, world: World) -> Result<Update, Failure> {
     if let Some(chosen) = options.channel {
         let not_kept = |path: Option<&Path>, why: &str| {
             let what = format!("{target} is installed, but the channel is not kept: {why}");
-            Failure::update(Code::Unreadable, "settings", path, what)
+            Failure::of_kind(Code::Unreadable, "settings", path, what)
         };
         let Some(path) = &world.settings else {
             return Err(not_kept(None, "HOME is not set"));
@@ -225,7 +225,7 @@ fn releases(gh: &Path) -> Result<Vec<Release>, Failure> {
     )?;
     let listed: Vec<Listed> = serde_json::from_slice(&listed.stdout).map_err(|error| {
         let what = format!("the releases cannot be read: {error}");
-        Failure::update(Code::ModelErrors, "gh", None, what)
+        Failure::of_kind(Code::ModelErrors, "gh", None, what)
     })?;
     Ok(parsed(
         listed
@@ -276,7 +276,7 @@ fn changes(
 
 /// `gh`, with its arguments apart: no shell reads them.
 fn run_gh(gh: &Path, args: &[OsString], doing: &str) -> Result<Output, Failure> {
-    let failed = |what: String| Failure::update(Code::ModelErrors, "gh", None, what);
+    let failed = |what: String| Failure::of_kind(Code::ModelErrors, "gh", None, what);
     let output = Command::new(gh).args(args).output().map_err(|error| {
         failed(match error.kind() {
             io::ErrorKind::NotFound => {
@@ -326,7 +326,7 @@ impl Drop for Staging {
 fn install(gh: &Path, file: &Path, version: Version) -> Result<(), Failure> {
     let unwritable = |path: &Path, error: io::Error| {
         let what = format!("it cannot be replaced, so nothing is changed: {error}");
-        Failure::update(Code::ModelErrors, "not_writable", Some(path), what)
+        Failure::of_kind(Code::ModelErrors, "not_writable", Some(path), what)
     };
     let file = fs::canonicalize(file).map_err(|error| unwritable(file, error))?;
     let folder = file.parent().unwrap_or(Path::new("/"));
@@ -354,7 +354,7 @@ fn install(gh: &Path, file: &Path, version: Version) -> Result<(), Failure> {
 
     let damaged = |what: &str| {
         let what = format!("{version} {what}: nothing is changed");
-        Failure::update(Code::ModelErrors, "damaged", None, what)
+        Failure::of_kind(Code::ModelErrors, "damaged", None, what)
     };
     let expected = fs::read_to_string(staged.join(&sum)).unwrap_or_default();
     let found = tool(staged, "sha256sum", &["--", &archive])?;
@@ -389,7 +389,7 @@ fn tool(folder: &Path, name: &str, args: &[&str]) -> Result<Output, Failure> {
     let output = Command::new(name).current_dir(folder).args(args).output();
     output.map_err(|error| {
         let what = format!("{name} does not start, so nothing is changed: {error}");
-        Failure::update(Code::ModelErrors, "tool", None, what)
+        Failure::of_kind(Code::ModelErrors, "tool", None, what)
     })
 }
 

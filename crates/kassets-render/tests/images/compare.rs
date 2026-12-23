@@ -71,7 +71,7 @@ impl fmt::Display for Difference {
     }
 }
 
-/// Compares with `kept/<name>.png`. When it is refused, the picture obtained and the difference are
+/// Compares with `kept/<name>.png` of the renderer. When it is refused, the picture obtained and the difference are
 /// written in `target/image-tests/`.
 pub fn assert_looks_like_the_kept(name: &str, obtained: &Picture) {
     let kept = kept(name);
@@ -101,7 +101,9 @@ pub fn assert_looks_like_the_kept(name: &str, obtained: &Picture) {
 }
 
 pub fn kept(name: &str) -> io::Result<Picture> {
-    read(&crate_folder().join(format!("tests/images/kept/{name}.png")))
+    // Through the folder above: the tests of the command share this file and these pictures.
+    let folder = crate_folder().join("../kassets-render/tests/images/kept");
+    read(&folder.join(format!("{name}.png")))
 }
 
 /// Given by cargo when the tests run, so that a binary built elsewhere can be told.
@@ -135,7 +137,7 @@ fn map(expected: &Picture, obtained: &Picture) -> Picture {
     }
 }
 
-fn read(path: &Path) -> io::Result<Picture> {
+pub fn read(path: &Path) -> io::Result<Picture> {
     let mut reader = png::Decoder::new(io::BufReader::new(fs::File::open(path)?)).read_info()?;
     let mut rgba = vec![0; reader.output_buffer_size().expect("a small picture")];
     let info = reader.next_frame(&mut rgba)?;

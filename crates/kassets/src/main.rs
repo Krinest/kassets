@@ -1,5 +1,6 @@
 mod inspect;
 mod output;
+mod render;
 mod search;
 mod update;
 mod validate;
@@ -17,7 +18,7 @@ use crate::output::{Code, Failure};
 #[derive(Parser)]
 #[command(name = "kassets", arg_required_else_help = true)]
 #[command(after_help = "\
-Exit codes: 0 done, 1 the model has errors, 2 the command is wrong, 3 a file cannot be read.")]
+Exit codes: 0 done, 1 the model has errors, 2 the command is wrong, 3 a file cannot be read or written,\n4 no picture can be drawn.")]
 struct Cli {
     /// Write one JSON document on the standard output, and nothing else
     #[arg(long, global = true)]
@@ -58,6 +59,8 @@ enum Command {
         #[arg(long)]
         folder: Option<PathBuf>,
     },
+    /// Make a picture of a model, without a window
+    Render(Box<render::Options>),
     /// Install the latest version of the channel in use (needs `gh`, signed in)
     Update {
         /// Change the channel, and keep it: stable, beta or next
@@ -101,6 +104,7 @@ fn main() -> ExitCode {
             validate::run(&path, folder.as_deref(), cli.json)
         }
         Some(Command::Search { words, folder }) => search::run(&words, folder.as_deref(), cli.json),
+        Some(Command::Render(options)) => render::run(&options, cli.json),
         Some(Command::Update {
             channel,
             check,

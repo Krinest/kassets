@@ -20,6 +20,7 @@ mod prepared;
 mod renderer;
 mod request;
 mod scene;
+mod shot;
 mod studio;
 
 pub use camera::{Camera, FIELD_OF_VIEW, View};
@@ -29,3 +30,4 @@ pub use prepared::Prepared;
 pub use renderer::Renderer;
 pub use request::{Background, Filter, Light, Request};
 pub use scene::Scene;
+pub use shot::{EyeLevel, LONGEST_SIDE, SIDE, Viewpoint};

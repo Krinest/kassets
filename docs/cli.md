@@ -6,6 +6,7 @@
 ka inspect <model> [--folder <path>] [--json]
 ka validate <model or folder> [--folder <path>] [--json]
 ka search <words>... [--folder <path>] [--json]
+ka render <model> [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
 ka --version
 ```
@@ -70,6 +71,35 @@ the text, with a warning.
 Finding nothing is not an error: it is said on the error output, and the code is 0. A search without
 a letter or a digit is a wrong command.
 
+## `render`
+
+Makes a PNG of a model, without a window. `ka render chair.fbx` alone writes `chair.png` in the
+current folder: the whole model at three quarters, 1024 x 1024, on the grey of the studio.
+
+| Option | |
+|---|---|
+| `--output <file>` | Where to write. The name ends with `.png`: only PNG is written. `-` is the standard output, not with `--json`. Without it, the name of the model with `.png`, in the current folder |
+| `--force` | Replace a file that exists. Without it, it is refused |
+| `--folder <path>` | As for `inspect` |
+| `--size WxH` | In pixels, such as `1920x1080`. Each side from 1 to 8192 |
+| `--view <name>` | `three-quarters` (default), `front`, `back`, `left`, `right`, `top`: the whole model from that side. `eye-level`: from the eyes of someone |
+| `--eye-height <m>`, `--distance <m>`, `--fov <degrees>` | With `--view eye-level`: the eyes above the ground (1.6), the model that far on the ground (3), the field of view from bottom to top (60) |
+| `--camera <json or file>` | The exact camera, instead of `--view`: the `camera` object that `--json` gives, or a file that holds it |
+| `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
+| `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close |
+| `--grid` | Lines on the ground every 10 cm |
+| `--light <yaw>,<pitch>` | Where the main light comes from, in degrees (`-42,50`) |
+| `--driver card\|software` | What draws. Without it, a graphics card, or else the processor (Mesa's lavapipe): it is slow, and a warning says it |
+
+The file is written beside, then renamed: it is whole or not there. A file the model is made of is
+never written over, even with `--force`.
+
+The largest picture is 8192 x 8192. A graphics device may refuse less, or have no memory left for
+it: both are said.
+
+The eyes of `eye-level` are turned as `three-quarters`. The `camera` of `--json`, given back to `--camera` with
+the same other options, gives the same bytes on the same adapter.
+
 ## `update`
 
 Installs the latest version of the channel in use, and says the version before, the version after
@@ -93,7 +123,8 @@ that was not published, or one in a folder that cannot be written, is not replac
 | 0 | Done. Warnings do not change it. For `update`, also a channel without a version, and an answer of no |
 | 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder |
 | 2 | The command is wrong |
-| 3 | A file cannot be read: it is missing or cannot be opened, or Git LFS did not download it. The model or a file it is made of |
+| 3 | A file cannot be read: it is missing or cannot be opened, or Git LFS did not download it. The model or a file it is made of. Or a file cannot be written |
+| 4 | `render` only: no picture can be drawn. Vulkan finds no driver, not the one asked for, or the device fails |
 
 For `update`, 1 means that it could not update (nothing is changed), 2 that the command is wrong,
 a lower version without `--yes` included, and 3 that the settings cannot be read or written.
@@ -129,7 +160,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings`; of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `message` | A sentence |
@@ -172,6 +203,17 @@ asked.
 |---|---|
 | `models` | The paths found, from the folder searched, the best first |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
+
+### `render`
+
+| Field | |
+|---|---|
+| `file` | The file written, as it was given, or the name chosen |
+| `width`, `height` | In pixels |
+| `camera` | The camera used: `target` (x, y and z in metres), `yaw` and `pitch` (degrees; yaw 0 is in front, 90 on the side of +X), `distance` (metres), `field_of_view` (degrees, from bottom to top) |
+| `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
+| `findings` | Those of the model, as for `inspect` |
+| `drawing_findings` | What could not be drawn as the model says, in the same form |
 
 ### `update`
 
