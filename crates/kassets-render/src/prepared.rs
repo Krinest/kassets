@@ -626,6 +626,7 @@ mod tests {
             }],
             materials: vec![material],
             textures: sources.into_iter().enumerate().map(texture).collect(),
+            ..Model::default()
         }
     }
 
