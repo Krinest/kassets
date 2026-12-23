@@ -40,6 +40,8 @@ jobs:
         with:
           shared-key: ${{ env.PACKAGE == 'kassets-core' && 'core' || 'window' }}
           save-if: false
+      - if: env.ACTION == 'test' && env.PACKAGE != 'kassets-core'
+        run: tools/ci-software-driver.sh
       - run: tools/try.sh "$ACTION" "$PACKAGE" "$TEST"
         env:
           KASSETS_CHANNEL: ${{ inputs.action == 'build' && 'try' || '' }}

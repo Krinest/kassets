@@ -299,9 +299,10 @@ impl Reader<'_> {
     }
 
     fn materials(&mut self) -> Result<Vec<Material>, Problem> {
+        let root = self.root;
         let mut ranks = Ranks::default();
-        let mut materials = Vec::with_capacity(self.root.materials.len());
-        for (index, material) in self.root.materials.iter().enumerate() {
+        let mut materials = Vec::with_capacity(root.materials.len());
+        for (index, material) in root.materials.iter().enumerate() {
             let place = format!("materials[{index}]");
             let pbr = &material.pbr_metallic_roughness;
             let extensions = &material.extensions;
@@ -436,12 +437,13 @@ impl Reader<'_> {
 
     /// The tree of the shown scene, and the meshes it uses.
     fn parts(&mut self) -> Result<(Vec<Part>, Vec<Mesh>), Problem> {
-        let nodes = &self.root.nodes;
+        let root = self.root;
+        let nodes = &root.nodes;
         let mut raw = Vec::new();
         // The node each part comes from, for the errors.
         let mut origin = Vec::new();
         let mut meshes = Vec::new();
-        let mut mesh_index = vec![None; self.root.meshes.len()];
+        let mut mesh_index = vec![None; root.meshes.len()];
         let mut seen = vec![false; nodes.len()];
         let mut triangles = 0_u64;
 
@@ -535,7 +537,8 @@ impl Reader<'_> {
     }
 
     fn mesh(&mut self, index: usize) -> Result<Mesh, Problem> {
-        let mesh = &self.root.meshes[index];
+        let root = self.root;
+        let mesh = &root.meshes[index];
         let mut surfaces = Vec::with_capacity(mesh.primitives.len());
         for (number, primitive) in mesh.primitives.iter().enumerate() {
             let place = format!("meshes[{index}].primitives[{number}]");

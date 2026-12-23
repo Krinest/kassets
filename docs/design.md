@@ -76,6 +76,8 @@ know nothing else of a file.
   concerns assets stay here.
 - Rendering: a neutral physically based one, written for Kassets. It does not imitate the shader of
   an engine.
+- Pictures are tested on CI with a driver that runs on the processor: see
+  [`image-tests.md`](image-tests.md).
 - FBX, GLB and glTF from the first version. `.blend` later, through an optional converter.
 - Linux first.
 

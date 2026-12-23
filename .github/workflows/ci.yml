@@ -117,8 +117,27 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy
         run: cargo clippy --locked --workspace --exclude kassets-core --all-targets -- -D warnings
+      - name: Software graphics driver
+        run: tools/ci-software-driver.sh
       - name: Tests
         run: cargo test --locked --workspace --exclude kassets-core
+      # The pictures of an image test that was refused. Without room for an artifact they go to the
+      # log, as a tar.gz in base64.
+      - name: Refused pictures
+        id: pictures
+        if: failure() && hashFiles('target/image-tests/*.png') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: refused-pictures
+          path: target/image-tests
+          retention-days: 3
+      - name: Refused pictures, in the log
+        if: failure() && steps.pictures.outcome == 'failure'
+        run: |
+          echo BEGIN-PICTURES
+          tar -C target/image-tests -czf - . | base64 -w 1000
+          echo END-PICTURES
 
   verify:
     needs: [quick, core, window]
