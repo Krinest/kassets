@@ -29,7 +29,8 @@ artifact.** Work as if this repository were public.
 ## Building
 
 **Nothing is compiled on the maintainer's machine**: no `cargo build`, `test`, `clippy` or `run`.
-Only `cargo fmt` runs there. CI builds and tests; the binary to try is downloaded from it.
+Only `cargo fmt` and `cargo generate-lockfile` run
+there. CI builds and tests; the binary to try is downloaded from it.
 
 No window is ever opened on the maintainer's screens by an agent.
 
@@ -52,15 +53,21 @@ No window is ever opened on the maintainer's screens by an agent.
 
 ## Window
 
-- A screen that is new or changes a lot starts with an HTML mockup the maintainer accepts.
+- A screen that is new or changes a lot starts with an HTML mockup, accepted before the code by
+  whoever leads the project. The maintainer sees the result with the version.
 - Everything that moves is animated, with the helpers of the kit.
 - A component that is missing goes into the kit, in a generic form, in its own pull request first.
 - What the command line does has its place in the window, and the other way round.
 
 ## Git and pull requests
 
-- `main` is the only long-lived branch. Work happens on a branch, `feat/…` or `fix/…`, and is
-  squashed into `main` through a pull request.
+- Work happens on a branch, `feat/…` or `fix/…`, and is squashed into its base through a pull
+  request. The base is `main`, unless the issue says otherwise.
+- **The maintainer validates each version.** When every issue of a milestone is merged, its version
+  waits for that trial on `main`, which then takes fixes only. The next version goes on meanwhile
+  on `next/X.Y`, started from `main`; `main` is merged forward into it after each fix, by a merge
+  commit. Once the version is accepted, `next/X.Y` becomes `main` and is deleted.
+- Nobody commits or pushes to `main` or `next/X.Y` directly.
 - Commits and pull request titles: `<type>(<scope>): <subject>`, in lowercase, 72 characters at
   most, no final period.
 - Types: feat, fix, refactor, test, docs, chore, build, ci, perf.
