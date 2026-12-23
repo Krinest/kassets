@@ -1,5 +1,6 @@
 //! Reading, model, variants and checks: no GPU, no window.
 
+pub mod facts;
 pub mod folder;
 mod gltf;
 pub mod model;

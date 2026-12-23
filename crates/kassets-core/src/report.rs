@@ -4,22 +4,26 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::PathBuf;
 
+use serde::Serialize;
+
 use crate::folder::FolderError;
 
 /// Something to know about a model that was read.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Finding {
     pub kind: FindingKind,
     /// Where in the file, in its own words: `meshes[2].primitives[0]`. The first place when the
     /// same thing is true of several.
     pub place: String,
     /// A plain sentence.
+    #[serde(rename = "message")]
     pub what: String,
     /// In how many places.
     pub count: usize,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FindingKind {
     /// The file uses something Kassets does not read. The rest is shown.
     NotRead,
@@ -31,6 +35,19 @@ pub enum FindingKind {
     Damaged,
     /// The model has no normals: they were computed.
     NoNormals,
+}
+
+impl FindingKind {
+    /// Whether this is an error of the model rather than a warning. A finding goes with a model
+    /// that is shown, so none is today: what stops a model from being shown is a [`ReadError`].
+    /// Every command asks here, and a new kind has to answer.
+    pub fn is_error(self) -> bool {
+        match self {
+            Self::NotRead | Self::Outside | Self::NotFound | Self::Damaged | Self::NoNormals => {
+                false
+            }
+        }
+    }
 }
 
 /// Why a model could not be read.
@@ -45,7 +62,8 @@ pub struct ReadError {
     pub what: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ReadErrorKind {
     /// A file is missing or cannot be opened.
     Unreadable,

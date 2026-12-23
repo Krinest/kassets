@@ -90,8 +90,6 @@ fn inspect_says_the_chair_in_text() {
     let output = run(&demo(), &["inspect", "chair.glb"]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let report = text(&output.stdout);
-    // What CI shows of it, for the pull request.
-    println!("{report}");
     assert!(report.contains("0.684 × 0.671 × 1.057 m (width × depth × height)"));
     assert!(report.contains("29096"));
     assert!(report.contains("armrest_left"));
@@ -290,6 +288,8 @@ fn a_closed_pipe_is_not_an_error() {
         drop(out);
         let output = child.wait_with_output().unwrap();
         assert_eq!(output.status.code(), Some(0), "{args:?}");
-        assert_eq!(text(&output.stderr), "", "{args:?}");
+        // The model has warnings; a broken pipe adds nothing to them.
+        let said = text(&output.stderr);
+        assert!(said.lines().all(|l| l.starts_with("warning: ")), "{said}");
     }
 }

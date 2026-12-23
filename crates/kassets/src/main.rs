@@ -1,20 +1,85 @@
+mod inspect;
+mod output;
+
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
+use clap::{Parser, Subcommand};
+
+use crate::output::{Code, Failure};
+
+/// Find, look at and vary 3D assets.
+#[derive(Parser)]
+#[command(name = "kassets", arg_required_else_help = true)]
+#[command(after_help = "\
+Exit codes: 0 done, 1 the model has errors, 2 the command is wrong, 3 a file cannot be read.")]
+struct Cli {
+    /// Write one JSON document on the standard output, and nothing else
+    #[arg(long, global = true)]
+    json: bool,
+    /// Print the version
+    #[arg(long)]
+    version: bool,
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Say what a model contains: size, parts, materials, textures, triangles
+    Inspect {
+        /// The model: GLB or glTF
+        model: PathBuf,
+        /// The folder files may be read from, when the textures are not beside the model
+        /// [default: the folder of the model]
+        #[arg(long)]
+        folder: Option<PathBuf>,
+    },
+}
+
 fn main() -> ExitCode {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if args.len() == 1 && args[0] == "--version" {
-        println!(
-            "{}",
-            version_line(
-                option_env!("KASSETS_VERSION"),
-                option_env!("KASSETS_CHANNEL"),
-                option_env!("KASSETS_COMMIT"),
-            )
+    let args: Vec<OsString> = std::env::args_os().collect();
+    let cli = match Cli::try_parse_from(&args) {
+        Ok(cli) => cli,
+        Err(error) => return refused(&error, &args).into(),
+    };
+    if cli.version {
+        let line = version_line(
+            option_env!("KASSETS_VERSION"),
+            option_env!("KASSETS_CHANNEL"),
+            option_env!("KASSETS_COMMIT"),
         );
-        return ExitCode::SUCCESS;
+        return output::print(&format!("{line}\n"), Code::Done).into();
     }
-    eprintln!("usage: kassets --version");
-    ExitCode::from(2)
+    let done = match cli.command {
+        Some(Command::Inspect { model, folder }) => {
+            inspect::run(&model, folder.as_deref(), cli.json)
+        }
+        None => Err(Failure::usage("no command is given")),
+    };
+    match done {
+        Ok(code) => code.into(),
+        Err(failure) => failure.report(cli.json).into(),
+    }
+}
+
+/// What clap does not accept, or the help it was asked for.
+fn refused(error: &clap::Error, args: &[OsString]) -> Code {
+    // The arguments were not understood: `--json` is looked for in them as they are.
+    let mut before_the_end = args.iter().skip(1).take_while(|arg| *arg != "--");
+    if error.use_stderr() && before_the_end.any(|arg| arg == "--json") {
+        let message = error.render().to_string();
+        let message = message.strip_prefix("error: ").unwrap_or(&message);
+        return Failure::usage(message.trim_end()).report(true);
+    }
+    // A closed pipe is not an error.
+    let _ = error.print();
+    if error.use_stderr() {
+        Code::Usage
+    } else {
+        Code::Done
+    }
 }
 
 /// CI passes the three at build time. An empty one counts as absent: a workflow sets a variable
