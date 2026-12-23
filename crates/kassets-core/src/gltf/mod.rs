@@ -11,9 +11,10 @@ use std::path::Path;
 
 use glam::{Affine2, Mat4, Quat, Vec2, Vec3, Vec4};
 
-use self::data::{Data, Fail, Memory, data_uri};
+use self::data::{Data, Fail, data_uri};
 use self::json::{Root, TextureInfo};
 use crate::folder::{Folder, FolderError};
+use crate::memory::Memory;
 use crate::model::{
     Channel, FARTHEST, Map, Material, Mesh, Model, Part, Ranks, RawPart, Surface, Texture,
     TextureSource, Transparency, Wrap, tree,
