@@ -1,0 +1,6 @@
+model: parts 1, triangles 4724, size 0.683 1.053 0.670
+part chair_simple: mesh chair_simple, triangles 4724, size 0.683 1.053 0.670, pivot 0.000 0.000 0.000, materials chair_simple
+material chair_simple: color 1.000 1.000 1.000, metallic 1.000, roughness 1.000, maps base_color=chair_simple_basecolor.Rgb metallic=chair_simple_metallic-chair_simple_roughness.Blue roughness=chair_simple_metallic-chair_simple_roughness.Green normal=chair_simple_normal.Rgb
+texture chair_simple_normal: 367377 bytes inside the model
+texture chair_simple_basecolor: 400525 bytes inside the model
+texture chair_simple_metallic-chair_simple_roughness: 345229 bytes inside the model
