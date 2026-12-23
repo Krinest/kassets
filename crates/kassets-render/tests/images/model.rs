@@ -8,7 +8,8 @@ use glam::{Mat4, Vec3};
 use kassets_core::model::{Bounds, Channel, Material, Transparency};
 use kassets_core::{Folder, Limits, Model, read_model};
 use kassets_render::{
-    Background, COLOR_FORMAT, Camera, Filter, Gpu, Picture, Prepared, Renderer, Request, View,
+    Background, COLOR_FORMAT, Camera, Error, Filter, Gpu, Picture, Prepared, Renderer, Request,
+    View,
 };
 
 use crate::compare::{self, Difference};
@@ -131,6 +132,30 @@ fn a_lost_device_then_a_new_one_gives_the_same_picture() {
     drop(lost);
     let after = draw_with(&mut renderer(&gpu()), &prepared, &request);
     assert_eq!(largest_difference(&before, &after), 0);
+}
+
+/// The device of a window is not opened by the renderer.
+#[test]
+fn a_device_that_lacks_something_is_an_error() {
+    let backends = wgpu::Backends::VULKAN;
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapters = pollster::block_on(instance.enumerate_adapters(backends));
+    let software =
+        |adapter: &&wgpu::Adapter| adapter.get_info().device_type == wgpu::DeviceType::Cpu;
+    let adapter = adapters.iter().find(software).unwrap();
+    let less = wgpu::DeviceDescriptor {
+        required_limits: wgpu::Limits {
+            max_bind_groups: 2,
+            ..wgpu::Limits::downlevel_defaults()
+        },
+        ..Default::default()
+    };
+    let (device, queue) = pollster::block_on(adapter.request_device(&less)).unwrap();
+    let error = Renderer::new(&device, &queue, COLOR_FORMAT).err().unwrap();
+    assert!(matches!(error, Error::Unsupported(_)), "{error}");
 }
 
 #[test]

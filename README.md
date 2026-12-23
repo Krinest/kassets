@@ -25,6 +25,19 @@ another channel. `ka --version` says which one is there.
 
 Once installed, `ka update` does the same: see [the command line](docs/cli.md#update).
 
+## What it needs
+
+`ka` alone opens the window: it needs Wayland or X11, and a graphics card with a Vulkan driver. The
+command line needs neither. Both are one file, which starts only where these libraries are, as on
+any desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype.
+
+| | |
+|---|---|
+| Arch | `libxkbcommon-x11 fontconfig freetype2 vulkan-icd-loader`, and the Vulkan driver of the card |
+| Ubuntu, from 22.04 | `tools/packages.sh run`, and `mesa-vulkan-drivers` or the driver of the card |
+
+`tools/packages.sh build` installs what it takes to compile on Ubuntu.
+
 - [What Kassets is and the decisions behind it](docs/design.md)
 - [The command line: commands, exit codes, JSON](docs/cli.md)
 - [How textures are found](docs/textures.md)

@@ -118,7 +118,13 @@ impl Renderer {
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
     ) -> Result<Self, Error> {
-        with_memory(device, || Self::make(device, queue, format))
+        // The device may be one that was opened by someone else, with less than what is needed.
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let made = with_memory(device, || Self::make(device, queue, format));
+        match pollster::block_on(scope.pop()) {
+            Some(error) => Err(Error::Unsupported(error.to_string())),
+            None => made,
+        }
     }
 
     fn make(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {

@@ -11,3 +11,8 @@ publish = false
 # What is published holds no debug symbol.
 [profile.release]
 strip = true
+
+# The dependencies of the window are most of what a build writes. The lines are enough to read where
+# one of them panicked.
+[profile.dev.package."*"]
+debug = "line-tables-only"

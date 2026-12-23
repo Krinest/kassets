@@ -2,6 +2,7 @@ mod inspect;
 mod output;
 mod update;
 mod validate;
+mod window;
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -12,11 +13,11 @@ use kassets_core::settings::Channel;
 
 use crate::output::{Code, Failure};
 
-/// Find, look at and vary 3D assets.
+/// Find, look at and vary 3D assets. Without a command, the window opens.
 #[derive(Parser)]
-#[command(name = "kassets", arg_required_else_help = true)]
+#[command(name = "kassets")]
 #[command(after_help = "\
-Exit codes: 0 done, 1 the model has errors, 2 the command is wrong, 3 a file cannot be read.")]
+Exit codes: 0 done, 1 the model has errors, 2 the command is wrong, 3 a file cannot be read or written,\n4 no picture can be drawn, or no window opened.")]
 struct Cli {
     /// Write one JSON document on the standard output, and nothing else
     #[arg(long, global = true)]
@@ -104,7 +105,8 @@ fn main() -> ExitCode {
             },
             cli.json,
         ),
-        None => Err(Failure::usage("no command is given")),
+        None if cli.json => Err(Failure::usage("`--json` goes with a command")),
+        None => window::run(),
     };
     match done {
         Ok(code) => code.into(),

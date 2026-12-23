@@ -79,6 +79,8 @@ pub enum Error {
         found: Vec<String>,
     },
     Device(String),
+    /// The device lacks something the pictures need.
+    Unsupported(String),
     Size {
         width: u32,
         height: u32,
@@ -103,6 +105,9 @@ impl fmt::Display for Error {
                 }
             }
             Self::Device(reason) => write!(f, "the graphics device does not open: {reason}"),
+            Self::Unsupported(reason) => {
+                write!(f, "this graphics device cannot draw a model: {reason}")
+            }
             Self::Size { width, height } => {
                 write!(f, "this device cannot draw a picture of {width} x {height}")
             }

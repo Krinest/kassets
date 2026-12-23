@@ -114,13 +114,27 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: window
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.head_ref == 'feat/5-window' }}
+          cache-on-failure: true
+      - name: System packages
+        run: tools/packages.sh build run driver smoke
       - name: Clippy
         run: cargo clippy --locked --workspace --exclude kassets-core --all-targets -- -D warnings
-      - name: Software graphics driver
-        run: tools/ci-software-driver.sh
       - name: Tests
         run: cargo test --locked --workspace --exclude kassets-core
+      # The binary is the one the tests have just built.
+      - name: The window opens, turns the object and closes
+        run: tools/ci-window-smoke.py target/debug/kassets target/window
+      # What the window shows is for the eye to judge, a green run included.
+      - name: Pictures of the window
+        id: window
+        if: ${{ !cancelled() && hashFiles('target/window/*.png') != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-pictures
+          path: target/window
+          retention-days: 3
       # The pictures of an image test that was refused. Without room for an artifact they go to the
       # log, as a tar.gz in base64.
       - name: Refused pictures
@@ -138,6 +152,12 @@ jobs:
           echo BEGIN-PICTURES
           tar -C target/image-tests -czf - . | base64 -w 1000
           echo END-PICTURES
+      - name: Pictures of the window, in the log
+        if: ${{ !cancelled() && steps.window.outcome == 'failure' }}
+        run: |
+          echo BEGIN-WINDOW
+          tar -C target/window -czf - . | base64 -w 1000
+          echo END-WINDOW
 
   verify:
     needs: [quick, core, window]
