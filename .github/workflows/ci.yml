@@ -134,7 +134,10 @@ jobs:
           retention-days: 3
       - name: Refused pictures, in the log
         if: failure() && steps.pictures.outcome == 'failure'
-        run: tar -C target/image-tests -czf - . | base64 -w 1000
+        run: |
+          echo BEGIN-PICTURES
+          tar -C target/image-tests -czf - . | base64 -w 1000
+          echo END-PICTURES
 
   verify:
     needs: [quick, core, window]

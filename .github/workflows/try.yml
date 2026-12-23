@@ -24,31 +24,31 @@ env:
   PACKAGE: ${{ inputs.package }}
   TEST: ${{ inputs.test }}
 
-# Temporary, for the measure of issue 3: removed before the merge.
 jobs:
   try:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    env:
-      CARGO_PROFILE_DEV_STRIP: symbols
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Only kassets has a binary
+        if: env.ACTION == 'build' && env.PACKAGE != 'kassets'
+        run: echo "::error::$PACKAGE has no binary to build" && exit 1
       - run: rustup toolchain install
-      - run: tools/ci-software-driver.sh
-      - run: lscpu | grep -E 'Model name|^CPU\(s\)'
-      - run: cargo clippy --locked -p kassets-render --all-targets -- -D warnings
-        continue-on-error: true
-      - run: cargo test --locked -p kassets-render --no-run
-      - run: cargo test --locked -p kassets-render -- --nocapture --test-threads=1
-      - name: Binary
-        if: matrix.os == 'ubuntu-22.04'
-        run: |
-          binary=$(find target/debug -name 'images-*' -type f -executable | head -1)
-          ls -l "$binary"; sha256sum "$binary"
-          echo "BEGIN-BINARY"; xz -9 -c "$binary" | base64 -w 2000; echo "END-BINARY"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ env.PACKAGE == 'kassets-core' && 'core' || 'window' }}
+          save-if: false
+      - if: env.ACTION == 'test' && env.PACKAGE != 'kassets-core'
+        run: tools/ci-software-driver.sh
+      - run: tools/try.sh "$ACTION" "$PACKAGE" "$TEST"
+      # In a tar: an artifact does not keep the right to execute.
+      - if: env.ACTION == 'build'
+        run: tar -C target/release -czf kassets.tar.gz kassets
+      - if: env.ACTION == 'build'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kassets
+          path: kassets.tar.gz
+          retention-days: 3
