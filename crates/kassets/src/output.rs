@@ -33,7 +33,7 @@ pub struct Failure {
 }
 
 #[derive(Serialize)]
-struct Error {
+pub struct Error {
     /// A word that never changes.
     kind: Value,
     /// As it was given to the command.
@@ -42,7 +42,38 @@ struct Error {
     message: String,
 }
 
+impl Error {
+    pub fn place(&self) -> &str {
+        self.place.as_deref().unwrap_or_default()
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    /// Says it on the error output.
+    pub fn say(&self) {
+        let (file, place) = (self.file.as_deref(), self.place.as_deref());
+        message_line("error", file, place, &self.message);
+    }
+}
+
 impl Failure {
+    /// Whether a file could not be read at all.
+    pub fn is_unreadable(&self) -> bool {
+        matches!(self.code, Code::Unreadable)
+    }
+
+    /// The same failure, its file named as `file`.
+    pub fn of(mut self, file: &Path) -> Self {
+        self.error.file = Some(file.to_string_lossy().into_owned());
+        self
+    }
+
+    pub fn into_error(self) -> Error {
+        self.error
+    }
+
     pub fn usage(message: impl Into<String>) -> Self {
         Self::new(Code::Usage, "usage".into(), None, message.into())
     }
@@ -70,13 +101,7 @@ impl Failure {
 
     /// Says the failure on the error output, and in JSON on the standard output too.
     pub fn report(self, json: bool) -> Code {
-        let Error {
-            file,
-            place,
-            message,
-            ..
-        } = &self.error;
-        message_line("error", file.as_deref(), place.as_deref(), message);
+        self.error.say();
         if !json {
             return self.code;
         }
@@ -138,6 +163,33 @@ fn print_json<T: Serialize>(document: &T, code: Code) -> Code {
 /// Writes a text on the standard output.
 pub fn print(text: &str, code: Code) -> Code {
     written(code, |out| out.write_all(text.as_bytes()))
+}
+
+/// A text written on the standard output bit by bit, each one at once.
+#[derive(Default)]
+pub struct Stream {
+    /// Nothing more is written: whoever reads has had enough, or it cannot be written.
+    closed: bool,
+    failed: bool,
+}
+
+impl Stream {
+    pub fn write(&mut self, text: &str) {
+        if self.closed {
+            return;
+        }
+        let code = written(Code::Done, |out| {
+            let done = out.write_all(text.as_bytes()).and_then(|()| out.flush());
+            self.closed = done.is_err();
+            done
+        });
+        self.failed |= matches!(code, Code::Unreadable);
+    }
+
+    /// The code the command ends with, `code` if all that was to be written could be.
+    pub fn end(self, code: Code) -> Code {
+        if self.failed { Code::Unreadable } else { code }
+    }
 }
 
 fn written(code: Code, write: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> Code {

@@ -9,10 +9,10 @@ use std::path::Path;
 use glam::Vec3;
 use serde::Serialize;
 
-use crate::Reading;
 use crate::folder::Folder;
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency};
 use crate::report::{Finding, ReadError, ReadErrorKind};
+use crate::{Reading, checks};
 
 /// The bytes the paths of the parts and the names of their materials may take together. A path
 /// holds every name above its part, so a small hostile file could ask for gigabytes of them.
@@ -126,15 +126,18 @@ impl Facts {
                 }),
             }
         });
+        let size_m = model.bounds().map(|bounds| size(bounds.size()));
+        let mut findings = reading.findings.clone();
+        findings.extend(checks::of(model, size_m));
         Ok(Self {
-            size_m: model.bounds().map(|bounds| size(bounds.size())),
+            size_m,
             triangles: model.triangle_count(),
             parts,
             materials: (0..model.materials.len())
                 .map(|index| material(model, index))
                 .collect(),
             textures: textures.collect(),
-            findings: reading.findings.clone(),
+            findings,
         })
     }
 }

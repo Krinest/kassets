@@ -61,6 +61,8 @@ pub(crate) fn read(
             meshes,
             materials,
             textures: textures.list,
+            // Listed even though their curves are not loaded.
+            animated: !scene.anim_stacks.is_empty(),
         },
         findings: reader.findings,
         lost: textures.lost,
@@ -279,7 +281,8 @@ impl Reader<'_> {
         let scene = self.scene;
         if !scene.anim_curves.is_empty() {
             let what = "animations are not read";
-            self.findings.add(FindingKind::NotRead, "AnimCurve", what);
+            // The word glTF uses: whoever sorts the findings asks for one.
+            self.findings.add(FindingKind::NotRead, "animations", what);
         }
         for warning in &scene.metadata.warnings {
             let (kind, what) = match warning.type_ {
