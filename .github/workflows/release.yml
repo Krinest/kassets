@@ -1,0 +1,138 @@
+# A version that was accepted is published as stable (docs/releases.md). Started by hand, on main,
+# by whoever accepts it. As in `beta`: `build` runs the repository's code and can only read it,
+# `publish` can write releases and runs nothing of the repository.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      beta:
+        description: The beta that was tried and accepted, such as 0.1.0-beta.40
+        type: string
+        required: true
+      version:
+        description: The version to publish, typed to confirm, such as 0.1.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_INCREMENTAL: 0
+  BETA: ${{ inputs.beta }}
+  CONFIRM: ${{ inputs.version }}
+
+jobs:
+  # Ubuntu 22.04: what is built there starts on older systems too.
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      checks: read
+      contents: read
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+      key: ${{ steps.package.outputs.key }}
+    steps:
+      - name: Started from main
+        run: '[ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::start it on main"; exit 1; }'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: What is released
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir release-out
+          tools/release-plan.sh "$BETA" "$CONFIRM" release-out/notes.md >"$RUNNER_TEMP/plan"
+          cat "$RUNNER_TEMP/plan" >>"$GITHUB_OUTPUT"
+          { sed 's/^/- /' "$RUNNER_TEMP/plan"; echo; cat release-out/notes.md; } | tee -a "$GITHUB_STEP_SUMMARY"
+      # From here on, the files of the commit that was tried.
+      - name: The accepted commit
+        env:
+          COMMIT: ${{ steps.plan.outputs.commit }}
+        run: git checkout --quiet --detach "$COMMIT"
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release
+          save-if: false
+      # Built again: a binary holds its version and its channel.
+      - name: Build and package
+        id: package
+        env:
+          KASSETS_VERSION: ${{ steps.plan.outputs.version }}
+          KASSETS_CHANNEL: stable
+          KASSETS_COMMIT: ${{ steps.plan.outputs.commit }}
+          KEY: release-${{ steps.plan.outputs.commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          cargo build --locked --release -p kassets --bins
+          archive=release-out/kassets-$KASSETS_VERSION-x86_64-linux.tar.gz
+          tools/package.sh target/release/kassets "$archive" "$(git log -1 --format=%ct)"
+          # What is in the archive says what it is.
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -C "$RUNNER_TEMP/unpacked" -xzf "$archive"
+          said=$("$RUNNER_TEMP/unpacked/ka" --version)
+          [ "$said" = "kassets $KASSETS_VERSION ($KASSETS_CHANNEL, ${KASSETS_COMMIT:0:12})" ] \
+            || { echo "::error::ka says: $said"; exit 1; }
+          echo "$said" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "sha256=$(sha256sum "$archive" | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
+          echo "key=$KEY" >>"$GITHUB_OUTPUT"
+      # The cache and not an artifact: the artifact storage of the organisation can be full.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: release-out
+          key: ${{ steps.package.outputs.key }}
+
+  # No checkout, no script of the repository: only `gh` and what is written here.
+  # tools/release-publish-test.sh runs the script of the step below against a false `gh`.
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: release-out
+          key: ${{ needs.build.outputs.key }}
+          fail-on-cache-miss: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+
+          # The version comes from what was typed by hand, not from the job that ran the code.
+          n='(0|[1-9][0-9]*)'
+          [[ $BETA =~ ^$n\.$n\.$n-beta\.[1-9][0-9]*$ ]] || fail "not a beta"
+          version=${BETA%-beta.*}
+          [ "$CONFIRM" = "$version" ] || fail "this releases $version: type it to confirm"
+          [ "$(gh api "repos/$GH_REPO/commits/v$BETA" --jq .sha)" = "$COMMIT" ] || fail "not the commit of $BETA"
+          tag=v$version
+          archive=kassets-$version-x86_64-linux.tar.gz
+          (cd release-out && echo "$SHA256  $archive" | sha256sum --check --strict) || fail "not the archive that was built"
+          (cd release-out && sha256sum "$archive" >"$archive.sha256")
+
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          ! grep -qxF "refs/tags/$tag" <<<"$refs" || fail "the tag $tag exists"
+          # A release without its tag is a draft, left by a failed upload.
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            [ "$draft" = true ] || fail "the release $tag exists"
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" --target "$COMMIT" --title "$version" --notes-file release-out/notes.md \
+            --latest "release-out/$archive" "release-out/$archive.sha256"
