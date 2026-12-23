@@ -5,3 +5,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[dependencies]
+pollster = "=1.0.3"
+# The one gpui-fast depends on: the window will share its device with this crate.
+wgpu = { version = "=31.0.1", default-features = false, features = ["std", "vulkan", "wgsl"] }
+
+[dev-dependencies]
+glam = "=0.34.4"
+png = "=0.18.1"

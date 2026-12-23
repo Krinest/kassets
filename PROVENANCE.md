@@ -26,3 +26,4 @@ and under which licence. `tools/private-check.sh` refuses one that is not listed
 | `assets/demo/textures/plastic_basecolor.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/textures/plastic_normal.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/textures/plastic_roughness.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `crates/kassets-render/tests/images/kept/scene.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
