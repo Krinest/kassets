@@ -112,8 +112,10 @@ fn crate_folder() -> PathBuf {
 }
 
 fn moves(a: &Picture, b: &Picture) -> impl Iterator<Item = u8> {
-    let pixels = a.rgba.chunks_exact(4).zip(b.rgba.chunks_exact(4));
-    pixels.map(|(a, b)| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap())
+    let (a, b) = (a.rgba.as_chunks::<4>().0, b.rgba.as_chunks::<4>().0);
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap())
 }
 
 /// Black where nothing moved. A difference of 1 is made visible.

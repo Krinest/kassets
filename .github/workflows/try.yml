@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        os: [ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -45,22 +45,10 @@ jobs:
       - run: cargo clippy --locked -p kassets-render --all-targets -- -D warnings
         continue-on-error: true
       - run: cargo test --locked -p kassets-render --no-run
-      - name: Without a kept picture
-        run: cargo test --locked -p kassets-render -- --nocapture --test-threads=1 || true
-      - name: With the picture just made
-        run: |
-          kept=crates/kassets-render/tests/images/kept
-          mkdir -p $kept
-          [ -e $kept/scene.png ] || cp target/image-tests/scene-obtained.png $kept/scene.png
-          cargo test --locked -p kassets-render --test images -- --nocapture --test-threads=1
-      - name: With narrower vectors
-        run: LP_NATIVE_VECTOR_WIDTH=128 cargo test --locked -p kassets-render --test images -- --nocapture --test-threads=1 || true
-      - name: Picture
-        run: |
-          echo "BEGIN-PICTURE"; base64 -w 1000 target/image-tests/scene-obtained.png; echo "END-PICTURE"
+      - run: cargo test --locked -p kassets-render -- --nocapture --test-threads=1
       - name: Binary
         if: matrix.os == 'ubuntu-22.04'
         run: |
-          binary=$(find target/debug/deps -name 'images-*' -type f -executable | head -1)
+          binary=$(find target/debug -name 'images-*' -type f -executable | head -1)
           ls -l "$binary"; sha256sum "$binary"
           echo "BEGIN-BINARY"; xz -9 -c "$binary" | base64 -w 2000; echo "END-BINARY"
