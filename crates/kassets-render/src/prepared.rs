@@ -492,7 +492,7 @@ fn pictures(
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     std::thread::scope(|scope| {
         for _ in 1..workers.min(files.len()).min(8) {
-            scope.spawn(&work);
+            scope.spawn(work);
         }
         work();
     });

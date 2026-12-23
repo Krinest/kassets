@@ -595,7 +595,7 @@ fn reflect(
     let levels = SIDE.ilog2() + 1;
     // Each side with its smaller levels, as the card wants them: one side after the other.
     let mut data: Vec<u16> = Vec::new();
-    for side in studio::cube().chunks_exact(SIDE * SIDE) {
+    for side in studio::cube().as_chunks::<{ SIDE * SIDE }>().0 {
         let mut pixels = side.to_vec();
         let mut width = SIDE;
         loop {

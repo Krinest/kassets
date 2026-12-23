@@ -158,7 +158,7 @@ impl Picture {
             .copied()
             .collect();
         if blue_first {
-            for pixel in rgba.chunks_exact_mut(4) {
+            for pixel in rgba.as_chunks_mut::<4>().0 {
                 pixel.swap(0, 2);
             }
         }
