@@ -1,19 +1,28 @@
-# One test, or one binary to download, from any branch: started by hand (see AGENTS.md, Building).
+# One test, one binary to download, or the fuzzing of the readers, from any branch: started by hand (see AGENTS.md, Building).
 name: try
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: Run tests, or build the binary
+        description: Run tests, build the binary, or read made-up models
         type: choice
-        options: [test, build]
+        options: [test, build, fuzz]
       package:
         type: choice
         options: [kassets-core, kassets-render, kassets]
       test:
         description: The name of a test, or a part of it (empty for all those of the package)
         type: string
+      format:
+        description: What the fuzzing reads
+        type: choice
+        options: [all, fbx, glb, gltf]
+        default: all
+      minutes:
+        description: How long the fuzzing lasts for each format
+        type: string
+        default: '5'
 
 permissions:
   contents: read
@@ -26,6 +35,7 @@ env:
 
 jobs:
   try:
+    if: inputs.action != 'fuzz'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -55,3 +65,17 @@ jobs:
           name: kassets
           path: kassets.tar.gz
           retention-days: 3
+
+  fuzz:
+    if: inputs.action == 'fuzz'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: tools/fuzz.sh "$FORMAT" "$MINUTES"
+        env:
+          FORMAT: ${{ inputs.format }}
+          MINUTES: ${{ inputs.minutes }}

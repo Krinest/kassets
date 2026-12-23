@@ -6,6 +6,7 @@
 ka inspect <model> [--folder <path>] [--json]
 ka validate <model or folder> [--folder <path>] [--json]
 ka render <model> [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>]
+ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
 ka --version
 ```
 
@@ -70,18 +71,40 @@ it: both are said.
 The eyes of `eye-level` are turned as `three-quarters`. The `camera` of `--json`, given back to `--camera` with
 the same other options, gives the same bytes on the same adapter.
 
+## `update`
+
+Installs the latest version of the channel in use, and says the version before, the version after
+and what changed, a dozen lines at most. The [channel](releases.md) is the one chosen last with
+`--channel`, kept in `$XDG_CONFIG_HOME/kassets/settings.toml`, or else the one of the installed
+version. It is kept once the command did what was asked: not by `--check`, not when nothing could
+be installed.
+
+`--check` only says what would be installed. `--version <X>` goes to that version. Going to a lower
+version is asked for in a terminal; elsewhere, and under `--json`, it needs `--yes`.
+
+It is the only command that uses the network, through [`gh`](https://cli.github.com), signed in
+while the repository is private. The file that runs is replaced, by one rename, once the sum of the
+archive is right and the new binary started and said its version. `ka` stays a link to it. A build
+that was not published, or one in a folder that cannot be written, is not replaced.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | Done. Warnings do not change it |
+| 0 | Done. Warnings do not change it. For `update`, also a channel without a version, and an answer of no |
 | 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder |
 | 2 | The command is wrong |
-| 3 | A file cannot be read: it is missing or cannot be opened, the model or a file it is made of. Or a file cannot be written |
+| 3 | A file cannot be read: it is missing or cannot be opened, or Git LFS did not download it. The model or a file it is made of. Or a file cannot be written |
 | 4 | `render` only: no picture can be drawn. Vulkan finds no driver, not the one asked for, or the device fails |
+
+For `update`, 1 means that it could not update (nothing is changed), 2 that the command is wrong,
+a lower version without `--yes` included, and 3 that the settings cannot be read or written.
 
 A missing texture is a warning: the model is shown without it. Every finding is a warning; an error
 is what stops the model from being shown.
+
+A broken file, or one made to do harm, ends with code 1 in a [bounded time and
+memory](hostile-files.md).
 
 ## Messages
 
@@ -108,7 +131,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings`; of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `message` | A sentence |
@@ -126,7 +149,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `materials` (keys) |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
-| `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
+| `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
 | `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`, `ambiguous`, `search_stopped`), `place` (or `null`), `message`, `count` (how many places) |
 
 `inspect` and `validate` also say, as findings: `no_uvs` (a material has a picture, and a surface no
@@ -155,3 +178,15 @@ asked.
 | `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
 | `findings` | Those of the model, as for `inspect` |
 | `drawing_findings` | What could not be drawn as the model says, in the same form |
+
+### `update`
+
+| Field | |
+|---|---|
+| `from` | The version that was running |
+| `to` | The version installed or that would be, the same as `from` when there is nothing to do, or `null` for a channel without a version |
+| `channel` | `stable`, `beta` or `next` |
+| `action` | `installed`, `available` (`--check`), `current`, `no_version` or `declined` |
+| `older` | `to` is lower than `from` |
+| `changes` | The subjects of what changed between the two, the newest first, a dozen at most; empty for a lower version |
+| `more` | How many are not listed |

@@ -5,12 +5,15 @@ pub mod facts;
 mod fbx;
 pub mod folder;
 mod gltf;
+mod lfs;
 mod memory;
 pub mod model;
 pub mod report;
+pub mod settings;
 mod textures;
 
 use std::path::Path;
+use std::time::Duration;
 
 pub use folder::Folder;
 /// The vectors and matrices of the model, so that everyone uses the same version.
@@ -47,6 +50,9 @@ pub struct Limits {
     pub memory: u64,
     /// Triangles shown. A mesh counts as many times as it is used.
     pub triangles: u64,
+    /// How long an FBX file may take. The library that reads it is not ours, and a few of its
+    /// loops can last for hours on a small file. The work of glTF is bounded by the rest.
+    pub time: Duration,
 }
 
 impl Default for Limits {
@@ -55,6 +61,7 @@ impl Default for Limits {
             file: 1 << 30,
             memory: 2 << 30,
             triangles: 50_000_000,
+            time: Duration::from_secs(60),
         }
     }
 }
@@ -77,8 +84,12 @@ pub fn read_model(folder: &Folder, path: &Path, limits: &Limits) -> Result<Readi
         let bytes = folder
             .read(&real, limits.file)
             .map_err(|e| Problem::file("", e))?;
+        if lfs::is_pointer(&bytes) {
+            let what = lfs::NOT_DOWNLOADED;
+            return Err(Problem::new(ReadErrorKind::Unreadable, "", what));
+        }
         let draft = if is_fbx(path) {
-            fbx::read(folder, &real, &bytes, limits)
+            fbx::read(folder, &real, bytes, limits)
         } else {
             gltf::read(folder, &real, &bytes, limits)
         }?;

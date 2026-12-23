@@ -1,0 +1,451 @@
+//! Broken and hostile files: whatever the bytes, an error that names the file, in a bounded time
+//! and a bounded memory.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use kassets_core::model::TextureSource;
+use kassets_core::{FindingKind, Folder, Limits, ReadError, ReadErrorKind, Reading, read_model};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+mod common;
+
+// ---------------------------------------------------------------- small files
+
+struct Bench {
+    _around: TempDir,
+    folder: Folder,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let around = tempfile::tempdir().unwrap();
+        let folder = Folder::open(around.path()).unwrap();
+        Self {
+            _around: around,
+            folder,
+        }
+    }
+
+    fn write(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.folder.root().join(name);
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn read_within(&self, name: &str, bytes: &[u8], limits: &Limits) -> Result<Reading, ReadError> {
+        read_model(&self.folder, &self.write(name, bytes), limits)
+    }
+
+    fn read(&self, name: &str, bytes: &[u8]) -> Result<Reading, ReadError> {
+        self.read_within(name, bytes, &Limits::default())
+    }
+}
+
+fn read(name: &str, bytes: &[u8]) -> Result<Reading, ReadError> {
+    let bench = Bench::new();
+    common::keep_as_seed(Path::new(name), bytes);
+    bench.read(name, bytes)
+}
+
+#[track_caller]
+fn assert_refused(name: &str, bytes: &[u8], kind: ReadErrorKind, place: &str, what: &str) {
+    let error = read(name, bytes).expect_err(name);
+    assert_eq!((error.kind, error.place.as_str()), (kind, place), "{error}");
+    let said = error.to_string();
+    assert!(said.contains(name) && said.contains(what), "{said}");
+}
+
+/// The positions of a triangle.
+fn triangle_bytes() -> Vec<u8> {
+    let corners = [0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0];
+    corners.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// A triangle whose data is in `data.bin`, or in the file when it is a GLB.
+fn triangle(uri: Option<&str>) -> Value {
+    let mut buffer = json!({ "byteLength": 36 });
+    if let Some(uri) = uri {
+        buffer["uri"] = json!(uri);
+    }
+    json!({
+        "asset": { "version": "2.0" },
+        "nodes": [{ "mesh": 0 }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 } }] }],
+        "accessors": [{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" }],
+        "bufferViews": [{ "buffer": 0, "byteLength": 36 }],
+        "buffers": [buffer],
+    })
+}
+
+fn glb(document: &Value) -> Vec<u8> {
+    let mut json = document.to_string().into_bytes();
+    json.resize(json.len().next_multiple_of(4), b' ');
+    let binary = triangle_bytes();
+    let word = |value: usize| (value as u32).to_le_bytes();
+    let length = 12 + 8 + json.len() + 8 + binary.len();
+    [
+        &b"glTF"[..],
+        &word(2),
+        &word(length),
+        &word(json.len()),
+        b"JSON",
+        &json,
+        &word(binary.len()),
+        b"BIN\0",
+        &binary,
+    ]
+    .concat()
+}
+
+/// A triangle in a text FBX.
+fn text_fbx() -> String {
+    fbx_of("0,0,0,1,0,0,0,2,0", "0,1,-3", "", "\tC: \"OO\",2,0\n")
+}
+
+/// A mesh of these lists on an object, number 2, and the links between the objects.
+fn fbx_of(points: &str, corners: &str, more: &str, links: &str) -> String {
+    let array = |name: &str, list: &str| {
+        let count = list.split(',').count();
+        format!("\t\t{name}: *{count} {{\n\t\t\ta: {list}\n\t\t}}\n")
+    };
+    let (points, corners) = (
+        array("Vertices", points),
+        array("PolygonVertexIndex", corners),
+    );
+    format!(
+        "; FBX 7.4.0 project file\n\
+         FBXHeaderExtension:  {{\n\tFBXHeaderVersion: 1003\n\tFBXVersion: 7400\n}}\n\
+         Objects:  {{\n\
+         \tGeometry: 1, \"Geometry::plate\", \"Mesh\" {{\n{points}{corners}{more}\t}}\n\
+         \tModel: 2, \"Model::plate\", \"Mesh\" {{\n\t}}\n\
+         \tModel: 3, \"Model::other\", \"Null\" {{\n\t}}\n\
+         }}\n\
+         Connections:  {{\n\tC: \"OO\",1,2\n{links}}}\n"
+    )
+}
+
+/// A node of a binary FBX that starts at this place of the file.
+fn node(at: usize, name: &str, values: &[Vec<u8>], children: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    let own = 13 + name.len() + values.iter().map(Vec::len).sum::<usize>();
+    let mut inside = Vec::new();
+    for (child, value) in children {
+        let start = at + own + inside.len();
+        inside.extend(node(start, child, std::slice::from_ref(value), &[]));
+    }
+    if !children.is_empty() {
+        inside.extend([0; 13]);
+    }
+    let word = |value: usize| (value as u32).to_le_bytes();
+    let mut bytes = Vec::new();
+    bytes.extend(word(at + own + inside.len()));
+    bytes.extend(word(values.len()));
+    bytes.extend(word(own - 13 - name.len()));
+    bytes.push(name.len() as u8);
+    bytes.extend(name.as_bytes());
+    bytes.extend(values.concat());
+    bytes.extend(inside);
+    bytes
+}
+
+/// A binary FBX whose mesh says that it has this many numbers, compressed in a few bytes.
+fn binary_fbx_of(count: u32) -> Vec<u8> {
+    let text = |text: &[u8]| [b"S", &(text.len() as u32).to_le_bytes()[..], text].concat();
+    let packed = b"\x78\x9c\x03\x00\x00\x00\x00\x01";
+    let mut numbers = b"d".to_vec();
+    numbers.extend(count.to_le_bytes());
+    numbers.extend(1_u32.to_le_bytes());
+    numbers.extend((packed.len() as u32).to_le_bytes());
+    numbers.extend(packed);
+
+    let mut bytes = b"Kaydara FBX Binary  \0\x1a\0".to_vec();
+    bytes.extend(7_400_u32.to_le_bytes());
+    let id = [&b"L"[..], &1_i64.to_le_bytes()].concat();
+    let values = [id, text(b"plate\0\x01Geometry"), text(b"Mesh")];
+    let start = bytes.len() + 13 + "Objects".len();
+    let geometry = node(start, "Geometry", &values, &[("Vertices", numbers)]);
+    let end = start + geometry.len() + 13;
+    bytes.extend((end as u32).to_le_bytes());
+    bytes.extend([0; 8]);
+    bytes.push("Objects".len() as u8);
+    bytes.extend(b"Objects");
+    bytes.extend(geometry);
+    bytes.extend([0; 13]);
+    bytes.extend([0; 13]);
+    bytes
+}
+
+fn file(path: &str) -> Vec<u8> {
+    fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
+}
+
+// ---------------------------------------------------------------- cut files
+
+/// Reads the file cut at every byte, or at some places spread over it. A cut is an error, unless
+/// what is missing is nothing of the model.
+fn cut(name: &str, whole: &[u8], most_cuts: usize) {
+    let bench = Bench::new();
+    let triangles = |reading: &Reading| reading.model.triangle_count();
+    let shown = triangles(&read(name, whole).unwrap());
+    assert!(shown > 0);
+    let step = whole.len().div_ceil(most_cuts);
+    for length in (0..whole.len()).step_by(step) {
+        let bytes = &whole[..length];
+        match bench.read(name, bytes) {
+            Err(error) => {
+                let kinds = [ReadErrorKind::Damaged, ReadErrorKind::NotRead];
+                assert!(kinds.contains(&error.kind), "{length}: {error}");
+                assert!(!error.what.is_empty(), "{length}");
+                assert!(error.to_string().contains(name), "{length}: {error}");
+            }
+            Ok(reading) if triangles(&reading) == shown => {}
+            // Between two blocks of a text, nothing says that there were others.
+            Ok(reading) => {
+                assert_eq!(triangles(&reading), 0, "{length}");
+                let has_mesh = bytes.windows(9).any(|word| word == b"Geometry:");
+                let is_said = reading
+                    .findings
+                    .iter()
+                    .any(|finding| finding.kind == FindingKind::Damaged);
+                assert!(bytes.starts_with(b"; FBX"), "{length}");
+                assert!(is_said || !has_mesh, "{length}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_truncated_model_says_what_is_wrong() {
+    cut("cut.glb", &glb(&triangle(None)), usize::MAX);
+    let data = "data:;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAEAAAAAA";
+    let text = triangle(Some(data)).to_string();
+    cut("cut.gltf", text.as_bytes(), usize::MAX);
+    cut("cut.fbx", text_fbx().as_bytes(), usize::MAX);
+}
+
+#[test]
+fn a_truncated_chair_says_what_is_wrong() {
+    cut("cut.glb", &file("../../assets/demo/chair.glb"), 300);
+    cut("cut.fbx", &file("../../assets/demo/chair.fbx"), 200);
+    cut("cut.fbx", &file("tests/files/blender.fbx"), 300);
+}
+
+#[test]
+fn a_model_whose_data_is_cut_says_where() {
+    let bench = Bench::new();
+    let text = triangle(Some("data.bin")).to_string();
+    for length in 0..36 {
+        bench.write("data.bin", &triangle_bytes()[..length]);
+        let error = bench.read("cut.gltf", text.as_bytes()).unwrap_err();
+        assert_eq!(error.kind, ReadErrorKind::Damaged);
+        assert_eq!(error.place, "buffers[0]");
+    }
+}
+
+// ---------------------------------------------------------------- too much of something
+
+#[test]
+fn a_model_that_asks_for_too_much_memory_is_refused() {
+    let mut document = triangle(None);
+    // Without a view, a list of zeros of any length.
+    document["accessors"][0] =
+        json!({ "componentType": 5126, "count": 1_u64 << 40, "type": "VEC3" });
+    let place = "meshes[0].primitives[0].attributes.POSITION";
+    let what = "more memory than allowed";
+    let kind = ReadErrorKind::TooLarge;
+    assert_refused("big.glb", &glb(&document), kind, place, what);
+    document["buffers"] = json!([]);
+    let text = document.to_string();
+    assert_refused("big.gltf", text.as_bytes(), kind, place, what);
+    // Three billion numbers in a file of a few hundred bytes.
+    assert_refused("big.fbx", &binary_fbx_of(3_000_000_000), kind, "", what);
+}
+
+#[test]
+fn a_tree_that_contains_itself_is_refused() {
+    let mut document = triangle(None);
+    document["nodes"] = json!([{ "children": [1] }, { "children": [0], "mesh": 0 }]);
+    document["scenes"] = json!([{ "nodes": [0] }]);
+    let (kind, what) = (ReadErrorKind::Damaged, "contains itself");
+    assert_refused("loop.glb", &glb(&document), kind, "nodes[0]", what);
+    document["buffers"] = json!([]);
+    let text = document.to_string();
+    // The mesh of the second node is read before the first one is met again.
+    document["nodes"][1]["mesh"] = Value::Null;
+    assert!(read("loop.gltf", text.as_bytes()).is_err());
+    let text = document.to_string();
+    assert_refused("loop.gltf", text.as_bytes(), kind, "nodes[0]", what);
+
+    let links = "\tC: \"OO\",2,3\n\tC: \"OO\",3,2\n";
+    let text = fbx_of("0,0,0,1,0,0,0,2,0", "0,1,-3", "", links);
+    assert_refused("loop.fbx", text.as_bytes(), kind, "", what);
+}
+
+#[test]
+fn a_tree_that_is_too_deep_is_refused() {
+    let read_depth = |depth: usize| {
+        let mut document = triangle(None);
+        let nodes = (1..depth).map(|child| json!({ "children": [child] }));
+        document["nodes"] = nodes.chain([json!({ "mesh": 0 })]).collect();
+        read("deep.glb", &glb(&document))
+    };
+    assert_eq!(read_depth(1_000).unwrap().model.parts.len(), 1_000);
+    let error = read_depth(1_001).unwrap_err();
+    assert_eq!(error.kind, ReadErrorKind::TooLarge);
+    assert_eq!(error.place, "nodes[1000]");
+}
+
+#[test]
+fn surfaces_that_show_nothing_are_not_kept() {
+    // Kept, each of them would be counted again for each part.
+    let mut document = triangle(None);
+    let surface = json!({ "attributes": { "POSITION": 0 } });
+    document["accessors"][0] = json!({ "componentType": 5126, "count": 0, "type": "VEC3" });
+    document["meshes"] = json!([{ "primitives": vec![surface; 50_000] }]);
+    document["nodes"] = json!(vec![json!({ "mesh": 0 }); 50_000]);
+    let reading = read("empty.glb", &glb(&document)).unwrap();
+    assert_eq!(reading.model.parts.len(), 50_000);
+    assert!(reading.model.meshes[0].surfaces.is_empty());
+    assert_eq!(reading.findings.len(), 1);
+    assert_eq!(reading.findings[0].count, 50_000);
+}
+
+#[test]
+fn more_sparse_values_than_items_are_refused() {
+    let mut document = triangle(None);
+    document["accessors"][0]["sparse"] = json!({
+        "count": 4,
+        "indices": { "bufferView": 0, "componentType": 5121 },
+        "values": { "bufferView": 0 },
+    });
+    let (kind, what) = (ReadErrorKind::Damaged, "4 sparse values for 3");
+    assert_refused("sparse.glb", &glb(&document), kind, "accessors[0]", what);
+}
+
+#[test]
+fn an_error_does_not_hold_the_file() {
+    let mut document = triangle(None);
+    document["nodes"] = json!("x".repeat(100_000));
+    let error = read("long.glb", &glb(&document)).unwrap_err();
+    assert!(error.what.len() < 500);
+    assert!(error.what.contains("line 1"), "{error}");
+}
+
+#[test]
+fn a_file_that_takes_too_long_is_refused() {
+    // For each edge, the library goes back over the whole polygon.
+    let many = 200_000;
+    let corners = "0,".repeat(many - 1) + "-1";
+    let edges = vec![(many - 1).to_string(); many].join(",");
+    let edges = format!("\t\tEdges: *{many} {{\n\t\t\ta: {edges}\n\t\t}}\n");
+    let text = fbx_of("0,0,0", &corners, &edges, "\tC: \"OO\",2,0\n");
+    let limits = Limits {
+        time: Duration::from_millis(500),
+        ..Limits::default()
+    };
+    let error = Bench::new().read_within("slow.fbx", text.as_bytes(), &limits);
+    let error = error.unwrap_err();
+    assert_eq!(error.kind, ReadErrorKind::TooLarge);
+    assert!(error.what.contains("0.5 seconds"), "{error}");
+}
+
+// ---------------------------------------------------------------- files met in real folders
+
+const POINTER: &[u8] = b"version https://git-lfs.github.com/spec/v1\n\
+    oid sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\
+    size 1234567\n";
+
+#[test]
+fn a_file_that_git_lfs_did_not_download_is_said() {
+    let (kind, what) = (ReadErrorKind::Unreadable, "git lfs pull");
+    for name in ["pointer.fbx", "pointer.glb", "pointer.gltf"] {
+        assert_refused(name, POINTER, kind, "", what);
+    }
+
+    let bench = Bench::new();
+    bench.write("data.bin", POINTER);
+    let text = triangle(Some("data.bin")).to_string();
+    let error = bench.read("model.gltf", text.as_bytes()).unwrap_err();
+    assert_eq!((error.kind, error.place.as_str()), (kind, "buffers[0]"));
+    assert!(error.what.contains(what), "{error}");
+
+    bench.write("paint.png", POINTER);
+    let mut document = triangle(None);
+    document["images"] = json!([{ "uri": "paint.png" }]);
+    let reading = bench.read("model.glb", &glb(&document)).unwrap();
+    let texture = &reading.model.textures[0];
+    assert_eq!(texture.source, TextureSource::Missing("paint.png".into()));
+    assert_eq!(texture.found, None);
+    let said = reading.findings.iter().find(|f| f.what.contains(what));
+    assert_eq!(said.unwrap().kind, FindingKind::NotFound);
+}
+
+/// Laid out as the exporter of Blender 2.61 does: the vertices are there again after the layers.
+const BLENDER_2_61: &str = r#"; FBX 6.1.0 project file
+; Created by Blender FBX Exporter
+; ----------------------------------------------------
+
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 6100
+}
+Creator: "Blender version 2.61 (sub 0)"
+
+Objects:  {
+	Model: "Model::Plate", "Mesh" {
+		Version: 232
+		Properties60:  {
+			Property: "Visibility", "Visibility", "A+",1
+			Property: "Lcl Translation", "Lcl Translation", "A+",0.0,0.0,0.0
+		}
+		Shading: Y
+		Culling: "CullingOff"
+		Vertices: 0.000000,0.000000,0.000000,1.000000,0.000000,0.000000
+		,1.000000,2.000000,0.000000,0.000000,2.000000,0.000000
+		PolygonVertexIndex: 0,1,2,-4
+		Edges: 
+		GeometryVersion: 124
+		LayerElementNormal: 0 {
+			Version: 101
+			Name: ""
+			MappingInformationType: "ByVertice"
+			ReferenceInformationType: "Direct"
+			Normals: 0.0,0.0,1.0,0.0,0.0,1.0
+			 ,0.0,0.0,1.0,0.0,0.0,1.0
+		}
+		Layer: 0 {
+			Version: 100
+			LayerElement:  {
+				Type: "LayerElementNormal"
+				TypedIndex: 0
+			}
+		},0.000000,0.000000,0.000000,1.000000,0.000000,0.000000
+		,1.000000,2.000000,0.000000,0.000000,2.000000,0.000000
+	}
+}
+
+Connections:  {
+	Connect: "OO", "Model::Plate", "Model::Scene"
+}
+"#;
+
+#[test]
+fn a_text_fbx_of_blender_2_61_is_read() {
+    let reading = read("old.fbx", BLENDER_2_61.as_bytes()).unwrap();
+    assert_eq!(reading.findings, []);
+    assert_eq!(reading.model.part_path(0), "Plate");
+    assert_eq!(reading.model.triangle_count(), 2);
+    assert_eq!(reading.model.meshes[0].surfaces[0].positions.len(), 4);
+}
+
+#[test]
+fn an_error_of_the_library_says_which_check_failed() {
+    let text = BLENDER_2_61.replace("Created by Blender FBX Exporter", "");
+    let error = read("other.fbx", text.as_bytes()).unwrap_err();
+    assert_eq!(error.kind, ReadErrorKind::Damaged);
+    for word in ["ufbxi_ascii_parse_node", "ufbx.c line "] {
+        assert!(error.what.contains(word), "{error}");
+    }
+}

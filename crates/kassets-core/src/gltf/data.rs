@@ -111,6 +111,11 @@ impl Data<'_> {
 
         if let Some(sparse) = &accessor.sparse {
             let count = sparse.count;
+            // The format says so. Without it, a short list could be written over without end.
+            if count > items.len() {
+                let what = format!("it has {count} sparse values for {} items", items.len());
+                return Err(wrong(what).into());
+            }
             let past = |view: usize| {
                 wrong(format!(
                     "its sparse values go past the end of bufferViews[{view}]"

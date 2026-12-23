@@ -4,6 +4,10 @@ use std::io::Cursor;
 
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
 
+/// The longest side of a picture, twice what a graphics card takes. A picture of a pixel by a hundred
+/// million would need far more memory than its pixels to be made smaller.
+const LONGEST: u32 = 65_536;
+
 /// What the pixels of a picture stand for, which decides how several of them become one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -54,11 +58,15 @@ pub fn header(bytes: &[u8], named_tga: bool) -> Result<Header, String> {
             "this kind of picture is not read ({name}), only PNG, JPEG and TGA are"
         ));
     }
-    let (width, height) = ImageReader::with_format(Cursor::new(bytes), format)
-        .into_dimensions()
-        .map_err(|error| reason(&error))?;
+    let size = || ImageReader::with_format(Cursor::new(bytes), format).into_dimensions();
+    let (width, height) = guarded(size)?;
     if width == 0 || height == 0 {
         return Err("it has no pixel".to_owned());
+    }
+    if width.max(height) > LONGEST {
+        return Err(format!(
+            "its {width} x {height} pixels are more than {LONGEST} on a side"
+        ));
     }
     Ok(Header {
         format,
@@ -78,11 +86,16 @@ pub fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
         decoder.set_limits(limits)?;
         DynamicImage::from_decoder(decoder)
     };
-    // A decoder that fails on a hostile file takes the picture with it, not the window.
-    let decoded = std::panic::catch_unwind(decode)
+    Ok(guarded(decode)?.into_rgba8().into_raw())
+}
+
+/// A decoder that fails on a hostile file takes the picture with it, not the window.
+fn guarded<T>(
+    read: impl FnOnce() -> Result<T, ImageError> + std::panic::UnwindSafe,
+) -> Result<T, String> {
+    std::panic::catch_unwind(read)
         .map_err(|_| "its decoder failed".to_owned())?
-        .map_err(|error| reason(&error))?;
-    Ok(decoded.into_rgba8().into_raw())
+        .map_err(|error| reason(&error))
 }
 
 fn reason(error: &ImageError) -> String {

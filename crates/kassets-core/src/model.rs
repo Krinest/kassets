@@ -27,6 +27,13 @@ use glam::{Affine2, Mat4, Vec2, Vec3, Vec4};
 /// Farther than this, in metres, a place is a mistake. The square of it is still a number.
 pub(crate) const FARTHEST: f32 = 1e12;
 
+/// Objects inside each other. No tool goes near it.
+pub(crate) const DEEPEST: u32 = 1_000;
+
+pub(crate) fn too_deep() -> String {
+    format!("more than {DEEPEST} objects are inside each other")
+}
+
 /// A model as it was opened. Parts, meshes, materials and textures name each other by their index.
 #[derive(Clone, Debug, Default)]
 pub struct Model {

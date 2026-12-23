@@ -8,6 +8,23 @@ binary, to download. Nothing else is published, and nothing by hand.
 | `main` | beta | `0.1.0-beta.7` | `v0.1.0-beta.7` |
 | `next/X.Y` | next | `X.Y.0-next.12` | `vX.Y.0-next.12` |
 
+A stable version, `vX.Y.Z`, is the one that was accepted; none is published yet.
+
+## The channel an installation follows
+
+| Channel | Gives the highest of |
+|---|---|
+| `stable` | the stable versions |
+| `beta` | the betas and the stable versions |
+| `next` | all of them, once a `next` version was published |
+
+For the same `X.Y.Z`, the stable version is above its betas, and a beta above what was prepared:
+when the version being prepared reaches `main`, `next` gives its betas. A channel with no version
+says so and changes nothing. A draft is never given.
+
+`ka update` ([command line](cli.md)) and `tools/install.sh` follow the same rule, tested on the
+cases of `tools/channel-cases.txt`.
+
 ## The version
 
 Computed from the commits by `tools/version.sh`, never typed.

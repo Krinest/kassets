@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use glam::{DMat3, DMat4, DVec3, Vec2, Vec3, Vec4};
-use ufbx::{UvSet, VertexStream};
+use ufbx::{AllocatorOpts, UvSet, VertexStream};
 
 use super::{Reader, own_allocator, place};
 use crate::model::{FARTHEST, Mesh, Surface};
@@ -44,7 +44,11 @@ impl Reader<'_> {
             .zip(slots)
             .map(|(slot, material)| *first.entry(material).or_insert(slot))
             .collect();
-        let corners = mesh.num_triangles.saturating_mul(3);
+        // A mesh is read again for each place it is put at, and its name with it.
+        self.memory.take(&here, mesh.element.name.len(), 1)?;
+        // Those of the largest polygon are there twice: it is cut on its own first.
+        let corners = mesh.num_triangles.saturating_add(mesh.max_face_triangles);
+        let corners = corners.saturating_mul(3);
         self.memory.take(&here, corners, size_of::<u32>())?;
         let by_slot = self.corners(mesh, to_part.determinant() < 0.0, &first, &here)?;
         self.memory.left += (corners * size_of::<u32>()) as u64;
@@ -153,7 +157,9 @@ impl Reader<'_> {
         }
         self.directions(mesh, tangents, corners, to_part, &mut surface, here);
 
-        let count = weld(&mut surface, corners.len()).ok_or_else(|| {
+        // About as much again as what it makes smaller, for a moment.
+        let most = usize::try_from(self.limits.memory.saturating_mul(2)).unwrap_or(usize::MAX);
+        let count = weld(&mut surface, corners.len(), most).ok_or_else(|| {
             let what = "the model needs more memory than allowed";
             Problem::new(ReadErrorKind::TooLarge, here, what)
         })?;
@@ -211,7 +217,7 @@ impl Reader<'_> {
 
 /// Corners that are the same in everything become one vertex. Gives how many are left,
 /// or nothing when there is no memory for it.
-fn weld(surface: &mut Surface, corners: usize) -> Option<usize> {
+fn weld(surface: &mut Surface, corners: usize, most_memory: usize) -> Option<usize> {
     let mut indices = vec![0; corners];
     let mut streams = vec![
         VertexStream::new(&mut surface.positions),
@@ -222,7 +228,11 @@ fn weld(surface: &mut Surface, corners: usize) -> Option<usize> {
     }
     let sets = surface.uv_sets.iter_mut();
     streams.extend(sets.map(|set| VertexStream::new(set)));
-    let count = ufbx::generate_indices(&mut streams, &mut indices, own_allocator()).ok()?;
+    let allocator = AllocatorOpts {
+        memory_limit: most_memory,
+        ..own_allocator()
+    };
+    let count = ufbx::generate_indices(&mut streams, &mut indices, allocator).ok()?;
 
     keep(&mut surface.positions, count);
     keep(&mut surface.normals, count);

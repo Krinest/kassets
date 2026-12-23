@@ -123,7 +123,8 @@ fn faces(picture: &Picture) -> Vec<&'static str> {
     let mut counts = [0_usize; 8];
     for &[r, g, b, _] in picture.rgba.as_chunks::<4>().0 {
         let (most, least) = (r.max(g).max(b), r.min(g).min(b));
-        if most - least < 30 {
+        // A pale pixel is the ground, or an edge of the cube mixed with what is behind it.
+        if u16::from(least) * 2 >= u16::from(most) || most < 30 {
             continue;
         }
         let high = |value: u8| usize::from(u16::from(value) * 5 > u16::from(most) * 3);

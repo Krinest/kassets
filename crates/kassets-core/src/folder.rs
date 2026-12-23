@@ -270,6 +270,10 @@ impl Folder {
             return Err(FolderError::TooLarge { size, most });
         }
         let mut bytes = Vec::new();
+        // Asked for in one piece: a machine that does not have it says so, and is not stopped.
+        let size = usize::try_from(size).unwrap_or(usize::MAX);
+        let room = bytes.try_reserve_exact(size);
+        room.map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
         // The file may grow while it is read.
         file.take(most).read_to_end(&mut bytes)?;
         Ok(bytes)

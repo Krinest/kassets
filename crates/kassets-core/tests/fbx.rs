@@ -18,6 +18,8 @@ use kassets_core::{
 };
 use tempfile::TempDir;
 
+mod common;
+
 // ---------------------------------------------------------------- a file written as text
 
 /// The axis that goes up, the one to the front, the one to the right, each with its sign.
@@ -253,6 +255,7 @@ impl Bench {
     fn write(&self, name: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
         let path = self.folder.root().join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
+        common::keep_as_seed(&path, bytes.as_ref());
         fs::write(&path, bytes).unwrap();
         path
     }

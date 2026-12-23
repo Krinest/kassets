@@ -1,6 +1,7 @@
 mod inspect;
 mod output;
 mod render;
+mod update;
 mod validate;
 
 use std::ffi::OsString;
@@ -8,6 +9,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use kassets_core::settings::Channel;
 
 use crate::output::{Code, Failure};
 
@@ -49,6 +51,25 @@ enum Command {
     },
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
+    /// Install the latest version of the channel in use (needs `gh`, signed in)
+    Update {
+        /// Change the channel, and keep it: stable, beta or next
+        #[arg(long, value_parser = channel)]
+        channel: Option<Channel>,
+        /// Only say what would be installed
+        #[arg(long)]
+        check: bool,
+        /// Go to that version, an older one too
+        #[arg(long = "version", value_name = "X", conflicts_with = "channel")]
+        to: Option<String>,
+        /// Go to an older version without asking
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+fn channel(name: &str) -> Result<Channel, &'static str> {
+    Channel::parse(name).ok_or("a channel is stable, beta or next")
 }
 
 fn main() -> ExitCode {
@@ -73,6 +94,20 @@ fn main() -> ExitCode {
             validate::run(&path, folder.as_deref(), cli.json)
         }
         Some(Command::Render(options)) => render::run(&options, cli.json),
+        Some(Command::Update {
+            channel,
+            check,
+            to,
+            yes,
+        }) => update::run(
+            &update::Options {
+                channel,
+                check,
+                to,
+                yes,
+            },
+            cli.json,
+        ),
         None => Err(Failure::usage("no command is given")),
     };
     match done {

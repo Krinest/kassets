@@ -374,6 +374,19 @@ fn a_search_that_reaches_a_limit_says_so() {
 }
 
 #[test]
+fn many_materials_of_one_name_do_not_look_without_end() {
+    let bench = Bench::with(&["models/wood_basecolor.png", "models/wood_normal.png"]);
+    // Ten times as many pictures looked at as files seen.
+    let folder = bench.folder.clone().searching_at_most(20, 16);
+    let materials = vec![("wood", None); 150];
+    let path = bench.write("models/chair.glb", &model(Format::Glb, &materials));
+    let reading = read_model(&folder, &path, &Limits::default()).unwrap();
+    assert_eq!(kinds(&reading), [FindingKind::SearchStopped]);
+    assert!(reading.model.materials[0].base_color_map.is_some());
+    assert!(reading.model.materials[149].base_color_map.is_none());
+}
+
+#[test]
 fn the_same_folder_gives_the_same_result_twice() {
     let files = ["b/wood.png", "a/wood.png", "a/seat_normal.png"];
     let bench = Bench::with(&files);
