@@ -15,16 +15,17 @@ fn whole(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
     return vec4(at, 0.0, 1.0);
 }
 
-// The curve "PBR Neutral" published by Khronos. A colour lit by a light of 1 comes out as it is in
+// The curve "PBR Neutral" published by Khronos, with another number. A colour lit by a light of 1 comes out as it is in
 // the material: a mid grey stays a mid grey, which a curve made for films does not do. Only what is
-// brighter than 0.8 is pressed together, then goes to white. The 4 hundredths taken off are what
-// every surface reflects besides its colour.
+// brighter than 0.8 is pressed together, then goes to white. The 2 hundredths taken off are what a
+// matte surface reflects of this studio besides its colour: Khronos takes 4, and dark colours
+// would be darker than they are.
 fn curve(light: vec3<f32>) -> vec3<f32> {
     let least = min(light.r, min(light.g, light.b));
-    let offset = select(0.04, least - 6.25 * least * least, least < 0.08);
+    let offset = select(0.02, least - 12.5 * least * least, least < 0.04);
     let color = light - offset;
     let peak = max(color.r, max(color.g, color.b));
-    let start = 0.76;
+    let start = 0.78;
     if peak < start {
         return color;
     }

@@ -101,6 +101,10 @@ struct MapValues {
     shift: [f32; 2],
     uv_set: u32,
     channel: u32,
+    /// What is past each side of the picture: 0 to repeat it, 1 to mirror it, 2 to go on with its
+    /// edge.
+    wrap: [u32; 2],
+    unused: [u32; 2],
 }
 
 impl Prepared {
@@ -334,6 +338,8 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
         shift: [0.0; 2],
         uv_set: 0,
         channel: 0,
+        wrap: [0; 2],
+        unused: [0; 2],
     }; ROLES];
     pictures[4].0 = FLAT_NORMAL;
     for (role, (map, color)) in roles.into_iter().enumerate() {
@@ -361,6 +367,12 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
                 Channel::Blue => 2,
                 Channel::Alpha => 3,
             },
+            wrap: map.wrap.map(|wrap| match wrap {
+                Wrap::Repeat => 0,
+                Wrap::Mirror => 1,
+                Wrap::Clamp => 2,
+            }),
+            unused: [0; 2],
         };
     }
     let clear = material.transparency == Transparency::Blend || material.transmission > 0.0;

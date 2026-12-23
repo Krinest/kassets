@@ -38,8 +38,10 @@ fn hidden(in: Corner) -> @location(0) vec4<f32> {
         }
         let depth = 0.5 - 0.5 * dot(at, to_light);
         let pixel = vec2<i32>((across * 0.5 + 0.5) * side);
-        let away = depth - textureLoad(depth_maps, pixel, ray, 0);
-        if away > 0.0 {
+        let nearest = textureLoad(depth_maps, pixel, ray, 0);
+        let away = depth - nearest;
+        // A map is 1 where it holds nothing, and the ground goes on past its end.
+        if away > 0.0 && nearest < 1.0 {
             let found = vec2(light, light * away * 2.0);
             sum += select(vec4(vec2(0.0), found), vec4(found, vec2(0.0)), ray < AROUND);
         }

@@ -19,10 +19,9 @@ pub const MAIN: usize = 64;
 pub const RAYS: usize = AROUND + MAIN;
 
 /// What an open and level surface receives from the sky, and one that faces the main light from
-/// it. With the light where it is by default they make a little more than 1, for the part a surface
-/// reflects instead of showing its colour: a grey is then seen as it is.
-const SKY: f32 = 0.49;
-const MAIN_LIGHT: f32 = 0.8;
+/// it. With the light where it is by default they make 1: a colour is then seen as it is.
+const SKY: f32 = 0.45;
+const MAIN_LIGHT: f32 = 0.735;
 /// What the ground sends back up.
 const GROUND: f32 = 0.45;
 
@@ -181,11 +180,11 @@ mod tests {
     fn a_level_surface_is_in_full_light_and_no_side_is_black() {
         let rays = rays(-42.0, 50.0);
         assert_eq!(rays.len(), RAYS);
-        assert!((lit(&rays, Vec3::Y) - 1.1).abs() < 0.03);
+        assert!((lit(&rays, Vec3::Y) - 1.01).abs() < 0.03);
         for degrees in (0..360).step_by(10) {
             let side = Quat::from_rotation_y((degrees as f32).to_radians()) * Vec3::Z;
             let lit = lit(&rays, side);
-            assert!((0.35..1.15).contains(&lit), "{degrees}: {lit}");
+            assert!((0.32..1.06).contains(&lit), "{degrees}: {lit}");
         }
     }
 

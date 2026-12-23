@@ -44,7 +44,7 @@ fn behind(@builtin(vertex_index) index: u32) -> Behind {
 
 // The light the tone curve turns into this grey.
 fn light_of(grey: f32) -> f32 {
-    return select(grey + 0.04, sqrt(grey) * 0.4, grey < 0.04);
+    return select(grey + 0.02, sqrt(grey * 0.08), grey < 0.02);
 }
 
 // How much of a line one pixel wide is on this pixel, for lines at every whole number.
