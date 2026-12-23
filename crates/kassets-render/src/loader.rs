@@ -1,0 +1,444 @@
+//! Models read and prepared away from whoever asks. The last one asked for wins.
+//!
+//! Threads that live as long as the [`Loader`] share the work, so that nothing piles up:
+//!
+//! - one looks at what was asked for: which file it is, and whether it was already seen;
+//! - [`READERS`] read and prepare. A reading that has begun cannot be stopped, but it is given up
+//!   half way when another model is asked for. When all of them are held, the last model asked for
+//!   waits for the first to be free, and those asked for before it are never begun. A model already
+//!   seen still comes back at once;
+//! - one frees the models that nobody holds any more: giving back a gigabyte takes time too.
+//!
+//! The lock they share is only held to move small values, never while a disk or a model is worked
+//! on: this is what lets a window ask and look between two images.
+
+use std::any::Any;
+use std::collections::VecDeque;
+use std::ops::Deref;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
+use std::{fs, io, mem, thread};
+
+use kassets_core::facts::Facts;
+use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, read_model};
+
+use crate::Prepared;
+
+/// Each may hold all the memory a model is allowed.
+const READERS: usize = 3;
+
+/// The one of a main thread, where the command line reads the same models.
+const STACK: usize = 8 << 20;
+
+/// Reads models in the background. Dropping it waits for nothing: what is being read is given up.
+pub struct Loader {
+    shared: Arc<Shared>,
+}
+
+/// What a reading gives.
+pub struct Ready {
+    pub prepared: Prepared,
+    pub facts: Facts,
+}
+
+/// A model that was read. Cloning and dropping it cost nothing: the last one that holds it leaves
+/// it to a thread that frees it.
+#[derive(Clone)]
+pub struct Loaded(Arc<Held>);
+
+struct Held {
+    /// None once dropped.
+    ready: Option<Ready>,
+    memory: u64,
+    freed: Sender<Ready>,
+}
+
+/// Gives a model, or nothing when it stopped because the model was no longer wanted: the last
+/// argument says whether it still is.
+type Read =
+    dyn Fn(&Folder, &Path, &dyn Fn() -> bool) -> Option<Result<Ready, ReadError>> + Send + Sync;
+
+struct Shared {
+    state: Mutex<State>,
+    /// Something was asked for, is to be read, or the loader is dropped.
+    changed: Condvar,
+    read: Box<Read>,
+    wake: Box<dyn Fn() + Send + Sync>,
+    /// The bytes that the models seen may take.
+    memory: u64,
+    freed: Sender<Ready>,
+}
+
+#[derive(Default)]
+struct State {
+    want: Want,
+    /// The one of the last model asked for, until it is taken.
+    answer: Option<Result<Loaded, ReadError>>,
+    /// What the readers are at, wanted or not.
+    running: Vec<Key>,
+    /// The first one goes first.
+    seen: VecDeque<(Key, Loaded)>,
+    closed: bool,
+}
+
+/// What becomes of the last model asked for.
+#[derive(Default)]
+enum Want {
+    /// Nothing was asked for, or it was answered.
+    #[default]
+    Nothing,
+    Asked(Ask),
+    /// Which file it is, and whether it was seen, is being looked for.
+    Looking,
+    ToRead(Ask, Key),
+    Reading(Key),
+}
+
+struct Ask {
+    folder: Folder,
+    path: PathBuf,
+}
+
+/// What makes two readings the same.
+#[derive(Clone, PartialEq)]
+struct Key {
+    /// Textures are looked for in it.
+    folder: PathBuf,
+    /// The real path, or the one asked for when there is no such file.
+    file: PathBuf,
+    /// None when there is no such file.
+    version: Option<Version>,
+}
+
+/// The size of the file and its date, when the disk has dates.
+type Version = (u64, Option<SystemTime>);
+
+impl Loader {
+    /// The models seen stay within `memory` bytes. One that is larger is given and not kept.
+    ///
+    /// `wake` is called in another thread each time an answer is there: it should do no more than
+    /// tell the window to call [`Self::take`].
+    pub fn new(
+        limits: Limits,
+        memory: u64,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        Self::with_reader(memory, wake, move |folder, path, still_wanted| {
+            read(folder, path, &limits, still_wanted)
+        })
+    }
+
+    /// With another way to read, so that a test holds it as long as it wants. It returns nothing
+    /// only when its last argument, asked whether the model is still wanted, said no.
+    pub fn with_reader(
+        memory: u64,
+        wake: impl Fn() + Send + Sync + 'static,
+        read: impl Fn(&Folder, &Path, &dyn Fn() -> bool) -> Option<Result<Ready, ReadError>>
+        + Send
+        + Sync
+        + 'static,
+    ) -> io::Result<Self> {
+        let (freed, to_free) = mpsc::channel::<Ready>();
+        // It ends with the last model, which may outlive the loader.
+        spawn("free models", move || to_free.into_iter().for_each(drop))?;
+        // Made first: if a thread cannot be, dropping it ends the others.
+        let loader = Self {
+            shared: Arc::new(Shared {
+                state: Mutex::default(),
+                changed: Condvar::new(),
+                read: Box::new(read),
+                wake: Box::new(wake),
+                memory,
+                freed,
+            }),
+        };
+        let shared = loader.shared.clone();
+        spawn("find models", move || shared.look())?;
+        for _ in 0..READERS {
+            let shared = loader.shared.clone();
+            spawn("read models", move || shared.read())?;
+        }
+        Ok(loader)
+    }
+
+    /// Asks for a model of the folder, in place of the one asked for before: its answer will never
+    /// be given. Never waits.
+    pub fn ask(&self, folder: &Folder, path: &Path) {
+        let ask = Ask {
+            folder: folder.clone(),
+            path: path.to_owned(),
+        };
+        let mut state = self.shared.lock();
+        state.want = Want::Asked(ask);
+        state.answer = None;
+        self.shared.changed.notify_all();
+    }
+
+    /// The answer to the last model asked for, once, when it is there. Never waits.
+    pub fn take(&self) -> Option<Result<Loaded, ReadError>> {
+        self.shared.lock().answer.take()
+    }
+}
+
+impl Drop for Loader {
+    fn drop(&mut self) {
+        let mut state = self.shared.lock();
+        // A reader that is held keeps what is shared, and has no use for the models.
+        *state = State {
+            closed: true,
+            ..State::default()
+        };
+        self.shared.changed.notify_all();
+    }
+}
+
+fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    let thread = thread::Builder::new().name(name.into()).stack_size(STACK);
+    thread.spawn(work).map(drop)
+}
+
+fn read(
+    folder: &Folder,
+    path: &Path,
+    limits: &Limits,
+    still_wanted: &dyn Fn() -> bool,
+) -> Option<Result<Ready, ReadError>> {
+    let reading = match read_model(folder, path, limits) {
+        Ok(reading) => reading,
+        Err(error) => return Some(Err(error)),
+    };
+    if !still_wanted() {
+        return None;
+    }
+    Some(Facts::of(path, &reading, folder).map(|facts| Ready {
+        prepared: Prepared::new(folder, &reading.model, limits),
+        facts,
+    }))
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        // Nothing that can panic is done while it is held.
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits for what `take` finds in the state. None when the loader is dropped.
+    fn wait<T>(&self, take: impl Fn(&mut State) -> Option<T>) -> Option<T> {
+        let mut state = self.lock();
+        while !state.closed {
+            if let Some(found) = take(&mut state) {
+                return Some(found);
+            }
+            let woken = self.changed.wait(state);
+            state = woken.unwrap_or_else(PoisonError::into_inner);
+        }
+        None
+    }
+
+    /// The thread that says what has to be read.
+    fn look(&self) {
+        while let Some(ask) = self.wait(State::next_asked) {
+            // The disk may take its time.
+            let key = Key::of(&ask);
+            let mut state = self.lock();
+            // Something else was asked for meanwhile, or the loader was dropped.
+            if !matches!(state.want, Want::Looking) {
+                continue;
+            }
+            if let Some(loaded) = state.see_again(&key) {
+                state.want = Want::Nothing;
+                state.answer = Some(Ok(loaded));
+                drop(state);
+                (self.wake)();
+            } else if state.running.contains(&key) {
+                state.want = Want::Reading(key);
+            } else {
+                state.want = Want::ToRead(ask, key);
+                self.changed.notify_all();
+            }
+        }
+    }
+
+    /// A thread that reads.
+    fn read(&self) {
+        while let Some((ask, key)) = self.wait(State::next_to_read) {
+            let is_wanted = |state: &State| matches!(&state.want, Want::Reading(k) if *k == key);
+            let still_wanted = || {
+                let state = self.lock();
+                // What was just asked for may be this one again.
+                is_wanted(&state) || matches!(state.want, Want::Asked(_) | Want::Looking)
+            };
+            loop {
+                let read = || (self.read)(&ask.folder, &ask.path, &still_wanted);
+                let result = match catch_unwind(AssertUnwindSafe(read)) {
+                    Ok(result) => result,
+                    Err(cause) => Some(Err(panicked(&ask.path, &*cause))),
+                };
+                let result = result.map(|result| result.map(|ready| self.hold(ready)));
+
+                let mut state = self.lock();
+                let wanted = is_wanted(&state);
+                if result.is_none() && wanted {
+                    // Asked for again just after it was given up.
+                    continue;
+                }
+                state.running.retain(|running| *running != key);
+                if let Some(Ok(loaded)) = &result {
+                    state.keep(&key, loaded, wanted, self.memory);
+                }
+                if wanted {
+                    state.want = Want::Nothing;
+                    state.answer = result;
+                    drop(state);
+                    (self.wake)();
+                }
+                break;
+            }
+        }
+    }
+
+    fn hold(&self, ready: Ready) -> Loaded {
+        Loaded(Arc::new(Held {
+            memory: ready.prepared.memory(),
+            ready: Some(ready),
+            freed: self.freed.clone(),
+        }))
+    }
+}
+
+impl State {
+    fn next_asked(&mut self) -> Option<Ask> {
+        match mem::replace(&mut self.want, Want::Looking) {
+            Want::Asked(ask) => Some(ask),
+            other => {
+                self.want = other;
+                None
+            }
+        }
+    }
+
+    fn next_to_read(&mut self) -> Option<(Ask, Key)> {
+        match mem::take(&mut self.want) {
+            Want::ToRead(ask, key) => {
+                self.want = Want::Reading(key.clone());
+                self.running.push(key.clone());
+                Some((ask, key))
+            }
+            other => {
+                self.want = other;
+                None
+            }
+        }
+    }
+
+    fn see_again(&mut self, key: &Key) -> Option<Loaded> {
+        let at = self.seen.iter().position(|(seen, _)| seen == key)?;
+        let entry = self.seen.remove(at)?;
+        let loaded = entry.1.clone();
+        self.seen.push_back(entry);
+        Some(loaded)
+    }
+
+    /// Keeps a model within the memory allowed. One that was read for nothing is kept too, in case
+    /// it is asked for again, but goes before all those that were seen.
+    fn keep(&mut self, key: &Key, loaded: &Loaded, wanted: bool, memory: u64) {
+        let same = |seen: &Key| seen.folder == key.folder && seen.file == key.file;
+        let known = self.seen.iter().any(|(seen, _)| same(seen));
+        if self.closed || (known && !wanted) {
+            return;
+        }
+        self.seen.retain(|(seen, _)| !same(seen));
+        if key.version.is_none() || loaded.0.memory > memory {
+            return;
+        }
+        let entry = (key.clone(), loaded.clone());
+        if wanted {
+            self.seen.push_back(entry);
+        } else {
+            self.seen.push_front(entry);
+        }
+        let mut held: u64 = self.seen.iter().map(|(_, seen)| seen.0.memory).sum();
+        while held > memory {
+            let Some((_, oldest)) = self.seen.pop_front() else {
+                break;
+            };
+            held -= oldest.0.memory;
+        }
+    }
+}
+
+impl Key {
+    fn of(ask: &Ask) -> Self {
+        let found = ask.folder.locate(&ask.path).ok().and_then(|file| {
+            let about = fs::metadata(&file).ok()?;
+            Some((file, (about.len(), about.modified().ok())))
+        });
+        // The reader will say what is wrong with one that is not found.
+        let (file, version) = match found {
+            Some((file, version)) => (file, Some(version)),
+            None => (ask.path.clone(), None),
+        };
+        Self {
+            folder: ask.folder.root().to_owned(),
+            file,
+            version,
+        }
+    }
+}
+
+/// A reader that panics is a mistake of Kassets, told as an error of the file it was reading.
+fn panicked(file: &Path, cause: &(dyn Any + Send)) -> ReadError {
+    let text = cause.downcast_ref::<String>().map(String::as_str);
+    let text = text.or_else(|| cause.downcast_ref::<&str>().copied());
+    // It may hold text of the file.
+    let text: String = text
+        .unwrap_or("no reason given")
+        .chars()
+        .take(200)
+        .collect();
+    let text = text.replace(|c: char| c.is_control(), " ");
+    ReadError {
+        file: file.to_owned(),
+        kind: ReadErrorKind::Damaged,
+        place: String::new(),
+        what: format!("Kassets failed while reading it: {text}"),
+    }
+}
+
+impl Deref for Loaded {
+    type Target = Ready;
+
+    fn deref(&self) -> &Ready {
+        let ready = self.0.ready.as_ref();
+        ready.expect("only taken when it is dropped")
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some(ready) = self.ready.take() {
+            // The thread that frees lasts as long as someone can send to it.
+            let _ = self.freed.send(ready);
+        }
+    }
+}
+
+impl Prepared {
+    /// The bytes held by the geometry and the decoded pictures.
+    fn memory(&self) -> u64 {
+        fn of<T>(list: &Vec<T>) -> usize {
+            list.capacity() * size_of::<T>()
+        }
+        let shapes = self.shapes.iter();
+        let shapes = shapes.map(|shape| of(&shape.vertices) + of(&shape.triangles));
+        let levels = self.pictures.iter().flat_map(|picture| &picture.levels);
+        let lists = of(&self.shapes) + of(&self.places) + of(&self.pieces) + of(&self.materials);
+        (lists + shapes.sum::<usize>() + levels.map(of).sum::<usize>()) as u64
+    }
+}
+
+#[cfg(test)]
+mod tests;
