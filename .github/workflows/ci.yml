@@ -1,0 +1,168 @@
+# The checks of every change. `verify` is the one to look at before a merge: it always runs, and it
+# is green only when everything that had to run is.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, "next/**"]
+
+# A push replaces the run of the same pull request. A push to a base branch never does: each of
+# those runs looks only at its own changes, so a lost one would leave some unchecked.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # An incremental build is only written here, never reused.
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  # What takes seconds, in one job: a job is billed by the started minute. A check that fails does
+  # not hide the others.
+  quick:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      core: ${{ steps.scope.outputs.core }}
+      window: ${{ steps.scope.outputs.window }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: What has to be built
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # A pull request is checked out merged into its base, which is the first parent.
+          if [ "$EVENT" = pull_request ]; then base=HEAD^1; else base=$BEFORE; fi
+          scope=$(tools/ci-scope.sh "$base" HEAD)
+          # Once merged, a change of the core is also tried with the crates that use it.
+          if [ "$scope" = core ] && [ "$EVENT" = push ]; then scope=all; fi
+          echo "to build: $scope"
+          {
+            [ "$scope" = none ] && echo core=false || echo core=true
+            [ "$scope" = all ] && echo window=true || echo window=false
+          } >>"$GITHUB_OUTPUT"
+      - name: Pull request title
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # Read now rather than from the event, so that a corrected title passes on a re-run.
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .title >"$RUNNER_TEMP/title"
+          tools/private-check.sh "$RUNNER_TEMP/title"
+          tools/commit-message.sh "$RUNNER_TEMP/title"
+      - name: Commit messages
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: tools/commit-message.sh --range HEAD^1..HEAD^2
+      - name: Private data
+        if: ${{ !cancelled() }}
+        run: tools/private-check.sh --tree
+      - name: Tests of the scripts
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          for test in tools/*-test.sh; do echo "$test"; "$test" || status=1; done
+          exit $status
+      - name: Format
+        if: ${{ !cancelled() }}
+        run: |
+          rustup toolchain install
+          cargo fmt --all --check
+
+  # Ubuntu 22.04 from here on: what is built there starts on older systems too.
+  core:
+    needs: quick
+    if: needs.quick.outputs.core == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: core
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy
+        run: cargo clippy --locked -p kassets-core --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked -p kassets-core
+
+  window:
+    needs: quick
+    if: needs.quick.outputs.window == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: window
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy
+        run: cargo clippy --locked --workspace --exclude kassets-core --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked --workspace --exclude kassets-core
+
+  verify:
+    needs: [quick, core, window]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: How long each job took
+        # The summary is a comfort: the answer is the next step's.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo '| Job | Result | Time | Billed | Failed at |'
+            echo '|---|---|---|---|---|'
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '
+              .jobs[] | select(.name != "verify")
+              | (if .conclusion == "skipped" or .completed_at == null then null
+                 else (.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601) end) as $s
+              | "| \(.name) | \(.conclusion // .status) | "
+                + (if $s == null then "– | –" else "\($s / 60 | floor) min \($s % 60) s | \($s / 60 | ceil) min" end)
+                + " | \([.steps[]? | select(.conclusion == "failure") | .name] | join(", ")) |"'
+            echo
+            echo 'This job adds its own minute.'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Everything that had to run is green
+        env:
+          QUICK: ${{ needs.quick.result }}
+          CORE: ${{ needs.core.result }}
+          CORE_NEEDED: ${{ needs.quick.outputs.core }}
+          WINDOW: ${{ needs.window.result }}
+          WINDOW_NEEDED: ${{ needs.quick.outputs.window }}
+        run: |
+          status=0
+          check() { # <job> <result> <needed>
+            if [ "$2" = success ]; then return; fi
+            # A job may be missing only when it was explicitly found useless.
+            if [ "$2" = skipped ] && [ "$3" = false ]; then echo "$1: nothing to build"; return; fi
+            echo "::error::$1: $2"; status=1
+          }
+          check quick "$QUICK" true
+          check core "$CORE" "$CORE_NEEDED"
+          check window "$WINDOW" "$WINDOW_NEEDED"
+          exit $status
