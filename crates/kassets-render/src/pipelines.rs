@@ -108,7 +108,7 @@ impl Layouts {
         };
         let compare = BindingType::Sampler(wgpu::SamplerBindingType::Comparison);
         let layout = |label, entries: &[BindingType]| {
-            let entries: Vec<_> = (0..)
+            let entries: Vec<_> = (0_u32..)
                 .zip(entries)
                 .map(|(binding, &ty)| wgpu::BindGroupLayoutEntry {
                     binding,

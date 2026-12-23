@@ -327,7 +327,7 @@ impl Surface {
         }
         self.normals = normals;
         self.tangents = Vec::new();
-        for (first, triangle) in (0..).step_by(3).zip(&mut self.triangles) {
+        for (first, triangle) in (0_u32..).step_by(3).zip(&mut self.triangles) {
             *triangle = [first, first + 1, first + 2];
         }
     }
@@ -380,7 +380,7 @@ pub(crate) fn tree(raw: Vec<RawPart>) -> Result<Vec<Part>, usize> {
     }
     let mut parts: Vec<Part> = Vec::new();
     let mut ranks = Ranks::default();
-    let mut new_index = vec![None; raw.len()];
+    let mut new_index: Vec<Option<usize>> = vec![None; raw.len()];
     for (index, part) in raw.into_iter().enumerate() {
         if !shows[index] {
             continue;

@@ -226,7 +226,7 @@ pub(crate) fn bind(
     layout: &wgpu::BindGroupLayout,
     resources: Vec<wgpu::BindingResource>,
 ) -> wgpu::BindGroup {
-    let entries: Vec<_> = (0..)
+    let entries: Vec<_> = (0_u32..)
         .zip(resources)
         .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
         .collect();
@@ -259,7 +259,7 @@ fn texture(
         view_formats: &[],
         texture_binding_view_dimension: None,
     });
-    for (level, bytes) in (0..).zip(&pixels.levels[first..]) {
+    for (level, bytes) in (0_u32..).zip(&pixels.levels[first..]) {
         let (width, height) = pixels.size(first + level as usize);
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
