@@ -4,16 +4,20 @@ use std::path::Path;
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Instant;
 
-use glam::{Mat4, Vec3};
-use kassets_core::model::{Bounds, Channel, Material, Transparency};
+use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
+use kassets_core::model::{Bounds, Channel, Material, Surface, Transparency};
 use kassets_core::{Folder, Limits, Model, read_model};
 use kassets_render::{
-    Background, COLOR_FORMAT, Camera, Filter, Gpu, Picture, Prepared, Renderer, Request, View,
+    Background, COLOR_FORMAT, Camera, EyeLevel, Filter, Gpu, Picture, Prepared, Renderer, Request,
+    View, Viewpoint,
 };
 
 use crate::compare::{self, Difference};
 use crate::gpu;
 use crate::shapes::{block, map, model, prepare, quad, sphere, texture, wide_texture};
+
+/// A grey that is lit is lighter than this.
+const BLACK: u8 = 40;
 
 fn chair() -> Prepared {
     let folder = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
@@ -38,6 +42,17 @@ static SHARED: LazyLock<Mutex<Renderer>> = LazyLock::new(|| Mutex::new(renderer(
 fn draw(prepared: &Prepared, request: &Request) -> Picture {
     let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
     draw_with(&mut shared, prepared, request)
+}
+
+/// Several pictures of one model, whose light is only looked for once.
+fn draw_each(prepared: &Prepared, requests: impl IntoIterator<Item = Request>) -> Vec<Picture> {
+    let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+    let scene = shared.upload(prepared).unwrap();
+    assert_eq!(scene.findings, []);
+    let requests = requests.into_iter();
+    requests
+        .map(|request| shared.picture(&scene, &request).unwrap())
+        .collect()
 }
 
 fn draw_with(renderer: &mut Renderer, prepared: &Prepared, request: &Request) -> Picture {
@@ -341,6 +356,165 @@ fn a_transparent_background_keeps_only_the_model_and_its_shadow() {
     let shadow = seen(&with, |alpha| (20..255).contains(&alpha));
     let edges = seen(&without, |alpha| (20..255).contains(&alpha));
     assert!(shadow > edges + 1000, "{shadow} {edges}");
+}
+
+/// Leaves bend the normals of their cards, which then are lit as something that faces the way the
+/// normals point.
+#[test]
+fn a_card_with_bent_normals_is_lit_from_both_sides() {
+    let center = Vec3::new(0.0, 0.5, 0.0);
+    let leaf = Material {
+        double_sided: true,
+        roughness: 1.0,
+        ..grey(0.5)
+    };
+    // In front of the card, then behind it.
+    let seen = |mut card: Surface, normal: Vec3| {
+        card.normals = vec![normal; 4];
+        let requests = [0.0, 180.0].map(|yaw| {
+            let mut camera = in_front(center, 3.0);
+            (camera.yaw, camera.pitch) = (yaw, 30.0);
+            let mut request = Request::new(camera, 65, 65);
+            request.shadow = false;
+            request
+        });
+        let pictures = draw_each(&prepare(&model([(card, leaf.clone())])), requests);
+        [0, 1].map(|side: usize| pixel(&pictures[side], 32, 32)[1])
+    };
+    for lean in [-0.5, 0.5] {
+        let normal = Vec3::new(0.0, 1.0, lean).normalize();
+        let bent = seen(quad(center, Vec3::X * 0.3, Vec3::Y * 0.3), normal);
+        let up = normal.cross(Vec3::X) * 0.3;
+        let facing = seen(quad(center, Vec3::X * 0.3, up), normal);
+        println!("leaning by {lean}: {bent:?}, and {facing:?} when the card faces that way");
+        let near = bent.iter().zip(facing).all(|(a, b)| a.abs_diff(b) <= 4);
+        assert!(near, "{lean}: {bent:?} {facing:?}");
+    }
+}
+
+#[test]
+fn a_cloth_seen_from_behind_is_lit_as_its_front() {
+    // Half of a tube: its edges are seen from their side.
+    const STEPS: u16 = 12;
+    let mut cloth = Surface {
+        uv_sets: vec![Vec::new()],
+        ..Surface::default()
+    };
+    for step in 0..=STEPS {
+        let share = f32::from(step) / f32::from(STEPS);
+        let (sin, cos) = (share * std::f32::consts::PI).sin_cos();
+        for height in [0.0, 0.8] {
+            cloth
+                .positions
+                .push(Vec3::new(-cos * 0.4, height, sin * 0.4));
+            cloth.normals.push(Vec3::new(-cos, 0.0, sin));
+            cloth.uv_sets[0].push(Vec2::new(share, height));
+        }
+        if step < STEPS {
+            let at = u32::from(step) * 2;
+            cloth.triangles.push([at, at + 2, at + 3]);
+            cloth.triangles.push([at, at + 3, at + 1]);
+        }
+    }
+    let mut turned = cloth.clone();
+    for normal in &mut turned.normals {
+        *normal = -*normal;
+    }
+    for triangle in &mut turned.triangles {
+        triangle.swap(1, 2);
+    }
+    let material = Material {
+        double_sided: true,
+        ..grey(0.6)
+    };
+    let yaws = [0.0, 60.0, 90.0, 120.0, 180.0, 250.0];
+    let [cloth, turned] = [cloth, turned].map(|surface| {
+        let prepared = prepare(&model([(surface, material.clone())]));
+        let bounds = prepared.bounds.unwrap();
+        let from = |yaw| Request::new(Camera::framing(&bounds, yaw, 12.0, 1.0), 256, 256);
+        draw_each(&prepared, yaws.map(from))
+    });
+    for ((yaw, cloth), turned) in yaws.iter().zip(&cloth).zip(&turned) {
+        let difference = Difference::between(cloth, turned).unwrap();
+        println!("the cloth from {yaw}: {difference}");
+        assert!(difference.is_tolerated(), "from {yaw}: {difference}");
+    }
+}
+
+/// Cards turned every way in a ball, with normals that go out of it.
+fn bush() -> Model {
+    const LEAVES: u16 = 260;
+    let center = Vec3::new(0.0, 0.55, 0.0);
+    let mut leaves = Surface {
+        uv_sets: vec![Vec::new()],
+        ..Surface::default()
+    };
+    for leaf in 0..LEAVES {
+        let leaf = f32::from(leaf);
+        let y = 1.0 - (2.0 * leaf + 1.0) / f32::from(LEAVES);
+        let (sin, cos) = (leaf * 2.4).sin_cos();
+        let level = (1.0 - y * y).sqrt();
+        let away = 0.3 + 0.2 * (leaf * 0.618_034).fract();
+        let middle = center + Vec3::new(level * cos, y, level * sin) * away;
+        let turn = Quat::from_euler(EulerRot::YXZ, leaf * 1.7, leaf * 2.9, leaf * 0.7);
+        let card = quad(middle, turn * Vec3::X * 0.05, turn * Vec3::Y * 0.08);
+        let first = leaves.positions.len() as u32;
+        let out = card.positions.iter().map(|&at| (at - center).normalize());
+        leaves.normals.extend(out);
+        leaves.positions.extend(card.positions);
+        leaves.uv_sets[0].extend(&card.uv_sets[0]);
+        let triangles = card.triangles.iter();
+        leaves
+            .triangles
+            .extend(triangles.map(|triangle| triangle.map(|index| index + first)));
+    }
+    let material = Material {
+        double_sided: true,
+        roughness: 1.0,
+        ..grey(0.6)
+    };
+    model([(leaves, material)])
+}
+
+#[test]
+fn a_bush_of_cards_has_no_black_leaf() {
+    let prepared = prepare(&bush());
+    let bounds = prepared.bounds.unwrap();
+    let mut views = View::ALL.map(Viewpoint::Side).to_vec();
+    views.push(Viewpoint::EyeLevel(EyeLevel::default()));
+    let requests = views.iter().map(|view| {
+        let mut request = Request::new(view.camera(&bounds, 1.0), 256, 256);
+        request.background = Background::Transparent;
+        request
+    });
+    let mut black = Vec::new();
+    for (view, picture) in views.iter().zip(draw_each(&prepared, requests)) {
+        let mut leaves: Vec<u8> = picture
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|pixel| pixel[3] == 255)
+            .map(|pixel| pixel[1])
+            .collect();
+        leaves.sort_unstable();
+        let at = |share: usize| leaves[leaves.len() * share / 100];
+        let share = leaves.partition_point(|&value| value < BLACK) as f32 / leaves.len() as f32;
+        println!(
+            "{view:?}: {share} is black; the darkest {}, 1% {}, 5% {}, 25% {}, half {}, 95% {}",
+            leaves[0],
+            at(1),
+            at(5),
+            at(25),
+            at(50),
+            at(95)
+        );
+        // Deep in the bush the leaves cross each other: a few points are in a true shadow.
+        if share > 0.04 {
+            black.push((view, share));
+        }
+    }
+    assert!(black.is_empty(), "black leaves: {black:?}");
 }
 
 /// Metal then plastic from smooth to rough, glass, bumps and a cutout.
