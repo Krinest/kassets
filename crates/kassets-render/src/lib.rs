@@ -8,11 +8,14 @@
 //! 3. [`Renderer::draw`] draws a [`Request`] of it, in a texture given by the caller. Turning the
 //!    camera costs only this one.
 //!
+//! A [`Loader`] does the first step in the background, from the file on.
+//!
 //! When the device is lost, the renderer and its scenes are dropped. A new renderer takes the same
 //! [`Prepared`] and gives the same pictures.
 
 mod camera;
 mod gpu;
+mod loader;
 mod offscreen;
 mod pipelines;
 mod pixels;
@@ -25,6 +28,7 @@ mod studio;
 
 pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use gpu::{Driver, Error, Gpu};
+pub use loader::{Loaded, Loader, Ready};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
 pub use prepared::Prepared;
 pub use renderer::Renderer;

@@ -34,6 +34,12 @@ a layer, never notions of the code.
 8. **The same things in the window and on the command line**, except what only makes sense for a
    script.
 
+How rule 6 is kept: the `Loader` of `kassets-render` reads and prepares with a fixed number of
+threads. What is no longer wanted is given up as soon as it can be, and when all the threads are
+held only the last model asked for waits. The last models seen are kept within a limit in bytes, by
+their real path, date and size, and by the opened folder. Whoever draws never frees a model: that
+takes time too.
+
 ## Words
 
 | Word | Meaning |
