@@ -28,6 +28,9 @@ The library that reads FBX is written in C. It checks the bounds of what it read
 memory through a counter. What it gives is checked again before it is used. Its version is exact:
 read the options of `fbx/mod.rs` again before changing it.
 
+It is built with `UFBX_ENABLE_ERROR_STACK` (`.cargo/config.toml`), to say which check failed and where.
+It does not see that a text file ends inside a block: Kassets checks it.
+
 A few of its loops grow with the square of a list, so a file of a megabyte could keep it for hours,
 and it cannot be stopped from outside. It works in a thread of its own. After 60 seconds the file is
 refused and the thread is left to itself: the command ends, and the thread with it; the window keeps

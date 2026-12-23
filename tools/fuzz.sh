@@ -20,7 +20,7 @@ for kind in fbx glb gltf; do echo "seeds of $kind: $(find "$seeds/$kind" -type f
 rustup toolchain install "$nightly" --profile minimal
 cargo install --locked --quiet cargo-fuzz --version 0.13.2
 export CC_x86_64_unknown_linux_gnu=clang
-export CFLAGS_x86_64_unknown_linux_gnu="-fsanitize=address,fuzzer-no-link -fno-omit-frame-pointer"
+export CFLAGS_x86_64_unknown_linux_gnu="-DUFBX_ENABLE_ERROR_STACK -fsanitize=address,fuzzer-no-link -fno-omit-frame-pointer"
 
 cd crates/kassets-core
 found=0

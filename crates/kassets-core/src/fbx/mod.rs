@@ -41,6 +41,9 @@ use crate::textures::Draft;
 /// The library asks for memory by large pieces: a file that needs more of them is a trap.
 const MOST_ALLOCATIONS: usize = 1_000_000;
 
+/// How a binary file starts. The others are text.
+const BINARY: &[u8] = b"Kaydara FBX Binary";
+
 /// The one of a main thread, whichever thread asks.
 const STACK: usize = 8 << 20;
 
@@ -89,6 +92,9 @@ fn read_here(
         };
         clean.map_or(Err(problem), |clean| load(&clean, limits))
     })?;
+    if !bytes.starts_with(BINARY) && text::is_cut(bytes) {
+        return Err(Problem::damaged("", "the file is cut"));
+    }
     let held = scene.metadata.result_memory_used as u64;
     let mut reader = Reader {
         scene: &scene,

@@ -1,0 +1,3 @@
+# The library that reads FBX only says which of its checks failed when it is built for it.
+[env]
+CFLAGS = "-DUFBX_ENABLE_ERROR_STACK"
