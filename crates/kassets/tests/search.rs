@@ -1,5 +1,7 @@
 //! `ka search`, through the real binary, on folders written here.
 
+// The helpers about the content of a model are of no use here: none is opened.
+#[allow(dead_code)]
 mod common;
 
 use std::ffi::OsStr;
