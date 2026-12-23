@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 
+# The pixels of the screen. The interface has half of them on each side.
 WIDTH, HEIGHT = 1280, 800
 TICKS = os.sysconf("SC_CLK_TCK")
 
@@ -110,6 +111,7 @@ def main(binary, folder):
     config.write_text(
         "xwayland disable\n"
         f"output * mode --custom {WIDTH}x{HEIGHT}@60Hz\n"
+        "output * scale 2\n"
         "default_border none\n"
     )
     no_screen = {
@@ -150,7 +152,10 @@ def turn(binary, folder, home, environment, sway):
     # There before the window, as the mouse of a real machine.
     mouse = Mouse(str(display))
     start = time.monotonic()
-    window = subprocess.Popen([binary], env=environment | {"KASSETS_TIMES": "1"})
+    said = pathlib.Path(home, "window.log")
+    with open(said, "w") as errors:
+        timed = environment | {"KASSETS_TIMES": "1"}
+        window = subprocess.Popen([binary], env=timed, stderr=errors)
 
     def ticks():
         if window.poll() is not None:
@@ -212,9 +217,10 @@ def turn(binary, folder, home, environment, sway):
         if shot("released") != turned:
             fail("the object still turns once the mouse is released")
 
-        # Twice the pixels for each length: the picture stays sharp, which is for the eye to see.
-        ask("output", "*", "scale", "2")
-        shot("scale-2")
+        # As many pixels as the screen has: with those of the interface, it would be blurred.
+        drawn = [line for line in said.read_text().splitlines() if line.startswith("picture: ")]
+        if not drawn or f" {WIDTH} x {HEIGHT} " not in drawn[-1]:
+            fail(f"the model is not drawn in the pixels of the screen: {drawn[-1:]}")
 
         ask('[app_id="kassets"]', "kill")
         code = window.wait(timeout=20)
@@ -223,6 +229,7 @@ def turn(binary, folder, home, environment, sway):
         print("closed")
     finally:
         window.kill()
+        print(said.read_text())
 
 
 main(sys.argv[1], pathlib.Path(sys.argv[2]))
