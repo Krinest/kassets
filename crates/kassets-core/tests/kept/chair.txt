@@ -1,0 +1,30 @@
+model: parts 11, triangles 29096, size 0.684 1.057 0.671
+group chair
+part chair/frame: mesh frame, triangles 7016, size 0.617 0.703 0.644, pivot 0.000 0.000 0.000, materials plastic painted_metal brushed_metal
+part chair/frame/armrest_left: mesh armrest_left, triangles 1620, size 0.270 0.293 0.256, pivot 0.100 0.390 -0.010, materials plastic painted_metal rubber
+part chair/frame/armrest_right: mesh armrest_right, triangles 1620, size 0.270 0.293 0.256, pivot -0.100 0.390 -0.010, materials plastic painted_metal rubber
+part chair/frame/back: mesh back, triangles 4608, size 0.456 0.538 0.196, pivot 0.000 0.785 -0.272, materials fabric plastic
+part chair/frame/caster_1: mesh caster, triangles 1680, size 0.071 0.084 0.062, pivot 0.000 0.077 0.305, materials plastic brushed_metal rubber
+part chair/frame/caster_2: mesh caster, triangles 1680, size 0.070 0.084 0.056, pivot 0.290 0.077 0.094, materials plastic brushed_metal rubber
+part chair/frame/caster_3: mesh caster, triangles 1680, size 0.054 0.084 0.070, pivot 0.179 0.077 -0.247, materials plastic brushed_metal rubber
+part chair/frame/caster_4: mesh caster, triangles 1680, size 0.061 0.084 0.071, pivot -0.179 0.077 -0.247, materials plastic brushed_metal rubber
+part chair/frame/caster_5: mesh caster, triangles 1680, size 0.067 0.084 0.049, pivot -0.290 0.077 0.094, materials plastic brushed_metal rubber
+part chair/frame/gas_lift: mesh gas_lift, triangles 1224, size 0.057 0.292 0.057, pivot 0.000 0.060 0.000, materials plastic brushed_metal
+part chair/frame/seat: mesh seat, triangles 4608, size 0.513 0.108 0.485, pivot 0.000 0.418 0.000, materials fabric plastic
+material plastic: color 1.000 1.000 1.000, metallic 0.000, roughness 1.000, maps base_color=plastic_basecolor.Rgb metallic=plastic_roughness.Blue roughness=plastic_roughness.Green normal=plastic_normal.Rgb
+material painted_metal: color 1.000 1.000 1.000, metallic 0.000, roughness 1.000, maps base_color=painted_metal_basecolor.Rgb metallic=painted_metal_roughness.Blue roughness=painted_metal_roughness.Green normal=painted_metal_normal.Rgb
+material rubber: color 0.030 0.031 0.034, metallic 0.000, roughness 0.620, maps none
+material fabric: color 1.000 1.000 1.000, metallic 0.000, roughness 1.000, maps base_color=fabric_basecolor.Rgb metallic=fabric_roughness.Blue roughness=fabric_roughness.Green normal=fabric_normal.Rgb
+material brushed_metal: color 1.000 1.000 1.000, metallic 1.000, roughness 1.000, maps base_color=brushed_metal_basecolor.Rgb metallic=brushed_metal_roughness.Blue roughness=brushed_metal_roughness.Green normal=brushed_metal_normal.Rgb
+texture plastic_normal: 119199 bytes inside the model
+texture plastic_basecolor: 38207 bytes inside the model
+texture plastic_roughness: 53412 bytes inside the model
+texture painted_metal_normal: 29436 bytes inside the model
+texture painted_metal_basecolor: 19005 bytes inside the model
+texture painted_metal_roughness: 33170 bytes inside the model
+texture fabric_normal: 3496 bytes inside the model
+texture fabric_basecolor: 143370 bytes inside the model
+texture fabric_roughness: 14377 bytes inside the model
+texture brushed_metal_normal: 7007 bytes inside the model
+texture brushed_metal_basecolor: 8010 bytes inside the model
+texture brushed_metal_roughness: 13898 bytes inside the model

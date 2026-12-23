@@ -1,0 +1,407 @@
+//! What a model is, whatever file it comes from. The renderer and the command line know only this.
+//!
+//! # Space
+//!
+//! Metres, right-handed, Y up, the front towards +Z: someone who looks at the front of a model has
+//! its +X on their right. A reader converts to it, so that nothing after it asks where a model
+//! comes from. The corners of a triangle turn counter-clockwise when its front is seen.
+//!
+//! # Pictures
+//!
+//! Texture coordinates start at the upper left corner of the picture, and V goes down. Colours are
+//! linear in the materials; the pictures of [`Material::base_color_map`] and
+//! [`Material::emissive_map`] are in sRGB, and all the others hold plain numbers. In a normal map,
+//! green goes up (OpenGL).
+//!
+//! # What is missing
+//!
+//! Normals are always there: a reader computes them when the file has none. Tangents are there only
+//! when the file has them. The core does not compute them: only a surface with a normal map needs
+//! any, and the renderer derives them from the positions and the texture coordinates.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use glam::{Affine2, Mat4, Vec2, Vec3, Vec4};
+
+/// Farther than this, in metres, a place is a mistake. The square of it is still a number.
+pub(crate) const FARTHEST: f32 = 1e12;
+
+/// A model as it was opened. Parts, meshes, materials and textures name each other by their index.
+#[derive(Clone, Debug, Default)]
+pub struct Model {
+    /// The tree of the parts, each one after its parent.
+    pub parts: Vec<Part>,
+    pub meshes: Vec<Mesh>,
+    pub materials: Vec<Material>,
+    pub textures: Vec<Texture>,
+}
+
+/// An object of the model. One without a mesh only holds others together.
+///
+/// What holds nothing to show (a light, a camera, a bone, an empty) is not a part.
+#[derive(Clone, Debug)]
+pub struct Part {
+    /// Empty when the file gives none. Not unique: see [`Model::part_path`].
+    pub name: String,
+    /// From 1, among the parts of the same name under the same parent.
+    pub rank: usize,
+    pub parent: Option<usize>,
+    /// From the space of this part to the one of its parent. The pivot is the origin of the space
+    /// of the part.
+    pub local: Mat4,
+    /// From the space of this part to the one of the model.
+    pub world: Mat4,
+    /// Several parts may share one mesh.
+    pub mesh: Option<usize>,
+}
+
+impl Part {
+    /// The point the part turns around, in the space of the model.
+    pub fn pivot(&self) -> Vec3 {
+        self.world.w_axis.truncate()
+    }
+
+    /// Whether the part is seen as in a mirror: the corners of its triangles then turn clockwise.
+    pub fn is_mirrored(&self) -> bool {
+        self.world.determinant() < 0.0
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Mesh {
+    pub name: String,
+    /// One for each material. None when nothing of the mesh could be read.
+    pub surfaces: Vec<Surface>,
+}
+
+/// The triangles of a mesh that have the same material. The lists of vertices have the same length.
+#[derive(Clone, Debug, Default)]
+pub struct Surface {
+    /// None for a neutral material.
+    pub material: Option<usize>,
+    pub positions: Vec<Vec3>,
+    /// Of length 1.
+    pub normals: Vec<Vec3>,
+    /// Empty when the file has none. `w` is 1 or -1: the bitangent is `normal × tangent * w`.
+    pub tangents: Vec<Vec4>,
+    /// The sets of texture coordinates, none of them when the file has none.
+    pub uv_sets: Vec<Vec<Vec2>>,
+    /// Every index is one of a vertex.
+    pub triangles: Vec<[u32; 3]>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Material {
+    /// Empty when the file gives none. Not unique: see [`Model::material_key`].
+    pub name: String,
+    /// From 1, among the materials of the same name.
+    pub rank: usize,
+    /// Every value multiplies the picture of the same role.
+    pub base_color: Vec3,
+    pub base_color_map: Option<Map>,
+    /// 1 when nothing is seen through.
+    pub opacity: f32,
+    pub opacity_map: Option<Map>,
+    /// What is done with the opacity.
+    pub transparency: Transparency,
+    /// How much light goes through, as through glass: the colour tints it, reflections stay.
+    pub transmission: f32,
+    pub metallic: f32,
+    pub metallic_map: Option<Map>,
+    pub roughness: f32,
+    pub roughness_map: Option<Map>,
+    pub normal_map: Option<Map>,
+    /// How strong the normal map is.
+    pub normal_scale: f32,
+    pub occlusion_map: Option<Map>,
+    /// How strong the occlusion map is.
+    pub occlusion_strength: f32,
+    /// May be over 1.
+    pub emissive: Vec3,
+    pub emissive_map: Option<Map>,
+    /// Whether the back of the triangles is seen too.
+    pub double_sided: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Transparency {
+    /// The opacity is ignored.
+    Opaque,
+    /// A point is there or not: it is when the opacity is at least this.
+    Cutout(f32),
+    /// The opacity mixes the surface with what is behind it.
+    Blend,
+}
+
+impl Default for Material {
+    /// The neutral material: light grey, neither smooth nor metallic.
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            rank: 1,
+            base_color: Vec3::splat(0.6),
+            base_color_map: None,
+            opacity: 1.0,
+            opacity_map: None,
+            transparency: Transparency::Opaque,
+            transmission: 0.0,
+            metallic: 0.0,
+            metallic_map: None,
+            roughness: 0.7,
+            roughness_map: None,
+            normal_map: None,
+            normal_scale: 1.0,
+            occlusion_map: None,
+            occlusion_strength: 1.0,
+            emissive: Vec3::ZERO,
+            emissive_map: None,
+            double_sided: false,
+        }
+    }
+}
+
+/// A picture in the role it has in a material.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Map {
+    pub texture: usize,
+    /// One picture may hold several roles, each in its channel.
+    pub channel: Channel,
+    /// The set of texture coordinates. A surface may not have it.
+    pub uv_set: usize,
+    /// From the coordinates of the surface to those of the picture.
+    pub uv_transform: Affine2,
+    /// What is seen past the edges of the picture, along U and along V.
+    pub wrap: [Wrap; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Channel {
+    /// Red, green and blue together: a colour or a direction.
+    Rgb,
+    Red,
+    Green,
+    Blue,
+    Alpha,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wrap {
+    Repeat,
+    Mirror,
+    /// The last pixel goes on.
+    Clamp,
+}
+
+/// A picture. It is not decoded here: what it holds is not known to be a picture.
+#[derive(Clone, Debug)]
+pub struct Texture {
+    /// Empty when the file gives none.
+    pub name: String,
+    pub source: TextureSource,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextureSource {
+    /// The real path of a file of the opened folder.
+    File(PathBuf),
+    /// The bytes of the picture file, held by the model.
+    Embedded(Vec<u8>),
+    /// What the model names, as it is written, when there is no file to read there.
+    Missing(String),
+}
+
+/// A box, its sides along the axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bounds {
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+impl Bounds {
+    pub fn size(&self) -> Vec3 {
+        self.max - self.min
+    }
+
+    fn around(points: impl Iterator<Item = Vec3>) -> Option<Self> {
+        points.map(|p| Self { min: p, max: p }).reduce(Self::and)
+    }
+
+    fn and(self, other: Self) -> Self {
+        Self {
+            min: self.min.min(other.min),
+            max: self.max.max(other.max),
+        }
+    }
+}
+
+impl Model {
+    /// What identifies a part once the model has been exported again: the names from the root,
+    /// `chair/frame/caster_1`.
+    ///
+    /// Among parts of the same name under the same parent, the second one is `name#2`; a part
+    /// without a name is `#1`, `#2`… The order of those is the one of the file. In a name, `~`, `/`
+    /// and `#` are written `~0`, `~1` and `~2`.
+    pub fn part_path(&self, part: usize) -> String {
+        let mut steps = Vec::new();
+        let mut at = Some(part);
+        while let Some(index) = at {
+            let part = &self.parts[index];
+            steps.push(key(&part.name, part.rank));
+            at = part.parent;
+        }
+        steps.reverse();
+        steps.join("/")
+    }
+
+    /// The part a path names, if the model still has it.
+    pub fn part_at(&self, path: &str) -> Option<usize> {
+        let mut at = None;
+        for step in path.split('/') {
+            let is_it = |p: &Part| p.parent == at && key(&p.name, p.rank) == step;
+            let found = self.parts.iter().position(is_it)?;
+            at = Some(found);
+        }
+        at
+    }
+
+    /// What identifies a material once the model has been exported again, as in
+    /// [`Self::part_path`].
+    pub fn material_key(&self, material: usize) -> String {
+        let material = &self.materials[material];
+        key(&material.name, material.rank)
+    }
+
+    /// The material a key names, if the model still has it.
+    pub fn material_at(&self, wanted: &str) -> Option<usize> {
+        self.materials
+            .iter()
+            .position(|m| key(&m.name, m.rank) == wanted)
+    }
+
+    /// The triangles that are shown: those of a mesh count for each part that uses it.
+    pub fn triangle_count(&self) -> usize {
+        let of_mesh = |mesh: usize| self.meshes[mesh].triangle_count();
+        self.parts.iter().filter_map(|p| p.mesh).map(of_mesh).sum()
+    }
+
+    /// The box around what a part shows, in the space of the model, without the parts under it.
+    pub fn part_bounds(&self, part: usize) -> Option<Bounds> {
+        let part = &self.parts[part];
+        let mesh = &self.meshes[part.mesh?];
+        // By the triangles: a file may keep the vertices of several meshes in one list.
+        let points = mesh.surfaces.iter().flat_map(|surface| {
+            let corners = surface.triangles.iter().flatten();
+            corners.map(move |&index| surface.positions[index as usize])
+        });
+        Bounds::around(points.map(|p| part.world.transform_point3(p)))
+    }
+
+    /// The box around the whole model. None when it shows nothing.
+    pub fn bounds(&self) -> Option<Bounds> {
+        (0..self.parts.len())
+            .filter_map(|part| self.part_bounds(part))
+            .reduce(Bounds::and)
+    }
+}
+
+impl Mesh {
+    pub fn triangle_count(&self) -> usize {
+        self.surfaces.iter().map(|s| s.triangles.len()).sum()
+    }
+}
+
+impl Surface {
+    /// Gives each triangle its own corners and the normal of its plane, for a file without normals.
+    /// Smoothing would be a guess, and a wrong one on every hard edge.
+    pub(crate) fn compute_normals(&mut self) {
+        let mut normals = Vec::with_capacity(self.triangles.len() * 3);
+        for triangle in &self.triangles {
+            let [a, b, c] = triangle.map(|index| self.positions[index as usize]);
+            // A triangle without a surface is not seen: any direction will do.
+            normals.extend([(b - a).cross(c - a).normalize_or(Vec3::Y); 3]);
+        }
+        self.positions = by_corner(&self.positions, &self.triangles);
+        for set in &mut self.uv_sets {
+            *set = by_corner(set, &self.triangles);
+        }
+        self.normals = normals;
+        self.tangents = Vec::new();
+        for (first, triangle) in (0_u32..).step_by(3).zip(&mut self.triangles) {
+            *triangle = [first, first + 1, first + 2];
+        }
+    }
+}
+
+fn by_corner<T: Copy>(values: &[T], triangles: &[[u32; 3]]) -> Vec<T> {
+    let corners = triangles.iter().flatten();
+    corners.map(|&index| values[index as usize]).collect()
+}
+
+fn key(name: &str, rank: usize) -> String {
+    let mut key = name
+        .replace('~', "~0")
+        .replace('/', "~1")
+        .replace('#', "~2");
+    if rank > 1 || name.is_empty() {
+        key.push_str(&format!("#{rank}"));
+    }
+    key
+}
+
+/// Counts the things of the same name under the same parent.
+#[derive(Default)]
+pub(crate) struct Ranks(HashMap<(Option<usize>, String), usize>);
+
+impl Ranks {
+    pub fn next(&mut self, parent: Option<usize>, name: &str) -> usize {
+        let rank = self.0.entry((parent, name.to_owned())).or_default();
+        *rank += 1;
+        *rank
+    }
+}
+
+/// An object as a reader finds it, before the ones that show nothing are left out.
+pub(crate) struct RawPart {
+    pub name: String,
+    /// The index of one that comes before.
+    pub parent: Option<usize>,
+    pub local: Mat4,
+    pub mesh: Option<usize>,
+}
+
+/// The tree of the parts, or the index of the first one whose place is not a number.
+pub(crate) fn tree(raw: Vec<RawPart>) -> Result<Vec<Part>, usize> {
+    let mut shows: Vec<bool> = raw.iter().map(|part| part.mesh.is_some()).collect();
+    for (index, part) in raw.iter().enumerate().rev() {
+        if let (true, Some(parent)) = (shows[index], part.parent) {
+            shows[parent] = true;
+        }
+    }
+    let mut parts: Vec<Part> = Vec::new();
+    let mut ranks = Ranks::default();
+    let mut new_index: Vec<Option<usize>> = vec![None; raw.len()];
+    for (index, part) in raw.into_iter().enumerate() {
+        if !shows[index] {
+            continue;
+        }
+        let parent = part.parent.and_then(|parent| new_index[parent]);
+        let world = match parent {
+            Some(parent) => parts[parent].world * part.local,
+            None => part.local,
+        };
+        if !world.to_cols_array().iter().all(|v| v.abs() <= FARTHEST) {
+            return Err(index);
+        }
+        new_index[index] = Some(parts.len());
+        parts.push(Part {
+            rank: ranks.next(parent, &part.name),
+            name: part.name,
+            parent,
+            local: part.local,
+            world,
+            mesh: part.mesh,
+        });
+    }
+    Ok(parts)
+}
