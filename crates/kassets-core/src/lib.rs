@@ -9,6 +9,7 @@ mod lfs;
 mod memory;
 pub mod model;
 pub mod report;
+pub mod search;
 pub mod settings;
 mod textures;
 
