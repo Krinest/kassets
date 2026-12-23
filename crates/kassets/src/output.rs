@@ -18,6 +18,7 @@ pub enum Code {
     ModelErrors = 1,
     Usage = 2,
     Unreadable = 3,
+    NoPicture = 4,
 }
 
 impl From<Code> for ExitCode {
@@ -95,8 +96,13 @@ impl Failure {
         Self::new(Code::Unreadable, "unreadable".into(), file, message.into())
     }
 
-    /// What stopped an update. `kind` is a word that never changes.
-    pub fn update(code: Code, kind: &str, file: Option<&Path>, message: impl Into<String>) -> Self {
+    /// A failure with its own word, which never changes.
+    pub fn of_kind(
+        code: Code,
+        kind: &str,
+        file: Option<&Path>,
+        message: impl Into<String>,
+    ) -> Self {
         let file = file.map(|file| file.to_string_lossy().into_owned());
         Self::new(code, kind.into(), file, message.into())
     }
@@ -202,6 +208,11 @@ impl Stream {
     pub fn end(self, code: Code) -> Code {
         if self.failed { Code::Unreadable } else { code }
     }
+}
+
+/// Writes a file on the standard output.
+pub fn print_bytes(bytes: &[u8], code: Code) -> Code {
+    written(code, |out| out.write_all(bytes))
 }
 
 fn written(code: Code, write: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> Code {

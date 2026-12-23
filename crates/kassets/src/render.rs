@@ -1,0 +1,447 @@
+//! `ka render`: a picture of a model, without a window.
+
+use std::fs::{self, File, Permissions};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use clap::{Args, ValueEnum};
+use kassets_core::facts::Facts;
+use kassets_core::glam::Vec3;
+use kassets_core::model::TextureSource;
+use kassets_core::{Finding, Limits, Model, read_model};
+use kassets_render::{
+    Background, COLOR_FORMAT, Camera, Driver, Error, EyeLevel, Filter, Gpu, LONGEST_SIDE, Light,
+    Prepared, Renderer, Request, SIDE, View, Viewpoint,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::inspect::{counted, open};
+use crate::output::{self, Code, Failure, shown};
+
+/// Larger than this, a file is not the description of a camera.
+const LARGEST_CAMERA: u64 = 64 * 1024;
+
+#[derive(Args)]
+pub struct Options {
+    /// The model: FBX, GLB or glTF
+    model: PathBuf,
+    /// The folder files may be read from, when the textures are not beside the model
+    /// [default: the folder of the model]
+    #[arg(long)]
+    folder: Option<PathBuf>,
+    /// The PNG to write, or `-` for the standard output
+    /// [default: the name of the model with `.png`, in the current folder]
+    #[arg(long)]
+    output: Option<PathBuf>,
+    /// Replace the file when it exists
+    #[arg(long)]
+    force: bool,
+    /// The size in pixels, as 1920x1080 [default: 1024x1024]
+    #[arg(long, value_name = "WxH", value_parser = size)]
+    size: Option<(u32, u32)>,
+    /// The side the model is seen from [default: three-quarters]
+    #[arg(long, conflicts_with = "camera")]
+    view: Option<ViewName>,
+    /// With `--view eye-level`: the height of the eyes, in metres [default: 1.6]
+    #[arg(long, value_name = "METRES", allow_hyphen_values = true)]
+    eye_height: Option<f32>,
+    /// With `--view eye-level`: how far the model is, on the ground [default: 3]
+    #[arg(long, value_name = "METRES", allow_hyphen_values = true)]
+    distance: Option<f32>,
+    /// With `--view eye-level`: the field of view, from bottom to top [default: 60]
+    #[arg(long, value_name = "DEGREES", allow_hyphen_values = true)]
+    fov: Option<f32>,
+    /// The exact camera: the `camera` that `--json` gives, or a file that holds it
+    #[arg(long, value_name = "JSON OR FILE")]
+    camera: Option<String>,
+    /// [default: studio]
+    #[arg(long)]
+    background: Option<BackgroundName>,
+    /// How textures look from close [default: smooth]
+    #[arg(long)]
+    textures: Option<TexturesName>,
+    /// Draw lines on the ground every 10 cm
+    #[arg(long)]
+    grid: bool,
+    /// Where the main light comes from, in degrees [default: -42,50]
+    #[arg(long, value_name = "YAW,PITCH", value_parser = light, allow_hyphen_values = true)]
+    light: Option<Light>,
+    /// What draws [default: a graphics card, or else the processor]
+    #[arg(long)]
+    driver: Option<DriverName>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ViewName {
+    Front,
+    Back,
+    Left,
+    Right,
+    Top,
+    ThreeQuarters,
+    EyeLevel,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum BackgroundName {
+    Studio,
+    Transparent,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum TexturesName {
+    Smooth,
+    Sharp,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DriverName {
+    Card,
+    Software,
+}
+
+fn size(text: &str) -> Result<(u32, u32), String> {
+    let side = |text: &str| {
+        let side = text.parse().ok()?;
+        (1..=LONGEST_SIDE).contains(&side).then_some(side)
+    };
+    text.split_once('x')
+        .and_then(|(width, height)| Some((side(width)?, side(height)?)))
+        .ok_or_else(|| format!("a size is WIDTHxHEIGHT, each from 1 to {LONGEST_SIDE} pixels"))
+}
+
+fn light(text: &str) -> Result<Light, String> {
+    let light = text.split_once(',').and_then(|(yaw, pitch)| {
+        let (yaw, pitch) = (yaw.parse().ok()?, pitch.parse().ok()?);
+        Some(Light { yaw, pitch })
+    });
+    let light = light.ok_or("a light is YAW,PITCH, two numbers of degrees")?;
+    light.check()?;
+    Ok(light)
+}
+
+/// A camera as `--json` writes it and as `--camera` takes it.
+#[derive(Serialize, Deserialize)]
+struct CameraValues {
+    target: [f32; 3],
+    yaw: f32,
+    pitch: f32,
+    distance: f32,
+    field_of_view: f32,
+}
+
+impl From<CameraValues> for Camera {
+    fn from(values: CameraValues) -> Self {
+        Self {
+            target: Vec3::from_array(values.target),
+            yaw: values.yaw,
+            pitch: values.pitch,
+            distance: values.distance,
+            field_of_view: values.field_of_view,
+        }
+    }
+}
+
+impl From<Camera> for CameraValues {
+    fn from(camera: Camera) -> Self {
+        Self {
+            target: camera.target.to_array(),
+            yaw: camera.yaw,
+            pitch: camera.pitch,
+            distance: camera.distance,
+            field_of_view: camera.field_of_view,
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Report {
+    /// As it was given, or the name chosen.
+    file: String,
+    width: u32,
+    height: u32,
+    camera: CameraValues,
+    adapter: Adapter,
+    /// Those of the model, as `inspect` says them.
+    findings: Vec<Finding>,
+    /// What could not be drawn as the model says.
+    drawing_findings: Vec<Finding>,
+}
+
+#[derive(Serialize)]
+struct Adapter {
+    name: String,
+    /// `card` or `software`.
+    driver: &'static str,
+    /// The name and the version of the driver, as it gives them.
+    version: String,
+}
+
+/// Where the picture goes.
+enum Destination {
+    StandardOutput,
+    File(PathBuf),
+}
+
+pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
+    // All that is wrong in the command is said before any work.
+    let viewpoint = viewpoint(options)?;
+    let destination = destination(options, json)?;
+
+    let model = &options.model;
+    let (folder, real) = open(model, options.folder.as_deref())?;
+    let limits = Limits::default();
+    let reading = read_model(&folder, model, &limits)?;
+    let findings = Facts::of(model, &reading, &folder)?.findings;
+    if let Destination::File(path) = &destination {
+        never_a_source(path, &real, &reading.model)?;
+    }
+    let prepared = Prepared::new(&folder, &reading.model, &limits);
+    let Some(bounds) = prepared.bounds else {
+        let what = "the model shows nothing: there is no picture to make";
+        return Err(Failure::of_kind(
+            Code::ModelErrors,
+            "nothing_shown",
+            Some(model),
+            what,
+        ));
+    };
+
+    let (width, height) = options.size.unwrap_or((SIDE, SIDE));
+    let camera = viewpoint.camera(&bounds, width as f32 / height as f32);
+    let mut request = Request::new(camera, width, height);
+    request.light = options.light.unwrap_or_default();
+    if let Some(BackgroundName::Transparent) = options.background {
+        request.background = Background::Transparent;
+    }
+    if let Some(TexturesName::Sharp) = options.textures {
+        request.textures = Filter::Sharp;
+    }
+    request.grid = options.grid;
+
+    let (gpu, driver) = device(options.driver)?;
+    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).map_err(not_drawn)?;
+    let scene = renderer.upload(&prepared).map_err(not_drawn)?;
+    let picture = renderer.picture(&scene, &request).map_err(not_drawn)?;
+    let png = picture.png().map_err(not_drawn)?;
+
+    let mut drawing_findings = prepared.findings.clone();
+    drawing_findings.extend(scene.findings.iter().cloned());
+    let file = model.to_string_lossy();
+    for finding in findings.iter().chain(&drawing_findings) {
+        let message = counted(finding);
+        output::message_line("warning", Some(&file), Some(&finding.place), &message);
+    }
+
+    let path = match destination {
+        Destination::StandardOutput => return Ok(output::print_bytes(&png, Code::Done)),
+        Destination::File(path) => path,
+    };
+    write(&path, &png, options.force)?;
+    let report = Report {
+        file: path.to_string_lossy().into_owned(),
+        width,
+        height,
+        camera: camera.into(),
+        adapter: Adapter {
+            driver,
+            version: format!("{} {}", gpu.adapter.driver, gpu.adapter.driver_info),
+            name: gpu.adapter.name,
+        },
+        findings,
+        drawing_findings,
+    };
+    Ok(if json {
+        output::print_document(&report, Code::Done)
+    } else {
+        let line = format!("{}: {width} x {height}\n", shown(&report.file));
+        output::print(&line, Code::Done)
+    })
+}
+
+fn viewpoint(options: &Options) -> Result<Viewpoint, Failure> {
+    let eye = [options.eye_height, options.distance, options.fov];
+    let at_eye_level = matches!(options.view, Some(ViewName::EyeLevel));
+    if !at_eye_level && eye.iter().any(Option::is_some) {
+        let what = "--eye-height, --distance and --fov go with --view eye-level";
+        return Err(Failure::usage(what));
+    }
+    let viewpoint = if let Some(given) = &options.camera {
+        Viewpoint::Exact(camera(given)?)
+    } else {
+        match options.view.unwrap_or(ViewName::ThreeQuarters) {
+            ViewName::Front => Viewpoint::Side(View::Front),
+            ViewName::Back => Viewpoint::Side(View::Back),
+            ViewName::Left => Viewpoint::Side(View::Left),
+            ViewName::Right => Viewpoint::Side(View::Right),
+            ViewName::Top => Viewpoint::Side(View::Top),
+            ViewName::ThreeQuarters => Viewpoint::Side(View::ThreeQuarters),
+            ViewName::EyeLevel => {
+                let usual = EyeLevel::default();
+                Viewpoint::EyeLevel(EyeLevel {
+                    height: options.eye_height.unwrap_or(usual.height),
+                    distance: options.distance.unwrap_or(usual.distance),
+                    field_of_view: options.fov.unwrap_or(usual.field_of_view),
+                })
+            }
+        }
+    };
+    viewpoint.check().map_err(Failure::usage)?;
+    Ok(viewpoint)
+}
+
+/// The camera given to `--camera`: its JSON, or a file that holds it.
+fn camera(given: &str) -> Result<Camera, Failure> {
+    let inline = given.trim_start().starts_with('{');
+    let text = if inline {
+        given.to_owned()
+    } else {
+        let path = Path::new(given);
+        let read = || {
+            let mut text = String::new();
+            let file = File::open(path)?;
+            file.take(LARGEST_CAMERA).read_to_string(&mut text)?;
+            io::Result::Ok(text)
+        };
+        read().map_err(|error| Failure::unreadable(path, error.to_string()))?
+    };
+    let values: CameraValues = serde_json::from_str(&text)
+        .map_err(|error| Failure::usage(format!("--camera is not a camera: {error}")))?;
+    Ok(values.into())
+}
+
+fn destination(options: &Options, json: bool) -> Result<Destination, Failure> {
+    let path = match &options.output {
+        Some(path) if path.as_os_str() == "-" => {
+            if json {
+                let what = "--output - gives the picture: it does not go with --json";
+                return Err(Failure::usage(what));
+            }
+            return Ok(Destination::StandardOutput);
+        }
+        Some(path) => path.clone(),
+        // A path that names no file is refused when the model is opened.
+        None => {
+            let mut name = options.model.file_stem().unwrap_or_default().to_owned();
+            name.push(".png");
+            PathBuf::from(name)
+        }
+    };
+    let png = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
+    if !png {
+        let what = "only PNG is written: the name ends with .png";
+        return Err(Failure::usage_of(&path, what));
+    }
+    if !options.force && fs::symlink_metadata(&path).is_ok() {
+        return Err(exists(&path));
+    }
+    Ok(Destination::File(path))
+}
+
+fn exists(path: &Path) -> Failure {
+    Failure::usage_of(path, "the file exists: --force replaces it")
+}
+
+/// The sources are read only, whatever is asked.
+fn never_a_source(output: &Path, real: &Path, model: &Model) -> Result<(), Failure> {
+    let Ok(target) = fs::canonicalize(output) else {
+        return Ok(());
+    };
+    let textures = model.textures.iter();
+    let mut sources = textures.filter_map(|texture| match &texture.source {
+        TextureSource::File(path) => fs::canonicalize(path).ok(),
+        TextureSource::Embedded(_) | TextureSource::Missing(_) => None,
+    });
+    if target == real || sources.any(|source| source == target) {
+        let what = "this file is part of the model: it is never written over";
+        return Err(Failure::usage_of(output, what));
+    }
+    Ok(())
+}
+
+/// The device, and what it is: a card, or else the processor, unless one of them is asked for.
+fn device(asked: Option<DriverName>) -> Result<(Gpu, &'static str), Failure> {
+    let open = |driver| {
+        let name = match driver {
+            Driver::Card => "card",
+            Driver::Software => "software",
+        };
+        Gpu::open(driver).map(|gpu| (gpu, name))
+    };
+    let opened = match asked {
+        Some(DriverName::Card) => open(Driver::Card),
+        Some(DriverName::Software) => open(Driver::Software),
+        None => match open(Driver::Card) {
+            Err(Error::NoAdapter { .. }) => match open(Driver::Software) {
+                Ok(opened) => {
+                    let what =
+                        "no graphics card: the picture is drawn by the processor, which is slow";
+                    output::message_line("warning", None, None, what);
+                    Ok(opened)
+                }
+                Err(Error::NoAdapter { found, .. }) => {
+                    let found = match found.as_slice() {
+                        [] => "no device at all".to_owned(),
+                        found => format!("only {}", found.join(", ")),
+                    };
+                    let what = format!(
+                        "no graphics card, and no driver that runs on the processor (lavapipe): \
+                         Vulkan finds {found}"
+                    );
+                    return Err(no_graphics(what));
+                }
+                other => other,
+            },
+            other => other,
+        },
+    };
+    opened.map_err(not_drawn)
+}
+
+fn no_graphics(what: String) -> Failure {
+    Failure::of_kind(Code::NoPicture, "no_graphics", None, what)
+}
+
+fn not_drawn(error: Error) -> Failure {
+    let what = error.to_string();
+    match error {
+        Error::NoAdapter { .. } => no_graphics(what),
+        Error::Size { .. } => Failure::usage(what),
+        Error::Device(_) | Error::Memory(_) | Error::Read(_) => {
+            Failure::of_kind(Code::NoPicture, "graphics", None, what)
+        }
+    }
+}
+
+/// Writes beside the file, then renames: a picture is whole or not there.
+fn write(path: &Path, bytes: &[u8], force: bool) -> Result<(), Failure> {
+    let unwritable = |error: io::Error| {
+        let what = format!("the file cannot be written: {error}");
+        Failure::of_kind(Code::Unreadable, "unwritable", Some(path), what)
+    };
+    let folder = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let mut beside = tempfile::Builder::new()
+        .prefix(".kassets-")
+        .suffix(".png")
+        // As any new file: the mask of the user takes away what it takes.
+        .permissions(Permissions::from_mode(0o666))
+        .tempfile_in(folder)
+        .map_err(unwritable)?;
+    beside.write_all(bytes).map_err(unwritable)?;
+    let named = if force {
+        beside.persist(path)
+    } else {
+        beside.persist_noclobber(path)
+    };
+    match named {
+        Ok(_) => Ok(()),
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Err(exists(path)),
+        Err(error) => Err(unwritable(error.error)),
+    }
+}

@@ -46,7 +46,7 @@ impl View {
     ];
 
     /// The yaw and the pitch of the view.
-    fn angles(self) -> (f32, f32) {
+    pub(crate) fn angles(self) -> (f32, f32) {
         match self {
             Self::ThreeQuarters => (35.0, 18.0),
             Self::Front => (0.0, 6.0),
