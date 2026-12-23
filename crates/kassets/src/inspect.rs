@@ -83,42 +83,45 @@ fn text(inspection: &Inspection) -> String {
     lines.push(format!("size       {size}"));
     lines.push(format!("triangles  {}", facts.triangles));
 
-    section(&mut lines, "parts", facts.parts.len(), tree(&facts.parts));
-    let materials = facts.materials.iter().map(material).collect();
-    section(
-        &mut lines,
-        "materials",
-        facts.materials.len(),
-        table(materials),
-    );
-
-    let missing = facts.textures.iter().filter(|t| t.source == "missing");
-    let missing = missing.count();
-    let title = format!(
-        "textures: {} found, {missing} missing",
-        facts.textures.len() - missing
-    );
-    lines.push(String::new());
-    lines.push(title);
-    lines.extend(table(facts.textures.iter().map(texture).collect()));
-
+    // What is wrong comes before the lists, which may be long.
     if !facts.findings.is_empty() {
-        let findings = facts.findings.iter().map(|finding| {
+        let rows = facts.findings.iter().map(|finding| {
             let place = match finding.place.as_str() {
                 "" => String::new(),
                 place => format!("{}: ", shown(place)),
             };
             format!("  {place}{}", shown(&counted(finding)))
         });
-        section(
-            &mut lines,
-            "warnings",
-            facts.findings.len(),
-            findings.collect(),
-        );
+        let mut rows: Vec<_> = rows.collect();
+        let more = cut(&mut rows);
+        section(&mut lines, "warnings", facts.findings.len(), rows);
+        lines.extend(more);
     }
+
+    section(&mut lines, "parts", facts.parts.len(), tree(&facts.parts));
+    // Every material of an FBX is double sided: it is only worth a word when some are not.
+    let materials = &facts.materials;
+    let sides_differ = materials
+        .iter()
+        .any(|m| m.double_sided != materials[0].double_sided);
+    let rows = materials.iter().map(|m| material(m, sides_differ));
+    let mut rows: Vec<_> = rows.collect();
+    let more = cut(&mut rows);
+    section(&mut lines, "materials", materials.len(), table(rows));
+    lines.extend(more);
+    textures(&mut lines, &facts.textures);
     lines.push(String::new());
     lines.join("\n")
+}
+
+/// The most rows of a list: beyond, only their number is said.
+const MOST_ROWS: usize = 40;
+
+/// Cuts a list that is too long, and gives the line that says how much of it is left out.
+fn cut<T>(rows: &mut Vec<T>) -> Option<String> {
+    let left = rows.len().saturating_sub(MOST_ROWS);
+    rows.truncate(MOST_ROWS);
+    (left > 0).then(|| format!("  … {left} more, all listed with --json"))
 }
 
 fn section(lines: &mut Vec<String>, title: &str, count: usize, rows: Vec<String>) {
@@ -183,10 +186,18 @@ fn tree(parts: &[PartFacts]) -> Vec<String> {
         ]);
         next.extend(children[at].iter().map(|&child| (child, depth + 1)));
     }
-    table(rows)
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let more = cut(&mut rows);
+    let titles = ["part", "triangles", "materials"].map(str::to_owned);
+    rows.insert(0, titles.to_vec());
+    let mut lines = table(rows);
+    lines.extend(more);
+    lines
 }
 
-fn material(material: &MaterialFacts) -> Vec<String> {
+fn material(material: &MaterialFacts, sides_differ: bool) -> Vec<String> {
     let textures = material.textures;
     let roles = [
         ("colour", textures.base_color),
@@ -221,30 +232,48 @@ fn material(material: &MaterialFacts) -> Vec<String> {
     if material.emissive != [0.0; 3] {
         has.push("emits light".to_owned());
     }
-    if material.double_sided {
+    if sides_differ && material.double_sided {
         has.push("double sided".to_owned());
     }
     vec![shown(&material.key), has.join("; ")]
 }
 
-fn texture(texture: &TextureFacts) -> Vec<String> {
-    // Where the model says is what is expected: only the other ways are said.
-    let state = match (texture.source, texture.found) {
-        ("missing", _) => "missing",
-        (_, Some("name")) => "found by name",
-        (_, Some("role")) => "found by role",
-        _ => "found",
-    };
-    let place = texture.path.as_deref().or(texture.named.as_deref());
-    let place = place.unwrap_or(if texture.source == "embedded" {
-        "in the model"
-    } else {
-        "no file is named"
+/// The missing ones first, then the files by their path, then those the model holds, which have
+/// no path: they go by their name.
+fn textures(lines: &mut Vec<String>, textures: &[TextureFacts]) {
+    let of = |source| textures.iter().filter(move |t| t.source == source);
+    let missing = of("missing").count();
+    lines.push(String::new());
+    lines.push(format!(
+        "textures: {} found, {missing} missing",
+        textures.len() - missing
+    ));
+
+    let lost = of("missing").map(|texture| {
+        let named = match &texture.named {
+            Some(named) => shown(named),
+            None => format!("{} (no file is named)", shown(&texture.name)),
+        };
+        vec![format!("! missing: {named}")]
     });
-    vec![
-        texture.index.to_string(),
-        state.to_owned(),
-        shown(place),
-        shown(&texture.name),
-    ]
+    let files = of("file").map(|texture| {
+        let path = shown(texture.path.as_deref().unwrap_or_default());
+        // Where the model says is what is expected: only the other ways are said.
+        match texture.found {
+            Some(way @ ("name" | "role")) => vec![path, format!("(found by {way})")],
+            _ => vec![path],
+        }
+    });
+    let mut rows: Vec<_> = lost.chain(files).collect();
+    let listed = rows.len();
+    rows.extend(of("embedded").map(|texture| vec![format!("  {}", shown(&texture.name))]));
+
+    let more = cut(&mut rows);
+    let embedded = rows.split_off(listed.min(rows.len()));
+    lines.extend(table(rows));
+    if !embedded.is_empty() {
+        lines.push("  in the model".into());
+        lines.extend(table(embedded));
+    }
+    lines.extend(more);
 }

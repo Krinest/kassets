@@ -21,6 +21,11 @@ Says what a model (FBX, GLB or glTF) contains: its size in metres, its triangles
 textures found and missing, and the warnings. A texture that the model does not name rightly is
 [looked for by its name](textures.md), in the opened folder only.
 
+In text, the warnings come before the lists. A missing texture is marked with `!` and listed first;
+one found is shown by its path, and only by another way than where the model says is it said; one
+held by the model goes by its name. `double sided` is said when the materials of the model differ.
+A list stops after 40 rows and says how many more there are.
+
 ## `validate`
 
 Says whether a model, or every model of a folder, can be used: the errors (it cannot be shown) and

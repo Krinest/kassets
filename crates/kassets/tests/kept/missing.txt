@@ -1,0 +1,16 @@
+model.gltf
+size       1.000 × 0.000 × 1.000 m (width × depth × height)
+triangles  1
+
+warnings (2)
+  images[0]: the texture "gone.png" is left out: the file is not found
+  meshes[0].primitives[0]: there are no normals: each triangle is flat
+
+parts (1)
+  part   triangles  materials
+  thing  1
+
+materials (0)
+
+textures: 0 found, 1 missing
+  ! missing: gone.png
