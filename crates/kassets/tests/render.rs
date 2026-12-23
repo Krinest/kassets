@@ -158,10 +158,7 @@ fn a_picture_is_made_without_a_display() {
     let chair = chair.to_str().unwrap();
     let args = ["render", chair, "--size", "384x384", "--output", "kept.png"];
     done(&run(here.path(), &args));
-    let made = picture(&here.path().join("kept.png"));
-    let kept = compare::kept("chair").unwrap();
-    let difference = Difference::between(&kept, &made).unwrap();
-    assert!(difference.is_tolerated(), "{difference}");
+    compare::assert_looks_like_the_kept("chair", &picture(&here.path().join("kept.png")));
 }
 
 #[test]
