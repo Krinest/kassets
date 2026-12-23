@@ -8,6 +8,12 @@ action=$1 package=$2 name=${3:-}
 case "$action" in
   build) cargo build --locked --release -p "$package" --bins ;;
   test)
+    if [ "$name" = "watch::" ]; then
+      for run in $(seq 100); do
+        cargo test --locked -q -p "$package" --lib watch:: || { echo "failed at run $run"; exit 1; }
+      done
+      echo "100 runs, all green"; exit
+    fi
     [ -n "$name" ] || exec cargo test --locked -p "$package"
     all=$(cargo test --locked -p "$package" -- --list --format terse | sed -n 's/: test$//p')
     # A test that has exactly this name runs alone, even when the name of another contains it.
