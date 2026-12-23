@@ -1,5 +1,6 @@
 mod inspect;
 mod output;
+mod render;
 mod update;
 mod validate;
 mod window;
@@ -49,6 +50,8 @@ enum Command {
         #[arg(long)]
         folder: Option<PathBuf>,
     },
+    /// Make a picture of a model, without a window
+    Render(Box<render::Options>),
     /// Install the latest version of the channel in use (needs `gh`, signed in)
     Update {
         /// Change the channel, and keep it: stable, beta or next
@@ -91,6 +94,7 @@ fn main() -> ExitCode {
         Some(Command::Validate { path, folder }) => {
             validate::run(&path, folder.as_deref(), cli.json)
         }
+        Some(Command::Render(options)) => render::run(&options, cli.json),
         Some(Command::Update {
             channel,
             check,

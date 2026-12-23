@@ -28,8 +28,9 @@ Once installed, `ka update` does the same: see [the command line](docs/cli.md#up
 ## What it needs
 
 `ka` alone opens the window: it needs Wayland or X11, and a graphics card with a Vulkan driver. The
-command line needs neither. Both are one file, which starts only where these libraries are, as on
-any desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype.
+command line needs no screen, and only `ka render` uses the card. Both are one file, which starts
+only where these libraries are, as on any desktop: xkbcommon and its X11 part, xcb, fontconfig,
+freetype.
 
 | | |
 |---|---|

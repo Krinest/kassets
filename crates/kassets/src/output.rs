@@ -214,6 +214,11 @@ impl Stream {
     }
 }
 
+/// Writes a file on the standard output.
+pub fn print_bytes(bytes: &[u8], code: Code) -> Code {
+    written(code, |out| out.write_all(bytes))
+}
+
 fn written(code: Code, write: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> Code {
     let mut out = io::BufWriter::new(io::stdout().lock());
     match write(&mut out).and_then(|()| out.flush()) {

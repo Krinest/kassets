@@ -27,6 +27,10 @@ pub fn command(program: &Path, from: &Path, home: &TempDir) -> Command {
     ] {
         command.env(name, home.path());
     }
+    // How CI sets the driver that draws with the processor (tools/ci-software-driver.sh).
+    if let Some(width) = std::env::var_os("LP_NATIVE_VECTOR_WIDTH") {
+        command.env("LP_NATIVE_VECTOR_WIDTH", width);
+    }
     command
 }
 
