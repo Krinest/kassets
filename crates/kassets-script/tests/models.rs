@@ -541,7 +541,7 @@ fn a_path_out_of_the_project_is_refused() {
     let (made, files) = project.model_with("furniture/inside.luau", &Asked::default());
     let model = made.unwrap().reading.model;
     let oak = project.folder().root().join("woods/oak.png");
-    assert_eq!(files.textures, [oak.clone()]);
+    assert_eq!(files.textures, std::slice::from_ref(&oak));
     let [texture] = model.textures.as_slice() else {
         panic!("{:?}", model.textures)
     };
