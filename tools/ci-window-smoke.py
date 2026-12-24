@@ -1609,9 +1609,10 @@ def exports(binary, folder, home, environment, mouse, theme=""):
     metal = HEIGHT - BAR - FOOT - 27
 
     with Kassets(binary, folder, environment, opened) as window:
-        # After two exports, the caster and the first export of the chair.
-        for _ in range(4):
-            window.key("Down")
+        # The row of the script, once the list is whole: a key is lost while the window is busy.
+        window.shot(f"export-opened{theme}")
+        click(mouse, CATEGORIES + 150, 352)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
         window.model(f"export-none{theme}")
         window.is_idle()
         # Two are out of date, one of which is made again, and one is somebody else's from now on.
@@ -1649,8 +1650,9 @@ def exports(binary, folder, home, environment, mouse, theme=""):
         time.sleep(1)
         window.glance(f"export-undone{theme}")
         window.key("w", "ctrl")
-        window.key("Escape")
-
+        window.shot(f"export-closed{theme}")
+        click(mouse, CATEGORIES + 150, 352)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
         window.key("End")
         time.sleep(2)
         stool.write_text(top.format(0.5))
