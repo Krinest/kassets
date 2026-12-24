@@ -1,7 +1,6 @@
 //! What is said of a model over its picture, or in its place: that it comes, what is missing from
 //! it, and why it cannot be shown.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use gpui_design_system::theme::radius;
