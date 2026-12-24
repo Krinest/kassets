@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
@@ -27,6 +28,8 @@ pub struct Disk {
     held: Mutex<HashMap<Key, Held>>,
     /// Held while a file is read or written: the window never takes it.
     turn: Mutex<()>,
+    /// The number of the next gift. None is given twice: a write under way knows its own.
+    next: AtomicU64,
 }
 
 /// What is known of the trial of a model.
@@ -80,6 +83,7 @@ impl Disk {
             trials,
             held: Mutex::default(),
             turn: Mutex::default(),
+            next: AtomicU64::default(),
         }
     }
 
@@ -109,9 +113,8 @@ impl Disk {
     fn put(&self, folder: &Folder, model: &Path, changes: Changes, is_thrown: bool) {
         let mut held = lock(&self.held);
         let held = held.entry(key(folder, model)).or_default();
-        let number = held.given.as_ref().map_or(0, |given| given.number + 1);
         held.given = Some(Given {
-            number,
+            number: self.next.fetch_add(1, Ordering::Relaxed),
             folder: folder.clone(),
             changes,
             is_thrown,
@@ -372,6 +375,23 @@ mod tests {
         assert!(!three.throw(&folder, &model));
         assert!(three.write()[0].result.is_ok());
         assert!(three.list(&folder).models.is_empty());
+    }
+
+    #[test]
+    fn a_gift_is_never_taken_for_another() {
+        let (home, folder, model) = home();
+        let disk = disk(&home);
+        let number = || {
+            let held = lock(&disk.held);
+            held[&key(&folder, &model)].given.as_ref().unwrap().number
+        };
+        disk.give(&folder, &model, hidden("leg"));
+        let first = number();
+        // What was known is dropped, while the first may still be on its way to the disk.
+        disk.dispute(&folder, &model);
+        assert!(disk.throw(&folder, &model));
+        disk.give(&folder, &model, hidden("seat"));
+        assert_ne!(number(), first);
     }
 
     #[test]

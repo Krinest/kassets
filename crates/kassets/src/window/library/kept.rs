@@ -11,13 +11,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_design_system::{Question, QuestionPicture, Toast, toast};
-use gpui_kit::{App, AppContext, Context, IntoElement, RenderImage, SharedString, Window};
+use gpui_kit::{App, AppContext, Context, IntoElement, RenderImage, SharedString, Task, Window};
 use kassets_core::changes::Changes;
 use kassets_core::trials::{Listed, TrialError};
 use kassets_core::{Folder, Limits};
 use kassets_render::Portrait;
 
-use super::written::{self, Disk, Heard, Read, Written};
+use super::written::{self, Heard, Read, Written};
 use super::{Library, text};
 use crate::output::{message_line, shown};
 use crate::window::pictures;
@@ -27,6 +27,10 @@ use crate::window::tabs::{Id, LIBRARY};
 
 /// Changes that come closer than this are written together.
 const GATHERED: Duration = Duration::from_millis(200);
+
+/// How long a model waits for its trial. Past that it is shown as it was opened, and the trial is put
+/// on it when it comes.
+pub const PATIENCE: Duration = Duration::from_secs(2);
 
 /// What the tab of a model says when something is tried on it.
 pub const NOT_KEPT: &str = "Changes not kept";
@@ -54,6 +58,9 @@ pub struct Kept {
     /// The tab to close, still drawn while the question goes away.
     leaving: Option<Leaving>,
     is_asked: bool,
+    /// The disk does not answer before the test closes this.
+    #[cfg(test)]
+    pub stuck: Option<async_channel::Receiver<()>>,
 }
 
 struct Known {
@@ -62,6 +69,8 @@ struct Known {
     is_coming: bool,
     /// What the window had when it was asked for.
     before: Changes,
+    /// Ends that wait. Dropped when the model is asked for again.
+    _late: Option<Task<()>>,
 }
 
 struct Leaving {
@@ -82,6 +91,8 @@ impl Kept {
             is_writing: self.is_writing,
             is_due: self.is_due,
             is_refused: self.is_refused,
+            #[cfg(test)]
+            stuck: self.stuck.take(),
             ..Self::default()
         };
     }
@@ -136,11 +147,18 @@ impl Library {
             row,
             is_coming: disk.is_some(),
             before,
+            _late: disk.is_some().then(|| self.trial_is_late(file.clone(), cx)),
         };
         self.kept.known.insert(file.clone(), known);
         let Some(disk) = disk else { return };
         let round = self.kept.round;
+        #[cfg(test)]
+        let stuck = self.kept.stuck.clone();
         cx.spawn(async move |library, cx| {
+            #[cfg(test)]
+            if let Some(stuck) = stuck {
+                let _ = stuck.recv().await;
+            }
             let from = model.clone();
             let read = cx.background_spawn(async move { disk.read(&folder, &from) });
             let read = read.await;
@@ -152,6 +170,20 @@ impl Library {
             });
         })
         .detach();
+    }
+
+    fn trial_is_late(&self, file: SharedString, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn(async move |library, cx| {
+            cx.background_executor().timer(PATIENCE).await;
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| {
+                if let Some(known) = library.kept.known.get_mut(&file)
+                    && mem::take(&mut known.is_coming)
+                {
+                    library.answered(cx);
+                }
+            });
+        })
     }
 
     /// Whether the model that is wanted would come without what was tried on it.

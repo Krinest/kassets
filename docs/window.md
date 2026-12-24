@@ -386,7 +386,8 @@ when the window loses the focus or another model is shown.
 A trial belongs to its model, not to a tab nor to the window. It is written on the disk a moment after
 each gesture, [in a file of its own](changes.md#where-a-trial-is-kept), and it is there again with its
 model: in another tab, after another folder, at the next start, and after a crash. Quitting asks
-nothing. Its history is not written: at the next start, or once another folder was opened, there is
+nothing. A model waits two seconds at most for its trial, which is put on it later if it comes
+later. Its history is not written: at the next start, or once another folder was opened, there is
 nothing to undo, and `All as opened` takes everything back.
 
 **The first change gives the model a tab**, behind what is looked at. A dot in the place of its cross

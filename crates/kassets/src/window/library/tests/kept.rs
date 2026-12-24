@@ -6,6 +6,7 @@ use kassets_core::trials::Trials;
 
 use super::again::saved;
 use super::*;
+use crate::window::library::kept::PATIENCE;
 use crate::window::trials::{Change, Way};
 
 /// The parts of the chair of the demo that are changed here.
@@ -70,7 +71,7 @@ impl Bench {
     }
 
     /// The toasts that are there: what they say.
-    fn toasts(&self) -> Vec<String> {
+    fn titles(&self) -> Vec<String> {
         self.library.read_with(&self.cx, |library, cx| {
             let toasts = library.toasts.read(cx);
             toasts.toasts().map(|it| it.title().to_owned()).collect()
@@ -168,7 +169,7 @@ fn a_trial_is_there_after_a_crash(cx: &mut TestAppContext) {
     assert_eq!(bench.tabs(), (vec!["chair".to_owned()], 0));
     // There is no history on the disk.
     assert!(!bench.undo());
-    assert!(bench.toasts().is_empty());
+    assert!(bench.titles().is_empty());
 
     // As it was opened, there is nothing to keep.
     let all = |library: &mut Library, cx: &mut Context<Library>| {
@@ -206,6 +207,42 @@ fn a_trial_comes_back_with_its_folder(cx: &mut TestAppContext) {
     bench.wait("the chair", |bench| bench.shown().is_some());
     assert_eq!(bench.tried(), tried);
     assert!(bench.is_dotted(&file));
+}
+
+#[gpui_kit::test]
+fn a_trial_that_does_not_come_does_not_hold_its_model(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    bench.tries(SEAT, 0.5);
+    let tried = bench.tried();
+    let home = bench.close();
+
+    let loader = Loader::new(Limits::default(), 1 << 30, || {}).unwrap();
+    let mut bench = bench_at(home, loader, None, cx);
+    bench.calm(true);
+    let (answer, stuck) = async_channel::bounded(1);
+    bench
+        .library
+        .update(&mut bench.cx, |library, _| library.kept.stuck = Some(stuck));
+    let folder = file.parent().unwrap().to_owned();
+    bench
+        .library
+        .update(&mut bench.cx, |library, cx| library.open(folder, cx));
+    bench.pass(100);
+    // The model is read, and waits for its trial.
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(2) {
+        thread::sleep(Duration::from_millis(50));
+        bench.library.update(&mut bench.cx, Library::woken);
+        bench.cx.run_until_parked();
+    }
+    assert_eq!(bench.shown(), None);
+    bench.pass(PATIENCE.as_millis() as u64);
+    bench.wait("the chair", |bench| bench.shown().is_some());
+    assert!(bench.tried().is_empty());
+    // It comes after all.
+    drop(answer);
+    bench.settle();
+    assert_eq!(bench.tried(), tried);
 }
 
 #[gpui_kit::test]
@@ -295,7 +332,7 @@ fn the_changes_of_a_part_that_is_gone_wait(cx: &mut TestAppContext) {
     bench.wait_for_another(first);
     assert_eq!(bench.waiting(), [Target::Object(SEAT.to_owned())]);
     // Said over the picture, folded, and not by a toast.
-    assert!(bench.sees("waits") && bench.toasts().is_empty());
+    assert!(bench.sees("waits") && bench.titles().is_empty());
     assert_eq!(bench.tried(), tried);
     // They stay on the disk through another change.
     bench.tries(BACK, 0.25);
@@ -325,7 +362,7 @@ fn a_full_disk_is_said_and_stops_nothing(cx: &mut TestAppContext) {
         bench.pass(250);
     }
     // Once, whatever the number of changes.
-    assert_eq!(bench.toasts(), ["What is tried on chair is not written"]);
+    assert_eq!(bench.titles(), ["What is tried on chair is not written"]);
     let tried = bench.tried();
     // Its tab can be closed: it goes on in the window.
     bench.press("enter");
@@ -340,7 +377,7 @@ fn a_full_disk_is_said_and_stops_nothing(cx: &mut TestAppContext) {
     bench.pass(250);
     bench.settle();
     assert_eq!(on_disk(&bench.home, &file), bench.tried());
-    assert!(bench.toasts().is_empty());
+    assert!(bench.titles().is_empty());
 }
 
 #[gpui_kit::test]
@@ -368,12 +405,12 @@ fn two_windows_do_not_cover_each_other(cx: &mut TestAppContext) {
     bench.tries(SEAT, 0.25);
     bench.pass(250);
     bench.settle();
-    assert_eq!(bench.toasts(), ["Another window has changed chair too"]);
+    assert_eq!(bench.titles(), ["Another window has changed chair too"]);
     assert_eq!(on_disk(&bench.home, &file), theirs);
     // Theirs is taken.
     bench.click("toast-1-action-2");
     assert_eq!(bench.tried(), theirs);
-    assert!(bench.toasts().is_empty());
+    assert!(bench.titles().is_empty());
 
     // Then the one of this window is kept.
     let other = Trials::beside(&state_in(&bench.home));
@@ -386,7 +423,7 @@ fn two_windows_do_not_cover_each_other(cx: &mut TestAppContext) {
     assert_eq!(files(&bench.home), 0);
     bench.click("toast-2-action");
     assert_eq!(on_disk(&bench.home, &file), bench.tried());
-    assert!(bench.toasts().is_empty());
+    assert!(bench.titles().is_empty());
 }
 
 #[gpui_kit::test]
@@ -405,12 +442,12 @@ fn a_file_corrected_by_hand_says_what_is_wrong(cx: &mut TestAppContext) {
     fs::write(find(), format!("{text}\n[[change]]\nroughness = 2.0\n")).unwrap();
     let bench = Bench::starts(home, file.parent().unwrap(), cx);
     assert_eq!(bench.tried(), tried);
-    assert_eq!(bench.toasts(), ["1 change of chair is not understood"]);
+    assert_eq!(bench.titles(), ["1 change of chair is not understood"]);
     let home = bench.close();
 
     // One that is not a text of Kassets at all is put aside.
     fs::write(find(), "not = [a trial").unwrap();
     let bench = Bench::starts(home, file.parent().unwrap(), cx);
     assert!(bench.tried().is_empty());
-    assert_eq!(bench.toasts(), ["What was tried on chair cannot be read"]);
+    assert_eq!(bench.titles(), ["What was tried on chair cannot be read"]);
 }
