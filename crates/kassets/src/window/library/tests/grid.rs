@@ -9,7 +9,7 @@ use super::*;
 
 /// What is made, and how many more may be.
 #[derive(Default)]
-struct Easel {
+pub(super) struct Easel {
     state: Mutex<(Vec<String>, usize)>,
     changed: Condvar,
 }
@@ -56,7 +56,7 @@ impl Maker for Painter {
 }
 
 /// A bench with pictures. `cache` is where they are kept: without it, only those in sight are made.
-fn easel_bench(cache: Option<&Path>, cx: &mut TestAppContext) -> (Bench, Arc<Easel>) {
+pub(super) fn easel_bench(cache: Option<&Path>, cx: &mut TestAppContext) -> (Bench, Arc<Easel>) {
     let easel = Arc::new(Easel::default());
     let cache = cache.map(|path| Cache::new(path.to_owned(), 1 << 30, SystemTime::now));
     let painter = Painter(easel.clone());

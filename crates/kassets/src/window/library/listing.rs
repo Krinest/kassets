@@ -12,9 +12,10 @@ use gpui_kit::{
     ParentElement, ScrollHandle, Styled, Window, canvas, div, point, px,
 };
 
-use super::Library;
+use super::{Library, Page};
 use crate::window::choice::How;
 use crate::window::item::{GAP, Item, ROW, Tiles, picture_width, since};
+use crate::window::rows::Row;
 
 /// On each side of the list.
 const SIDE: f32 = 8.0;
@@ -31,6 +32,8 @@ pub struct List {
     is_aside: bool,
     /// Whether the chosen model was whole in the last image.
     has_chosen: bool,
+    /// How many models a line had in the last image, and the height of one.
+    lines: (usize, f32),
     /// What was laid out for this image.
     seen: Rc<RefCell<Vec<Seen>>>,
 }
@@ -51,6 +54,7 @@ impl List {
             epoch: 0,
             is_aside: false,
             has_chosen: false,
+            lines: (1, ROW),
             seen: Rc::default(),
         }
     }
@@ -71,6 +75,14 @@ impl List {
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         self.epoch += 1;
         self.is_aside = true;
+    }
+
+    /// Shows this model first, wherever the chosen one is.
+    fn put(&mut self, index: usize) {
+        self.back_to_the_top();
+        let (columns, height) = self.lines;
+        let down = (index / columns) as f32 * height;
+        self.scroll.set_offset(point(px(0.0), px(-down)));
     }
 
     /// The chosen model comes into sight, if it is not there.
@@ -94,6 +106,19 @@ impl Library {
     pub(super) fn models(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         self.list.seen.borrow_mut().clear();
         let tiles = self.widths.is_grid().then(|| Tiles::of(width - 2.0 * SIDE));
+        self.list.lines = match tiles {
+            Some(tiles) => {
+                let width = f32::from(self.list.scroll.bounds().size.width);
+                let columns = (width + GAP) / (tiles.least + GAP);
+                ((columns as usize).max(1), tiles.height() + GAP)
+            }
+            None => (1, ROW),
+        };
+        // Its lines are those of the last image, which may be of another width.
+        let laid_out = f32::from(self.list.scroll.bounds().size.width);
+        if tiles.is_none() || (laid_out - (width - 2.0 * SIDE)).abs() < 2.0 {
+            self.go_back();
+        }
         let library = cx.weak_entity();
         let item = move |index, window: &mut Window, cx: &mut App| {
             // It is what is drawn: it is there.
@@ -195,6 +220,32 @@ impl Library {
         let around = div().relative().w_full().opacity(share);
         let look = look.absolute().size_full();
         Some(around.child(element).child(look).into_any_element())
+    }
+
+    /// Once every model is there, the list goes back to where it was left, unless someone was there
+    /// before. What it held may have changed: its place is the one of a model.
+    fn go_back(&mut self) {
+        let is_whole = matches!(&self.page, Page::Open(open) if open.is_whole);
+        if !is_whole {
+            return;
+        }
+        let is_untouched = self.is_untouched();
+        let Some(first) = self.back.first.take().filter(|_| is_untouched) else {
+            return;
+        };
+        let row = self.rows.find(&first);
+        match row.and_then(|row| self.rows.index_of(&row.place)) {
+            Some(index) => self.list.put(index),
+            None => self.list.bring_chosen(),
+        }
+    }
+
+    /// The first model in sight. None when the list is at its top.
+    pub(super) fn first_in_sight(&self) -> Option<&Row> {
+        let (columns, height) = self.list.lines;
+        // A line that is there but for a pixel is whole.
+        let line = ((self.list.scrolled() + 1.0) / height) as usize;
+        self.rows.get(line * columns).filter(|_| line > 0)
     }
 
     /// The keys ask for a model.

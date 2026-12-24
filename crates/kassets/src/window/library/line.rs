@@ -25,7 +25,8 @@ impl Library {
     /// Those the line is about, by their numbers.
     fn on_line(&self) -> Vec<usize> {
         match self.tabs.model() {
-            Some(row) => vec![row.number],
+            // None when its file is gone, and as long as the list is not there.
+            Some(row) => self.rows.number_of(&row.place).into_iter().collect(),
             None => self.rows.chosen_numbers(),
         }
     }
