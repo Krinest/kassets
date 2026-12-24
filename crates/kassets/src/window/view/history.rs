@@ -134,9 +134,11 @@ impl ModelView {
             return None;
         }
         let what = "As opened, while held (B)";
-        let button = match self.folded().has_no_room() {
-            true => Button::icon("before", Icon::Lucide("rotate-ccw-clock"), what),
-            false => Button::secondary("before", "Before").tooltip(what),
+        // The kit draws a button on while it is held itself: the key has to say so.
+        let button = match (self.folded().has_no_room(), self.comparing.by_key.is_some()) {
+            (true, _) => Button::icon("before", Icon::Lucide("rotate-ccw-clock"), what),
+            (false, false) => Button::secondary("before", "Before").tooltip(what),
+            (false, true) => Button::choice("before", "Before", true).tooltip(what),
         };
         let button = button
             .track_focus(&self.comparing.focus)
