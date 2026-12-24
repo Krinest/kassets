@@ -454,7 +454,7 @@ fn any_mix_of_changes_can_be_undone_and_done_again() {
         let mut made = Made(seed * 0x9e37_79b9);
         let mut trial = Trial::new(changes([(object("gone"), hidden())]));
         let mut copies = vec![trial.changes().clone()];
-        let mut at = 0;
+        let mut at = 0_usize;
         for _ in 0..200 {
             match made.below(8) {
                 0 | 1 => {
