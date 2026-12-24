@@ -74,8 +74,9 @@ fn six(detail: Detail) -> Vec<Solid> {
         (0.03, 0.0),
         (0.0, 0.02),
         (0.0, 0.05),
-        (0.008, 0.066),
-        (0.03, 0.076),
+        (0.002, 0.06),
+        (0.01, 0.068),
+        (0.03, 0.0765),
         (0.06, 0.08),
     ]
     .map(|(inset, y)| ring(0.22 - 2.0 * inset, 0.18 - 2.0 * inset, y, soft, detail).unwrap());
@@ -133,21 +134,7 @@ fn the_shapes_of_a_script_look_like_the_kept_picture() {
         }
     })];
     let prepared = prepare(&made);
-    look("solids", &prepared, 25.0, 32.0, 0.55);
-    for (name, detail) in [("fine", FINE), ("light", Detail::Light)] {
-        let shiny = Material {
-            roughness: 0.2,
-            metallic: 0.6,
-            ..grey(0.5)
-        };
-        let things = six(detail)
-            .into_iter()
-            .map(|solid| (laid(&solid, 1.0), shiny.clone()));
-        let prepared = prepare(&model(things));
-        look(&format!("grey-{name}"), &prepared, 25.0, 32.0, 0.55);
-        look(&format!("grey-{name}-low"), &prepared, -140.0, -25.0, 0.55);
-    }
-    let picture = draw(&prepared, &near(prepared.bounds, 25.0, 32.0, 0.66, 384));
+    let picture = draw(&prepared, &near(prepared.bounds, 25.0, 32.0, 0.82, 384));
     compare::assert_looks_like_the_kept("solids", &picture);
 }
 
@@ -235,6 +222,7 @@ fn seat(detail: Detail, budget: &mut Budget) -> Vec<(Solid, &'static str, f64)> 
         (0.040, -under),
         (0.020, -0.93 * under),
         (0.008, -0.72 * under),
+        (0.0025, -0.50 * under),
         (0.0005, -0.36 * under),
         (-0.0015, 0.8 * lip),
         (0.006, lip),
@@ -287,17 +275,6 @@ fn the_seat_of_the_chair_looks_like_the_kept_picture() {
         count(&seat_of(Detail::Light))
     );
     let prepared = dressed(fine);
-    look("seat", &prepared, 40.0, 25.0, 0.3);
-    look("seat-below", &prepared, 40.0, -30.0, 0.6);
-    look("seat-top", &prepared, 0.0, 80.0, 0.7);
-    look(
-        "seat-light",
-        &dressed(seat_of(Detail::Light)),
-        40.0,
-        25.0,
-        0.6,
-    );
-    look("demo", &crate::model::chair(), 40.0, 25.0, 0.3);
     let picture = draw(&prepared, &near(prepared.bounds, 30.0, 25.0, 0.7, 384));
     compare::assert_looks_like_the_kept("seat", &picture);
 }
@@ -356,17 +333,6 @@ fn the_star_of_the_chair_looks_like_the_kept_picture() {
         }
     }
     let prepared = dressed(things);
-    look("star", &prepared, 30.0, 25.0, 0.35);
-    look("star-below", &prepared, 30.0, -25.0, 0.35);
     let picture = draw(&prepared, &near(prepared.bounds, 30.0, 25.0, 0.7, 384));
     compare::assert_looks_like_the_kept("star", &picture);
-}
-
-fn look(name: &str, prepared: &Prepared, yaw: f32, pitch: f32, nearer: f32) {
-    let mut request = near(prepared.bounds, yaw, pitch, nearer, 1000);
-    request.shadow = pitch > 0.0;
-    let picture = draw(prepared, &request);
-    let _ = std::panic::catch_unwind(|| {
-        compare::assert_looks_like_the_kept(&format!("look-{name}"), &picture);
-    });
 }

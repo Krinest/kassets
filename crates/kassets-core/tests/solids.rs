@@ -679,6 +679,90 @@ fn a_shape_that_cannot_be_says_why() {
     assert!(matches!(stopped, Err(Stopped(None))));
 }
 
+/// Whatever the numbers are, a shape is made or refused: no panic, and no number that is not one.
+#[test]
+fn any_numbers_make_a_shape_or_a_refusal() {
+    const NUMBERS: [f64; 20] = [
+        0.1,
+        0.2,
+        0.05,
+        0.01,
+        0.3,
+        -0.1,
+        1.0,
+        0.0,
+        -0.0,
+        1e-12,
+        1e-6,
+        3e-6,
+        1e-5,
+        0.099_999_9,
+        3.0,
+        1e6,
+        -1e6,
+        1e300,
+        f64::NAN,
+        f64::INFINITY,
+    ];
+    let mut state = 1_u64;
+    let mut below = |most: usize| {
+        state = state.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+        (state >> 33) as usize % most
+    };
+    let mut made = 0;
+    for round in 0..60_000 {
+        // The first ones are the usual ones, most of the time: the others are refused at once.
+        let usual = if round % 3 == 0 { NUMBERS.len() } else { 15 };
+        let mut n = || NUMBERS[below(usual)];
+        let detail = DETAILS[round % 2];
+        let budget = &mut Budget {
+            triangles: 3_000,
+            ..Budget::default()
+        };
+        let points: Vec<[f64; 4]> = (0..3 + round % 4).map(|_| [n(), n(), n(), n()]).collect();
+        let short: Vec<[f64; 3]> = points.iter().map(|&[x, y, z, _]| [x, y, z]).collect();
+        let solid = match round % 5 {
+            0 => cuboid([n(), n(), n()], n(), detail, budget),
+            1 => turned(&short, (n() > 0.1).then(&mut n), detail, budget),
+            2 => {
+                let bar = Bar {
+                    line: &points,
+                    side: [n(), n(), n()],
+                    widths: &[n(), n(), n()],
+                    heights: &[n()],
+                    round: n(),
+                    ends: n(),
+                };
+                swept(&bar, detail, budget)
+            }
+            3 => {
+                let flat: Vec<_> = short.iter().map(|&[x, _, z]| [x, 0.0, z]).collect();
+                extruded(&flat, n(), n(), detail, budget)
+            }
+            _ => {
+                let other = points.iter().map(|&[x, y, z, w]| [w, x, y + z]).collect();
+                skin(&[short, other], Open::None, budget)
+            }
+        };
+        let solid = solid.and_then(|solid| {
+            let to = [n(), n(), n()];
+            solid.warped(budget, |[x, y, z]| Ok([x + to[0] * y, y, z + to[1]]))
+        });
+        let surface = solid.and_then(|solid| solid.surface(Some(0.1), budget));
+        if let Ok(surface) = surface {
+            made += 1;
+            let mut vectors = surface.positions.iter().chain(&surface.normals);
+            assert!(vectors.all(|v| v.is_finite()), "{round}");
+            assert!(
+                surface.uv_sets[0].iter().all(|uv| uv.is_finite()),
+                "{round}"
+            );
+        }
+    }
+    println!("{made} were made");
+    assert!(made > 1_000, "{made}");
+}
+
 #[test]
 fn too_many_triangles_are_refused_before_they_are_made() {
     let small = || Budget {

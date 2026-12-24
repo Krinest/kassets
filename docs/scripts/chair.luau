@@ -55,7 +55,7 @@ local function cushion(pad: Pad, bend: (number, number, number) -> (number, numb
 	end
 
 	local shell = {}
-	for _, at in { { 0.075, -1 }, { 0.040, -1 }, { 0.020, -0.93 }, { 0.008, -0.72 }, { 0.0005, -0.36 } } do
+	for _, at in { { 0.075, -1 }, { 0.040, -1 }, { 0.020, -0.93 }, { 0.008, -0.72 }, { 0.0025, -0.50 }, { 0.0005, -0.36 } } do
 		table.insert(shell, ring(at[1], at[2] * pad.under))
 	end
 	table.insert(shell, ring(-0.0015, pad.lip * 0.8))
