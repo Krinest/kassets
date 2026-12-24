@@ -10,11 +10,12 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use tempfile::NamedTempFile;
-use toml_edit::{Document, Value};
+use toml_edit::Value;
 
 use crate::Folder;
 use crate::categories::{Change, Rules};
 use crate::folder::FolderError;
+use crate::toml_text::{self, Refused};
 
 pub const FILE: &str = "kassets.toml";
 
@@ -201,9 +202,12 @@ struct Entry {
 
 impl Content {
     fn of(text: &str) -> Result<Self, ProjectError> {
-        let document = Document::parse(text).map_err(|error| {
-            let what = error.message().lines().collect::<Vec<_>>().join(", ");
-            not_understood(text, error.span(), &what)
+        let document = toml_text::parse(text).map_err(|refused| match refused {
+            Refused::NotToml(error) => {
+                let what = error.message().lines().collect::<Vec<_>>().join(", ");
+                not_understood(text, error.span(), &what)
+            }
+            refused => ProjectError::NotUnderstood(refused.to_string()),
         })?;
         let mut rules = Rules::default();
         let Some(item) = document.get(TABLE) else {
