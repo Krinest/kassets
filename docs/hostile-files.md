@@ -13,6 +13,8 @@ means a file that is broken, or made to do harm.
 | Memory of the FBX library, while it reads | The same again, and 1,000,000 allocations | It takes large pieces: a real file needs a few hundred |
 | Values in the JSON of a glTF | 2,000,000 | A list of 100,000 objects needs about ten each. At worst 1.6 GiB once parsed, by estimate |
 | Lists inside each other in that JSON | 128 | The one of the JSON library |
+| `kassets.toml` | 8 MiB | Some hundred thousand rules. Parsed, it takes many times its size |
+| Inside that file: lists and inline tables inside each other, names in a key | 80 of each | The ones of the TOML library. What it lets through, some 6,000 levels, is read with the stack of a usual thread |
 | Triangles shown | 50 million | A mesh counts each time it is used |
 | Objects inside each other | 1,000 | A skeleton goes to some tens |
 | Time, for an FBX | 60 seconds | See below |
