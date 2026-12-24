@@ -37,7 +37,7 @@ impl Bench {
     }
 
     /// The number of what is in the picture: another one for each reading.
-    fn reading(&self) -> Option<u64> {
+    pub(super) fn reading(&self) -> Option<u64> {
         self.library.read_with(&self.cx, |library, cx| {
             library.view.read(cx).shown().map(Model::id)
         })
@@ -53,7 +53,7 @@ impl Bench {
     }
 
     /// Waits for a picture of another reading. Nothing else is seen meanwhile.
-    fn wait_for_another(&mut self, than: Option<u64>) {
+    pub(super) fn wait_for_another(&mut self, than: Option<u64>) {
         self.wait("another reading", |bench| {
             assert!(bench.shown().is_some() && bench.told().is_none());
             bench.reading() != than

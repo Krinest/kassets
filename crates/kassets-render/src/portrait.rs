@@ -1,0 +1,92 @@
+//! One picture of a model with its changes, for a question that is asked about it: small, from three
+//! quarters, and made like a [thumbnail](crate::thumbnails) with the device of the window.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+
+use kassets_core::changes::{Changes, Looks, Places};
+use kassets_core::{Folder, Limits, Sources, read_with_sources};
+
+use crate::{
+    COLOR_FORMAT, Camera, Error, Picture, Prepared, Renderer, Request, Scene, View, Wardrobe,
+};
+
+/// The size of a portrait.
+const WIDTH: u32 = 640;
+const HEIGHT: u32 = 480;
+/// The longest side a texture is kept at, when the model is read for its portrait alone.
+const LONGEST: u32 = 1024;
+
+/// Makes portraits. It takes its time and waits for the card: it belongs to a thread that draws
+/// nothing else.
+pub struct Portrait<'a> {
+    pub device: &'a wgpu::Device,
+    pub queue: &'a wgpu::Queue,
+    /// The textures of the changes are looked for in it.
+    pub folder: &'a Folder,
+    pub limits: Limits,
+}
+
+impl Portrait<'_> {
+    /// Of a model that is not read yet.
+    pub fn read(&self, path: &Path, changes: &Changes) -> Result<Picture, String> {
+        let mut sources = Sources::default();
+        let reading = read_with_sources(self.folder, path, &self.limits, &mut sources);
+        let model = reading.map_err(|error| error.what)?.model;
+        let prepared = Prepared::small(self.folder, &model, &self.limits, LONGEST);
+        self.draw(&prepared, &Places::of(&model).looks(changes))
+    }
+
+    /// Of a model that was read, from its own looks.
+    pub fn draw(&self, prepared: &Prepared, looks: &Looks) -> Result<Picture, String> {
+        // wgpu panics when it asks a device that was just lost whether it is done.
+        let drawn = catch_unwind(AssertUnwindSafe(|| self.drawn(prepared, looks)));
+        match drawn {
+            Ok(drawn) => drawn.map_err(|error| error.to_string()),
+            Err(_) => Err("Kassets failed while drawing it".to_owned()),
+        }
+    }
+
+    fn drawn(&self, prepared: &Prepared, looks: &Looks) -> Result<Picture, Error> {
+        let Some(bounds) = prepared.bounds else {
+            return Err(Error::Unsupported("nothing is shown".to_owned()));
+        };
+        let camera = Camera::named(View::ThreeQuarters, &bounds, WIDTH as f32 / HEIGHT as f32);
+        let request = Request::new(camera, WIDTH, HEIGHT);
+        // What is wrong here is not told to the window as an error of its own.
+        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let drawn = self.scene(prepared, looks, &request);
+        let wrong = pollster::block_on(scope.pop());
+        // Its memory is given back now.
+        let _ = self.device.poll(wgpu::PollType::Poll);
+        match wrong {
+            Some(error) if drawn.is_ok() => Err(Error::Unsupported(error.to_string())),
+            _ => drawn,
+        }
+    }
+
+    fn scene(
+        &self,
+        prepared: &Prepared,
+        looks: &Looks,
+        request: &Request,
+    ) -> Result<Picture, Error> {
+        let mut renderer = Renderer::new(self.device, self.queue, COLOR_FORMAT)?;
+        let uploader = renderer.uploader();
+        // By small pieces: the window draws meanwhile.
+        let Some(scene) = uploader.upload(prepared, request.light, &|| true) else {
+            return Err(Error::Device("it was given up".to_owned()));
+        };
+        let mut scene: Scene = scene?;
+        match Wardrobe::new(&uploader, self.limits.clone(), 0, || {}) {
+            Ok(wardrobe) => {
+                wardrobe.dress_whole(&mut scene, self.folder, looks);
+            }
+            // Without its textures, it still tells what it is of.
+            Err(_) => {
+                scene.wear(looks);
+            }
+        }
+        renderer.picture(&scene, request)
+    }
+}

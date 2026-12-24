@@ -7,11 +7,13 @@ mod column;
 mod filing;
 mod finding;
 mod following;
+mod kept;
 mod line;
 mod listing;
 mod shelf;
 #[cfg(test)]
 mod tests;
+mod written;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -32,6 +34,7 @@ use gpui_kit::{
 };
 use kassets_core::folder::Models;
 use kassets_core::state::FolderState;
+use kassets_core::trials::Listed;
 use kassets_core::{Folder, ReadError};
 use kassets_render::{Loaded, Loader};
 
@@ -41,6 +44,7 @@ use self::column::{Column, HEAD};
 use self::filing::Filing;
 use self::finding::{Find, Finding};
 use self::following::Following;
+use self::kept::{Kept, NOT_KEPT};
 use self::listing::List;
 use super::choice::How;
 use super::item::ROW;
@@ -91,6 +95,8 @@ pub struct Library {
     openings: u64,
     finding: Finding,
     filing: Filing,
+    /// What is tried on the models, for the disk and for the tabs.
+    kept: Kept,
     /// The categories, at the left of the list.
     column: Column,
     toasts: Entity<ToastStack>,
@@ -138,6 +144,8 @@ enum News {
     /// The folder, and how it was left.
     Opened(Folder, Option<Box<FolderState>>),
     Refused(io::Error),
+    /// The models something is tried on.
+    Tried(Listed),
     Found {
         rows: Vec<Row>,
         unread: Vec<PathBuf>,
@@ -166,7 +174,12 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         cx.defer(move |cx| {
             // It may be closed.
             let _ = window.update(cx, |_, window, cx| {
-                let _ = library.update(cx, |library, cx| act(library, window, cx));
+                let _ = library.update(cx, |library, cx| {
+                    // What is asked comes first.
+                    if !library.kept.is_asked() {
+                        act(library, window, cx);
+                    }
+                });
             });
         });
     };
@@ -243,9 +256,15 @@ impl Library {
                 this.came_back(cx);
             }
         });
-        let changed = cx.observe(&view, |this, _, cx| this.stir(cx));
+        let changed = cx.observe(&view, |this, _, cx| {
+            this.stir(cx);
+            this.keep_trials(cx);
+        });
         let sized = cx.observe_window_bounds(window, |this, window, cx| this.resized(window, cx));
-        let closed = cx.on_release(|this, cx| this.set_down(cx));
+        let closed = cx.on_release(|this, cx| {
+            this.give_trials(cx);
+            this.set_down(cx);
+        });
         Self {
             view,
             loader,
@@ -262,6 +281,7 @@ impl Library {
             openings: 0,
             finding: Finding::new(window, cx),
             filing: Filing::default(),
+            kept: Kept::default(),
             column: Column::new(cx),
             toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
@@ -285,10 +305,15 @@ impl Library {
     /// Opens a folder in place of the one that is there, whose tabs are closed.
     pub fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let (say, news) = async_channel::unbounded();
+        self.give_trials(cx);
         self.set_down(cx);
         let (from, back) = (path.clone(), self.back.reader());
+        let disk = self.back.disk();
         let reading = async move {
             back.left();
+            if let Some(disk) = &disk {
+                disk.leave();
+            }
             let folder = match Folder::open(&from) {
                 Ok(folder) => folder,
                 Err(error) => {
@@ -299,6 +324,11 @@ impl Library {
             // An error means that nobody listens any more: another folder is opened.
             let opened = News::Opened(folder.clone(), back.folder(folder.root()));
             if say.send(opened).await.is_err() {
+                return;
+            }
+            if let Some(disk) = &disk
+                && say.send(News::Tried(disk.list(&folder))).await.is_err()
+            {
                 return;
             }
             back.opened(folder.root());
@@ -346,6 +376,7 @@ impl Library {
         }
         self.finding.leave();
         self.filing.leave();
+        self.kept.leave();
         self.column.leave();
         self.back.leave();
         self.list.back_to_the_top();
@@ -383,6 +414,7 @@ impl Library {
         };
         let mut found = Vec::new();
         let mut before = None;
+        let mut tried = Listed::default();
         for news in news {
             match news {
                 News::Opened(folder, kept) => {
@@ -393,6 +425,7 @@ impl Library {
                     self.again.follow(&folder);
                     open.folder = Some(folder);
                 }
+                News::Tried(listed) => tried = listed,
                 News::Refused(error) => {
                     // It is the last news: what follows them stops by itself.
                     self.page = Page::Refused(open.path.clone(), error);
@@ -411,6 +444,7 @@ impl Library {
                 }
             }
         }
+        self.trials_listed(tried);
         if let Some(before) = before {
             self.restore(*before, cx);
         }
@@ -491,6 +525,7 @@ impl Library {
         }
         self.view.update(cx, |view, cx| view.expect(name, cx));
         self.again.choose();
+        self.ask_trial(cx);
     }
 
     fn folder(&self) -> Option<&Folder> {
@@ -540,7 +575,7 @@ impl Library {
         }
     }
 
-    fn close(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_tab(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
         let is_shown = id == self.tabs.shown() && id != LIBRARY;
         self.tabs.close(id);
         if is_shown {
@@ -580,6 +615,10 @@ impl Library {
 
     /// The loader has an answer.
     pub fn answered(&mut self, cx: &mut Context<Self>) {
+        // It comes whole: not as it was opened, then as it was tried.
+        if self.awaits_trial() {
+            return;
+        }
         // Nothing when another one was asked for meanwhile.
         let Some(answer) = self.loader.take() else {
             return;
@@ -917,8 +956,10 @@ impl Library {
         let shown = self.tabs.shown();
         let at = ids.iter().position(|id| *id == shown).unwrap_or(0);
         let mut tabs = Tabs::new("tabs", "Open models", at).tab("library", "Library");
-        for (id, name) in ids[1..].iter().zip(self.tabs.names()) {
-            tabs = tabs.tab(id.0.to_string(), name).closable();
+        for ((id, row), name) in self.tabs.models().zip(self.tabs.names()) {
+            let is_tried = self.kept.is_tried(&row.place.path);
+            let unkept = is_tried.then(|| NOT_KEPT.into());
+            tabs = tabs.tab(id.0.to_string(), name).closable().unkept(unkept);
         }
         let on = |act: fn(&mut Self, Id, &mut Window, &mut Context<Self>)| {
             let (library, ids) = (cx.weak_entity(), ids.clone());
@@ -961,9 +1002,12 @@ impl Render for Library {
         let blank = self.blank(cx);
         self.settle(blank.is_none(), window, cx);
         if let Some(blank) = blank {
-            return whole.child(blank).child(self.toasts.clone());
+            return whole
+                .child(blank)
+                .child(self.toasts.clone())
+                .into_any_element();
         }
-        whole
+        let whole = whole
             // Those of the search and of the picture, but for what the list or the tabs have already
             // taken.
             .on_key_down(cx.listener(Self::key))
@@ -974,6 +1018,9 @@ impl Render for Library {
             }))
             .child(self.strip(cx))
             .child(div().flex_1().min_h_0().child(self.panes(window, cx)))
-            .child(self.toasts.clone())
+            .child(self.toasts.clone());
+        // Beside the rest: its keys are not for the list nor for the picture.
+        let all = div().size_full().child(whole).child(self.leaving(cx));
+        all.into_any_element()
     }
 }

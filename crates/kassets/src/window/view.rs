@@ -2,13 +2,14 @@
 
 mod changing;
 mod history;
+mod kept;
 mod panel;
 
 use std::mem;
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::{HOVER, PANEL};
-use gpui_design_system::{fade, keys_held, palette};
+use gpui_design_system::{enter, fade, keys_held, palette, space};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     App, Bounds, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, InteractiveElement,
@@ -34,6 +35,7 @@ use super::trials::Trials;
 use crate::output::message_line;
 use changing::Changing;
 use history::Comparing;
+use kept::Waits;
 use panel::Panel;
 
 /// A model that comes sooner is not said to be coming: nothing blinks.
@@ -97,6 +99,7 @@ pub struct ModelView {
     pub trials: Trials,
     panel: Panel,
     changing: Changing,
+    waits: Waits,
     /// The model is seen as it was opened, as long as something holds it.
     comparing: Comparing,
     /// The last click, until the card is asked what is under it.
@@ -171,6 +174,7 @@ impl ModelView {
             trials: Trials::default(),
             panel: Panel::new(window, cx),
             changing: Changing::new(cx),
+            waits: Waits::default(),
             comparing: Comparing::new(cx),
             click: None,
             outlined: (Vec::new(), 0.0),
@@ -768,6 +772,7 @@ impl Render for ModelView {
             (self.outlined.1, self.pointed.1) = (0.0, 0.0);
         }
         let hidden = self.all_hidden(window, cx);
+        let waits = self.waits(window, cx);
         let panel = self.panel(window, cx);
         let before = self.before_button(window, cx);
         let prepare = {
@@ -804,6 +809,22 @@ impl Render for ModelView {
             div().absolute().inset_0().opacity(gone).child(gone_card)
         });
         let notice = shown.and_then(|model| model.notice.clone());
+        let notice = notice.map(|notice| {
+            let card = said::notice("notice", &notice, self.is_unfolded, Self::unfold, cx);
+            enter(("notice-of", self.over), 0, card)
+        });
+        let is_said = notice.is_some() || waits.is_some();
+        let notices = is_said.then(|| {
+            div()
+                .absolute()
+                .top(space::MD)
+                .left(space::MD)
+                .flex()
+                .flex_col()
+                .gap(space::SM)
+                .children(notice)
+                .children(waits)
+        });
         let picture = div()
             .relative()
             .flex_1()
@@ -832,10 +853,7 @@ impl Render for ModelView {
                     .child(picture.size_full()),
             )
             .children(self.page.as_ref().map(|page| said::page(page, cx)))
-            .children(notice.map(|notice| {
-                let notice = said::notice(self.over, &notice, self.is_unfolded, cx);
-                div().opacity(1.0 - late).child(notice)
-            }))
+            .children(notices.map(|notices| div().opacity(1.0 - late).child(notices)))
             .children(gone)
             .children(hidden)
             .children((said > 0.0).then(|| {

@@ -17,7 +17,8 @@
 //! its pointer with [`Renderer::ask`].
 //!
 //! A [`Loader`] does the first step in the background, from the file on. [`Thumbnails`] do all of
-//! them, for a small picture of each model of a folder, and keep it.
+//! them, for a small picture of each model of a folder, and keep it. A [`Portrait`] is one of a model
+//! with its changes.
 //!
 //! When the device is lost, the renderer and its scenes are dropped. A new renderer takes the same
 //! [`Prepared`] and gives the same pictures.
@@ -32,6 +33,7 @@ mod offscreen;
 mod parts;
 mod pipelines;
 mod pixels;
+mod portrait;
 mod prepared;
 mod reference;
 mod renderer;
@@ -52,6 +54,7 @@ pub use kassets_core::changes::Piece as PieceKey;
 pub use loader::{Loaded, Loader, Ready};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
 pub use parts::{Answer, Marked, Outline, Question};
+pub use portrait::Portrait;
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Renderer, Uploader};

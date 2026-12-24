@@ -7,7 +7,8 @@ again while its model is looked at. Puts a model in the folder and takes it away
 of a list and of a grid. Carries a model over a category, and drops one where a new category is made.
 Shows models of the same name and favourites, in a list, a grid and a narrow grid, in both themes.
 Chooses parts of a model by clicks, and one that is hidden by a search, then changes some and hides
-them, in both themes. Takes back what was tried, and shows the model as it was opened.
+them, in both themes. Takes back what was tried, and shows the model as it was opened. Kills the
+window while something is tried on a model, finds it again, and closes its tab, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -384,6 +385,11 @@ def history_dark(binary, folder, home, environment, mouse):
 
 
 @scene
+def kept_dark(binary, folder, home, environment, mouse):
+    kept(binary, folder, home, environment, mouse)
+
+
+@scene
 def thousands(binary, folder, home, environment, mouse):
     slow = pathlib.Path(home, "thousands")
     slow.mkdir()
@@ -515,6 +521,12 @@ def changes_light(binary, folder, home, environment, mouse):
 def history_light(binary, folder, home, environment, mouse):
     with light(home):
         history(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def kept_light(binary, folder, home, environment, mouse):
+    with light(home):
+        kept(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -767,6 +779,58 @@ def history(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"undo-1100{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
     mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def kept(binary, folder, home, environment, mouse, theme=""):
+    """Tries the metal of a part, kills the window, finds it again, then closes its tab."""
+    opened = models_with_parts(home)
+    chair = opened / "chair.glb"
+    metal = HEIGHT - BAR - FOOT - 27
+    trials = pathlib.Path(home, "kassets/trials")
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"kept-first{theme}")
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        as_opened = window.model(f"kept-closed{theme}")
+        # In the library: the model has no tab yet.
+        window.key("p")
+        click(mouse, (COLUMN + WIDTH - PANEL) // 2, 420)
+        window.shot(f"kept-part{theme}")
+        click(mouse, WIDTH - PANEL + 160, metal)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("the trial on the disk", 20, lambda: list(trials.glob("*.toml")))
+        window.shot(f"kept-dot{theme}")
+        # What is said of the folder is written a moment after it.
+        time.sleep(3)
+        window.crash()
+    with Kassets(binary, folder, environment, is_again=True) as window:
+        again = window.model(f"kept-back{theme}")
+        share = difference(as_opened, again, COLUMN + 1)
+        print(f"after a crash: {share:.1%} of the picture is not as opened")
+        if share == 0:
+            fail("what was tried is lost")
+        window.key("Return")
+        window.model(f"kept-tab{theme}")
+        # The same chair under another name: none of its parts is there any more.
+        whole = chair.read_bytes()
+        before = len(window.drawn())
+        chair.write_bytes(whole.replace(b'"chair"', b'"stool"'))
+        until("the other chair", 60, lambda: len(window.drawn()) > before)
+        click(mouse, 100, TABS + LINE + 30)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"kept-waits{theme}")
+        before = len(window.drawn())
+        chair.write_bytes(whole)
+        until("the chair again", 60, lambda: len(window.drawn()) > before)
+        window.key("w", "ctrl")
+        window.shot(f"kept-question{theme}")
+        screen(environment, 1100, 700, 1)
+        window.shot(f"kept-question-1100{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.key("Return")
+        window.shot(f"kept-left{theme}")
+        if not list(trials.glob("*.toml")):
+            fail("the trial went away with its tab")
 
 
 def changes(binary, folder, home, environment, mouse, theme=""):
@@ -1182,6 +1246,7 @@ class Kassets:
         self.folder = folder
         self.environment = environment
         self.command = [binary, *arguments]
+        self.is_killed = False
 
     def __enter__(self):
         start = time.monotonic()
@@ -1200,7 +1265,7 @@ class Kassets:
 
     def __exit__(self, kind, *_):
         try:
-            if kind is None:
+            if kind is None and not self.is_killed:
                 self.ask('[app_id="kassets"]', "kill")
                 code = self.process.wait(timeout=20)
                 if code != 0:
@@ -1209,6 +1274,13 @@ class Kassets:
         finally:
             self.process.kill()
             print("\n".join(self.said()))
+
+    def crash(self):
+        """Ends the process at once: nothing of it runs any more, as when it fails."""
+        self.process.kill()
+        self.process.wait(timeout=20)
+        self.is_killed = True
+        print("killed")
 
     def said(self):
         return self.log.read_text().splitlines()
@@ -1319,6 +1391,7 @@ GROUPS = {
         scale_2,
         broken,
         gone,
+        kept_dark,
     ],
     "parts": [
         parts_dark,
@@ -1336,6 +1409,7 @@ GROUPS = {
         parts_light,
         changes_light,
         history_light,
+        kept_light,
         long_folders_light,
     ],
 }

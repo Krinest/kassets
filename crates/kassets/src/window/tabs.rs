@@ -99,6 +99,20 @@ impl OpenTabs {
         id
     }
 
+    /// Gives a tab to a model that has none, and leaves the one that is shown.
+    pub fn open_behind(&mut self, row: Row, pose: &Pose) {
+        let shown = self.shown();
+        let id = self.open(row);
+        self.keep(id, pose);
+        self.show(shown);
+    }
+
+    /// The model of a tab. None for the library.
+    pub fn row(&self, id: Id) -> Option<&Row> {
+        let tab = self.models.iter().find(|tab| tab.id == id);
+        tab.map(|tab| &tab.row)
+    }
+
     pub fn show(&mut self, id: Id) {
         if self.used.contains(&id) {
             self.used.retain(|used| *used != id);
