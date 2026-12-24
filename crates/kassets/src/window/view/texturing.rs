@@ -836,8 +836,7 @@ impl ModelView {
             .children((ring > 0.0).then(|| {
                 let frame = div().absolute().inset_0().rounded(radius::LIST_ROW);
                 frame.border_2().border_color(colors.text.opacity(ring))
-            }))
-            .test_support();
+            }));
         let button = pressable(button, move |button, hover, pressed| {
             button.bg(colors.hover.opacity(hover.max(pressed)))
         });
@@ -935,7 +934,7 @@ impl ModelView {
 
     fn texture_tiles(&self, cx: &mut Context<Self>) -> AnyElement {
         if self.texturing.listed.is_none() && self.folder.is_some() {
-            let ghosts = (0..9).map(|at| {
+            let ghosts = (0..9_usize).map(|at| {
                 let ghost = Skeleton::new(("texture-ghost", at)).w(px(PICTURE));
                 div().p(px(PAD)).child(ghost.h(px(PICTURE)))
             });
@@ -1071,8 +1070,7 @@ impl ModelView {
                         colors.mute
                     })
                     .child(CutText::new(part("name"), name).two_lines()),
-            )
-            .test_support();
+            );
         let element = selectable(element, is_hot, move |element, hover, hot| {
             element.bg(mix(colors.hover.opacity(hover), colors.sel, hot))
         });
