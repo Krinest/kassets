@@ -225,12 +225,13 @@ fn a_hidden_part_leaves_nothing() {
         opacity_map: Some(map(0, Channel::Alpha)),
         transparency: Transparency::Cutout(0.5),
         double_sided: true,
-        ..grey(0.5)
+        ..grey(0.05)
     };
     let glass = Material {
         transmission: 1.0,
         roughness: 0.1,
-        ..grey(0.9)
+        base_color: Vec3::new(0.1, 0.8, 0.2),
+        ..Material::default()
     };
     // The floor and the wall are the box of the model, with the others or without them.
     let floor = || {
@@ -259,7 +260,8 @@ fn a_hidden_part_leaves_nothing() {
         let as_opened = places.looks(&Changes::default());
         with(&prepare(&made), |renderer, scene| {
             let opened = renderer.picture(scene, &request).unwrap();
-            assert!(largest_difference(&opened, &without) > 20);
+            let seen = largest_difference(&opened, &without);
+            assert!(seen > 20, "{seen}");
             assert!(scene.wear(&hides));
             // Neither itself nor its shadow, to the byte.
             assert!(renderer.picture(scene, &request).unwrap() == without);
@@ -341,10 +343,5 @@ fn the_changed_chair_looks_like_the_kept_picture() {
     changes.put(Target::Material("painted_metal".to_owned()), metal);
     let request = three_quarters(prepared.bounds, 384, 384);
     let picture = drawn(&model, &prepared, &changes, &request);
-    // TEMPORARY: to take the picture from the log.
-    for line in picture.png().unwrap().chunks(1000) {
-        let line: String = line.iter().map(|byte| format!("{byte:02x}")).collect();
-        let _ = writeln!(io::stderr(), "PICTURE {line}");
-    }
     compare::assert_looks_like_the_kept("changed", &picture);
 }
