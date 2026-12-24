@@ -27,6 +27,7 @@ use std::time::{Duration, Instant, SystemTime};
 use inotify::{EventMask, Inotify, WatchDescriptor, WatchMask};
 use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
 
+use crate::exports::EXPORTS;
 use crate::folder::{Folder, is_hidden, listing_of};
 use crate::is_model;
 use crate::kept::FOLDER;
@@ -492,7 +493,7 @@ impl Tree {
     /// Whether it is one of the folders that make a root, or the one that holds them.
     fn is_of_kassets(&self, path: &Path) -> bool {
         let is_one = |root: &Path| {
-            [FOLDER, VARIANTS, VIEWS]
+            [FOLDER, VARIANTS, VIEWS, EXPORTS]
                 .iter()
                 .any(|it| path == root.join(it))
         };

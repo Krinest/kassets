@@ -1,0 +1,684 @@
+//! The records of the exports: what makes one out of date, and what is never written over. The scripts
+//! are not run here: their text is only a file that went in.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::thread;
+
+use kassets_core::changes::{Changes, Choices, Given, Said, Settings, Target, Tint, Worn};
+use kassets_core::exports::{
+    Checked, EXPORTS, Export, ExportError, Exports, Inputs, KeptError, MADE_BY, Origin, Place,
+    Written,
+};
+use kassets_core::glam::{Mat4, Vec2, Vec3};
+use kassets_core::glb;
+use kassets_core::model::{
+    Channel, Map, Material, Mesh, Part, Surface, Texture, TextureSource, Wrap,
+};
+use kassets_core::solids::Detail;
+use kassets_core::variants::Variants;
+use kassets_core::{Folder, Model, Role};
+use tempfile::TempDir;
+
+const SCRIPT: &str = "furniture/chair.luau";
+const FILE: &str = "furniture/chair.glb";
+
+/// A triangle of this width.
+fn model(width: f32) -> Model {
+    Model {
+        parts: vec![Part {
+            name: "chair".into(),
+            rank: 1,
+            parent: None,
+            local: Mat4::IDENTITY,
+            world: Mat4::IDENTITY,
+            mesh: Some(0),
+        }],
+        meshes: vec![Mesh {
+            name: String::new(),
+            surfaces: vec![Surface {
+                positions: vec![Vec3::ZERO, Vec3::X * width, Vec3::Y],
+                normals: vec![Vec3::Z; 3],
+                triangles: vec![[0, 1, 2]],
+                ..Surface::default()
+            }],
+        }],
+        materials: Vec::new(),
+        textures: Vec::new(),
+        animated: false,
+    }
+}
+
+struct Project {
+    home: TempDir,
+}
+
+impl Project {
+    fn new() -> Self {
+        let project = Self {
+            home: TempDir::new().unwrap(),
+        };
+        for (name, text) in [
+            ("kassets.toml", ""),
+            (SCRIPT, "a chair"),
+            ("furniture/caster.luau", "a caster"),
+            ("furniture/fabric.png", "a fabric"),
+        ] {
+            project.put(name, text);
+        }
+        project
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        fs::canonicalize(self.home.path()).unwrap().join(name)
+    }
+
+    fn put(&self, name: &str, text: impl AsRef<[u8]>) {
+        let path = self.at(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn folder(&self) -> Folder {
+        Folder::open(self.home.path()).unwrap()
+    }
+
+    fn exports(&self) -> Exports {
+        Exports::of(&self.folder()).unwrap()
+    }
+
+    fn origin(&self, variant: Option<&str>, settings: &Choices, detail: Detail) -> Origin {
+        let variants = Variants::of(&self.folder()).unwrap();
+        let variant = variant.map(|file| variants.open(file).unwrap());
+        let files = ["chair.luau", "caster.luau", "fabric.png", "gone.png"]
+            .map(|name| self.at("furniture").join(name));
+        let inputs = Inputs {
+            script: &files[0],
+            variant: variant.as_ref(),
+            settings,
+            detail,
+            files: &files,
+        };
+        self.exports().origin(&inputs).unwrap()
+    }
+
+    fn plain(&self) -> Origin {
+        self.origin(None, &Choices::default(), Detail::Fine)
+    }
+
+    /// As the command does it.
+    fn export(&self, origin: &Origin, file: &str, width: f32) -> Result<Written, ExportError> {
+        let exports = self.exports();
+        let (file, before) = exports.target(origin, file, true)?;
+        exports.write(origin, &file, before.as_ref(), &model(width))
+    }
+
+    fn checked(&self) -> Vec<(Export, Checked)> {
+        let exports = self.exports();
+        let listed = exports.list().unwrap();
+        assert!(listed.unread.is_empty(), "{:?}", listed.unread);
+        let checked = exports.check(&listed);
+        listed.exports.into_iter().zip(checked).collect()
+    }
+
+    #[track_caller]
+    fn one(&self) -> Checked {
+        let checked = self.checked();
+        assert_eq!(checked.len(), 1);
+        checked[0].1.clone()
+    }
+
+    /// All the files, by their paths, with what they hold.
+    fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut found = BTreeMap::new();
+        let mut next = vec![self.at("")];
+        while let Some(folder) = next.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() && !path.is_symlink() {
+                    next.push(path);
+                } else {
+                    let bytes = fs::read(&path).unwrap_or_default();
+                    found.insert(path, bytes);
+                }
+            }
+        }
+        found
+    }
+
+    fn keep(&self, changes: &Changes) -> String {
+        let variants = Variants::of(&self.folder()).unwrap();
+        let kept = variants.keep(&self.at(SCRIPT), "Blue", changes);
+        kept.unwrap().file
+    }
+}
+
+fn tinted(tint: [u8; 3]) -> Changes {
+    let mut changes = Changes::default();
+    let settings = Settings {
+        tint: Some(Said::To(Tint(tint))),
+        ..Settings::default()
+    };
+    changes.put(Target::Object("chair".into()), settings);
+    changes
+}
+
+fn width(value: f64) -> Choices {
+    let mut choices = Choices::default();
+    choices.put("width", Some(Given::Number(value)), &[]);
+    choices
+}
+
+const CURRENT: Checked = Checked {
+    is_current: Ok(true),
+    place: Place::There,
+};
+
+#[test]
+fn a_record_says_what_went_in() {
+    let project = Project::new();
+    let blue = project.keep(&tinted([0, 0, 200]));
+    let origin = project.origin(Some(&blue), &width(0.62), Detail::Light);
+    let file = "furniture/chair blue.glb";
+    let written = project.export(&origin, file, 1.0).unwrap();
+    assert!(!written.is_unchanged && written.lost.is_empty());
+
+    let record = project.at(&written.export.record_path());
+    let text = fs::read_to_string(&record).unwrap();
+    println!("{text}");
+    let glb = fs::read(project.at(file)).unwrap();
+    assert!(glb.starts_with(b"glTF"));
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "version = 1");
+    assert_eq!(lines[1], format!("file = \"{file}\""));
+    assert_eq!(lines[2], format!("script = \"{SCRIPT}\""));
+    assert_eq!(lines[3], format!("variant = \"{blue}\""));
+    assert_eq!(lines[4], "detail = \"light\"");
+    assert!(lines[5].starts_with("made = \"") && lines[6].starts_with("content = \""));
+    assert_eq!(lines[7], format!("size = {}", glb.len()));
+    let end = "sources = [\n  \"furniture/caster.luau\",\n  \"furniture/chair.luau\",\n  \
+               \"furniture/fabric.png\",\n  \"furniture/gone.png\",\n]\n\n[settings]\nwidth = 0.62\n";
+    assert!(text.ends_with(end), "{text}");
+    // Nothing of the project is in the file.
+    let holds = |what: &[u8]| glb.windows(what.len()).any(|it| it == what);
+    assert!(!holds(b"furniture") && !holds(b"luau"));
+
+    assert_eq!(project.one(), CURRENT);
+    // The same again changes nothing, to the byte.
+    let before = project.files();
+    assert!(project.export(&origin, file, 1.0).unwrap().is_unchanged);
+    assert_eq!(project.files(), before);
+}
+
+#[test]
+fn the_same_project_elsewhere_gives_the_same_number() {
+    let made = [Project::new(), Project::new()].map(|project| {
+        project.export(&project.plain(), FILE, 1.0).unwrap();
+        // Dates say nothing.
+        let old = std::time::UNIX_EPOCH;
+        let script = fs::File::options().append(true).open(project.at(SCRIPT));
+        script.unwrap().set_modified(old).unwrap();
+        assert_eq!(project.one(), CURRENT);
+        let written = project.checked().remove(0).0;
+        let text = fs::read_to_string(project.at(&written.record_path())).unwrap();
+        assert!(!text.contains(project.home.path().to_str().unwrap()));
+        text
+    });
+    assert_eq!(made[0], made[1]);
+}
+
+#[test]
+fn each_thing_that_went_in_makes_it_out_of_date() {
+    let project = Project::new();
+    let blue = project.keep(&tinted([0, 0, 200]));
+    let origin = project.origin(Some(&blue), &Choices::default(), Detail::Fine);
+    project.export(&origin, FILE, 1.0).unwrap();
+    let is_current = || project.one().is_current;
+    for (name, text) in [
+        (SCRIPT, "a chair"),
+        ("furniture/caster.luau", "a caster"),
+        ("furniture/fabric.png", "a fabric"),
+    ] {
+        project.put(name, "another");
+        assert_eq!(is_current(), Ok(false), "{name}");
+        project.put(name, text);
+        assert_eq!(is_current(), Ok(true), "{name}");
+    }
+    // One that the script looked for comes.
+    project.put("furniture/gone.png", "here");
+    assert_eq!(is_current(), Ok(false));
+    fs::remove_file(project.at("furniture/gone.png")).unwrap();
+    // One that did not go in says nothing.
+    project.put("furniture/other.luau", "another");
+    assert_eq!(is_current(), Ok(true));
+
+    // The variant: its changes count, its name does not.
+    let variants = Variants::of(&project.folder()).unwrap();
+    let kept = variants.open(&blue).unwrap();
+    let renamed = variants.rename(&kept, "Sea").unwrap();
+    assert_eq!(is_current(), Ok(true));
+    let over = variants.keep_over(&renamed, &tinted([0, 0, 201])).unwrap();
+    assert_eq!(is_current(), Ok(false));
+    variants.delete(&over).unwrap();
+    let why = is_current().unwrap_err();
+    assert!(why.contains(&blue), "{why}");
+    fs::remove_file(project.at(SCRIPT)).unwrap();
+    let why = is_current().unwrap_err();
+    assert!(why.starts_with("the script furniture/chair.luau"), "{why}");
+}
+
+#[test]
+fn a_picture_of_the_variant_went_in() {
+    let project = Project::new();
+    project.put("wool.png", "wool");
+    let picture = PathBuf::from("wool.png");
+    let mut changes = Changes::default();
+    let settings = Settings {
+        texture: Worn::inside(&BTreeMap::from([(Role::Colour, picture)])).map(Said::To),
+        ..Settings::default()
+    };
+    changes.put(Target::Model, settings);
+    let wool = project.keep(&changes);
+    let origin = project.origin(Some(&wool), &Choices::default(), Detail::Fine);
+    assert!(origin.elsewhere.is_empty());
+    project.export(&origin, FILE, 1.0).unwrap();
+    assert_eq!(project.one(), CURRENT);
+    project.put("wool.png", "painted again");
+    assert_eq!(project.one().is_current, Ok(false));
+}
+
+#[test]
+fn what_is_not_known_in_a_record_is_kept() {
+    let project = Project::new();
+    let written = project.export(&project.plain(), FILE, 1.0).unwrap();
+    let record = written.export.record_path();
+    let text = fs::read_to_string(project.at(&record)).unwrap();
+    let mine = text
+        .replace("version = 1\n", "# mine\nversion = 1\nlater = { a = 1 }\n")
+        .replace("made = ", "# of the shop\nmade = ")
+        + "\n[more]\nb = 2 # two\n";
+    for ends in ["\n", "\r\n"] {
+        project.put(&record, mine.replace('\n', ends));
+        project.put(SCRIPT, format!("another{ends}"));
+        let written = project.export(&project.plain(), FILE, 2.0).unwrap();
+        assert!(!written.is_unchanged && written.export.record_path() == record);
+        let text = fs::read_to_string(project.at(&record)).unwrap();
+        println!("{text}");
+        for kept in [
+            "# mine",
+            "later = { a = 1 }",
+            "# of the shop",
+            "[more]",
+            "b = 2 # two",
+        ] {
+            assert!(text.contains(kept), "{kept}");
+        }
+        assert_eq!(text.contains('\r'), ends == "\r\n");
+        assert_eq!(project.one(), CURRENT);
+    }
+
+    // One of a later version is not read, and not touched.
+    let later = text.replace("version = 1", "version = 2");
+    project.put(&record, &later);
+    let listed = project.exports().list().unwrap();
+    assert_eq!((listed.exports.len(), listed.unread.len()), (0, 1));
+    let before = project.files();
+    let refused = project.export(&project.plain(), FILE, 3.0);
+    assert!(
+        matches!(refused, Err(ExportError::Foreign(_))),
+        "{refused:?}"
+    );
+    assert_eq!(project.files(), before);
+}
+
+#[test]
+fn only_the_same_export_is_written_over() {
+    let project = Project::new();
+    let blue = project.keep(&tinted([0, 0, 200]));
+    let plain = project.plain();
+    project.export(&plain, FILE, 1.0).unwrap();
+    let before = project.files();
+
+    let of_blue = project.origin(Some(&blue), &Choices::default(), Detail::Fine);
+    let refused = project.export(&of_blue, FILE, 2.0);
+    assert!(matches!(refused, Err(ExportError::Taken(_))), "{refused:?}");
+    // Nor when it is claimed to be the same.
+    let exports = project.exports();
+    let was = exports.list().unwrap().exports.remove(0);
+    for was in [Some(&was), None] {
+        let refused = exports.write(&of_blue, FILE, was, &model(2.0));
+        assert!(matches!(refused, Err(ExportError::Taken(_))), "{refused:?}");
+    }
+    // Other settings are for who names the file.
+    let wide = project.origin(None, &width(0.7), Detail::Fine);
+    let refused = exports.before(&wide, FILE, false);
+    assert!(matches!(refused, Err(ExportError::Taken(_))), "{refused:?}");
+    assert_eq!(project.files(), before);
+    project.export(&wide, FILE, 2.0).unwrap();
+    assert_eq!(project.checked().len(), 1);
+
+    // Written by something else since, even by Kassets.
+    let elsewhere = project.at("furniture/other.glb");
+    glb::write(&model(5.0), &elsewhere, &glb::Options::default()).unwrap();
+    fs::rename(&elsewhere, project.at(FILE)).unwrap();
+    assert_eq!(project.one().place, Place::Changed);
+    let before = project.files();
+    let refused = project.export(&wide, FILE, 3.0);
+    assert!(
+        matches!(refused, Err(ExportError::NotAsWritten(_))),
+        "{refused:?}"
+    );
+    // One that Kassets wrote without a record.
+    glb::write(&model(5.0), &elsewhere, &glb::Options::default()).unwrap();
+    let refused = project.export(&wide, "furniture/other.glb", 3.0);
+    assert!(
+        matches!(refused, Err(ExportError::Foreign(_))),
+        "{refused:?}"
+    );
+    fs::remove_file(elsewhere).unwrap();
+    assert_eq!(project.files(), before);
+
+    // It was taken away: it comes back.
+    fs::remove_file(project.at(FILE)).unwrap();
+    assert_eq!(project.one().place, Place::Gone);
+    project.export(&wide, FILE, 3.0).unwrap();
+    assert_eq!(project.one(), CURRENT);
+}
+
+#[test]
+fn two_names_that_differ_by_their_case_are_refused() {
+    let project = Project::new();
+    project.put("furniture/Chair.glb", "of the artist");
+    let refused = project.export(&project.plain(), FILE, 1.0);
+    assert!(matches!(refused, Err(ExportError::Case(_))), "{refused:?}");
+    assert!(!project.at("kassets").exists());
+    fs::remove_file(project.at("furniture/Chair.glb")).unwrap();
+    project
+        .export(&project.plain(), "furniture/CHAIR.GLB", 1.0)
+        .unwrap();
+    // The record alone is enough.
+    fs::remove_file(project.at("furniture/CHAIR.GLB")).unwrap();
+    let refused = project.export(&project.plain(), FILE, 1.0);
+    assert!(matches!(refused, Err(ExportError::Case(_))), "{refused:?}");
+}
+
+#[test]
+fn a_file_that_cannot_be_written_leaves_nothing() {
+    let project = Project::new();
+    let origin = project.plain();
+    let before = project.files();
+    let long = format!("furniture/{}.glb", "a".repeat(300));
+    for file in [
+        "nowhere/chair.glb",
+        &long,
+        "furniture/a\0b.glb",
+        "chair.gltf",
+        "chair.fbx",
+    ] {
+        let refused = project.export(&origin, file, 1.0).unwrap_err();
+        println!("{refused}");
+        assert_eq!(project.files(), before, "{file:?}");
+        assert!(!project.at("kassets").exists(), "{file:?}");
+    }
+    let said = project.export(&origin, "chair.fbx", 1.0).unwrap_err();
+    assert!(said.to_string().contains("0.5"), "{said}");
+
+    // A folder without the right to write, for the file, then for the record alone.
+    let set = |name: &str, mode| {
+        fs::set_permissions(project.at(name), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    set("furniture", 0o555);
+    if fs::write(project.at("furniture/probe"), "").is_ok() {
+        // The superuser writes anywhere: there is nothing to see.
+        return;
+    }
+    project.export(&origin, FILE, 1.0).unwrap_err();
+    assert!(!project.at("kassets").exists());
+    set("furniture", 0o755);
+    project.export(&origin, FILE, 1.0).unwrap();
+    let before = project.files();
+    set(EXPORTS, 0o555);
+    project.export(&origin, FILE, 2.0).unwrap_err();
+    set(EXPORTS, 0o755);
+    assert_eq!(project.files(), before);
+    // A file that its owner does not want to be written.
+    set(FILE, 0o444);
+    project.export(&origin, FILE, 2.0).unwrap_err();
+    assert_eq!(project.files(), before);
+}
+
+#[test]
+fn no_link_is_followed() {
+    let project = Project::new();
+    let outside = TempDir::new().unwrap();
+    let origin = project.plain();
+    let exports = project.exports();
+    symlink(outside.path(), project.at("away")).unwrap();
+    let refused = exports.file_at(&project.at("away/chair.glb"));
+    assert!(
+        matches!(refused, Err(ExportError::Kept(KeptError::Link(_)))),
+        "{refused:?}"
+    );
+    let refused = project.export(&origin, "away/chair.glb", 1.0);
+    assert!(refused.is_err(), "{refused:?}");
+
+    // The file itself.
+    let mine = outside.path().join("mine.glb");
+    fs::write(&mine, "mine").unwrap();
+    symlink(&mine, project.at(FILE)).unwrap();
+    assert!(exports.file_at(&project.at(FILE)).is_err());
+    assert!(project.export(&origin, FILE, 1.0).is_err());
+    fs::remove_file(project.at(FILE)).unwrap();
+
+    // The folder of the records.
+    fs::create_dir_all(project.at("kassets")).unwrap();
+    symlink(outside.path(), project.at(EXPORTS)).unwrap();
+    assert!(project.exports().list().is_err());
+    assert!(project.export(&origin, FILE, 1.0).is_err());
+    assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 1);
+    assert_eq!(fs::read(mine).unwrap(), b"mine");
+    assert!(!project.at(FILE).exists());
+}
+
+#[test]
+fn a_file_is_named_from_the_project() {
+    let project = Project::new();
+    let exports = project.exports();
+    let at = |path: &Path| exports.file_at(path).unwrap();
+    assert_eq!(at(&project.at(FILE)).as_deref(), Some(FILE));
+    let back = project.at("furniture/../chair.GLB");
+    assert_eq!(at(&back).as_deref(), Some("chair.GLB"));
+    let outside = TempDir::new().unwrap();
+    assert_eq!(at(&outside.path().join("chair.glb")), None);
+    assert!(exports.file_at(&project.at("nowhere/chair.glb")).is_err());
+
+    let script = project.at(SCRIPT);
+    let default = |detail| exports.default_file(&script, None, detail).unwrap();
+    assert_eq!(default(Detail::Fine), FILE);
+    assert_eq!(default(Detail::Light), "furniture/chair-light.glb");
+}
+
+#[test]
+fn a_record_made_for_harm_is_refused() {
+    let project = Project::new();
+    let written = project.export(&project.plain(), FILE, 1.0).unwrap();
+    let record = written.export.record_path();
+    let text = fs::read_to_string(project.at(&record)).unwrap();
+    let number = "0".repeat(63);
+    for (from, to) in [
+        ("file = \"", "file = \"../"),
+        ("file = \"", "file = \"/"),
+        ("script = \"", "script = \"../../"),
+        ("  \"furniture/fabric.png\"", "  \"/etc/passwd\""),
+        ("  \"furniture/fabric.png\"", "  \"../secret\""),
+        ("  \"furniture/fabric.png\"", "  7"),
+        ("detail = \"fine\"", "detail = \"rough\""),
+        ("detail = \"fine\"", "detail = 1"),
+        ("made = \"", &format!("made = \"{number}")),
+        ("content = ", "content = [] #"),
+        ("version = 1", "version = 1\nsettings = 3"),
+        ("version = 1", "version = 1\nsettings = { \"a b\" = 3 }"),
+        ("version = 1", "version = \"1\""),
+        ("version = 1", "version"),
+    ] {
+        project.put(&record, text.replacen(from, to, 1));
+        let listed = project.exports().list().unwrap();
+        assert_eq!((listed.exports.len(), listed.unread.len()), (0, 1), "{to}");
+        println!("{}", listed.unread[0].1);
+    }
+    for bytes in [
+        vec![b'#'; (1 << 20) + 1],
+        b"file = \"\xff\"".to_vec(),
+        Vec::new(),
+    ] {
+        project.put(&record, bytes);
+        assert_eq!(project.exports().list().unwrap().unread.len(), 1);
+    }
+    // A variant that leads elsewhere is one that is not there.
+    let away = text.replacen("detail", "variant = \"../../away\"\ndetail", 1);
+    project.put(&record, away);
+    assert!(project.one().is_current.is_err());
+    // What a source has become is not read out of the project.
+    project.put(&record, &text);
+    let fabric = project.at("furniture/fabric.png");
+    fs::remove_file(&fabric).unwrap();
+    symlink("/dev/zero", &fabric).unwrap();
+    assert_eq!(project.one().is_current, Ok(false));
+}
+
+#[test]
+fn an_export_is_found_by_its_content_alone() {
+    let project = Project::new();
+    project.export(&project.plain(), FILE, 1.0).unwrap();
+    let moved = "old/chairs/seat.glb";
+    fs::create_dir_all(project.at("old/chairs")).unwrap();
+    fs::rename(project.at(FILE), project.at(moved)).unwrap();
+    // Of the same size, and not the same.
+    let mut other = fs::read(project.at(moved)).unwrap();
+    *other.last_mut().unwrap() ^= 1;
+    project.put("old/other.glb", &other);
+    assert_eq!(project.one().place, Place::Moved(moved.into()));
+
+    // With a copy, nobody knows.
+    fs::copy(project.at(moved), project.at("old/copy.glb")).unwrap();
+    let both = vec![moved.to_owned(), "old/copy.glb".to_owned()];
+    assert_eq!(project.one().place, Place::Several(both));
+    fs::remove_file(project.at("old/copy.glb")).unwrap();
+
+    // A new one goes there, unless somebody names the place of before.
+    let (exports, origin) = (project.exports(), project.plain());
+    let target = |file, is_named| exports.target(&origin, file, is_named).unwrap();
+    assert_eq!(target(FILE, false).0, moved);
+    assert_eq!(target(FILE, true).0, FILE);
+    let (at, before) = target(moved, true);
+    assert_eq!((at.as_str(), before.unwrap().file.as_str()), (moved, FILE));
+
+    let was = exports.list().unwrap().exports.remove(0);
+    assert!(exports.follow(&was, "old/other.glb").is_err());
+    let before = fs::read_to_string(project.at(&was.record_path())).unwrap();
+    let now = exports.follow(&was, moved).unwrap();
+    assert_eq!((now.file.as_str(), &now.record), (moved, &was.record));
+    let after = fs::read_to_string(project.at(&was.record_path())).unwrap();
+    assert_eq!(after, before.replace(FILE, moved));
+    assert_eq!(project.one(), CURRENT);
+    // The record is not the one that was read any more.
+    assert!(exports.follow(&was, moved).is_err());
+
+    // The same content belongs to another export: it is not this one.
+    fs::remove_file(project.at(moved)).unwrap();
+    let blue = project.keep(&tinted([0, 0, 200]));
+    let of_blue = project.origin(Some(&blue), &Choices::default(), Detail::Fine);
+    project.export(&of_blue, "blue.glb", 1.0).unwrap();
+    let places: Vec<Place> = project.checked().into_iter().map(|it| it.1.place).collect();
+    assert_eq!(places, [Place::There, Place::Gone]);
+}
+
+#[test]
+fn several_at_once_leave_one_file_and_its_record() {
+    let project = Project::new();
+    let origin = project.plain();
+    let done: Vec<bool> = thread::scope(|scope| {
+        let threads: Vec<_> = (0..8)
+            .map(|round| {
+                let (project, origin) = (&project, &origin);
+                scope.spawn(move || project.export(origin, FILE, 1.0 + round as f32).is_ok())
+            })
+            .collect();
+        threads.into_iter().map(|it| it.join().unwrap()).collect()
+    });
+    assert!(done.contains(&true));
+    // Whoever came last, the record is the one of the file.
+    assert_eq!(project.one(), CURRENT);
+    assert_eq!(fs::read_dir(project.at(EXPORTS)).unwrap().count(), 1);
+}
+
+#[test]
+fn two_records_of_one_file_are_said() {
+    let project = Project::new();
+    let written = project.export(&project.plain(), FILE, 1.0).unwrap();
+    let text = fs::read(project.at(&written.export.record_path())).unwrap();
+    project.put(&format!("{EXPORTS}/from-a-branch.toml"), text);
+    let refused = project.export(&project.plain(), FILE, 2.0);
+    assert!(matches!(refused, Err(ExportError::Twice(_))), "{refused:?}");
+}
+
+#[test]
+fn the_project_is_found_by_its_exports() {
+    let project = Project::new();
+    project.export(&project.plain(), FILE, 1.0).unwrap();
+    fs::remove_file(project.at("kassets.toml")).unwrap();
+    let inside = Folder::open(&project.at("furniture")).unwrap();
+    assert_eq!(Exports::of(&inside).unwrap().root(), project.at(""));
+}
+
+/// The exports are out of date when what writes them changes, and only by this number. When this fails,
+/// the same model gives another file: raise `MADE_BY`, and write both here.
+#[test]
+fn another_writing_has_another_version() {
+    let mut picture = std::io::Cursor::new(Vec::new());
+    let blue = image::RgbImage::from_pixel(2, 2, image::Rgb([20, 40, 200]));
+    blue.write_to(&mut picture, image::ImageFormat::Png)
+        .unwrap();
+    let mut model = model(0.5);
+    let map = Map {
+        texture: 0,
+        channel: Channel::Rgb,
+        uv_set: 0,
+        uv_transform: kassets_core::glam::Affine2::IDENTITY,
+        wrap: [Wrap::Repeat; 2],
+    };
+    model.textures.push(Texture {
+        name: "blue".into(),
+        source: TextureSource::Embedded(picture.into_inner()),
+        found: None,
+    });
+    model.materials.push(Material {
+        name: "paint".into(),
+        base_color_map: Some(map),
+        ..Material::default()
+    });
+    let surface = &mut model.meshes[0].surfaces[0];
+    surface.material = Some(0);
+    surface.uv_sets = vec![vec![Vec2::ZERO, Vec2::X, Vec2::Y]];
+    let home = TempDir::new().unwrap();
+    // Under a tint, which makes a new picture.
+    let places = kassets_core::changes::Places::of(&model);
+    let looks = places.looks(&tinted([200, 90, 30]));
+    let folder = Folder::open(home.path()).unwrap();
+    let limits = kassets_core::Limits::default();
+    let seen = kassets_core::export::as_seen(&model, &looks, &folder, &limits).unwrap();
+    let path = home.path().join("model.glb");
+    glb::write(&seen.model, &path, &glb::Options::default()).unwrap();
+    let bytes = fs::read(path).unwrap();
+    let hash = bytes
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325, |hash: u64, &byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    assert!(
+        (MADE_BY, hash) == (1, 0),
+        "it is now ({MADE_BY}, {hash:#018x})"
+    );
+}

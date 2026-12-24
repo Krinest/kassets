@@ -87,6 +87,13 @@ pub fn write(model: &Model, path: &Path, options: &Options) -> Result<Written, W
     write_with(model, path, options, |_| Ok(()))
 }
 
+/// The bytes of the file with its pictures inside, and what it does not hold as the model does, for
+/// whoever writes it together with another file.
+pub(crate) fn bytes(model: &Model) -> Result<(Vec<u8>, Vec<String>), WriteError> {
+    let document = build(model, Pictures::Inside, "")?;
+    Ok((document.glb, document.lost))
+}
+
 /// `meanwhile` is what happens just before a file takes its name: nothing, but for a test.
 fn write_with(
     model: &Model,

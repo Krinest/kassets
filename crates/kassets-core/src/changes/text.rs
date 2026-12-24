@@ -438,6 +438,17 @@ pub(crate) fn write_whole(
     in_limits(&document)
 }
 
+/// A text with the ends of lines of the file it takes the place of.
+pub(crate) fn with_ends_of(before: Option<&[u8]>, text: &str) -> String {
+    // Those of the comments that were read are the only ones that are not `\n`.
+    let text = text.replace("\r\n", "\n");
+    if before.is_some_and(|before| before.windows(2).any(|it| it == b"\r\n")) {
+        text.replace('\n', "\r\n")
+    } else {
+        text
+    }
+}
+
 /// A text that was read, with other values under keys that are beside the changes. No other byte
 /// changes. A key that is not there goes on the line before the first of them, which is.
 pub(crate) fn with_values(text: &str, own: &[(&str, Value)]) -> Result<String, TextError> {
