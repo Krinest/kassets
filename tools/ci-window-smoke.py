@@ -806,7 +806,7 @@ def history(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"undo-chosen{theme}")
         click(mouse, line, tint)
         window.shot(f"undo-colour{theme}")
-        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 205))
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 150))
         window.key("Escape")
         window.shot(f"undo-folded{theme}")
         drawn_by("the roughness", lambda: click(mouse, line, roughness))
@@ -858,7 +858,7 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         drawn_by("the material everywhere", lambda: window.key("m"))
         click(mouse, line, tint)
         window.shot(f"change-colour{theme}")
-        # On the square, which unfolds over the two sliders.
+        # On the square, which unfolds under the line of the tint: the list gives it its place.
         drawn_by("the tint", lambda: click(mouse, WIDTH - 70, tint - 130))
         window.shot(f"change-everywhere{theme}")
         window.key("Escape")
@@ -875,7 +875,7 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"change-pictures{theme}")
         click(mouse, line, tint)
         window.shot(f"change-pictures-colour{theme}")
-        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 205))
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 150))
         window.shot(f"change-tint{theme}")
         window.key("Escape")
         window.shot(f"change-folded{theme}")

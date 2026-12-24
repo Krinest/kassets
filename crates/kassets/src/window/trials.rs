@@ -69,7 +69,8 @@ impl OwnTexture {
         let file = colour.path.as_ref().map(PathBuf::from);
         let name = match &file {
             Some(file) => name_of(file),
-            None => colour.name.clone(),
+            // Named as a file is, but for its extension.
+            None => name_of(Path::new(&format!("{}.png", colour.name))),
         };
         let has = |role: Role| match role {
             Role::Colour => true,
