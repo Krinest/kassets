@@ -49,24 +49,24 @@ fn layers(number: u64, said: impl IntoIterator<Item = (Mask, f32, Settings)>) ->
 }
 
 /// Layers over the whole model.
-fn over(said: impl IntoIterator<Item = (Mask, f32, Settings)>) -> Changes {
+pub fn over(said: impl IntoIterator<Item = (Mask, f32, Settings)>) -> Changes {
     let mut changes = Changes::default();
     changes.put_layers(Target::Model, layers(1, said));
     changes
 }
 
 /// What is seen in the middle of a pixel.
-struct Hit {
+pub struct Hit {
     /// The part, and the rank of the triangle among its own.
     face: (usize, usize),
     depth: f32,
     place: Vec3,
-    normal: Vec3,
+    pub normal: Vec3,
     weights: [f32; 3],
 }
 
 /// What each pixel of a square picture shows, without the card.
-fn seen(made: &Model, camera: &Camera, side: u32) -> Vec<Option<Hit>> {
+pub fn seen(made: &Model, camera: &Camera, side: u32) -> Vec<Option<Hit>> {
     let mut hits: Vec<Option<Hit>> = (0..side * side).map(|_| None).collect();
     let (eye, [right, up, back]) = (camera.eye(), camera.axes());
     let high = (camera.field_of_view.to_radians() / 2.0).tan();
@@ -319,8 +319,9 @@ fn a_layer_has_a_texture_like_a_part_has() {
     let mirrored = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
     let turned = Mat4::from_rotation_y(0.5) * Mat4::from_scale(Vec3::new(1.4, 0.8, 1.0));
     // The card does not mix the normals of the two with the same precision, and it shows on half a
-    // mirror: at most 141 pixels are above 4 with lavapipe, and 9 above 8.
-    let is_near = |found: &Difference| found.above[2] <= 200 && found.above[3] <= 16;
+    // mirror. The smaller levels of the bumps, which a small pattern is read from, are not made of
+    // the numbers that are kept. At most 483 pixels are above 4 with lavapipe, and 41 above 8.
+    let is_near = |found: &Difference| found.above[2] <= 600 && found.above[3] <= 60;
     let mut far = Vec::new();
     for (name, shape, world, length) in [
         ("as it is", with_uvs(), Mat4::IDENTITY, None),

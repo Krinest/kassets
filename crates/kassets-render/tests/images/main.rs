@@ -7,6 +7,7 @@ mod model;
 mod parts;
 mod scene;
 mod shapes;
+mod specks;
 mod thumbnail;
 mod worn;
 

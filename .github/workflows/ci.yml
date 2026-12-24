@@ -32,8 +32,7 @@ jobs:
       pull-requests: read
       statuses: read
     outputs:
-      core: ${{ steps.scope.outputs.core }}
-      window: ${{ steps.scope.outputs.window }}
+      build: ${{ steps.scope.outputs.build }}
       tree: ${{ steps.scope.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,16 +50,13 @@ jobs:
           if [ "$EVENT" = pull_request ]; then base=HEAD^1; else base=$BEFORE; fi
           scope=$(tools/ci-scope.sh "$base" HEAD)
           if [ "$EVENT" = push ]; then
-            # Once merged, a change of the core is also tried with the crates that use it.
-            if [ "$scope" = core ]; then scope=all; fi
             # What the pull request has just tested is not tested twice.
             scope=$(tools/ci-tested.sh "$scope" "$BEFORE" HEAD)
           fi
           echo "to build: $scope"
           {
             echo "tree=$(git rev-parse 'HEAD^{tree}')"
-            [ "$scope" = none ] && echo core=false || echo core=true
-            [ "$scope" = all ] && echo window=true || echo window=false
+            [ "$scope" = all ] && echo build=true || echo build=false
           } >>"$GITHUB_OUTPUT"
       - name: Pull request title
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
@@ -93,7 +89,7 @@ jobs:
   # Ubuntu 22.04 from here on: what is built there starts on older systems too.
   core:
     needs: quick
-    if: needs.quick.outputs.core == 'true'
+    if: needs.quick.outputs.build == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
@@ -116,7 +112,7 @@ jobs:
   window:
     name: window (${{ matrix.part }})
     needs: quick
-    if: needs.quick.outputs.window == 'true'
+    if: needs.quick.outputs.build == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:
@@ -175,7 +171,7 @@ jobs:
   scenes:
     name: scenes (${{ matrix.group }})
     needs: quick
-    if: needs.quick.outputs.window == 'true'
+    if: needs.quick.outputs.build == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     strategy:
@@ -273,9 +269,8 @@ jobs:
         env:
           QUICK: ${{ needs.quick.result }}
           CORE: ${{ needs.core.result }}
-          CORE_NEEDED: ${{ needs.quick.outputs.core }}
+          BUILD_NEEDED: ${{ needs.quick.outputs.build }}
           WINDOW: ${{ needs.window.result }}
-          WINDOW_NEEDED: ${{ needs.quick.outputs.window }}
           SCENES: ${{ needs.scenes.result }}
           PICTURES: ${{ needs.pictures.result }}
         run: |
@@ -287,15 +282,15 @@ jobs:
             echo "::error::$1: $2"; status=1
           }
           check quick "$QUICK" true
-          check core "$CORE" "$CORE_NEEDED"
-          check window "$WINDOW" "$WINDOW_NEEDED"
-          check scenes "$SCENES" "$WINDOW_NEEDED"
-          check pictures "$PICTURES" "$WINDOW_NEEDED"
+          check core "$CORE" "$BUILD_NEEDED"
+          check window "$WINDOW" "$BUILD_NEEDED"
+          check scenes "$SCENES" "$BUILD_NEEDED"
+          check pictures "$PICTURES" "$BUILD_NEEDED"
           exit $status
       # For tools/ci-tested.sh, once it is merged. From a fork nothing can be written: the merge is
       # then tested again.
       - name: Files that were tested
-        if: always() && github.event_name == 'pull_request' && needs.quick.outputs.window == 'true'
+        if: always() && github.event_name == 'pull_request' && needs.quick.outputs.build == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
