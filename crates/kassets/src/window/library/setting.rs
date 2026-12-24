@@ -155,9 +155,6 @@ impl Library {
     /// The view was changed: the script that is looked at runs with what is seen of it now.
     pub(super) fn follow_settings(&mut self, cx: &mut Context<Self>) {
         self.rest(cx);
-        if self.is_used || !self.is_used {
-            return;
-        }
         let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
             return;
         };

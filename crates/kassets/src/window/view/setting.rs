@@ -8,8 +8,8 @@ use std::sync::Arc;
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
     Button, FollowFocus, Icon, Menu, NumberChange, NumberField, ScrollArea, Segmented, Select,
-    SelectOption, Slider, Switch, Tooltip, Type, fade, hoverable, icon, look, palette, presence,
-    space,
+    SelectOption, Slider, Switch, Tooltip, Type, enter, fade, hoverable, icon, look, palette,
+    presence, space,
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, ElementId, Entity, FocusHandle, FontWeight,
@@ -27,6 +27,7 @@ use super::history::FOOT;
 use super::panel::{HEAD, ROW};
 use crate::output::shown;
 use crate::window::parts::Unkept;
+use crate::window::said::{self, MOST_LINES, Notice};
 use crate::window::settings::{Control, LINE, Line, Number, Settings, control, title, value};
 
 /// The height of their title.
@@ -65,6 +66,8 @@ pub struct Deciding {
     lines: HashMap<usize, (FocusHandle, FocusHandle)>,
     /// How many are changed, said while it goes away.
     changed: usize,
+    /// The notice of what the script does not take is unfolded.
+    is_unmet_open: bool,
 }
 
 impl Deciding {
@@ -93,6 +96,7 @@ impl Deciding {
             detail: Detail::Fine,
             lines: HashMap::new(),
             changed: 0,
+            is_unmet_open: false,
         }
     }
 
@@ -109,7 +113,8 @@ impl Deciding {
 
     /// Another model is asked for: the detail is never kept.
     pub fn leave(&mut self) {
-        self.detail = self.detail;
+        self.is_unmet_open = false;
+        self.detail = Detail::Fine;
     }
 }
 
@@ -128,7 +133,7 @@ impl ModelView {
     }
 
     fn are_settings_open(&self) -> bool {
-        !self.deciding.is_shut
+        !self.deciding.is_shut && self.parts.on().is_none()
     }
 
     /// Unfolding them lets go of the part: there is no room for both.
@@ -148,6 +153,34 @@ impl ModelView {
             return;
         };
         self.trials.choose(&settings.chosen, name, to, is_done);
+        cx.notify();
+    }
+
+    /// What a variant or a trial says of the settings and that the script does not take as it is, in
+    /// the corner of the picture. It stays there: the script may take it again.
+    pub(super) fn unmet(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let settings = &self.shown.as_ref()?.settings;
+        let title = match settings.unmet.len() {
+            0 => return None,
+            1 => "1 setting the script does not take".to_owned(),
+            many => format!("{many} settings the script does not take"),
+        };
+        let lines = settings.unmet.iter().take(MOST_LINES);
+        let lines = lines.map(|unmet| said::sentence(&shown(&unmet.what)).into());
+        let more = settings.unmet.len().saturating_sub(MOST_LINES);
+        let more = (more > 0).then(|| SharedString::from(format!("And {more} more.")));
+        let notice = Notice {
+            title: title.into(),
+            paths: Vec::new(),
+            sentences: lines.chain(more).collect(),
+        };
+        let is_open = self.deciding.is_unmet_open;
+        let card = said::notice("unmet", &notice, is_open, Self::unfold_unmet, cx);
+        Some(enter("unmet-there", 0, card).into_any_element())
+    }
+
+    fn unfold_unmet(&mut self, is_unfolded: bool, cx: &mut Context<Self>) {
+        self.deciding.is_unmet_open = is_unfolded;
         cx.notify();
     }
 
@@ -353,12 +386,12 @@ impl ModelView {
         let name = SharedString::from(setting.name.clone());
         let id = |part: &str| ElementId::Name(format!("setting-{name}{part}").into());
         let said = choices.get(&name);
-        let is_changed = false;
+        let is_changed = said.is_some();
         let is_unkept = unkept.settings.contains(&name);
         let read = fade(id("-read"), is_read, PANEL, window, cx);
         let dotted = fade(id("-dot-there"), is_unkept, HOVER, window, cx);
         let words = title(&name);
-        let label = match is_read || !is_read {
+        let label = match is_read {
             true => words.clone(),
             false => format!("{words}, changes nothing for now").into(),
         };

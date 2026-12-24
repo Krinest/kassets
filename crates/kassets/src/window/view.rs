@@ -904,6 +904,7 @@ impl Render for ModelView {
         }
         let hidden = self.all_hidden(window, cx);
         let waits = self.waits(window, cx);
+        let unmet = self.unmet(cx);
         let panel = self.panel(window, cx);
         let before = self.before_button(window, cx);
         let prepare = {
@@ -952,7 +953,7 @@ impl Render for ModelView {
             let card = said::notice("notice", &notice, self.is_unfolded, Self::unfold, cx);
             enter(("notice-of", self.over), 0, card)
         });
-        let is_said = notice.is_some() || waits.is_some() || wrong.is_some();
+        let is_said = notice.is_some() || waits.is_some() || unmet.is_some() || wrong.is_some();
         let notices = is_said.then(|| {
             div()
                 .absolute()
@@ -964,6 +965,7 @@ impl Render for ModelView {
                 .children(wrong)
                 .children(notice)
                 .children(waits)
+                .children(unmet)
         });
         let picture = div()
             .relative()

@@ -398,7 +398,8 @@ fn the_chair_follows_a_hand(cx: &mut TestAppContext) {
     });
     let files = texts.each_ref().map(|(name, text)| (*name, &**text));
     let (mut bench, _) = trusted(&files, cx);
-    bench.wait("the caster", |bench| bench.draws() > 0);
+    bench.wait("the caster", |bench| bench.shown().is_some());
+    bench.settle();
     bench.press("down");
     bench.wait("the chair", |bench| {
         bench.shown().as_deref() == Some("chair")

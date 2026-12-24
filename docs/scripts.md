@@ -487,7 +487,8 @@ The [mockup](mockups/scripts/README.md) shows it, and says why. In short:
 - **`Parts | Script`, at the top of the panel** (`Ctrl E`). The same model, the same view; a dot on the side
   that has something not saved or not kept.
 - **Parts**: the settings above, the parts under them. The panel is 300 px, so it is either the settings or
-  the part that is chosen: the other one folds to its title.
+  the part that is chosen: the other one folds to its title. This is [there](window.md#its-settings); the rest
+  of this list is not yet.
 - **Script**: the panel widens to 42 % of the window, 600 px at most, and the model stays beside. One tab for
   each script it uses.
 - **What is typed is run at once.** On an error, the last good model stays, with a line over it that says so;
@@ -632,8 +633,8 @@ triangles, made then warped), and the star 4 ms. The whole chair takes 80 ms the
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,
    never a frozen window.
-2. **What is known to change is not computed during the gesture**: the light in the hollows and the masks of
-   the layers wait for the hand to rest.
+2. **What is known to change is not computed during the gesture**: the small pictures wait for the hand to rest.
+   The light in the hollows and the masks of the layers do not yet: they will.
 3. **Then a memory of shapes, if it is needed.** The same function with the same numbers gives the same
    shape: a wheel does not change when the back leans. `:warp` is left out, as its function cannot be
    compared. To be decided on figures, not before.

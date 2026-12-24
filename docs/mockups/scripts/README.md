@@ -90,7 +90,8 @@ An editor of code, and a panel that goes from one width to another: see
 
 ## Not sure
 
-- **A large number of settings.** Ten fit at 960 px high and scroll at 700. Forty need groups that fold.
+- **A large number of settings.** Ten fit at 960 px high and scroll at 700. As built, forty scroll too, under the
+  names of their groups: groups that fold are not there.
 - **The lines of a part** are those that were called to make it: for the seat, also the lines of `cushion`,
   which makes the back too. It is right, and may surprise.
 - **`Ctrl S` for two gestures**, by the side that is shown. The button says which one, if one looks at it.
