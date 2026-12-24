@@ -3,6 +3,7 @@
 
 mod changes;
 mod parts;
+mod textures;
 
 use std::cell::{Cell, RefCell};
 use std::fs::File;

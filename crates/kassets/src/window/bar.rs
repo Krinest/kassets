@@ -42,7 +42,10 @@ gpui_kit::assets::icon_assets!(
         RotateCcwClock,
         Redo2,
         RotateCcw,
-        Undo2
+        Undo2,
+        ArrowLeft,
+        ChevronRight,
+        Image
     ]
 );
 

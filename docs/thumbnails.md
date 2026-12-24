@@ -92,6 +92,18 @@ One that has no shape, only an animation, or that cannot be read is kept too, wi
 is not tried again until it changes, or until Kassets does. A failure that is not the one of the
 file is not kept: rights, a disk that is away, no memory left on the card.
 
+## The pictures of the textures
+
+Those that the window proposes for a part have a small picture too, made by `Thumbnails::of_textures`
+and kept in the same place, under the same limits, with the same rules. What is not the same:
+
+- it is the texture itself made smaller, 256 pixels on its longest side and never larger than it is.
+  Nothing is drawn, and no card is needed. It is shown opaque;
+- only those in sight are made: the rest of the folder is not read;
+- the size of the picture is read first. One that would take more memory than the
+  [limits](hostile-files.md) allow is not decoded, and is said not to be shown;
+- one from elsewhere on the disk is read as the file that was chosen, and leads to no other.
+
 ## What is found there is not trusted
 
 A file is refused, and its model made again, unless it is whole, about this very model, inside the

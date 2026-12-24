@@ -773,3 +773,114 @@ fn a_picture_in_sight_is_never_let_go() {
     window.settle();
     assert!(["a", "b", "c"].map(|name| window.get(name).is_some()) == [true; 3]);
 }
+
+// ---------------------------------------------------------------- those of textures
+
+/// The home of a window that shows textures, whose folder is `models` too.
+fn of_textures(home: &Home, limits: Limits) -> (Thumbnails, Receiver<()>) {
+    let (wake, woken) = mpsc::channel();
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let thumbnails = Thumbnails::of_textures(Some(home.cache()), limits, wake).unwrap();
+    thumbnails.open(&Folder::open(&home.path("")).unwrap());
+    (thumbnails, woken)
+}
+
+fn wait_for(thumbnails: &Thumbnails, woken: &Receiver<()>, path: &Path) -> Thumbnail {
+    let start = Instant::now();
+    loop {
+        if let Some(thumbnail) = thumbnails.get(path) {
+            return thumbnail;
+        }
+        assert!(start.elapsed() < TOO_LONG, "{} has nothing", name(path));
+        let _ = woken.recv_timeout(Duration::from_millis(50));
+    }
+}
+
+fn paint(path: &Path, (width, height): (u32, u32), rgba: [u8; 4]) {
+    let mut picture = png::Encoder::new(fs::File::create(path).unwrap(), width, height);
+    picture.set_color(png::ColorType::Rgba);
+    let mut picture = picture.write_header().unwrap();
+    let pixels = rgba.repeat((width * height) as usize);
+    picture.write_image_data(&pixels).unwrap();
+}
+
+#[test]
+fn a_texture_has_a_small_picture_of_its_shape() {
+    let home = Home::new();
+    let [wide, small, cut] = ["wide.png", "small.png", "cut.png"].map(|name| home.path(name));
+    paint(&wide, (1200, 300), [200, 40, 40, 0]);
+    paint(&small, (3, 5), [10, 200, 40, 255]);
+    fs::write(&cut, &fs::read(&wide).unwrap()[..60]).unwrap();
+    let out = home.home.path().join("elsewhere.png");
+    paint(&out, (300, 300), [0, 0, 250, 255]);
+    let out = fs::canonicalize(out).unwrap();
+    let link = home.path("link.png");
+    std::os::unix::fs::symlink(&out, &link).unwrap();
+
+    for time in ["made", "kept"] {
+        let (textures, woken) = of_textures(&home, Limits::default());
+        textures.in_sight(&[
+            wide.clone(),
+            small.clone(),
+            cut.clone(),
+            out.clone(),
+            link.clone(),
+        ]);
+        let shown = |path: &Path| match wait_for(&textures, &woken, path) {
+            Thumbnail::Picture(picture) => {
+                let [red, green, blue, alpha] = picture.rgba[..4].try_into().unwrap();
+                ((picture.width, picture.height), [red, green, blue], alpha)
+            }
+            other => panic!("{time}: {} has {other:?}", name(path)),
+        };
+        let expected = [
+            (&wide, (150, 37), [200, 40, 40]),
+            (&small, (3, 5), [10, 200, 40]),
+            (&out, (150, 150), [0, 0, 250]),
+        ];
+        for (path, size, colour) in expected {
+            let (is, seen, alpha) = shown(path);
+            assert_eq!((is, alpha), (size, 255), "{time}: {}", name(path));
+            let is_near = |(a, b): (u8, u8)| a.abs_diff(b) <= 6;
+            assert!(
+                seen.into_iter().zip(colour).all(is_near),
+                "{time}: {seen:?}"
+            );
+        }
+        // Neither stops the others. The link is one of the folder, and leads out of it.
+        for path in [&cut, &link] {
+            let thumbnail = wait_for(&textures, &woken, path);
+            let is_unreadable = matches!(
+                thumbnail,
+                Thumbnail::Unshown {
+                    reason: Reason::Unreadable,
+                    ..
+                }
+            );
+            assert!(is_unreadable, "{time}: {}", name(path));
+        }
+        assert_eq!(home.kept().len(), 5);
+    }
+}
+
+#[test]
+fn a_texture_that_takes_too_much_memory_is_not_decoded() {
+    let home = Home::new();
+    let [large, small] = ["large.png", "small.png"].map(|name| home.path(name));
+    paint(&large, (400, 400), [9, 9, 9, 255]);
+    paint(&small, (20, 20), [9, 9, 9, 255]);
+    let limits = Limits {
+        memory: 100_000,
+        ..Limits::default()
+    };
+    let (textures, woken) = of_textures(&home, limits);
+    textures.in_sight(&[large.clone(), small.clone()]);
+    let Thumbnail::Unshown { what, .. } = wait_for(&textures, &woken, &large) else {
+        panic!("it is shown");
+    };
+    assert_eq!(&*what, "its 400 x 400 pixels take too much memory");
+    let small = wait_for(&textures, &woken, &small);
+    assert!(matches!(small, Thumbnail::Picture(_)));
+}

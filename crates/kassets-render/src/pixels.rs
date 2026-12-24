@@ -268,6 +268,26 @@ impl Pixels {
     }
 }
 
+/// The first of the smaller levels of a picture whose sides are no longer than this, or the picture
+/// itself, with its size. Only the two that are worked on are held. None once it is not wanted any
+/// more.
+pub fn reduced(
+    (mut width, mut height): (u32, u32),
+    mut rgba: Vec<u8>,
+    kind: Kind,
+    longest: u32,
+    still_wanted: &dyn Fn() -> bool,
+) -> Option<((u32, u32), Vec<u8>)> {
+    while width.max(height) > longest.max(1) {
+        if !still_wanted() {
+            return None;
+        }
+        rgba = half(&rgba, width as usize, height as usize, kind);
+        (width, height) = ((width / 2).max(1), (height / 2).max(1));
+    }
+    Some(((width, height), rgba))
+}
+
 /// A picture with more pixels, mixed from those of a smaller one that goes on past its sides. None
 /// once it is not wanted any more.
 pub fn enlarged(
@@ -473,6 +493,19 @@ mod tests {
         assert_eq!((smaller.width, smaller.height), (8, 2));
         assert_eq!(smaller.levels, pixels.levels[3..]);
         assert_eq!(smaller.no_longer_than(64).levels, pixels.levels[3..]);
+    }
+
+    #[test]
+    fn a_picture_made_smaller_is_one_of_its_levels() {
+        let rgba: Vec<u8> = (0..40 * 12 * 4).map(|at| (at * 7) as u8).collect();
+        let pixels = Pixels::new(40, 12, rgba.clone(), Kind::Color);
+        for (longest, level) in [(40, 0), (39, 1), (10, 2), (3, 4)] {
+            let (size, made) =
+                reduced((40, 12), rgba.clone(), Kind::Color, longest, &|| true).unwrap();
+            assert_eq!(size, pixels.size(level));
+            assert_eq!(made, pixels.levels[level]);
+        }
+        assert!(reduced((40, 12), rgba, Kind::Color, 10, &|| false).is_none());
     }
 
     #[test]
