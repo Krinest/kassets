@@ -5,11 +5,11 @@ use gpui_design_system::motion::HOVER;
 use gpui_design_system::{Button, Icon, fade, palette};
 use gpui_kit::{
     AnyElement, App, Context, Div, FocusHandle, IntoElement, KeyDownEvent, KeyUpEvent,
-    ParentElement, Styled, Window, div, px,
+    ParentElement, Pixels, Styled, Window, div, px,
 };
 use kassets_render::PieceKey;
 
-use super::ModelView;
+use super::{ModelView, TakeBack};
 use crate::window::tabs::LIBRARY;
 use crate::window::trials::Way;
 
@@ -55,6 +55,10 @@ impl ModelView {
     pub fn travel(&mut self, way: Way, cx: &mut Context<Self>) -> bool {
         let is_at_hand = self.panel.is_open() || self.tab != LIBRARY;
         let history = self.trials.history();
+        // What was kept is taken back by the window, which has the files.
+        if way == Way::Undo && !history.can_undo && self.is_just_kept() {
+            return false;
+        }
         if self.shown.is_none() || !is_at_hand || !(history.can_undo || history.can_redo) {
             return false;
         }
@@ -78,8 +82,14 @@ impl ModelView {
         self.chose(cx);
     }
 
-    fn all_as_opened(&mut self, cx: &mut Context<Self>) {
-        self.trials.all_as_opened();
+    /// The last thing that was done is to keep what is seen.
+    fn is_just_kept(&self) -> bool {
+        let worn = self.trials.worn();
+        worn.is_some() && self.trials.just_kept == worn
+    }
+
+    fn all_as_kept(&mut self, cx: &mut Context<Self>) {
+        self.trials.all_as_kept();
         cx.notify();
     }
 
@@ -156,36 +166,62 @@ impl ModelView {
         )
     }
 
-    /// At the bottom of the panel: the history, then all of it at once.
-    pub(super) fn panel_foot(&self, cx: &mut Context<Self>) -> Div {
+    /// What is under the top of the foot of the panel, from the bottom of the window: nothing covers
+    /// it. Nothing without the panel.
+    pub fn foot(&self, window: &Window) -> Pixels {
+        match self.panel.is_open() && self.shown.is_some() {
+            true => window.viewport_size().height - self.hand.picture.bottom() + px(FOOT),
+            false => px(0.0),
+        }
+    }
+
+    /// At the bottom of the panel: the history, all of it at once, and what keeps it.
+    pub(super) fn panel_foot(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let history = self.trials.history();
         let undo = Button::icon("part-undo", Icon::Lucide("undo-2"), "Undo (Ctrl Z)")
-            .disabled(!history.can_undo)
+            .disabled(!history.can_undo && !self.is_just_kept())
             .on_click(cx.listener(|view, _, _, cx| {
-                view.travel(Way::Undo, cx);
+                if !view.travel(Way::Undo, cx) {
+                    cx.emit(TakeBack);
+                }
             }));
         let redo = Button::icon("part-redo", Icon::Lucide("redo-2"), "Redo (Ctrl Shift Z)")
             .disabled(!history.can_redo)
             .on_click(cx.listener(|view, _, _, cx| {
                 view.travel(Way::Redo, cx);
             }));
-        let all = Button::icon("part-all", Icon::Lucide("rotate-ccw"), "All as opened")
-            .disabled(!history.is_changed)
-            .on_click(cx.listener(|view, _, _, cx| view.all_as_opened(cx)));
+        let is_on_one = self
+            .trials
+            .worn()
+            .is_some_and(|worn| worn.variant.is_some());
+        let what = match is_on_one {
+            true => "All as kept",
+            false => "All as opened",
+        };
+        let all = Button::icon("part-all", Icon::Lucide("rotate-ccw"), what)
+            .disabled(!history.is_unkept)
+            .on_click(cx.listener(|view, _, _, cx| view.all_as_kept(cx)));
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(px(2.0))
+            .child(undo)
+            .child(redo)
+            .child(all)
+            .child(self.keep_buttons(window, cx));
         div()
             .flex_none()
             .mt_auto()
             .flex()
             .items_center()
-            .gap(px(2.0))
             .h(px(FOOT))
             .px(px(9.0))
             .bg(colors.rail)
             .border_t_1()
             .border_color(colors.line)
-            .child(undo)
-            .child(redo)
-            .child(all)
+            // The field of the name has none of its own.
+            .text_color(colors.text)
+            .child(self.asked_name(row, cx))
     }
 }

@@ -1,6 +1,7 @@
 //! The textures from elsewhere that a variant wears, copied in the project when it is kept.
 
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -10,7 +11,8 @@ use super::{VariantError, Variants};
 use crate::Role;
 use crate::changes::{Changes, TextureFile, Worn};
 use crate::content::{self, Number};
-use crate::kept::{TRIES, make_folder, slug};
+use crate::kept::{TRIES, folder_in, make_folder, slug};
+use crate::trials;
 
 /// Each in a folder of its own, named after its first file and the number of its content.
 pub const TEXTURES: &str = "kassets/textures";
@@ -19,6 +21,22 @@ pub const TEXTURES: &str = "kassets/textures";
 const DIGITS: usize = 16;
 
 type Files = BTreeMap<Role, TextureFile>;
+
+/// A texture that was not in the project before a variant was kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Copied {
+    /// The name of its folder.
+    name: String,
+    /// The number of each of its files, by name.
+    numbers: BTreeMap<String, String>,
+}
+
+impl Copied {
+    /// Its folder, from the root of the project.
+    pub fn folder(&self) -> String {
+        format!("{TEXTURES}/{}", self.name)
+    }
+}
 
 /// The files of a texture, some of them from elsewhere.
 struct Set {
@@ -32,8 +50,13 @@ struct Set {
 
 impl Variants {
     /// The changes, by their paths from the project, once what they wear from elsewhere is in it.
-    /// When a picture is not there, nothing is copied.
-    pub(super) fn with_copies(&self, changes: &Changes) -> Result<Changes, VariantError> {
+    /// When a picture is not there, nothing is copied. What was not in the project is put in
+    /// `copied`, after an error too.
+    pub(super) fn with_copies(
+        &self,
+        changes: &Changes,
+        copied: &mut Vec<Copied>,
+    ) -> Result<Changes, VariantError> {
         let mut sets: BTreeMap<Files, Set> = BTreeMap::new();
         changes.with_textures(|worn| {
             let files = worn.files();
@@ -42,11 +65,47 @@ impl Variants {
             }
             Ok::<_, VariantError>(worn.clone())
         })?;
-        let mut copied: BTreeMap<Files, Worn> = BTreeMap::new();
+        let mut inside: BTreeMap<Files, Worn> = BTreeMap::new();
         for (files, set) in sets {
-            copied.insert(files, self.copy(set)?);
+            inside.insert(files, self.copy(set, copied)?);
         }
-        changes.with_textures(|worn| Ok(copied.get(worn.files()).unwrap_or(worn).clone()))
+        changes.with_textures(|worn| Ok(inside.get(worn.files()).unwrap_or(worn).clone()))
+    }
+
+    /// Takes away textures that were copied, but for those that a variant or one of these changes,
+    /// by their paths from the project, wears. One that is not as it was copied stays, and so does
+    /// one that nobody can say anything of.
+    pub(super) fn remove_copies(&self, copied: &[Copied], worn: &[Changes]) {
+        if copied.is_empty() {
+            return;
+        }
+        let Ok(Some(textures)) = folder_in(self.root(), TEXTURES) else {
+            return;
+        };
+        // As they are written: a path of a copy holds nothing that a text says in another way.
+        let texts = self.files.paths().ok().filter(|(_, is_cut)| !is_cut);
+        let texts = texts.and_then(|(paths, _)| {
+            let texts = paths.iter().map(|path| trials::bytes_of(path));
+            texts.collect::<io::Result<Vec<_>>>().ok()
+        });
+        let Some(texts) = texts else { return };
+        for copy in copied {
+            let folder = copy.folder();
+            let in_text = |text: &Vec<u8>| {
+                let mut places = text.windows(folder.len());
+                places.any(|place| place == folder.as_bytes())
+            };
+            let is_worn = texts.iter().flatten().any(in_text)
+                || worn.iter().any(|changes| wears(changes, &folder));
+            let place = textures.join(&copy.name);
+            if is_worn || !holds_only(&place, &copy.numbers) {
+                continue;
+            }
+            for name in copy.numbers.keys() {
+                let _ = fs::remove_file(place.join(name));
+            }
+            let _ = fs::remove_dir(place);
+        }
     }
 
     fn set_of(&self, files: &Files) -> Result<Set, VariantError> {
@@ -78,7 +137,7 @@ impl Variants {
     }
 
     /// The same content is the same folder, whoever copies it.
-    fn copy(&self, set: Set) -> Result<Worn, VariantError> {
+    fn copy(&self, set: Set, copied: &mut Vec<Copied>) -> Result<Worn, VariantError> {
         let mut numbers: BTreeMap<&str, String> = BTreeMap::new();
         for (name, source) in &set.sources {
             let number = content::of_file(source);
@@ -100,7 +159,17 @@ impl Variants {
             };
             let folder = textures.join(&name);
             let is_there = fs::symlink_metadata(&folder).is_ok();
-            if (!is_there && set.place(&textures, &folder, &numbers)?) || holds(&folder, &numbers) {
+            if !is_there && set.place(&textures, &folder, &numbers)? {
+                let numbers = numbers.iter();
+                copied.push(Copied {
+                    numbers: numbers
+                        .map(|(it, is)| (it.to_string(), is.clone()))
+                        .collect(),
+                    name: name.clone(),
+                });
+                return set.worn(&name);
+            }
+            if holds(&folder, &numbers) {
                 return set.worn(&name);
             }
         }
@@ -192,6 +261,28 @@ fn number_of(numbers: &BTreeMap<&str, String>) -> String {
     let mut digits = all.digits();
     digits.truncate(DIGITS);
     digits
+}
+
+/// Whether a texture of these changes is in this folder.
+fn wears(changes: &Changes, folder: &str) -> bool {
+    let mut is_worn = false;
+    let _ = changes.with_textures(|worn| {
+        let mut files = worn.files().values();
+        is_worn |= files.any(|file| Path::new(file.path()).starts_with(folder));
+        Ok::<_, Infallible>(worn.clone())
+    });
+    is_worn
+}
+
+/// Whether a folder has these files as they are, and nothing else.
+fn holds_only(folder: &Path, numbers: &BTreeMap<String, String>) -> bool {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return false;
+    };
+    let as_text = numbers
+        .iter()
+        .map(|(name, number)| (&**name, number.clone()));
+    entries.count() == numbers.len() && holds(folder, &as_text.collect())
 }
 
 /// Whether a folder has these files as they are. What else is in it does not count: other tools

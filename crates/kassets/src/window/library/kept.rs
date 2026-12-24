@@ -1,8 +1,9 @@
 //! What is tried on the models outlives their tabs and the window: it goes to the disk after each
 //! gesture, comes back with its model, and is only thrown away when the user says so.
 //!
-//! A trial belongs to its model. Its first change gives the model a tab, marked by a dot; closing
-//! that tab asks what becomes of the trial, with its picture. Quitting asks nothing.
+//! A trial belongs to its model, or to one of its variants. Its first change gives the model a tab,
+//! marked by a dot; closing that tab asks what becomes of the trial, with its picture. Quitting asks
+//! nothing.
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
@@ -13,17 +14,21 @@ use std::time::Duration;
 use gpui_design_system::{Question, QuestionPicture, Toast, toast};
 use gpui_kit::{App, AppContext, Context, IntoElement, RenderImage, SharedString, Task, Window};
 use kassets_core::changes::Changes;
+use kassets_core::changes::text::Wrong;
 use kassets_core::trials::{Listed, TrialError};
 use kassets_core::{Folder, Limits};
 use kassets_render::Portrait;
 
-use super::written::{self, Heard, Read, Written};
+use super::variants::Came;
+use super::written::{self, Heard, Place, Read, Written};
 use super::{Library, text};
 use crate::output::{message_line, shown};
 use crate::window::pictures;
 use crate::window::rows::Row;
 use crate::window::said::sentence;
 use crate::window::tabs::{Id, LIBRARY};
+use crate::window::trials::Changed;
+use crate::window::variants::Of;
 
 /// Changes that come closer than this are written together.
 const GATHERED: Duration = Duration::from_millis(200);
@@ -44,12 +49,12 @@ pub struct Kept {
     round: u64,
     /// The models that were looked at, by their files from the folder.
     known: HashMap<SharedString, Known>,
-    /// Those that are not as they were opened.
-    tried: HashSet<PathBuf>,
+    /// Those on which something is tried and not kept, and on which of their variants.
+    tried: HashMap<PathBuf, HashSet<Option<String>>>,
     /// Those whose file was said to be wrong.
-    told: HashSet<PathBuf>,
+    told: HashSet<Name>,
     /// Those another window has changed too, which was said.
-    disputed: HashSet<PathBuf>,
+    disputed: HashSet<Name>,
     /// The loader has answered, and its model waits for its trial.
     pub is_answered: bool,
     is_writing: bool,
@@ -65,12 +70,15 @@ pub struct Kept {
     pub stuck: Option<async_channel::Receiver<()>>,
 }
 
+/// What tells a trial from the others of a folder: its model, and its variant.
+type Name = (PathBuf, Option<String>);
+
 struct Known {
     row: Row,
     /// Its trial is on its way from the disk.
     is_coming: bool,
     /// What the window had when it was asked for.
-    before: Changes,
+    before: HashMap<Of, Changes>,
     /// Ends that wait. Dropped when the model is asked for again.
     _late: Option<Task<()>>,
 }
@@ -99,8 +107,20 @@ impl Kept {
         };
     }
 
+    /// Whether something is not kept on a model, or on one of its variants.
     pub fn is_tried(&self, model: &Path) -> bool {
-        self.tried.contains(model)
+        self.tried.contains_key(model)
+    }
+
+    fn is_tried_on(&self, model: &Path, variant: Option<&str>) -> bool {
+        let tried = self.tried.get(model);
+        tried.is_some_and(|tried| tried.contains(&variant.map(str::to_owned)))
+    }
+
+    /// The models that were looked at, by their files from the folder.
+    pub fn known(&self) -> impl Iterator<Item = (&SharedString, &Path)> {
+        let known = self.known.iter();
+        known.map(|(file, known)| (file, known.row.place.path.as_path()))
     }
 
     /// The window waits for an answer: its own keys do nothing.
@@ -113,27 +133,47 @@ impl Kept {
         self.leaving.as_ref()?.picture.as_ref()
     }
 
-    fn mark(&mut self, model: &Path, is_tried: bool) {
+    pub fn mark(&mut self, model: &Path, variant: Option<&str>, is_tried: bool) {
+        let variant = variant.map(str::to_owned);
         if is_tried {
-            self.tried.insert(model.to_owned());
-        } else {
-            self.tried.remove(model);
+            let tried = self.tried.entry(model.to_owned()).or_default();
+            tried.insert(variant);
+        } else if let Some(tried) = self.tried.get_mut(model) {
+            tried.remove(&variant);
+            if tried.is_empty() {
+                self.tried.remove(model);
+            }
         }
     }
 }
 
-fn name_of(folder: &Folder, model: &Path) -> SharedString {
-    Row::of(folder.root(), model.to_owned()).name
+/// How a trial is called when it is spoken of.
+pub fn called(place: &Place) -> SharedString {
+    let model = Row::of(place.folder.root(), place.model.clone()).name;
+    match &place.variant {
+        Some(variant) => format!("{} of {model}", shown(&variant.name)).into(),
+        None => model,
+    }
 }
 
 impl Library {
-    fn file_of(&self, model: &Path) -> Option<SharedString> {
+    pub(super) fn file_of(&self, model: &Path) -> Option<SharedString> {
         let root = self.folder()?.root();
         Some(text(model.strip_prefix(root).unwrap_or(model)))
     }
 
-    /// The model that is wanted comes with what was tried on it: that is asked for too, unless it
-    /// goes on here already.
+    /// Where what is tried on a model, or on one of its variants, goes on the disk.
+    pub(super) fn place_of(&self, model: &Path, of: &Of, cx: &App) -> Option<Place> {
+        let variant = self.view.read(cx).trials.variants.get(of).cloned();
+        Some(Place {
+            folder: self.folder()?.clone(),
+            model: model.to_owned(),
+            variant,
+        })
+    }
+
+    /// The model that is wanted comes with its variants and with what was tried on them: they are
+    /// asked for too, unless something goes on here already.
     pub(super) fn ask_trial(&mut self, cx: &mut Context<Self>) {
         let (Some(folder), Some(row)) = (self.folder().cloned(), self.wanted().cloned()) else {
             return;
@@ -143,17 +183,26 @@ impl Library {
             return;
         };
         let trials = &self.view.read(cx).trials;
-        let before = trials.of(&file).cloned().unwrap_or_default();
-        let disk = self.back.disk().filter(|_| !trials.is_used(&file));
+        let mut all = vec![Of::opened(&file)];
+        let variants = trials.variants.list(&file).iter();
+        all.extend(variants.map(|variant| Of::on(&file, variant)));
+        let is_used = all.iter().any(|of| trials.is_used(of));
+        let before = all.into_iter().map(|of| {
+            let changes = trials.of(&of).cloned().unwrap_or_default();
+            (of, changes)
+        });
         let known = Known {
             row,
-            is_coming: disk.is_some(),
-            before,
-            _late: disk.is_some().then(|| self.trial_is_late(file.clone(), cx)),
+            is_coming: !is_used,
+            before: before.collect(),
+            _late: (!is_used).then(|| self.trial_is_late(file.clone(), cx)),
         };
         self.kept.known.insert(file.clone(), known);
-        let Some(disk) = disk else { return };
+        if is_used {
+            return;
+        }
         let round = self.kept.round;
+        let (disk, index) = (self.back.disk(), self.varying.index());
         #[cfg(test)]
         let stuck = self.kept.stuck.clone();
         cx.spawn(async move |library, cx| {
@@ -162,12 +211,14 @@ impl Library {
                 let _ = stuck.recv().await;
             }
             let from = model.clone();
-            let read = cx.background_spawn(async move { disk.read(&folder, &from) });
+            let read = cx.background_spawn(async move {
+                Came::read(disk.as_deref(), &folder, &from, index.as_deref(), None)
+            });
             let read = read.await;
             // The window may be closed.
             let _ = library.update(cx, |library, cx| {
                 if library.kept.round == round {
-                    library.trial_read(&file, &model, read, cx);
+                    library.trials_read(&file, &model, read, cx);
                 }
             });
         })
@@ -195,31 +246,45 @@ impl Library {
         known.is_some_and(|known| known.is_coming)
     }
 
-    fn trial_read(
+    fn trials_read(
         &mut self,
         file: &SharedString,
         model: &Path,
-        read: Result<Read, TrialError>,
+        came: Came,
         cx: &mut Context<Self>,
     ) {
         let Some(known) = self.kept.known.get_mut(file) else {
             return;
         };
         known.is_coming = false;
-        let before = known.before.clone();
-        let name = known.row.name.clone();
+        self.came(file, model, came, cx);
+        self.answered_before(cx);
+    }
+
+    /// What the disk has of a trial.
+    pub(super) fn trial_read(
+        &mut self,
+        of: &Of,
+        place: &Place,
+        read: Result<Read, TrialError>,
+        cx: &mut Context<Self>,
+    ) {
+        let name = called(place);
         match read {
             Ok(Read { changes, heard }) => {
-                self.say_heard(&name, model, &heard, cx);
+                self.say_heard(&name, place, &heard, cx);
                 let trials = &self.view.read(cx).trials;
-                let is_used = trials.is_used(file);
-                let now = trials.of(file).cloned().unwrap_or_default();
+                let is_used = trials.is_used(of);
+                let now = trials.of(of).cloned().unwrap_or_default();
+                let known = self.kept.known.get(&of.file);
+                let before = known.and_then(|known| known.before.get(of).cloned());
+                let before = before.unwrap_or_else(|| place.as_kept());
                 if !is_used {
-                    self.put_trial(file, model, changes, cx);
+                    self.put_trial(of, &place.model, changes, cx);
                 } else if changes != now && changes != before {
                     // Something was done here since, from what is not on the disk any more.
-                    if let (Some(disk), Some(folder)) = (self.back.disk(), self.folder()) {
-                        disk.dispute(folder, model);
+                    if let Some(disk) = self.back.disk() {
+                        disk.dispute(place);
                     }
                     self.write_trials_soon(cx);
                 }
@@ -227,10 +292,9 @@ impl Library {
             // These are only of use to say once there is something to write.
             Err(TrialError::NotUtf8 | TrialError::Model(_)) => {}
             Err(error) => {
-                self.say_refused(&name, model, &error, cx);
+                self.say_refused(&name, &place.model, &error, cx);
             }
         }
-        self.answered_before(cx);
     }
 
     /// What the loader said while the trial was waited for.
@@ -240,32 +304,36 @@ impl Library {
         }
     }
 
-    /// The trial of a model is this one.
-    fn put_trial(
-        &mut self,
-        file: &SharedString,
-        model: &Path,
-        changes: Changes,
-        cx: &mut Context<Self>,
-    ) {
-        self.kept.mark(model, !changes.is_empty());
-        self.view.update(cx, |view, cx| {
-            view.trials.put(file, changes);
+    /// What is tried on a model or on a variant is this.
+    fn put_trial(&mut self, of: &Of, model: &Path, changes: Changes, cx: &mut Context<Self>) {
+        let is_unkept = self.view.update(cx, |view, cx| {
+            view.trials.put(of, changes);
             cx.notify();
+            view.trials.is_unkept(of)
         });
+        self.kept.mark(model, of.variant.as_deref(), is_unkept);
         cx.notify();
     }
 
-    /// The models of the folder that have a trial, before anything is asked for.
+    /// The trials of the folder, before anything is asked for.
     pub(super) fn trials_listed(&mut self, listed: Listed) {
         for file in &listed.unread {
             let what = "this trial does not say its model";
             message_line("warning", Some(&file.to_string_lossy()), None, what);
         }
-        // The window has no variant yet: only what was tried on the model as opened has its dot.
-        let models = listed.models.into_iter().filter(|it| it.variant.is_none());
-        let there = models.map(|model| model.path);
-        self.kept.tried.extend(there);
+        for tried in listed.models {
+            match &tried.variant {
+                Some(variant) if !variant.is_there => {
+                    let what = "something is still tried on a variant that is not there any more";
+                    let model = tried.path.to_string_lossy();
+                    message_line("warning", Some(&model), None, what);
+                }
+                variant => {
+                    let variant = variant.as_ref().map(|it| it.file.as_str());
+                    self.kept.mark(&tried.path, variant, true);
+                }
+            }
+        }
     }
 
     /// The view was changed. After a gesture, whichever it was, the model has a tab and its trial
@@ -280,14 +348,16 @@ impl Library {
         if changed.is_empty() {
             return;
         }
-        for (file, changes) in &changed {
-            let Some(row) = self.kept.known.get(file).map(|known| known.row.clone()) else {
+        for changed in &changed {
+            let known = self.kept.known.get(&changed.of.file);
+            let Some(row) = known.map(|known| known.row.clone()) else {
                 continue;
             };
             let model = &row.place.path;
-            self.kept.mark(model, !changes.is_empty());
+            let variant = changed.of.variant.as_deref();
+            self.kept.mark(model, variant, changed.is_unkept);
             // What is looked at stays, and so does the keyboard.
-            if !changes.is_empty() && self.tabs.of(model).is_none() {
+            if changed.is_unkept && self.tabs.of(model).is_none() {
                 self.tabs.open_behind(row, &pose);
             }
         }
@@ -306,18 +376,23 @@ impl Library {
         self.give(changed);
     }
 
-    fn give(&self, changed: Vec<(SharedString, Changes)>) {
+    fn give(&self, all: Vec<Changed>) {
         let (Some(disk), Some(folder)) = (self.back.disk(), self.folder()) else {
             return;
         };
-        for (file, changes) in changed {
-            if let Some(known) = self.kept.known.get(&file) {
-                disk.give(folder, &known.row.place.path, changes);
+        for changed in all {
+            if let Some(known) = self.kept.known.get(&changed.of.file) {
+                let place = Place {
+                    folder: folder.clone(),
+                    model: known.row.place.path.clone(),
+                    variant: changed.variant,
+                };
+                disk.give(place, changed.changes);
             }
         }
     }
 
-    fn write_trials_soon(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn write_trials_soon(&mut self, cx: &mut Context<Self>) {
         let Some(disk) = self.back.disk() else { return };
         if self.kept.is_writing {
             self.kept.is_due = true;
@@ -343,18 +418,18 @@ impl Library {
         let mut is_done = false;
         let mut refused = None;
         for written in written {
-            let Written { folder, model, .. } = &written;
-            let name = name_of(folder, model);
-            self.say_heard(&name, model, &written.heard, cx);
+            let place = &written.place;
+            let name = called(place);
+            self.say_heard(&name, place, &written.heard, cx);
             match &written.result {
                 Ok(()) => {
                     is_done = true;
-                    self.settled_with_the_other(model, cx);
+                    self.settled_with_the_other(place, cx);
                 }
                 Err(TrialError::Changed) => {
-                    if self.kept.disputed.insert(model.clone()) {
+                    if self.kept.disputed.insert(place.name()) {
                         written.say();
-                        self.say_disputed(name, folder.clone(), model.clone(), cx);
+                        self.say_disputed(name, place.clone(), cx);
                     }
                 }
                 Err(_) => refused = Some((name, written)),
@@ -363,7 +438,7 @@ impl Library {
         match refused {
             Some((name, written)) => {
                 if let Err(error) = &written.result {
-                    self.say_refused(&name, &written.model, error, cx);
+                    self.say_refused(&name, &written.place.model, error, cx);
                 }
             }
             None if is_done && self.kept.is_refused => {
@@ -392,7 +467,7 @@ impl Library {
         toast(failure.detail(detail).keyed(NOT_WRITTEN), cx);
     }
 
-    fn say_heard(&mut self, name: &str, model: &Path, heard: &Heard, cx: &mut Context<Self>) {
+    fn say_heard(&mut self, name: &str, place: &Place, heard: &Heard, cx: &mut Context<Self>) {
         if let Some(aside) = &heard.set_aside {
             let file = aside.file.file_name().unwrap_or_default();
             let failure = Toast::failure(format!("What was tried on {name} cannot be read"));
@@ -402,20 +477,31 @@ impl Library {
             message_line("warning", Some(&place), None, &format!("set aside: {why}"));
             toast(failure.detail(format!("{why} Its file is now {file}.")), cx);
         }
-        if let Some(first) = heard.wrong.first()
-            && self.kept.told.insert(model.to_owned())
+        self.say_wrong(name, place, &heard.wrong, cx);
+    }
+
+    /// What is left out of a trial, or of a variant. Once.
+    pub(super) fn say_wrong(
+        &mut self,
+        name: &str,
+        place: &Place,
+        all: &[Wrong],
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(first) = all.first()
+            && self.kept.told.insert(place.name())
         {
-            let title = match heard.wrong.len() {
+            let title = match all.len() {
                 1 => format!("1 change of {name} is not understood"),
                 many => format!("{many} changes of {name} are not understood"),
             };
-            for wrong in &heard.wrong {
-                let place = model.to_string_lossy();
+            for wrong in all {
+                let model = place.model.to_string_lossy();
                 message_line(
                     "warning",
-                    Some(&place),
+                    Some(&model),
                     None,
-                    &format!("its trial, {wrong}"),
+                    &format!("its changes, {wrong}"),
                 );
             }
             let first = shown(&first.to_string());
@@ -424,82 +510,88 @@ impl Library {
         }
     }
 
-    fn say_disputed(
-        &mut self,
-        name: SharedString,
-        folder: Folder,
-        model: PathBuf,
-        cx: &mut Context<Self>,
-    ) {
-        let key = dispute_key(&model);
+    fn say_disputed(&mut self, name: SharedString, place: Place, cx: &mut Context<Self>) {
+        let key = dispute_key(&place);
         let (library, other) = (cx.weak_entity(), cx.weak_entity());
-        let (its_folder, its_model) = (folder.clone(), model.clone());
+        let its = place.clone();
         let failure = Toast::failure(format!("Another window has changed {name} too"))
             .detail("What is tried here is not written until you choose.")
             .primary_action("Keep this one", move |_, cx: &mut App| {
                 let _ = library.update(cx, |library, cx| {
-                    library.keep_this_one(folder.clone(), model.clone(), cx);
+                    library.keep_this_one(place.clone(), cx);
                 });
             })
             .action("Take the other", move |_, cx: &mut App| {
                 let _ = other.update(cx, |library, cx| {
-                    library.take_the_other(its_folder.clone(), its_model.clone(), cx);
+                    library.take_the_other(its.clone(), cx);
                 });
             });
         toast(failure.keyed(key), cx);
     }
 
     /// There is only one trial of a model again.
-    fn settled_with_the_other(&mut self, model: &Path, cx: &mut Context<Self>) {
-        if self.kept.disputed.remove(model) {
-            toast::withdraw(&dispute_key(model), cx);
+    fn settled_with_the_other(&mut self, place: &Place, cx: &mut Context<Self>) {
+        if self.kept.disputed.remove(&place.name()) {
+            toast::withdraw(&dispute_key(place), cx);
         }
     }
 
-    fn keep_this_one(&mut self, folder: Folder, model: PathBuf, cx: &mut Context<Self>) {
+    fn keep_this_one(&mut self, place: Place, cx: &mut Context<Self>) {
         let Some(disk) = self.back.disk() else { return };
         // What is refused again is said again.
-        self.kept.disputed.remove(&model);
+        self.kept.disputed.remove(&place.name());
         self.kept.is_refused = false;
         cx.spawn(async move |library, cx| {
-            let written = cx.background_spawn(async move { disk.write_over(&folder, &model) });
+            let written = cx.background_spawn(async move { disk.write_over(&place) });
             let written: Vec<Written> = written.await.into_iter().collect();
             let _ = library.update(cx, |library, cx| library.trials_written(written, cx));
         })
         .detach();
     }
 
-    fn take_the_other(&mut self, folder: Folder, model: PathBuf, cx: &mut Context<Self>) {
+    fn take_the_other(&mut self, place: Place, cx: &mut Context<Self>) {
         let Some(disk) = self.back.disk() else { return };
-        self.kept.disputed.remove(&model);
-        let is_here = self.folder().map(Folder::root) == Some(folder.root());
-        let file = self.file_of(&model).filter(|_| is_here);
+        self.kept.disputed.remove(&place.name());
+        let is_here = self.folder().map(Folder::root) == Some(place.folder.root());
+        let file = self.file_of(&place.model).filter(|_| is_here);
         let round = self.kept.round;
         cx.spawn(async move |library, cx| {
-            let from = model.clone();
-            let read = cx.background_spawn(async move { disk.read_other(&folder, &from) });
+            let from = place.clone();
+            let read = cx.background_spawn(async move { disk.read_other(&from) });
             let read = read.await;
             let _ = library.update(cx, |library, cx| {
                 let Some(file) = file.filter(|_| library.kept.round == round) else {
                     return;
                 };
+                let of = match &place.variant {
+                    Some(variant) => Of::on(&file, variant),
+                    None => Of::opened(&file),
+                };
                 match read {
-                    Ok(read) => library.put_trial(&file, &model, read.changes, cx),
-                    Err(error) => library.say_refused(&file, &model, &error, cx),
+                    Ok(read) => library.put_trial(&of, &place.model, read.changes, cx),
+                    Err(error) => {
+                        library.say_refused(&called(&place), &place.model, &error, cx);
+                    }
                 }
             });
         })
         .detach();
     }
 
-    /// Closes a tab, whatever asks for it. One whose model is not as it was opened asks first what
-    /// becomes of that.
+    /// Closes a tab, whatever asks for it. When what its model wears is not kept, it is asked first
+    /// what becomes of that. What waits on its other variants stays there.
     pub(super) fn close(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
         // A hand that is still on a control has done what it did.
         self.view.update(cx, |view, _| view.trials.finish());
         self.keep_trials(cx);
         let row = self.tabs.row(id).cloned();
-        let tried = row.filter(|row| self.kept.is_tried(&row.place.path));
+        let tried = row.filter(|row| {
+            let model = &row.place.path;
+            self.file_of(model).is_some_and(|file| {
+                let worn = self.view.read(cx).trials.variants.worn(&file);
+                self.kept.is_tried_on(model, worn.variant.as_deref())
+            })
+        });
         match tried {
             Some(row) => self.ask_to_leave(id, row, window, cx),
             None => self.close_tab(id, window, cx),
@@ -518,9 +610,11 @@ impl Library {
             let _ = window.drop_image(picture);
         }
         let view = self.view.read(cx);
-        let changes = view.trials.of(&file).cloned();
+        let worn = view.trials.variants.worn(&file);
+        let changes = view.trials.of(&worn).cloned();
         let sitter = view.sitter(&file);
         let model = row.place.path.clone();
+        let place = self.place_of(&model, &worn, cx);
         self.kept.is_asked = true;
         self.kept.leaving = Some(Leaving {
             number,
@@ -544,7 +638,7 @@ impl Library {
                     Some((ready, looks)) => portrait.draw((**ready).as_ref(), looks),
                     None => {
                         // A tab that was not shown yet.
-                        let read = || disk?.read(&folder, &model).ok().map(|it| it.changes);
+                        let read = || disk?.read(&place?).ok().map(|it| it.changes);
                         let changes = changes.or_else(read).unwrap_or_default();
                         portrait.read(&model, &changes)
                     }
@@ -612,18 +706,24 @@ impl Library {
         };
         let (tab, file) = (leaving.tab, leaving.file.clone());
         let model = leaving.row.place.path.clone();
-        self.put_trial(&file, &model, Changes::default(), cx);
-        if let (Some(disk), Some(folder)) = (self.back.disk(), self.folder()) {
+        let worn = self.view.read(cx).trials.variants.worn(&file);
+        let Some(place) = self.place_of(&model, &worn, cx) else {
+            return;
+        };
+        self.put_trial(&worn, &model, place.as_kept(), cx);
+        if let Some(disk) = self.back.disk() {
             // The one of another window stays with the model.
-            let is_other = disk.throw(folder, &model);
-            self.kept.mark(&model, is_other);
+            let is_other = disk.throw(place.clone());
+            self.kept.mark(&model, worn.variant.as_deref(), is_other);
         }
-        self.settled_with_the_other(&model, cx);
+        self.settled_with_the_other(&place, cx);
         self.write_trials_soon(cx);
         self.close_tab(tab, window, cx);
     }
 }
 
-fn dispute_key(model: &Path) -> String {
-    format!("trial-disputed-{}", model.to_string_lossy())
+fn dispute_key(place: &Place) -> String {
+    let variant = place.variant.as_ref().map(|it| it.file.as_str());
+    let model = place.model.to_string_lossy();
+    format!("trial-disputed-{model}-{}", variant.unwrap_or_default())
 }

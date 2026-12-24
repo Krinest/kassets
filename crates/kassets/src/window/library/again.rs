@@ -146,6 +146,9 @@ impl Library {
         if changes.rules || changes.list_again || has_begun {
             self.models_changed();
         }
+        if changes.variants || changes.list_again || has_begun {
+            self.variants_again(cx);
+        }
         self.follow_changes(changes, cx);
         self.look_again();
     }
@@ -154,6 +157,7 @@ impl Library {
     pub(super) fn came_back(&mut self, cx: &mut Context<Self>) {
         if self.again.is_blind {
             self.compare_soon(cx);
+            self.variants_again(cx);
         }
         // Also when it is watched: a texture in a hidden folder is not.
         self.look_again();

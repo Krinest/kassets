@@ -17,8 +17,9 @@ use super::shelf::Shelf;
 use crate::output::shown;
 use crate::window::choice::How;
 
-/// One change is said at a time: the last one is what `Undo` takes back.
-const FILED: &str = "filed";
+/// One change is said at a time, of the categories or of a variant: the last one is what `Undo` takes
+/// back.
+pub const DONE: &str = "done";
 const NOT_FILED: &str = "not-filed";
 
 /// What the window knows of the categories of a folder.
@@ -160,13 +161,14 @@ impl Known {
         };
         Ok(Filed {
             known: self.under(after),
-            change,
             news: News {
                 done: kept.done,
                 is_first,
+                is_step: !change.is_empty(),
                 file: file_of(folder),
                 said,
             },
+            change,
         })
     }
 
@@ -180,6 +182,7 @@ impl Known {
             news: News {
                 done: kept.done,
                 is_first: false,
+                is_step: false,
                 file: String::new(),
                 said: String::new(),
             },
@@ -211,6 +214,8 @@ struct News {
     done: Done,
     /// There was no rule before.
     is_first: bool,
+    /// It can be taken back.
+    is_step: bool,
     /// Where it is written.
     file: String,
     said: String,
@@ -371,6 +376,7 @@ impl Library {
         // Listened to as long as the categories are known.
         let _ = asks.try_send(Ask::Change(what.clone()));
         self.filing.coming.push_back(what);
+        self.filed_one(true, cx);
         self.shelve(cx);
     }
 
@@ -381,8 +387,8 @@ impl Library {
     }
 
     /// Takes back the last change of the categories that was not.
-    pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
-        toast::withdraw(FILED, cx);
+    pub(super) fn unfile(&mut self, cx: &mut Context<Self>) {
+        toast::withdraw(DONE, cx);
         if let Some(asks) = &self.filing.asks {
             // Nobody listens when `kassets.toml` was not understood.
             let _ = asks.try_send(Ask::Undo);
@@ -406,6 +412,8 @@ impl Library {
             Ok(filed) => filed,
             Err(why) => {
                 if is_here {
+                    // It is there no more, or still is.
+                    self.filed_one(is_undo, cx);
                     self.shelve(cx);
                 }
                 let title = match is_undo {
@@ -422,6 +430,9 @@ impl Library {
         }
         self.filing.known = Some(known);
         self.shelve(cx);
+        if !is_undo && !news.is_step {
+            self.filed_one(false, cx);
+        }
         match news.done {
             Done::Unchanged if is_undo => {
                 let nothing = Toast::notice("Nothing was undone");
@@ -438,7 +449,7 @@ impl Library {
                     // The window may be closed.
                     let _ = library.update(cx, Self::undo);
                 });
-                toast(done.keyed(FILED), cx);
+                toast(done.keyed(DONE), cx);
             }
             _ => {}
         }
