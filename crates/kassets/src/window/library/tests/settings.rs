@@ -405,9 +405,15 @@ fn the_chair_follows_a_hand(cx: &mut TestAppContext) {
         let (first, draws) = (bench.reading(), bench.draws());
         let start = Instant::now();
         bench.moves("width", share);
-        bench.wait("the next shape", |bench| {
-            bench.reading() != first && bench.draws() > draws
-        });
+        // Its pictures are sent over several images.
+        while bench.reading() == first || bench.draws() == draws {
+            assert!(start.elapsed() < Duration::from_secs(60), "the next shape");
+            bench.library.update(&mut bench.cx, Library::woken);
+            bench.cx.executor().advance_clock(Duration::from_millis(16));
+            bench.cx.run_until_parked();
+            bench.cx.update(|window, cx| window.simulate_next_frame(cx));
+            bench.cx.run_until_parked();
+        }
         all.push(start.elapsed());
         bench.rests();
     }

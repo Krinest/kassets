@@ -1471,27 +1471,28 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         if any(path.read_bytes() != text for path, text in before.items()):
             fail("a setting is written in the script")
 
-        click(mouse, line - 10, arms)
+        click(mouse, line + 15, arms)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         time.sleep(3)
         window.shot(f"settings-grey{theme}")
-        # A part folds them.
-        window.key("Escape")
-        window.key("Down")
-        window.key("Down")
-        window.shot(f"settings-folded{theme}")
+        # A part folds them. Each key waits for what the one before it changed.
+        for key in ["Escape", "Down", "Down"]:
+            window.key(key)
+            window.shot(f"settings-folded{theme}")
         window.is_idle()
 
         # Back in the library, the script with many settings.
         window.key("Prior", "ctrl")
+        window.shot(f"settings-library{theme}")
         window.key("Down")
-        time.sleep(2)
+        window.shot(f"settings-library{theme}")
         window.key("Return")
         window.shot(f"settings-many{theme}")
         click(mouse, line + 60, top + 15)
-        time.sleep(1)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
         window.shot(f"settings-choice{theme}")
         window.key("Escape")
+        window.shot(f"settings-many-again{theme}")
         window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
 

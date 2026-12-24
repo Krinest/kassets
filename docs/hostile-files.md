@@ -33,6 +33,7 @@ means a file that is broken, or made to do harm.
 | Runs of a script to look for [a part that sleeps](scripts.md#a-part-that-sleeps) | 20 for one text of the script, each in the time of a run | A few variants need one or two. Past them, nothing is said of the part |
 | The [masks](masks.md) of a model | 4 million triangles, and a number of looks and of lines that follows them | Some hundreds of bytes for each while they are made, by estimate. Past the first, the model has none |
 | Files of the [variants](variants.md) that are listed | 100,000 entries of their folder, 64 KiB of each | The search for textures sees as many. The name and the model are in the first lines |
+| The [records of the exports](scripts.md#an-export-and-what-it-was-made-from) | 1 MiB each, 64 MiB in all, 100,000 entries of their folder | Some ten thousand sources in one. Past the others, nothing is exported in the project: which file is whose would not be known. No path of a record leads out of the project |
 | Files of the [views](views.md) | 100,000 entries of their folder, and less than 64 KiB for each | A view takes some hundred bytes |
 | A [variant](variants.md) that is opened | 8 MiB | The one of the changes |
 | Models read to find [one that moved](variants.md#a-model-that-is-not-there-any-more) | Those of the same size. 1 GiB in all for a variant that does not say it | A large project is not read whole for one model |

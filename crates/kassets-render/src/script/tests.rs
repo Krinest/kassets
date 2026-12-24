@@ -348,6 +348,12 @@ fn the_chair_is_made_with_another_width() {
         (name, text)
     });
     let bench = Bench::trusted(&texts.each_ref().map(|(name, text)| (*name, &**text)));
+    fs::create_dir(bench.path("textures")).unwrap();
+    for texture in fs::read_dir(demo.join("textures")).unwrap() {
+        let texture = texture.unwrap();
+        let to = bench.path("textures").join(texture.file_name());
+        fs::copy(texture.path(), to).unwrap();
+    }
     let path = bench.path("chair.luau");
     for detail in [Detail::Fine, Detail::Light] {
         for width in [0.52, 0.56, 0.6] {

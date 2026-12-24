@@ -19,6 +19,8 @@ ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--di
 ka views rename <name or file> <new name>
 ka views delete <name or file>
 ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>] [--variant <name or file>] [--trial]
+ka export <script> [--to <file.glb>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
+ka export --all [--check | --trust] [--folder <path>] [--json]
 ka trust [<folder>] [--remove] [--json]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
 ka --version
@@ -53,7 +55,8 @@ wrong command. A model reached through a link counts where it really is.
 
 ## A script
 
-`inspect`, `render` and `validate` also take a `.luau` file, [a script that makes a model](scripts.md).
+`inspect`, `render` and `validate` also take a `.luau` file, [a script that makes a model](scripts.md), and
+`export` takes nothing else.
 
 - **A script that is named is run**: naming it is asking, for it and for those it requires. Nothing is
   remembered. A script that was only found in a folder is run when [its project is trusted](#trust).
@@ -327,6 +330,53 @@ With `--trial`, what is drawn is the trial of this variant, and never the one of
 the variant is drawn and a warning says it. So does one when the variant was changed by something else
 since the trial began.
 
+## `export`
+
+Runs a script and writes its model in a GLB, the pictures inside, with [a record of what it was made
+from](scripts.md#an-export-and-what-it-was-made-from) in `kassets/exports/`.
+
+```text
+$ ka export furniture/chair.luau --variant "Meeting room"
+furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d1c.toml says it
+```
+
+| Option | |
+|---|---|
+| `--to <file.glb>` | The file to write, in a folder that is there. Without it, beside the script: its name, the one of the variant, and `light` |
+| `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script) |
+
+- A file is replaced only when it is the export of the same script and of the same variant, as it was written.
+  Any other is left, and the command is wrong: there is no option to force it. With other settings than the
+  export that is there, the file is to be named with `--to`.
+- An export whose file was moved in the project is written where it is now, unless `--to` says another place.
+- Out of the project, there is no record, and a warning says it. A file that Kassets did not write is left there too.
+- Only GLB is written: `--to chair.fbx` is a wrong command, as FBX comes with 0.5. So is a model that is already a
+  file.
+- What the changes hold and a GLB does not, as the layers, is a warning. A part that the variant says and that the
+  model does not have any more is one too.
+
+**`--all` writes again the exports of the project that are out of date**, each with its variant, its settings and
+its detail. The project is the one that `--folder`, or the current folder, is in.
+
+- The scripts are run when the project is [trusted](#trust), or with `--trust` for that time. Otherwise nothing is
+  run and nothing is written: it is said, and the code is 1.
+- One that cannot be made does not stop the others, and keeps its file.
+- The record of one that was moved follows it. One that is nowhere is said, and not made again: `ka export` on its
+  script does it, or its record is to be removed.
+
+**`--check` only says them**: no script is run, trusted or not, and nothing is written.
+
+```text
+$ ka export --all --check
+out of date: furniture/chair.glb
+
+3 exports: 2 up to date, 1 out of date
+```
+
+The code is 1 when one is out of date, for a CI to use it. It is 3, whatever the others are, when one is to be looked
+at by somebody: its script or its variant is not there any more, its file is not there or was changed by something
+else, or a record is not understood. One that was only moved is right.
+
 ## `trust`
 
 Lets the scripts of a project run from now on, in the commands on a folder and in the window. The project is
@@ -364,7 +414,7 @@ in a folder that cannot be written, is not replaced.
 | Code | Meaning |
 |---|---|
 | 0 | Done. Warnings do not change it. For `update`, also a channel without a version, and an answer of no |
-| 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder. For a script: it is not Luau, it fails, it names a file that is not there, or it takes more time or memory than [allowed](closed-scripts.md#what-bounds-it). For `validate`, also when one of its settings breaks it |
+| 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder. For a script: it is not Luau, it fails, it names a file that is not there, or it takes more time or memory than [allowed](closed-scripts.md#what-bounds-it). For `validate`, also when one of its settings breaks it. For `export --all`, an export is out of date once the command ends |
 | 2 | The command is wrong |
 | 3 | A file cannot be read: it is missing or cannot be opened, or Git LFS did not download it. The model or a file it is made of. Or a file cannot be written |
 | 4 | `render`: no picture can be drawn. Vulkan finds no driver, not the one asked for, or the device fails. Without a command: no window can open |
@@ -405,7 +455,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `views`: the same two, about the file of a view (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `export`: `not_written` (the model cannot be a GLB, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `views`: the same two, about the file of a view (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -537,6 +587,36 @@ After a change, they are what they became, with:
 | `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
 | `findings` | Those of the model, as for `inspect` |
 | `drawing_findings` | What could not be drawn as the model says, in the same form. `part_gone`: the variant says a part that the model does not have |
+
+### `export`
+
+| Field | |
+|---|---|
+| `file` | The file, from the root of the project. A whole path when it is out of it |
+| `record` | Its record, from the root of the project. `null` when the file is out of it |
+| `project` | The root of the project, a whole path |
+| `variant` | The one that was put on: `name` and `file`. `null` without `--variant` |
+| `written` | `false` when the file and its record were the same already |
+| `findings` | Those of the model, as for `inspect` |
+| `lost` | What the file does not hold as the model does: sentences |
+
+With `--all`:
+
+| Field | |
+|---|---|
+| `project` | The same |
+| `exports` | By file, as they are once the command ends: see below |
+| `counts` | `exports`, then `up_to_date`, `out_of_date` and `unknown`, and `written`: those written now |
+| `unread_records` | The records that are not understood: `file` (from the root of the project) and `message` |
+| `complete` | `false` when a record was not read |
+| `scripts_not_run` | `null`, or the scripts of a project that is not trusted: `scripts` (from its root) and `why` (it cannot be, or `null` when nobody said that it is) |
+| `exports[].file`, `record`, `script` | From the root of the project. `file` is where it is now |
+| `exports[].variant` | The file of its variant, or `null` |
+| `exports[].state` | `up_to_date`, `out_of_date`, or `unknown` when what it was made from is not there |
+| `exports[].written` | Whether it was written now |
+| `exports[].moved_from` | Where it was before somebody moved it, or `null` |
+| `exports[].problem` | What is to be looked at, a sentence, or `null` |
+| `exports[].error` | Why it could not be written again, as the `error` above, or `null` |
 
 ### `trust`
 

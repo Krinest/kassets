@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
+use kassets_core::exports::MADE_BY;
 use kassets_core::glam::{Mat4, Vec2, Vec3};
 use kassets_core::model::Surface;
 use kassets_core::solids::{
@@ -884,7 +885,12 @@ fn the_same_numbers_give_the_same_bits() {
             .flatten()
             .for_each(|&index| add(index));
     }
-    assert_eq!(hash, 0x5d8f_80c5_7062_2668, "it is now {hash:#018x}");
+    // When this fails, the scripts give other models than before: raise `MADE_BY`, for the exports to be
+    // out of date, and write both here.
+    assert!(
+        (MADE_BY, hash) == (1, 0x5d8f_80c5_7062_2668),
+        "it is now ({MADE_BY}, {hash:#018x})"
+    );
 }
 
 /// Nobody can stop the cut of an outline: the worst ones have to be short.

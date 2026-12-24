@@ -11,8 +11,8 @@ line gives the same results, so that a script or an agent can do it too.
 
 **A model is made by a script**, whose settings are changed in the window and which exports a GLB or an
 FBX: see [`scripts.md`](scripts.md). The window shows such a model and changes its settings, and the commands
-inspect, draw and check it; its text is not in the window yet, and nothing exports it. A file that has no
-script is read and changed as this page says.
+inspect, draw, check and export it, as a GLB; its text is not in the window yet. A file that has no script is
+read and changed as this page says.
 
 Kassets is generic. It knows models, parts, materials, textures and layers. It knows no game, no
 engine and no naming scheme of a given project. "Wear", "rust" or "snow" are names a user gives to
