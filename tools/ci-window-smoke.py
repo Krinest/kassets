@@ -870,7 +870,7 @@ def history(binary, folder, home, environment, mouse, theme=""):
         screen(environment, WIDTH, HEIGHT, 1)
         # The seat, folded by its chevron, says that a part in it is changed.
         window.shot(f"undo-wide{theme}")
-        click(mouse, WIDTH - PANEL + 62, 335)
+        click(mouse, WIDTH - PANEL + 41, 335)
         mouse.move(WIDTH // 2, 120)
         window.shot(f"undo-holding{theme}")
     mouse.move(WIDTH - 1, HEIGHT - 1)
