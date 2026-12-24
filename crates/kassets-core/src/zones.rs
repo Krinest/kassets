@@ -10,14 +10,12 @@
 //! Not for each vertex: where two faces meet at a hard edge and share their vertices, the zone has
 //! to stop on the edge, and a vertex is on both sides. No face is ever cut.
 
-mod shape;
-
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
 
 use glam::{DVec3, Vec3};
 
-pub use shape::Shape;
+pub use crate::shape::Shape;
 
 /// How far before the limit of a region its border begins, and how far after it ends: a share of
 /// the limit.
