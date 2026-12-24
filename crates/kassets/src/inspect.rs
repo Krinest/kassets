@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::Path;
 
+use kassets_core::changes::Places;
 use kassets_core::facts::{self, Facts, MaterialFacts, PartFacts, TextureFacts};
 use kassets_core::folder::FolderError;
 use kassets_core::project;
@@ -11,6 +12,7 @@ use kassets_core::{Finding, Folder, Limits, Reading, read_model};
 use serde::Serialize;
 
 use crate::output::{self, Code, Failure, length, shown};
+use crate::variants::{self, Entry, Unread};
 
 #[derive(Serialize)]
 struct Inspection {
@@ -20,6 +22,9 @@ struct Inspection {
     correction: Option<Correction>,
     #[serde(flatten)]
     facts: Facts,
+    /// By name.
+    variants: Vec<Entry>,
+    unread_variants: Vec<Unread>,
 }
 
 pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> {
@@ -30,10 +35,14 @@ pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Fail
     } else {
         Code::Done
     };
+    let file = model.to_string_lossy();
+    for unread in &inspection.unread_variants {
+        let message = &unread.message;
+        output::message_line("warning", Some(&unread.file), Some("variant"), message);
+    }
     if !json {
         return Ok(output::print(&text(&inspection), code));
     }
-    let file = model.to_string_lossy();
     for finding in findings {
         let message = counted(finding);
         output::message_line("warning", Some(&file), Some(&finding.place), &message);
@@ -44,10 +53,14 @@ pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Fail
 fn inspect(model: &Path, folder: Option<&Path>) -> Result<Inspection, Failure> {
     let (folder, real) = open(model, folder)?;
     let (reading, correction) = read(&folder, model, &real, &Limits::default())?;
+    let facts = Facts::of(model, &reading, &folder)?;
+    let of_model = variants::of_model(&folder, &real, &Places::of(&reading.model));
     Ok(Inspection {
         model: facts::relative(&folder, &real),
         correction,
-        facts: Facts::of(model, &reading, &folder)?,
+        facts,
+        variants: of_model.variants,
+        unread_variants: of_model.unread,
     })
 }
 
@@ -145,8 +158,30 @@ fn text(inspection: &Inspection) -> String {
     section(&mut lines, "materials", materials.len(), table(rows));
     lines.extend(more);
     textures(&mut lines, &facts.textures);
+    variants_of(&mut lines, &inspection.variants);
     lines.push(String::new());
     lines.join("\n")
+}
+
+/// Each variant, and under it the parts it lost. Nothing for a model without any.
+fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
+    if variants.is_empty() {
+        return;
+    }
+    let mut rows = variants::lines(variants);
+    let more = cut(&mut rows);
+    lines.push(String::new());
+    lines.push(format!("variants ({})", variants.len()));
+    for (row, variant) in table(rows).into_iter().zip(variants) {
+        lines.push(row);
+        let gone = variant.lost.iter().take(MOST_ROWS);
+        lines.extend(gone.map(|gone| format!("    {}", variants::line(gone))));
+        let left = variant.lost.len().saturating_sub(MOST_ROWS);
+        if left > 0 {
+            lines.push(format!("    … {left} more, all listed with --json"));
+        }
+    }
+    lines.extend(more);
 }
 
 /// The most rows of a list: beyond, only their number is said.

@@ -56,6 +56,8 @@ pub enum FindingKind {
     AnimationOnly,
     /// No triangle is shown.
     NothingShown,
+    /// What is kept of the model is for a part it does not have.
+    PartGone,
 }
 
 impl FindingKind {
@@ -76,7 +78,8 @@ impl FindingKind {
             | Self::TooBig
             | Self::NotCorrected
             | Self::AnimationOnly
-            | Self::NothingShown => false,
+            | Self::NothingShown
+            | Self::PartGone => false,
         }
     }
 }
