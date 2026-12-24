@@ -75,6 +75,8 @@ fn api_says_every_function_that_exists() {
     let output = api(&[]);
     assert_eq!(output.status.code(), Some(0));
     let page = text(&output.stdout);
+    // How it reads is for the eye to judge.
+    println!("{page}");
     for function in &functions {
         let written = function["written"].as_str().unwrap();
         let lines = page
@@ -91,6 +93,7 @@ fn api_gives_one_function_with_an_example_that_runs() {
         let output = api(&[called]);
         assert_eq!(output.status.code(), Some(0), "{called}");
         let said = text(&output.stdout);
+        println!("{said}");
         assert!(said.starts_with(&format!("{called}(")), "{said}");
 
         // From its first line to the end, it is a script as it is.
@@ -185,6 +188,7 @@ fn api_writes_the_types_of_luau() {
     let output = api(&["--luau"]);
     assert_eq!(output.status.code(), Some(0));
     let types = text(&output.stdout);
+    println!("{types}");
     for line in [
         "declare ka: {",
         "export type Colour = string",

@@ -4,6 +4,7 @@
 
 ```
 ka [<folder>]
+ka api [<name>] [--json | --luau]
 ka inspect <model or script> [--folder <path>] [--json]
 ka validate <model, script or folder> [--folder <path>] [--trust] [--json]
 ka search <words>... [--folder <path>] [--json]
@@ -66,6 +67,21 @@ wrong command. A model reached through a link counts where it really is.
 ```text
 error: chair.luau:78: there is no setting "widht": "width"?
 ```
+
+## `api`
+
+Says the functions that a [script](scripts.md) makes a model with. No project is needed, and nothing is run.
+
+- `ka api` is one page, and enough to write a script from nothing: one that is whole, the units and the axes,
+  every function with what it takes, what a script cannot do, and the next commands.
+- `ka api <name>` is one function: what it takes with the units, the limits and what is used without it, the
+  mistakes that are easily made and what is said of them, and a script that uses it. **From its first line,
+  `--!strict`, to the end, that script is a file as it is.** The name is `box`, `ka.box` or `:move`. That of an
+  option finds its function when only one has it. Another name is a wrong command, which proposes the right one.
+- `--json` is for a program: [see below](#api-1). With a name, that function only.
+- `--luau` is a file of types for the tools that check Luau: [how to use it](scripts.md#in-an-editor).
+
+A limit so far that it only stops a mistake, such as 1,000 km, is in the JSON and not in the text.
 
 ## `inspect`
 
@@ -410,6 +426,36 @@ are there. Otherwise the document only holds `version` and `error`.
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
 | `message` | A sentence |
+
+### `api`
+
+| Field | |
+|---|---|
+| `functions_version` | What a script writes as `version` |
+| `functions` | One for each, or the one that was named |
+| `functions[].name`, `called`, `written` | `box`, `ka.box` and `ka.box(width, height, depth, { round? })`, where `?` marks what may be left out |
+| `functions[].on` | What it is called on: `shape`, `part`, `model`. Empty for those of `ka` |
+| `functions[].group` | `model`, `settings`, `parts`, `materials`, `shapes` or `things` (what is done with a shape or a part) |
+| `functions[].says` | A sentence |
+| `functions[].takes` | What it takes, in this order |
+| `functions[].options` | What it takes after that by name, in a table between `{ }` |
+| `functions[].gives` | `model`, `setting`, `part`, `material`, `shape`, `points` (a list of `{ x, y, z }`) or `same` (a shape for a shape, a part for a part) |
+| `functions[].errors` | Mistakes that are easily made: `writes`, and the `message` that is said of it. Not all of them |
+| `functions[].example` | The text of a whole script that uses it |
+
+Each of `takes` and of `options` has:
+
+| Field | |
+|---|---|
+| `name`, `says` | Its name, and a sentence |
+| `kind` | `number`, `numbers` (one, or a list of them), `whole`, `switch` (`true` or `false`), `word` (one of `words`), `name` (of a part or of a material), `key` (of a setting), `text`, `colour` (`"#8a5a3c"`), `way` (`{ x, y, z }`), `points`, `rings` (a list of lists of points), `things` (a list of shapes and of parts), `settings`, `words` (a list of them), `textures` (paths, by the names in `words`), `material`, `function`, or `values` (those of settings, by their names) |
+| `needed` | `false` when it may be left out |
+| `unit` | `m`, `degrees` or `null` |
+| `min`, `max` | The limits of a `number`, of each of the `numbers`, or of a `whole`. `null` for the others |
+| `words` | Those of a `word`, or the names in `textures`. `null` for the others |
+| `point` | How each point of `points` and of `rings` is written, or `null` |
+| `default` | The number that is used when it is left out, or `null` |
+| `without` | What is used when it is left out and is not one number, in a few words, or `null` |
 
 ### `inspect`
 

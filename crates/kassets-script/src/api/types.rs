@@ -7,10 +7,6 @@ use crate::library::NAME;
 
 /// A file of definitions of Luau: what `ka api --luau` writes.
 pub fn types() -> String {
-    String::new()
-}
-
-pub fn types_now() -> String {
     let mut text = format!(
         "\
 -- The functions of a script of Kassets, version {VERSION}, as `ka api --luau` writes them.

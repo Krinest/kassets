@@ -9,7 +9,7 @@ use crate::library::{self, Does};
 use crate::words::plain;
 
 pub use find::find;
-pub use types::{types, types_now};
+pub use types::types;
 
 /// The version of the functions: a script says the one it was written for.
 pub const VERSION: f64 = 1.0;
