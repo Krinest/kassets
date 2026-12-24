@@ -31,6 +31,8 @@ pub mod tangents;
 mod textures;
 mod toml_text;
 pub mod trials;
+#[cfg(target_os = "linux")]
+pub mod trust;
 pub mod variants;
 pub mod views;
 #[cfg(target_os = "linux")]
