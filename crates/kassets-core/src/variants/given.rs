@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use super::{MODEL, VARIANTS, Variant, VariantError, Variants, values_of, with_values};
 use crate::changes::text::{self, TextError, Wrong};
-use crate::changes::{Changes, Giving, Lost, Places, lost};
+use crate::changes::{Changes, Giving, Known, Lost, Places, lost_but};
 use crate::folder::FolderError;
 use crate::rewrite::{self, Step, Stopped, Why};
 use crate::trials::{Found, TrialError, Trials};
@@ -22,6 +22,29 @@ pub struct Losses {
     pub holders: Vec<Holder>,
     /// The files that are not understood, and why. They may have lost something too.
     pub unread: Vec<(PathBuf, VariantError)>,
+}
+
+/// All that is changed on a model, in its variants and in its trials.
+#[derive(Debug, Default)]
+pub struct AllChanges {
+    pub changes: Vec<Changes>,
+    /// Who says each of them.
+    pub holders: Vec<Holder>,
+    /// The files that are not understood, and why.
+    pub unread: Vec<(PathBuf, VariantError)>,
+}
+
+impl AllChanges {
+    /// The parts they say and that the model does not have. For the model of a script, those that
+    /// are `known` to come back with other settings are left out.
+    pub fn lost(self, places: &Places, known: &Known) -> Losses {
+        let all: Vec<&Changes> = self.changes.iter().collect();
+        Losses {
+            parts: lost_but(places, known, &all),
+            holders: self.holders,
+            unread: self.unread,
+        }
+    }
 }
 
 /// Who says some changes.
@@ -140,6 +163,13 @@ impl Variants {
         model: &Path,
         places: &Places,
     ) -> Result<Losses, VariantError> {
+        let all = self.all_changes(trials, model)?;
+        Ok(all.lost(places, &Known::default()))
+    }
+
+    /// What is changed on a model, there or not, in each of its variants and of its trials. What a
+    /// window holds and has not written is not seen.
+    pub fn all_changes(&self, trials: &Trials, model: &Path) -> Result<AllChanges, VariantError> {
         let files = self.files_of(trials, model)?;
         let mut holders = Vec::new();
         let mut all: Vec<Changes> = Vec::new();
@@ -151,8 +181,8 @@ impl Variants {
             holders.push(Holder::Trial(variant));
             all.push(found.read.changes.rebased(found.from(), &self.opened));
         }
-        Ok(Losses {
-            parts: lost(places, &all.iter().collect::<Vec<_>>()),
+        Ok(AllChanges {
+            changes: all,
             holders,
             unread: files.unread,
         })
