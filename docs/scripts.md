@@ -275,14 +275,14 @@ Ten settings:
 
 | Settings | What is seen |
 |---|---|
-| As written | 0.687 x 1.057 x 0.671 m, 37,976 triangles; 9,548 in light |
+| As written | 0.687 x 1.057 x 0.671 m, 35,660 triangles; 11,968 in light |
 | `arms = false` | Both armrests go away, with their height |
 | `width = 0.62` | 0.806 m wide. The armrests, the bar and the star follow; the casters keep their size |
-| `base = "legs"` | Four legs in place of the star, the casters and the gas lift. 18,968 triangles |
+| `base = "legs"` | Four legs in place of the star, the casters and the gas lift. 18,748 triangles |
 
-The figures are those of the reader of the mockup. The scripts were also checked by the `luau-analyze` of
-Luau 0.751, in strict mode, and run by its interpreter with functions that do nothing. The shapes in Rust
-cut round things a little otherwise, so their triangles will not be as many.
+The figures are those of the tests, but for the width of 0.806 m, which is of the reader of the mockup: that one
+cuts round things a little otherwise. The tests also run the three scripts of this page with each setting at its
+lowest and at its highest. Those scripts were checked by the `luau-analyze` of Luau 0.751, in strict mode.
 
 ## Closed in
 
@@ -543,8 +543,8 @@ not tried. Writing them ourselves is a few hundred lines, and is the plan.
 **The script itself costs little.** The chair takes 2 ms a run with the interpreter of Luau 0.751 on the
 machine this was written on, most of it in 284,000 points that go through `:warp`. That is without the
 making of the shapes: in the tests of the CI, which are little optimised, the seat takes 25 ms (4,608
-triangles, made then warped), and the star 4 ms. The whole chair takes 75 ms there: 33 in its two scripts, and
-42 in the shapes, with the functions that `:warp` calls.
+triangles, made then warped), and the star 4 ms. The whole chair takes 80 ms there: 32 in its two scripts, and
+48 in the shapes, with the functions that `:warp` calls.
 
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,
