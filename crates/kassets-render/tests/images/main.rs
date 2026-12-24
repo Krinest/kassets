@@ -7,6 +7,7 @@ mod layers;
 mod model;
 mod parts;
 mod scene;
+mod scripts;
 mod shapes;
 mod solids;
 mod specks;
