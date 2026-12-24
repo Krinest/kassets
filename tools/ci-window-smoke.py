@@ -1248,16 +1248,18 @@ GROUPS = {
         back,
         saved,
         follows,
+        sizes_can,
+        scale_2,
+        broken,
+        gone,
     ],
     "parts": [
         parts_dark,
         changes_dark,
         thousands,
         long_folders_dark,
-        sizes_can,
         list_and_grid,
         same_name_dark,
-        scale_2,
     ],
     "light": [
         library_light,
@@ -1266,8 +1268,6 @@ GROUPS = {
         parts_light,
         changes_light,
         long_folders_light,
-        broken,
-        gone,
     ],
 }
 
