@@ -2,6 +2,7 @@
   "version": 1,
   "error": null,
   "model": "chair.glb",
+  "correction": null,
   "size_m": {
     "width": 0.684489,
     "depth": 0.670917,

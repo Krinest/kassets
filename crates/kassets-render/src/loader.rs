@@ -24,6 +24,8 @@ use std::time::SystemTime;
 use std::{fs, io, mem, thread};
 
 use kassets_core::facts::Facts;
+use kassets_core::project;
+use kassets_core::sizes::SaidSize;
 use kassets_core::{
     Folder, Limits, ReadError, ReadErrorKind, Sources, read_with_sources, same_pictures,
 };
@@ -73,9 +75,16 @@ struct MadeOf {
 /// What a reading gave. An error is not freed elsewhere: it is small.
 type Known = Result<Loaded, (Arc<MadeOf>, ReadError)>;
 
-/// Gives a model, or nothing when it stopped because the model was no longer wanted: the last
-/// argument says whether it still is. It says what the model is made of, even when it fails.
-type Read = dyn Fn(&Folder, &Path, &mut Sources, &dyn Fn() -> bool) -> Option<Result<Ready, ReadError>>
+/// Gives a model in the size that is said, or nothing when it stopped because the model was no longer
+/// wanted: the last argument says whether it still is. It says what the model is made of, even when
+/// it fails.
+type Read = dyn Fn(
+        &Folder,
+        &Path,
+        &SaidSize,
+        &mut Sources,
+        &dyn Fn() -> bool,
+    ) -> Option<Result<Ready, ReadError>>
     + Send
     + Sync;
 
@@ -139,6 +148,9 @@ struct Key {
     file: PathBuf,
     /// None when there is no such file.
     version: Option<Version>,
+    /// What the project says of its size, asked again each time: a model whose correction changes is
+    /// another one.
+    size: SaidSize,
 }
 
 /// The size of the file and its date, when the disk has dates.
@@ -154,9 +166,14 @@ impl Loader {
         memory: u64,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        Self::with_reader(memory, wake, move |folder, path, sources, still_wanted| {
-            read(folder, path, &limits, sources, still_wanted)
-        })
+        let read = move |folder: &Folder,
+                         path: &Path,
+                         size: &SaidSize,
+                         sources: &mut Sources,
+                         still_wanted: &dyn Fn() -> bool| {
+            read(folder, path, &limits, size, sources, still_wanted)
+        };
+        Self::with(memory, Box::new(wake), Box::new(read))
     }
 
     /// With another way to read, so that a test holds it as long as it wants. It returns nothing
@@ -174,6 +191,17 @@ impl Loader {
         + Sync
         + 'static,
     ) -> io::Result<Self> {
+        let read = move |folder: &Folder,
+                         path: &Path,
+                         _: &SaidSize,
+                         sources: &mut Sources,
+                         still_wanted: &dyn Fn() -> bool| {
+            read(folder, path, sources, still_wanted)
+        };
+        Self::with(memory, Box::new(wake), Box::new(read))
+    }
+
+    fn with(memory: u64, wake: Box<dyn Fn() + Send + Sync>, read: Box<Read>) -> io::Result<Self> {
         let (freed, to_free) = mpsc::channel::<(Ready, MadeOf)>();
         // It ends with the last model, which may outlive the loader.
         spawn("free models", move || to_free.into_iter().for_each(drop))?;
@@ -182,8 +210,8 @@ impl Loader {
             shared: Arc::new(Shared {
                 state: Mutex::default(),
                 changed: Condvar::new(),
-                read: Box::new(read),
-                wake: Box::new(wake),
+                read,
+                wake,
                 memory,
                 freed,
             }),
@@ -255,11 +283,12 @@ fn read(
     folder: &Folder,
     path: &Path,
     limits: &Limits,
+    size: &SaidSize,
     sources: &mut Sources,
     still_wanted: &dyn Fn() -> bool,
 ) -> Option<Result<Ready, ReadError>> {
     let reading = match read_with_sources(folder, path, limits, sources) {
-        Ok(reading) => reading,
+        Ok(reading) => reading.corrected(size.clone()).0,
         Err(error) => return Some(Err(error)),
     };
     if !still_wanted() {
@@ -339,7 +368,15 @@ impl Shared {
             loop {
                 let mut sources = Sources::default();
                 let (model, began) = (Stamp::of(&key.file), SystemTime::now());
-                let read = || (self.read)(&ask.folder, &ask.path, &mut sources, &still_wanted);
+                let read = || {
+                    (self.read)(
+                        &ask.folder,
+                        &ask.path,
+                        &key.size,
+                        &mut sources,
+                        &still_wanted,
+                    )
+                };
                 let result = match catch_unwind(AssertUnwindSafe(read)) {
                     Ok(result) => result,
                     Err(cause) => Some(Err(panicked(&ask.path, &*cause))),
@@ -510,6 +547,7 @@ impl Key {
         };
         Self {
             folder: ask.folder.root().to_owned(),
+            size: project::size_of(&ask.folder, &file),
             file,
             version,
         }

@@ -116,6 +116,8 @@ impl Drawing {
 impl Maker for Drawing {
     fn make(&mut self, folder: &Folder, path: &Path, go_on: &dyn Fn() -> bool) -> Made {
         let mut sources = Sources::default();
+        // In the size its file says: the picture of a model that is corrected is the same, and is not
+        // to be made again.
         let reading = match read_with_sources(folder, path, &self.limits, &mut sources) {
             Ok(reading) => reading,
             Err(error) => {

@@ -865,8 +865,10 @@ impl<'a> File<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kassets_core::Reading;
     use kassets_core::glam::{Affine2, Vec2Swizzles, Vec4};
     use kassets_core::model::Mesh;
+    use kassets_core::sizes::Correction;
 
     fn map(texture: usize) -> Map {
         Map {
@@ -965,6 +967,29 @@ mod tests {
         let shape = Shape::new(&without, None);
         let found = Coordinates::of(&shape, &MapValues::NONE, Mat4::IDENTITY);
         assert_eq!(found, Coordinates::None);
+    }
+
+    /// The length of a pattern is said in metres: those of the corrected model.
+    #[test]
+    fn a_variant_and_a_trial_hold_on_a_corrected_model() {
+        let reading = Reading {
+            model: model(Material::default(), Vec::new()),
+            findings: Vec::new(),
+        };
+        let correction = Correction {
+            factor: 0.01,
+            place: "./".to_owned(),
+        };
+        let as_said = prepare(&reading.model, &Limits::default());
+        assert_eq!(as_said.pieces[0].coordinates, Coordinates::Even(1.0));
+        let (reading, _) = reading.corrected(Ok(Some(correction)));
+        let corrected = prepare(&reading.model, &Limits::default());
+        match corrected.pieces[0].coordinates {
+            Coordinates::Even(length) => assert!((length - 0.01).abs() < 1e-6, "{length}"),
+            found => panic!("{found:?}"),
+        }
+        // Without coordinates, the picture is laid by the places in metres.
+        assert!((corrected.pieces[0].corners[7].x - 0.01).abs() < 1e-6);
     }
 
     #[test]

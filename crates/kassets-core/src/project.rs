@@ -2,7 +2,7 @@
 //! Its shape is written in `docs/kassets-toml.md`. It belongs to the user, who may version it and
 //! write in it: a change touches the lines of its own rules, and no other byte.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, Permissions};
@@ -16,13 +16,11 @@ use toml_edit::Value;
 use crate::Folder;
 use crate::categories::{Change, Rules};
 use crate::folder::FolderError;
+use crate::sizes::{self, SaidSize, Sizes};
 use crate::toml_text::{self, Refused};
 use crate::variants::VARIANTS;
 
 pub const FILE: &str = "kassets.toml";
-
-const TABLE: &str = "categories";
-const HEADER: &str = "[categories]";
 
 /// Some hundred thousand rules. Once parsed, a text made for harm takes many times its size.
 const MOST_BYTES: u64 = 8 << 20;
@@ -72,17 +70,22 @@ pub struct Kept {
 /// The root of the project the opened folder is in: from it up, the nearest folder where Kassets
 /// keeps something, and else itself. A project does not go past the root of its Git repository.
 pub fn root_of(folder: &Folder) -> &Path {
+    around(folder).unwrap_or(folder.root())
+}
+
+/// The same, or None when Kassets keeps nothing around the folder.
+pub fn around(folder: &Folder) -> Option<&Path> {
     for at in folder.root().ancestors() {
         let file = at.join(FILE);
         // A link that leads to nothing was put there all the same: it is said, not passed over.
         if file.is_file() || file.is_symlink() || at.join(VARIANTS).is_dir() {
-            return at;
+            return Some(at);
         }
         if at.join(".git").exists() {
             break;
         }
     }
-    folder.root()
+    None
 }
 
 /// The `kassets.toml` of the project the opened folder is in, whether it is there or not.
@@ -117,6 +120,11 @@ impl Project {
         self.inside.as_os_str().is_empty() || self.folder.root().join(VARIANTS).is_dir()
     }
 
+    fn table<T: Values>(&self) -> Result<T, ProjectError> {
+        let text = Found::read(&self.folder)?.map(|found| found.text);
+        Ok(Content::of(text.as_deref().unwrap_or_default())?.rules)
+    }
+
     /// The rules of the file, as the opened folder sees them.
     fn seen(&self, rules: Rules) -> Rules {
         rules.below(self.folder.root(), &self.inside)
@@ -126,9 +134,44 @@ impl Project {
 /// The rules of the opened folder, by the paths from it. A file that is not there holds none.
 pub fn read(folder: &Folder) -> Result<Rules, ProjectError> {
     let project = Project::of(folder)?;
-    let text = Found::read(&project.folder)?.map(|found| found.text);
-    let rules = Content::of(text.as_deref().unwrap_or_default())?.rules;
+    let rules = project.table()?;
     Ok(project.seen(rules))
+}
+
+/// The sizes that are corrected in the project the opened folder is in.
+pub fn sizes(folder: &Folder) -> Result<Sizes, ProjectError> {
+    let project = Project::of(folder)?;
+    let factors = project.table()?;
+    Ok(Sizes::new(project.folder.root(), factors))
+}
+
+/// What the project says of the size of one model, given by its real path. To read many models of a
+/// folder, take its [`sizes`] once.
+pub fn size_of(folder: &Folder, model: &Path) -> SaidSize {
+    match sizes(folder) {
+        Ok(sizes) => Ok(sizes.of(model)),
+        Err(error) => Err(format!("{FILE}: {error}")),
+    }
+}
+
+/// Gives a factor to places of the project, or takes back the one they have. The places are those of
+/// [`Sizes::place`]. The rest of the file stays as it is written.
+pub fn correct(
+    folder: &Folder,
+    changes: &BTreeMap<String, Option<f64>>,
+) -> Result<(Sizes, Done), ProjectError> {
+    let change = |_: &Project, factors: &BTreeMap<String, f64>| {
+        let mut factors = factors.clone();
+        for (place, factor) in changes {
+            match factor {
+                Some(factor) => factors.insert(place.clone(), *factor),
+                None => factors.remove(place),
+            };
+        }
+        Ok(factors)
+    };
+    let (project, factors, done) = rewrite(folder, change, || {})?;
+    Ok((Sizes::new(project.folder.root(), factors), done))
 }
 
 /// Keeps a change, made to the rules of the opened folder as they are in the file now. The other
@@ -141,27 +184,40 @@ pub fn keep(folder: &Folder, change: &Change) -> Result<Kept, ProjectError> {
 fn keep_while(
     folder: &Folder,
     change: &Change,
-    mut meanwhile: impl FnMut(),
+    meanwhile: impl FnMut(),
 ) -> Result<Kept, ProjectError> {
-    for _ in 0..TRIES {
-        let project = Project::of(folder)?;
+    let change = |project: &Project, rules: &Rules| -> Result<Rules, ProjectError> {
         let change = change.at_root(&project.inside).ok_or_else(|| {
             let what = "the path of the opened folder is not UTF-8";
             ProjectError::Unwritable(io::Error::new(io::ErrorKind::InvalidInput, what))
         })?;
+        Ok(change.applied(rules))
+    };
+    let (project, rules, done) = rewrite(folder, change, meanwhile)?;
+    Ok(Kept {
+        rules: project.seen(rules),
+        done,
+    })
+}
+
+/// Writes what `change` makes of a table of the file, and gives the table as it is then.
+fn rewrite<T: Values>(
+    folder: &Folder,
+    change: impl Fn(&Project, &T) -> Result<T, ProjectError>,
+    mut meanwhile: impl FnMut(),
+) -> Result<(Project, T, Done), ProjectError> {
+    for _ in 0..TRIES {
+        let project = Project::of(folder)?;
         let folder = &project.folder;
         let found = Found::read(folder)?;
         let text = found.as_ref().map_or("", |found| &found.text);
         let content = Content::of(text)?;
-        let rules = change.applied(&content.rules);
+        let rules = change(&project, &content.rules)?;
         if rules == content.rules {
-            return Ok(Kept {
-                rules: project.seen(rules),
-                done: Done::Unchanged,
-            });
+            return Ok((project, rules, Done::Unchanged));
         }
         let new = content.with(text, &rules);
-        if Content::of(&new)?.rules != rules {
+        if Content::<T>::of(&new)?.rules != rules {
             let what = "a change has no place in it".to_owned();
             return Err(ProjectError::NotUnderstood(what));
         }
@@ -186,10 +242,7 @@ fn keep_while(
             named.map(|_| Done::Written)
         };
         let done = done.map_err(ProjectError::Unwritable)?;
-        return Ok(Kept {
-            rules: project.seen(rules),
-            done,
-        });
+        return Ok((project, rules, done));
     }
     Err(ProjectError::Busy)
 }
@@ -261,13 +314,71 @@ impl Found {
     }
 }
 
-/// What the text of the file says, and where.
-struct Content {
-    rules: Rules,
+/// What a table of the file holds: a value for each place, on a line of its own. Each table is read
+/// and written without the others: what is wrong in one says nothing of the rest.
+trait Values: Default + PartialEq {
+    const NAME: &'static str;
+
+    /// In the order they are written.
+    fn places(&self) -> impl Iterator<Item = &str>;
+
+    /// The value of a place, as it is written.
+    fn written(&self, place: &str) -> Option<String>;
+
+    /// Takes the value of a place, None when it is a table. Else, what it is not.
+    fn take(&mut self, place: &str, value: Option<&Value>) -> Result<(), String>;
+}
+
+impl Values for Rules {
+    const NAME: &'static str = "categories";
+
+    fn places(&self) -> impl Iterator<Item = &str> {
+        self.iter().map(|(place, _)| place)
+    }
+
+    fn written(&self, place: &str) -> Option<String> {
+        self.get(place).map(quoted)
+    }
+
+    fn take(&mut self, place: &str, value: Option<&Value>) -> Result<(), String> {
+        let category = value.and_then(Value::as_str);
+        let category = category.filter(|name| !name.trim().is_empty());
+        let category =
+            category.ok_or_else(|| format!("the category of \"{place}\" is not a name"))?;
+        self.set(place, category);
+        Ok(())
+    }
+}
+
+/// The factors of the sizes.
+impl Values for BTreeMap<String, f64> {
+    const NAME: &'static str = "scale";
+
+    fn places(&self) -> impl Iterator<Item = &str> {
+        self.keys().map(String::as_str)
+    }
+
+    fn written(&self, place: &str) -> Option<String> {
+        self.get(place).map(f64::to_string)
+    }
+
+    fn take(&mut self, place: &str, value: Option<&Value>) -> Result<(), String> {
+        let whole = |value: &Value| value.as_integer().map(|number| number as f64);
+        let factor = value.and_then(|value| value.as_float().or_else(|| whole(value)));
+        let factor = factor.ok_or("not a number").and_then(sizes::factor);
+        let factor = factor.map_err(|what| format!("the factor of \"{place}\" is {what}"))?;
+        self.insert(place.to_owned(), factor);
+        Ok(())
+    }
+}
+
+/// What the text of the file says in one of its tables, and where.
+struct Content<T> {
+    rules: T,
     table: Option<Table>,
 }
 
-/// Where the table of the categories is, in bytes.
+/// Where the table is, in bytes.
 struct Table {
     /// The line of its header.
     header: Range<usize>,
@@ -279,10 +390,10 @@ struct Table {
 struct Entry {
     place: String,
     line: Range<usize>,
-    category: Range<usize>,
+    value: Range<usize>,
 }
 
-impl Content {
+impl<T: Values> Content<T> {
     fn of(text: &str) -> Result<Self, ProjectError> {
         let document = toml_text::parse(text).map_err(|refused| match refused {
             Refused::NotToml(error) => {
@@ -291,16 +402,13 @@ impl Content {
             }
             refused => ProjectError::NotUnderstood(refused.to_string()),
         })?;
-        let mut rules = Rules::default();
-        let Some(item) = document.get(TABLE) else {
+        let mut rules = T::default();
+        let Some(item) = document.get(T::NAME) else {
             return Ok(Self { rules, table: None });
         };
         let not_a_table = || {
-            not_understood(
-                text,
-                item.span(),
-                "`categories` is not a table with its header",
-            )
+            let what = format!("`{}` is not a table with its header", T::NAME);
+            not_understood(text, item.span(), &what)
         };
         let table = item.as_table().filter(|table| !table.is_dotted());
         let table = table.ok_or_else(not_a_table)?;
@@ -309,17 +417,17 @@ impl Content {
         let mut entries = Vec::new();
         for (place, item) in table.iter() {
             let key = table.key(place).and_then(|key| key.span());
-            let category = item.as_str().filter(|name| !name.trim().is_empty());
+            let taken = rules.take(place, item.as_value());
+            taken.map_err(|what| not_understood(text, key.clone(), &what))?;
             let value = item.as_value().and_then(Value::span);
-            let (Some(key), Some(category), Some(value)) = (key.clone(), category, value) else {
-                let what = format!("the category of \"{place}\" is not a name");
+            let (Some(key), Some(value)) = (key.clone(), value) else {
+                let what = format!("\"{place}\" is nowhere in it");
                 return Err(not_understood(text, key, &what));
             };
-            rules.set(place, category);
             entries.push(Entry {
                 place: place.to_owned(),
                 line: line_of(text, key.start..value.end),
-                category: value,
+                value,
             });
         }
         let table = Table {
@@ -333,14 +441,14 @@ impl Content {
     }
 
     /// The text once it holds `rules`.
-    fn with(&self, text: &str, rules: &Rules) -> String {
+    fn with(&self, text: &str, rules: &T) -> String {
         let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let entries = self.table.iter().flat_map(|table| &table.entries);
         let there: HashSet<&str> = entries.map(|entry| entry.place.as_str()).collect();
-        let new = rules.iter().filter(|(place, _)| !there.contains(place));
-        let mut new = new
-            .map(|(place, name)| (place, rule(place, name)))
-            .peekable();
+        let new = rules.places().filter(|place| !there.contains(place));
+        let new = new.filter_map(|place| Some((place, rule(place, &rules.written(place)?))));
+        let mut new = new.peekable();
+        let header = format!("[{}]", T::NAME);
 
         let mut out = text.to_owned();
         let Some(table) = &self.table else {
@@ -353,7 +461,7 @@ impl Content {
             if !text.is_empty() {
                 out.push_str(end);
             }
-            out.push_str(HEADER);
+            out.push_str(&header);
             for (_, line) in new {
                 out.push_str(end);
                 out.push_str(&line);
@@ -374,12 +482,14 @@ impl Content {
             out.push_str(&text[done..entry.line.start]);
             done = entry.line.end;
             let line = &text[entry.line.clone()];
-            match rules.get(&entry.place) {
-                Some(name) if self.rules.get(&entry.place) == Some(name) => out.push_str(line),
-                Some(name) => {
-                    out.push_str(&text[entry.line.start..entry.category.start]);
-                    out.push_str(&quoted(name));
-                    out.push_str(&text[entry.category.end..entry.line.end]);
+            match rules.written(&entry.place) {
+                value if value.is_some() && value == self.rules.written(&entry.place) => {
+                    out.push_str(line);
+                }
+                Some(value) => {
+                    out.push_str(&text[entry.line.start..entry.value.start]);
+                    out.push_str(&value);
+                    out.push_str(&text[entry.value.end..entry.line.end]);
                 }
                 None if line.ends_with('\n') => {}
                 None => drop_line_end(&mut out),
@@ -389,8 +499,8 @@ impl Content {
             add_line(&mut out, &line, end);
         }
         out.push_str(&text[done..]);
-        if rules.is_empty() {
-            drop_header(&mut out, table.header.clone());
+        if rules.places().next().is_none() {
+            drop_header(&mut out, table.header.clone(), &header);
         }
         out
     }
@@ -433,12 +543,12 @@ fn drop_line_end(out: &mut String) {
 
 /// Takes away the header of a table without rules, and the empty line that was put before it. One
 /// with a comment of its own stays.
-fn drop_header(out: &mut String, header: Range<usize>) {
+fn drop_header(out: &mut String, header: Range<usize>, name: &str) {
     // It may have lost its end with the last rule.
     let header = header.start..header.end.min(out.len());
     let line = &out[header.clone()];
     let next = out[header.end..].trim_start_matches([' ', '\t']);
-    if line.trim() != HEADER || next.starts_with('#') {
+    if line.trim() != name || next.starts_with('#') {
         return;
     }
     let closed = line.ends_with('\n');
@@ -459,8 +569,8 @@ fn drop_header(out: &mut String, header: Range<usize>) {
 }
 
 /// Always written the same way, on one line, whatever the names hold.
-fn rule(place: &str, category: &str) -> String {
-    format!("{} = {}", quoted(place), quoted(category))
+fn rule(place: &str, value: &str) -> String {
+    format!("{} = {value}", quoted(place))
 }
 
 fn quoted(text: &str) -> String {
@@ -493,7 +603,7 @@ mod tests {
     fn there_and_back(text: &str, new: &[(&str, &str)]) -> (String, String) {
         let content = Content::of(text).unwrap();
         let changed = content.with(text, &rules(new));
-        let again = Content::of(&changed).unwrap();
+        let again = Content::<Rules>::of(&changed).unwrap();
         assert_eq!(again.rules, rules(new), "{changed}");
         let back = again.with(&changed, &content.rules);
         (changed, back)
@@ -575,9 +685,26 @@ mod tests {
             ("[categories]\n\"a/\" = \" \"\n", "line 2"),
             ("[categories.a]\nb = \"Seats\"\n", ""),
         ] {
-            let error = Content::of(text).err().expect(text).to_string();
+            let error = Content::<Rules>::of(text).err().expect(text).to_string();
             assert!(error.contains(line), "{text}: {error}");
         }
+    }
+
+    #[test]
+    fn a_factor_has_its_line_and_touches_no_other() {
+        let text = "[scale] # mine\n\"a/\" = 1_00.0 # why\n\n[categories]\n\"a/\" = 3\n";
+        let content = Content::<BTreeMap<String, f64>>::of(text).unwrap();
+        let factors = [("a/", 100.0), ("a/b.glb", 0.000_001), ("c/", 2.54)];
+        let mut factors: BTreeMap<_, _> = factors.map(|(at, by)| (at.to_owned(), by)).into();
+        let changed = content.with(text, &factors);
+        assert_eq!(
+            changed,
+            "[scale] # mine\n\"a/\" = 1_00.0 # why\n\"a/b.glb\" = 0.000001\n\"c/\" = 2.54\n\n\
+             [categories]\n\"a/\" = 3\n"
+        );
+        factors.insert("a/".to_owned(), 0.5);
+        let changed = content.with(text, &factors);
+        assert!(changed.contains("\"a/\" = 0.5 # why\n"), "{changed}");
     }
 
     #[test]

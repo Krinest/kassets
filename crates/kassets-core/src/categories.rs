@@ -548,13 +548,13 @@ fn parent(path: &Path) -> &Path {
 }
 
 /// How a path is written in a rule: with `/` on every system. None when it is not UTF-8.
-fn place_of(path: &Path) -> Option<String> {
+pub(crate) fn place_of(path: &Path) -> Option<String> {
     let steps = path.components().filter(|c| *c != Component::CurDir);
     let steps: Option<Vec<&str>> = steps.map(|step| step.as_os_str().to_str()).collect();
     Some(steps?.join("/"))
 }
 
-fn place_of_folder(folder: &Path) -> Option<String> {
+pub(crate) fn place_of_folder(folder: &Path) -> Option<String> {
     let place = place_of(folder)?;
     Some(match place.as_str() {
         "" => ROOT.to_owned(),

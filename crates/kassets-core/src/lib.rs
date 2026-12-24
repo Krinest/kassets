@@ -21,6 +21,7 @@ pub mod search;
 pub mod settings;
 mod shape;
 pub mod sisters;
+pub mod sizes;
 mod sources;
 pub mod state;
 mod textures;
@@ -98,6 +99,8 @@ pub struct Reading {
 }
 
 /// Reads a model of the opened folder. Nothing outside that folder is read, the model included.
+///
+/// It has the size its file says: [`Reading::corrected`] gives it the one the project says.
 pub fn read_model(folder: &Folder, path: &Path, limits: &Limits) -> Result<Reading, ReadError> {
     read_with_sources(folder, path, limits, &mut Sources::default())
 }
