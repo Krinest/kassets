@@ -790,6 +790,8 @@ def history(binary, folder, home, environment, mouse, theme=""):
         window.key("Return")
         window.shot(f"undo-tab{theme}")
         drawn_by("the outline", lambda: click(mouse, WIDTH // 2, 420))
+        # A click is lost while the controls still come.
+        window.shot(f"undo-chosen{theme}")
         click(mouse, line, tint)
         window.shot(f"undo-colour{theme}")
         drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 205))
