@@ -343,6 +343,7 @@ impl Library {
             self.show_chosen(cx);
         }
         self.say_count(cx);
+        self.leave_no_favourite(cx);
         self.models_changed();
     }
 

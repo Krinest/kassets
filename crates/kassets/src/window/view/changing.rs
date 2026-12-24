@@ -23,7 +23,7 @@ const LIST: f32 = 4.0 * ROW + 12.0;
 /// The lines that say what is chosen.
 const SAID: f32 = 88.0;
 /// The least the controls take: they are all there when none is unfolded.
-const LEAST: f32 = 122.0;
+const LEAST: f32 = 126.0;
 /// The height of a control, and the width of its name.
 const LINE: f32 = 34.0;
 const LABEL: f32 = 68.0;
@@ -214,8 +214,15 @@ impl ModelView {
             .flex()
             .flex_col()
             .px(px(6.0))
+            .pt(px(4.0))
             .pb(px(10.0))
-            .child(div().py(px(2.0)).child(self.tint_row(values.tint, cx)))
+            .child(
+                // The name of the colour takes the ink that is around it.
+                div()
+                    .py(px(2.0))
+                    .text_color(ink(values.tint.is_changed, cx))
+                    .child(self.tint_row(values.tint, cx)),
+            )
             .child(share_row(
                 "part-roughness",
                 "Roughness",
@@ -273,6 +280,14 @@ impl ModelView {
     }
 }
 
+/// The name of a setting stands out once it is not as the model says.
+fn ink(is_changed: bool, cx: &App) -> Hsla {
+    match is_changed {
+        true => palette(cx).text,
+        false => palette(cx).mute,
+    }
+}
+
 /// A number of a material, from 0 to 100 %, with a notch where the model was.
 fn share_row(
     id: &'static str,
@@ -281,7 +296,6 @@ fn share_row(
     setting: fn(Said<Share>) -> Setting,
     cx: &mut Context<ModelView>,
 ) -> Div {
-    let colors = palette(cx);
     let view = cx.weak_entity();
     let mut slider = Slider::new(id, label, hundredths(share.value), 0.0..=100.0)
         .written(
@@ -303,10 +317,6 @@ fn share_row(
     if let Some(word) = share.word {
         slider = slider.mixed(word);
     }
-    let ink = match share.is_changed {
-        true => colors.text,
-        false => colors.mute,
-    };
     div()
         .flex()
         .items_center()
@@ -319,7 +329,7 @@ fn share_row(
                 .w(px(LABEL))
                 .whitespace_nowrap()
                 .text_size(px(12.5))
-                .text_color(ink)
+                .text_color(ink(share.is_changed, cx))
                 .child(label),
         )
         .child(div().flex_1().min_w_0().child(slider))

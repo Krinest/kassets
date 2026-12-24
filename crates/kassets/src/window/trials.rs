@@ -15,9 +15,9 @@ use kassets_render::PieceKey;
 use super::parts::Tree;
 
 /// What several pieces that are not alike say of a setting.
-const MIXED: &str = "Mixed";
+const MIXED: &str = "mixed";
 /// What a piece says of a setting that its material gives by a picture: no single value is right.
-const PICTURE: &str = "Texture";
+const PICTURE: &str = "texture";
 
 /// What a model that was read can be changed by, and what it says before that.
 pub struct Opened {

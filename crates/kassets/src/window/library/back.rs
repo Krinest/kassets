@@ -3,8 +3,9 @@
 //!
 //! What there is to keep is gathered when nothing has moved for a moment, and written away from the
 //! thread of the window. It is gathered once more when another folder is opened and when the window
-//! closes.
+//! closes. The favourites wait for nothing: each change of them is written as it is made.
 
+use std::collections::BTreeSet;
 use std::fmt::Display;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -37,6 +38,16 @@ pub struct Keeper {
 struct Waiting {
     window: Option<WindowState>,
     folders: Vec<(PathBuf, FolderState)>,
+    /// The oldest first.
+    stars: Vec<Stars>,
+}
+
+/// Models of a folder that become its favourites, or no longer are.
+struct Stars {
+    root: PathBuf,
+    /// From the folder.
+    models: Vec<PathBuf>,
+    are_favourites: bool,
 }
 
 impl Keeper {
@@ -73,7 +84,11 @@ impl Keeper {
     /// Writes what was put. What is put meanwhile is for the next time.
     pub fn write(&self) {
         let _files = lock(&self.files);
-        let Waiting { window, folders } = std::mem::take(&mut *lock(&self.waiting));
+        let Waiting {
+            window,
+            folders,
+            stars,
+        } = std::mem::take(&mut *lock(&self.waiting));
         if let Some(window) = window {
             let kept = state::keep_window(&self.state, &window);
             self.say("the size of the window is not kept", kept);
@@ -81,6 +96,10 @@ impl Keeper {
         for (root, folder) in folders {
             let kept = state::keep_folder(&self.state, &root, &folder);
             self.say("the folder is not kept as it is", kept);
+        }
+        for it in stars {
+            let kept = state::keep_favourites(&self.state, &it.root, &it.models, it.are_favourites);
+            self.say("the favourites are not kept", kept);
         }
     }
 
@@ -296,12 +315,35 @@ impl Library {
             list_width: Some(list_width),
             grid_width,
             is_grid,
+            // They are written by themselves.
+            favourites: BTreeSet::new(),
         };
         Some(Kept {
             window: self.back.window,
             root: root.to_owned(),
             folder,
         })
+    }
+
+    /// Writes at once that these models became favourites, or no longer are.
+    pub(super) fn keep_favourites(
+        &self,
+        paths: &[PathBuf],
+        are_favourites: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(keeper), Some(folder)) = (&self.back.keeper, self.folder()) else {
+            return;
+        };
+        let root = folder.root();
+        let below = |path: &PathBuf| path.strip_prefix(root).unwrap_or(path).to_owned();
+        lock(&keeper.waiting).stars.push(Stars {
+            root: root.to_owned(),
+            models: paths.iter().map(below).collect(),
+            are_favourites,
+        });
+        let reader = self.back.reader();
+        cx.background_spawn(async move { reader.left() }).detach();
     }
 
     /// Nobody scrolled nor chose since the folder is opened: the list may still go to its place.
@@ -317,6 +359,9 @@ impl Library {
         };
         self.widths
             .restore(kept.list_width, kept.grid_width, kept.is_grid);
+        let favourites = kept.favourites.into_iter();
+        self.rows
+            .set_favourites(favourites.map(|path| root.join(path)));
         self.choose_category(kept.category, cx);
         // Unless something else is typed already.
         if self.rows.text().is_empty() {

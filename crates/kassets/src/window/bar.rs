@@ -36,7 +36,9 @@ gpui_kit::assets::icon_assets!(
         LayoutList,
         Eye,
         EyeOff,
-        CornerLeftUp
+        CornerLeftUp,
+        Star,
+        StarFill
     ]
 );
 

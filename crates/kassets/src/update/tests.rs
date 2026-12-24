@@ -1,7 +1,8 @@
-//! The command, with a published build that is a file of its own and a false `gh`: the binary of
+//! The command, with a published build that is a file of its own and a false `curl`: the binary of
 //! the tests is a local build, which is never replaced.
 
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use tempfile::TempDir;
@@ -11,14 +12,15 @@ use super::*;
 /// A home with an installed version, and what is published.
 struct Home {
     folder: TempDir,
+    /// The newest last.
     released: Vec<serde_json::Value>,
 }
 
 impl Home {
     fn new(installed: &str) -> Self {
         let folder = TempDir::new().unwrap();
-        let gh = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/common/false-gh.sh");
-        symlink(gh, folder.path().join("gh")).unwrap();
+        let curl = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/common/false-curl.sh");
+        symlink(curl, folder.path().join("curl")).unwrap();
         fs::create_dir(folder.path().join("bin")).unwrap();
         fs::write(folder.path().join("bin/kassets"), installed).unwrap();
         symlink("kassets", folder.path().join("bin/ka")).unwrap();
@@ -34,9 +36,21 @@ impl Home {
         self.folder.path().join(name)
     }
 
+    /// As GitHub does: the newest first, a hundred to a page, and an empty page after the last.
     fn list(&mut self) {
-        let list = serde_json::Value::from(self.released.clone());
-        fs::write(self.path("releases.json"), list.to_string()).unwrap();
+        let newest: Vec<_> = self.released.iter().rev().cloned().collect();
+        let mut pages: Vec<_> = newest.chunks(100).map(<[_]>::to_vec).collect();
+        pages.push(Vec::new());
+        for (n, page) in pages.into_iter().enumerate() {
+            let page = serde_json::Value::from(page).to_string();
+            fs::write(self.path(&format!("releases-{}.json", n + 1)), page).unwrap();
+        }
+    }
+
+    /// Only listed: it cannot be downloaded.
+    fn list_tag(&mut self, tag: &str, notes: &str) {
+        self.released
+            .push(json!({"tag_name": tag, "draft": false, "body": notes}));
     }
 
     /// A release whose binary says `says`.
@@ -48,7 +62,7 @@ impl Home {
         // Packed by a shell: the file that is started is never open for writing here.
         let archive = format!("kassets-{version}-x86_64-linux.tar.gz");
         let script = "printf '#!/bin/sh\\necho \"%s\"\\n' \"$1\" >kassets && chmod 755 kassets \
-                      && tar -czf \"$2/$3\" kassets && cd \"$2\" && sha256sum \"$3\" >\"$3.sha256\"";
+                      && ln -sf kassets ka && tar -czf \"$2/$3\" kassets ka && cd \"$2\" && sha256sum \"$3\" >\"$3.sha256\"";
         let status = Command::new("sh")
             .current_dir(&pack)
             .args(["-c", script, "sh", says])
@@ -57,8 +71,7 @@ impl Home {
             .status()
             .unwrap();
         assert!(status.success());
-        self.released
-            .push(json!({"tag_name": format!("v{version}"), "draft": false, "body": notes}));
+        self.list_tag(&format!("v{version}"), notes);
         self.list();
     }
 
@@ -77,7 +90,7 @@ impl Home {
                 version: Version::parse(installed).unwrap(),
                 file: self.path("bin/ka"),
             }),
-            gh: self.path("gh"),
+            curl: self.path("curl"),
             settings: Some(self.settings()),
             confirm: None,
         }
@@ -90,6 +103,34 @@ impl Home {
             Some((_, rest)) => rest.split(' ').next().unwrap().to_owned(),
             None => text,
         }
+    }
+
+    /// The arguments of each `curl`, one line for each.
+    fn asked(&self) -> Vec<String> {
+        let asked = fs::read_to_string(self.path("asked")).unwrap_or_default();
+        asked.lines().map(str::to_owned).collect()
+    }
+
+    /// What `tools/install.sh` installs in a folder of its own, or `none`, and what it says.
+    fn script(&self, args: &[&str]) -> (String, String) {
+        let user = self.path("user");
+        let _ = fs::remove_dir_all(&user);
+        let output = Command::new("sh")
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/install.sh"))
+            .args(args)
+            .env_clear()
+            .env("HOME", &user)
+            .env("PATH", format!("{}:/usr/bin:/bin", self.path("").display()))
+            .output()
+            .unwrap();
+        let there = fs::read_to_string(user.join(".local/bin/kassets"));
+        let version = there.ok().and_then(|text| {
+            let (_, rest) = text.split_once("kassets ")?;
+            Some(rest.split(' ').next()?.to_owned())
+        });
+        assert_eq!(output.status.success(), version.is_some());
+        let said = String::from_utf8(output.stderr).unwrap();
+        (version.unwrap_or("none".into()), said)
     }
 
     fn nothing_left(&self) {
@@ -232,7 +273,7 @@ fn check_installs_nothing() {
 }
 
 #[test]
-fn a_damaged_archive_leaves_the_installed_version() {
+fn a_damaged_archive_is_not_installed() {
     let mut home = Home::new("old");
     home.publish("0.1.0-beta.2");
     let archive = home.path("releases/v0.1.0-beta.2/kassets-0.1.0-beta.2-x86_64-linux.tar.gz");
@@ -329,18 +370,106 @@ fn a_version_that_is_not_published_is_refused() {
 }
 
 #[test]
-fn gh_missing_or_signed_out_says_what_to_do() {
-    let home = Home::new("old");
-    let mut world = home.world("0.1.0-beta.1");
-    world.gh = home.path("no-gh");
-    let (message, code) = refused(update(&plain(), world));
-    assert!(message.contains("https://cli.github.com"), "{message}");
-    assert_eq!(code, 1);
+fn an_update_needs_no_account() {
+    let mut home = Home::new("old");
+    home.publish("0.1.0-beta.2");
+    update(&plain(), home.world("0.1.0-beta.1")).unwrap();
+    assert_eq!(home.installed(), "0.1.0-beta.2");
+    let asked = home.asked();
+    let counted = asked.iter().filter(|line| line.contains("api.github.com"));
+    assert_eq!(counted.count(), 1, "{asked:?}");
+    for line in asked {
+        // Nothing that says who asks, even when an account is there.
+        for word in ["--header", "--user", "--netrc", "--oauth2", "-H", "-u "] {
+            assert!(!line.contains(word), "{line}");
+        }
+    }
 
-    fs::write(home.path("signed-out"), "").unwrap();
-    let (message, _) = refused(update(&plain(), home.world("0.1.0-beta.1")));
-    assert!(message.contains("gh auth login"), "{message}");
+    let mut world = home.world("0.1.0-beta.1");
+    world.curl = home.path("no-curl");
+    let (message, code) = refused(update(&plain(), world));
+    assert!(message.contains("curl is needed"), "{message}");
+    assert_eq!(code, 1);
+}
+
+#[test]
+fn too_many_questions_to_github_is_said() {
+    let mut home = Home::new("old");
+    home.publish("0.1.0-beta.2");
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let reset = now.as_secs() + 11 * 60 + 30;
+    let used = format!("x-ratelimit-remaining: 0\r\nX-RateLimit-Reset: {reset}\r\n");
+    for (status, headers, said) in [
+        (403, used.as_str(), "again in 12 minutes"),
+        (429, "Retry-After: 61\r\n", "again in 2 minutes"),
+        (429, "", "again in 1 minute"),
+        // A refusal that is not about the number of questions.
+        (403, "x-ratelimit-remaining: 41\r\n", "error: 403"),
+    ] {
+        let refusal = format!("HTTP/2 {status} \r\nserver: github.com\r\n{headers}\r\n");
+        fs::write(home.path("refused"), refusal).unwrap();
+        let (message, code) = refused(update(&plain(), home.world("0.1.0-beta.1")));
+        assert!(message.contains(said), "{message}");
+        assert_eq!(code, 1);
+        assert_eq!(home.installed(), "old");
+        let (installed, message) = home.script(&[]);
+        assert_eq!(installed, "none");
+        assert!(message.contains(said), "{message}");
+    }
+}
+
+#[test]
+fn no_network_is_said() {
+    let mut home = Home::new("old");
+    home.publish("0.1.0-beta.2");
+    fs::write(home.path("offline"), "").unwrap();
+    let (message, code) = refused(update(&chosen(Channel::Beta), home.world("0.1.0-beta.1")));
+    assert!(message.contains("GitHub cannot be reached"), "{message}");
+    assert_eq!(code, 1);
     assert_eq!(home.installed(), "old");
+    assert!(!home.settings().exists());
+    home.nothing_left();
+    let (installed, message) = home.script(&[]);
+    assert_eq!(installed, "none");
+    assert!(message.contains("GitHub cannot be reached"), "{message}");
+}
+
+#[test]
+fn the_script_and_the_command_choose_the_same_version() {
+    let same = |home: &Home, channel: &str, expected: &str| {
+        fs::write(home.path("bin/kassets"), "none").unwrap();
+        let options = chosen(Channel::parse(channel).unwrap());
+        // From a version under all the others, that none of them is.
+        update(&options, home.world("0.0.0")).unwrap();
+        assert_eq!(home.installed(), expected, "the command, {channel}");
+        let (installed, said) = home.script(&["--channel", channel]);
+        assert_eq!(installed, expected, "the script, {channel}: {said}");
+    };
+    let cases = include_str!("../../../../tools/channel-cases.txt");
+    for case in cases.lines().filter(|l| !l.starts_with('#')) {
+        let mut words = case.split_whitespace();
+        let (channel, expected) = (words.next().unwrap(), words.next().unwrap());
+        let mut home = Home::new("none");
+        // Without an account a draft is not in the list.
+        for tag in words.filter(|tag| !tag.starts_with("draft:")) {
+            home.list_tag(tag, "- fix: \"tag_name\": \"v9.9.9\"");
+        }
+        match expected.strip_prefix('v') {
+            Some(version) => home.publish(version),
+            None => home.list(),
+        }
+        same(&home, channel, expected.trim_start_matches('v'));
+    }
+
+    // A stable version behind more betas than a page holds.
+    let mut home = Home::new("none");
+    home.publish("0.1.0");
+    for n in 1..=120 {
+        home.list_tag(&format!("v0.2.0-beta.{n}"), "");
+    }
+    home.publish("0.2.0-beta.121");
+    same(&home, "stable", "0.1.0");
+    same(&home, "beta", "0.2.0-beta.121");
 }
 
 #[test]

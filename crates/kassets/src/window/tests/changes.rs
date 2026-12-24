@@ -146,7 +146,7 @@ fn several_parts_take_the_same_value(cx: &mut TestAppContext) {
     click("part-metal-track", &mut cx);
     click_at(ON_RIGHT, ctrl(), &mut cx);
     let shown = values(&view, &cx);
-    assert_eq!(shown.metallic.word, Some("Mixed"));
+    assert_eq!(shown.metallic.word, Some("mixed"));
     assert_eq!(shown.roughness.word, None);
     // The notch is where they both were.
     assert_eq!(shown.metallic.opened, Share::new(0.0));
@@ -441,11 +441,11 @@ fn what_a_picture_gives_has_no_value() {
     let wood: Vec<_> = tree.pieces(LEFT_WOOD).collect();
     let shown = trials.values(&wood).unwrap();
     let words = [shown.tint.word, shown.roughness.word, shown.metallic.word];
-    assert_eq!(words, [Some("Texture"), Some("Texture"), None]);
+    assert_eq!(words, [Some("texture"), Some("texture"), None]);
     assert_eq!(shown.roughness.opened, None);
     let all: Vec<_> = tree.pieces(0).collect();
     let word = trials.values(&all).unwrap().roughness.word;
-    assert_eq!(word, Some("Mixed"));
+    assert_eq!(word, Some("mixed"));
 
     let rough = Change::Done(Setting::Roughness(half()));
     trials.change(rough, || vec![Target::Material("Wood".into())]);

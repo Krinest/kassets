@@ -412,7 +412,7 @@ impl ModelView {
             .text_color(colors.text)
             .child(CutText::new("part-name", said.name));
         let everywhere = said.everywhere.map(|count| {
-            Button::secondary("part-everywhere", format!("×{count}"))
+            Button::quiet("part-everywhere", format!("×{count}"))
                 .tooltip(format!("All {count} that have this material (M)"))
                 .on_click(cx.listener(|view, _, _, cx| view.choose_material(cx)))
         });

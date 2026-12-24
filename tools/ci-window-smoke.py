@@ -5,6 +5,7 @@ like from eye level, and closes it. Opens a model in a tab, goes back to the lib
 tab. Closes the window on a turned camera, and starts it again on the same picture. Saves a texture
 again while its model is looked at. Puts a model in the folder and takes it away. Shows the pictures
 of a list and of a grid. Carries a model over a category, and drops one where a new category is made.
+Shows models of the same name and favourites, in a list, a grid and a narrow grid, in both themes.
 Chooses parts of a model by clicks, and one that is hidden by a search, then changes some and hides
 them, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
@@ -362,6 +363,10 @@ def turn(binary, folder, home, environment, sway):
         window.key("Down", "shift")
         window.shot("grid-several")
 
+    same = pathlib.Path(home, "same")
+    twins(same)
+    told_apart(binary, folder, environment, mouse, same, "")
+
     # Twice the pixels for each length, as on a dense screen.
     screen(environment, WIDTH * 2, HEIGHT * 2, 2)
     with Kassets(binary, folder, environment, MODELS) as window:
@@ -394,6 +399,7 @@ def turn(binary, folder, home, environment, sway):
             window.shot("grid-light-1100")
             named(window, mouse, many)
         screen(environment, WIDTH, HEIGHT, 1)
+        told_apart(binary, folder, environment, mouse, same, "-light")
         parts(binary, folder, home, environment, mouse, "-light")
         changes(binary, folder, home, environment, mouse, "-light")
     finally:
@@ -460,6 +466,32 @@ def named(window, mouse, folder):
     window.glance("named-light-1100")
     keyboard.wait()
     mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def told_apart(binary, folder, environment, mouse, opened, theme):
+    """Two favourites, one of them not whole, among models of which some have the same name. In the
+    list, in the grid, then in the narrowest grid."""
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"same-first{theme}")
+        # The first of the list, then the plate, three further: its textures are not there.
+        window.key("f")
+        for _ in range(3):
+            window.key("Down")
+            # A key is lost while the picture before is still drawn.
+            window.model(f"same-first{theme}")
+        window.key("f")
+        window.shot(f"favourites-list{theme}")
+        window.key("g")
+        window.shot(f"same-name-grid{theme}")
+        # The line between the grid and the picture, dragged to where the grid is at its narrowest.
+        # A grid keeps a third of the window to the picture until it is moved.
+        room = WIDTH - CATEGORIES
+        line = CATEGORIES + int(room - 1 - room * 0.32)
+        carry(mouse, (line, HEIGHT // 2), (CATEGORIES + 405, HEIGHT // 2))
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"same-name-narrow{theme}")
 
 
 def click(mouse, x, y):
@@ -564,6 +596,7 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         # On the square, which unfolds over the two sliders.
         drawn_by("the tint", lambda: click(mouse, WIDTH - 70, tint - 130))
         window.shot(f"change-everywhere{theme}")
+        window.key("Escape")
 
         # The chair, whose materials have pictures.
         window.key("w", "ctrl")
@@ -577,15 +610,14 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"change-pictures{theme}")
         click(mouse, line, tint)
         window.shot(f"change-pictures-colour{theme}")
-        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 130))
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 205))
         window.shot(f"change-tint{theme}")
         window.key("Escape")
         window.shot(f"change-folded{theme}")
         drawn_by("the roughness", lambda: click(mouse, line, roughness))
         # The keys go on from there, on the line of the metal.
         window.key("Tab")
-        window.key("Tab")
-        window.key("Right")
+        drawn_by("the metal", lambda: window.key("Right"))
         window.shot(f"change-keys{theme}")
         # Escape goes to the list, where Shift takes one more.
         window.key("Escape")
@@ -795,8 +827,28 @@ def shelf(folder):
     (folder / "damaged.glb").write_bytes(b"glTF")
 
 
+def twins(folder):
+    """Writes models of which some have the same name, in two formats and in folders of which two
+    are long, and two whose name is long: one alone, one shared. All in one category, for their
+    tiles to be side by side."""
+    incomplete(folder)
+    names = ["interior/door.glb", "interior/door.gltf", "exterior/door.glb"]
+    names += ["roof_panel_corner_piece_for_the_left_side.gltf"]
+    names += [
+        f"the_north_wing_of_the_ground_floor_{when}/wall_panel_with_a_very_long_name.gltf"
+        for when in ["as_first_drawn", "as_built"]
+    ]
+    for at, name in enumerate(names):
+        path = folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        box(path, 0.5 + at % 3 * 0.3, 0.4 + at % 2 * 0.6, 0.3)
+    places = {"./"} | {name.rpartition("/")[0] + "/" for name in names if "/" in name}
+    rules = "".join(f'"{place}" = "Props"\n' for place in sorted(places))
+    (folder / "kassets.toml").write_text("[categories]\n" + rules)
+
+
 def box(path, width, height, depth):
-    """Writes a blue box that stands on the ground."""
+    """Writes a blue box that stands on the ground, as a glTF of text or, for `.glb`, binary."""
     corners = [
         (x * width / 2, y * height, z * depth / 2) for x in (-1, 1) for y in (0, 1) for z in (-1, 1)
     ]
@@ -838,7 +890,17 @@ def box(path, width, height, depth):
             }
         ],
     }
-    path.write_text(json.dumps(model))
+    if path.suffix != ".glb":
+        path.write_text(json.dumps(model))
+        return
+    del model["buffers"][0]["uri"]
+    text = json.dumps(model).encode()
+    text += b" " * (-len(text) % 4)
+    data = points + faces
+    data += b"\0" * (-len(data) % 4)
+    chunks = struct.pack("<II", len(text), 0x4E4F534A) + text
+    chunks += struct.pack("<II", len(data), 0x004E4942) + data
+    path.write_bytes(struct.pack("<4sII", b"glTF", 2, 12 + len(chunks)) + chunks)
 
 
 def bookcase(path, shelves, books):
