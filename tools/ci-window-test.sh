@@ -48,4 +48,13 @@ every_kind() {
   done
 }
 check 'every kind of test has its job' every_kind
+
+# What one job of the unit tests takes by a filter, another takes all but.
+shared_out_whole() {
+  local taken left
+  taken=$(sed -n 's/^        run: cargo test .* --bins -- \([^- ][^ ]*\)$/\1/p' "$workflow")
+  left=$(sed -n 's/^        run: cargo test .* --bins -- --skip \([^ ]*\)$/\1/p' "$workflow")
+  [ -n "$taken" ] && [ "$taken" = "$left" ] || { echo "taken: $taken, left: $left"; return 1; }
+}
+check 'the tests of the window are shared out whole' shared_out_whole
 exit $failed

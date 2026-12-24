@@ -20,12 +20,3 @@ debug = "line-tables-only"
 # Its tests go through models of a million faces: they took longer to run than to build.
 [profile.dev.package.kassets-core]
 opt-level = 1
-
-# The tests of the window and of the renderer spend their time in these two crates, which draw with
-# the processor on CI: optimised, they take half as long, and barely longer to build. The
-# dependencies stay as they are: optimised, they take minutes of a build that finds no cache.
-[profile.dev.package.kassets]
-opt-level = 1
-
-[profile.dev.package.kassets-render]
-opt-level = 1

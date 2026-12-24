@@ -26,6 +26,8 @@ for attempt in 1 2 3; do
     && sudo apt-get install -y -qq --no-install-recommends "${packages[@]}" >/dev/null; then
     [ -n "$driver" ] || exit 0
     dpkg-query -W mesa-vulkan-drivers
+    # Its speed is that of the processor, which is not the same from a run to the next.
+    grep -m1 'model name' /proc/cpuinfo
     # The width it takes from the processor changes the picture: the driver of Ubuntu 22.04 draws
     # black stripes over textures with 128.
     [ -z "${GITHUB_ENV:-}" ] || echo LP_NATIVE_VECTOR_WIDTH=256 >>"$GITHUB_ENV"

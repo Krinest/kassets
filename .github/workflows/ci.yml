@@ -122,8 +122,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # `unit`: those of the window itself. `rest`: every other one.
-        part: [unit, rest]
+        # `library` and `view`: the tests of the window itself, which `--skip` shares out whole.
+        # `rest`: every other one.
+        part: [library, view, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,9 +140,12 @@ jobs:
       - name: Clippy
         if: matrix.part == 'rest'
         run: cargo clippy --locked --workspace --exclude kassets-core --all-targets -- -D warnings
-      - name: Tests of the window
-        if: matrix.part == 'unit'
-        run: cargo test --locked --workspace --exclude kassets-core --bins
+      - name: Tests of the library in the window
+        if: matrix.part == 'library'
+        run: cargo test --locked --workspace --exclude kassets-core --bins -- window::library
+      - name: Other tests of the window
+        if: matrix.part == 'view'
+        run: cargo test --locked --workspace --exclude kassets-core --bins -- --skip window::library
       - name: Other tests
         if: matrix.part == 'rest'
         run: cargo test --locked --workspace --exclude kassets-core --lib --test '*'
