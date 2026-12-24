@@ -6,6 +6,7 @@ use bytemuck::{Pod, Zeroable, bytes_of};
 use wgpu::util::DeviceExt;
 
 use crate::gpu::with_memory;
+use crate::lighting::{GROUND_REACH, MAP_SIDE, frame_group};
 use crate::offscreen::{check_size, extent};
 use crate::pipelines::{Cull, LIGHT_FORMAT, Layouts, Pipelines, STUDIO_FORMAT};
 use crate::prepared::LookKind;
@@ -13,8 +14,12 @@ use crate::scene::{Piece, Samplers, bind};
 use crate::sending::{Stop, wait};
 use crate::studio::{self, SIDE};
 use crate::{
-    Background, DEPTH_FORMAT, Error, Filter, Light, Picture, Prepared, Request, SAMPLES, Scene,
+    Background, Beside, DEPTH_FORMAT, Error, Filter, Light, Picture, Prepared, Request, SAMPLES,
+    Scene,
 };
+
+/// The pixels along a side of a depth map of what is beside the model, which is small and simple.
+const BESIDE_MAP_SIDE: u32 = 256;
 
 /// The levels of the studio, from what a mirror reflects to what a matte surface does.
 const REFLECTION_LEVELS: u32 = 6;
@@ -25,6 +30,30 @@ pub struct Renderer {
     format: wgpu::TextureFormat,
     tone: wgpu::Buffer,
     target: Option<Target>,
+    /// What was last beside a model.
+    beside: Option<Companion>,
+}
+
+/// What is beside a model, on the device of a [`Renderer`]. It has a light of its own, so that the
+/// one of the model does not change.
+pub struct Companion {
+    is: Beside,
+    scene: Scene,
+}
+
+impl Companion {
+    fn new(common: &Common, beside: &Beside) -> Result<Self, Error> {
+        let prepared = beside.reference.prepared(beside.place);
+        Ok(Self {
+            is: *beside,
+            scene: whole(Scene::new(common, &prepared, BESIDE_MAP_SIDE, &|| true))?,
+        })
+    }
+
+    /// The same as [`Scene::free`].
+    pub fn free(self) {
+        self.scene.free();
+    }
 }
 
 /// What does not depend on the model.
@@ -53,7 +82,7 @@ impl Uploader {
         still_wanted: &dyn Fn() -> bool,
     ) -> Option<Result<Scene, Error>> {
         let common = &*self.0;
-        let scene = match Scene::new(common, prepared, still_wanted) {
+        let scene = match Scene::new(common, prepared, MAP_SIDE, still_wanted) {
             Ok(scene) => scene,
             Err(Stop::NotWanted) => return None,
             Err(Stop::Failed(error)) => return Some(Err(error)),
@@ -63,6 +92,17 @@ impl Uploader {
             still_wanted()
         };
         scene.light(common, light, &mut go_on).then_some(Ok(scene))
+    }
+
+    /// The same for what is beside a model, to give to [`Renderer::put_beside`].
+    pub fn beside(&self, beside: &Beside, light: Light) -> Result<Companion, Error> {
+        let common = &*self.0;
+        let companion = Companion::new(common, beside)?;
+        companion.scene.light(common, light, &mut |step| {
+            wait(&common.device, step);
+            true
+        });
+        Ok(companion)
     }
 }
 
@@ -89,6 +129,7 @@ pub(crate) struct FrameValues {
     transparent: u32,
     size: [f32; 2],
     unused: [f32; 2],
+    beside: [f32; 4],
 }
 
 impl Renderer {
@@ -154,6 +195,7 @@ impl Renderer {
                 mapped_at_creation: false,
             }),
             target: None,
+            beside: None,
             common: Arc::new(Common {
                 device: device.clone(),
                 queue: queue.clone(),
@@ -169,16 +211,23 @@ impl Renderer {
 
     /// Sends a model to the device. The scene is only for this renderer.
     pub fn upload(&self, prepared: &Prepared) -> Result<Scene, Error> {
-        match Scene::new(&self.common, prepared, &|| true) {
-            Ok(scene) => Ok(scene),
-            Err(Stop::Failed(error)) => Err(error),
-            Err(Stop::NotWanted) => unreachable!("it is always wanted"),
-        }
+        whole(Scene::new(&self.common, prepared, MAP_SIDE, &|| true))
     }
 
     /// To do the same from another thread.
     pub fn uploader(&self) -> Uploader {
         Uploader(self.common.clone())
+    }
+
+    /// Whether this can be drawn beside a model at once: else [`Renderer::draw`] makes it first.
+    pub fn has_beside(&self, beside: &Beside) -> bool {
+        let there = self.beside.as_ref().map(|there| &there.is);
+        there.is_some_and(|is| (is.reference, is.place) == (beside.reference, beside.place))
+    }
+
+    /// Takes what an [`Uploader`] made, and gives back the one that was there.
+    pub fn put_beside(&mut self, companion: Companion) -> Option<Companion> {
+        self.beside.replace(companion)
     }
 
     /// Draws in a texture of the size of the request and of the format of the renderer.
@@ -202,18 +251,38 @@ impl Renderer {
             let device = &self.common.device;
             self.target = Some(with_memory(device, || self.target(size))?);
         }
+        // At nothing, it is not there.
+        let beside = request.beside.filter(|beside| beside.shown > 0.0);
+        if let Some(beside) = beside.filter(|beside| !self.has_beside(beside)) {
+            self.beside = Some(Companion::new(&self.common, &beside)?);
+        }
         let common = &*self.common;
         scene.light(common, request.light, &mut |_| true);
+        let companion = beside.zip(self.beside.as_ref()).map(|(beside, there)| {
+            let other = &there.scene;
+            other.light(common, request.light, &mut |_| true);
+            // Each on the ground of both.
+            let grounds = [&scene.lighting.ground, &other.lighting.ground];
+            let group = |grounds| frame_group(common, &scene.lighting.frame, grounds);
+            let groups = [group(grounds), group([grounds[1], grounds[0]])];
+            (beside.shown, other, groups)
+        });
+        let frame_group = match &companion {
+            Some((_, _, [own, _])) => own,
+            None => &scene.lighting.frame_group,
+        };
 
         let transparent = u32::from(request.background == Background::Transparent);
         let camera = &request.camera;
         let [right, up, back] = camera.axes();
         let high = (camera.field_of_view.to_radians() / 2.0).tan();
         let aspect = request.aspect();
+        let mut near = camera.near(scene.center, scene.radius);
+        if let Some((_, other, _)) = &companion {
+            near = near.min(camera.near(other.center, other.radius));
+        }
         let frame = FrameValues {
-            view_projection: camera
-                .view_projection(aspect, scene.center, scene.radius)
-                .to_cols_array(),
+            view_projection: camera.view_projection(aspect, near).to_cols_array(),
             eye: camera.eye().extend(1.0).to_array(),
             right: (right * high * aspect).extend(0.0).to_array(),
             up: (up * high).extend(0.0).to_array(),
@@ -224,6 +293,10 @@ impl Renderer {
             transparent,
             size: [request.width as f32, request.height as f32],
             unused: [0.0; 2],
+            beside: companion.as_ref().map_or([0.0; 4], |(shown, other, _)| {
+                let reach = other.radius * GROUND_REACH;
+                [other.center.x, other.center.z, reach, shown.min(1.0)]
+            }),
         };
         common
             .queue
@@ -257,7 +330,7 @@ impl Renderer {
             )),
             ..Default::default()
         });
-        bind_frame(&mut pass, scene);
+        bind_frame(&mut pass, scene, frame_group);
         for piece in by_kind(LookKind::Opaque) {
             pass.set_pipeline(common.pipelines.depth.get(cull(piece)));
             put(&mut pass, scene, piece);
@@ -282,7 +355,7 @@ impl Renderer {
             )),
             ..Default::default()
         });
-        bind_frame(&mut pass, scene);
+        bind_frame(&mut pass, scene, frame_group);
         for piece in by_kind(LookKind::Opaque) {
             pass.set_pipeline(common.pipelines.solid.get(cull(piece)));
             put(&mut pass, scene, piece);
@@ -291,6 +364,23 @@ impl Renderer {
         pass.set_pipeline(&common.pipelines.background);
         pass.set_bind_group(1, &scene.materials[0].values, &[]);
         pass.draw(0..3, 0..1);
+        if let Some((shown, other, [_, group])) = &companion {
+            bind_frame(&mut pass, other, group);
+            let share = f64::from(*shown);
+            pass.set_blend_constant(wgpu::Color {
+                r: share,
+                g: share,
+                b: share,
+                a: share,
+            });
+            for pipeline in [&common.pipelines.beside_depth, &common.pipelines.beside] {
+                pass.set_pipeline(pipeline);
+                for piece in &other.pieces {
+                    put(&mut pass, other, piece);
+                }
+            }
+            bind_frame(&mut pass, scene, frame_group);
+        }
         for piece in by_kind(LookKind::Cutout) {
             pass.set_pipeline(common.pipelines.cutout.get(cull(piece)));
             put(&mut pass, scene, piece);
@@ -380,9 +470,18 @@ impl Renderer {
     }
 }
 
-fn bind_frame(pass: &mut wgpu::RenderPass, scene: &Scene) {
-    pass.set_bind_group(0, &scene.lighting.lights_group, &[]);
-    pass.set_bind_group(2, &scene.lighting.frame_group, &[]);
+fn bind_frame(pass: &mut wgpu::RenderPass, lit: &Scene, frame_group: &wgpu::BindGroup) {
+    pass.set_bind_group(0, &lit.lighting.lights_group, &[]);
+    pass.set_bind_group(2, frame_group, &[]);
+}
+
+/// Of what is always wanted.
+fn whole(scene: Result<Scene, Stop>) -> Result<Scene, Error> {
+    match scene {
+        Ok(scene) => Ok(scene),
+        Err(Stop::Failed(error)) => Err(error),
+        Err(Stop::NotWanted) => unreachable!("it is always wanted"),
+    }
 }
 
 /// What to leave out so that only the fronts of a piece are drawn, or only its backs.

@@ -2,12 +2,15 @@
 //! ones: they are drawn by a device of their own, in textures of the format of the window's.
 
 use std::cell::{Cell, RefCell};
+use std::fs::File;
+use std::io::BufReader;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use clap::Parser;
 use gpui_design_system::Identity;
 use gpui_design_system::motion::COVER;
 use gpui_kit::test::TestWindowExt;
@@ -18,7 +21,8 @@ use gpui_kit::{
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::{Folder, Limits, read_model};
 use kassets_render::{
-    COLOR_FORMAT, Camera, Driver, Gpu, Light, Picture, Prepared, Renderer, Request, View, Viewpoint,
+    Beside, COLOR_FORMAT, Camera, Driver, EyeLevel, Gpu, Light, Picture, Prepared, Renderer,
+    Request, View, Viewpoint,
 };
 
 use super::bar;
@@ -27,6 +31,7 @@ use super::pose::{Act, Moment, Pose};
 use super::said::{Model, Page};
 use super::shared::{Draw, Shared, Shown};
 use super::view::{Current, ModelView};
+use crate::{Cli, Command, inspect, render};
 
 type Painted = (wgpu::Texture, Bounds<Pixels>);
 
@@ -510,7 +515,7 @@ fn changed(before: (Camera, Light), after: (Camera, Light)) -> [bool; 4] {
 fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
     let (_, view, mut cx) = open(cx);
     // Wide enough for all the buttons.
-    cx.simulate_resize(around(520.0, 150.0));
+    cx.simulate_resize(around(760.0, 150.0));
     // Nothing to wait for.
     cx.update(|_, cx| cx.set_reduce_motion(true));
     settle(&mut cx);
@@ -549,7 +554,7 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
         (changed, after.0)
     };
 
-    let middle = at(260.0, 75.0);
+    let middle = at(380.0, 75.0);
     for control in &CONTROLS {
         let name = control.name;
         let keys: Vec<_> = (control.keys.iter())
@@ -570,8 +575,8 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
                     };
                     vec![effect(&what, &mut |cx| {
                         cx.simulate_mouse_down(middle, button, held);
-                        cx.simulate_mouse_move(at(290.0, 95.0), button, held);
-                        cx.simulate_mouse_up(at(290.0, 95.0), button, held);
+                        cx.simulate_mouse_move(at(410.0, 95.0), button, held);
+                        cx.simulate_mouse_up(at(410.0, 95.0), button, held);
                     })]
                 }
                 Mouse::Wheel => vec![effect(&what, &mut |cx| {
@@ -604,6 +609,8 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
                         ],
                         "Centre" => &["centre"],
                         "Turn the light" => &["turn-light"],
+                        "Eye level" => &["eye-level"],
+                        "Sizes" => &["sizes"],
                         _ => panic!("{name}: which button?"),
                     };
                     let click = |id: &&'static str| {
@@ -653,4 +660,250 @@ fn another_model_takes_the_place_of_the_one_shown(cx: &mut TestAppContext) {
     assert_eq!(state(&view, &cx).0, expected);
     assert_eq!(view.read_with(&cx, |view, _| view.told().cloned()), None);
     assert!(screen.shown.borrow().is_some());
+}
+
+/// What the labels over the picture say.
+fn said(view: &Entity<ModelView>, cx: &VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |view, _| view.said.clone())
+}
+
+fn eyes(view: &Entity<ModelView>, cx: &VisualTestContext) -> EyeLevel {
+    view.read_with(cx, |view, _| view.pose.eyes())
+}
+
+fn click(id: &'static str, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| window.click(id, cx));
+    settle(cx);
+}
+
+/// Types a number over the one of a field, which keeps the keyboard.
+fn type_in(id: &'static str, number: &'static str, cx: &mut VisualTestContext) {
+    click(id, cx);
+    cx.update(|window, cx| window.press("ctrl-a", cx));
+    cx.update(|window, cx| window.input(number, cx));
+    settle(cx);
+}
+
+#[gpui_kit::test]
+fn the_sizes_are_those_of_inspect(cx: &mut TestAppContext) {
+    let (screen, view, mut cx) = open(cx);
+    // Large enough for the three lines to be long.
+    cx.simulate_resize(around(500.0, 400.0));
+    settle(&mut cx);
+    let before = screen.picture();
+    let camera = state(&view, &cx).0;
+    assert!(said(&view, &cx).is_empty());
+
+    cx.simulate_keystrokes("s");
+    settle(&mut cx);
+    let labels = said(&view, &cx);
+    let [width, depth, height, person] = &labels[..] else {
+        panic!("three sizes and a person, not {labels:?}");
+    };
+    let inspected = inspect::said(&demo().join("chair_simple.glb"));
+    let line = format!("size       {width} × {depth} × {height} (width × depth × height)");
+    assert!(inspected.lines().any(|said| said == line), "{line}");
+    assert_eq!(person, "1.75 m");
+
+    // The lines are over the picture, which is the one of the renderer.
+    let (seen, draws) = state(&view, &cx);
+    let model = chair();
+    let gpu = Gpu::open(Driver::Software).unwrap();
+    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let scene = renderer.upload(&model).unwrap();
+    let mut request = Request::new(seen, 1000, 800);
+    request.beside = Some(Beside::of(&model.bounds.unwrap()));
+    let picture = renderer.picture(&scene, &request).unwrap();
+    assert_eq!(difference(&picture, &screen.picture()), 0.0);
+
+    // It is there: nothing is drawn any more.
+    assert!(!pass(Duration::from_secs(60), &mut cx));
+    assert_eq!(state(&view, &cx), (seen, draws));
+
+    cx.simulate_keystrokes("s");
+    settle(&mut cx);
+    assert!(said(&view, &cx).is_empty());
+    assert_eq!(state(&view, &cx).0, camera);
+    assert_eq!(difference(&before, &screen.picture()), 0.0);
+}
+
+#[gpui_kit::test]
+fn what_is_beside_a_model_comes_with_it(cx: &mut TestAppContext) {
+    let (screen, view, mut cx) = open(cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    cx.simulate_keystrokes("s");
+    settle(&mut cx);
+    let (_, draws) = state(&view, &cx);
+
+    // Elsewhere on the ground, so that another figure is needed.
+    let other = placed(1.0, Vec3::new(5.0, 0.0, 0.0));
+    view.update(&mut cx, |view, cx| view.show(named(other), cx));
+    settle(&mut cx);
+    let (camera, after) = state(&view, &cx);
+    // Not a picture of the model alone first.
+    assert_eq!(after, draws + 1);
+
+    let model = placed(1.0, Vec3::new(5.0, 0.0, 0.0));
+    let gpu = Gpu::open(Driver::Software).unwrap();
+    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let scene = renderer.upload(&model).unwrap();
+    let mut request = Request::new(camera, 400, 300);
+    request.beside = Some(Beside::of(&model.bounds.unwrap()));
+    let picture = renderer.picture(&scene, &request).unwrap();
+    assert_eq!(difference(&picture, &screen.picture()), 0.0);
+}
+
+#[gpui_kit::test]
+fn an_eye_level_view_gives_the_picture_of_the_command_line(cx: &mut TestAppContext) {
+    let (screen, view, mut cx) = open(cx);
+    // The line of the three fields takes its height from the picture.
+    // GPUI tells of a focus that leaves only in an active window.
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(around(760.0, 200.0 + bar::HEIGHT));
+    cx.simulate_keystrokes("e");
+    settle(&mut cx);
+    let folder = tempfile::tempdir().unwrap();
+    let check = |name: &str, options: &[&str], cx: &VisualTestContext| {
+        let model = demo().join("chair_simple.glb");
+        let output = folder.path().join(name);
+        let mut words = vec!["ka", "render", model.to_str().unwrap()];
+        words.extend(["--output", output.to_str().unwrap()]);
+        words.extend(["--size", "1520x400", "--driver", "software"]);
+        words.extend(["--view", "eye-level"]);
+        words.extend(options);
+        let Some(Command::Render(options)) = Cli::parse_from(words).command else {
+            panic!("not the command that draws");
+        };
+        render::run(&options, false).unwrap();
+        let file = BufReader::new(File::open(output).unwrap());
+        let mut reader = png::Decoder::new(file).read_info().unwrap();
+        let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+        let read = reader.next_frame(&mut rgba).unwrap();
+        let picture = Picture {
+            width: read.width,
+            height: read.height,
+            rgba,
+        };
+        assert_eq!(difference(&picture, &screen.picture()), 0.0, "{name}");
+        // Not a rounding apart: the same camera, to the last bit.
+        let eyes = Viewpoint::EyeLevel(eyes(&view, cx));
+        let bounds = chair().bounds.unwrap();
+        assert_eq!(state(&view, cx).0, eyes.camera(&bounds, 1520.0 / 400.0));
+    };
+    check("usual.png", &[], &cx);
+
+    type_in("eye-height-text", "1,25", &mut cx);
+    type_in("eye-distance-text", "2.2", &mut cx);
+    type_in("eye-field-text", "45", &mut cx);
+    // Checked when the field is left, or with Enter.
+    cx.update(|window, cx| window.press("enter", cx));
+    settle(&mut cx);
+    let given: [&str; 6] = ["--eye-height", "1.25", "--distance", "2.2", "--fov", "45"];
+    check("given.png", &given, &cx);
+
+    // Held by the mouse: what the fields say then is what the command is given.
+    let picture = screen.shown.borrow().as_ref().unwrap().1;
+    let middle = picture.center();
+    let none = Modifiers::none();
+    cx.simulate_mouse_down(middle, MouseButton::Left, none);
+    let up = middle - point(px(0.0), px(17.0));
+    cx.simulate_mouse_move(up, MouseButton::Left, none);
+    cx.simulate_mouse_up(up, MouseButton::Left, none);
+    cx.simulate_event(ScrollEvent {
+        position: middle,
+        delta: ScrollDelta::Lines(point(0.0, 3.0)),
+        ..ScrollEvent::default()
+    });
+    settle(&mut cx);
+    let held = eyes(&view, &cx);
+    assert!(held.height < 1.2 && held.distance < 2.0, "{held:?}");
+    let [height, distance] = [held.height, held.distance].map(|metres| format!("{metres:.2}"));
+    let given: [&str; 6] = [
+        "--eye-height",
+        &height,
+        "--distance",
+        &distance,
+        "--fov",
+        "45",
+    ];
+    check("held.png", &given, &cx);
+}
+
+#[gpui_kit::test]
+fn the_distance_is_kept_when_the_model_changes(cx: &mut TestAppContext) {
+    let (screen, view, mut cx) = open(cx);
+    // GPUI tells of a focus that leaves only in an active window.
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(around(760.0, 200.0 + bar::HEIGHT));
+    cx.simulate_keystrokes("e");
+    settle(&mut cx);
+    type_in("eye-distance-text", "4", &mut cx);
+    cx.update(|window, cx| window.press("enter", cx));
+    settle(&mut cx);
+    let chosen = eyes(&view, &cx);
+    assert_eq!((chosen.height, chosen.distance), (1.6, 4.0));
+
+    // The height of the orange seat, in pixels.
+    let seen = || {
+        let picture = screen.picture();
+        let rows = picture.rgba.chunks(picture.width as usize * 4);
+        let is_warm = |pixel: &[u8; 4]| pixel[0] > pixel[2].saturating_add(30);
+        rows.filter(|row| row.as_chunks::<4>().0.iter().any(is_warm))
+            .count() as f32
+    };
+    let large = seen();
+    let half = placed(0.5, Vec3::new(20.0, 3.0, 0.0));
+    let bounds = half.bounds.unwrap();
+    view.update(&mut cx, |view, cx| view.show(named(half), cx));
+    settle(&mut cx);
+    assert_eq!(eyes(&view, &cx), chosen);
+    let camera = state(&view, &cx).0;
+    let eye = camera.eye() - (bounds.min + bounds.size() / 2.0);
+    assert!((eye.x.hypot(eye.z) - 4.0).abs() < 1e-3, "{eye}");
+    assert!((camera.eye().y - bounds.min.y - 1.6).abs() < 1e-3);
+    // What is half as large looks half as large, or nearly: it is seen from a little higher.
+    let small = seen();
+    assert!(small > 4.0, "{small}");
+    let share = small / large;
+    assert!((0.3..0.75).contains(&share), "{small} of {large} pixels");
+
+    // It is framed once nobody looks any more.
+    click("eye-level", &mut cx);
+    let (camera, _) = state(&view, &cx);
+    assert_eq!(
+        camera,
+        Camera::named(View::ThreeQuarters, &bounds, 1520.0 / 492.0)
+    );
+}
+
+#[gpui_kit::test]
+fn a_digit_typed_in_a_field_does_not_change_the_view(cx: &mut TestAppContext) {
+    let (_, view, mut cx) = open(cx);
+    // GPUI tells of a focus that leaves only in an active window.
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(around(760.0, 200.0 + bar::HEIGHT));
+    cx.simulate_keystrokes("e");
+    settle(&mut cx);
+    let before = state(&view, &cx).0;
+    click("eye-height-text", &mut cx);
+    cx.update(|window, cx| window.press("ctrl-a", cx));
+    for key in ["2", "4", "0", "-", "s", "e", "l", "left"] {
+        cx.update(|window, cx| window.press(key, cx));
+        settle(&mut cx);
+        assert_eq!(state(&view, &cx).0, before, "{key}");
+    }
+    assert!(said(&view, &cx).is_empty());
+
+    // What is not a number gives way to the one that was there, and the keys are those of the
+    // picture again.
+    let picture = at(380.0, 100.0);
+    cx.simulate_click(picture, Modifiers::none());
+    settle(&mut cx);
+    assert_eq!(state(&view, &cx).0, before);
+    cx.simulate_keystrokes("4");
+    settle(&mut cx);
+    assert_eq!(state(&view, &cx).0.yaw, 180.0);
+    cx.simulate_keystrokes("e");
+    settle(&mut cx);
+    assert!(view.read_with(&cx, |view, _| !view.pose.is_at_eye_level()));
 }

@@ -11,7 +11,7 @@ use gpui_kit::{
     ParentElement, Pixels, Render, ScrollEvent, SharedString, Styled, Subscription, Task, Window,
     black, canvas, div, rgb,
 };
-use kassets_render::{Error, Request};
+use kassets_render::{Beside, Error, Request};
 
 use super::bar::bar;
 use super::beat::{Beat, PERIOD};
@@ -20,6 +20,7 @@ use super::controls::{self, Hand};
 use super::pose::{Act, Moment, Pose};
 use super::said::{self, Model, Page};
 use super::shared::Shared;
+use super::sizes::Overlay;
 use crate::output::message_line;
 
 /// A model that comes sooner is not said to be coming: nothing blinks.
@@ -59,10 +60,17 @@ pub struct ModelView {
     hand: Hand,
     /// The keys act on the picture while it, or the bar, has the focus.
     pub focus: FocusHandle,
+    /// Around the fields of the bar: what is typed in them is not for the picture.
+    fields: FocusHandle,
+    /// The time of the image that is being drawn, the same for the picture and what is over it.
+    now: Instant,
     beat: Option<Beat>,
     /// The pictures drawn since the start.
     #[cfg(test)]
     pub draws: usize,
+    /// What the labels over the picture say.
+    #[cfg(test)]
+    pub said: Vec<String>,
     _wake: Subscription,
 }
 
@@ -97,9 +105,13 @@ impl ModelView {
             pose: Pose::default(),
             hand: Hand::default(),
             focus: cx.focus_handle().tab_stop(true),
+            fields: cx.focus_handle(),
+            now: cx.background_executor().now(),
             beat: None,
             #[cfg(test)]
             draws: 0,
+            #[cfg(test)]
+            said: Vec::new(),
             _wake: wake,
         }
     }
@@ -186,17 +198,22 @@ impl ModelView {
         }
         let Some(shared) = current else { return };
         let light = self.pose.light(moment(cx).now);
+        let has_sizes = self.pose.has_sizes();
         let card = self.card.get_or_insert_with(|| Card::new(shared));
         let coming = self.coming.as_ref().map(|coming| &coming.model);
         let Some(model) = coming.or(self.shown.as_ref()) else {
             return card.want(None);
         };
         card.want(Some(model.id()));
-        if !card.has(model.id()) {
-            card.send(model.ready.clone(), light, Vec::new(), cx);
+        let bounds = (*model.ready).as_ref().bounds;
+        let beside = bounds.filter(|_| has_sizes).as_ref().map(Beside::of);
+        // What is beside it comes with it: it does not leave, then come back.
+        let is_beside = beside.is_none_or(|beside| card.is_beside_known(&beside));
+        if !card.has(model.id()) || !is_beside {
+            card.send(model.ready.clone(), light, beside, Vec::new(), cx);
         } else if let Some(Coming { model, is_last }) = self.coming.take() {
             card.show(model.id(), cx);
-            if let Some(bounds) = (*model.ready).as_ref().bounds {
+            if let Some(bounds) = bounds {
                 self.pose.show(bounds);
             }
             self.shown = Some(model);
@@ -212,7 +229,7 @@ impl ModelView {
     /// A sending has ended, well or not.
     pub fn sent(&mut self, id: u64, sent: Sent, cx: &mut Context<Self>) {
         let Some(card) = &mut self.card else { return };
-        if let Err(error) = card.receive(id, sent) {
+        if let Err(error) = card.receive(id, sent, cx) {
             if card.is_lost() {
                 self.card = None;
             } else {
@@ -240,7 +257,7 @@ impl ModelView {
                     self.shown = None;
                 }
                 let light = self.pose.light(moment(cx).now);
-                return card.send(model.ready, light, before, cx);
+                return card.send(model.ready, light, None, before, cx);
             }
         }
         self.tell(Page::of_device(&model, error), cx);
@@ -323,8 +340,9 @@ impl ModelView {
     }
 
     /// A key that is not one of the picture goes on to who wants it.
-    pub fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if keys_held(cx) || self.shown.is_none() {
+    pub fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let is_typed = self.fields.contains_focused(window, cx);
+        if keys_held(cx) || self.shown.is_none() || is_typed {
             return;
         }
         if let Some(act) = controls::of_key(&event.keystroke) {
@@ -353,9 +371,33 @@ impl ModelView {
         cx.notify();
     }
 
+    /// Finds where the camera is for this image, and lays out what is over the picture.
+    fn prepare(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Overlay {
+        self.hand.picture = bounds;
+        self.now = moment(cx).now;
+        let (width, height) = pixels(bounds, window);
+        if width > 0 && height > 0 {
+            // As `ka render` does for a picture of that size.
+            self.pose.shape(width as f32 / height as f32);
+        }
+        // The sizes of a model that is not in the picture are not said.
+        let is_there = (self.shown.as_ref().zip(self.card.as_ref()))
+            .is_some_and(|(model, card)| card.has(model.id()));
+        let beside = self.pose.beside(self.now).filter(|_| is_there);
+        let overlay = beside.map(|beside| {
+            let camera = self.pose.camera(self.now);
+            Overlay::new(&camera, self.pose.bounds(), &beside, bounds, window, cx)
+        });
+        overlay.unwrap_or_default()
+    }
+
     /// Shows the picture, drawn first if it is not the one that is there.
     fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        self.hand.picture = bounds;
         if self.waiting.is_none()
             && let Some(beat) = &mut self.beat
         {
@@ -371,20 +413,13 @@ impl ModelView {
             return;
         }
 
-        // The pixels of the screen, as the window rounds them.
-        let scale = window.scale_factor();
-        let low = window.pixel_snap_point(bounds.origin);
-        let high = window.pixel_snap_point(bounds.bottom_right());
-        let pixels = |length: Pixels| (f32::from(length) * scale).round() as u32;
-        let (width, height) = (pixels(high.x - low.x), pixels(high.y - low.y));
+        let (width, height) = pixels(bounds, window);
         if width == 0 || height == 0 {
             return;
         }
-        // As `ka render` does for a picture of that size.
-        self.pose.shape(width as f32 / height as f32);
-        let now = moment(cx).now;
-        let mut request = Request::new(self.pose.camera(now), width, height);
-        request.light = self.pose.light(now);
+        let mut request = Request::new(self.pose.camera(self.now), width, height);
+        request.light = self.pose.light(self.now);
+        request.beside = self.pose.beside(self.now).filter(|it| card.has_beside(it));
         let mut painted = Ok(());
         if card.is_new(id, &request) {
             painted = card.draw(id, &request, window).map(|measuring| {
@@ -420,10 +455,19 @@ impl Render for ModelView {
             window.request_animation_frame();
         }
         let is_held = self.hand.is_holding();
-        let picture = canvas(|_, _, _| {}, {
+        let prepare = {
             let view = view.clone();
-            move |bounds, (), window, cx| {
+            move |bounds, window: &mut Window, cx: &mut App| {
+                view.update(cx, |this, cx| this.prepare(bounds, window, cx))
+            }
+        };
+        let picture = canvas(prepare, {
+            let view = view.clone();
+            move |bounds, overlay: Overlay, window, cx| {
                 view.update(cx, |this, cx| this.paint(bounds, window, cx));
+                #[cfg(test)]
+                view.update(cx, |this, _| this.said.clone_from(&overlay.said));
+                overlay.paint(bounds, window, cx);
                 if is_held {
                     follow_everywhere(view, window);
                 }
@@ -488,7 +532,8 @@ impl Render for ModelView {
             .child(picture)
             .child(bar(
                 &view,
-                self.pose.named(),
+                &self.pose,
+                &self.fields,
                 self.shown.is_some(),
                 window,
                 cx,
@@ -511,6 +556,15 @@ fn follow_everywhere(view: Entity<ModelView>, window: &mut Window) {
             view.update(cx, |this, cx| this.release(event, cx));
         }
     });
+}
+
+/// The width and the height in pixels of the screen, as the window rounds them.
+fn pixels(bounds: Bounds<Pixels>, window: &Window) -> (u32, u32) {
+    let scale = window.scale_factor();
+    let low = window.pixel_snap_point(bounds.origin);
+    let high = window.pixel_snap_point(bounds.bottom_right());
+    let pixels = |length: Pixels| (f32::from(length) * scale).round() as u32;
+    (pixels(high.x - low.x), pixels(high.y - low.y))
 }
 
 fn moment(cx: &App) -> Moment {

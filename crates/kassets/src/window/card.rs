@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{AppContext, Bounds, Context, Pixels, Task, Window};
-use kassets_render::{Error, Light, Prepared, Renderer, Request, Scene};
+use kassets_render::{Beside, Companion, Error, Light, Prepared, Renderer, Request, Scene};
 
 use super::shared::{Shared, Shown};
 use super::view::ModelView;
@@ -29,6 +29,8 @@ pub struct Card {
     /// By the number of what was sent. The last one shown is the last.
     scenes: Vec<(u64, Scene)>,
     sending: Option<Sending>,
+    /// What could not be made beside a model: the model is shown without it.
+    not_beside: Option<Beside>,
     texture: Option<((u32, u32), Box<dyn Shown>)>,
     /// What was last drawn: the same is not drawn again.
     drawn: Option<(u64, Request)>,
@@ -51,8 +53,9 @@ impl Drop for Sending {
 pub struct Sent {
     /// It was made on the way.
     renderer: Option<Renderer>,
-    /// None when it was given up.
+    /// None when it was given up, or was there already.
     scene: Option<Result<Scene, Error>>,
+    beside: Option<(Beside, Result<Companion, Error>)>,
 }
 
 impl Card {
@@ -62,6 +65,7 @@ impl Card {
             renderer: None,
             scenes: Vec::new(),
             sending: None,
+            not_beside: None,
             texture: None,
             drawn: None,
         }
@@ -80,6 +84,15 @@ impl Card {
         self.scenes.iter().any(|(there, _)| *there == id)
     }
 
+    pub fn has_beside(&self, beside: &Beside) -> bool {
+        (self.renderer.as_ref()).is_some_and(|renderer| renderer.has_beside(beside))
+    }
+
+    /// Whether there is nothing to send for this to be beside a model.
+    pub fn is_beside_known(&self, beside: &Beside) -> bool {
+        self.not_beside.as_ref() == Some(beside) || self.has_beside(beside)
+    }
+
     /// Says which model is wanted: another one that is on its way is given up.
     pub fn want(&self, id: Option<u64>) {
         if let Some(sending) = &self.sending {
@@ -88,12 +101,14 @@ impl Card {
         }
     }
 
-    /// Sends a model, unless one is still on its way: only one is at a time. `before` is freed
-    /// first. The view is told of the end by [`ModelView::sent`].
+    /// Sends a model and what is beside it, or the one of them that is not there, unless one is
+    /// still on its way: only one is at a time. `before` is freed first. The view is told of the
+    /// end by [`ModelView::sent`].
     pub fn send(
         &mut self,
         ready: Ready,
         light: Light,
+        beside: Option<Beside>,
         before: Vec<Scene>,
         cx: &mut Context<ModelView>,
     ) {
@@ -101,6 +116,8 @@ impl Card {
             return;
         }
         let id = (*ready).as_ref().id;
+        let is_there = self.has(id);
+        let beside = beside.filter(|beside| !self.is_beside_known(beside));
         let is_wanted = Arc::new(AtomicBool::new(true));
         let still_wanted = is_wanted.clone();
         let uploader = self.renderer.as_ref().map(Renderer::uploader);
@@ -120,14 +137,22 @@ impl Card {
                         return Sent {
                             renderer: None,
                             scene: Some(Err(error)),
+                            beside: None,
                         };
                     }
                 },
             };
             let still_wanted = || still_wanted.load(Ordering::Relaxed);
+            let scene = match is_there {
+                true => None,
+                false => uploader.upload((*ready).as_ref(), light, &still_wanted),
+            };
+            let is_shown = is_there || matches!(scene, Some(Ok(_)));
+            let beside = beside.filter(|_| is_shown && still_wanted());
             Sent {
-                scene: uploader.upload((*ready).as_ref(), light, &still_wanted),
                 renderer,
+                scene,
+                beside: beside.map(|beside| (beside, uploader.beside(&beside, light))),
             }
         });
         let task = cx.spawn(async move |view, cx| {
@@ -143,10 +168,22 @@ impl Card {
     }
 
     /// Takes what was sent.
-    pub fn receive(&mut self, id: u64, sent: Sent) -> Result<(), Error> {
+    pub fn receive(&mut self, id: u64, sent: Sent, cx: &Context<ModelView>) -> Result<(), Error> {
         self.sending = None;
         if sent.renderer.is_some() {
             self.renderer = sent.renderer;
+        }
+        match (sent.beside, &mut self.renderer) {
+            (Some((_, Ok(companion))), Some(renderer)) => {
+                if let Some(before) = renderer.put_beside(companion) {
+                    cx.background_spawn(async move { before.free() }).detach();
+                }
+            }
+            (Some((beside, Err(error))), _) => {
+                message_line("warning", None, None, &error.to_string());
+                self.not_beside = Some(beside);
+            }
+            _ => {}
         }
         if let Some(scene) = sent.scene {
             self.scenes.push((id, scene?));

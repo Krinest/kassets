@@ -74,6 +74,10 @@ pub struct Pipelines {
     pub dimmed: ByCull,
     pub added: ByCull,
     pub background: RenderPipeline,
+    /// The depth of the thing that is beside the model, once the background is there, then its
+    /// light: as much of it as the constant of the blending says.
+    pub beside_depth: RenderPipeline,
+    pub beside: RenderPipeline,
     pub map: RenderPipeline,
     pub map_with_holes: RenderPipeline,
     /// What the model hides of the light of the ground, then its shadow.
@@ -135,7 +139,7 @@ impl Layouts {
             lights: layout("lights", &[values(false), maps, compare, cube, smooth]),
             toward: layout("toward", &[values(true)]),
             material: layout("material", &material),
-            frame: layout("frame", &[values(false), flat]),
+            frame: layout("frame", &[values(false), flat, flat]),
             hidden: layout("hidden", &[flat]),
             tone: layout("tone", &[samples, values(false)]),
             reflection: layout("reflection", &[cube, smooth]),
@@ -270,6 +274,24 @@ impl Pipelines {
                 )
             })
         };
+        let beside = |label, fragment, depth, target| {
+            pipeline(
+                device,
+                Recipe {
+                    label,
+                    groups: &of_model,
+                    shader: &model,
+                    vertex: "model",
+                    fragment: Some(fragment),
+                    reads_model: true,
+                    cull: Some(wgpu::Face::Back),
+                    depth: Some(depth),
+                    samples: SAMPLES,
+                    target: Some(target),
+                    constants: &[],
+                },
+            )
+        };
         let map_pipeline = |label, fragment| {
             let state = wgpu::DepthStencilState {
                 format: MAP_FORMAT,
@@ -350,6 +372,21 @@ impl Pipelines {
                     constants: &[],
                 },
             ),
+            beside_depth: beside(
+                "depth of what is beside",
+                "nothing",
+                depth(Greater, true),
+                wgpu::ColorTargetState {
+                    write_mask: wgpu::ColorWrites::empty(),
+                    ..light(None)
+                },
+            ),
+            beside: beside(
+                "what is beside",
+                "solid",
+                depth(GreaterEqual, false),
+                light(Some(SHARE)),
+            ),
             map: map_pipeline("depth map", None),
             map_with_holes: map_pipeline("depth map with holes", Some("holes")),
             hidden: whole(
@@ -410,6 +447,19 @@ const ADD: wgpu::BlendState = wgpu::BlendState {
         dst_factor: wgpu::BlendFactor::One,
         operation: wgpu::BlendOperation::Add,
     },
+};
+
+/// As much of the colour that comes as the constant says, and the rest of the one that is there.
+const SHARE: wgpu::BlendState = {
+    let share = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Constant,
+        dst_factor: wgpu::BlendFactor::OneMinusConstant,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: share,
+        alpha: share,
+    }
 };
 
 #[cfg(test)]

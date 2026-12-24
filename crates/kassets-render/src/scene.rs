@@ -99,6 +99,7 @@ impl Scene {
     pub(crate) fn new(
         common: &Common,
         prepared: &Prepared,
+        map_side: u32,
         still_wanted: &dyn Fn() -> bool,
     ) -> Result<Self, Stop> {
         let Common {
@@ -110,7 +111,7 @@ impl Scene {
         } = common;
         let limits = device.limits();
         let mut findings = Vec::new();
-        let mut memory = lighting::MEMORY;
+        let mut memory = lighting::memory(map_side);
         let places: &[u8] = bytemuck::cast_slice(&prepared.places);
         if places.len() as u64 > limits.max_buffer_size {
             return Err(Error::Memory(format!("{} parts", prepared.places.len())).into());
@@ -189,7 +190,7 @@ impl Scene {
         let vertex = wgpu::BufferUsages::VERTEX;
         let places = filled(device, &mut steps, "places", places, vertex)?;
         steps.go()?;
-        let lighting = with_memory(device, || Lighting::new(common))?;
+        let lighting = with_memory(device, || Lighting::new(common, map_side))?;
         let pieces = prepared.pieces.iter().map(|piece| Piece {
             part: piece.part as u32,
             shape: piece.shape,

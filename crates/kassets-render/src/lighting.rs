@@ -20,13 +20,13 @@ use crate::scene::{Scene, bind};
 use crate::studio::{self, AROUND, RAYS};
 
 /// The pixels along a side of a depth map.
-const MAP_SIDE: u32 = 512;
+pub(crate) const MAP_SIDE: u32 = 512;
 /// A map is a little wider than the model, so that nothing touches its edges.
 const MAP_AIR: f32 = 1.02;
 /// The pixels along a side of the picture of the ground, and how far it goes, in times the radius
 /// of the model.
 const GROUND_SIDE: u32 = 768;
-const GROUND_REACH: f32 = 6.0;
+pub(crate) const GROUND_REACH: f32 = 6.0;
 /// Maps drawn in one go, and triangles. The card is shared: it must not be held for a whole large
 /// model.
 const MAPS_AT_ONCE: usize = 16;
@@ -34,11 +34,15 @@ const TRIANGLES_AT_ONCE: usize = 4_000_000;
 /// Where each ray starts in the buffer of the depth maps: what every device takes.
 const RAY_STRIDE: usize = 256;
 
-/// The bytes it takes on the card: the maps of 16 bits a pixel, then the ground, of 64 and of 16.
-pub(crate) const MEMORY: u64 = MAP_SIDE as u64 * MAP_SIDE as u64 * RAYS as u64 * 2
-    + GROUND_SIDE as u64 * GROUND_SIDE as u64 * 10;
+/// The bytes it takes on the card with maps of this side, of 16 bits a pixel, then the ground, of 64
+/// and of 16.
+pub(crate) const fn memory(side: u32) -> u64 {
+    side as u64 * side as u64 * RAYS as u64 * 2 + GROUND_SIDE as u64 * GROUND_SIDE as u64 * 10
+}
 
 pub(crate) struct Lighting {
+    /// The pixels along a side of a depth map.
+    side: u32,
     /// One view for each depth map.
     maps: Vec<wgpu::TextureView>,
     rays: wgpu::Buffer,
@@ -47,7 +51,7 @@ pub(crate) struct Lighting {
     pub lights_group: wgpu::BindGroup,
     hidden: wgpu::TextureView,
     hidden_group: wgpu::BindGroup,
-    ground: wgpu::TextureView,
+    pub ground: wgpu::TextureView,
     /// The frame that is drawn sees the ground.
     pub frame: wgpu::Buffer,
     pub frame_group: wgpu::BindGroup,
@@ -79,7 +83,7 @@ struct LightsValues {
 }
 
 impl Lighting {
-    pub fn new(common: &Common) -> Self {
+    pub fn new(common: &Common, side: u32) -> Self {
         let device = &common.device;
         let layouts = &common.layouts;
         let texture = |label, side, layers, format| {
@@ -99,7 +103,7 @@ impl Lighting {
                 texture_binding_view_dimension: None,
             })
         };
-        let maps = texture("depth maps", MAP_SIDE, RAYS as u32, MAP_FORMAT);
+        let maps = texture("depth maps", side, RAYS as u32, MAP_FORMAT);
         let [hidden, ground] = [LIGHT_FORMAT, GROUND_FORMAT].map(|format| {
             let ground = texture("ground", GROUND_SIDE, 1, format);
             ground.create_view(&Default::default())
@@ -137,12 +141,10 @@ impl Lighting {
         ];
         let lights_group = bind(device, "lights", &layouts.lights, resources);
         let frame = buffer("frame", size_of::<FrameValues>());
-        let resources = vec![
-            frame.as_entire_binding(),
-            wgpu::BindingResource::TextureView(&ground),
-        ];
-        let frame_group = bind(device, "frame", &layouts.frame, resources);
+        // Nothing is beside it.
+        let frame_group = frame_group(common, &frame, [&ground, &ground]);
         Self {
+            side,
             maps: (0..RAYS as u32).map(|layer| one(&maps, layer, 0)).collect(),
             rays,
             rays_group,
@@ -156,6 +158,20 @@ impl Lighting {
             lit: Cell::new(None),
         }
     }
+}
+
+/// What a scene is drawn with: the camera, the light of its own ground, then of the other's.
+pub(crate) fn frame_group(
+    common: &Common,
+    frame: &wgpu::Buffer,
+    [own, other]: [&wgpu::TextureView; 2],
+) -> wgpu::BindGroup {
+    let resources = vec![
+        frame.as_entire_binding(),
+        wgpu::BindingResource::TextureView(own),
+        wgpu::BindingResource::TextureView(other),
+    ];
+    bind(&common.device, "frame", &common.layouts.frame, resources)
 }
 
 impl Scene {
@@ -180,7 +196,7 @@ impl Scene {
         lights.ground = self.ground;
         lights.reach = self.radius * GROUND_REACH;
         // A pixel and a half of a map: less, and a surface would be in its own shadow.
-        lights.lift = 1.5 * 2.0 * half / MAP_SIDE as f32;
+        lights.lift = 1.5 * 2.0 * half / lighting.side as f32;
         let (sin, cos) = light.yaw.to_radians().sin_cos();
         lights.turn = [cos, sin, 0.0, 0.0];
         lights.main = axes(light.yaw, light.pitch).map(|axis: Vec3| axis.extend(0.0).to_array());

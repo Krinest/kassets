@@ -149,7 +149,8 @@ pub fn relative(folder: &Folder, file: &Path) -> String {
     steps.join("/")
 }
 
-fn size(size: Vec3) -> Size {
+/// The sides of a box, from its size along X, Y and Z.
+pub fn size(size: Vec3) -> Size {
     let micrometres = |metres: f32| (f64::from(metres) * 1e6).round() / 1e6;
     Size {
         width: micrometres(size.x),

@@ -1,5 +1,5 @@
 model.gltf
-size       1.000 × 0.000 × 1.000 m (width × depth × height)
+size       1 m × 0 cm × 1 m (width × depth × height)
 triangles  1
 
 warnings (2)
