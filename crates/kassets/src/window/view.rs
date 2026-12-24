@@ -4,8 +4,10 @@ mod changing;
 mod history;
 mod kept;
 mod panel;
+mod texturing;
 
 use std::mem;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::{HOVER, PANEL};
@@ -17,15 +19,17 @@ use gpui_kit::{
     ParentElement, Pixels, Render, ScrollEvent, SharedString, Styled, Subscription, Task, Window,
     black, canvas, div, rgb,
 };
+use kassets_core::Folder;
 use kassets_core::model::Bounds as Bounds3;
 use kassets_render::{Beside, Camera, Error, Marked, Outline, PieceKey, Request};
 
 use super::bar::{Folded, bar};
 use super::beat::{Beat, PERIOD};
-use super::card::{Card, Sent, is_measured};
+use super::card::{Card, Sent, Wake, is_measured};
 use super::choice::How;
 use super::controls::{self, Click, Hand};
 use super::parts::Parts;
+use super::pictures::Pictures;
 use super::pose::{Act, Moment, Pose};
 use super::said::{self, Model, Page};
 use super::shared::Shared;
@@ -35,8 +39,10 @@ use super::trials::Trials;
 use crate::output::message_line;
 use changing::Changing;
 use history::Comparing;
-use kept::Waits;
+use kept::{Waits, end_gestures};
 use panel::Panel;
+use texturing::Texturing;
+pub use texturing::Trouble;
 
 /// A model that comes sooner is not said to be coming: nothing blinks.
 const LATE: Duration = Duration::from_millis(120);
@@ -67,6 +73,10 @@ impl EventEmitter<Left> for ModelView {}
 /// but what is left there of the last models seen.
 pub struct ModelView {
     current: Current,
+    /// Told when a texture was read. The window then calls [`Self::woken`].
+    wake: Wake,
+    /// The opened one, where the textures are.
+    folder: Option<Folder>,
     /// What is in the picture.
     shown: Option<Model>,
     /// What was read last and is on its way to the card.
@@ -100,6 +110,7 @@ pub struct ModelView {
     panel: Panel,
     changing: Changing,
     waits: Waits,
+    texturing: Texturing,
     /// The model is seen as it was opened, as long as something holds it.
     comparing: Comparing,
     /// The last click, until the card is asked what is under it.
@@ -158,6 +169,8 @@ impl ModelView {
         .detach();
         Self {
             current,
+            wake: Arc::new(|| {}),
+            folder: None,
             shown: None,
             coming: None,
             waiting: None,
@@ -177,6 +190,7 @@ impl ModelView {
             panel: Panel::new(window, cx),
             changing: Changing::new(cx),
             waits: Waits::default(),
+            texturing: Texturing::new(window, cx),
             comparing: Comparing::new(cx),
             click: None,
             asked: None,
@@ -193,6 +207,15 @@ impl ModelView {
             #[cfg(test)]
             coarse: 1,
             _wake: wake,
+        }
+    }
+
+    /// `wake` is called in another thread, and tells the window to call [`Self::woken`]. The
+    /// pictures are those of the textures.
+    pub fn read_with(&mut self, wake: Wake, pictures: Option<Pictures>) {
+        self.wake = wake;
+        if let Some(pictures) = pictures {
+            self.texturing.has_pictures(pictures);
         }
     }
 
@@ -352,6 +375,7 @@ impl ModelView {
         }
         self.empty(cx);
         self.trials.forget();
+        self.leave_folder();
         self.beat = None;
     }
 
@@ -387,7 +411,9 @@ impl ModelView {
         };
         let light = pose.light(moment(cx).now);
         let has_sizes = pose.has_sizes();
-        let card = self.card.get_or_insert_with(|| Card::new(shared));
+        let card = self
+            .card
+            .get_or_insert_with(|| Card::new(shared, self.wake.clone()));
         let coming = self.coming.as_ref().map(|coming| &coming.model);
         let Some(model) = coming.or(self.shown.as_ref()) else {
             return card.want(None);
@@ -414,6 +440,7 @@ impl ModelView {
             }
             self.parts.show(model.parts.clone(), before.is_some());
             (self.trials).show(&model.file, &model.opened, &model.parts);
+            let is_same = before.is_some();
             self.comparing.release();
             self.outlined.0 = self.parts.pieces();
             self.pointed.0.clear();
@@ -427,6 +454,11 @@ impl ModelView {
             // Another one was chosen since: it has its own time before it is late.
             let is_waiting = self.waiting.is_some() && !is_last;
             self.waiting = is_waiting.then(|| Self::wait(cx));
+            // What was pointed at was given back with the model before.
+            match is_same {
+                true => self.try_again(cx),
+                false => self.shut_textures(cx),
+            }
             cx.notify();
         }
     }
@@ -559,6 +591,7 @@ impl ModelView {
         self.fields.contains_focused(window, cx)
             || self.panel.is_typed(window, cx)
             || self.changing.is_typed(window, cx)
+            || self.texturing.is_typed(window, cx)
     }
 
     /// A key that is not one of the picture goes on to who wants it.
@@ -697,7 +730,10 @@ impl ModelView {
             false => self.trials.looks(),
         };
         if let Some(looks) = looks {
-            card.wear(id, looks);
+            let wrong = card.dress(id, self.folder.as_ref(), looks);
+            for trouble in self.texturing.troubles(wrong) {
+                cx.emit(trouble);
+            }
         }
 
         let (width, height) = pixels(bounds, window);
@@ -812,6 +848,7 @@ impl Render for ModelView {
                 #[cfg(test)]
                 view.update(cx, |this, _| this.said.clone_from(&overlay.said));
                 overlay.paint(bounds, window, cx);
+                end_gestures(view.clone(), window);
                 if is_held {
                     follow_everywhere(view, window);
                 }
@@ -901,7 +938,6 @@ impl Render for ModelView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_key_up(cx.listener(Self::key_up))
-            .capture_any_mouse_up(cx.listener(Self::end_gesture))
             .child(picture)
             .child(bar(
                 &view,

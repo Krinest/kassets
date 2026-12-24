@@ -8,8 +8,9 @@ of a list and of a grid. Carries a model over a category, and drops one where a 
 Shows models of the same name and favourites, in a list, a grid and a narrow grid, in both themes.
 Chooses parts of a model by clicks, and one that is hidden by a search, then changes some and hides
 them, in both themes. Looks at a model glide beside the panel of the parts, and come back. Takes back
-what was tried, and shows the model as it was opened. Kills the window while something is tried on a
-model, finds it again, and closes its tab, in both themes.
+what was tried, and shows the model as it was opened. Points at a texture of the folder, leaves it,
+then chooses it and measures its pattern, in both themes. Kills the window while something is tried on
+a model, finds it again, and closes its tab, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -396,6 +397,11 @@ def kept_dark(binary, folder, home, environment, mouse):
 
 
 @scene
+def textures_dark(binary, folder, home, environment, mouse):
+    textures(binary, folder, home, environment, mouse)
+
+
+@scene
 def thousands(binary, folder, home, environment, mouse):
     slow = pathlib.Path(home, "thousands")
     slow.mkdir()
@@ -539,6 +545,12 @@ def history_light(binary, folder, home, environment, mouse):
 def kept_light(binary, folder, home, environment, mouse):
     with light(home):
         kept(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def textures_light(binary, folder, home, environment, mouse):
+    with light(home):
+        textures(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -806,7 +818,7 @@ def history(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"undo-chosen{theme}")
         click(mouse, line, tint)
         window.shot(f"undo-colour{theme}")
-        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 205))
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 150))
         window.key("Escape")
         window.shot(f"undo-folded{theme}")
         drawn_by("the roughness", lambda: click(mouse, line, roughness))
@@ -912,7 +924,7 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         drawn_by("the material everywhere", lambda: window.key("m"))
         click(mouse, line, tint)
         window.shot(f"change-colour{theme}")
-        # On the square, which unfolds over the two sliders.
+        # On the square, which unfolds under the line of the tint: the list gives it its place.
         drawn_by("the tint", lambda: click(mouse, WIDTH - 70, tint - 130))
         window.shot(f"change-everywhere{theme}")
         window.key("Escape")
@@ -931,7 +943,7 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"change-pictures{theme}")
         click(mouse, line, tint)
         window.shot(f"change-pictures-colour{theme}")
-        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 205))
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 150))
         window.shot(f"change-tint{theme}")
         window.key("Escape")
         window.shot(f"change-folded{theme}")
@@ -961,6 +973,65 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         drawn_by("all that was hidden", lambda: click(mouse, 60, HEIGHT - BAR - 30))
         mouse.move(WIDTH // 2, 120)
         window.shot(f"change-shown{theme}")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def textures(binary, folder, home, environment, mouse, theme=""):
+    """Points at a texture, leaves it, then chooses it and says how long its pattern is."""
+    opened = models_with_parts(home)
+    (opened / "textures").mkdir()
+    for picture in (MODELS / "demo/textures").glob("*.png"):
+        shutil.copy(picture, opened / "textures")
+    # The line over the three others, and the texture over it.
+    pattern = HEIGHT - BAR - FOOT - 27 - 34 * 3
+    middle = WIDTH - PANEL // 2
+    # The first line of the page, then the middle tile of the first line of the folder.
+    head = TABS + LINE + HEAD + HEAD // 2
+    tile = head + 270
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        window.model(f"texture-first{theme}")
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model(f"texture-closed{theme}")
+        window.key("Return")
+        window.shot(f"texture-tab{theme}")
+        drawn_by("the outline", lambda: click(mouse, WIDTH // 2, 420))
+        before = window.shot(f"texture-line{theme}")
+        window.key("t")
+        # The small pictures are made meanwhile.
+        time.sleep(8)
+        window.glance(f"texture-page{theme}")
+        drawn_by("the texture under the pointer", lambda: mouse.move(middle, tile))
+        time.sleep(3)
+        window.glance(f"texture-pointed{theme}")
+        drawn_by("the texture that is left", lambda: mouse.move(WIDTH // 2, 120))
+        drawn_by("the texture that is chosen", lambda: click(mouse, middle, tile))
+        time.sleep(3)
+        window.glance(f"texture-chosen{theme}")
+        # The arrow goes back.
+        click(mouse, WIDTH - PANEL + 23, head)
+        mouse.move(WIDTH // 2, 120)
+        after = window.shot(f"texture-worn{theme}")
+        share = difference(before, after, COLUMN + 1)
+        print(f"the texture: {share:.1%} of the picture changed")
+        if share == 0:
+            fail("the texture that is chosen is not worn")
+        drawn_by("the pattern", lambda: click(mouse, WIDTH - PANEL + 130, pattern))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"texture-pattern{theme}")
+        window.is_idle()
+        screen(environment, 1100, 700, 1)
+        window.shot(f"texture-1100{theme}")
+        window.key("t")
+        time.sleep(5)
+        window.glance(f"texture-1100-page{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -1452,6 +1523,8 @@ GROUPS = {
         broken,
         gone,
         kept_dark,
+        textures_dark,
+        textures_light,
     ],
     "parts": [
         parts_dark,

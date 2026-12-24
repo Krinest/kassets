@@ -5,7 +5,7 @@ use gpui_kit::{MouseDownEvent, MouseUpEvent, PlatformInput};
 use kassets_core::changes::{Changes, Said, Setting, Settings, Share, Target};
 use kassets_core::trials::Trials;
 
-use super::again::saved;
+use super::again::{came, paint, saved};
 use super::*;
 use crate::window::library::kept::PATIENCE;
 use crate::window::trials::{Change, Way};
@@ -211,8 +211,104 @@ fn a_click_shorter_than_an_image_is_kept(cx: &mut TestAppContext) {
     };
     bench.cx.update(press);
     bench.pass(250);
-    assert!(!bench.tried().is_empty());
-    assert_eq!(on_disk(&bench.home, &file), bench.tried());
+    let tried = bench.tried();
+    assert!(!tried.is_empty());
+    assert_eq!(on_disk(&bench.home, &file), tried);
+    // The control only learns now that it was let go.
+    let corner = point(px(2.0), px(2.0));
+    bench
+        .cx
+        .simulate_mouse_move(corner, None, Modifiers::none());
+    bench.pass(250);
+    assert_eq!(bench.tried(), tried);
+    assert_eq!(on_disk(&bench.home, &file), tried);
+}
+
+/// The page of the textures, for the whole chair.
+fn on_the_textures(bench: &mut Bench) {
+    for key in ["p", "down", "t"] {
+        bench.press(key);
+    }
+}
+
+fn dressed(bench: &mut Bench) {
+    bench.wait("the texture", |bench| {
+        bench.library.read_with(&bench.cx, |library, cx| {
+            !library.view.read(cx).card().unwrap().is_waiting()
+        })
+    });
+    bench.settle();
+}
+
+#[gpui_kit::test]
+fn a_texture_that_is_only_pointed_at_is_no_trial(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    let red = file.with_file_name("red.png");
+    paint(&red, [200, 30, 30]);
+    bench.changed(&came(&red));
+    bench.settle();
+    on_the_textures(&mut bench);
+    let point_at = |bench: &mut Bench, id: &'static str| {
+        bench.cx.update(|window, cx| window.hover(id, cx));
+        bench.settle();
+        dressed(bench);
+    };
+    let nothing = |bench: &Bench| {
+        assert!(!bench.is_dotted(&file) && bench.tabs().0.is_empty());
+        assert_eq!(files(&bench.home), 0);
+    };
+    point_at(&mut bench, "texture-red.png");
+    assert!(!bench.tried().is_empty(), "it is not worn");
+    nothing(&bench);
+    point_at(&mut bench, "textures-back");
+    assert!(bench.tried().is_empty());
+    nothing(&bench);
+
+    // What was changed before is all that is kept.
+    bench.tries(SEAT, 0.5);
+    let tried = bench.tried();
+    point_at(&mut bench, "texture-red.png");
+    assert_ne!(bench.tried(), tried);
+    assert_eq!(on_disk(&bench.home, &file), tried);
+    let home = bench.close();
+    assert_eq!(on_disk(&home, &file), tried);
+}
+
+#[gpui_kit::test]
+fn a_texture_from_elsewhere_comes_back(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    let away = tempfile::tempdir().unwrap();
+    let blue = fs::canonicalize(away.path()).unwrap().join("blue.png");
+    paint(&blue, [30, 30, 200]);
+    on_the_textures(&mut bench);
+    let take = |library: &mut Library, cx: &mut Context<Library>| {
+        let blue = blue.clone();
+        library
+            .view
+            .update(cx, |view, cx| view.take_elsewhere(blue, cx));
+    };
+    bench.library.update(&mut bench.cx, take);
+    bench.settle();
+    dressed(&mut bench);
+    let tried = bench.tried();
+    assert!(bench.is_dotted(&file));
+    // By its whole path.
+    let kept = on_disk(&bench.home, &file);
+    assert_eq!(kept, tried);
+    let worn = kept.iter().filter_map(|(_, is)| is.texture.clone());
+    let worn: Vec<_> = worn.filter_map(Said::value).collect();
+    assert!(!worn.is_empty());
+    for file in worn.iter().flat_map(|worn| worn.files().values()) {
+        assert!(file.is_elsewhere());
+        assert_eq!(Path::new(file.path()), blue);
+    }
+
+    let home = bench.close();
+    let mut bench = Bench::starts(home, file.parent().unwrap(), cx);
+    assert_eq!(bench.tried(), tried);
+    dressed(&mut bench);
+    // It is found, and worn: nothing is said of it.
+    assert!(bench.titles().is_empty());
 }
 
 #[gpui_kit::test]

@@ -11,8 +11,10 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{AppContext, Bounds, Context, Pixels, Task, Window};
 use kassets_core::changes::Looks;
+use kassets_core::{Folder, Limits};
 use kassets_render::{
-    Answer, Beside, Companion, Error, Light, Outline, Prepared, Question, Renderer, Request, Scene,
+    Answer, Beside, Companion, Dressed, Error, Light, Outline, Prepared, Question, Renderer,
+    Request, Scene, Wardrobe, Wrong,
 };
 
 use super::controls::Click;
@@ -24,12 +26,22 @@ use crate::output::message_line;
 /// come back at once; the others are sent again from the memory of the machine.
 pub const SEEN: u64 = 512 << 20;
 
+/// The bytes of the card that the textures nobody wears any more may take: those that are pointed at
+/// again come back at once.
+const NOT_WORN: u64 = 512 << 20;
+
+/// Tells the window, from another thread, that something was read.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
+
 /// What the thread that sends takes with it.
 pub type Ready = Arc<dyn AsRef<Prepared> + Send + Sync>;
 
 pub struct Card {
     shared: Box<dyn Shared>,
     renderer: Option<Renderer>,
+    /// The textures of the changes. It comes with the renderer, or cannot be made.
+    wardrobe: Option<Wardrobe>,
+    wake: Wake,
     /// By the number of what was sent. The last one shown is the last.
     scenes: Vec<(u64, Scene)>,
     sending: Option<Sending>,
@@ -40,6 +52,8 @@ pub struct Card {
     drawn: Option<(u64, Request, Outline)>,
     /// The last changes that were put on a model, and on which one.
     worn: Option<(u64, Arc<Looks>)>,
+    /// Some of their textures are still read.
+    is_waiting: bool,
     /// What is under a click, on its way. One at a time.
     question: Option<(Question, Click)>,
     /// The models that were sent, and the times changes were put on one.
@@ -70,16 +84,19 @@ pub struct Sent {
 }
 
 impl Card {
-    pub fn new(shared: Box<dyn Shared>) -> Self {
+    pub fn new(shared: Box<dyn Shared>, wake: Wake) -> Self {
         Self {
             shared,
             renderer: None,
+            wardrobe: None,
+            wake,
             scenes: Vec::new(),
             sending: None,
             not_beside: None,
             texture: None,
             drawn: None,
             worn: None,
+            is_waiting: false,
             question: None,
             #[cfg(test)]
             counts: [0; 2],
@@ -185,8 +202,17 @@ impl Card {
     /// Takes what was sent.
     pub fn receive(&mut self, id: u64, sent: Sent, cx: &Context<ModelView>) -> Result<(), Error> {
         self.sending = None;
-        if sent.renderer.is_some() {
-            self.renderer = sent.renderer;
+        if let Some(renderer) = sent.renderer {
+            let (uploader, wake) = (renderer.uploader(), self.wake.clone());
+            let wardrobe = Wardrobe::new(&uploader, Limits::default(), NOT_WORN, move || wake());
+            match wardrobe {
+                Ok(wardrobe) => self.wardrobe = Some(wardrobe),
+                Err(error) => {
+                    let what = format!("textures cannot be read: {error}");
+                    message_line("warning", None, None, &what);
+                }
+            }
+            self.renderer = Some(renderer);
         }
         match (sent.beside, &mut self.renderer) {
             (Some((_, Ok(companion))), Some(renderer)) => {
@@ -262,21 +288,50 @@ impl Card {
     }
 
     /// Puts the changes on a model that is there, unless it has them. Nothing of the model is sent.
-    pub fn wear(&mut self, id: u64, looks: &Arc<Looks>) {
+    /// The textures are those of this folder, or from elsewhere: those that are not there yet are
+    /// read in the background, and the model stays as it was until then. Those that cannot be worn.
+    pub fn dress(&mut self, id: u64, folder: Option<&Folder>, looks: &Arc<Looks>) -> Vec<Wrong> {
         let is_it = |(on, worn): &(u64, Arc<Looks>)| *on == id && Arc::ptr_eq(worn, looks);
-        if self.worn.as_ref().is_some_and(is_it) {
-            return;
+        let is_same = self.worn.as_ref().is_some_and(is_it);
+        if is_same && !self.is_waiting {
+            return Vec::new();
         }
         let scene = self.scenes.iter_mut().find(|(there, _)| *there == id);
-        let Some((_, scene)) = scene else { return };
-        if scene.wear(looks) {
+        let Some((_, scene)) = scene else {
+            return Vec::new();
+        };
+        let dressed = match (&self.wardrobe, folder) {
+            (Some(wardrobe), Some(folder)) => wardrobe.dress(scene, folder, looks),
+            _ => Dressed {
+                is_changed: scene.wear(looks),
+                ..Dressed::default()
+            },
+        };
+        if dressed.is_changed {
             self.drawn = None;
         }
-        self.worn = Some((id, looks.clone()));
-        #[cfg(test)]
-        {
-            self.counts[1] += 1;
+        self.is_waiting = dressed.is_waiting;
+        if !is_same {
+            self.worn = Some((id, looks.clone()));
+            #[cfg(test)]
+            {
+                self.counts[1] += 1;
+            }
         }
+        dressed.wrong
+    }
+
+    /// Whether some textures of the model are on their way.
+    pub fn is_waiting(&self) -> bool {
+        self.is_waiting
+    }
+
+    /// The files of the textures changed: they are read again. What is worn stays until then.
+    pub fn read_again(&mut self) {
+        if let Some(wardrobe) = &self.wardrobe {
+            wardrobe.look_again();
+        }
+        self.worn = None;
     }
 
     /// Whether this picture has to be drawn: it is not the one that is there.

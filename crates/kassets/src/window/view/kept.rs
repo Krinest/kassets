@@ -6,8 +6,8 @@ use std::sync::Arc;
 use gpui_design_system::fade;
 use gpui_design_system::motion::HOVER;
 use gpui_kit::{
-    AnyElement, Context, IntoElement, MouseUpEvent, ParentElement, SharedString, Styled, Window,
-    div,
+    AnyElement, Context, DispatchPhase, Entity, IntoElement, MouseButton, MouseUpEvent,
+    ParentElement, SharedString, Styled, Window, div,
 };
 use kassets_core::changes::{Changes, Looks, Target};
 
@@ -44,22 +44,6 @@ impl ModelView {
         })
     }
 
-    /// A control that is let go before the next image does not hear it: what was done would wait
-    /// for the next move of the pointer to be kept.
-    pub(super) fn end_gesture(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let view = cx.weak_entity();
-        // After the control, which says where it was let go when it does hear it.
-        cx.defer(move |cx| {
-            // The view may be closed.
-            let _ = view.update(cx, |view, cx| {
-                if view.trials.is_held() {
-                    view.trials.finish();
-                    cx.notify();
-                }
-            });
-        });
-    }
-
     /// The changes whose part is not in the model any more, in the corner of the picture.
     pub(super) fn waits(
         &mut self,
@@ -88,6 +72,27 @@ impl ModelView {
         self.waits.is_unfolded = is_unfolded;
         cx.notify();
     }
+}
+
+/// A control that is let go before the next image does not hear it: what was done would wait for the
+/// next move of the pointer to be kept. Heard from the whole window, whatever is under the pointer.
+pub fn end_gestures(view: Entity<ModelView>, window: &mut Window) {
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+        if phase != DispatchPhase::Capture || event.button != MouseButton::Left {
+            return;
+        }
+        let view = view.downgrade();
+        // After the control, which says where it was let go when it does hear it.
+        cx.defer(move |cx| {
+            // The view may be closed.
+            let _ = view.update(cx, |view, cx| {
+                if view.trials.is_held() {
+                    view.trials.finish();
+                    cx.notify();
+                }
+            });
+        });
+    });
 }
 
 fn notice(waiting: &[Target], changes: &Changes) -> Notice {

@@ -76,7 +76,7 @@ fn shown(cx: &mut TestAppContext) -> (Bench, PathBuf) {
 }
 
 /// A picture of one colour.
-fn paint(path: &Path, color: [u8; 3]) {
+pub(super) fn paint(path: &Path, color: [u8; 3]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut picture = png::Encoder::new(fs::File::create(path).unwrap(), 1, 1);
     picture.set_color(png::ColorType::Rgb);
@@ -401,4 +401,46 @@ fn a_file_saved_by_another_tool_is_seen(cx: &mut TestAppContext) {
     paint(&beside, [20, 20, 250]);
     fs::rename(&beside, &picture).unwrap();
     bench.wait_for_another(first);
+}
+
+#[gpui_kit::test]
+fn a_texture_that_is_worn_is_followed_on_the_disk(cx: &mut TestAppContext) {
+    let (mut bench, file) = shown(cx);
+    let red = file.with_file_name("red.png");
+    let tiles = |bench: &Bench| {
+        bench.library.read_with(&bench.cx, |library, cx| {
+            library.view.read(cx).texture_tiles_there()
+        })
+    };
+    let is_read = |bench: &Bench| {
+        bench.library.read_with(&bench.cx, |library, cx| {
+            !library.view.read(cx).card().unwrap().is_waiting()
+        })
+    };
+    // The whole model, then its textures: there is none yet.
+    for key in ["p", "down", "t"] {
+        bench.press(key);
+    }
+    assert_eq!(tiles(&bench), ["texture-as-opened"]);
+    assert!(bench.sees("no-texture"));
+    paint(&red, [200, 30, 30]);
+    bench.changed(&came(&red));
+    bench.settle();
+    assert_eq!(tiles(&bench), ["texture-as-opened", "texture-red.png"]);
+
+    bench.click("texture-red.png");
+    bench.wait("the texture", is_read);
+    bench.settle();
+    let before = bench.screen.picture();
+    paint(&red, [30, 30, 200]);
+    bench.changed(&saved(&red));
+    bench.settle();
+    bench.wait("the texture again", is_read);
+    bench.settle();
+    assert!(difference(&before, &bench.screen.picture()) > 0.02);
+
+    fs::remove_file(&red).unwrap();
+    bench.changed(&left(&red));
+    bench.settle();
+    assert_eq!(tiles(&bench), ["texture-as-opened"]);
 }

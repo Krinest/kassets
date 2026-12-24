@@ -23,15 +23,21 @@ use crate::loader::{panicked, spawn};
 
 mod cache;
 mod drawing;
+mod reducing;
 
 pub use cache::Cache;
 pub(crate) use cache::{Stamp, Version};
 use drawing::{Device, Drawing};
+use reducing::Reducing;
 
 /// The size of a thumbnail in pixels: the largest tile of a grid, 185 x 139, on a screen of scale 2.
 /// The other sizes are made from it.
 pub const WIDTH: u32 = 384;
 pub const HEIGHT: u32 = 288;
+
+/// The longest side of the small picture of a texture: three of them side by side in the panel of the
+/// window, on a screen of scale 2, take 168 pixels each.
+pub const TEXTURE: u32 = 256;
 
 /// The version of the pictures: raised when a model is no longer drawn, or read, as it was, so that
 /// the pictures kept from before are made again. An image test fails when a kept picture changes and
@@ -51,7 +57,7 @@ const MOST_LOST: u32 = 3;
 /// What there is to show for a model. Cloning it costs nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Thumbnail {
-    /// Of [`WIDTH`] x [`HEIGHT`] pixels.
+    /// Of [`WIDTH`] x [`HEIGHT`] pixels, or for a texture of its own shape, up to [`TEXTURE`].
     Picture(Arc<Picture>),
     /// There is no picture, and why, in a plain sentence.
     Unshown { reason: Reason, what: Arc<str> },
@@ -235,6 +241,21 @@ impl Thumbnails {
         let device = Device::default();
         let maker = Drawing::new(limits, device.clone());
         Self::start(cache, IN_MEMORY, maker, device, wake)
+    }
+
+    /// The same for textures, in place of models: their files are read and made smaller, one at a
+    /// time, and nothing is drawn. They are kept in the same folder as the others, within the same
+    /// limit.
+    ///
+    /// They are those of the opened folder. One that is out of it is read all the same: whoever asks
+    /// for it was given it by the user.
+    pub fn of_textures(
+        cache: Option<PathBuf>,
+        limits: Limits,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let cache = cache.map(|folder| Cache::new(folder, ON_DISK, SystemTime::now).of_textures());
+        Self::with_maker(cache, IN_MEMORY, Reducing { limits }, wake)
     }
 
     /// With another way to make them, and with other limits. The maker is not asked for the device:

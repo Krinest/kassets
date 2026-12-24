@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use kassets_core::changes::Worn;
 use kassets_core::search::Query;
-use kassets_core::sisters::{Entry, Group, Textures, beside};
+use kassets_core::sisters::{Entry, Group, Textures, beside, name_of};
 use kassets_core::{Folder, Role};
 
 use Role::{Colour, Emissive, Height, Metallic, Normal, Occlusion, Opacity, Packed, Roughness};
@@ -419,4 +419,74 @@ fn a_texture_from_elsewhere_brings_its_sisters() {
     assert_eq!(beside(&colour), expected);
     assert!(beside(&home.path().join("notes.txt")).is_empty());
     assert!(beside(&home.path().join("gone.png")).is_empty());
+}
+
+// ---------------------------------------------------------------- what is chosen at once
+
+#[test]
+fn the_files_of_a_texture_are_chosen_at_once() {
+    let names = [
+        "wood/oak_BaseColor.png",
+        "wood/oak_Normal.png",
+        "wood/oak_Roughness.png",
+        "wood/pine.png",
+        "wood/rock_rough.png",
+        "wood/rock_rough_color.png",
+        // Neither has a colour.
+        "metal/steel_normal.png",
+        "metal/tin_gloss.png",
+        "cloth/felt_col_red.png",
+        "cloth/felt_col_blue.png",
+        "cloth/felt_nrm.png",
+    ];
+    let textures = textures(&names);
+    let sets = textures.sets();
+    let said: Vec<(&str, usize)> = sets
+        .iter()
+        .map(|set| (set.name.as_str(), set.files.len()))
+        .collect();
+    let expected = [
+        ("felt_blue", 2),
+        ("felt_red", 2),
+        ("oak", 3),
+        ("pine", 1),
+        ("rock_rough", 1),
+        ("rock_rough", 1),
+    ];
+    assert_eq!(said, expected);
+    // The short way says the same as the long one.
+    for set in &sets {
+        assert_eq!(set.files, textures.together(&set.file), "{}", set.name);
+    }
+}
+
+#[test]
+fn a_texture_is_named_without_what_it_is_for() {
+    for (file, name) in [
+        ("T_Bench_Base_Color.png", "T_Bench"),
+        ("old_planks_diff_2k.jpg", "old_planks_2k"),
+        ("red-clay-albedo.png", "red-clay"),
+        ("felt_col_01_1k.png", "felt_01_1k"),
+        ("Planks012_1K-JPG_Color.jpg", "Planks012_1K-JPG"),
+        ("Slate_COL_2K_METALNESS.jpg", "Slate_2K_METALNESS"),
+        ("WoodNormal.png", "WoodNormal"),
+        ("color.png", "color"),
+        ("wool.rib.png", "wool.rib"),
+    ] {
+        assert_eq!(name_of(Path::new(file)), name, "{file}");
+    }
+}
+
+#[test]
+fn a_large_folder_is_put_together_without_looking_at_all_of_it_each_time() {
+    let kinds = ["color", "normal", "roughness"];
+    let names = (0..20_000).flat_map(|at| {
+        kinds.map(|kind| Entry::new(PathBuf::from(format!("all/cloth_{at:05}_{kind}.png"))))
+    });
+    let mut textures = Textures::default();
+    textures.add(names);
+    // Sixty thousand times sixty thousand names would not end.
+    let sets = textures.sets();
+    assert_eq!(sets.len(), 20_000);
+    assert!(sets.iter().all(|set| set.files.len() == 3));
 }
