@@ -49,8 +49,8 @@ pub fn last_folder(state: &Path) -> io::Result<Option<PathBuf>> {
     Ok(last.map(PathBuf::from))
 }
 
-/// The file is read again first: another window may have written in it. A path that is not UTF-8 has no place in TOML: the folder
-/// before it stays the last one.
+/// The file is read again first: another window may have written in it. A path that is not UTF-8 has
+/// no place in TOML: the folder before it stays the last one.
 pub fn keep_last_folder(state: &Path, folder: &Path) -> io::Result<()> {
     let Some(folder) = folder.to_str() else {
         return Ok(());
