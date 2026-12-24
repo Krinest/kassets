@@ -12,6 +12,7 @@ mod kept;
 mod line;
 mod listing;
 mod scripts;
+mod setting;
 mod shelf;
 #[cfg(test)]
 mod tests;
@@ -51,12 +52,13 @@ use self::finding::{Find, Finding};
 use self::following::Following;
 use self::kept::{Kept, NOT_KEPT};
 use self::listing::List;
+use self::setting::Making;
 use self::variants::{Listing, Varying};
 use super::choice::How;
 use super::item::ROW;
 use super::pictures::Pictures;
 use super::rows::{Mark, Row, Rows};
-use super::said::{self, Model, Page as Said};
+use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
@@ -108,6 +110,8 @@ pub struct Library {
     filing: Filing,
     /// What is tried on the models, for the disk and for the tabs.
     kept: Kept,
+    /// How the model of a script is made.
+    making: Making,
     /// The variants of the models, and what can be taken back.
     varying: Varying,
     /// The files made from the script that is looked at.
@@ -322,6 +326,7 @@ impl Library {
         let changed = cx.observe(&view, |this, _, cx| {
             this.stir(cx);
             this.keep_trials(cx);
+            this.follow_settings(cx);
         });
         let sized = cx.observe_window_bounds(window, |this, window, cx| this.resized(window, cx));
         let closed = cx.on_release(|this, cx| {
@@ -345,6 +350,7 @@ impl Library {
             finding: Finding::new(window, cx),
             filing: Filing::default(),
             kept: Kept::default(),
+            making: Making::default(),
             varying: Varying::default(),
             exporting: Exporting::new(window, cx),
             column: Column::new(cx),
@@ -454,6 +460,7 @@ impl Library {
         self.finding.leave();
         self.filing.leave();
         self.kept.leave();
+        self.making.leave();
         self.varying.leave();
         self.exporting.leave();
         self.column.leave();
@@ -600,10 +607,9 @@ impl Library {
 
     /// Asks for the model of the tab that is shown, even if it was read before.
     fn ask(&mut self, cx: &mut Context<Self>) {
-        let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
+        let Some(row) = self.wanted().filter(|_| self.folder().is_some()) else {
             return;
         };
-        self.loader.ask(folder, &row.place.path);
         let (path, name) = (row.place.path.clone(), row.name.clone());
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
@@ -613,6 +619,7 @@ impl Library {
         self.tell_run(&path, cx);
         self.again.choose();
         self.ask_trial(cx);
+        self.ask_loader(cx);
     }
 
     fn folder(&self) -> Option<&Folder> {
@@ -711,12 +718,17 @@ impl Library {
         let Some(answer) = self.loader.take() else {
             return;
         };
-        if let Some(pictures) = &mut self.pictures {
-            pictures.go_on();
-        }
+        // A hand goes on: what it says now is being made already.
+        let goes_on = self.loader.is_awaited();
         self.view.update(cx, |view, cx| view.run_ends(cx));
         if !self.holds(answer.as_ref().err(), cx) {
             self.say(answer, cx);
+        }
+        if goes_on {
+            self.goes_on(cx);
+        }
+        if !self.is_awaiting() {
+            self.pictures_go_on(cx);
         }
         self.look_if_due(cx);
     }
@@ -737,14 +749,30 @@ impl Library {
                 self.again.read();
                 let is_whole = said::missing(&loaded.facts).next().is_none();
                 let model = Model::of(name, file, loaded);
+                // It is as written, for what was tried on it gives nothing.
+                let refused = self.making.take_refused();
+                if let Some(error) = &refused {
+                    // The text beside it has the line of what is said over the picture.
+                    self.tell_script(&path, &Err(error.clone()), cx);
+                }
+                let wrong = refused.and_then(|error| match error {
+                    Unread::Script(error) => Some((model.file.clone(), Wrong::of(&path, &error))),
+                    Unread::File(_) | Unread::Untrusted(_) => None,
+                });
                 self.view.update(cx, |view, cx| {
-                    view.say_wrong(None, cx);
+                    view.say_wrong(wrong, cx);
                     view.show(model, cx);
                 });
                 (!is_whole).then_some(Mark::Incomplete)
             }
             Err(error) => {
-                if !self.say_stale(&path, (&name, &file), &error, cx) {
+                let is_stale = self.say_stale(&path, (&name, &file), &error, cx);
+                if !is_stale && self.ask_as_written(&error, cx) {
+                    return;
+                }
+                // Of the two, the one of what was tried is the first to put right.
+                self.making.take_refused();
+                if !is_stale {
                     let page = Said::of_error(&name, &path, file, &error);
                     let is_gone = error.is_not_there();
                     self.view.update(cx, |view, cx| {

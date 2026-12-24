@@ -181,6 +181,7 @@ impl ModelView {
             return;
         }
         let was_there = self.texturing.has_keys(window, cx)
+            || self.deciding.has_keys(window, cx)
             || self.panel.has_keys(window, cx)
             || self.changing.has_keys(window, cx);
         self.shut_textures(cx);
@@ -227,8 +228,9 @@ impl ModelView {
             }
         } else {
             self.parts.clear();
-            let is_on_page =
-                self.texturing.has_keys(window, cx) || self.scripting.has_keys(window, cx);
+            let is_on_page = self.texturing.has_keys(window, cx)
+                || self.scripting.has_keys(window, cx)
+                || self.deciding.has_keys(window, cx);
             self.shut_textures(cx);
             if is_on_page || self.panel.has_keys(window, cx) || self.changing.has_keys(window, cx) {
                 window.focus(&self.focus, cx);
@@ -280,6 +282,7 @@ impl ModelView {
             "enter" if self.texturing.is_in_list(window) => self.take_hot(window, cx),
             "escape" if self.leave_layer(window, cx) => {}
             "escape" if self.changing.has_keys(window, cx) => self.panel.focus(window, cx),
+            "escape" if self.deciding.has_keys(window, cx) => self.panel.focus(window, cx),
             "escape" if self.parts.on().is_some() => {
                 self.parts.clear();
                 cx.notify();
@@ -411,11 +414,13 @@ impl ModelView {
         // until it is whole.
         let (covered, page) = self.texture_page(window, cx);
         let parts = (covered < 1.0).then(|| {
+            let settings = self.settings(window, cx);
             let chosen = self.chosen_part(window, cx);
             div()
                 .size_full()
                 .flex()
                 .flex_col()
+                .children(settings)
                 .child(
                     div()
                         .relative()

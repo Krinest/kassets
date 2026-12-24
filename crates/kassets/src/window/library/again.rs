@@ -138,6 +138,7 @@ impl Library {
         }
         let mut all = moved_or_saved(changes);
         if changes.list_again || all.any(|path| is_texture(path)) {
+            self.making.repainted();
             let saved: Vec<PathBuf> = changes.changed.iter().cloned().collect();
             self.view
                 .update(cx, |view, cx| view.textures_changed(&saved, cx));
@@ -156,6 +157,9 @@ impl Library {
         self.count_exports(cx);
         // What a script that is running gives is of before.
         let has_script = moved_or_saved(changes).any(|path| is_script(path));
+        if has_script {
+            self.making.saved();
+        }
         if has_script || changes.list_again || has_begun {
             self.view.update(cx, |view, cx| view.scripts_changed(cx));
         }
@@ -200,12 +204,18 @@ impl Library {
         };
         let path = row.place.path.clone();
         let is_script = is_script(&path);
+        // It is asked for soon, with what was tried on it.
+        if self.making.is_due() {
+            return;
+        }
         if self.again.asked.is_some() && !(is_script && has_script) {
             // What is being read may be from before the change, or from after.
             self.again.is_due = true;
             return;
         }
-        self.loader.ask_again(folder, &path);
+        let with = self.with(&path, cx);
+        self.loader.ask_again(folder, &path, &with);
+        self.making.ask(&path, &with);
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
         }
@@ -214,6 +224,19 @@ impl Library {
         if is_script {
             self.tell_run(&path, cx);
         }
+    }
+
+    /// What a hand said since the loader began is being made now.
+    pub(super) fn goes_on(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.wanted().map(|row| row.place.path.clone()) else {
+            return;
+        };
+        self.again.asked.get_or_insert(Asked::Changed);
+        self.tell_run(&path, cx);
+    }
+
+    pub(super) fn is_awaiting(&self) -> bool {
+        self.again.asked.is_some()
     }
 
     /// The loader has answered. Whether this is an error that is not said yet.

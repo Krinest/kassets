@@ -5,6 +5,7 @@ use kassets_core::exports::{Checked, Export, Exports, Place};
 
 use super::keeping::the_only;
 use super::scripts::{a_box, scripts, trusted};
+use super::settings::STOOL;
 use super::*;
 
 /// A part of the model of [`a_box`].
@@ -374,4 +375,34 @@ fn only_a_script_that_runs_has_the_button(cx: &mut TestAppContext) {
     });
     bench.settle();
     assert!(!bench.sees("export-pill"));
+}
+
+#[gpui_kit::test]
+fn a_setting_that_is_tried_is_kept_to_be_exported(cx: &mut TestAppContext) {
+    let (mut bench, folder) = trusted(&[("stool.luau", STOOL)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    bench.exports();
+    let plain = width_of(&folder.join("stool.glb"));
+    bench.press("p");
+    bench.drags("width", &[0.4, 0.6]);
+    let (wide, tried) = (bench.width(), bench.choices());
+    assert!(wide > plain);
+    // The script is what it was, and so is its export.
+    assert_eq!(bench.exporting(), "Export");
+
+    bench.click("export-pill");
+    assert_eq!(bench.label("export-do"), "Keep and export");
+    bench.click("export-do");
+    bench.write("Wide");
+    bench.press("enter");
+    let kept = the_only(&folder.join("stool.luau"));
+    assert_eq!(kept.changes.choices(), &tried);
+    assert!((width_of(&folder.join("stool-wide.glb")) - wide).abs() < 1e-4);
+    assert!((width_of(&folder.join("stool.glb")) - plain).abs() < 1e-4);
+    assert!(
+        records(&folder)
+            .iter()
+            .all(|(_, it)| it.is_current == Ok(true))
+    );
 }

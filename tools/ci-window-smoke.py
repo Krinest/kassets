@@ -441,6 +441,17 @@ def exports_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def settings_dark(binary, folder, home, environment, mouse):
+    settings(binary, folder, home, environment, mouse)
+
+
+@scene
+def settings_light(binary, folder, home, environment, mouse):
+    with light(home):
+        settings(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def script_side_dark(binary, folder, home, environment, mouse):
     script_side(binary, folder, home, environment, mouse)
 
@@ -1411,6 +1422,108 @@ def followed(binary, folder, home, environment):
         window.is_idle()
 
 
+def crate(path):
+    """A box with more settings than a panel holds, and names that are too long for it."""
+    woods = ["raw pine", "oiled oak", "smoked oak", "walnut", "black ash", "a wood nobody has heard of"]
+    choices = ", ".join(f"'{wood}'" for wood in woods)
+    long = "a_name_" + "that_goes_on_" * 7
+    lines = [
+        f"ka.choice('wood', 'walnut', {{ {choices} }})",
+        f"ka.length('{long}', 0.4, {{ min = 0.2, max = 0.8 }})",
+        "ka.number('seed', 7, { min = 0, max = 1000000 })",
+        "ka.whole('slats', 5)",
+    ]
+    lines += [
+        f"ka.length('slat_{at}', 0.02, {{ min = 0.01, max = 0.05, group = 'Slats {at // 6 + 1}' }})"
+        for at in range(36)
+    ]
+    make = f"make = function(s)\nreturn ka.part('crate', {{ ka.box(s.{long}, 0.3, 0.3) }})\nend"
+    settings = ",\n".join(lines)
+    path.write_text(f"return ka.model({{ version = 1, settings = {{\n{settings} }},\n{make} }})\n")
+
+
+def settings(binary, folder, home, environment, mouse, theme=""):
+    """Drags a setting of the chair, takes its armrests away, then opens a choice of another script."""
+    opened = pathlib.Path(home, "settings")
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    for name in ["chair.luau", "caster.luau"]:
+        shutil.copy(ASSETS / "demo" / name, opened / name)
+    crate(opened / "crate.luau")
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    before = {path: path.read_bytes() for path in opened.glob("*.*") if path.is_file()}
+    # The lines of the chair, under the head of the panel and the title of the settings: a line is 31
+    # high, the name of a group 26.
+    top = 163
+    width, arms = top + 26 + 15, top + 3 * 26 + 5 * 31 + 15
+    line = WIDTH - PANEL + 100
+    with Kassets(binary, folder, environment, opened) as window:
+        window.key("Down")
+        for y in range(440, 600, 12):
+            click(mouse, COLUMN + (WIDTH - COLUMN) // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("the chair", 60, window.drawn)
+        window.model(f"settings-first{theme}")
+        window.key("Return")
+        window.shot(f"settings-tab{theme}")
+        window.key("p")
+        written = window.shot(f"settings-written{theme}")
+        window.is_idle()
+
+        mouse.move(line + 30, width)
+        mouse.left(1)
+        for step in range(8):
+            mouse.move(line + 30 + 6 * step, width)
+            time.sleep(0.1)
+        start, drawn = time.monotonic(), len(window.drawn())
+        mouse.move(line + 85, width)
+        until("the shape under the hand", 60, lambda: len(window.drawn()) > drawn)
+        print(f"a setting that is dragged: {time.monotonic() - start:.1f} s to the next picture")
+        time.sleep(2)
+        window.shot(f"settings-held{theme}")
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(2)
+        wide = window.shot(f"settings-changed{theme}")
+        window.is_idle()
+        changed = difference(written, wide, 0)
+        print(f"a wider chair: {changed:.1%} of the window changed")
+        trials = [path.read_text() for path in pathlib.Path(home, "kassets/trials").glob("*.toml")]
+        if changed < 0.01 or not any("width = " in trial for trial in trials):
+            fail("the model does not follow the setting")
+        if any(path.read_bytes() != text for path, text in before.items()):
+            fail("a setting is written in the script")
+
+        click(mouse, line + 15, arms)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(3)
+        window.shot(f"settings-grey{theme}")
+        # A part folds them. Each key waits for what the one before it changed.
+        for key in ["Escape", "Down", "Down"]:
+            window.key(key)
+            window.shot(f"settings-folded{theme}")
+        window.is_idle()
+
+        # Back in the library, the script with many settings.
+        window.key("Prior", "ctrl")
+        window.shot(f"settings-library{theme}")
+        window.key("Down")
+        window.shot(f"settings-library{theme}")
+        window.key("Return")
+        window.shot(f"settings-many{theme}")
+        click(mouse, line + 60, top + 15)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"settings-choice{theme}")
+        window.key("Escape")
+        window.shot(f"settings-many-again{theme}")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 def scripts(binary, folder, home, environment, mouse, theme=""):
     """The first model that a script makes, then what is wrong with some."""
     opened = pathlib.Path(home, "workshop")
@@ -2017,6 +2130,7 @@ GROUPS = {
         changes_dark,
         history_dark,
         exports_dark,
+        settings_dark,
         thousands,
         long_folders_dark,
         list_and_grid,
@@ -2031,6 +2145,7 @@ GROUPS = {
         glides_light,
         changes_light,
         history_light,
+        settings_light,
         kept_light,
         variants_light,
         exports_light,

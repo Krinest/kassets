@@ -273,10 +273,15 @@ fn named(name: &'static str, id: &'static str) -> Div {
 impl Library {
     /// The loader has answered for a script, or for a file, which has no exports.
     pub(super) fn may_export(&mut self, path: &Path, is_untrusted: bool, cx: &mut Context<Self>) {
+        let exporting = &mut self.exporting;
+        let was_trusted = exporting.is_trusted;
         if is_script(path) {
-            self.exporting.is_trusted = !is_untrusted;
+            exporting.is_trusted = !is_untrusted;
         }
-        self.count_exports(cx);
+        // A setting that is dragged gives many models of one script: its exports are what they were.
+        if exporting.of.as_deref() != Some(path) || exporting.is_trusted != was_trusted {
+            self.count_exports(cx);
+        }
     }
 
     /// Looks at the exports of the script that is chosen, on the disk. No script is run.

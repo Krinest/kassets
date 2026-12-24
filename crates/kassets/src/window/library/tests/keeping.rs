@@ -58,7 +58,6 @@ impl Bench {
         self.click(&row_of(variant));
     }
 
-    /// The watch says that something was written among the variants.
     /// How many rows of the list of the parts have a dot.
     fn dots(&mut self) -> usize {
         self.cx.update(|window, _| {
@@ -68,6 +67,7 @@ impl Bench {
         })
     }
 
+    /// The watch says that something was written among the variants.
     fn variants_changed(&mut self) {
         self.changed(&watch::Changes {
             variants: true,

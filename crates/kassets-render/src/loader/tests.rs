@@ -108,7 +108,7 @@ impl Bench {
         if !path.exists() {
             fs::write(&path, name).unwrap();
         }
-        self.loader.ask(&self.folder, &path);
+        self.loader.ask(&self.folder, &path, &With::default());
     }
 
     /// Asks for a model and waits until its reading begins.
@@ -171,7 +171,8 @@ impl Bench {
 
     /// Asks after a change. Whether the model was read, whatever that gave.
     fn is_read_again(&self, folder: &Folder, name: &str) -> bool {
-        self.loader.ask_again(folder, &self.path(name));
+        self.loader
+            .ask_again(folder, &self.path(name), &With::default());
         let _ = self.answer();
         self.begun.try_recv().is_ok()
     }
@@ -222,6 +223,7 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
         prepared,
         facts,
         places: Arc::new(Places::of(&Model::default())),
+        script: Scripted::default(),
     }
 }
 
@@ -323,7 +325,7 @@ fn a_model_seen_again_is_not_read_again() {
         bench.folder.clone(),
         Folder::open(&bench.path("inside")).unwrap(),
     ] {
-        bench.loader.ask(&folder, &inside);
+        bench.loader.ask(&folder, &inside, &With::default());
         assert_eq!(bench.given(), "lamp");
         assert_eq!(bench.next_begun(), "lamp");
     }
@@ -376,7 +378,9 @@ fn a_model_that_fails_is_only_read_again_once_it_changes() {
     assert_eq!(bench.error().what, "it is cut");
     assert_eq!(bench.next_begun(), "cut");
 
-    bench.loader.ask_again(&bench.folder, &bench.path("cut"));
+    bench
+        .loader
+        .ask_again(&bench.folder, &bench.path("cut"), &With::default());
     assert_eq!(bench.error().what, "it is cut");
     assert!(bench.nothing_begun());
     // Whoever asks for it by hand has a reason to.
@@ -386,7 +390,9 @@ fn a_model_that_fails_is_only_read_again_once_it_changes() {
 
     fs::write(bench.path("cut"), "whole again").unwrap();
     bench.gates.open("cut", End::Give(0));
-    bench.loader.ask_again(&bench.folder, &bench.path("cut"));
+    bench
+        .loader
+        .ask_again(&bench.folder, &bench.path("cut"), &With::default());
     assert_eq!(bench.given(), "cut");
 }
 
@@ -395,7 +401,9 @@ fn a_reading_begun_before_a_change_is_not_waited_for() {
     let bench = Bench::new(LARGE);
     bench.begin("chair");
     // A texture changed: the model itself is the same file.
-    bench.loader.ask_again(&bench.folder, &bench.path("chair"));
+    bench
+        .loader
+        .ask_again(&bench.folder, &bench.path("chair"), &With::default());
     assert_eq!(bench.next_begun(), "chair");
     bench.gates.open("chair", End::Give(0));
     assert_eq!(bench.given(), "chair");
@@ -524,7 +532,7 @@ fn a_real_model_is_read_and_measured() {
     };
     let loader = Loader::new(Limits::default(), LARGE, wake).unwrap();
 
-    loader.ask(&folder, &demo.join("chair.glb"));
+    loader.ask(&folder, &demo.join("chair.glb"), &With::default());
     woken.recv_timeout(TOO_LONG).unwrap();
     let chair = loader.take().unwrap().unwrap_or_else(|e| panic!("{e}"));
     assert!(chair.facts.triangles > 0);
@@ -538,7 +546,7 @@ fn a_real_model_is_read_and_measured() {
     assert!(least < memory && memory < 3 * least, "{memory} for {least}");
 
     let gone = demo.join("gone.glb");
-    loader.ask(&folder, &gone);
+    loader.ask(&folder, &gone, &With::default());
     woken.recv_timeout(TOO_LONG).unwrap();
     let error = of_file(loader.take().unwrap().err().unwrap());
     assert_eq!(error.file, gone);
@@ -558,7 +566,7 @@ fn a_model_is_read_again_when_its_correction_changes() {
     };
     let loader = Loader::new(Limits::default(), LARGE, wake).unwrap();
     let read = || {
-        loader.ask_again(&folder, &model);
+        loader.ask_again(&folder, &model, &With::default());
         woken.recv_timeout(TOO_LONG).unwrap();
         loader.take().unwrap().unwrap_or_else(|e| panic!("{e}"))
     };

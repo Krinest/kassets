@@ -64,7 +64,7 @@ pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Renderer, Uploader};
 pub use request::{Background, Filter, Light, Request};
 pub use scene::Scene;
-pub use script::{Scripts, ToWrite, Unread, Untrusted};
+pub use script::{Scripted, Scripts, ToWrite, Unread, Untrusted, With};
 pub use shot::{LONGEST_SIDE, SIDE, Viewpoint};
 pub use thumbnails::{Thumbnail, Thumbnails};
 pub use wardrobe::{Dressed, Wardrobe, Wrong};

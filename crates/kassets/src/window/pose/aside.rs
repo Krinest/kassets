@@ -139,6 +139,12 @@ impl Pose {
         }
     }
 
+    /// Its shape is another one: it glides out of what cuts it now.
+    pub(super) fn clear(&mut self, at: Moment) {
+        self.cover(self.aside.taken, true);
+        self.glide(PANEL, at);
+    }
+
     /// Is beside the same thing as another pose, at once.
     pub fn share_room(&mut self, other: &Self) {
         let taken = other.aside.taken;
@@ -225,6 +231,23 @@ impl Pose {
         let home = self.aside.home;
         let whole = end + self.aside.taken;
         last + home > end + CUT && last + home <= whole + CUT && first + home >= start - CUT
+    }
+
+    /// Whether all of the model is in the picture, the panel left aside.
+    pub(super) fn is_whole(&self) -> bool {
+        let camera = self.wanted();
+        let [right, up, back] = camera.axes();
+        let eye = camera.eye();
+        let seen = (camera.field_of_view.to_radians() / 2.0).tan();
+        let across = self.aside.home;
+        (0..8).all(|corner| {
+            let pick = |axis: usize| [self.bounds.min, self.bounds.max][corner >> axis & 1][axis];
+            let away = Vec3::new(pick(0), pick(1), pick(2)) - eye;
+            let half = -away.dot(back) * seen;
+            half > 0.0
+                && away.dot(up).abs() <= half
+                && (away.dot(right) + 2.0 * across * half).abs() <= half * self.aspect
+        })
     }
 
     /// The two sides of the box of what is there, from the middle of the picture of a camera. None
