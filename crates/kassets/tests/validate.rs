@@ -8,6 +8,9 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 use std::process::Stdio;
 
+use kassets_core::Folder;
+use kassets_core::changes::{Changes, Said, Settings, Target, Tint};
+use kassets_core::variants::Variants;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -322,4 +325,183 @@ warning: c.gltf
 3 models: 1 with errors, 1 with warnings, 1 right
 ";
     assert_eq!(text(&output.stdout), expected);
+}
+
+/// A change of each of these places.
+fn tinted<const N: usize>(targets: [Target; N]) -> Changes {
+    let mut changes = Changes::default();
+    for target in targets {
+        let settings = Settings {
+            tint: Some(Said::To(Tint([1, 2, 3]))),
+            ..Settings::default()
+        };
+        changes.put(target, settings);
+    }
+    changes
+}
+
+/// The variants of the project at `root`, which is made one.
+fn variants_of(root: &Path) -> Variants {
+    fs::create_dir_all(root.join("kassets/variants")).unwrap();
+    Variants::of(&Folder::open(root).unwrap()).unwrap()
+}
+
+fn part_gone(model: &Value) -> Vec<&Value> {
+    let findings = model["findings"].as_array().unwrap().iter();
+    findings.filter(|f| f["kind"] == "part_gone").collect()
+}
+
+#[test]
+fn validate_says_the_parts_a_variant_lost() {
+    let folder = folder(&[("seats/chair.gltf", right()), ("seats/stool.gltf", right())]);
+    let root = fs::canonicalize(folder.path()).unwrap();
+    let variants = variants_of(&root);
+    let chair = root.join("seats/chair.gltf");
+    let left = Target::Object("thing_left".into());
+    let old = tinted([Target::Model, left.clone()]);
+    variants.keep(&chair, "Old", &old).unwrap();
+    variants
+        .keep(&chair, "Blue", &tinted([Target::Model]))
+        .unwrap();
+
+    let output = run(&root, &["validate", ".", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let found = document(&output);
+    let counts = json!({"models": 2, "errors": 0, "warnings": 1, "right": 1});
+    assert_eq!(found["counts"], counts, "{found}");
+    let gone = part_gone(&found["models"][0]);
+    let message = "in the variant `Old`, the model does not have it any more: \
+        what is set on it is not drawn. It may be object `thing`";
+    let expected = json!({
+        "kind": "part_gone",
+        "place": "object `thing_left`",
+        "message": message,
+        "count": 1,
+    });
+    assert_eq!(gone, [&expected], "{found}");
+    assert_eq!(found["unread_variants"], json!([]));
+    assert_eq!(found["variants_without_model"], json!([]));
+    let said = text(&output.stderr);
+    assert!(
+        said.contains("warning: ./seats/chair.gltf: object `thing_left`: "),
+        "{said}"
+    );
+
+    // From a folder under the root of the project, and for the model alone.
+    for args in [
+        &["validate", "seats", "--json"][..],
+        &["validate", "seats/chair.gltf", "--json"],
+    ] {
+        let found = document(&run(&root, args));
+        assert_eq!(part_gone(&found["models"][0]).len(), 1, "{args:?}: {found}");
+    }
+    let report = text(&run(&root, &["validate", "."]).stdout);
+    assert!(
+        report.contains("warning: seats/chair.gltf\n  object `thing_left`: "),
+        "{report}"
+    );
+
+    // Very many of them: the text is cut, and the JSON has them all.
+    let mut many = Changes::default();
+    for index in 0..100 {
+        let settings = Settings {
+            tint: Some(Said::To(Tint([1, 2, 3]))),
+            ..Settings::default()
+        };
+        many.put(Target::Material(format!("lost_{index:03}")), settings);
+    }
+    variants.keep(&chair, "Many", &many).unwrap();
+    let output = run(&root, &["validate", "."]);
+    let report = text(&output.stdout);
+    let lines = report
+        .lines()
+        .filter(|l| l.contains("the model does not have it"));
+    assert_eq!(lines.count(), 40, "{report}");
+    assert!(
+        report.contains("  … 61 more parts gone, all listed with --json\n"),
+        "{report}"
+    );
+    let found = document(&run(&root, &["validate", ".", "--json"]));
+    assert_eq!(part_gone(&found["models"][0]).len(), 101, "{found}");
+}
+
+#[test]
+fn a_variant_that_is_not_understood_is_said_once() {
+    let folder = folder(&[("a.gltf", right()), ("b.gltf", right())]);
+    let root = fs::canonicalize(folder.path()).unwrap();
+    variants_of(&root);
+    let damaged = root.join("kassets/variants/broken.toml");
+    fs::write(&damaged, "<<<<<<< HEAD\n").unwrap();
+    // Its first lines are right: it is found only when the model is checked.
+    let late = "name = \"Late\"\nmodel = \"a.gltf\"\n";
+    let more = format!("#{}\n", "x".repeat(70_000));
+    let late = format!("{late}{more}<<<<<<< HEAD\n");
+    fs::write(root.join("kassets/variants/late.toml"), late).unwrap();
+
+    for (args, files) in [
+        (&["validate", "."][..], 2),
+        (&["validate", "a.gltf"], 2),
+        // The one of another model is not opened.
+        (&["validate", "b.gltf"], 1),
+    ] {
+        let output = run(&root, args);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let report = text(&output.stdout);
+        let broken = report.matches("kassets/variants/broken.toml").count();
+        assert_eq!(broken, 1, "{args:?}: {report}");
+        assert_eq!(report.matches(".toml").count(), files, "{args:?}: {report}");
+
+        let output = run(&root, &[args, &["--json"]].concat());
+        let found = document(&output);
+        let unread = found["unread_variants"].as_array().unwrap();
+        assert_eq!(unread.len(), files, "{args:?}: {found}");
+        assert_eq!(unread[0]["file"], "kassets/variants/broken.toml");
+        let said = text(&output.stderr);
+        assert_eq!(said.matches("broken.toml").count(), 1, "{said}");
+    }
+}
+
+#[test]
+fn a_variant_whose_model_is_gone_is_said() {
+    let folder = folder(&[("seats/chair.gltf", right()), ("lamps/lamp.gltf", right())]);
+    let root = fs::canonicalize(folder.path()).unwrap();
+    let variants = variants_of(&root);
+    let chair = root.join("seats/chair.gltf");
+    let kept = variants
+        .keep(&chair, "Old", &tinted([Target::Model]))
+        .unwrap();
+    fs::remove_file(&chair).unwrap();
+    let file = format!("kassets/variants/{}.toml", kept.file);
+
+    for (opened, model) in [(".", "seats/chair.gltf"), ("seats", "chair.gltf")] {
+        let output = run(&root, &["validate", opened, "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let found = document(&output);
+        let gone = json!([{"name": "Old", "file": file, "model": model}]);
+        assert_eq!(found["variants_without_model"], gone, "{found}");
+        // It is not a model: nothing is counted for it.
+        assert_eq!(found["counts"]["warnings"], 0, "{found}");
+        let said = text(&output.stderr);
+        assert!(said.contains(&file), "{said}");
+
+        let report = text(&run(&root, &["validate", opened]).stdout);
+        let line =
+            format!("warning: {file}: the model of the variant `Old` is not there: {model}\n");
+        assert!(report.contains(&line), "{report}");
+    }
+
+    // What is checked does not hold its model.
+    for args in [
+        &["validate", "lamps", "--json"][..],
+        &["validate", "lamps/lamp.gltf", "--json"],
+    ] {
+        let output = run(&root, args);
+        let found = document(&output);
+        assert_eq!(
+            found["variants_without_model"],
+            json!([]),
+            "{args:?}: {found}"
+        );
+        assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    }
 }
