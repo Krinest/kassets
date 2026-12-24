@@ -20,6 +20,7 @@ pub mod state;
 mod textures;
 #[cfg(target_os = "linux")]
 pub mod watch;
+pub mod zones;
 
 use std::path::Path;
 use std::time::Duration;
