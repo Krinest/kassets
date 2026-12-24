@@ -15,6 +15,8 @@ const SMOOTH: f64 = 0.766_044_443_118_978;
 /// The sine of 50 degrees. Where a skin closes in by more, it is looked at from its end. At 45, the
 /// middle of a round edge would be on either side by chance.
 const FLAT: f64 = 0.766_044_443_118_978;
+/// In how many places a function is looked at, to know whether it mirrors.
+const PLACES: usize = 8;
 
 /// The rings, and what is known of them that their points do not say.
 #[derive(Clone, Debug)]
@@ -26,6 +28,10 @@ pub(super) struct Skin {
     round_rings: Vec<bool>,
     round_sides: Vec<bool>,
     ends: [End; 2],
+    /// Whether an end is a hole. Otherwise the volume says which side is the outside.
+    is_open: bool,
+    /// As [`Skin::outside`] gives it, once it is known.
+    outside: Option<f64>,
 }
 
 /// A shape as it is drawn, and the skin it comes from.
@@ -111,6 +117,8 @@ impl Skin {
             round_rings,
             round_sides,
             ends: [End::Open, End::Open],
+            is_open: false,
+            outside: None,
         };
         let last = skin.rings() - 1;
         let mut pairs = skin.ring(0).iter().zip(skin.ring(last));
@@ -119,9 +127,13 @@ impl Skin {
         if !is_loop {
             if !matches!(open, Open::Start | Open::Both) {
                 skin.ends[0] = caps::close(skin.ring(0))?;
+            } else if caps::rim(skin.ring(0)).is_some() {
+                skin.is_open = true;
             }
             if !matches!(open, Open::End | Open::Both) {
                 skin.ends[1] = caps::close(skin.ring(last))?;
+            } else if caps::rim(skin.ring(last)).is_some() {
+                skin.is_open = true;
             }
         }
         Ok(skin)
@@ -162,12 +174,67 @@ impl Skin {
                 *centre = function(*centre)?;
             }
         }
+        let outside = self.outside.filter(|_| self.is_open);
+        let outside = outside.and_then(|outside| self.outside_after(outside, &grid, function));
         Ok(Self {
             grid,
             ends,
+            is_open: self.is_open,
+            outside,
             round_rings: self.round_rings.clone(),
             round_sides: self.round_sides.clone(),
         })
+    }
+
+    /// The outside of an open skin once a function gave `grid`: that of before, or the other side when
+    /// the function mirrors. The points of the skin cannot tell: a dome that is bent into a bowl has
+    /// those of the dome in a mirror. So the function is asked for a point beside the skin, here and
+    /// there. None when it mirrors in one place and not in another, or when nothing tells: it flattens,
+    /// or fails beside the skin, which is no error as nobody asked for that point.
+    fn outside_after<E>(
+        &self,
+        outside: f64,
+        grid: &[DVec3],
+        mut function: impl FnMut(DVec3) -> Result<DVec3, E>,
+    ) -> Option<f64> {
+        let (rings, sides) = (self.rings(), self.sides());
+        let mut known = None;
+        for place in 0..PLACES {
+            // All along it, and all around by steps of three eighths.
+            let ring = (2 * place + 1) * (rings - 1) / (2 * PLACES);
+            let side = place * 3 % PLACES * sides / PLACES;
+            let next = (side + 1) % sides;
+            let [a, b] = [side, next].map(|side| ring * sides + side);
+            let [c, d] = [b + sides, a + sides];
+            let area = |grid: &[DVec3]| (grid[c] - grid[a]).cross(grid[d] - grid[b]);
+            let before = area(&self.grid);
+            if before.length() < NEAR * NEAR {
+                continue;
+            }
+            // Less than the quad is wide, or a bend would not be seen as one. Out of the shape first.
+            let out = before.normalize() * (outside * before.length().sqrt() / 4.0);
+            let asked = [(1.0, out), (-1.0, -out)]
+                .into_iter()
+                .find_map(|(way, step)| {
+                    let to = function(self.grid[a] + step).ok()?;
+                    Some((to - grid[a]) * way)
+                });
+            let Some(out) = asked else {
+                continue;
+            };
+            let after = area(grid);
+            let kept = after.dot(out) * outside;
+            let size = out.length().max(after.length().sqrt());
+            // A shape that is so flat has no side left.
+            if kept.abs() <= 1e-6 * after.length() * size {
+                continue;
+            }
+            let now = outside * kept.signum();
+            if *known.get_or_insert(now) != now {
+                return None;
+            }
+        }
+        known
     }
 
     /// For each point, the first of those that are in the same place, around it or on the next ring.
@@ -197,8 +264,11 @@ impl Skin {
     }
 
     /// 1 when the outside is where the rings turn anticlockwise seen from the last one, -1 when it
-    /// is the other side. An open end is closed for that.
+    /// is the other side. An open end is closed for that, when nothing said it before.
     fn outside(&self) -> Result<f64, Refusal> {
+        if let Some(outside) = self.outside {
+            return Ok(outside);
+        }
         let (rings, sides) = (self.rings(), self.sides());
         let centre = caps::middle(self.grid.iter().copied());
         let (mut volume, mut area) = (0.0, 0.0);
@@ -232,8 +302,9 @@ impl Skin {
         Ok(volume.signum())
     }
 
-    pub fn dress(self) -> Result<Geometry, Refusal> {
+    pub fn dress(mut self) -> Result<Geometry, Refusal> {
         let outside = self.outside()?;
+        self.outside = Some(outside);
         let one = self.welded();
         let mut dressing = Dressing {
             points: self.grid.clone(),

@@ -226,7 +226,7 @@ two. What is done is done in the order it is written.
   the last point is not looked at.
 - **Faces are smooth under 40 degrees**, and sharp above, weighted by their area. What a radius made round
   is always smooth, as is what is `turned` without `sides`. The outside is found by the volume: nobody
-  thinks of the way a ring turns.
+  thinks of the way a ring turns. A skin that is left open [keeps its own](#the-outside-of-an-open-skin).
 - **The picture is in metres on every shape**, so `pattern = 0.128` is 12.8 cm on the seat and on the
   armrest. After `:warp`, it is laid again on the shape as it became.
 - **A number that makes nothing is an error**, and is never replaced by another one: a radius larger than
@@ -261,6 +261,24 @@ In Rust, `kassets_core::solids`. Every one of them is a skin over rings.
 | `ring` | 64 points, 20 in light, closer to each other in the corners: rings of any size match. `soft` goes from 1 to 100. `taper` is the share by which it is wider in front |
 | Size | A side is 0.01 mm at least, a number 1,000 km at most. Points of a ring under 0.002 mm apart are one |
 | Budget | 2,000,000 triangles and 1 GiB for what a run makes, taken before each shape is made. A shape that is thrown away does not give them back |
+
+#### The outside of an open skin
+
+**A closed shape holds a volume, whose sign says which side is out**, before `:warp` as after it. An open one
+holds none: it is closed flat, from the middle of each hole to its rim, for that sign to be read.
+
+- **That is right when it is made**, as long as the skin does not cross the flat piece that closes it. So it is for
+  rings that are flat, as those of `ka.ring`, when the skin stays on one side of its hole. When the rim itself is
+  bent more than the skin rises over it, nothing in its points says which side was meant: make it flat, then
+  `:warp` it, or leave it closed.
+- **`:warp` keeps that side.** A function that bends, stretches or turns leaves it out, however far it goes. One
+  that mirrors turns the triangles, and the outside stays out. Bent then mirrored is also seen.
+- **The function tells, not the points**: a dome bent into a bowl has the points of the dome in a mirror. So for an
+  open skin it is asked for up to 8 points more, beside the skin, after all the others. One that fails there is asked
+  on the other side, and it is never an error. `math.random` in such a function is called as many times more.
+- **When these places do not agree**, or none of them tells, the sign of the volume is read again: the function
+  mirrors one half only, flattens the skin onto a sheet, or knows no point beside it. Then the side may be the wrong
+  one. A skin flattened to no thickness is refused.
 
 **How the picture lies.** Where the skin goes along, the picture goes round it, up along the rings. Where it
 closes in by more than 50 degrees, and on the ends, it is laid flat, its right as near as it can be to +X. It

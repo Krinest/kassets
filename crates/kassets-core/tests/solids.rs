@@ -1021,7 +1021,7 @@ fn the_same_numbers_give_the_same_bits() {
     // When this fails, the scripts give other models than before: raise `MADE_BY`, for the exports to be
     // out of date, and write both here.
     assert!(
-        (MADE_BY, hash) == (1, 0x5d8f_80c5_7062_2668),
+        (MADE_BY, hash) == (2, 0x5d8f_80c5_7062_2668),
         "it is now ({MADE_BY}, {hash:#018x})"
     );
 }
