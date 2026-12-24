@@ -66,6 +66,14 @@ impl Trial {
         }
     }
 
+    /// Gives up the gesture under way: all is as it was before [`Self::begin`], and nothing of it
+    /// is in the history. What was undone before it can still be done again.
+    pub fn give_up(&mut self) {
+        for (target, was) in self.gesture.take().into_iter().flatten() {
+            self.changes.put(target, was);
+        }
+    }
+
     /// Gives a setting to some places, and to all that is inside: what was said there of that
     /// setting goes away, so that what is touched is what changes. A material that is changed
     /// wherever it is also changes in the objects that said otherwise as a whole.
@@ -73,7 +81,7 @@ impl Trial {
     /// What the model says already is no difference: nothing is kept that changes nothing. A place
     /// the model does not have is left alone.
     pub fn set(&mut self, places: &Places, targets: &[Target], setting: Setting) {
-        self.in_one_step(|trial| trial.say(places, targets, setting));
+        self.in_one_step(|trial| trial.say(places, targets, &setting));
     }
 
     /// Puts one setting back as the model says it.
@@ -118,7 +126,7 @@ impl Trial {
             return false;
         };
         for (target, (was, _)) in &step {
-            self.changes.put(target.clone(), *was);
+            self.changes.put(target.clone(), was.clone());
         }
         self.undone.push(step);
         true
@@ -131,7 +139,7 @@ impl Trial {
             return false;
         };
         for (target, (_, is)) in &step {
-            self.changes.put(target.clone(), *is);
+            self.changes.put(target.clone(), is.clone());
         }
         self.done.push_back(step);
         true
@@ -160,7 +168,7 @@ impl Trial {
         self.changes.put(target, settings);
     }
 
-    fn say(&mut self, places: &Places, targets: &[Target], setting: Setting) {
+    fn say(&mut self, places: &Places, targets: &[Target], setting: &Setting) {
         let found = targets.iter().filter_map(|it| Some((it, places.find(it)?)));
         let found: Vec<(&Target, Place)> = found.collect();
         let only: Vec<Place> = found.iter().map(|&(_, place)| place).collect();
@@ -172,17 +180,18 @@ impl Trial {
             let place = places.find(target);
             place.is_some_and(|place| places.is_in(&cover, place))
         });
-        let inside: Vec<(Target, Settings)> = inside.map(|(it, is)| (it.clone(), *is)).collect();
+        let inside: Vec<(Target, Settings)> =
+            inside.map(|(it, is)| (it.clone(), is.clone())).collect();
         for (target, settings) in inside {
             self.put(target, settings.without(setting));
         }
 
-        let in_model = places.everywhere(|piece| places.plain(piece, setting) != setting);
+        let in_model = places.everywhere(|piece| places.plain(piece, setting) != *setting);
         let wanted = |place| {
             if places.is_so(&in_model, place) {
                 setting.as_opened()
             } else {
-                setting
+                setting.clone()
             }
         };
         let looks = places.looks(&self.changes);

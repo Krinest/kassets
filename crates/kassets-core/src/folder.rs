@@ -12,11 +12,10 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use percent_encoding::percent_decode_str;
 
-use crate::is_model;
-
 use crate::textures::Index;
+use crate::{is_model, is_texture};
 
-/// How many files are looked at before those that are models are given: each may be a question to a
+/// How many files are looked at before those that are wanted are given: each may be a question to a
 /// network disk.
 const AT_ONCE: usize = 500;
 
@@ -69,9 +68,9 @@ struct Step {
     cut: bool,
 }
 
-/// Models of the opened folder.
+/// Models, or textures, of the opened folder.
 #[derive(Debug, Default)]
-pub struct Models {
+pub struct Files {
     /// Their paths, sorted.
     pub files: Vec<PathBuf>,
     /// The folders that could not be read: what they hold is not listed.
@@ -79,6 +78,8 @@ pub struct Models {
     /// The folder is too large or too deep: some of it was not seen.
     pub cut: bool,
 }
+
+pub type Models = Files;
 
 /// Why a file of the folder is not read.
 #[derive(Debug)]
@@ -109,6 +110,19 @@ impl fmt::Display for FolderError {
             }
             Self::Io(error) => write!(f, "the file cannot be read: {error}"),
         }
+    }
+}
+
+impl Files {
+    fn all_of(parts: impl Iterator<Item = Self>) -> Self {
+        let mut all = Self::default();
+        for some in parts {
+            all.files.extend(some.files);
+            all.unread.extend(some.unread);
+            all.cut |= some.cut;
+        }
+        all.files.sort();
+        all
     }
 }
 
@@ -198,36 +212,40 @@ impl Folder {
     /// Every model under the folder. A linked folder is not followed, a hidden one is not entered,
     /// and a link that leads out of the folder is left out.
     pub fn models(&self) -> Models {
-        let mut all = Models::default();
-        for some in self.models_as_read() {
-            all.files.extend(some.files);
-            all.unread.extend(some.unread);
-            all.cut |= some.cut;
-        }
-        all.files.sort();
-        all
+        Files::all_of(self.models_as_read())
+    }
+
+    /// Every texture under the folder, in the same way. No picture is opened.
+    pub fn textures(&self) -> Files {
+        Files::all_of(self.textures_as_read())
     }
 
     /// The same models, a few at a time while the folders are read, the nearest first. Something
     /// is given for each folder, a model or not: whoever asks can stop there.
     pub fn models_as_read(&self) -> impl Iterator<Item = Models> {
+        self.files_as_read(is_model)
+    }
+
+    /// The textures, given as the models are. Both are listed from the disk once.
+    pub fn textures_as_read(&self) -> impl Iterator<Item = Files> {
+        self.files_as_read(is_texture)
+    }
+
+    fn files_as_read(&self, is_wanted: fn(&Path) -> bool) -> impl Iterator<Item = Files> {
         self.steps(&self.root).flat_map(move |step| {
             let mut unread = Vec::from_iter(step.unread);
             let parts = step.listing.files.len().div_ceil(AT_ONCE).max(1);
             (0..parts).map(move |part| {
                 let files = step.listing.files.iter().skip(part * AT_ONCE);
-                let files = files.take(AT_ONCE).filter(|file| self.holds_model(file));
-                Models {
+                let files = files.take(AT_ONCE).filter(|file| is_wanted(file));
+                let files = files.filter(|file| !self.leaves_out(file));
+                Files {
                     files: files.cloned().collect(),
                     unread: mem::take(&mut unread),
                     cut: step.cut,
                 }
             })
         })
-    }
-
-    fn holds_model(&self, file: &Path) -> bool {
-        is_model(file) && !self.leaves_out(file)
     }
 
     /// Whether an entry that is not a folder is no file of this one. A link to a folder is listed as

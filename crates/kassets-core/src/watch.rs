@@ -25,7 +25,7 @@ use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
 
 use crate::folder::{Folder, is_hidden, listing_of};
 use crate::is_model;
-use crate::textures::PICTURES;
+use crate::roles::PICTURES;
 
 /// How long without a change, and with sizes that no longer move, before it is told. Longer than
 /// the pauses of an export that writes in several times, short enough to seem at once.

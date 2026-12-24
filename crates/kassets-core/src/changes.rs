@@ -18,6 +18,7 @@
 mod looks;
 pub mod text;
 mod trial;
+mod worn;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -26,6 +27,7 @@ use glam::Vec3;
 
 pub use looks::{Look, Looks, Piece, Places};
 pub use trial::Trial;
+pub use worn::{TextureFile, Worn};
 
 /// What a change is on, by the names `ka inspect` gives. They are ordered from the widest to the
 /// most precise.
@@ -119,6 +121,27 @@ impl Share {
     }
 }
 
+/// How long the pattern of a texture is, in metres and to the millimetre, up to a kilometre.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Length(u32);
+
+impl Length {
+    /// None out of a millimetre to a kilometre, and for what is not a number.
+    pub fn new(metres: f32) -> Option<Self> {
+        let millimetres = (f64::from(metres) * 1000.0).round();
+        let inside = (1.0..=1_000_000.0).contains(&millimetres);
+        inside.then(|| Self(millimetres as u32))
+    }
+
+    pub fn get(self) -> f32 {
+        self.exact() as f32
+    }
+
+    fn exact(self) -> f64 {
+        f64::from(self.0) / 1000.0
+    }
+}
+
 /// What a place says of a setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Said<T> {
@@ -140,8 +163,13 @@ impl<T> Said<T> {
 /// One setting, and what is said of it.
 ///
 /// Roughness and metal take the place of the number of the material, which multiplies its picture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// A texture takes the place of all the pictures of the material. The size of its pattern is said
+/// apart: it stays when the texture changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Setting {
+    Texture(Said<Worn>),
+    Pattern(Said<Length>),
     Tint(Said<Tint>),
     Roughness(Said<Share>),
     Metallic(Said<Share>),
@@ -149,8 +177,10 @@ pub enum Setting {
 
 impl Setting {
     /// The same setting, as the model says it.
-    pub fn as_opened(self) -> Self {
+    pub fn as_opened(&self) -> Self {
         match self {
+            Self::Texture(_) => Self::Texture(Said::AsOpened),
+            Self::Pattern(_) => Self::Pattern(Said::AsOpened),
             Self::Tint(_) => Self::Tint(Said::AsOpened),
             Self::Roughness(_) => Self::Roughness(Said::AsOpened),
             Self::Metallic(_) => Self::Metallic(Said::AsOpened),
@@ -159,8 +189,10 @@ impl Setting {
 }
 
 /// What one place says. What is absent is left to the wider ones, and then to the model.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Settings {
+    pub texture: Option<Said<Worn>>,
+    pub pattern: Option<Said<Length>>,
     pub tint: Option<Said<Tint>>,
     pub roughness: Option<Said<Share>>,
     pub metallic: Option<Said<Share>>,
@@ -173,8 +205,10 @@ impl Settings {
     }
 
     /// What is said of the same setting as this one.
-    pub fn like(&self, setting: Setting) -> Option<Setting> {
+    pub fn like(&self, setting: &Setting) -> Option<Setting> {
         match setting {
+            Setting::Texture(_) => self.texture.clone().map(Setting::Texture),
+            Setting::Pattern(_) => self.pattern.map(Setting::Pattern),
             Setting::Tint(_) => self.tint.map(Setting::Tint),
             Setting::Roughness(_) => self.roughness.map(Setting::Roughness),
             Setting::Metallic(_) => self.metallic.map(Setting::Metallic),
@@ -183,6 +217,8 @@ impl Settings {
 
     pub fn with(mut self, setting: Setting) -> Self {
         match setting {
+            Setting::Texture(texture) => self.texture = Some(texture),
+            Setting::Pattern(pattern) => self.pattern = Some(pattern),
             Setting::Tint(tint) => self.tint = Some(tint),
             Setting::Roughness(roughness) => self.roughness = Some(roughness),
             Setting::Metallic(metallic) => self.metallic = Some(metallic),
@@ -191,8 +227,10 @@ impl Settings {
     }
 
     /// Without what is said of the same setting as this one.
-    pub fn without(mut self, setting: Setting) -> Self {
+    pub fn without(mut self, setting: &Setting) -> Self {
         match setting {
+            Setting::Texture(_) => self.texture = None,
+            Setting::Pattern(_) => self.pattern = None,
             Setting::Tint(_) => self.tint = None,
             Setting::Roughness(_) => self.roughness = None,
             Setting::Metallic(_) => self.metallic = None,
@@ -201,8 +239,10 @@ impl Settings {
     }
 
     /// What is said here, and by a wider place where nothing is.
-    fn over(self, wider: Self) -> Self {
+    fn over(self, wider: &Self) -> Self {
         Self {
+            texture: self.texture.or_else(|| wider.texture.clone()),
+            pattern: self.pattern.or(wider.pattern),
             tint: self.tint.or(wider.tint),
             roughness: self.roughness.or(wider.roughness),
             metallic: self.metallic.or(wider.metallic),
@@ -230,7 +270,7 @@ impl Changes {
     }
 
     pub fn get(&self, target: &Target) -> Settings {
-        self.by_target.get(target).copied().unwrap_or_default()
+        self.by_target.get(target).cloned().unwrap_or_default()
     }
 
     /// All that a place says, as it is given. The whole model is never hidden: there would be

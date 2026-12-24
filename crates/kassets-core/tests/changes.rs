@@ -1,14 +1,17 @@
 //! What is changed on a model: which change wins, the history, a model exported again, the text.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 
-use kassets_core::Model;
 use kassets_core::changes::text::{self, MOST_BYTES, TextError, Unknown};
 use kassets_core::changes::{
-    Changes, Look, Looks, Piece, Places, Said, Setting, Settings, Share, Target, Tint, Trial,
+    Changes, Length, Look, Looks, Piece, Places, Said, Setting, Settings, Share, Target,
+    TextureFile, Tint, Trial, Worn,
 };
 use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::model::{Material, Mesh, Part, Surface};
+use kassets_core::model::{Channel, Material, Mesh, Part, Surface};
+use kassets_core::{Folder, Model, Role};
 
 // ---------------------------------------------------------------- a model made by hand
 
@@ -108,6 +111,19 @@ fn tint(color: [u8; 3]) -> Setting {
     Setting::Tint(Said::To(Tint(color)))
 }
 
+fn pattern(metres: f32) -> Setting {
+    Setting::Pattern(Said::To(Length::new(metres).unwrap()))
+}
+
+fn worn(files: &[(Role, &str)]) -> Worn {
+    let files = files.iter().map(|&(role, file)| (role, file.into()));
+    Worn::inside(&files.collect()).unwrap()
+}
+
+fn texture(files: &[(Role, &str)]) -> Setting {
+    Setting::Texture(Said::To(worn(files)))
+}
+
 fn only(setting: Setting) -> Settings {
     Settings::default().with(setting)
 }
@@ -165,7 +181,7 @@ fn the_most_precise_change_wins() {
         tint: Some(Tint([1, 2, 3])),
         roughness: Some(share(0.4)),
         metallic: Some(share(0.5)),
-        hidden: false,
+        ..Look::default()
     };
     assert_eq!(look, expected);
 
@@ -366,6 +382,50 @@ fn one_gesture_is_one_step() {
 }
 
 #[test]
+fn a_gesture_given_up_leaves_nothing() {
+    let places = Places::of(&chair());
+    let mut trial = Trial::default();
+    let metal_everywhere = [material("Metal")];
+    trial.set(&places, &[object("chair/frame")], rough(0.4));
+    trial.set(
+        &places,
+        &metal_everywhere,
+        texture(&[(Role::Colour, "kept.png")]),
+    );
+    trial.set(&places, &metal_everywhere, rough(0.2));
+    assert!(trial.undo());
+    let before = trial.changes().clone();
+
+    // The pointer goes over a hundred textures, then leaves.
+    trial.begin();
+    for index in 0..100 {
+        let file = format!("wood/{index}.png");
+        trial.set(
+            &places,
+            &metal_everywhere,
+            texture(&[(Role::Colour, file.as_str())]),
+        );
+        trial.set(&places, &metal_everywhere, pattern(0.5));
+        trial.set(&places, &[object("chair")], rough(0.9));
+    }
+    assert_ne!(trial.changes(), &before);
+    trial.give_up();
+    assert_eq!(trial.changes(), &before);
+
+    // What was undone can still be done again, and no step was added before it.
+    assert!(trial.can_redo() && trial.redo());
+    assert!(trial.undo() && trial.undo() && trial.undo() && !trial.can_undo());
+    assert!(trial.changes().is_empty());
+
+    // Without a gesture there is nothing to give up; a change made after one is a step again.
+    trial.set(&places, &metal_everywhere, rough(0.1));
+    let after = trial.changes().clone();
+    trial.give_up();
+    assert_eq!(trial.changes(), &after);
+    assert!(trial.undo() && trial.changes().is_empty());
+}
+
+#[test]
 fn an_undone_change_is_done_again() {
     let places = Places::of(&chair());
     let mut trial = Trial::default();
@@ -482,8 +542,10 @@ fn any_mix_of_changes_can_be_undone_and_done_again() {
                         let on = &on[..1 + made.below(2)];
                         // Also what the model says: 0.7 rough, and no metal.
                         let value = [0.0, 0.3, 0.7][made.below(3)];
-                        let setting = match made.below(4) {
+                        let setting = match made.below(6) {
                             0 => tint([made.below(3) as u8, 0, 0]),
+                            2 => texture(&[(Role::Colour, ["a.png", "b.png"][made.below(2)])]),
+                            3 => pattern(0.5 + value),
                             1 => metal(value),
                             _ => rough(value),
                         };
@@ -492,8 +554,8 @@ fn any_mix_of_changes_can_be_undone_and_done_again() {
                             1 => trial.hide(&places, on, false),
                             2 => trial.put_back(&places, on, setting),
                             _ => {
-                                trial.set(&places, on, setting);
-                                is_seen_there(&places, &trial, on, setting);
+                                trial.set(&places, on, setting.clone());
+                                is_seen_there(&places, &trial, on, &setting);
                             }
                         }
                     }
@@ -518,7 +580,7 @@ fn any_mix_of_changes_can_be_undone_and_done_again() {
 }
 
 /// What a gesture asks for is what is seen on all it touches.
-fn is_seen_there(places: &Places, trial: &Trial, on: &[Target], setting: Setting) {
+fn is_seen_there(places: &Places, trial: &Trial, on: &[Target], setting: &Setting) {
     let looks = places.looks(trial.changes());
     let model = chair();
     for it in places.pieces() {
@@ -537,6 +599,8 @@ fn is_seen_there(places: &Places, trial: &Trial, on: &[Target], setting: Setting
         }
         let look = looks.of(it);
         match setting {
+            Setting::Texture(said) => assert_eq!(look.texture, said.clone().value()),
+            Setting::Pattern(said) => assert_eq!(look.pattern, said.value()),
             Setting::Tint(said) => assert_eq!(look.tint, said.value()),
             Setting::Roughness(said) => {
                 assert_eq!(look.roughness.or(Some(share(0.7))), said.value());
@@ -677,6 +741,205 @@ metallic = 1.0
     let text = text::write(&nothing.changes, &nothing.unknown).unwrap();
     assert_eq!(text, "version = 1\n");
     assert!(text::read(&text).unwrap().changes.is_empty());
+}
+
+#[test]
+fn a_texture_is_kept_with_the_changes() {
+    let oak = [
+        (Role::Colour, "wood/oak_color.png"),
+        (Role::Normal, "wood/oak_normal.png"),
+        (Role::Packed, "wood/oak_orm.png"),
+    ];
+    let elsewhere = TextureFile::elsewhere(Path::new("/srv/\"mine\"/red wool.jpg")).unwrap();
+    let wool = Worn::new(BTreeMap::from([(Role::Colour, elsewhere)])).unwrap();
+    let all = changes([
+        (material("Seat"), only(texture(&oak)).with(pattern(0.5))),
+        (
+            object("chair"),
+            only(Setting::Texture(Said::To(wool.clone()))),
+        ),
+        (
+            material_of("chair", "Seat"),
+            only(texture(&oak).as_opened()).with(pattern(1.0).as_opened()),
+        ),
+    ]);
+    let text = text::write(&all, &Unknown::default()).unwrap();
+    let expected = r##"version = 1
+
+[[change]]
+on = { material = "Seat" }
+texture = { color = "wood/oak_color.png", normal = "wood/oak_normal.png", occlusion_roughness_metallic = "wood/oak_orm.png" }
+pattern = 0.5
+
+[[change]]
+on = { object = "chair" }
+texture = { color = { elsewhere = '/srv/"mine"/red wool.jpg' } }
+
+[[change]]
+on = { object = "chair", material = "Seat" }
+texture = "as opened"
+pattern = "as opened"
+"##;
+    assert_eq!(text, expected);
+    let read = text::read(&text).unwrap();
+    assert_eq!(read.changes, all);
+    assert_eq!(read.wrong, []);
+    assert_eq!(text::write(&read.changes, &read.unknown).unwrap(), text);
+
+    // Each setting apart: the texture of the object, with the size said of the material.
+    let mut model = chair();
+    model.materials[0].name = "Seat".to_owned();
+    let places = Places::of(&model);
+    let look = places.looks(&all).of(piece(FRAME, WOOD));
+    assert_eq!(look.texture, Some(wool));
+    assert_eq!(look.pattern.map(Length::get), Some(0.5));
+    let look = places.looks(&all).of(piece(CHAIR, WOOD));
+    assert_eq!((look.texture, look.pattern), (None, None));
+
+    // Where each thing is read.
+    let oak = worn(&oak);
+    let map = |role| oak.map(role).map(|(file, channel)| (file.path(), channel));
+    let packed = "wood/oak_orm.png";
+    assert_eq!(
+        map(Role::Normal),
+        Some(("wood/oak_normal.png", Channel::Rgb))
+    );
+    assert_eq!(map(Role::Occlusion), Some((packed, Channel::Red)));
+    assert_eq!(map(Role::Roughness), Some((packed, Channel::Green)));
+    assert_eq!(map(Role::Metallic), Some((packed, Channel::Blue)));
+    assert_eq!(map(Role::Height), None);
+}
+
+#[test]
+fn a_texture_made_by_hand_keeps_what_is_not_known() {
+    let text = r##"
+[[change]]
+on = "model"
+texture = { color = "a.png", sheen = "b.png" } # mine
+
+[[change]]
+on.material = "Metal"
+[change.texture]
+color = "metal/a.png"
+
+[[change]]
+on = { material = "Wood" }
+texture = { color = { library = "of the house" } }
+
+[[change]]
+on.object = "chair"
+[change.texture]
+# the good one
+color = "wood/./a.png"
+"##;
+    let read = text::read(text).unwrap();
+    assert_eq!(read.wrong, []);
+    let expected = changes([
+        (Target::Model, only(texture(&[(Role::Colour, "a.png")]))),
+        (
+            material("Metal"),
+            only(texture(&[(Role::Colour, "metal/a.png")])),
+        ),
+        (
+            object("chair"),
+            only(texture(&[(Role::Colour, "wood/a.png")])),
+        ),
+    ]);
+    assert_eq!(read.changes, expected);
+    let written = text::write(&read.changes, &read.unknown).unwrap();
+    for kept in [
+        "texture = { color = \"a.png\", sheen = \"b.png\" } # mine\n",
+        "texture = { color = \"metal/a.png\" }\n",
+        "texture = { color = { library = \"of the house\" } }\n",
+        "# the good one\n",
+    ] {
+        assert!(written.contains(kept), "{kept}: {written}");
+    }
+    let again = text::read(&written).unwrap();
+    assert_eq!(again.changes, read.changes);
+    assert_eq!(
+        text::write(&again.changes, &again.unknown).unwrap(),
+        written
+    );
+
+    // Another texture takes nothing of the one it replaces.
+    let mut other = read.changes.clone();
+    for target in [Target::Model, material("Wood"), object("chair")] {
+        other.put(target, only(texture(&[(Role::Colour, "c.png")])));
+    }
+    let written = text::write(&other, &read.unknown).unwrap();
+    assert_eq!(written.matches("{ color = \"c.png\" }").count(), 3);
+    assert!(!written.contains("sheen") && !written.contains("library"));
+}
+
+#[test]
+fn a_texture_never_leaves_the_folder_without_saying_so() {
+    for wrong in [
+        "\"/etc/a.png\"",
+        "\"../a.png\"",
+        "\"wood/../../a.png\"",
+        "\"wood/a.txt\"",
+        "\"\"",
+        "3",
+        "{}",
+        "{ elsewhere = \"a.png\" }",
+        "{ elsewhere = \"/srv/../a.png\" }",
+        "{ elsewhere = \"/etc/passwd\" }",
+        "{ elsewhere = 3 }",
+    ] {
+        let text =
+            format!("[[change]]\non = 'model'\nroughness = 0.5\ntexture = {{ color = {wrong} }}\n");
+        let read = text::read(&text).unwrap();
+        assert_eq!(read.wrong.len(), 1, "{wrong}");
+        let rest = changes([(Target::Model, only(rough(0.5)))]);
+        assert_eq!(read.changes, rest, "{wrong}");
+    }
+    for wrong in ["texture = {}", "texture = 'a.png'", "texture = [1]"] {
+        let read = text::read(&format!("[[change]]\non = 'model'\n{wrong}\n")).unwrap();
+        assert_eq!((read.wrong.len(), read.changes.is_empty()), (1, true));
+    }
+    for wrong in ["0", "0.0001", "-1", "nan", "1001", "'large'"] {
+        let read = text::read(&format!("[[change]]\non = 'model'\npattern = {wrong}\n"));
+        assert!(read.unwrap().changes.is_empty(), "{wrong}");
+    }
+
+    let home = tempfile::tempdir().unwrap();
+    let place = |path: &str| -> PathBuf {
+        let path = home.path().canonicalize().unwrap().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "not a picture").unwrap();
+        path
+    };
+    let inside = place("opened/wood/oak_color.png");
+    let away = place("away/pine_color.png");
+    let sister = place("away/pine_normal.png");
+    let folder = Folder::open(&home.path().join("opened")).unwrap();
+
+    // Chosen from the disk, one of the folder is still one of the folder.
+    let chosen = Worn::chosen(&folder, &inside).unwrap();
+    assert_eq!(chosen, worn(&[(Role::Colour, "wood/oak_color.png")]));
+    assert_eq!(
+        chosen.files()[&Role::Colour].locate(&folder).unwrap(),
+        inside
+    );
+    let chosen = Worn::chosen(&folder, &away).unwrap();
+    let files: Vec<&TextureFile> = chosen.files().values().collect();
+    assert_eq!(files.len(), 2);
+    assert!(files.iter().all(|file| file.is_elsewhere()));
+    assert_eq!(files[0].locate(&folder).unwrap(), away);
+    assert_eq!(files[1].locate(&folder).unwrap(), sister);
+    assert!(Worn::chosen(&folder, &home.path().join("away/gone.png")).is_none());
+
+    // A link that leads out is not followed for a file said to be inside.
+    #[cfg(unix)]
+    {
+        let link = folder.root().join("linked.png");
+        std::os::unix::fs::symlink(&away, &link).unwrap();
+        let file = TextureFile::inside(Path::new("linked.png")).unwrap();
+        assert!(file.locate(&folder).is_err());
+        let file = TextureFile::chosen(&folder, &link).unwrap();
+        assert!(file.is_elsewhere() && file.locate(&folder).unwrap() == away);
+    }
 }
 
 #[test]
