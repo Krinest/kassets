@@ -16,6 +16,7 @@ use super::controls::{
     CENTRE_CONTROL, Control, EYE_CONTROL, LIGHT_CONTROL, SIZES_CONTROL, VIEWS_CONTROL,
 };
 use super::pose::{Act, DISTANCE, FIELD, HEIGHT as EYES, Pose, Scale};
+use super::tabs::Id;
 use super::view::ModelView;
 
 /// Of each of its two lines. The one of the eye level comes and goes.
@@ -57,7 +58,7 @@ type Number = fn(&mut EyeLevel) -> &mut f32;
 
 fn fields(
     view: &Entity<ModelView>,
-    pose: &Pose,
+    (tab, pose): (Id, &Pose),
     focus: &FocusHandle,
     cx: &mut App,
 ) -> impl IntoElement + use<> {
@@ -83,6 +84,10 @@ fn fields(
             .disabled(!pose.is_at_eye_level())
             .on_change(move |change, _, cx| {
                 view.update(cx, |view, cx| {
+                    // Typed just before another tab came: it is not for that one.
+                    if view.tab() != tab {
+                        return;
+                    }
                     let mut eyes = view.pose.eyes();
                     *number(&mut eyes) = change.value() as f32;
                     view.act(Act::Eyes(eyes), cx);
@@ -97,6 +102,8 @@ fn fields(
             .child(div().w(px(132.0)).child(field))
     });
     div()
+        // Each tab has its own: what is being typed does not go from one to the other.
+        .id(("eye-fields-of", tab.0))
         .track_focus(focus)
         // It only holds them: a press beside a field leaves the keyboard where it was.
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
@@ -114,10 +121,10 @@ fn fields(
         .children(fields)
 }
 
-/// `focus` is around the fields where something is typed.
+/// `pose` is the one of `tab`, and `focus` is around the fields where something is typed.
 pub fn bar(
     view: &Entity<ModelView>,
-    pose: &Pose,
+    (tab, pose): (Id, &Pose),
     focus: &FocusHandle,
     has_model: bool,
     window: &mut Window,
@@ -180,7 +187,7 @@ pub fn bar(
         .child(button("turn-light", "sun", &LIGHT_CONTROL, true))
         // The eyes always look at the middle.
         .child(button("centre", "focus", &CENTRE_CONTROL, !is_at_eye_level));
-    let fields = fields(view, pose, focus, cx);
+    let fields = fields(view, (tab, pose), focus, cx);
     div()
         .flex_none()
         .bg(colors.rail)

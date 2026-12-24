@@ -18,6 +18,7 @@ use gpui_kit::{
 
 use super::{Library, Page, text};
 use crate::window::rows::ALONE;
+use crate::window::tabs::LIBRARY;
 
 actions!(kassets, [Find]);
 
@@ -47,7 +48,7 @@ impl Finding {
             window,
             |library: &mut Library, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => library.typed(window, cx),
-                InputEvent::PressEnter { .. } => library.enter(cx),
+                InputEvent::PressEnter { .. } => library.enter(window, cx),
                 InputEvent::Focus | InputEvent::Blur => {}
             },
         );
@@ -78,8 +79,9 @@ impl Finding {
 }
 
 impl Library {
-    /// The next image gives the keyboard to the field.
-    pub fn find(&mut self, cx: &mut Context<Self>) {
+    /// The next image gives the keyboard to the field, which is in the tab of the library.
+    pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(LIBRARY, window, cx);
         self.finding.is_asked = true;
         cx.notify();
     }
@@ -136,11 +138,12 @@ impl Library {
         self.search(cx);
     }
 
-    /// Shows the chosen one, or else the first that is found.
-    fn enter(&mut self, cx: &mut Context<Self>) {
+    /// Opens the chosen one in its tab, or else the first that is found.
+    fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let first = (self.rows.len() > 0).then_some(0);
         if let Some(index) = self.rows.chosen_index().or(first) {
             self.choose(index, cx);
+            self.open_chosen(window, cx);
         }
     }
 
@@ -175,7 +178,7 @@ impl Library {
         let is_typed = self.view.read(cx).is_typed(window, cx);
         if is_plain && pressed.key == "/" && !is_typed && !keys_held(cx) {
             cx.stop_propagation();
-            return self.find(cx);
+            return self.find(window, cx);
         }
         let is_in_list = self.list.focus.is_focused(window);
         if is_plain && pressed.key == "escape" && is_in_list && !self.rows.text().is_empty() {

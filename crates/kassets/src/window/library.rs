@@ -1,4 +1,5 @@
-//! The opened folder: its models in a column at the left, and the chosen one beside it.
+//! The opened folder: its models in a column at the left, and the chosen one beside it. Then the
+//! models that were opened from it, each alone in its tab.
 
 mod finding;
 #[cfg(test)]
@@ -13,27 +14,29 @@ use async_channel::Receiver;
 use gpui_design_system::motion::{HOVER, Motion, PANEL};
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
-    Button, EmptyState, Icon, ListRow, PulsingLabel, Skeleton, Type, icon, meta, palette, presence,
-    pressable, tint, tipped,
+    Button, EmptyState, Icon, ListRow, PulsingLabel, Skeleton, Tabs, Type, fade, icon, meta,
+    palette, presence, pressable, tint, tipped,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, App, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
-    KeyBinding, ParentElement, PathPromptOptions, Render, Role, SharedString,
-    StatefulInteractiveElement, Styled, Subscription, Window, actions, div, px,
+    AnyElement, AnyWindowHandle, App, AppContext, ClickEvent, Context, Entity, FocusHandle,
+    FontWeight, InteractiveElement, IntoElement, KeyBinding, ParentElement, PathPromptOptions,
+    Render, Role, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, actions,
+    div, px,
 };
 use kassets_core::folder::Models;
 use kassets_core::{Folder, state};
 use kassets_render::Loader;
 
 use self::finding::{Find, Finding, pieces};
-use super::list::{LongList, ROW};
+use super::list::{Asked, LongList, ROW};
 use super::rows::{Mark, Row, Rows};
 use super::said::{self, Model, Page as Said};
-use super::view::{ModelView, Retry};
+use super::tabs::{Id, LIBRARY, OpenTabs};
+use super::view::{Left, ModelView, Retry};
 use crate::output::{message_line, shown};
 
-actions!(kassets, [OpenFolder]);
+actions!(kassets, [OpenFolder, NextTab, PreviousTab, CloseTab]);
 
 /// The width of the column.
 const COLUMN: f32 = 300.0;
@@ -50,6 +53,9 @@ pub struct Library {
     /// The file that keeps the last folder.
     state: Option<PathBuf>,
     page: Page,
+    tabs: OpenTabs,
+    /// Around the row of the tabs, which keeps the keyboard once it has it.
+    strip: FocusHandle,
     rows: Rows,
     list: LongList,
     finding: Finding,
@@ -65,6 +71,7 @@ pub struct Library {
     is_asking: bool,
     takes_focus: bool,
     _again: Subscription,
+    _left: Subscription,
     /// The rows built since the start.
     #[cfg(test)]
     built: usize,
@@ -98,21 +105,50 @@ enum News {
     },
 }
 
-/// Ctrl O and Ctrl F, wherever the keyboard is.
-pub fn bind_keys(library: &Entity<Library>, cx: &mut App) {
+/// Ctrl O, Ctrl F and the keys of the tabs, wherever the keyboard is.
+pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-o", OpenFolder, None),
         KeyBinding::new("ctrl-f", Find, None),
+        KeyBinding::new("ctrl-tab", NextTab, None),
+        KeyBinding::new("ctrl-pagedown", NextTab, None),
+        KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
+        KeyBinding::new("ctrl-pageup", PreviousTab, None),
+        KeyBinding::new("ctrl-w", CloseTab, None),
     ]);
     let library = library.downgrade();
-    let finds = library.clone();
-    cx.on_action(move |_: &Find, cx| {
-        // The window may be closed.
-        let _ = finds.update(cx, Library::find);
-    });
+    let act = move |act: fn(&mut Library, &mut Window, &mut Context<Library>), cx: &mut App| {
+        let library = library.clone();
+        // The window is held while it gives a key.
+        cx.defer(move |cx| {
+            // It may be closed.
+            let _ = window.update(cx, |_, window, cx| {
+                let _ = library.update(cx, |library, cx| act(library, window, cx));
+            });
+        });
+    };
+    let [open, find, next, previous] = [act.clone(), act.clone(), act.clone(), act.clone()];
     cx.on_action(move |_: &OpenFolder, cx| {
-        // The window may be closed.
-        let _ = library.update(cx, Library::choose_folder);
+        open(|library, _, cx| library.choose_folder(cx), cx);
+    });
+    cx.on_action(move |_: &Find, cx| find(Library::find, cx));
+    cx.on_action(move |_: &NextTab, cx| {
+        next(
+            |library, window, cx| library.go(library.tabs.beside(1), window, cx),
+            cx,
+        );
+    });
+    cx.on_action(move |_: &PreviousTab, cx| {
+        previous(
+            |library, window, cx| library.go(library.tabs.beside(-1), window, cx),
+            cx,
+        );
+    });
+    cx.on_action(move |_: &CloseTab, cx| {
+        act(
+            |library, window, cx| library.close(library.tabs.shown(), window, cx),
+            cx,
+        );
     });
 }
 
@@ -126,11 +162,16 @@ impl Library {
         cx: &mut Context<Self>,
     ) -> Self {
         let again = cx.subscribe(&view, |this, _, _: &Retry, cx| this.ask(cx));
+        let left = cx.subscribe(&view, |this, _, left: &Left, _| {
+            this.tabs.keep(left.tab, &left.pose);
+        });
         Self {
             view,
             loader,
             state,
             page: Page::NoFolder,
+            tabs: OpenTabs::default(),
+            strip: cx.focus_handle(),
             rows: Rows::default(),
             list: LongList::new("models", "Models", cx),
             finding: Finding::new(window, cx),
@@ -142,12 +183,13 @@ impl Library {
             is_asking: false,
             takes_focus: false,
             _again: again,
+            _left: left,
             #[cfg(test)]
             built: 0,
         }
     }
 
-    /// Opens a folder in place of the one that is there.
+    /// Opens a folder in place of the one that is there, whose tabs are closed.
     pub fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let (say, news) = async_channel::unbounded();
         let (from, state) = (path.clone(), self.state.clone());
@@ -212,7 +254,9 @@ impl Library {
         self.is_cut = false;
         self.notice = None;
         self.takes_focus = true;
-        self.view.update(cx, ModelView::clear);
+        self.tabs.close_all();
+        let pose = self.tabs.pose(LIBRARY);
+        self.view.update(cx, |view, cx| view.clear(pose, cx));
         self.say_count(cx);
         cx.notify();
     }
@@ -294,17 +338,23 @@ impl Library {
         cx.notify();
     }
 
-    /// Shows a model, once it is read.
+    /// Shows a model in the library, once it is read.
     fn show(&mut self, index: usize, cx: &mut Context<Self>) {
         if self.folder().is_some() && self.rows.choose(index) {
+            self.view.update(cx, |view, _| view.expect_another());
             self.ask(cx);
             cx.notify();
         }
     }
 
-    /// Asks for the chosen model, even if it was read before.
+    /// The model of the tab that is shown.
+    fn wanted(&self) -> Option<&Row> {
+        self.tabs.model().or_else(|| self.rows.chosen_row())
+    }
+
+    /// Asks for the model of the tab that is shown, even if it was read before.
     fn ask(&self, cx: &mut Context<Self>) {
-        let (Some(folder), Some(row)) = (self.folder(), self.rows.chosen_row()) else {
+        let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
             return;
         };
         self.loader.ask(folder, &row.place.path);
@@ -321,10 +371,69 @@ impl Library {
 
     /// The user chooses a model.
     fn choose(&mut self, index: usize, cx: &mut Context<Self>) {
+        // The list is on its way out.
+        if !self.tabs.is_library() {
+            return;
+        }
         self.is_used = true;
         self.show(index, cx);
         let now = cx.background_executor().now();
         self.list.bring(index, now, cx.reduce_motion());
+    }
+
+    /// Opens the chosen model in a tab, or shows the one it has already.
+    fn open_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.rows.chosen_row().filter(|_| self.tabs.is_library()) else {
+            return;
+        };
+        if let Some(id) = self.tabs.of(&row.place.path) {
+            return self.go(id, window, cx);
+        }
+        let id = self.tabs.open(row.clone());
+        // It is what the library shows, or waits for: nothing is asked for, and nothing moves.
+        let pose = self.view.update(cx, |view, cx| view.hand_over(id, cx));
+        self.tabs.keep(LIBRARY, &pose);
+        self.tabs.keep(id, &pose);
+        self.give_keys(window, cx);
+        cx.notify();
+    }
+
+    fn go(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
+        if id != self.tabs.shown() {
+            self.tabs.show(id);
+            self.turn_to_shown(window, cx);
+        }
+    }
+
+    fn close(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
+        let is_shown = id == self.tabs.shown() && id != LIBRARY;
+        self.tabs.close(id);
+        if is_shown {
+            self.turn_to_shown(window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Another tab is shown than the one before.
+    fn turn_to_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let id = self.tabs.shown();
+        let pose = self.tabs.pose(id).clone();
+        self.view.update(cx, |view, _| view.turn_to(id, pose));
+        self.ask(cx);
+        self.give_keys(window, cx);
+        cx.notify();
+    }
+
+    /// The keyboard goes to what is shown, unless it changes the tabs.
+    fn give_keys(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.strip.contains_focused(window, cx) {
+            return;
+        }
+        let focus = match self.tabs.is_library() {
+            true => self.list.focus.clone(),
+            false => self.view.read(cx).focus.clone(),
+        };
+        window.focus(&focus, cx);
     }
 
     /// The loader has an answer.
@@ -334,12 +443,12 @@ impl Library {
             return;
         };
         // It may be of the folder that was there before.
-        let (Some(folder), Some(row)) = (self.folder(), self.rows.chosen_row()) else {
+        let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
             return;
         };
         let path = &row.place.path;
         let file = text(path.strip_prefix(folder.root()).unwrap_or(path));
-        let name = row.name.clone();
+        let (path, name) = (path.clone(), row.name.clone());
         let mark = match answer {
             Ok(loaded) => {
                 let is_whole = said::missing(&loaded.facts).next().is_none();
@@ -353,7 +462,7 @@ impl Library {
                 Some(Mark::Unreadable)
             }
         };
-        if self.rows.set_mark(mark) {
+        if self.rows.set_mark(path, mark) {
             cx.notify();
         }
     }
@@ -509,13 +618,16 @@ impl Library {
                 rows.collect::<Vec<_>>()
             });
             let library = cx.weak_entity();
-            let on_choose = move |index, _: &mut Window, cx: &mut App| {
+            let on_ask = move |asked, window: &mut Window, cx: &mut App| {
                 // It is what is drawn: it is there.
-                let _ = library.update(cx, |this, cx| this.choose(index, cx));
+                let _ = library.update(cx, |this, cx| match asked {
+                    Asked::Choose(index) => this.choose(index, cx),
+                    Asked::Open => this.open_chosen(window, cx),
+                });
             };
             let (count, chosen) = (self.rows.len(), self.rows.chosen_index());
             self.list
-                .element(count, chosen, rows, Box::new(on_choose), window, cx)
+                .element(count, chosen, rows, Box::new(on_ask), window, cx)
         };
         let foot = self.notice.map(SharedString::from).or(self.missing());
         let is_said = foot.is_some();
@@ -557,6 +669,33 @@ impl Library {
                     .children(nothing),
             )
             .child(presence("foot-shown", is_said, foot))
+    }
+
+    /// The row of the tabs. It is there with the library alone too: the picture does not move down
+    /// when a model is opened.
+    fn strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let ids = self.tabs.ids();
+        let shown = self.tabs.shown();
+        let at = ids.iter().position(|id| *id == shown).unwrap_or(0);
+        let mut tabs = Tabs::new("tabs", "Open models", at).tab("library", "Library");
+        for (id, name) in ids[1..].iter().zip(self.tabs.names()) {
+            tabs = tabs.tab(id.0.to_string(), name).closable();
+        }
+        let on = |act: fn(&mut Self, Id, &mut Window, &mut Context<Self>)| {
+            let (library, ids) = (cx.weak_entity(), ids.clone());
+            move |index: usize, window: &mut Window, cx: &mut App| {
+                // It is what is drawn: it is there.
+                let _ = library.update(cx, |this, cx| act(this, ids[index], window, cx));
+            }
+        };
+        div()
+            .id("tabs-around")
+            .flex_none()
+            .bg(palette(cx).rail)
+            .track_focus(&self.strip)
+            // A press, whatever the button, leaves the keyboard where it is.
+            .capture_any_mouse_down(|_, window, _| window.prevent_default())
+            .child(tabs.on_choose(on(Self::go)).on_close(on(Self::close)))
     }
 
     /// The name of the folder, which changes it.
@@ -674,10 +813,13 @@ impl Library {
                     .child(meta(row.format, cx)),
             )
             .selected(self.rows.chosen() == Some(&place))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 // Others may have come before it since it was drawn.
                 if let Some(index) = this.rows.index_of(&place) {
                     this.choose(index, cx);
+                }
+                if event.click_count() == 2 {
+                    this.open_chosen(window, cx);
                 }
             }));
         let (shown, _) = arrival(row, cx);
@@ -723,16 +865,37 @@ impl Render for Library {
         if let Some(blank) = blank {
             return whole.child(blank);
         }
-        // The tabs (#62) go above both.
-        whole.child(
+        // The list slides away when a tab takes its place, and is not there behind it.
+        let is_library = self.tabs.is_library();
+        let share = fade("column", is_library, PANEL, window, cx);
+        let column = (is_library || share > 0.0).then(|| {
             div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                // Those of the search and of the picture, but for what the list has already taken.
-                .on_key_down(cx.listener(Self::key))
-                .child(self.column(window, cx))
-                .child(div().flex_1().min_w_0().child(self.view.clone())),
-        )
+                .relative()
+                .flex_none()
+                .w(px(COLUMN * share))
+                .h_full()
+                .overflow_hidden()
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .h_full()
+                        .child(self.column(window, cx)),
+                )
+        });
+        whole
+            // Those of the search and of the picture, but for what the list or the tabs have already
+            // taken.
+            .on_key_down(cx.listener(Self::key))
+            .child(self.strip(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .children(column)
+                    .child(div().flex_1().min_w_0().child(self.view.clone())),
+            )
     }
 }
