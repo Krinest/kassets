@@ -16,3 +16,7 @@ strip = true
 # one of them panicked.
 [profile.dev.package."*"]
 debug = "line-tables-only"
+
+# Its tests go through models of a million faces: they took longer to run than to build.
+[profile.dev.package.kassets-core]
+opt-level = 1
