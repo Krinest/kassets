@@ -204,13 +204,13 @@ impl Prepared {
         let mut pieces = Vec::new();
         for (part_index, part) in model.parts.iter().enumerate() {
             let Some(mesh) = part.mesh else { continue };
-            for index in 0..model.meshes[mesh].surfaces.len() {
+            for (index, surface) in model.meshes[mesh].surfaces.iter().enumerate() {
                 let Some(&(shape, material)) = shape_of.get(&(mesh, index)) else {
                     continue;
                 };
                 let key = PieceKey {
                     part: part_index,
-                    material: model.meshes[mesh].surfaces[index].material,
+                    material: surface.material,
                 };
                 let of = &shapes[shape];
                 pieces.push(Piece::new(key, shape, material, of, part.world));
