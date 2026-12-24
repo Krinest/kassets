@@ -98,7 +98,7 @@ fn changed_rows(before: &Picture, after: &Picture) -> [u32; 2] {
     };
     let mut rows = (0..before.height).filter(|&y| row(before, y) != row(after, y));
     let first = rows.next().expect("nothing changed");
-    [first, rows.last().unwrap_or(first)]
+    [first, rows.next_back().unwrap_or(first)]
 }
 
 /// Red, green or blue, by its own light.
