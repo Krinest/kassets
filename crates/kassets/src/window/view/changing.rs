@@ -1,9 +1,11 @@
 //! What changes the parts that are chosen: the controls under their names, and what is hidden.
 
+use std::slice;
+
 use gpui_design_system::motion::HOVER;
 use gpui_design_system::{
-    Button, ColourChange, ColourRow, FollowFocus, Icon, NumberChange, ScrollArea, Slider, Type,
-    fade, palette, space,
+    Button, ColourChange, ColourRow, FollowFocus, Icon, NumberChange, ScrollArea, Slider, fade,
+    palette, space,
 };
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
@@ -162,7 +164,7 @@ impl ModelView {
         // The list may have been drawn for the model before.
         if let Some(part) = tree.get(row) {
             let pieces: Vec<_> = tree.pieces(row).collect();
-            self.trials.turn(&[part.target.clone()], &pieces);
+            self.trials.turn(slice::from_ref(&part.target), &pieces);
             cx.notify();
         }
     }
