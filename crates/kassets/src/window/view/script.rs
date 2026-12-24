@@ -432,7 +432,7 @@ impl ModelView {
             .filter(|(tab, _)| tab.as_path() == path);
         let wrong = wrong.map(|(_, line)| LineMark::new(line, Tone::Fail, Icon::Warning));
         let lit = sheet.lit.iter();
-        let lit = lit.map(|line| LineMark::new(*line, Tone::Ok, Icon::Change));
+        let lit = lit.map(|line| LineMark::new(*line, Tone::Ok, Icon::Edit));
         let marks: Vec<LineMark> = lit.chain(wrong).collect();
         editor.update(cx, |editor, cx| editor.set_marks(marks, cx));
     }

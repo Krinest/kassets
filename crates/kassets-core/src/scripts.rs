@@ -88,7 +88,8 @@ fn text_of(folder: &Folder, path: &Path) -> Result<Arc<str>, String> {
 }
 
 /// The scripts that a text asks for by a name that is written in it, as `require` reads it: from the
-/// folder of the text. One whose name is made while it runs is not seen.
+/// folder of the text. One whose name is made while it runs is not seen. Each is given once, and no
+/// more of them than may be read: each is a question to the disk.
 fn asked_for(text: &[u8]) -> Vec<String> {
     let mut names = Vec::new();
     let mut before: &[u8] = b"";
@@ -112,7 +113,12 @@ fn asked_for(text: &[u8]) -> Vec<String> {
         if !name.ends_with(ENDING) {
             name.push_str(ENDING);
         }
-        names.push(name);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+        if names.len() == MOST_SCRIPTS {
+            break;
+        }
     }
     names
 }
@@ -307,6 +313,9 @@ mod tests {
         ] {
             assert!(asked_for(text).is_empty(), "{text:?}");
         }
+        let many = String::from_iter((0..300).map(|at| format!("require('./s{}')\n", at / 2)));
+        let names = asked_for(many.as_bytes());
+        assert_eq!((names.len(), &*names[1]), (100, "./s1.luau"));
         // As long as it may be, it is gone through once.
         let long = "require(".repeat((1 << 20) / 8);
         assert!(asked_for(long.as_bytes()).is_empty());
