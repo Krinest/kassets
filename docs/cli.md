@@ -6,6 +6,11 @@
 ka [<folder>]
 ka inspect <model> [--folder <path>] [--json]
 ka validate <model or folder> [--folder <path>] [--json]
+ka search <words>... [--folder <path>] [--json]
+ka categories [--folder <path>] [--json]
+ka categories move <model>... --to <category>
+ka categories rename <category> <new name>
+ka categories reset <category> | --all
 ka render <model> [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
 ka --version
@@ -68,6 +73,49 @@ In text, a model that is right has no line. Those with errors come first, as the
 those with warnings, then the count of the three. A folder of game assets holds many files that are
 an animation without a mesh: they have one line together, with their number. They count as warnings,
 and `--json` lists each.
+
+## `search`
+
+Lists the models of a folder, the current one or `--folder <path>`, that have every word, in any
+order, in their name or in the folders they are in. No model is opened and nothing is written. The
+folder is listed as `validate` lists it.
+
+Accents and case do not matter. `ß`, `œ`, `ø` and the other Latin letters that hold no accent are
+typed as `ss`, `oe`, `o`, or as they are. What separates words in a name (a space, `_`, `-`, `.` and
+the other ASCII punctuation) does not have to be typed. A word of the command is split at spaces and
+`/`. Words mistyped are not found.
+
+The best come first: the whole name (with its extension or without), then its start, then the start
+of a word in it (after a separator, a capital or between letters and digits), then inside it, then
+the folders. With several words, the worst found counts first. Ties go by path.
+
+In text, the standard output holds one path a line, from the folder searched, and nothing else:
+`ka inspect "$(ka search chair | head -1)"` works in the current folder. A name is written as it is
+on disk; in a terminal its control characters are escaped. A name with a line break is left out of
+the text, with a warning.
+
+Finding nothing is not an error: it is said on the error output, and the code is 0. A search without
+a letter or a digit is a wrong command.
+
+## `categories`
+
+Lists the categories of the models of a folder, the current one or `--folder <path>`, with the number
+of models in each. The folder is listed as `validate` lists it, and no model is opened: an animation
+without a mesh counts too. How a category is named, and when two names are the same one, is in
+[`kassets-toml.md`](kassets-toml.md).
+
+The changes move no file. They are kept in `kassets.toml`, at the root of the folder.
+
+| Command | |
+|---|---|
+| `move <model>... --to <category>` | Puts models in a category, a new one if there is none of that name. The models are given as files, as for `inspect`. One put back in the category of its folder follows it again |
+| `rename <category> <new name>` | Renames a category: its folders are called so, and what is added to them follows. A name already taken merges the two, under the name of the one that was there |
+| `reset <category>` | Takes back what was changed about it: what was put in it leaves, and the folders of that name have it again |
+| `reset --all` | Takes back every change |
+
+A change says how many models it concerns and the file written. Nothing is asked: all of it can be
+taken back. When nothing had to change, it says so and the code is 0. A category that does not
+exist, or a model that is not in the folder, is a wrong command.
 
 ## `render`
 
@@ -158,7 +206,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings`; of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings`; of `categories`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `message` | A sentence |
@@ -194,6 +242,28 @@ for another reason).
 
 With a model that has errors, the `error` of the document is still `null`: the command did what was
 asked.
+
+### `search`
+
+| Field | |
+|---|---|
+| `models` | The paths found, from the folder searched, the best first |
+| `complete` | `false` when a folder could not be looked into: the error output says which |
+
+### `categories`
+
+| Field | |
+|---|---|
+| `categories` | By name: `name`, `models` (paths from the folder, sorted) |
+| `complete` | `false` when a folder could not be looked into: the error output says which |
+
+After a change, they are what they became, with:
+
+| Field | |
+|---|---|
+| `action` | `written`, `removed` (the file had nothing left to keep) or `unchanged` |
+| `file` | `kassets.toml`, by the folder given |
+| `changed` | The models whose category is another, or has another name |
 
 ### `render`
 

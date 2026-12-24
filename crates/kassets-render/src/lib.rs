@@ -8,7 +8,8 @@
 //! 3. [`Renderer::draw`] draws a [`Request`] of it, in a texture given by the caller. Turning the
 //!    camera costs only this one.
 //!
-//! A [`Loader`] does the first step in the background, from the file on.
+//! A [`Loader`] does the first step in the background, from the file on. [`Thumbnails`] do all of
+//! them, for a small picture of each model of a folder, and keep it.
 //!
 //! When the device is lost, the renderer and its scenes are dropped. A new renderer takes the same
 //! [`Prepared`] and gives the same pictures.
@@ -25,6 +26,7 @@ mod request;
 mod scene;
 mod shot;
 mod studio;
+pub mod thumbnails;
 
 pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use gpu::{Driver, Error, Gpu};
@@ -35,3 +37,4 @@ pub use renderer::Renderer;
 pub use request::{Background, Filter, Light, Request};
 pub use scene::Scene;
 pub use shot::{EyeLevel, LONGEST_SIDE, SIDE, Viewpoint};
+pub use thumbnails::{Thumbnail, Thumbnails};

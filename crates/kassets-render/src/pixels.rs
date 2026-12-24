@@ -145,6 +145,14 @@ impl Pixels {
         (0..self.levels.len()).find(fits).unwrap_or(0)
     }
 
+    /// Without the levels that have a longer side than this.
+    pub fn no_longer_than(mut self, longest: u32) -> Self {
+        let first = self.first_level(longest);
+        (self.width, self.height) = self.size(first);
+        self.levels.drain(..first);
+        self
+    }
+
     pub fn size(&self, level: usize) -> (u32, u32) {
         ((self.width >> level).max(1), (self.height >> level).max(1))
     }
@@ -289,6 +297,11 @@ mod tests {
         assert_eq!(pixels.first_level(63), 1);
         assert_eq!(pixels.first_level(10), 3);
         assert_eq!(pixels.size(3), (8, 2));
+
+        let smaller = pixels.clone().no_longer_than(10);
+        assert_eq!((smaller.width, smaller.height), (8, 2));
+        assert_eq!(smaller.levels, pixels.levels[3..]);
+        assert_eq!(smaller.no_longer_than(64).levels, pixels.levels[3..]);
     }
 
     #[test]

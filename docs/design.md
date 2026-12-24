@@ -40,6 +40,8 @@ held only the last model asked for waits. The last models seen are kept within a
 their real path, date and size, and by the opened folder. Whoever draws never frees a model: that
 takes time too.
 
+How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.md).
+
 ## Words
 
 | Word | Meaning |
@@ -50,12 +52,13 @@ takes time too.
 | Variant | The differences from the model as it was opened, kept under a name |
 | View | A camera kept under a name |
 | Project | The opened folder |
+| Category | What a model is filed under: the name of its folder, unless it was changed |
 
 ## Where things are kept
 
 | What | Where |
 |---|---|
-| Variants, views, rules of the project | In the project, in files Kassets owns: `kassets.toml` and the `kassets/` folder |
+| Categories, variants, views, rules of the project | In the project, in files Kassets owns: [`kassets.toml`](kassets-toml.md) and the `kassets/` folder |
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
 | The last folder, favourites, tabs, window state | The user's state folder (XDG): `kassets/state.toml` |
 | Index and thumbnails | The user's cache folder (XDG): can be deleted at any time |

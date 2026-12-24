@@ -1,0 +1,136 @@
+//! `ka search`, through the real binary, on folders written here.
+
+// The helpers about the content of a model are of no use here: none is opened.
+#[allow(dead_code)]
+mod common;
+
+use std::ffi::OsStr;
+use std::fs;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+use std::process::Stdio;
+
+use serde_json::json;
+use tempfile::TempDir;
+
+use common::{command, document, run, text};
+
+/// Empty files: no model is opened.
+fn folder<S: AsRef<Path>>(names: &[S]) -> TempDir {
+    let folder = TempDir::new().unwrap();
+    for name in names {
+        let path = folder.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "").unwrap();
+    }
+    folder
+}
+
+#[test]
+fn accents_and_case_do_not_matter() {
+    let folder = folder(&["a/\u{e9}l\u{e9}phant.glb", "b/E\u{301}LE\u{301}PHANT.fbx"]);
+    let output = run(folder.path(), &["search", "Elephant"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "a/\u{e9}l\u{e9}phant.glb\nb/E\u{301}LE\u{301}PHANT.fbx\n"
+    );
+}
+
+#[test]
+fn every_word_is_found_in_the_name_or_the_folders() {
+    let folder = folder(&[
+        "OfficeChair_02.fbx",
+        "props/office/chair.glb",
+        "props/office/desk.glb",
+        "props/office/chair.png",
+    ]);
+    let elsewhere = TempDir::new().unwrap();
+    let args = [
+        OsStr::new("search"),
+        OsStr::new("office"),
+        OsStr::new("chair"),
+        OsStr::new("--folder"),
+        folder.path().as_os_str(),
+    ];
+    let output = run(elsewhere.path(), &args);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "OfficeChair_02.fbx\nprops/office/chair.glb\n"
+    );
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+
+    let output = run(folder.path(), &["search", "office chair", "--json"]);
+    let expected = json!({
+        "version": 1,
+        "error": null,
+        "models": ["OfficeChair_02.fbx", "props/office/chair.glb"],
+        "complete": true,
+    });
+    assert_eq!(document(&output), expected);
+}
+
+#[test]
+fn nothing_found_is_not_an_error() {
+    let folder = folder(&["chair.glb"]);
+    let output = run(folder.path(), &["search", "table"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty());
+    assert_eq!(text(&output.stderr), "note: no model is found\n");
+
+    let output = run(folder.path(), &["search", "table", "--json"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(document(&output)["models"], json!([]));
+}
+
+#[test]
+fn an_empty_search_is_a_wrong_command() {
+    let folder = folder(&["chair.glb"]);
+    for args in [&["search"][..], &["search", ""], &["search", "_", "-"]] {
+        let output = run(folder.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+    }
+}
+
+#[test]
+fn a_folder_that_is_not_there_cannot_be_read() {
+    let folder = folder(&["chair.glb"]);
+    for missing in ["gone", "chair.glb"] {
+        let output = run(folder.path(), &["search", "chair", "--folder", missing]);
+        assert_eq!(output.status.code(), Some(3), "{missing}");
+        assert!(output.stdout.is_empty(), "{missing}");
+    }
+}
+
+#[test]
+fn a_name_is_written_as_it_is_on_disk() {
+    let folder = folder(&[
+        OsStr::from_bytes(b"chair_\xff.glb"),
+        OsStr::new("chair\ntwo.glb"),
+    ]);
+    let output = run(folder.path(), &["search", "chair"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(output.stdout, b"chair_\xff.glb\n");
+    let said = text(&output.stderr);
+    assert!(said.contains("line break"), "{said}");
+}
+
+#[test]
+fn a_closed_pipe_is_not_an_error() {
+    let names: Vec<String> = (0..3000).map(|i| format!("chair_{i:0>60}.glb")).collect();
+    let folder = folder(&names);
+    let home = TempDir::new().unwrap();
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let mut child = command(binary, folder.path(), &home)
+        .args(["search", "chair"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+}

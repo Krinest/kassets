@@ -1,6 +1,7 @@
 //! The opened folder: the only place files are read from.
 
 use std::collections::{HashMap, VecDeque};
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -43,7 +44,7 @@ type Indexes = HashMap<(PathBuf, bool), Arc<Index>>;
 #[derive(Debug, Default)]
 pub(crate) struct Listing {
     pub files: Vec<PathBuf>,
-    folders: Vec<PathBuf>,
+    pub folders: Vec<PathBuf>,
     /// It holds more than a search sees: none of it is given, as which part would be read first
     /// depends on the disk.
     pub too_many: bool,
@@ -215,10 +216,14 @@ impl Folder {
     }
 
     fn holds_model(&self, file: &Path) -> bool {
-        // A link to a folder is listed as a file. What cannot be opened is kept: it is a model
-        // with an error.
+        is_model(file) && !self.leaves_out(file)
+    }
+
+    /// Whether an entry that is not a folder is no file of this one. A link to a folder is listed as
+    /// a file. What cannot be opened is kept: it is a model with an error.
+    pub(crate) fn leaves_out(&self, file: &Path) -> bool {
         let left_out = |e| matches!(e, FolderError::Outside | FolderError::NotAFile);
-        is_model(file) && !self.locate(file).is_err_and(left_out)
+        self.locate(file).is_err_and(left_out)
     }
 
     /// What is under a folder, itself included.
@@ -331,8 +336,13 @@ impl Folder {
     }
 }
 
+/// A folder that is not entered.
+pub(crate) fn is_hidden(name: &OsStr) -> bool {
+    name.as_encoded_bytes().starts_with(b".")
+}
+
 /// A folder that cannot be read holds nothing.
-fn listing_of(folder: &Path, most: usize) -> Listing {
+pub(crate) fn listing_of(folder: &Path, most: usize) -> Listing {
     let mut listing = Listing::default();
     let Ok(entries) = fs::read_dir(folder) else {
         listing.unread = true;
@@ -352,7 +362,7 @@ fn listing_of(folder: &Path, most: usize) -> Listing {
         };
         if !kind.is_dir() {
             listing.files.push(entry.path());
-        } else if !entry.file_name().as_encoded_bytes().starts_with(b".") {
+        } else if !is_hidden(&entry.file_name()) {
             listing.folders.push(entry.path());
         }
     }

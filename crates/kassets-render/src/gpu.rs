@@ -1,6 +1,10 @@
 //! The device everything is drawn with.
 
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use wgpu::DeviceType;
 
@@ -126,6 +130,47 @@ pub(crate) fn with_memory<T>(device: &wgpu::Device, make: impl FnOnce() -> T) ->
     match pollster::block_on(scope.pop()) {
         Some(error) => Err(Error::Memory(error.to_string())),
         None => Ok(made),
+    }
+}
+
+/// How often the device is asked whether it is done.
+const LOOK: Duration = Duration::from_millis(1);
+/// A device that is given a small piece of work and has not done it after this is lost.
+const LOST: Duration = Duration::from_secs(60);
+
+/// Waits until something is there, that comes from the device.
+///
+/// The device is asked again and again rather than waited for: while it waits, wgpu holds a lock
+/// that showing the next image of a window needs, and the device may be the one of a window.
+pub(crate) fn until<T>(
+    device: &wgpu::Device,
+    mut there: impl FnMut() -> Option<T>,
+) -> Result<T, Error> {
+    loop {
+        device
+            .poll(wgpu::PollType::Poll)
+            .map_err(|error| Error::Read(error.to_string()))?;
+        if let Some(there) = there() {
+            return Ok(there);
+        }
+        thread::sleep(LOOK);
+    }
+}
+
+/// Waits until the device has done all it was given.
+pub(crate) fn done(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(), Error> {
+    let done = Arc::new(AtomicBool::new(false));
+    let told = done.clone();
+    queue.on_submitted_work_done(move || told.store(true, Ordering::Release));
+    let start = Instant::now();
+    let answered = until(device, || {
+        let done = done.load(Ordering::Acquire);
+        (done || start.elapsed() > LOST).then_some(done)
+    })?;
+    if answered {
+        Ok(())
+    } else {
+        Err(Error::Read("the device does not answer".to_owned()))
     }
 }
 
