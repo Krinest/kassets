@@ -115,10 +115,13 @@ impl Item<'_> {
         let is_tile = tiles.is_some();
         let current = SharedString::from(format!("{id}-current"));
         let current = fade(current, self.is_current && is_tile, PANEL, window, cx);
-        let said: SharedString = match self.row.is_lost {
-            true => format!("{}, not in the folder any more", self.row.name).into(),
-            false => self.row.name.clone(),
-        };
+        let mut said = self.row.name.to_string();
+        if self.row.is_lost {
+            said.push_str(", not in the folder any more");
+        }
+        if self.row.is_favourite {
+            said.push_str(", favourite");
+        }
         let element = div()
             .id(SharedString::from(id))
             .role(Role::ListItem)
@@ -148,6 +151,12 @@ impl Item<'_> {
         .into_any_element()
     }
 
+    /// How much of its star is there.
+    fn starred(&self, id: &str, window: &mut Window, cx: &mut App) -> f32 {
+        let id = SharedString::from(format!("{id}-star"));
+        fade(id, self.row.is_favourite, HOVER, window, cx)
+    }
+
     fn line(&self, id: &str, window: &mut Window, cx: &mut App) -> AnyElement {
         let colors = palette(cx);
         let size = size(px(ROW_PICTURE.0), px(ROW_PICTURE.1));
@@ -172,6 +181,22 @@ impl Item<'_> {
         });
         let picture = self.place(id, size, px(5.0), false, window, cx);
         let left = if picture.is_some() { 6.0 } else { 10.0 };
+        // The star takes the place of the format.
+        let starred = self.starred(id, window, cx);
+        let star = (starred > 0.0).then(|| {
+            let star = icon(Icon::Lucide("star-fill")).text_color(colors.text);
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_end()
+                .opacity(starred)
+                .child(star)
+        });
+        let format = div()
+            .opacity(1.0 - starred)
+            .child(meta(self.row.format, cx));
         div()
             .size_full()
             .flex()
@@ -209,7 +234,7 @@ impl Item<'_> {
                     .items_center()
                     .gap(px(8.0))
                     .children(mark)
-                    .child(meta(self.row.format, cx)),
+                    .child(div().relative().child(format).children(star)),
             )
             .into_any_element()
     }
@@ -367,20 +392,30 @@ impl Item<'_> {
                 .rounded(corner)
                 .opacity(share)
         });
-        // A row says it at its end.
-        let is_incomplete = is_tile && self.mark == Some(Mark::Incomplete);
-        let mark = is_incomplete.then(|| {
+        // A row says them at its end.
+        let badge = |glyph: Icon, color: Hsla| {
             div()
-                .absolute()
-                .top(px(5.0))
-                .right(px(5.0))
                 .size(px(20.0))
                 .rounded_full()
                 .bg(colors.card)
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(icon(Icon::Warning).size(px(12.0)).text_color(colors.wait))
+                .child(icon(glyph).size(px(12.0)).text_color(color))
+        };
+        let badges = is_tile.then(|| {
+            let is_incomplete = self.mark == Some(Mark::Incomplete);
+            let mark = is_incomplete.then(|| badge(Icon::Warning, colors.wait));
+            let starred = self.starred(id, window, cx);
+            let star = badge(Icon::Lucide("star-fill"), colors.text).opacity(starred);
+            div()
+                .absolute()
+                .top(px(5.0))
+                .right(px(5.0))
+                .flex()
+                .gap(px(4.0))
+                .children(mark)
+                .children((starred > 0.0).then_some(star))
         });
         let place = div()
             .id(SharedString::from(format!("{id}-picture")))
@@ -391,7 +426,7 @@ impl Item<'_> {
             .children(empty)
             .children(image)
             .children(ring)
-            .children(mark);
+            .children(badges);
         Some(match what {
             Some(what) => {
                 let height = f32::from(size.height);
