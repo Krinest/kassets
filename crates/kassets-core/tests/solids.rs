@@ -310,7 +310,8 @@ fn a_bent_open_skin_keeps_its_outside() {
         });
         (made.unwrap(), calls)
     };
-    let points = 5 * 64;
+    // Those of the rings, and the middle of its closed end.
+    let points = 5 * 64 + 1;
     let (made, asked) = calls(&open, &|_| true);
     looks("known everywhere", &made, true);
     assert!(asked <= points + 8, "{asked}");
@@ -319,10 +320,11 @@ fn a_bent_open_skin_keeps_its_outside() {
     let (made, asked) = calls(&open, &|y| y.abs() < 1e-4);
     check("known nowhere else", &seen(&made));
     assert!(asked <= points + 16, "{asked}");
-    // The volume of a closed one says its outside: nothing more is asked, but the middle of each end.
+    // The volume of a closed one says its outside: nothing more is asked, but the middle
+    // of the other end.
     let (made, asked) = calls(&dome(Open::None), &|_| true);
     assert!(volume(&seen(&made)) > 0.0);
-    assert_eq!(asked, points + 2);
+    assert_eq!(asked, points + 1);
 }
 
 #[test]
