@@ -24,6 +24,7 @@ use kassets_render::{
 use super::bar;
 use super::controls::{CONTROLS, Mouse, With};
 use super::pose::{Act, Moment, Pose};
+use super::said::{Model, Page};
 use super::shared::{Draw, Shared, Shown};
 use super::view::{Current, ModelView};
 
@@ -146,6 +147,15 @@ fn chair() -> Prepared {
     placed(1.0, Vec3::ZERO)
 }
 
+fn named(prepared: Prepared) -> Model {
+    Model {
+        name: "chair".into(),
+        file: "chair.glb".into(),
+        ready: Arc::new(prepared),
+        notice: None,
+    }
+}
+
 /// The chair, made larger or smaller and put somewhere.
 fn placed(scale: f32, place: Vec3) -> Prepared {
     let folder = Folder::open(demo()).unwrap();
@@ -177,7 +187,7 @@ fn open_on(
     let current = screen.current();
     let window = cx.open_window(around(200.0, 150.0), |window, cx| {
         let mut view = ModelView::new(current, cx);
-        view.show(model, cx);
+        view.show(named(model), cx);
         window.focus(&view.focus, cx);
         view
     });
@@ -622,7 +632,12 @@ fn another_model_takes_the_place_of_the_one_shown(cx: &mut TestAppContext) {
     settle(&mut cx);
 
     // In place of the picture, which is not painted any more.
-    view.update(&mut cx, |view, cx| view.tell("No.".into(), cx));
+    let page = Page {
+        title: "No.".into(),
+        file: "chair.glb".into(),
+        why: "Because.".into(),
+    };
+    view.update(&mut cx, |view, cx| view.tell(page, cx));
     settle(&mut cx);
     screen.shown.take();
     redraw(&mut cx);
@@ -632,11 +647,10 @@ fn another_model_takes_the_place_of_the_one_shown(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("6");
     let other = placed(3.0, Vec3::new(5.0, 0.0, 0.0));
     let bounds = other.bounds.unwrap();
-    view.update(&mut cx, |view, cx| view.show(other, cx));
+    view.update(&mut cx, |view, cx| view.show(named(other), cx));
     settle(&mut cx);
     let expected = Camera::named(View::Back, &bounds, 400.0 / 300.0);
     assert_eq!(state(&view, &cx).0, expected);
-    let told = view.read_with(&cx, |view, _| view.told().map(str::to_owned));
-    assert_eq!(told, None);
+    assert_eq!(view.read_with(&cx, |view, _| view.told().cloned()), None);
     assert!(screen.shown.borrow().is_some());
 }
