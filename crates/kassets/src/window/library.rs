@@ -48,13 +48,21 @@ use super::pictures::Pictures;
 use super::rows::{Mark, Row, Rows};
 use super::said::{self, Model, Page as Said};
 use super::tabs::{Id, LIBRARY, OpenTabs};
+use super::trials::Way;
 use super::view::{Left, ModelView, Retry};
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
 
 actions!(
     kassets,
-    [OpenFolder, NextTab, PreviousTab, CloseTab, UndoChange]
+    [
+        OpenFolder,
+        NextTab,
+        PreviousTab,
+        CloseTab,
+        UndoChange,
+        RedoChange
+    ]
 );
 
 /// What is found within this time is shown at once: the list is not sorted again for each folder,
@@ -137,7 +145,7 @@ enum News {
     },
 }
 
-/// Ctrl O, Ctrl F, Ctrl Z and the keys of the tabs, wherever the keyboard is.
+/// Ctrl O, Ctrl F, Ctrl Z, what does again and the keys of the tabs, wherever the keyboard is.
 pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-o", OpenFolder, None),
@@ -148,6 +156,8 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         KeyBinding::new("ctrl-pageup", PreviousTab, None),
         KeyBinding::new("ctrl-w", CloseTab, None),
         KeyBinding::new("ctrl-z", UndoChange, None),
+        KeyBinding::new("ctrl-shift-z", RedoChange, None),
+        KeyBinding::new("ctrl-y", RedoChange, None),
     ]);
     let library = library.downgrade();
     let act = move |act: fn(&mut Library, &mut Window, &mut Context<Library>), cx: &mut App| {
@@ -161,6 +171,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         });
     };
     let [open, find, undo] = [act.clone(), act.clone(), act.clone()];
+    let redo = act.clone();
     let [next, previous] = [act.clone(), act.clone()];
     cx.on_action(move |_: &OpenFolder, cx| {
         open(|library, _, cx| library.choose_folder(cx), cx);
@@ -170,8 +181,19 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         undo(
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
-                if !library.is_writing(window, cx) {
+                // A change of a model that is in reach comes before one of the categories.
+                if !library.is_writing(window, cx) && !library.travel(Way::Undo, cx) {
                     library.undo(cx);
+                }
+            },
+            cx,
+        );
+    });
+    cx.on_action(move |_: &RedoChange, cx| {
+        redo(
+            |library, window, cx| {
+                if !library.is_writing(window, cx) {
+                    library.travel(Way::Redo, cx);
                 }
             },
             cx,
@@ -198,6 +220,11 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
 }
 
 impl Library {
+    /// Takes a step of what was tried on the model, if that is what the keys are for.
+    fn travel(&mut self, way: Way, cx: &mut Context<Self>) -> bool {
+        self.view.update(cx, |view, cx| view.travel(way, cx))
+    }
+
     /// The loader tells of each answer by [`Self::answered`].
     pub fn new(
         view: Entity<ModelView>,
@@ -940,6 +967,11 @@ impl Render for Library {
             // Those of the search and of the picture, but for what the list or the tabs have already
             // taken.
             .on_key_down(cx.listener(Self::key))
+            // The key that shows the model as it was opened may have been pressed from the list.
+            .on_key_up(cx.listener(|this, event, window, cx| {
+                this.view
+                    .update(cx, |view, cx| view.key_up(event, window, cx));
+            }))
             .child(self.strip(cx))
             .child(div().flex_1().min_h_0().child(self.panes(window, cx)))
             .child(self.toasts.clone())

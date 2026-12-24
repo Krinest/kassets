@@ -91,6 +91,22 @@ pub fn of_hundredths(value: f64) -> Share {
     nearest(value / 100.0)
 }
 
+/// Which way a step of the history is taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    Undo,
+    Redo,
+}
+
+/// What can be done with what was tried on the model that is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct History {
+    pub can_undo: bool,
+    pub can_redo: bool,
+    /// The model is not as it was opened.
+    pub is_changed: bool,
+}
+
 /// A setting over all that is chosen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shown<T> {
@@ -177,6 +193,8 @@ struct Now {
     opened: Arc<Opened>,
     tree: Arc<Tree>,
     looks: Arc<Looks>,
+    /// What it looks like without any change.
+    as_opened: Arc<Looks>,
     /// The rows nothing is seen of.
     hidden: Arc<HashSet<usize>>,
     /// How many pieces are hidden.
@@ -195,12 +213,13 @@ impl Trials {
     /// Another model is shown, or the same one that was read again: its changes are put on it.
     pub fn show(&mut self, file: &SharedString, opened: &Arc<Opened>, tree: &Arc<Tree>) {
         self.leave();
-        let as_opened = opened.places.looks(&Changes::default());
+        let as_opened = Arc::new(opened.places.looks(&Changes::default()));
         self.now = Some(Now {
             file: file.clone(),
             opened: opened.clone(),
             tree: tree.clone(),
-            looks: Arc::new(as_opened),
+            looks: as_opened.clone(),
+            as_opened,
             hidden: Arc::default(),
             hidden_count: 0,
         });
@@ -221,6 +240,11 @@ impl Trials {
     /// What the model that is shown looks like now.
     pub fn looks(&self) -> Option<&Arc<Looks>> {
         self.now.as_ref().map(|now| &now.looks)
+    }
+
+    /// What it looked like when it was opened.
+    pub fn as_opened(&self) -> Option<&Arc<Looks>> {
+        self.now.as_ref().map(|now| &now.as_opened)
     }
 
     /// The rows nothing is seen of.
@@ -244,12 +268,56 @@ impl Trials {
         trial.map(|it| it.changes().clone()).unwrap_or_default()
     }
 
-    /// Takes the last step back. Whether there was one.
-    #[cfg(test)]
-    pub fn undo(&mut self) -> bool {
-        let is_undone = self.trial().is_some_and(|(trial, _)| trial.undo());
+    pub fn history(&self) -> History {
+        let now = self.now.as_ref();
+        let Some(trial) = now.and_then(|now| self.by_file.get(&now.file)) else {
+            return History::default();
+        };
+        History {
+            // A gesture that is under way is a step once it ends, which undoing does first.
+            can_undo: trial.can_undo() || self.gesture.is_some(),
+            can_redo: trial.can_redo(),
+            is_changed: !trial.changes().is_empty(),
+        }
+    }
+
+    /// Takes the last step back, or does it again. A gesture that is under way is ended first: it
+    /// is then the last one. The pieces that do not look the same, or none when there was no step.
+    pub fn travel(&mut self, way: Way) -> Option<Vec<PieceKey>> {
+        self.finish();
+        let before = self.now.as_ref()?.looks.clone();
+        let (trial, _) = self.trial()?;
+        let is_done = match way {
+            Way::Undo => trial.undo(),
+            Way::Redo => trial.redo(),
+        };
+        if !is_done {
+            return None;
+        }
         self.look();
-        is_undone
+        let now = self.now.as_ref()?;
+        Some(now.opened.places.changed(&before, &now.looks))
+    }
+
+    /// Puts one setting of some places back as the model says it, in one step.
+    pub fn put_back(&mut self, targets: &[Target], setting: Setting) {
+        self.in_one_step(|trial, now| trial.put_back(&now.opened.places, targets, setting));
+    }
+
+    /// Takes back every change, in one step.
+    pub fn all_as_opened(&mut self) {
+        self.in_one_step(|trial, _| trial.all_as_opened());
+    }
+
+    fn in_one_step(&mut self, change: impl FnOnce(&mut Trial, &Now)) {
+        self.finish();
+        let Some((trial, now)) = self.trial() else {
+            return;
+        };
+        trial.begin();
+        change(trial, now);
+        self.finish();
+        self.look();
     }
 
     /// What the settings are over these pieces. None without any.
@@ -322,31 +390,21 @@ impl Trials {
 
     /// Hides some places, or shows their pieces again when all of them are hidden.
     pub fn turn(&mut self, targets: &[Target], pieces: &[PieceKey]) {
-        self.finish();
-        let Some((trial, now)) = self.trial() else {
-            return;
-        };
-        trial.begin();
-        if pieces.iter().any(|piece| !now.looks.of(*piece).hidden) {
-            trial.hide(&now.opened.places, targets, true);
-        } else {
-            show(trial, now, pieces);
-        }
-        self.finish();
-        self.look();
+        self.in_one_step(|trial, now| {
+            if pieces.iter().any(|piece| !now.looks.of(*piece).hidden) {
+                trial.hide(&now.opened.places, targets, true);
+            } else {
+                show(trial, now, pieces);
+            }
+        });
     }
 
     /// Shows all that is hidden.
     pub fn show_all(&mut self) {
-        self.finish();
-        let Some((trial, now)) = self.trial() else {
-            return;
-        };
-        trial.begin();
-        let hidden = hidden(trial.changes());
-        trial.hide(&now.opened.places, &hidden, false);
-        self.finish();
-        self.look();
+        self.in_one_step(|trial, now| {
+            let hidden = hidden(trial.changes());
+            trial.hide(&now.opened.places, &hidden, false);
+        });
     }
 
     fn give_up(&mut self) {

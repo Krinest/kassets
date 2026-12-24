@@ -8,6 +8,7 @@ mod favourites;
 mod folder;
 mod following;
 mod grid;
+mod history;
 mod line;
 
 use std::collections::{BTreeMap, HashMap};

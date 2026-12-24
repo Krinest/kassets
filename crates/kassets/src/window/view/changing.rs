@@ -2,18 +2,20 @@
 
 use std::slice;
 
-use gpui_design_system::motion::HOVER;
+use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
     Button, ColourChange, ColourRow, FollowFocus, Icon, NumberChange, ScrollArea, Slider, fade,
-    palette, space,
+    look, palette, space,
 };
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
-    ParentElement, Rgba, ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    KeyDownEvent, ParentElement, Rgba, ScrollHandle, Stateful, StatefulInteractiveElement, Styled,
+    Window, div, px, rgb,
 };
 use kassets_core::changes::{Said, Setting, Share, Target, Tint};
 
 use super::ModelView;
+use super::history::FOOT;
 use super::panel::{HEAD, ROW};
 use crate::window::said::floating;
 use crate::window::trials::{Change, Shown, Values, hundredths, of_hundredths};
@@ -205,10 +207,36 @@ impl ModelView {
     }
 
     /// The same for every part of any model. They scroll when the panel is low.
-    pub(super) fn part_controls(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn part_controls(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let (values, _) = self.changing.held?;
         let height = f32::from(self.hand.picture.size.height);
-        let most = px((height - HEAD - LIST - SAID).max(LEAST));
+        let most = px((height - HEAD - LIST - SAID - FOOT).max(LEAST));
+        let as_opened = Said::AsOpened;
+        let tint_back = self.back_slot(
+            ("part-tint-back", "Tint"),
+            values.tint.is_changed,
+            Setting::Tint(as_opened),
+            window,
+            cx,
+        );
+        let roughness_back = self.back_slot(
+            ("part-roughness-back", "Roughness"),
+            values.roughness.is_changed,
+            Setting::Roughness(Said::AsOpened),
+            window,
+            cx,
+        );
+        let metal_back = self.back_slot(
+            ("part-metal-back", "Metal"),
+            values.metallic.is_changed,
+            Setting::Metallic(Said::AsOpened),
+            window,
+            cx,
+        );
         let controls = div()
             .flex_none()
             .flex()
@@ -217,26 +245,53 @@ impl ModelView {
             .pt(px(4.0))
             .pb(px(10.0))
             .child(
-                // The name of the colour takes the ink that is around it.
-                div()
+                self.put_back_by_key("part-tint-line", Setting::Tint(as_opened), cx)
+                    .flex()
+                    .items_start()
+                    .gap(space::SM)
                     .py(px(2.0))
+                    .pr(space::SM)
+                    // The name of the colour takes the ink that is around it.
                     .text_color(ink(values.tint.is_changed, cx))
-                    .child(self.tint_row(values.tint, cx)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(self.tint_row(values.tint, cx)),
+                    )
+                    // Beside its first line, whatever is unfolded under it.
+                    .child(tint_back.mt(px(3.0))),
             )
-            .child(share_row(
-                "part-roughness",
-                "Roughness",
-                values.roughness,
-                Setting::Roughness,
-                cx,
-            ))
-            .child(share_row(
-                "part-metal",
-                "Metal",
-                values.metallic,
-                Setting::Metallic,
-                cx,
-            ));
+            .child(
+                self.put_back_by_key(
+                    "part-roughness-line",
+                    Setting::Roughness(Said::AsOpened),
+                    cx,
+                )
+                .child(
+                    share_row(
+                        "part-roughness",
+                        "Roughness",
+                        values.roughness,
+                        Setting::Roughness,
+                        cx,
+                    )
+                    .child(roughness_back),
+                ),
+            )
+            .child(
+                self.put_back_by_key("part-metal-line", Setting::Metallic(Said::AsOpened), cx)
+                    .child(
+                        share_row(
+                            "part-metal",
+                            "Metal",
+                            values.metallic,
+                            Setting::Metallic,
+                            cx,
+                        )
+                        .child(metal_back),
+                    ),
+            );
         let scroll = &self.changing.scroll;
         let area = ScrollArea::new("part-controls", scroll, most).fading(palette(cx).side);
         let area = FollowFocus::new("part-controls", scroll, area.child(controls));
@@ -251,6 +306,60 @@ impl ModelView {
             }))
             .child(area);
         Some(around.into_any_element())
+    }
+
+    /// Puts a setting of what is chosen back as the model says it, in one step.
+    fn put_back(&mut self, setting: Setting, cx: &mut Context<Self>) {
+        self.changing.is_judged = true;
+        self.trials.put_back(&self.parts.targets(), setting);
+        cx.notify();
+    }
+
+    /// The line of a setting, where Delete does what its arrow does.
+    fn put_back_by_key(
+        &self,
+        id: &'static str,
+        setting: Setting,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        div()
+            .id(id)
+            .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+                let pressed = &event.keystroke;
+                // In a field it takes a letter away.
+                if pressed.key == "delete"
+                    && !pressed.modifiers.modified()
+                    && !view.changing.is_typed(window, cx)
+                {
+                    cx.stop_propagation();
+                    view.put_back(setting.clone(), cx);
+                }
+            }))
+    }
+
+    /// The arrow at the end of a line, there once the setting is not as the model says. Its place
+    /// is kept without it: nothing moves when it comes.
+    fn back_slot(
+        &self,
+        (id, name): (&'static str, &str),
+        is_changed: bool,
+        setting: Setting,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let there = ElementId::Name(format!("{id}-there").into());
+        let shown = fade(there, is_changed, PANEL, window, cx);
+        let button = (shown > 0.0).then(|| {
+            let what = format!("{name} as opened (Delete)");
+            let button = Button::icon(id, Icon::Lucide("rotate-ccw"), what)
+                .disabled(!is_changed)
+                .on_click(cx.listener(move |view, _, _, cx| view.put_back(setting.clone(), cx)));
+            div().opacity(shown).child(button)
+        });
+        div()
+            .flex_none()
+            .size(look().sizes.icon_button)
+            .children(button)
     }
 
     fn tint_row(&self, tint: Shown<Tint>, cx: &mut Context<Self>) -> ColourRow {
