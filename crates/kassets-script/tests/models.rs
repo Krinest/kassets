@@ -165,6 +165,7 @@ fn the_scripts_of_the_documents_run_at_their_limits() {
                     let asked = Asked {
                         settings: BTreeMap::from([(chosen.setting.name.clone(), value.clone())]),
                         detail,
+                        ..Asked::default()
                     };
                     let (made, _) = project.model_with(name, &asked);
                     let made = made.unwrap_or_else(|error| panic!("{asked:?}: {error}"));

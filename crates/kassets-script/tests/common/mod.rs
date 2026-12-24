@@ -84,7 +84,7 @@ impl Project {
 
     /// As one that is named on the command line. Whoever names it says what is wrong with the path:
     /// here as an error of a script, for the tests to read one kind of them.
-    fn script(&self, name: &str) -> Result<Runnable, ScriptError> {
+    pub fn script(&self, name: &str) -> Result<Runnable, ScriptError> {
         let folder = self.folder();
         let error = |error: FolderError| ScriptError {
             kind: ScriptErrorKind::Unreadable,

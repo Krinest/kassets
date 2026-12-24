@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 use super::layers::Stacks;
 use super::looks::Place;
 use super::{
-    Changes, Layer, LayerChange, LayerId, Layers, Places, Setting, Settings, Target, Whole,
+    Changes, Choices, Given, Layer, LayerChange, LayerId, Layers, Places, Setting, Settings,
+    Target, Whole,
 };
 
 /// The gestures that can be undone.
@@ -14,16 +15,38 @@ const MOST_STEPS: usize = 1_000;
 /// The places they have changed, all together: one gesture may change thousands.
 const MOST_CHANGED: usize = 100_000;
 
-/// What each place said before a gesture, and after it.
-type Step = BTreeMap<Target, (Whole, Whole)>;
+/// What was said before a gesture, and after it, where it changed something.
+#[derive(Clone, Debug, Default)]
+struct Step {
+    places: BTreeMap<Target, (Whole, Whole)>,
+    choices: Option<(Choices, Choices)>,
+}
+
+impl Step {
+    fn is_empty(&self) -> bool {
+        self.places.is_empty() && self.choices.is_none()
+    }
+
+    /// What it holds.
+    fn len(&self) -> usize {
+        let choices = self.choices.as_ref();
+        self.places.len() + choices.map_or(0, |(was, is)| was.len() + is.len())
+    }
+}
+
+/// What was said before the gesture under way, of what it touched.
+#[derive(Clone, Debug, Default)]
+struct Gesture {
+    places: BTreeMap<Target, Whole>,
+    choices: Option<Choices>,
+}
 
 /// The changes of a model while they are made, and their history. It goes by names: it holds on
 /// when the model is read again, with the [`Places`] of the new one.
 #[derive(Clone, Debug, Default)]
 pub struct Trial {
     pub(super) changes: Changes,
-    /// What each place touched by the gesture under way said before it.
-    gesture: Option<BTreeMap<Target, Whole>>,
+    gesture: Option<Gesture>,
     done: VecDeque<Step>,
     undone: Vec<Step>,
     /// The highest number a layer has had.
@@ -57,7 +80,7 @@ impl Trial {
     /// a step of its own.
     pub fn begin(&mut self) {
         self.end();
-        self.gesture = Some(BTreeMap::new());
+        self.gesture = Some(Gesture::default());
     }
 
     /// A gesture that ends where it began is no step.
@@ -65,17 +88,22 @@ impl Trial {
         let Some(before) = self.gesture.take() else {
             return;
         };
-        let step = before.into_iter().filter_map(|(target, was)| {
+        let places = before.places.into_iter().filter_map(|(target, was)| {
             let is = self.changes.whole(&target);
             (was != is).then_some((target, (was, is)))
         });
-        let step: Step = step.collect();
+        let is = &self.changes.choices;
+        let choices = before.choices.filter(|was| was != is);
+        let step = Step {
+            places: places.collect(),
+            choices: choices.map(|was| (was, is.clone())),
+        };
         if step.is_empty() {
             return;
         }
         self.undone.clear();
         self.done.push_back(step);
-        let mut changed: usize = self.done.iter().map(BTreeMap::len).sum();
+        let mut changed: usize = self.done.iter().map(Step::len).sum();
         while self.done.len() > MOST_STEPS || (changed > MOST_CHANGED && self.done.len() > 1) {
             changed -= self.done.pop_front().map_or(0, |step| step.len());
         }
@@ -84,8 +112,14 @@ impl Trial {
     /// Gives up the gesture under way: all is as it was before [`Self::begin`], and nothing of it
     /// is in the history. What was undone before it can still be done again.
     pub fn give_up(&mut self) {
-        for (target, was) in self.gesture.take().into_iter().flatten() {
+        let Some(before) = self.gesture.take() else {
+            return;
+        };
+        for (target, was) in before.places {
             self.changes.put_whole(target, was);
+        }
+        if let Some(was) = before.choices {
+            self.changes.choices = was;
         }
     }
 
@@ -97,6 +131,15 @@ impl Trial {
     /// the model does not have is left alone.
     pub fn set(&mut self, places: &Places, targets: &[Target], setting: Setting) {
         self.in_one_step(|trial| trial.say(places, targets, &setting));
+    }
+
+    /// Gives a setting of the script a value, or none for the script to say it. `order` is the names
+    /// of all of them, as the script gives them: they are written in that order. The value is taken
+    /// as it is: whether it is in the limits, or the one of the script, is not known here.
+    pub fn choose(&mut self, name: &str, value: Option<Given>, order: &[&str]) {
+        let mut choices = self.changes.choices.clone();
+        choices.put(name, value, order);
+        self.in_one_step(|trial| trial.put_choices(choices));
     }
 
     /// Puts one setting back as the model says it.
@@ -226,6 +269,7 @@ impl Trial {
                 let whole = kept.whole(&target);
                 trial.put_whole(target, whole);
             }
+            trial.put_choices(kept.choices.clone());
         });
     }
 
@@ -243,8 +287,11 @@ impl Trial {
         let Some(step) = self.done.pop_back() else {
             return false;
         };
-        for (target, (was, _)) in &step {
+        for (target, (was, _)) in &step.places {
             self.changes.put_whole(target.clone(), was.clone());
+        }
+        if let Some((was, _)) = &step.choices {
+            self.changes.choices = was.clone();
         }
         self.undone.push(step);
         true
@@ -256,8 +303,11 @@ impl Trial {
         let Some(step) = self.undone.pop() else {
             return false;
         };
-        for (target, (_, is)) in &step {
+        for (target, (_, is)) in &step.places {
             self.changes.put_whole(target.clone(), is.clone());
+        }
+        if let Some((_, is)) = &step.choices {
+            self.changes.choices = is.clone();
         }
         self.done.push_back(step);
         true
@@ -284,6 +334,17 @@ impl Trial {
         self.put_whole(target, Whole { settings, layers });
     }
 
+    /// The only way the settings of the script are written during a gesture.
+    fn put_choices(&mut self, choices: Choices) {
+        if self.changes.choices == choices {
+            return;
+        }
+        let was = std::mem::replace(&mut self.changes.choices, choices);
+        if let Some(before) = &mut self.gesture {
+            before.choices.get_or_insert(was);
+        }
+    }
+
     /// The only way the changes are written during a gesture.
     pub(super) fn put_whole(&mut self, target: Target, whole: Whole) {
         let was = self.changes.whole(&target);
@@ -291,7 +352,7 @@ impl Trial {
             return;
         }
         if let Some(before) = &mut self.gesture {
-            before.entry(target.clone()).or_insert(was);
+            before.places.entry(target.clone()).or_insert(was);
         }
         self.changes.put_whole(target, whole);
     }

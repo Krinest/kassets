@@ -2,10 +2,10 @@
 
 This is a design. Of it, the [functions](#the-functions), which [give a model](#in-the-code), the
 [writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes) and [the list of the trusted
-projects](#the-list-of-the-trusted-projects) are built. [The window shows such a
-model](window.md#a-model-made-by-a-script), as its script is written: neither its settings nor its text are in
-the window yet, and no command makes one. The rest of the window is in [its
-mockup](mockups/scripts/README.md), which runs the scripts of this page.
+projects](#the-list-of-the-trusted-projects) are built. So are [the settings in a variant and in a
+trial](#settings-changes-and-variants). [The window shows such a model](window.md#a-model-made-by-a-script), as
+its script is written: neither its settings nor its text are in the window yet, and no command makes one. The
+rest of the window is in [its mockup](mockups/scripts/README.md), which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
 is what it gives. A GLB or an FBX is what it exports: a consequence, linked to it, never the subject. A
@@ -425,14 +425,60 @@ texture = { color = "leather/leather_tan_02.png" }
 - **The names of the parts are the thread.** A change says `chair/frame/seat`, and the script says that
   name.
 - **A part that the settings take away keeps its changes, in silence.** Without armrests, their leather
-  waits; with them again, it is there. It is said only when the script gives that part with no setting of
-  the variant and none of its own values, as after a rename: then
-  [the parts that may be it](changes.md#a-part-that-is-gone) are proposed as today.
-- A setting that the script does not know any more, or out of its limits, is said and left as it is in the
-  file. The script gets its own value, or the nearest limit.
+  waits; with them again, it is there. [How it is told from one that is gone](#a-part-that-sleeps).
 - `content` is the SHA-256 of the script alone. It serves to find it once it was moved, and nothing else.
 - [Trials](changes.md#where-a-trial-is-kept) get `[settings]` as well. A text that is not saved is not a
   trial: it is kept in the state folder too, as a text, with the number of the file it was made from.
+
+### The settings in a file
+
+- **Only what differs from the script is written.** A setting that is not there is the one of the script, also
+  when the script changes it later.
+- **What was written stays, also when the script comes to say the same.** With `width = 0.62` kept, a script
+  that goes from 0.50 to 0.62 changes nothing, and one that then goes to 0.70 leaves this variant at 0.62.
+  The line goes away when the setting is given the value of the script by hand. A setting that was at the value
+  of the script when the variant was kept has no line: it follows the script.
+- **A number is written as a person does**: `0.45`, not `0.449999988`, and `4` for a whole one. What a file
+  says is read as it is.
+- **The order is the one of the script**, and what is there does not move: a new setting goes after the one it
+  follows. The lines that say the same are not touched, to the byte.
+- **What the script does not take is said, and stays in the file**:
+
+| In the file | What the model is made with |
+|---|---|
+| A number out of the limits | The nearest limit |
+| `2.7` for a whole number | The nearest whole number |
+| A number for a switch, a word that is not a choice any more | The value of the script |
+| A setting the script does not have | Nothing. The name that may be the right one is told |
+| What no setting can be: a list, `nan`, a name with a space | Nothing |
+
+A value that is typed on the command line is another thing: a name or a value that the script does not take is
+an error.
+
+**An older Kassets keeps `[settings]` and shows nothing of it**, as all it does not know. So `version` is not
+raised. It may say that a variant was changed since its trial began, as it does not count the settings.
+
+### A part that sleeps
+
+A change whose part is not there is one of a part that sleeps, or of one that is gone. The names alone do not
+tell them apart: the script does. **It is only run when a change does not find its part**, in the
+background:
+
+1. what was made to be shown is remembered, for one text of the script: a part that was seen once sleeps;
+2. for what is still not found, the script is run as it is written;
+3. then with the settings of each variant and each trial that still misses a part, each settings once.
+
+What none of these gives is gone, and [the parts that may be it](changes.md#a-part-that-is-gone) are proposed
+as today, among those that are shown.
+
+- **The limit**: a part that only comes with a setting that nobody keeps, and that was not shown since the
+  window was opened, is said to be gone. A lamp is off in the script, was lit in a trial, tinted, then put out:
+  the next day nothing remembers it. Its changes are still there, and come back with it.
+- When the script does not run, or more than 20 runs would be needed, nothing is said of these parts.
+- An object that sleeps is not looked at for the material it wears: that is seen once it is back.
+
+In the code, `Sleeping` of `kassets-script` runs the script, and `lost_but` of `kassets-core` takes what it
+knows.
 
 ## The window
 

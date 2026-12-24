@@ -24,7 +24,7 @@ use crate::{Folder, content, project, trials};
 pub use crate::kept::{Deleted, LONGEST_NAME, folded, name_of};
 pub(crate) use copies::is_copy;
 pub use copies::{Copied, TEXTURES};
-pub use given::{GiveError, Given, Holder, Losses};
+pub use given::{AllChanges, GiveError, Given, Holder, Losses};
 pub use moved::Found;
 
 /// From the root of the project.
