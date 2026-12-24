@@ -145,14 +145,6 @@ pub fn model(
     stop: &Stop,
     files: &mut Files,
 ) -> Result<Made, ScriptError> {
-    if !script.path().as_os_str().is_empty() {
-        return Err(ScriptError {
-            kind: ScriptErrorKind::NotRun,
-            file: script.path().to_owned(),
-            line: None,
-            what: "no script gives a model yet".into(),
-        });
-    }
     let used = Used::default();
     let work = Work::new(script, limits, asked.detail, used.clone());
     let asked = asked.settings.clone();
