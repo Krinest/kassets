@@ -14,8 +14,9 @@ use std::time::{Instant, SystemTime};
 use gpui_design_system::Identity;
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{TestAppContext, VisualTestContext, size};
+use gpui_kit::{Focusable, TestAppContext, VisualTestContext, size};
 use kassets_core::facts::Facts;
+use kassets_core::search::Query;
 use kassets_core::{Limits, ReadError, ReadErrorKind, read_model};
 use kassets_render::{Prepared, Ready, View};
 use tempfile::TempDir;
@@ -46,7 +47,7 @@ fn bench_with(loader: Loader, cx: &mut TestAppContext) -> Bench {
     let mut built = None;
     let window = cx.open_window(size(px(1000.0), px(600.0)), |window, cx| {
         let view = cx.new(|cx| ModelView::new(current, cx));
-        let library = cx.new(|cx| Library::new(view, loader, Some(state), cx));
+        let library = cx.new(|cx| Library::new(view, loader, Some(state), window, cx));
         bind_keys(&library, cx);
         built = Some(library.clone());
         Root::new(library, window, cx)
@@ -103,6 +104,47 @@ impl Bench {
 
     fn chosen(&self) -> Option<PathBuf> {
         self.read(|library| library.rows.chosen().map(|place| place.path.clone()))
+    }
+
+    /// What the field holds.
+    fn typed(&self) -> String {
+        self.library.read_with(&self.cx, |library, cx| {
+            library.finding.input.read(cx).value().to_string()
+        })
+    }
+
+    /// Whether the keyboard is on the field.
+    fn is_finding(&mut self) -> bool {
+        let library = self.library.clone();
+        self.cx.update(|window, cx| {
+            let focus = library.read(cx).finding.input.focus_handle(cx);
+            focus.is_focused(window)
+        })
+    }
+
+    /// Whether the keyboard is on the list.
+    fn is_in_list(&mut self) -> bool {
+        let library = self.library.clone();
+        self.cx
+            .update(|window, cx| library.read(cx).list.focus.is_focused(window))
+    }
+
+    /// Types where the keyboard is, a letter after the other.
+    fn write(&mut self, text: &str) {
+        for letter in text.chars() {
+            let letter = letter.to_string();
+            self.cx.update(|window, cx| window.input(&letter, cx));
+            self.cx.run_until_parked();
+        }
+        self.settle();
+    }
+
+    fn label(&mut self, id: &str) -> String {
+        let id = SharedString::from(id.to_owned());
+        let label = |window: &mut Window| window.find(id).label().map(str::to_owned);
+        self.cx
+            .update(|window, _| label(window))
+            .unwrap_or_default()
     }
 
     fn count(&self) -> String {
@@ -895,4 +937,265 @@ fn a_folder_is_chosen_with_the_desktop(cx: &mut TestAppContext) {
     });
     let notice = bench.read(|library| library.notice);
     assert!(notice.unwrap().contains("ka <folder>"));
+}
+
+#[gpui_kit::test]
+fn the_list_follows_what_is_typed(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let files = [
+        "armchair.glb",
+        "chair.fbx",
+        "chairs/stool.glb",
+        "lamp.glb",
+        "old_chair.glb",
+    ];
+    let folder = bench.folder("opened", &files);
+    bench.open(&folder);
+    let all = ["armchair", "chair", "lamp", "old_chair", "stool"];
+    assert_eq!(bench.names(), all);
+
+    bench.press("ctrl-f");
+    bench.write("chair");
+    // The best first.
+    assert_eq!(bench.names(), ["chair", "old_chair", "armchair", "stool"]);
+    assert_eq!(bench.count(), "4");
+    // The names are looked through once for each key.
+    assert_eq!(bench.read(|library| library.rows.searches), 5);
+
+    // The picture is still of the one that was chosen, even once it is not in the list.
+    let first = Some(folder.join("armchair.glb"));
+    assert_eq!(bench.chosen(), first);
+    bench.write("s");
+    assert_eq!(bench.names(), ["stool"]);
+    assert_eq!(bench.count(), "1");
+    let index = |library: &Library| library.rows.chosen_index();
+    assert_eq!((bench.chosen(), bench.read(index)), (first.clone(), None));
+    let named = bench.read(|library| library.rows.chosen_row().unwrap().name.clone());
+    assert_eq!(named, "armchair");
+
+    for _ in 0.."chairs".len() {
+        bench.press("backspace");
+    }
+    assert_eq!(bench.names(), all);
+    assert_eq!((bench.chosen(), bench.read(index)), (first, Some(0)));
+}
+
+#[gpui_kit::test]
+fn what_is_found_grows_with_the_list(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let (say, folder) = bench.slow_folder();
+    let names = |names: &[&str]| found(&folder, names.iter().map(ToString::to_string));
+    let first = ["b_lamp.glb", "desk.glb", "lamp_2.glb"];
+    say.try_send(names(&first)).unwrap();
+    bench.settle();
+    bench.press("ctrl-f");
+    bench.write("lamp");
+    assert_eq!(bench.names(), ["lamp_2", "b_lamp"]);
+    assert_eq!(bench.count(), "Reading 3");
+    bench.press("up");
+    let chosen = Some(folder.join("lamp_2.glb"));
+    assert_eq!(bench.chosen(), chosen);
+
+    say.try_send(names(&["a_lamp.glb", "lamp.glb", "stool.glb"]))
+        .unwrap();
+    bench.settle();
+    assert_eq!(bench.names(), ["lamp", "lamp_2", "a_lamp", "b_lamp"]);
+    assert_eq!(
+        (bench.chosen(), bench.count()),
+        (chosen, "Reading 6".into())
+    );
+
+    // More may come: that there is nothing is only said at the end.
+    bench.write(" oak");
+    assert!(bench.names().is_empty() && !bench.sees("nothing-found"));
+    drop(say);
+    bench.settle();
+    assert!(bench.sees("nothing-found"));
+    assert_eq!(bench.count(), "0");
+}
+
+/// The tabs hold the library as it is: nothing but another folder empties the search.
+#[gpui_kit::test]
+fn a_search_survives_a_change_of_tab(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let folder = bench.folder("opened", &["desk.glb", "lamp.glb", "old_lamp.glb"]);
+    bench.open(&folder);
+    bench.press("ctrl-f");
+    bench.write("lamp");
+    let other = folder.join("old_lamp.glb");
+    bench.click(&format!("model-{}", other.display()));
+    assert_eq!(bench.chosen(), Some(other));
+    bench.wait("the reason", |bench| bench.told().is_some());
+    let view = |library: &Library, cx: &App| library.view.read(cx).focus.clone();
+    let focus = bench.library.read_with(&bench.cx, view);
+    bench.cx.update(|window, cx| window.focus(&focus, cx));
+    bench.settle();
+    assert!(!bench.is_finding());
+    assert_eq!(bench.typed(), "lamp");
+    assert_eq!(bench.names(), ["lamp", "old_lamp"]);
+
+    // Back to the field, what it holds is replaced by what is typed.
+    bench.press("/");
+    assert!(bench.is_finding());
+    bench.write("desk");
+    assert_eq!(bench.typed(), "desk");
+    assert_eq!(bench.names(), ["desk"]);
+
+    let next = bench.folder("next", &["stool.glb"]);
+    bench.open(&next);
+    assert_eq!(
+        (bench.typed(), bench.names()),
+        ("".into(), vec!["stool".into()])
+    );
+}
+
+#[gpui_kit::test]
+fn nothing_found_offers_what_does(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let files = ["chair.glb", "wood/chair_2.glb", "wood/desk.glb"];
+    let folder = bench.folder("opened", &files);
+    bench.open(&folder);
+    let chosen = bench.chosen();
+    bench.press("ctrl-f");
+    bench.write("chair wood velvet");
+    assert!(bench.names().is_empty());
+    assert_eq!(bench.count(), "0");
+    let said = bench.label("nothing-found");
+    assert_eq!(said, "\u{201c}chair wood velvet\u{201d} is not in opened");
+    // Each word alone, but for the one that finds nothing.
+    assert_eq!(bench.label("alone-0"), "chair  2");
+    assert_eq!(bench.label("alone-1"), "wood  2");
+    assert!(!bench.sees("alone-2"));
+    assert_eq!(bench.chosen(), chosen);
+
+    bench.click("alone-1");
+    assert_eq!(bench.typed(), "wood");
+    assert_eq!(bench.names(), ["chair_2", "desk"]);
+    assert!(bench.is_finding() && !bench.sees("nothing-found"));
+
+    // A word that is looked for alone is not offered again.
+    bench.press("ctrl-f");
+    bench.write("velvet");
+    assert!(bench.sees("nothing-found") && !bench.sees("alone-0"));
+    bench.click("empty-search");
+    assert_eq!((bench.typed(), bench.count()), ("".into(), "3".into()));
+    assert!(bench.is_finding());
+}
+
+#[gpui_kit::test]
+fn the_list_can_be_searched_with_the_keys_alone(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let names: Vec<_> = (0..40).map(|index| format!("m{index:02}.glb")).collect();
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let folder = bench.folder("opened", &names);
+    fs::copy(demo().join("chair_simple.glb"), folder.join("a4.glb")).unwrap();
+    bench.open(&folder);
+    bench.wait("the picture", |bench| bench.draws() > 0);
+    let named = |bench: &Bench| {
+        let view = |library: &Library, cx: &App| library.view.read(cx).pose.named();
+        bench.library.read_with(&bench.cx, view)
+    };
+    let before = named(&bench);
+
+    // The keys of the picture are letters like others there.
+    bench.press("/");
+    assert!(bench.is_finding());
+    assert_eq!(bench.typed(), "");
+    bench.write("4se/");
+    assert_eq!((bench.typed(), named(&bench)), ("4se/".into(), before));
+
+    // Escape empties the field, then goes back to the list.
+    bench.press("escape");
+    assert_eq!(bench.typed(), "");
+    assert!(bench.is_finding());
+    bench.press("escape");
+    assert!(bench.is_in_list());
+
+    // The arrows move in what is found, and the field keeps the keyboard.
+    bench.press("ctrl-f");
+    bench.write("m1");
+    let at = |name: &str| Some(folder.join(name));
+    assert_eq!(bench.chosen(), at("a4.glb"));
+    bench.press("enter");
+    assert_eq!(bench.chosen(), at("m10.glb"));
+    for (key, name) in [
+        ("down", "m11.glb"),
+        ("down", "m12.glb"),
+        ("up", "m11.glb"),
+        // Those of the text.
+        ("home", "m11.glb"),
+        ("end", "m11.glb"),
+        ("enter", "m11.glb"),
+        ("pagedown", "m19.glb"),
+        ("pageup", "m10.glb"),
+    ] {
+        bench.press(key);
+        assert_eq!(bench.chosen(), at(name), "{key}");
+        assert!(bench.is_finding(), "{key}");
+    }
+    assert_eq!(bench.typed(), "m1");
+
+    // From the list, Escape empties the field and stays there.
+    bench.press("tab");
+    assert!(bench.is_in_list());
+    bench.press("escape");
+    assert_eq!(bench.typed(), "");
+    assert!(bench.is_in_list());
+
+    // What is offered is reached too.
+    bench.press("/");
+    bench.write("m2 oak");
+    for key in ["tab", "tab", "enter"] {
+        bench.press(key);
+    }
+    assert_eq!(bench.typed(), "m2");
+    assert_eq!(bench.names().len(), 10);
+    assert!(bench.is_finding());
+}
+
+#[gpui_kit::test]
+fn a_long_list_is_searched_without_being_built(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let (say, folder) = bench.slow_folder();
+    let names = (0..20_000).map(|index| format!("set{}/m{index:05}.glb", index % 300));
+    say.try_send(found(&folder, names)).unwrap();
+    drop(say);
+    bench.settle();
+    bench.press("end");
+    let last = folder.join("set199/m19999.glb");
+    assert_eq!(bench.chosen(), Some(last.clone()));
+
+    bench.press("ctrl-f");
+    bench.write("set");
+    assert_eq!(bench.count(), "20000");
+    assert_eq!(bench.read(|library| library.rows.searches), 3);
+    // The best are in sight, not where the list was.
+    assert_eq!(bench.read(|library| library.list.scrolled()), 0.0);
+    let built = |bench: &Bench| bench.read(|library| library.built);
+    let before = built(&bench);
+    bench.cx.update(|window, _| window.refresh());
+    bench.cx.run_until_parked();
+    let once = built(&bench) - before;
+    assert!(once <= 600 / ROW as usize + 4, "{once} rows");
+
+    // Once the field is empty, the chosen one is in sight again.
+    bench.press("escape");
+    assert!(bench.sees(&format!("model-{}", last.display())));
+}
+
+#[test]
+fn a_name_is_cut_where_its_letters_are_found() {
+    let name = "My_Office_Chair_02";
+    let marks = Query::new("chair office").unwrap().marks(name);
+    let expected = [
+        ("My_", false),
+        ("Office", true),
+        ("_", false),
+        ("Chair", true),
+        ("_02", false),
+    ];
+    assert_eq!(
+        pieces(name, &marks),
+        expected.map(|(piece, is_marked)| (piece.to_owned(), is_marked))
+    );
 }

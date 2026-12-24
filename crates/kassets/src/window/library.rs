@@ -1,5 +1,6 @@
 //! The opened folder: its models in a column at the left, and the chosen one beside it.
 
+mod finding;
 #[cfg(test)]
 mod tests;
 
@@ -9,11 +10,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use async_channel::Receiver;
-use gpui_design_system::motion::{Motion, PANEL};
+use gpui_design_system::motion::{HOVER, Motion, PANEL};
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
     Button, EmptyState, Icon, ListRow, PulsingLabel, Skeleton, Type, icon, meta, palette, presence,
-    pressable, tipped,
+    pressable, tint, tipped,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -25,6 +26,7 @@ use kassets_core::folder::Models;
 use kassets_core::{Folder, state};
 use kassets_render::Loader;
 
+use self::finding::{Find, Finding, pieces};
 use super::list::{LongList, ROW};
 use super::rows::{Mark, Row, Rows};
 use super::said::{self, Model, Page as Said};
@@ -50,7 +52,8 @@ pub struct Library {
     page: Page,
     rows: Rows,
     list: LongList,
-    /// How many models there are.
+    finding: Finding,
+    /// How many models there are in the list.
     count: Entity<PulsingLabel>,
     /// The user chose or scrolled: what they look at stays in its place while the list fills.
     is_used: bool,
@@ -95,10 +98,18 @@ enum News {
     },
 }
 
-/// Ctrl O, wherever the keyboard is.
+/// Ctrl O and Ctrl F, wherever the keyboard is.
 pub fn bind_keys(library: &Entity<Library>, cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("ctrl-o", OpenFolder, None)]);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-o", OpenFolder, None),
+        KeyBinding::new("ctrl-f", Find, None),
+    ]);
     let library = library.downgrade();
+    let finds = library.clone();
+    cx.on_action(move |_: &Find, cx| {
+        // The window may be closed.
+        let _ = finds.update(cx, Library::find);
+    });
     cx.on_action(move |_: &OpenFolder, cx| {
         // The window may be closed.
         let _ = library.update(cx, Library::choose_folder);
@@ -111,6 +122,7 @@ impl Library {
         view: Entity<ModelView>,
         loader: Loader,
         state: Option<PathBuf>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let again = cx.subscribe(&view, |this, _, _: &Retry, cx| this.ask(cx));
@@ -121,6 +133,7 @@ impl Library {
             page: Page::NoFolder,
             rows: Rows::default(),
             list: LongList::new("models", "Models", cx),
+            finding: Finding::new(window, cx),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
             is_used: false,
             unread: Vec::new(),
@@ -192,6 +205,7 @@ impl Library {
             _reading: reading,
         });
         self.rows = Rows::default();
+        self.finding.leave();
         self.list.back_to_the_top();
         self.is_used = false;
         self.unread.clear();
@@ -199,11 +213,22 @@ impl Library {
         self.notice = None;
         self.takes_focus = true;
         self.view.update(cx, ModelView::clear);
-        self.count.update(cx, |count, cx| {
-            count.set_text("Reading", cx);
-            count.set_active(true, cx);
-        });
+        self.say_count(cx);
         cx.notify();
+    }
+
+    /// How many models are read, then how many are in the list.
+    fn say_count(&self, cx: &mut Context<Self>) {
+        let is_whole = matches!(&self.page, Page::Open(open) if open.is_whole);
+        let said = match self.rows.total() {
+            _ if is_whole => self.rows.len().to_string(),
+            0 => "Reading".to_owned(),
+            total => format!("Reading {total}"),
+        };
+        self.count.update(cx, |count, cx| {
+            count.set_text(said, cx);
+            count.set_active(!is_whole, cx);
+        });
     }
 
     fn hear(&mut self, news: Vec<News>, cx: &mut Context<Self>) {
@@ -253,10 +278,7 @@ impl Library {
         {
             self.list.came_before(index - first);
         }
-        let count = self.rows.len();
-        self.count.update(cx, |label, cx| {
-            label.set_text(format!("Reading {count}"), cx);
-        });
+        self.say_count(cx);
         if self.rows.chosen().is_none() {
             self.show(0, cx);
         }
@@ -268,11 +290,7 @@ impl Library {
             return;
         };
         open.is_whole = true;
-        let count = self.rows.len();
-        self.count.update(cx, |label, cx| {
-            label.set_text(count.to_string(), cx);
-            label.set_active(false, cx);
-        });
+        self.say_count(cx);
         cx.notify();
     }
 
@@ -418,7 +436,7 @@ impl Library {
                 let page = EmptyState::new("no-folder", Icon::Folder, "No folder opened");
                 notice(page, None).action(open("open-first", "Open folder", true, cx))
             }
-            Page::Open(open_folder) if open_folder.is_whole && self.rows.is_empty() => {
+            Page::Open(open_folder) if open_folder.is_whole && self.rows.total() == 0 => {
                 let page = EmptyState::new("no-model", Icon::Folder, "No model in this folder");
                 let expected = self.missing();
                 let expected = expected.unwrap_or("Kassets opens FBX, GLB and glTF files.".into());
@@ -464,16 +482,11 @@ impl Library {
             .gap(px(8.0))
             .h(px(46.0))
             .pl(px(8.0))
-            .pr(px(16.0))
-            .child(self.folder_button(window, cx))
-            .child(
-                div()
-                    .flex_none()
-                    .mono(11.5)
-                    .whitespace_nowrap()
-                    .child(self.count.clone()),
-            );
-        let list = if self.rows.is_empty() {
+            .pr(px(8.0))
+            .child(self.folder_button(window, cx));
+        let find = self.find_line(cx);
+        let nothing = self.nothing_found(cx);
+        let list = if self.rows.total() == 0 {
             let line = |id: &'static str, index: usize, width, height| {
                 Skeleton::new((id, index)).w(px(width)).h(px(height))
             };
@@ -491,8 +504,8 @@ impl Library {
             div().children(ghosts).into_any_element()
         } else {
             self.animate_arrivals(window, cx);
-            let rows = cx.processor(|this, range: Range<usize>, _, cx| {
-                let rows = range.filter_map(|index| this.row(index, cx));
+            let rows = cx.processor(|this, range: Range<usize>, window, cx| {
+                let rows = range.filter_map(|index| this.row(index, window, cx));
                 rows.collect::<Vec<_>>()
             });
             let library = cx.weak_entity();
@@ -534,7 +547,15 @@ impl Library {
             .border_r_1()
             .border_color(colors.line)
             .child(head)
-            .child(div().flex_1().min_h_0().child(list))
+            .child(find)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(list)
+                    .children(nothing),
+            )
             .child(presence("foot-shown", is_said, foot))
     }
 
@@ -606,7 +627,12 @@ impl Library {
         }
     }
 
-    fn row(&mut self, index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn row(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         #[cfg(test)]
         {
             self.built += 1;
@@ -618,12 +644,24 @@ impl Library {
             Mark::Unreadable => colors.fail,
             Mark::Incomplete => colors.wait,
         });
+        // The letters that are found stand out from the rest of the name.
+        let ink = match self.rows.query() {
+            Some(_) => colors.mute,
+            None => colors.text,
+        };
+        let ink = tint("name-ink", ink, HOVER, window, cx);
         let id = SharedString::from(format!("model-{}", place.path.to_string_lossy()));
         let element = ListRow::new(id, row.name.clone())
             // Without a mark, the name starts where the row does.
             .leading_wide(div())
-            .decorate(|element| element.h(px(ROW)).py(px(0.0)).pl(px(0.0)))
+            .decorate(move |element| {
+                let element = element.h(px(ROW)).py(px(0.0)).pl(px(0.0));
+                element.text_color(ink)
+            })
             .when_some(row.folder.clone(), ListRow::line)
+            .when_some(self.rows.query(), |element, query| {
+                element.pieces(pieces(&row.name, &query.marks(&row.name)))
+            })
             .trailing(
                 div()
                     .flex()
@@ -680,7 +718,9 @@ impl Render for Library {
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         let whole = div().size_full().flex().flex_col().bg(colors.bg);
-        if let Some(blank) = self.blank(cx) {
+        let blank = self.blank(cx);
+        self.settle(blank.is_none(), window, cx);
+        if let Some(blank) = blank {
             return whole.child(blank);
         }
         // The tabs (#62) go above both.
@@ -689,10 +729,8 @@ impl Render for Library {
                 .flex_1()
                 .min_h_0()
                 .flex()
-                // The keys of the picture, but for those that the list has already taken.
-                .on_key_down(cx.listener(|this, event, window, cx| {
-                    this.view.update(cx, |view, cx| view.key(event, window, cx));
-                }))
+                // Those of the search and of the picture, but for what the list has already taken.
+                .on_key_down(cx.listener(Self::key))
                 .child(self.column(window, cx))
                 .child(div().flex_1().min_w_0().child(self.view.clone())),
         )

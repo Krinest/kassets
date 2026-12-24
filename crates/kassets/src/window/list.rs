@@ -67,6 +67,19 @@ impl LongList {
         self.handle().bounds().size.height.into()
     }
 
+    /// How many rows Page Up and Page Down go over.
+    fn page(&self) -> usize {
+        ((self.height() / ROW) as usize).max(1)
+    }
+
+    /// The row a key asks for, pressed while the keyboard is elsewhere.
+    pub fn asked(&self, key: &str, chosen: Option<usize>, count: usize) -> Option<usize> {
+        if count == 0 {
+            return None;
+        }
+        asked(key, chosen, count, self.page())
+    }
+
     /// The first row in sight.
     pub fn first(&self) -> usize {
         (self.scrolled() / ROW) as usize
@@ -168,7 +181,7 @@ impl LongList {
         };
 
         let (height, whole) = (self.height(), count as f32 * ROW);
-        let page = ((height / ROW) as usize).max(1);
+        let page = self.page();
         let bar = (height > 0.0 && whole > height).then(|| {
             let length = (height * height / whole).max(24.0).min(height);
             let share = (self.scrolled() / (whole - height)).clamp(0.0, 1.0);

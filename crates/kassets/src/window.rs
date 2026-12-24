@@ -125,10 +125,10 @@ async fn open(
     let window = cx.update(|cx| {
         let identity = Identity::new("Kassets").desktop(Omarchy::from_system());
         gpui_design_system::init(identity, cx);
-        gpui_kit::open_window(options(cx), cx, |_, cx| {
+        gpui_kit::open_window(options(cx), cx, |window, cx| {
             let view = cx.new(|cx| ModelView::new(Box::new(shared::current), cx));
             cx.new(|cx| {
-                let mut library = Library::new(view, loader, state, cx);
+                let mut library = Library::new(view, loader, state, window, cx);
                 if let Some(folder) = folder {
                     library.open(folder, cx);
                 }
