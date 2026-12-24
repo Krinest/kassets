@@ -8,8 +8,12 @@ publish.workspace = true
 
 [dependencies]
 base64 = "=0.23.1"
+# Tangents, computed as the tools that make normal maps do. No dependency of its own.
+bevy_mikktspace = "=1.0.0"
 deunicode = "=1.6.2"
 glam = "=0.34.4"
+# A picture that glTF wants in another form is decoded, then written again.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "tga"] }
 percent-encoding = "=2.3.2"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
