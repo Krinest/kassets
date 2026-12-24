@@ -1,4 +1,6 @@
-//! The view of a model: its picture, and the bar under it.
+//! The view of a model: its picture, the panel of its parts and the bar under it.
+
+mod panel;
 
 use std::mem;
 use std::time::{Duration, Instant};
@@ -13,18 +15,20 @@ use gpui_kit::{
     black, canvas, div, rgb,
 };
 use kassets_core::model::Bounds as Bounds3;
-use kassets_render::{Beside, Error, Request};
+use kassets_render::{Beside, Error, Marked, Outline, PieceKey, Request};
 
 use super::bar::{Folded, bar};
 use super::beat::{Beat, PERIOD};
 use super::card::{Card, Sent, is_measured};
-use super::controls::{self, Hand};
+use super::controls::{self, Click, Hand};
+use super::parts::Parts;
 use super::pose::{Act, Moment, Pose};
 use super::said::{self, Model, Page};
 use super::shared::Shared;
 use super::sizes::Overlay;
 use super::tabs::{Id, LIBRARY};
 use crate::output::message_line;
+use panel::Panel;
 
 /// A model that comes sooner is not said to be coming: nothing blinks.
 const LATE: Duration = Duration::from_millis(120);
@@ -81,6 +85,13 @@ pub struct ModelView {
     /// The model that is asked for is framed when it comes: it is not one that comes back.
     is_new: bool,
     hand: Hand,
+    /// Those of the model that is shown.
+    pub parts: Parts,
+    panel: Panel,
+    /// The last click, until the card is asked what is under it.
+    click: Option<Click>,
+    /// What has an outline, which goes away after the choice, and how much of it is there.
+    outlined: (Vec<PieceKey>, f32),
     /// The keys act on the picture while it, or the bar, has the focus.
     pub focus: FocusHandle,
     /// Around the fields of the bar: what is typed in them is not for the picture.
@@ -114,7 +125,7 @@ struct Waiting {
 }
 
 impl ModelView {
-    pub fn new(current: Current, cx: &mut Context<Self>) -> Self {
+    pub fn new(current: Current, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let view = cx.entity().downgrade();
         let wake = cx.on_system_wake(move |cx| {
             // The view may be closed.
@@ -136,6 +147,10 @@ impl ModelView {
             next: None,
             is_new: true,
             hand: Hand::default(),
+            parts: Parts::default(),
+            panel: Panel::new(window, cx),
+            click: None,
+            outlined: (Vec::new(), 0.0),
             focus: cx.focus_handle().tab_stop(true),
             fields: cx.focus_handle(),
             now: cx.background_executor().now(),
@@ -312,6 +327,9 @@ impl ModelView {
         self.waiting = None;
         self.page = None;
         self.is_gone = false;
+        self.parts = Parts::default();
+        self.outlined.0.clear();
+        self.click = None;
         self.advance(cx);
         cx.notify();
     }
@@ -357,6 +375,9 @@ impl ModelView {
             if let Some(bounds) = bounds {
                 self.frame(bounds, &model.file);
             }
+            self.parts.show(model.parts.clone(), before.is_some());
+            self.outlined.0 = self.parts.pieces();
+            self.click = None;
             // Another one was chosen since: it is framed too.
             self.is_new &= !is_last;
             self.shown = Some(model);
@@ -492,14 +513,20 @@ impl ModelView {
         cx.notify();
     }
 
-    /// Whether the keys are for a field of the bar.
+    /// Whether the keys are for a field of the bar or of the panel.
     pub fn is_typed(&self, window: &Window, cx: &App) -> bool {
-        self.fields.contains_focused(window, cx)
+        self.fields.contains_focused(window, cx) || self.panel.is_typed(window, cx)
     }
 
     /// A key that is not one of the picture goes on to who wants it.
     pub fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if keys_held(cx) || self.shown.is_none() || self.is_typed(window, cx) {
+        if keys_held(cx) || self.shown.is_none() {
+            return;
+        }
+        if self.panel_key(&event.keystroke, window, cx) {
+            return cx.stop_propagation();
+        }
+        if self.is_typed(window, cx) {
             return;
         }
         if let Some(act) = controls::of_key(&event.keystroke) {
@@ -523,8 +550,34 @@ impl ModelView {
     }
 
     fn release(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
-        self.hand.release(event);
+        if let Some(click) = self.hand.release(event) {
+            self.click = Some(click);
+        }
         cx.notify();
+    }
+
+    /// Looks, at each image, whether the card says what is under a click.
+    fn hear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = &mut self.card else { return };
+        let answer = card.answer();
+        if card.is_asked() {
+            cx.on_next_frame(window, Self::hear);
+        }
+        // Without it, nothing wakes the window for the next image.
+        cx.notify();
+        let Some((answer, click)) = answer else {
+            return;
+        };
+        let camera = self.pose.camera(moment(cx).now);
+        let id = self.shown.as_ref().map(Model::id);
+        if id != Some(answer.model) || answer.request.camera != camera {
+            return;
+        }
+        if answer.piece.is_none() && click.is_double {
+            return self.act(Act::Centre, cx);
+        }
+        self.parts.click(answer.piece, click.how);
+        self.chose(cx);
     }
 
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -595,10 +648,19 @@ impl ModelView {
         let mut request = Request::new(self.pose.camera(self.now), width, height);
         request.light = self.pose.light(self.now);
         request.beside = self.pose.beside(self.now).filter(|it| card.has_beside(it));
+        let (pieces, shown) = &self.outlined;
+        let mut outline = Outline::default();
+        if *shown > 0.0 && !pieces.is_empty() {
+            outline.chosen = Marked {
+                pieces: pieces.clone(),
+                shown: *shown,
+            };
+            outline.scale = window.scale_factor();
+        }
         let mut painted = Ok(());
-        if card.is_new(id, &request) {
-            painted = card.draw(id, &request, window).map(|measuring| {
-                if card.is_new(id, &request) {
+        if card.is_new(id, &request, &outline) {
+            painted = card.draw(id, &request, &outline, window).map(|measuring| {
+                if card.is_new(id, &request, &outline) {
                     // The light of a large model takes several images.
                     cx.on_next_frame(window, |_, _, cx| cx.notify());
                 }
@@ -610,6 +672,18 @@ impl ModelView {
             {
                 self.draws += 1;
             }
+        }
+        if painted.is_ok()
+            && !card.is_asked()
+            && let Some(click) = self.click.take()
+        {
+            let from = click.at - bounds.origin;
+            let at = [
+                from.x / bounds.size.width * width as f32,
+                from.y / bounds.size.height * height as f32,
+            ];
+            card.ask(id, &request, at, click);
+            cx.on_next_frame(window, Self::hear);
         }
         if let Err(reason) = painted.and_then(|()| card.paint(window, bounds)) {
             // A lost device draws again once it is replaced.
@@ -634,6 +708,9 @@ impl Render for ModelView {
             window.request_animation_frame();
         }
         let is_held = self.hand.is_holding();
+        let is_chosen = self.parts.on().is_some();
+        self.outlined.1 = fade("outlined", is_chosen, HOVER, window, cx);
+        let panel = self.panel(window, cx);
         let prepare = {
             let view = view.clone();
             move |bounds, window: &mut Window, cx: &mut App| {
@@ -676,6 +753,11 @@ impl Render for ModelView {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::press))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::press))
+            // Of a button that is released before the next image.
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|view, event, _, cx| view.release(event, cx)),
+            )
             .on_scroll(cx.listener(Self::scroll))
             .map(|picture| match (id.is_some(), is_held) {
                 (false, _) => picture,
@@ -706,7 +788,8 @@ impl Render for ModelView {
                     .border_1()
                     // Not a colour of the theme: the background of the picture never changes.
                     .border_color(black().opacity(ring))
-            }));
+            }))
+            .children(panel);
         div()
             .size_full()
             .flex()

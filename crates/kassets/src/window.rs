@@ -8,6 +8,7 @@ mod choice;
 mod controls;
 mod item;
 mod library;
+mod parts;
 mod pictures;
 mod pose;
 mod rows;
@@ -144,7 +145,7 @@ async fn open(
         let identity = Identity::new("Kassets").desktop(Omarchy::from_system());
         gpui_design_system::init(identity, cx);
         gpui_kit::open_window(options(size, cx), cx, |window, cx| {
-            let view = cx.new(|cx| ModelView::new(Box::new(shared::current), cx));
+            let view = cx.new(|cx| ModelView::new(Box::new(shared::current), window, cx));
             cx.new(|cx| {
                 let mut library = Library::new(view, loader, pictures, keeper, window, cx);
                 library.watch(changed);

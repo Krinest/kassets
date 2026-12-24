@@ -1,0 +1,342 @@
+//! The panel at the right of the view: the parts of the model, then what is chosen of them. It comes
+//! over the picture, which does not change: a second click lands where the first one did.
+
+use std::collections::HashSet;
+use std::rc::Rc;
+
+use gpui_design_system::motion::PANEL;
+use gpui_design_system::{
+    Button, CutText, Icon, KeyList, ListKeys, SearchField, TreeNode, TreeRow, Type, fade,
+    follow_theme, palette, presence,
+};
+use gpui_kit::base::input::{InputEvent, InputState};
+use gpui_kit::{
+    AnyElement, App, AppContext, Context, Div, Entity, FocusHandle, Focusable, FontWeight,
+    InteractiveElement, IntoElement, Keystroke, Modifiers, ParentElement, ScrollHandle, Styled,
+    Subscription, TestSupportExt, Window, div, point, px,
+};
+
+use super::ModelView;
+use crate::window::choice::How;
+use crate::window::parts::Said;
+
+const WIDTH: f32 = 300.0;
+const HEAD: f32 = 46.0;
+/// The height of a row, which is the one of the kit.
+const ROW: f32 = 28.0;
+
+pub struct Panel {
+    is_open: bool,
+    /// The one of the list.
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+    /// The keys of the search that move in the list.
+    keys: ListKeys,
+    input: Entity<InputState>,
+    _typed: Subscription,
+    /// Stays while the block that says it folds away.
+    said: Said,
+}
+
+impl Panel {
+    pub fn new(window: &mut Window, cx: &mut Context<ModelView>) -> Self {
+        let input = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            follow_theme(&mut input, cx);
+            input
+        });
+        let typed = cx.subscribe(
+            &input,
+            |view: &mut ModelView, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let words = input.read(cx).value();
+                    view.parts.search(&words);
+                    // The best are there.
+                    view.panel.scroll.set_offset(point(px(0.0), px(0.0)));
+                    cx.notify();
+                }
+            },
+        );
+        Self {
+            is_open: false,
+            focus: cx.focus_handle().tab_stop(true),
+            scroll: ScrollHandle::new(),
+            keys: ListKeys::new(),
+            input,
+            _typed: typed,
+            said: Said::default(),
+        }
+    }
+
+    /// Whether the keyboard is on its search.
+    pub fn is_typed(&self, window: &Window, cx: &App) -> bool {
+        self.input.focus_handle(cx).contains_focused(window, cx)
+    }
+
+    fn has_keys(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx) || self.is_typed(window, cx)
+    }
+}
+
+impl ModelView {
+    /// The choice changed. The panel comes with the first one, and stays without any.
+    pub(super) fn chose(&mut self, cx: &mut Context<Self>) {
+        if self.parts.on().is_some() {
+            self.outlined.0 = self.parts.pieces();
+            self.panel.is_open = true;
+        }
+        cx.notify();
+    }
+
+    fn choose_part(&mut self, part: usize, how: How, cx: &mut Context<Self>) {
+        self.parts.choose(part, how);
+        self.chose(cx);
+    }
+
+    fn turn_panel(&mut self, is_open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.panel.is_open = is_open;
+        if is_open {
+            window.focus(&self.panel.focus, cx);
+        } else {
+            self.parts.clear();
+            if self.panel.has_keys(window, cx) {
+                window.focus(&self.focus, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Whether the key was one of the panel, there or not.
+    pub(super) fn panel_key(
+        &mut self,
+        pressed: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if pressed.modifiers.modified() {
+            return false;
+        }
+        let is_escape = pressed.key == "escape";
+        if self.panel.is_typed(window, cx) {
+            // The field keeps the first one, as long as it holds something.
+            if is_escape {
+                window.focus(&self.panel.focus, cx);
+            }
+            return is_escape;
+        }
+        if self.is_typed(window, cx) {
+            return false;
+        }
+        match pressed.key.as_str() {
+            "escape" if self.parts.on().is_some() => {
+                self.parts.clear();
+                cx.notify();
+            }
+            "escape" if self.panel.is_open => self.turn_panel(false, window, cx),
+            "p" => self.turn_panel(!self.panel.is_open, window, cx),
+            "u" if self.parts.holder().is_some() => self.widen(cx),
+            _ => return false,
+        }
+        true
+    }
+
+    fn widen(&mut self, cx: &mut Context<Self>) {
+        self.parts.widen();
+        self.chose(cx);
+    }
+
+    /// None when it is away.
+    pub(super) fn panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let is_there = self.panel.is_open && self.shown.is_some();
+        let share = fade("parts-there", is_there, PANEL, window, cx);
+        if !is_there && share <= 0.0 {
+            return None;
+        }
+        // A part that is chosen in the view without being found, or another model, empties it.
+        let input = self.panel.input.clone();
+        if *input.read(cx).value() != *self.parts.words() {
+            let words = self.parts.words().to_owned();
+            input.update(cx, |input, cx| input.set_value(words, window, cx));
+        }
+        let colors = palette(cx);
+        let said = self.parts.said();
+        let is_chosen = said.is_some();
+        if let Some(said) = said {
+            self.panel.said = said;
+        }
+        let panel = div()
+            .id("parts-panel")
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(px((share - 1.0) * WIDTH))
+            .w(px(WIDTH))
+            // What is done on it is not done on the picture.
+            .occlude()
+            .flex()
+            .flex_col()
+            .bg(colors.side)
+            .border_l_1()
+            .border_color(colors.line)
+            .child(self.panel_head(cx))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(div().size_full().px(px(6.0)).child(self.parts_list(cx))),
+            )
+            .child(presence("part-chosen", is_chosen, self.chosen_part(cx)))
+            .test_support();
+        Some(panel.into_any_element())
+    }
+
+    fn panel_head(&self, cx: &mut Context<Self>) -> Div {
+        let colors = palette(cx);
+        let count = match (self.parts.found(), self.parts.tree().count()) {
+            (Some(found), _) => format!("{found} found"),
+            (None, 1) => "1 part".to_owned(),
+            (None, many) => format!("{many} parts"),
+        };
+        let search = self.parts.is_many().then(|| {
+            let field = SearchField::new("parts-search", &self.panel.input, "Search the parts");
+            let field = field.placeholder("Search").moves(&self.panel.keys);
+            div().flex_none().w(px(150.0)).child(field)
+        });
+        let close = Button::icon("parts-close", Icon::Close, "Close (P)");
+        let close = close.on_click(cx.listener(|view, _, window, cx| {
+            view.turn_panel(false, window, cx);
+        }));
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .h(px(HEAD))
+            .pl(px(14.0))
+            .pr(px(9.0))
+            .border_b_1()
+            .border_color(colors.line)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .ui_text()
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(count),
+            )
+            .children(search)
+            .child(close)
+    }
+
+    /// The tree of the parts, or those that are found, without what holds them.
+    fn parts_list(&self, cx: &mut Context<Self>) -> KeyList {
+        let is_found = self.parts.found().is_some();
+        let tree = self.parts.tree().clone();
+        let node = |part: usize| {
+            let level = tree.get(part).map_or(1, |it| it.level);
+            match self.parts.unfolded(part) {
+                Some(is_unfolded) => TreeNode::branch(level, is_unfolded),
+                None => TreeNode::leaf(level),
+            }
+        };
+        let rows = self.parts.rows().into_iter();
+        // The rows that leave are drawn by what was given before: all of it is in these.
+        let rows: Rc<[(usize, TreeNode)]> = rows.map(|part| (part, node(part))).collect();
+        let chosen: Rc<HashSet<usize>> = Rc::new(self.parts.chosen().iter().copied().collect());
+        let on = self.parts.on();
+        let on = on.and_then(|on| rows.iter().position(|(part, _)| *part == on));
+
+        let (view, there) = (cx.weak_entity(), rows.clone());
+        let on_choose = move |at: usize, held: Modifiers, _: &mut Window, cx: &mut App| {
+            // Of those held, only Shift chooses by the keys.
+            if !held.control {
+                // It is what is drawn: it is there.
+                let _ = view.update(cx, |view, cx| {
+                    view.choose_part(there[at].0, How::held(held), cx);
+                });
+            }
+        };
+        let (view, there) = (cx.weak_entity(), rows.clone());
+        let row = move |at: usize, _: &mut Window, _: &mut App| {
+            let (part, _) = there[at];
+            let name = tree.get(part).map(|it| it.name.clone());
+            let view = view.clone();
+            TreeRow::new(("part", part), name.unwrap_or_default())
+                .cut_middle()
+                .selected(chosen.contains(&part))
+                .on_click(move |event, _, cx| {
+                    let how = How::held(event.modifiers());
+                    let _ = view.update(cx, |view, cx| view.choose_part(part, how, cx));
+                })
+        };
+        let there = rows.clone();
+        // Another list for what is found: the rows of the tree do not fold into it.
+        let id = if is_found { "parts-found" } else { "parts" };
+        let list = KeyList::new(id, "Parts", &self.panel.scroll, None)
+            .track_focus(&self.panel.focus)
+            .moved_by(&self.panel.keys)
+            .chosen(on)
+            .on_choose_with(on_choose)
+            .uniform_rows(rows.len(), px(ROW), move |at| there[at].0.into(), row);
+        if is_found {
+            return list;
+        }
+        let (view, there) = (cx.weak_entity(), rows.clone());
+        list.tree(
+            move |at| rows[at].1,
+            move |at, unfolds, _, cx| {
+                let _ = view.update(cx, |view, cx| {
+                    view.parts.fold(there[at].0, unfolds);
+                    cx.notify();
+                });
+            },
+        )
+    }
+
+    /// What is chosen: its name, where it is and what it is made of. What changes it goes under
+    /// these lines.
+    fn chosen_part(&self, cx: &mut Context<Self>) -> Div {
+        let colors = palette(cx);
+        let said = self.panel.said.clone();
+        let line = |text: Div| {
+            text.text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(colors.mute)
+        };
+        let holder = said.holder.map(|name| {
+            Button::secondary("part-holder", "What contains it")
+                .tooltip(format!("{name} (U)"))
+                .on_click(cx.listener(|view, _, _, cx| view.widen(cx)))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .px(px(14.0))
+            .py(px(12.0))
+            .border_t_1()
+            .border_color(colors.line)
+            .ui_text()
+            .child(
+                div()
+                    .text_size(px(13.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(colors.text)
+                    .child(CutText::new("part-name", said.name)),
+            )
+            .children(
+                said.place
+                    .map(|place| line(div()).child(CutText::new("part-place", place))),
+            )
+            .child(line(div()).child(CutText::new("part-what", said.what)))
+            .children(holder.map(|button| div().flex().pt(px(6.0)).child(button)))
+    }
+}
