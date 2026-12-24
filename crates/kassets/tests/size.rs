@@ -1,5 +1,7 @@
 //! `ka size`, and what the other commands say of a model that is corrected.
 
+// No model of the demo is of use here.
+#[allow(dead_code)]
 mod common;
 
 use std::fs;
