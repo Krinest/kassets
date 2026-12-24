@@ -3,8 +3,9 @@
 This is a design. Of it, the [functions](#the-functions), which [give a model](#in-the-code), the
 [writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes) and [the list of the trusted
 projects](#the-list-of-the-trusted-projects) are built. So are [the settings in a variant and in a
-trial](#settings-changes-and-variants). Nothing shows such a model yet, neither the window nor
-a command. The window is in [its mockup](mockups/scripts/README.md), which runs the scripts of this page.
+trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka inspect`, `render`,
+`validate` and `trust`. The window does not show such a model yet. It is in
+[its mockup](mockups/scripts/README.md), which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
 is what it gives. A GLB or an FBX is what it exports: a consequence, linked to it, never the subject. A
@@ -505,13 +506,16 @@ The [mockup](mockups/scripts/README.md) shows it, and says why. In short:
 | `ka new <file.luau>` | A script that runs, with one setting and one part |
 | `ka inspect <script>` | As for a file, with the settings, their limits and the exports |
 | `ka render <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file |
-| `ka validate <script or folder>` | Runs it as written, then each setting at its limits, each choice and each switch, one at a time |
+| `ka validate <script or folder> [--trust]` | Runs it as written, then each setting at its limits, each choice and each switch, one at a time |
 | `ka export <script> [--to <file>] [--set …] [--variant …] [--detail …]` | Writes the file and its record |
 | `ka export --all [--check]` | Writes again those that are out of date. `--check` only says them, with the code 1 |
 | `ka trust [<folder>] [--remove]` | [See above](#when-it-runs) |
 
 `ka api` comes from one table in the code. The functions, their check, the text, the JSON and the types are
 made from it, so none can say something else.
+
+`inspect`, `render`, `validate` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole. `inspect` does not
+say the exports yet, as there are none.
 
 **From nothing to a chair**, for an agent who never saw Kassets:
 
@@ -530,7 +534,8 @@ An error says the file, the line, what is wrong and what may be right:
 error: chair.luau:78: there is no setting "widht": "width"?
 ```
 
-Under `--json` it has `line`, `file` and `calls`. The code is 1, as for a file that cannot be shown.
+Under `--json` it has `line` and `file`. The code is 1, as for a file that cannot be shown. A value of `--set` that
+the script does not take is a wrong command: the code is 2.
 
 **In an editor**, `ka api --luau` gives the types of `ka` for the tools that read Luau, and `--!strict` then
 finds the errors before a run. The format of such a file for a given editor is not verified. The crate that
