@@ -169,7 +169,7 @@ impl ModelView {
     /// What is under the top of the foot of the panel, from the bottom of the window: nothing covers
     /// it. Nothing without the panel.
     pub fn foot(&self, window: &Window) -> Pixels {
-        match self.panel.is_open() && self.shown.is_some() {
+        match self.has_panel() {
             true => window.viewport_size().height - self.hand.picture.bottom() + px(FOOT),
             false => px(0.0),
         }
