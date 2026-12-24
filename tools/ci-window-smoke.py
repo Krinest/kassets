@@ -7,7 +7,7 @@ again while its model is looked at. Puts a model in the folder and takes it away
 of a list and of a grid. Carries a model over a category, and drops one where a new category is made.
 Shows models of the same name and favourites, in a list, a grid and a narrow grid, in both themes.
 Chooses parts of a model by clicks, and one that is hidden by a search, then changes some and hides
-them, in both themes.
+them, in both themes. Takes back what was tried, and shows the model as it was opened.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -39,6 +39,7 @@ TABS = 35
 # The panel of the parts, over the right of the picture, and its first line.
 PANEL = 300
 HEAD = 46
+FOOT = 47
 MODELS = pathlib.Path(__file__).resolve().parent.parent / "assets"
 OS_RELEASE = "/etc/os-release"
 # A light theme of the desktop, which the window follows.
@@ -318,6 +319,7 @@ def turn(binary, folder, home, environment, sway):
 
     parts(binary, folder, home, environment, mouse)
     changes(binary, folder, home, environment, mouse)
+    history(binary, folder, home, environment, mouse)
     slow = pathlib.Path(home, "thousands")
     slow.mkdir()
     bookcase(slow / "bookcase.gltf", 30, 100)
@@ -404,6 +406,7 @@ def turn(binary, folder, home, environment, sway):
         told_apart(binary, folder, environment, mouse, same, "-light")
         parts(binary, folder, home, environment, mouse, "-light")
         changes(binary, folder, home, environment, mouse, "-light")
+        history(binary, folder, home, environment, mouse, "-light")
         long_folders(binary, folder, home, environment, "-light")
     finally:
         screen(environment, WIDTH, HEIGHT, 1)
@@ -589,11 +592,63 @@ def parts(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+def history(binary, folder, home, environment, mouse, theme=""):
+    """Takes back what was tried: the arrows, the model as opened while B is held, undo, all of it."""
+    _, roughness, tint = (HEIGHT - BAR - FOOT - 27 - 34 * row for row in range(3))
+    line = WIDTH - PANEL + 150
+    foot = HEIGHT - BAR - FOOT // 2
+    with Kassets(binary, folder, environment, pathlib.Path(home, "parts")) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        # The chair: the bookcase comes first in the list.
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model(f"undo-closed{theme}")
+        window.key("Return")
+        window.shot(f"undo-tab{theme}")
+        drawn_by("the outline", lambda: click(mouse, WIDTH // 2, 420))
+        click(mouse, line, tint)
+        window.shot(f"undo-colour{theme}")
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 205))
+        window.key("Escape")
+        window.shot(f"undo-folded{theme}")
+        drawn_by("the roughness", lambda: click(mouse, line, roughness))
+        mouse.move(WIDTH // 2, 120)
+        changed = window.shot(f"undo-arrows{theme}")
+        # The key stays down while the picture is taken.
+        words = ["wtype", "-s", "500", "-P", "b", "-s", "15000", "-p", "b", "-s", "500"]
+        keyboard = subprocess.Popen(words, env=environment)
+        time.sleep(3)
+        before = window.shot(f"undo-before{theme}")
+        keyboard.wait()
+        share = difference(changed, before, COLUMN + 1)
+        print(f"as opened: {share:.1%} of the picture changed")
+        if share == 0:
+            fail("the key does not show the model as it was opened")
+        drawn_by("the step taken back", lambda: window.key("z", "ctrl"))
+        window.shot(f"undo-undone{theme}")
+        # The third button of the foot.
+        drawn_by("all as opened", lambda: click(mouse, WIDTH - PANEL + 83, foot))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"undo-all{theme}")
+        # The first one.
+        drawn_by("all of it back", lambda: click(mouse, WIDTH - PANEL + 23, foot))
+        mouse.move(WIDTH // 2, 120)
+        screen(environment, 1100, 700, 1)
+        window.shot(f"undo-1100{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 def changes(binary, folder, home, environment, mouse, theme=""):
     """Changes parts with the controls under the list, several at once, then hides them."""
     # From the bottom of the panel: the metal, the roughness, then the tint.
-    metal, roughness, tint = (HEIGHT - BAR - 27 - 34 * row for row in range(3))
-    line = WIDTH - PANEL + 160
+    metal, roughness, tint = (HEIGHT - BAR - FOOT - 27 - 34 * row for row in range(3))
+    line = WIDTH - PANEL + 150
     with Kassets(binary, folder, environment, pathlib.Path(home, "parts")) as window:
 
         def drawn_by(what, act):
@@ -648,7 +703,7 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"change-1100{theme}")
         # The false mouse counts in shares of the screen.
         across = (1100 - PANEL + 160) * WIDTH // 1100
-        click(mouse, across, (700 - BAR - 27 - 68) * HEIGHT // 700)
+        click(mouse, across, (700 - BAR - FOOT - 27 - 68) * HEIGHT // 700)
         window.shot(f"change-1100-colour{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
         # A click is lost while the window still has the size before.
