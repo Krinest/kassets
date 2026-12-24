@@ -357,10 +357,10 @@ fn a_model_too_large_to_be_kept_is_not_read_again_while_it_is_shown() {
     let bench = Bench::new(0);
     bench.gates.open("huge", End::Give(1_000_000));
     bench.ask("huge");
-    let shown = bench.answer().ok().expect("it is given");
+    let shown = bench.answer().expect("it is given");
     assert_eq!(bench.next_begun(), "huge");
     bench.ask("huge");
-    let again = bench.answer().ok().expect("it is given");
+    let again = bench.answer().expect("it is given");
     assert_eq!(shown.prepared.id, again.prepared.id);
     assert!(bench.nothing_begun());
 
