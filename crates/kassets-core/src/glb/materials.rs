@@ -337,6 +337,10 @@ impl<'a> Materials<'a> {
             let what = format!("{called} uses the set of coordinates {}", map.uv_set);
             return Err(WriteError::Model(what));
         }
+        if !map.uv_transform.is_finite() {
+            let what = format!("the place of a picture of {called} is not a number");
+            return Err(WriteError::Model(what));
+        }
         *uv_sets = (*uv_sets).max(map.uv_set + 1);
         let mut info = json!({ "index": self.texture(placed.image, map.wrap) });
         if map.uv_set > 0 {
