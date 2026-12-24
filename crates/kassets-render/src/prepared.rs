@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use bevy_mikktspace::{Geometry as MikkGeometry, TangentSpace, generate_tangents};
-use kassets_core::glam::{Mat3, Mat4, Vec2, Vec3};
+use kassets_core::glam::{Mat2, Mat3, Mat4, Vec2, Vec3};
 use kassets_core::model::{
     Bounds, Channel, Map, Material, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
@@ -77,6 +77,73 @@ pub(crate) struct Piece {
     /// The corners of the box around it, in the space of the model, and its middle.
     pub corners: [Vec3; 8],
     pub center: Vec3,
+    pub coordinates: Coordinates,
+}
+
+/// What the texture coordinates of a piece are worth to lay another texture with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Coordinates {
+    /// There are none, or they are all at one point.
+    None,
+    /// One of them is not as long everywhere: a length measured on them would be wrong.
+    Uneven,
+    /// How long one of them is, in metres.
+    Even(f32),
+}
+
+impl Coordinates {
+    /// How far from the mean a length may be, in one direction or another, and on how much of the
+    /// surface. The bars of the demo chair pass, a picture stretched twice in one direction does not.
+    const NEAR: f32 = 1.25;
+    const MOST: f32 = 0.5;
+    /// The triangles that are measured: a large shape is known from some of them.
+    const MEASURED: usize = 10_000;
+
+    /// `uvs` are the ones of the pictures of the material.
+    fn of(shape: &Shape, uvs: &MapValues, world: Mat4) -> Self {
+        let corner = |index: u32| {
+            let vertex = &shape.vertices[index as usize];
+            let position = world.transform_point3(Vec3::from_slice(vertex));
+            (position, uvs.place(vertex))
+        };
+        let step = (shape.triangles.len() / Self::MEASURED).max(1);
+        let (mut area, mut uv_area) = (0.0_f32, 0.0_f32);
+        // Of each triangle: its area, and the squares of the longest and of the shortest length of a
+        // coordinate on it.
+        let mut lengths = Vec::new();
+        for triangle in shape.triangles.iter().step_by(step) {
+            let [(a, at), (b, bt), (c, ct)] = triangle.map(corner);
+            let (e, f) = (b - a, c - a);
+            let (p, q) = (bt - at, ct - at);
+            let twice = p.perp_dot(q);
+            let own = e.cross(f).length() / 2.0;
+            area += own;
+            uv_area += twice.abs() / 2.0;
+            let (u, v) = ((e * q.y - f * p.y) / twice, (f * p.x - e * q.x) / twice);
+            // The squares of the singular values of the matrix whose columns are these two.
+            let (mean, apart) = (
+                (u.length_squared() + v.length_squared()) / 2.0,
+                (u.length_squared() - v.length_squared()) / 2.0,
+            );
+            let half = apart.hypot(u.dot(v));
+            lengths.push((own, mean + half, mean - half));
+        }
+        let length = (area / uv_area).sqrt();
+        if !(length.is_finite() && length > 0.0) {
+            return Self::None;
+        }
+        let [least, most] = [length / Self::NEAR, length * Self::NEAR].map(|side| side * side);
+        // What is not a number, on a triangle without coordinates, is not even.
+        let even = lengths
+            .iter()
+            .filter(|(_, long, short)| *long <= most && *short >= least);
+        let even: f32 = even.map(|(own, ..)| own).sum();
+        if even >= area * Self::MOST {
+            Self::Even(length)
+        } else {
+            Self::Uneven
+        }
+    }
 }
 
 impl Piece {
@@ -92,14 +159,18 @@ impl Piece {
             material,
             corners: std::array::from_fn(corner),
             center: world.transform_point3(low + (high - low) / 2.0),
+            coordinates: Coordinates::None,
         }
     }
 }
 
 /// A material, as numbers and as what they are for.
+#[derive(Clone)]
 pub(crate) struct Look {
     pub values: LookValues,
     pub pictures: [(usize, [Wrap; 2]); ROLES],
+    /// Which of its roles have a picture, or the squares in place of a colour that is not found.
+    has_map: [bool; ROLES],
     pub kind: LookKind,
     pub double_sided: bool,
 }
@@ -128,7 +199,10 @@ pub(crate) struct LookValues {
     cutoff: f32,
     /// How light the picture of the colour is on the average, which a tint needs. 0 without one.
     lightness: f32,
-    unused: [f32; 2],
+    /// One of the maps of the texture that is worn, from 1: they all have the same coordinates. 0
+    /// without one.
+    worn: u32,
+    unused: f32,
     maps: [MapValues; ROLES],
 }
 
@@ -143,7 +217,100 @@ struct MapValues {
     /// What is past each side of the picture: 0 to repeat it, 1 to mirror it, 2 to go on with its
     /// edge.
     wrap: [u32; 2],
-    unused: [u32; 2],
+    /// Whether it is one of the texture that is worn, which may be laid another way.
+    is_worn: u32,
+    unused: u32,
+}
+
+impl MapValues {
+    const NONE: Self = Self {
+        turn: [1.0, 0.0, 0.0, 1.0],
+        shift: [0.0; 2],
+        uv_set: 0,
+        channel: 0,
+        wrap: [0; 2],
+        is_worn: 0,
+        unused: 0,
+    };
+
+    /// Where the picture is read for a vertex.
+    fn place(&self, vertex: &[f32; VERTEX_FLOATS]) -> Vec2 {
+        let uv = Vec2::from_slice(&vertex[10 + self.uv_set as usize * 2..]);
+        Mat2::from_cols_array(&self.turn) * uv + Vec2::from(self.shift)
+    }
+}
+
+/// A picture that is worn in place of one of a material.
+pub(crate) struct WornMap {
+    /// Its place among the [`ROLES`] of the shader.
+    pub role: usize,
+    pub channel: Channel,
+    pub lightness: f32,
+}
+
+/// The roles that a texture replaces, in the order of the shader.
+pub(crate) const COLOR: usize = 0;
+pub(crate) const METALLIC: usize = 2;
+pub(crate) const ROUGHNESS: usize = 3;
+pub(crate) const NORMAL: usize = 4;
+pub(crate) const OCCLUSION: usize = 5;
+
+impl Look {
+    /// The coordinates a texture is laid with when it takes the place of those of the material.
+    fn own_coordinates(&self) -> MapValues {
+        let used = [COLOR, NORMAL, ROUGHNESS, METALLIC, OCCLUSION]
+            .into_iter()
+            .find(|&role| self.has_map[role]);
+        used.map_or(MapValues::NONE, |role| self.values.maps[role])
+    }
+
+    /// The numbers of the material under a texture. Its bumps and its occlusion leave with its own
+    /// pictures. What the texture does not say otherwise stays as it was, with its picture: neither
+    /// the opacity nor what is emitted is ever replaced.
+    pub fn worn(&self, maps: &[WornMap]) -> LookValues {
+        let mut values = self.values;
+        for role in [NORMAL, OCCLUSION] {
+            values.maps[role] = MapValues::NONE;
+        }
+        values.occlusion = 0.0;
+        // The flat of a picture is not quite flat along the tangents of the model.
+        values.normal_scale = 0.0;
+        let own = self.own_coordinates();
+        for map in maps {
+            values.maps[map.role] = MapValues {
+                channel: channel(map.channel),
+                wrap: [0; 2],
+                is_worn: 1,
+                ..own
+            };
+            values.worn = map.role as u32 + 1;
+            match map.role {
+                COLOR => {
+                    values.base_color[..3].fill(1.0);
+                    values.lightness = map.lightness;
+                }
+                METALLIC => values.metallic = 1.0,
+                ROUGHNESS => values.roughness = 1.0,
+                NORMAL => values.normal_scale = 1.0,
+                _ => values.occlusion = 1.0,
+            }
+        }
+        values
+    }
+
+    /// Whether light goes through it, as through glass, which stays glass: it keeps its own metal.
+    pub fn is_glass(&self) -> bool {
+        self.values.emissive[3] > 0.0
+    }
+}
+
+fn channel(channel: Channel) -> u32 {
+    match channel {
+        Channel::Rgb | Channel::Red => 0,
+        Channel::Green => 1,
+        Channel::Blue => 2,
+        Channel::Alpha => 3,
+    }
 }
 
 impl Prepared {
@@ -184,7 +351,7 @@ impl Prepared {
         materials.push(Material::default());
 
         let (pictures, known) = pictures(folder, model, &materials, limits, detail, &mut findings);
-        let looks = materials
+        let looks: Vec<Look> = materials
             .iter()
             .map(|material| look(material, &known, &mut findings))
             .collect();
@@ -215,7 +382,10 @@ impl Prepared {
                     material: surface.material,
                 };
                 let of = &shapes[shape];
-                pieces.push(Piece::new(key, shape, material, of, part.world));
+                let mut piece = Piece::new(key, shape, material, of, part.world);
+                let uvs = looks[material].own_coordinates();
+                piece.coordinates = Coordinates::of(of, &uvs, part.world);
+                pieces.push(piece);
             }
         }
         let places = model.parts.iter().map(place).collect();
@@ -453,14 +623,8 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
     let kind_of = |map: &Map, color| kind(map, color, &known.with_opacity);
     let roles = roles(material);
     let mut pictures = [(WHITE, [Wrap::Repeat; 2]); ROLES];
-    let mut maps = [MapValues {
-        turn: [1.0, 0.0, 0.0, 1.0],
-        shift: [0.0; 2],
-        uv_set: 0,
-        channel: 0,
-        wrap: [0; 2],
-        unused: [0; 2],
-    }; ROLES];
+    let mut maps = [MapValues::NONE; ROLES];
+    let mut has_map = [false; ROLES];
     pictures[4].0 = FLAT_NORMAL;
     for (role, (map, color)) in roles.into_iter().enumerate() {
         let Some(map) = map else { continue };
@@ -476,23 +640,19 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
             None if role == 0 => pictures[role].0 = CHECKER,
             None => continue,
         }
+        has_map[role] = true;
         let turn = map.uv_transform.matrix2;
         maps[role] = MapValues {
             turn: turn.to_cols_array(),
             shift: map.uv_transform.translation.to_array(),
             uv_set: uv_set(map) as u32,
-            channel: match map.channel {
-                Channel::Rgb | Channel::Red => 0,
-                Channel::Green => 1,
-                Channel::Blue => 2,
-                Channel::Alpha => 3,
-            },
+            channel: channel(map.channel),
             wrap: map.wrap.map(|wrap| match wrap {
                 Wrap::Repeat => 0,
                 Wrap::Mirror => 1,
                 Wrap::Clamp => 2,
             }),
-            unused: [0; 2],
+            ..MapValues::NONE
         };
     }
     let clear = material.transparency == Transparency::Blend || material.transmission > 0.0;
@@ -520,10 +680,12 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
                 Some(_) => known.lightness[pictures[0].0],
                 None => 0.0,
             },
-            unused: [0.0; 2],
+            worn: 0,
+            unused: 0.0,
             maps,
         },
         pictures,
+        has_map,
         kind: match material.transparency {
             _ if clear => LookKind::Clear,
             Transparency::Cutout(_) => LookKind::Cutout,
@@ -703,7 +865,7 @@ impl<'a> File<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kassets_core::glam::{Affine2, Vec4};
+    use kassets_core::glam::{Affine2, Vec2Swizzles, Vec4};
     use kassets_core::model::Mesh;
 
     fn map(texture: usize) -> Map {
@@ -771,6 +933,38 @@ mod tests {
         // Without a normal map nothing is computed.
         let shape = Shape::new(&square(), None);
         assert!(shape.vertices.iter().all(|v| v[6..10] == [0.0; 4]));
+    }
+
+    #[test]
+    fn a_length_is_measured_on_coordinates_that_are_even() {
+        let measured = |change: fn(Vec2) -> Vec2, size: Vec3| {
+            let mut surface = square();
+            surface.uv_sets[0] = surface.uv_sets[0].iter().map(|uv| change(*uv)).collect();
+            let shape = Shape::new(&surface, None);
+            Coordinates::of(&shape, &MapValues::NONE, Mat4::from_scale(size))
+        };
+        let near = |found: Coordinates, wanted: f32| match found {
+            Coordinates::Even(length) => assert!((length - wanted).abs() < 1e-5, "{length}"),
+            _ => panic!("{found:?}"),
+        };
+        near(measured(|uv| uv, Vec3::ONE), 1.0);
+        near(measured(|uv| uv * 4.0, Vec3::splat(2.0)), 0.5);
+        // Turned and mirrored.
+        near(measured(|uv| uv.yx() * 2.0, Vec3::new(-1.0, 1.0, 1.0)), 0.5);
+        let stretched = measured(|uv| uv * Vec2::new(2.0, 1.0), Vec3::ONE);
+        assert_eq!(stretched, Coordinates::Uneven);
+        // The part is stretched, and its coordinates make up for it.
+        near(
+            measured(|uv| uv * Vec2::new(3.0, 1.0), Vec3::new(3.0, 1.0, 1.0)),
+            1.0,
+        );
+        let at_one_point = measured(|_| Vec2::ONE, Vec3::ONE);
+        assert_eq!(at_one_point, Coordinates::None);
+        let mut without = square();
+        without.uv_sets.clear();
+        let shape = Shape::new(&without, None);
+        let found = Coordinates::of(&shape, &MapValues::NONE, Mat4::IDENTITY);
+        assert_eq!(found, Coordinates::None);
     }
 
     #[test]

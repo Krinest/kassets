@@ -47,7 +47,8 @@ picture is always one of lavapipe.
 kept: `chair.png`, 384 x 384, and `materials.png`, 384 x 256, with metal and plastic from smooth to
 rough, glass, bumps and holes. `parts.rs` asks what is under a point and draws outlines, and keeps
 two more of the chair, 384 x 384: `chosen.png` and `chosen-base.png`. `changes.rs` changes parts, and
-keeps `changed.png`, the chair with two tints, a metal and a hidden armrest. The other tests measure what
+keeps `changed.png`, the chair with two tints, a metal and a hidden armrest. `worn.rs` gives textures to parts, and keeps `dressed.png`, the
+chair with a wood on its legs and bumps on its seat. The other tests measure what
 they are about in the picture: a height, a colour, the share of flat pixels.
 
 A renderer takes seconds to make with lavapipe, so these tests share one, except those about devices.

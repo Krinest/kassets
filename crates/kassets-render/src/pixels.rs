@@ -1,6 +1,7 @@
 //! The pictures of a model: from the bytes of a file to pixels and their smaller levels.
 
-use std::io::Cursor;
+use std::io::{self, BufRead, Cursor, Read, Seek, SeekFrom};
+use std::panic::AssertUnwindSafe;
 
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
 
@@ -9,7 +10,7 @@ use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
 const LONGEST: u32 = 65_536;
 
 /// What the pixels of a picture stand for, which decides how several of them become one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     /// Numbers.
     Plain,
@@ -77,16 +78,73 @@ pub fn header(bytes: &[u8], named_tga: bool) -> Result<Header, String> {
 
 /// Decodes a picture, 4 bytes a pixel.
 pub fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
+    decode_while(bytes, header, &|| true)
+}
+
+/// The same, given up with an error once it is not wanted any more: half way for a PNG or a TGA, and
+/// not for a JPEG, whose decoder takes the whole file first.
+pub fn decode_while(
+    bytes: &[u8],
+    header: &Header,
+    still_wanted: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, String> {
     let decode = || -> Result<DynamicImage, ImageError> {
-        let mut decoder =
-            ImageReader::with_format(Cursor::new(bytes), header.format).into_decoder()?;
+        let bytes = Wanted {
+            bytes: Cursor::new(bytes),
+            still_wanted,
+        };
+        let mut decoder = ImageReader::with_format(bytes, header.format).into_decoder()?;
         // The size was accepted: what the decoder needs besides stays in proportion.
         let mut limits = image::Limits::no_limits();
         limits.max_alloc = Some(decoder.total_bytes().saturating_mul(2) + (64 << 20));
         decoder.set_limits(limits)?;
         DynamicImage::from_decoder(decoder)
     };
-    Ok(guarded(decode)?.into_rgba8().into_raw())
+    // What it holds is only read.
+    let decoded = guarded(AssertUnwindSafe(decode))?;
+    Ok(decoded.into_rgba8().into_raw())
+}
+
+/// The bytes of a file, given a few at a time for as long as they are wanted.
+struct Wanted<'a> {
+    bytes: Cursor<&'a [u8]>,
+    still_wanted: &'a dyn Fn() -> bool,
+}
+
+impl Wanted<'_> {
+    /// The most that is given at once.
+    const SOME: usize = 64 << 10;
+
+    fn check(&self) -> io::Result<()> {
+        let no_more = || io::Error::other("it is not wanted any more");
+        (self.still_wanted)().then_some(()).ok_or_else(no_more)
+    }
+}
+
+impl BufRead for Wanted<'_> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        self.check()?;
+        let left = self.bytes.fill_buf()?;
+        Ok(&left[..left.len().min(Self::SOME)])
+    }
+
+    fn consume(&mut self, count: usize) {
+        self.bytes.consume(count);
+    }
+}
+
+impl Read for Wanted<'_> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        self.check()?;
+        let some = into.len().min(Self::SOME);
+        self.bytes.read(&mut into[..some])
+    }
+}
+
+impl Seek for Wanted<'_> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.bytes.seek(to)
+    }
 }
 
 /// A decoder that fails on a hostile file takes the picture with it, not the window.
@@ -106,20 +164,35 @@ fn reason(error: &ImageError) -> String {
 
 impl Pixels {
     pub fn new(width: u32, height: u32, rgba: Vec<u8>, kind: Kind) -> Self {
+        let made = Self::made_while(width, height, rgba, kind, &|| true);
+        made.expect("it is always wanted")
+    }
+
+    /// The same, or None once it is not wanted any more.
+    pub fn made_while(
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        kind: Kind,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<Self> {
         let mut levels = vec![rgba];
         let (mut w, mut h) = (width as usize, height as usize);
         while w > 1 || h > 1 {
+            if !still_wanted() {
+                return None;
+            }
             let largest = &levels[levels.len() - 1];
             let next = half(largest, w, h, kind);
             levels.push(next);
             (w, h) = ((w / 2).max(1), (h / 2).max(1));
         }
-        Self {
+        Some(Self {
             width,
             height,
             kind,
             levels,
-        }
+        })
     }
 
     /// A picture of one colour.

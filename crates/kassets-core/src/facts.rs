@@ -48,6 +48,9 @@ pub struct PartFacts {
     pub triangles: usize,
     /// The keys of the materials of its surfaces. A surface without one is not listed.
     pub materials: Vec<String>,
+    /// Whether it has such a surface. For the window: the command line does not say it.
+    #[serde(skip)]
+    pub is_partly_bare: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -193,6 +196,9 @@ fn parts(model: &Model) -> Option<Vec<PartFacts>> {
             left = left.checked_sub(keys[material].len())?;
             materials.push(keys[material].clone());
         }
+        let surfaces = part
+            .mesh
+            .map_or(&[][..], |mesh| &model.meshes[mesh].surfaces);
         let parent = parent.map(str::to_owned);
         parts.push(PartFacts {
             path,
@@ -202,6 +208,7 @@ fn parts(model: &Model) -> Option<Vec<PartFacts>> {
                 .mesh
                 .map_or(0, |mesh| model.meshes[mesh].triangle_count()),
             materials,
+            is_partly_bare: surfaces.iter().any(|surface| surface.material.is_none()),
         });
     }
     Some(parts)

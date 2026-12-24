@@ -64,6 +64,14 @@ is not looked for again. What is hidden is not drawn, by the light either, which
 again: at once for a model of a usual size; over the next images for a very large one, its main shadow
 first. Neither the camera nor the ground moves for it.
 
+The textures of the changes are files, so a `Wardrobe` of `kassets-render` reads them, with two threads of its
+own that decode them and send them as a model is sent. A part is drawn as it was until its texture is
+there. Only what was asked for last is read: a pointer that goes over twenty textures reads the last one,
+and at most two that it left, which are given up on the way (a JPEG only once it is decoded). A file
+is on the card once, whoever wears it. Those that nobody wears any more are kept within a number of
+bytes given by the caller, the last ones worn first. They take the places of the pictures of the
+material in the shader, so a part that wears one uses no more pictures than another.
+
 What a model was read from is kept with it: its file, those it uses, and what was looked for and not
 found. After any change in the opened folder, or when a tab is shown, a thread asks the disk whether
 all of it is as it was, and only then is a model given again without being read. So no change is
@@ -93,6 +101,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
 | The last folder, the size of the window | The user's state folder (XDG): `kassets/state.toml` |
 | How each folder was left: its tabs, their cameras, its search, its list | A file each beside it, in `kassets/folders/`, named by a hash of the path of the folder, which is written in it |
+| The favourites of a folder | In the same file: they are personal |
 | The trials that are not finished | A file for each model, and for each variant, in the user's state folder (XDG): [`kassets/trials/`](changes.md#where-a-trial-is-kept) |
 | Index and thumbnails | The user's cache folder (XDG): can be deleted at any time |
 
