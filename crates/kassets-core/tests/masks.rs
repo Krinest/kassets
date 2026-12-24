@@ -251,13 +251,6 @@ enum Run {
 }
 
 impl Run {
-    fn long(self) -> f32 {
-        match self {
-            Self::Straight(long) => long,
-            Self::Round { radius, turn } => radius * turn.abs(),
-        }
-    }
-
     /// Where it is at this share of its length, and which way it goes there.
     fn at(self, (from, way): (Vec2, f32), share: f32) -> (Vec2, f32) {
         match self {
