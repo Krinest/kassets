@@ -18,6 +18,7 @@ mod sizes;
 mod tabs;
 #[cfg(test)]
 mod tests;
+mod trials;
 mod view;
 mod widths;
 

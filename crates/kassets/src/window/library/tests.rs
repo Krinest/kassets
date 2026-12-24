@@ -27,6 +27,7 @@ use gpui_kit::{
     Focusable, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point,
     size,
 };
+use kassets_core::changes::Places;
 use kassets_core::facts::Facts;
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::model::{Mesh, Part, Surface};
@@ -627,6 +628,7 @@ fn a_box(folder: &Folder) -> Ready {
     Ready {
         prepared: Prepared::new(folder, &reading.model, &Limits::default()),
         facts: Facts::of(Path::new("box.glb"), &reading, folder).unwrap(),
+        places: Arc::new(Places::of(&reading.model)),
     }
 }
 

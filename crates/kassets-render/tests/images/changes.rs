@@ -273,6 +273,12 @@ fn a_hidden_part_leaves_nothing() {
             }
             assert!(ask(renderer, scene, &request, [64.0, 66.0]).is_some());
             assert!(image(renderer, scene, &request, &chosen([piece(1)])) == without);
+            // But for the outline of where it was, when it is pointed at.
+            let pointed = Outline {
+                pointed: chosen([piece(1)]).chosen,
+                ..Outline::default()
+            };
+            assert!(image(renderer, scene, &request, &pointed) != without);
             // Then it is there again, as it was.
             assert!(scene.wear(&as_opened));
             assert!(image(renderer, scene, &request, &Outline::default()) == opened);

@@ -34,6 +34,9 @@ gpui_kit::assets::icon_assets!(
         Clapperboard,
         LayoutGrid,
         LayoutList,
+        Eye,
+        EyeOff,
+        CornerLeftUp,
         Star,
         StarFill
     ]

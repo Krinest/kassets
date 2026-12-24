@@ -1,5 +1,6 @@
 //! The view of a model: its picture, the panel of its parts and the bar under it.
 
+mod changing;
 mod panel;
 
 use std::mem;
@@ -28,7 +29,9 @@ use super::said::{self, Model, Page};
 use super::shared::Shared;
 use super::sizes::Overlay;
 use super::tabs::{Id, LIBRARY};
+use super::trials::Trials;
 use crate::output::message_line;
+use changing::Changing;
 use panel::Panel;
 
 /// A model that comes sooner is not said to be coming: nothing blinks.
@@ -88,11 +91,16 @@ pub struct ModelView {
     hand: Hand,
     /// Those of the model that is shown.
     pub parts: Parts,
+    /// What is tried on the models of the folder.
+    pub trials: Trials,
     panel: Panel,
+    changing: Changing,
     /// The last click, until the card is asked what is under it.
     click: Option<Click>,
     /// What has an outline, which goes away after the choice, and how much of it is there.
     outlined: (Vec<PieceKey>, f32),
+    /// The same for the hidden part whose row is pointed at.
+    pointed: (Vec<PieceKey>, f32),
     /// The keys act on the picture while it, or the bar, has the focus.
     pub focus: FocusHandle,
     /// Around the fields of the bar: what is typed in them is not for the picture.
@@ -149,9 +157,12 @@ impl ModelView {
             is_new: true,
             hand: Hand::default(),
             parts: Parts::default(),
+            trials: Trials::default(),
             panel: Panel::new(window, cx),
+            changing: Changing::new(cx),
             click: None,
             outlined: (Vec::new(), 0.0),
+            pointed: (Vec::new(), 0.0),
             focus: cx.focus_handle().tab_stop(true),
             fields: cx.focus_handle(),
             now: cx.background_executor().now(),
@@ -319,6 +330,7 @@ impl ModelView {
             self.pose = library.clone();
         }
         self.empty(cx);
+        self.trials.forget();
         self.beat = None;
     }
 
@@ -329,7 +341,9 @@ impl ModelView {
         self.page = None;
         self.is_gone = false;
         self.parts = Parts::default();
+        self.trials.leave();
         self.outlined.0.clear();
+        self.pointed.0.clear();
         self.click = None;
         self.advance(cx);
         cx.notify();
@@ -377,7 +391,10 @@ impl ModelView {
                 self.frame(bounds, &model.file);
             }
             self.parts.show(model.parts.clone(), before.is_some());
+            (self.trials).show(&model.file, &model.opened, &model.parts);
             self.outlined.0 = self.parts.pieces();
+            self.pointed.0.clear();
+            self.changing.pointed = None;
             self.click = None;
             // Another one was chosen since: it is framed too.
             self.is_new &= !is_last;
@@ -516,7 +533,9 @@ impl ModelView {
 
     /// Whether the keys are for a field of the bar or of the panel.
     pub fn is_typed(&self, window: &Window, cx: &App) -> bool {
-        self.fields.contains_focused(window, cx) || self.panel.is_typed(window, cx)
+        self.fields.contains_focused(window, cx)
+            || self.panel.is_typed(window, cx)
+            || self.changing.is_typed(window, cx)
     }
 
     /// A key that is not one of the picture goes on to who wants it.
@@ -639,6 +658,9 @@ impl ModelView {
         if !card.has(id) {
             return;
         }
+        if let Some(looks) = self.trials.looks() {
+            card.wear(id, looks);
+        }
 
         let (width, height) = pixels(bounds, window);
         if width == 0 || height == 0 {
@@ -649,15 +671,20 @@ impl ModelView {
         let mut request = Request::new(self.pose.camera(self.now), width, height);
         request.light = self.pose.light(self.now);
         request.beside = self.pose.beside(self.now).filter(|it| card.has_beside(it));
-        let (pieces, shown) = &self.outlined;
-        let mut outline = Outline::default();
-        if *shown > 0.0 && !pieces.is_empty() {
-            outline.chosen = Marked {
+        let marked = |(pieces, shown): &(Vec<PieceKey>, f32)| {
+            let is_there = *shown > 0.0 && !pieces.is_empty();
+            is_there.then(|| Marked {
                 pieces: pieces.clone(),
                 shown: *shown,
-            };
+            })
+        };
+        let (chosen, pointed) = (marked(&self.outlined), marked(&self.pointed));
+        let mut outline = Outline::default();
+        if chosen.is_some() || pointed.is_some() {
             outline.scale = window.scale_factor();
         }
+        outline.chosen = chosen.unwrap_or_default();
+        outline.pointed = pointed.unwrap_or_default();
         let mut painted = Ok(());
         if card.is_new(id, &request, &outline) {
             painted = card.draw(id, &request, &outline, window).map(|measuring| {
@@ -709,8 +736,12 @@ impl Render for ModelView {
             window.request_animation_frame();
         }
         let is_held = self.hand.is_holding();
-        let is_chosen = self.parts.on().is_some();
-        self.outlined.1 = fade("outlined", is_chosen, HOVER, window, cx);
+        self.trials.settle();
+        let is_outlined = self.parts.on().is_some() && !self.changing.is_judged;
+        self.outlined.1 = fade("outlined", is_outlined, HOVER, window, cx);
+        let is_pointed = self.point(window);
+        self.pointed.1 = fade("pointed", is_pointed, HOVER, window, cx);
+        let hidden = self.all_hidden(window, cx);
         let panel = self.panel(window, cx);
         let prepare = {
             let view = view.clone();
@@ -760,6 +791,7 @@ impl Render for ModelView {
                 cx.listener(|view, event, _, cx| view.release(event, cx)),
             )
             .on_scroll(cx.listener(Self::scroll))
+            .on_mouse_move(cx.listener(|view, _, _, cx| view.look_again(cx)))
             .map(|picture| match (id.is_some(), is_held) {
                 (false, _) => picture,
                 (true, true) => picture.bg(rgb(STUDIO)).cursor_grabbing(),
@@ -778,6 +810,7 @@ impl Render for ModelView {
                 div().opacity(1.0 - late).child(notice)
             }))
             .children(gone)
+            .children(hidden)
             .children((said > 0.0).then(|| {
                 let coming = said::coming(&self.name, id.is_some(), cx);
                 div().absolute().inset_0().opacity(said).child(coming)
