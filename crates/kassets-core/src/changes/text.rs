@@ -262,7 +262,7 @@ pub fn write(changes: &Changes, unknown: &Unknown) -> Result<String, TextError> 
 
 /// A number made from the changes alone: neither from how they were written, nor from what is not
 /// known beside them.
-pub(crate) fn number(changes: &Changes) -> String {
+pub(crate) fn number_of(changes: &Changes) -> String {
     let mut number = Number::default();
     let text = compose(changes, &Unknown::default()).to_string();
     number.add(text.as_bytes());

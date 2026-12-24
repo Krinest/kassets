@@ -468,7 +468,7 @@ impl Variants {
             content,
             changes: read.changes.rebased(&self.root, &self.opened),
             wrong: read.wrong,
-            number: text::number(&read.changes),
+            number: text::number_of(&read.changes),
             unknown: read.unknown,
             bytes,
         })
