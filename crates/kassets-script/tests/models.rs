@@ -309,7 +309,7 @@ fn a_wrong_name_proposes_the_right_one() {
         ),
     ] {
         let (error, _) = project.model_with("main.luau", &asked([(name, value)]));
-        assert_error(&error.unwrap_err(), ScriptErrorKind::Failed, None, what);
+        assert_error(&error.unwrap_err(), ScriptErrorKind::Refused, None, what);
     }
 }
 

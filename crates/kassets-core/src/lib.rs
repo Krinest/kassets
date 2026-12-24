@@ -22,6 +22,7 @@ pub mod project;
 pub mod report;
 mod rewrite;
 mod roles;
+pub mod scripts;
 pub mod search;
 pub mod settings;
 mod shape;

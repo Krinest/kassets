@@ -418,7 +418,7 @@ fn validate_says_the_parts_a_variant_lost() {
         .filter(|l| l.contains("the model does not have it"));
     assert_eq!(lines.count(), 40, "{report}");
     assert!(
-        report.contains("  … 61 more parts gone, all listed with --json\n"),
+        report.contains("  … 61 more warnings of parts, all listed with --json\n"),
         "{report}"
     );
     let found = document(&run(&root, &["validate", ".", "--json"]));

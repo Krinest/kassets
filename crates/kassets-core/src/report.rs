@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Serialize, Serializer};
 
@@ -58,6 +58,12 @@ pub enum FindingKind {
     NothingShown,
     /// What is kept of the model is for a part it does not have.
     PartGone,
+    /// Parts that a script gives one name in one place.
+    SameName,
+    /// A variant says something of the settings that the script does not take as it is.
+    SettingUnmet,
+    /// Not all the settings of a script were tried.
+    NotTried,
 }
 
 impl FindingKind {
@@ -79,7 +85,10 @@ impl FindingKind {
             | Self::NotCorrected
             | Self::AnimationOnly
             | Self::NothingShown
-            | Self::PartGone => false,
+            | Self::PartGone
+            | Self::SameName
+            | Self::SettingUnmet
+            | Self::NotTried => false,
         }
     }
 }
@@ -112,6 +121,17 @@ pub enum ReadErrorKind {
 }
 
 impl ReadError {
+    /// A model whose own file is not read.
+    pub fn of_file(file: &Path, error: FolderError) -> Self {
+        let Problem { kind, place, what } = Problem::file("", error);
+        Self {
+            file: file.to_owned(),
+            kind,
+            place,
+            what,
+        }
+    }
+
     /// Whether the model itself is not there, and not a file it needs.
     pub fn is_not_there(&self) -> bool {
         self.place.is_empty() && self.what == FolderError::NotFound.to_string()
