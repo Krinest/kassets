@@ -389,7 +389,7 @@ fn find(path: &Path, model: &str) -> Result<Option<Found>, TrialError> {
     Ok(Some(Found { bytes, read, from }))
 }
 
-fn read(bytes: &[u8]) -> Result<text::Read, TextError> {
+pub(crate) fn read(bytes: &[u8]) -> Result<text::Read, TextError> {
     if bytes.len() > MOST_BYTES {
         return Err(TextError::TooLarge);
     }
@@ -398,7 +398,7 @@ fn read(bytes: &[u8]) -> Result<text::Read, TextError> {
 }
 
 /// None without a file. No more is read than it takes to know that one is too large.
-fn bytes_of(path: &Path) -> io::Result<Option<Vec<u8>>> {
+pub(crate) fn bytes_of(path: &Path) -> io::Result<Option<Vec<u8>>> {
     let read = || {
         // Before it is opened: a pipe would wait for ever.
         if !fs::metadata(path)?.is_file() {

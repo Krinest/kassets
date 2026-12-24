@@ -99,6 +99,12 @@ pub(crate) fn read(
     })
 }
 
+/// The files where a `.gltf` has its data, as it writes them. Nothing for what is not one.
+pub(crate) fn data_files(text: &[u8]) -> Vec<String> {
+    let buffers = parse(text).map(|root| root.buffers).unwrap_or_default();
+    buffers.into_iter().filter_map(|it| it.uri).collect()
+}
+
 /// The JSON of a GLB file, and its binary part.
 fn chunks(bytes: &[u8]) -> Result<(&[u8], Option<&[u8]>), Problem> {
     let cut = |place: &str| Problem::damaged(place, "the file is cut");

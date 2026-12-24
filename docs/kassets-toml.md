@@ -1,6 +1,6 @@
 # `kassets.toml`
 
-What Kassets keeps for a folder is in one file at its root. It appears with the first change and
+The categories of a folder are in one file at its root. It appears with the first change and
 goes away when the last one is taken back. It is yours: put it in Git with the models. Kassets
 writes it, but it can be read and corrected by hand.
 
@@ -12,7 +12,8 @@ writes it, but it can be read and corrected by hand.
 "office/chairs/chair_03.glb" = "To mend"
 ```
 
-Variants, views and rules will have tables of their own.
+Rules will have a table of their own. [Variants](variants.md) are not here: each has its own file, so
+that two people who keep one have nothing to join.
 
 ## `[categories]`
 

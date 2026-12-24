@@ -2,7 +2,7 @@
 
 What is changed on a model is kept as the differences from the model as it was opened, and nothing
 else. This is their form as text, which a person can read and correct. A trial has a
-file of its own: see [below](#where-a-trial-is-kept).
+file of its own: see [below](#where-a-trial-is-kept). So has a [variant](variants.md).
 
 ```toml
 version = 1

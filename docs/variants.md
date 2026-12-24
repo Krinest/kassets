@@ -1,0 +1,113 @@
+# The variants of a project
+
+A variant is what is changed on a model, kept under a name. Each one is a file of the project, which
+is yours: put it in Git with the models. Kassets writes it, but it can be read and corrected by hand.
+The model is never touched.
+
+```text
+kassets/variants/blue-seat-8s6p.toml
+kassets/textures/wool-color-e4403beda2e6fd0b/wool_color.png    only what was taken from elsewhere
+```
+
+```toml
+version = 1
+name = "Blue seat"
+model = "seats/chair_02.glb"
+content = "ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73"
+
+[[change]]
+on = { object = "chair/seat", material = "Fabric" }
+texture = { color = "kassets/textures/wool-color-e4403beda2e6fd0b/wool_color.png" }
+tint = "#3f6a8c"
+```
+
+| Key | Value |
+|---|---|
+| `version` | The one of [the changes](changes.md#how-it-is-written), by the same rules. Without it, the first one |
+| `name` | Any text of 1 to 120 characters on one line. Spaces around it do not count, and `é` is the same however it is stored |
+| `model` | The path of the model from the root of the project, with `/` between the folders. It does not leave the project |
+| `content` | A number made from the content of the model: [see below](#content-the-number-of-the-model). It may be absent |
+| `[[change]]` | [The changes](changes.md), to the letter. There may be none |
+
+**One file for each, and no list of them**: two people who each keep a variant write two files, and
+Git has nothing to join.
+
+## The root of the project
+
+The paths go from the root of the project, whatever folder of it is opened. It is the nearest folder,
+from the opened one up, that has a `kassets.toml` or a `kassets/variants/`. When none has, it is the
+opened folder. A folder that has a `.git` is the last one looked at: the project does not leave its
+repository.
+
+A variant kept from `seats/` is so the same as from the root, once the project has something of
+Kassets. A project inside another one has its own variants, and the one around does not see them.
+
+## The name of the file
+
+It is made once: the letters and the digits of the first name, without accents, 40 at most, then four
+characters drawn at random. **A rename changes the line `name`, not the file**, so a rename here and a
+change there join by themselves in Git. The file may end up saying an old name: only `name` counts.
+
+- A name can hold `/`, `:` or an emoji, or be `CON`. Two names that differ by the case alone are two.
+- A new file is never written over one that is there.
+- Any file of the folder that ends with `.toml`, and does not start with a dot, is a variant: one
+  made by hand can have any name.
+
+**Two variants of a model may have the same name**, kept on two branches. Both are there, it is said,
+and one is to be renamed.
+
+## `content`: the number of the model
+
+It serves to find the model once it was moved, and only then. It is the SHA-256 of the file, in 64
+lowercase digits, as `sha256sum` gives it.
+
+For a `.gltf`, it is the one of the file followed by those its `buffers` name, in their order and each
+once: `cat chair.gltf chair.bin | sha256sum`. A file that is not found, or that is out of the project,
+does not count. Pictures never do: a model whose texture was painted again is the same.
+
+It is written when the variant is kept, or kept over, and never by itself: after an export, it is the
+one of the model that was judged. A rename and a copy leave it as it is.
+
+## Textures
+
+The paths of the pictures go from the root of the project too. One from elsewhere on the disk is
+copied in the project when the variant is kept, with all the files that are worn with it, and the
+changes then say the copy.
+
+- **The folder** is `kassets/textures/<name>-<number>/`. The name is the one of the first file, in the
+  order of [the roles](changes.md#a-texture), written as for a variant. The files keep theirs; when
+  two of them have the same one, the second starts with `2-`.
+- **The number** is made from the names and the content of the files, so the same ones are one folder,
+  whoever copies them: the 16 first digits of `LC_ALL=C sha256sum * | sha256sum` there. (`sha256sum`
+  writes a name that holds a `\` in its own way: here it is as it is.)
+- **What is there is never written over.** A copy that was painted again stays, and is no longer the
+  same: the next one goes in `<name>-2-<number>`. Other files beside the pictures do not count.
+- **All of it or nothing.** The files are copied in a hidden folder (`.copy-…`), which gets its name
+  when they are all there. When one of them is missing, nothing is copied and the variant is not kept.
+- They are among the textures of the project, to be chosen for another model. They are not looked at
+  [for the pictures of a model](textures.md): to keep a variant changes no model.
+- Nothing removes them, as another branch may use them.
+
+A variant written by hand may name a picture from elsewhere. It is worn where it is, and copied the
+next time the variant is kept over. What is not known in a texture goes away when it is copied,
+as when another one is put in its place.
+
+## How it is written
+
+- What is not known is kept, with the comments, as [for the changes](changes.md#how-it-is-written).
+  `version`, `name`, `model` and `content` come first. The ends of lines stay `\r\n` where they are.
+- A rename changes the name and no other byte.
+- **The file is compared, to the byte, with what was read of it** just before it is written over,
+  renamed or removed. When it is not the same, nothing is done and it is said.
+- It is replaced in one step, with the same rights. A read-only file is not replaced nor removed.
+- **One that is not understood is said, with its path, and left where it is**: it is not TOML, `name`
+  or `model` is wrong or absent, it takes more than 8 MiB, or it is of a later version.
+- Nothing is written out of `kassets/`, whose folders are made with the first thing that is kept. No
+  link is followed there, neither for a folder nor for a variant.
+- A variant that is deleted can be put back, to the byte, unless another file took its place.
+- After a crash, a hidden file or folder may stay beside, `.blue-seat-8s6p.toml.…` or `.copy-…`. It
+  is never read, and can be removed.
+
+To list the variants, only the first 64 KiB of each are read, and the changes are not looked at: one
+that is damaged further is found when it is opened. The first 100,000 entries of the folder are looked
+at, and it is said when there are more.

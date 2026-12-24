@@ -73,14 +73,16 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Layer | A texture or a colour put over a material, with its strength and its mask |
 | Variant | The differences from the model as it was opened, kept under a name |
 | View | A camera kept under a name |
-| Project | The opened folder |
+| Project | The opened folder, or the one around it that [holds what is kept](variants.md#the-root-of-the-project) |
 | Category | What a model is filed under: the name of its folder, unless it was changed |
 
 ## Where things are kept
 
 | What | Where |
 |---|---|
-| Categories, variants, views, rules of the project | In the project, in files Kassets owns: [`kassets.toml`](kassets-toml.md) and the `kassets/` folder |
+| Categories, rules of the project | In the project: [`kassets.toml`](kassets-toml.md) |
+| Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
+| Views | In the project, in the `kassets/` folder |
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
 | The last folder, the size of the window | The user's state folder (XDG): `kassets/state.toml` |
 | How each folder was left: its tabs, their cameras, its search, its list | A file each beside it, in `kassets/folders/`, named by a hash of the path of the folder, which is written in it |
