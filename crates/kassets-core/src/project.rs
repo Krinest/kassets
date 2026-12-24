@@ -15,6 +15,7 @@ use toml_edit::Value;
 
 use crate::Folder;
 use crate::categories::{Change, Rules};
+use crate::exports::EXPORTS;
 use crate::folder::FolderError;
 use crate::sizes::{self, SaidSize, Sizes};
 use crate::toml_text::{self, Refused};
@@ -91,7 +92,8 @@ pub fn around(folder: &Folder) -> Option<&Path> {
 
 /// Whether something was kept there under a name.
 fn keeps_files(root: &Path) -> bool {
-    [VARIANTS, VIEWS].iter().any(|it| root.join(it).is_dir())
+    let mut kept = [VARIANTS, VIEWS, EXPORTS].iter();
+    kept.any(|it| root.join(it).is_dir())
 }
 
 /// The `kassets.toml` of the project the opened folder is in, whether it is there or not.

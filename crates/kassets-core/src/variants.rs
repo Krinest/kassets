@@ -11,7 +11,7 @@ mod moved;
 use std::fmt;
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use toml_edit::{DocumentMut, Item, Value};
 
@@ -441,14 +441,7 @@ impl Variants {
         let nothing = Unknown::default();
         let unknown = like.map_or(&nothing, |like| &like.unknown);
         let text = text::write_whole(changes, unknown, &own)?;
-        // Those of the comments that were read are the only ones that are not `\n`.
-        let text = text.replace("\r\n", "\n");
-        let is_windows = like.is_some_and(|like| like.bytes.windows(2).any(|it| it == b"\r\n"));
-        Ok(if is_windows {
-            text.replace('\n', "\r\n")
-        } else {
-            text
-        })
+        Ok(text::with_ends_of(like.map(|like| &*like.bytes), &text))
     }
 
     /// Writes a new file, over none.
@@ -510,11 +503,7 @@ impl Variants {
         let wrong = |what: &str| TextError::NotUnderstood(what.to_owned());
         let name = name.and_then(|name| name_of(&name));
         let name = name.ok_or_else(|| wrong("`name` is not a name on one line"))?;
-        let is_inside = |model: &String| {
-            let mut steps = Path::new(model).components();
-            !model.is_empty() && steps.all(|step| matches!(step, Component::Normal(_)))
-        };
-        let model = model.filter(is_inside);
+        let model = model.filter(|model| kept::inside(model).is_some());
         let model = model.ok_or_else(|| wrong("`model` is not a path from the project"))?;
         Ok(Heading {
             name,
@@ -552,9 +541,7 @@ impl Variants {
 
     /// The path of a file of the project, from its root, with `/` between the folders.
     fn path_in(&self, path: &Path) -> Option<String> {
-        let steps = path.strip_prefix(self.root()).ok()?.components();
-        let steps: Option<Vec<&str>> = steps.map(|step| step.as_os_str().to_str()).collect();
-        Some(steps?.join("/"))
+        kept::path_in(self.root(), path)
     }
 
     /// Takes back the folders made by some work that ends with an error.

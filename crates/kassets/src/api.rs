@@ -310,6 +310,7 @@ Next
   ka inspect stool.luau                     run it, and say its size, its settings and its parts
   ka render stool.luau --output stool.png   see it. --set width=0.4 gives a setting
   ka validate stool.luau                    try every setting at its limits
+  ka export stool.luau                      write stool.glb beside it
 An error says the line, and what may be right."));
     lines.push(String::new());
     lines.join("\n")
