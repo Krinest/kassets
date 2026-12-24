@@ -1,31 +1,38 @@
-//! The view of a model, turned by the mouse.
+//! The view of a model: its picture, and the bar under it.
 
 use std::env;
 use std::time::Instant;
 
-use gpui_design_system::{Type, palette};
+use gpui_design_system::motion::HOVER;
+use gpui_design_system::{Type, fade, keys_held, palette, space};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    Bounds, Context, DispatchPhase, Entity, InteractiveElement, IntoElement, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, Styled,
-    Subscription, Window, canvas, div,
+    App, Bounds, Context, DispatchPhase, Entity, FocusHandle, InteractiveElement, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
+    Render, ScrollEvent, Styled, Subscription, Window, black, canvas, div, px,
 };
-use kassets_render::{Camera, Prepared, Renderer, Request, Scene, View};
+use kassets_render::{Prepared, Renderer, Request, Scene};
 
+use super::bar::bar;
+use super::controls::{self, Hand};
+use super::pose::{Act, Moment, Pose};
 use super::shared::{Shared, Shown};
-use super::turning::Turning;
 use crate::output::message_line;
 
 /// Gives the device that draws the windows now.
-type Current = Box<dyn Fn() -> Option<Box<dyn Shared>>>;
+pub type Current = Box<dyn Fn() -> Option<Box<dyn Shared>>>;
 
 pub struct ModelView {
     current: Current,
-    prepared: Prepared,
-    pub turning: Turning,
+    /// What is shown: nothing before the first model, and none when it cannot be.
+    model: Option<Box<dyn AsRef<Prepared>>>,
+    pub pose: Pose,
+    hand: Hand,
+    /// The keys act on the picture while it, or the bar, has the focus.
+    pub focus: FocusHandle,
     /// All that is on the device: dropped together when it is lost.
     on_device: Option<OnDevice>,
-    /// Why there is no picture.
+    /// The sentence shown in place of the picture.
     failure: Option<String>,
     /// The pictures drawn since the start.
     #[cfg(test)]
@@ -35,15 +42,15 @@ pub struct ModelView {
 
 struct OnDevice {
     shared: Box<dyn Shared>,
-    model: Option<(Renderer, Scene)>,
+    renderer: Option<Renderer>,
+    scene: Option<Scene>,
     texture: Option<((u32, u32), Box<dyn Shown>)>,
     /// What was last asked for: the same is not drawn again, nor tried again when it failed.
     asked: Option<Request>,
 }
 
 impl ModelView {
-    pub fn new(current: Current, prepared: Prepared, cx: &mut Context<Self>) -> Self {
-        let bounds = prepared.bounds.expect("the object has a size");
+    pub fn new(current: Current, cx: &mut Context<Self>) -> Self {
         let view = cx.entity().downgrade();
         let wake = cx.on_system_wake(move |cx| {
             // The view may be closed.
@@ -51,15 +58,54 @@ impl ModelView {
         });
         Self {
             current,
-            prepared,
-            // As in a square, so that it stays whole in a window that is a little narrow.
-            turning: Turning::new(Camera::named(View::ThreeQuarters, &bounds, 1.0)),
+            model: None,
+            pose: Pose::default(),
+            hand: Hand::default(),
+            focus: cx.focus_handle().tab_stop(true),
             on_device: None,
             failure: None,
             #[cfg(test)]
             draws: 0,
             _wake: wake,
         }
+    }
+
+    /// Shows another model in place of the one that is there, framed from the same side.
+    pub fn show(&mut self, model: impl AsRef<Prepared> + 'static, cx: &mut Context<Self>) {
+        let Some(bounds) = model.as_ref().bounds else {
+            return self.tell("This model shows nothing.".into(), cx);
+        };
+        self.pose.show(bounds);
+        self.replace(Some(Box::new(model)), None, cx);
+    }
+
+    /// Says a sentence in place of the picture.
+    pub fn tell(&mut self, sentence: String, cx: &mut Context<Self>) {
+        self.replace(None, Some(sentence), cx);
+    }
+
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.replace(None, None, cx);
+    }
+
+    fn replace(
+        &mut self,
+        model: Option<Box<dyn AsRef<Prepared>>>,
+        failure: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.model = model;
+        self.failure = failure;
+        if let Some(on_device) = &mut self.on_device {
+            on_device.scene = None;
+            on_device.asked = None;
+        }
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn told(&self) -> Option<&str> {
+        self.failure.as_deref()
     }
 
     /// Sends everything to the device again. Some drivers lose what a card holds while the machine
@@ -69,18 +115,46 @@ impl ModelView {
         cx.notify();
     }
 
-    fn moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if event.pressed_button == Some(MouseButton::Left) {
-            self.turning.follow(place(event.position));
-        } else {
-            // The button was released where the window could not know.
-            self.turning.release();
+    pub fn act(&mut self, act: Act, cx: &mut Context<Self>) {
+        self.pose.act(act, act.duration(), moment(cx));
+        cx.notify();
+    }
+
+    /// A key that is not one of the picture goes on to who wants it.
+    pub fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if keys_held(cx) || self.model.is_none() {
+            return;
         }
+        if let Some(act) = controls::of_key(&event.keystroke) {
+            cx.stop_propagation();
+            self.act(act, cx);
+        }
+    }
+
+    fn press(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.hand.press(event, &mut self.pose, moment(cx));
+        cx.notify();
+    }
+
+    fn follow(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        self.hand.follow(event, &mut self.pose, moment(cx));
+        cx.notify();
+    }
+
+    fn release(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        self.hand.release(event);
+        cx.notify();
+    }
+
+    fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.hand.scroll(event, &mut self.pose, moment(cx));
         cx.notify();
     }
 
     /// Shows the picture, drawn first if it is not the one that is there.
     fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.hand.picture = bounds;
+        let Some(model) = &self.model else { return };
         let current = (self.current)().filter(|shared| !shared.is_lost());
         let is_current = |on: &OnDevice| {
             let now = current.as_ref();
@@ -94,7 +168,8 @@ impl ModelView {
         let Some(shared) = current else { return };
         let on_device = self.on_device.get_or_insert_with(|| OnDevice {
             shared,
-            model: None,
+            renderer: None,
+            scene: None,
             texture: None,
             asked: None,
         });
@@ -108,10 +183,15 @@ impl ModelView {
         if width == 0 || height == 0 {
             return;
         }
-        let request = Request::new(self.turning.camera, width, height);
+        // As `ka render` does for a picture of that size.
+        self.pose.shape(width as f32 / height as f32);
+        let now = moment(cx).now;
+        let mut request = Request::new(self.pose.camera(now), width, height);
+        request.light = self.pose.light(now);
         let mut failure = self.failure.clone();
         if on_device.asked != Some(request) {
-            failure = on_device.draw(&self.prepared, &request, window).err();
+            let drawn = on_device.draw((**model).as_ref(), &request, window);
+            failure = drawn.err().map(not_drawn);
             #[cfg(test)]
             {
                 self.draws += 1;
@@ -120,7 +200,7 @@ impl ModelView {
         if failure.is_none()
             && let Some((_, texture)) = &on_device.texture
         {
-            failure = texture.paint(window, bounds).err();
+            failure = texture.paint(window, bounds).err().map(not_drawn);
         }
         if failure != self.failure {
             self.failure = failure;
@@ -139,16 +219,19 @@ impl OnDevice {
         window: &mut Window,
     ) -> Result<(), String> {
         self.asked = Some(*request);
-        let (renderer, scene) = match &mut self.model {
-            Some(model) => model,
-            model => {
+        let renderer = match &mut self.renderer {
+            Some(renderer) => renderer,
+            none => {
                 let (device, queue) = (self.shared.device(), self.shared.queue());
-                let mut renderer = Renderer::new(device, queue, self.shared.format())
-                    .map_err(|error| error.to_string())?;
-                let scene = renderer
-                    .upload(prepared)
-                    .map_err(|error| error.to_string())?;
-                model.insert((renderer, scene))
+                let renderer = Renderer::new(device, queue, self.shared.format());
+                none.insert(renderer.map_err(|error| error.to_string())?)
+            }
+        };
+        let scene = match &mut self.scene {
+            Some(scene) => scene,
+            none => {
+                let scene = renderer.upload(prepared);
+                none.insert(scene.map_err(|error| error.to_string())?)
             }
         };
         let size = (request.width, request.height);
@@ -172,38 +255,40 @@ impl OnDevice {
 }
 
 impl Render for ModelView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = palette(cx);
         let view = cx.entity();
-        let held = self.turning.is_held();
-        let picture = canvas(
-            |_, _, _| {},
+        if self.pose.is_moving(moment(cx).now) {
+            window.request_animation_frame();
+        }
+        let is_held = self.hand.is_holding();
+        let picture = canvas(|_, _, _| {}, {
+            let view = view.clone();
             move |bounds, (), window, cx| {
                 view.update(cx, |this, cx| this.paint(bounds, window, cx));
-                if held {
+                if is_held {
                     follow_everywhere(view, window);
                 }
-            },
-        );
-        div()
+            }
+        });
+        let has_keys = self.focus.is_focused(window) && window.last_input_was_keyboard();
+        let ring = fade("picture-focus", has_keys, HOVER, window, cx);
+        let picture = div()
             .relative()
-            .size_full()
-            .bg(colors.bg)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    this.turning.hold(place(event.position));
-                    cx.notify();
-                }),
-            )
-            .map(|view| {
-                if held {
-                    view.cursor_grabbing()
+            .flex_1()
+            .min_h_0()
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
+            .on_mouse_down(MouseButton::Middle, cx.listener(Self::press))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::press))
+            .on_scroll(cx.listener(Self::scroll))
+            .map(|picture| {
+                if is_held {
+                    picture.cursor_grabbing()
                 } else {
-                    view.cursor_grab()
+                    picture.cursor_grab()
                 }
             })
-            .child(picture.size_full())
+            .child(picture.absolute().size_full())
             .children(self.failure.as_ref().map(|reason| {
                 div()
                     .absolute()
@@ -211,10 +296,34 @@ impl Render for ModelView {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .p(space::XXL)
                     .ui_text()
                     .text_color(colors.text)
-                    .child(format!("The model cannot be drawn: {reason}"))
+                    .child(div().max_w(px(440.0)).text_center().child(reason.clone()))
             }))
+            .children((ring > 0.0).then(|| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .border_1()
+                    // Not a colour of the theme: the background of the picture never changes.
+                    .border_color(black().opacity(ring))
+            }));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(colors.bg)
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .child(picture)
+            .child(bar(
+                &view,
+                self.pose.named(),
+                self.model.is_some(),
+                window,
+                cx,
+            ))
     }
 }
 
@@ -224,20 +333,24 @@ fn follow_everywhere(view: Entity<ModelView>, window: &mut Window) {
         let view = view.clone();
         move |event: &MouseMoveEvent, phase, _, cx| {
             if phase == DispatchPhase::Capture {
-                view.update(cx, |this, cx| this.moved(event, cx));
+                view.update(cx, |this, cx| this.follow(event, cx));
             }
         }
     });
     window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-        if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-            view.update(cx, |this, cx| {
-                this.turning.release();
-                cx.notify();
-            });
+        if phase == DispatchPhase::Capture {
+            view.update(cx, |this, cx| this.release(event, cx));
         }
     });
 }
 
-fn place(at: Point<Pixels>) -> [f32; 2] {
-    [at.x.into(), at.y.into()]
+fn not_drawn(reason: String) -> String {
+    format!("The model cannot be drawn: {reason}")
+}
+
+fn moment(cx: &App) -> Moment {
+    Moment {
+        now: cx.background_executor().now(),
+        is_calm: cx.reduce_motion(),
+    }
 }

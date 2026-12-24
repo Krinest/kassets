@@ -2,11 +2,12 @@
 //! the file holds that is not known here is kept as it is.
 
 use std::ffi::OsStr;
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use toml_edit::{DocumentMut, value};
+
+use crate::own_file::{self, invalid};
 
 /// Which versions of Kassets an update installs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,29 +39,15 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// Where the file is, from `XDG_CONFIG_HOME` and `HOME`. As the XDG specification says, a
-    /// folder that is not absolute does not count.
+    /// Where the file is, from `XDG_CONFIG_HOME` and `HOME`.
     pub fn path(config_home: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
-        let absolute = |folder: Option<&OsStr>| {
-            folder
-                .map(PathBuf::from)
-                .filter(|folder| folder.is_absolute())
-        };
-        let config = absolute(config_home).or_else(|| Some(absolute(home)?.join(".config")))?;
-        Some(config.join("kassets/settings.toml"))
+        Some(own_file::folder(config_home, home, ".config")?.join("settings.toml"))
     }
 
     /// A file that is not there holds no choice.
     pub fn read(path: &Path) -> io::Result<Self> {
-        let text = match fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
-            Err(error) => return Err(error),
-        };
-        match text.parse() {
-            Ok(document) => Ok(Self { document }),
-            Err(error) => Err(invalid(format!("not TOML: {error}"))),
-        }
+        let document = own_file::read(path)?;
+        Ok(Self { document })
     }
 
     pub fn channel(&self) -> io::Result<Option<Channel>> {
@@ -79,38 +66,16 @@ impl Settings {
         self.document["channel"] = value(channel.name());
     }
 
-    /// In one step: the file is the old one or the new one, never a part of it. A link is
-    /// followed, so that it stays a link.
+    /// In one step: the file is the old one or the new one, never a part of it.
     pub fn write(&self, path: &Path) -> io::Result<()> {
-        let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-        let folder = path
-            .parent()
-            .ok_or_else(|| invalid("a file without a folder".into()))?;
-        fs::create_dir_all(folder)?;
-        let beside = folder.join(format!(".settings.toml.{}", std::process::id()));
-        let written = (|| {
-            let mut file = File::create(&beside)?;
-            if let Ok(old) = fs::metadata(&path) {
-                file.set_permissions(old.permissions())?;
-            }
-            file.write_all(self.document.to_string().as_bytes())?;
-            file.sync_all()?;
-            fs::rename(&beside, &path)
-        })();
-        if written.is_err() {
-            // Nothing to say of it: the error of the write is the one that counts.
-            let _ = fs::remove_file(&beside);
-        }
-        written
+        own_file::write(&self.document, path)
     }
-}
-
-fn invalid(what: String) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, what)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     #[test]

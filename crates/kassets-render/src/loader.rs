@@ -417,6 +417,12 @@ impl Deref for Loaded {
     }
 }
 
+impl AsRef<Prepared> for Loaded {
+    fn as_ref(&self) -> &Prepared {
+        &self.prepared
+    }
+}
+
 impl Drop for Held {
     fn drop(&mut self) {
         if let Some(ready) = self.ready.take() {

@@ -53,6 +53,13 @@ struct Detail {
     at_once: usize,
 }
 
+/// So that what draws one takes it alone, or in what a [`Loader`](crate::Loader) gives.
+impl AsRef<Prepared> for Prepared {
+    fn as_ref(&self) -> &Prepared {
+        self
+    }
+}
+
 /// The triangles of a surface.
 pub(crate) struct Shape {
     pub vertices: Vec<[f32; VERTEX_FLOATS]>,

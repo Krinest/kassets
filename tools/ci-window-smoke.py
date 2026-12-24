@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Opens the real window in a compositor without a screen, turns the object with a false mouse, and
-closes it. On CI only: it never runs on a machine with a screen.
+"""Opens the real window in a compositor without a screen, on a folder of models, chooses another one
+with a key, moves it with a false mouse and a false keyboard, and closes it. Then opens it again on
+what it has to say without a folder. On CI only: it never runs on a machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
 """
@@ -15,8 +16,18 @@ import sys
 import tempfile
 import time
 
-# The pixels of the screen. The interface has half of them on each side.
 WIDTH, HEIGHT = 1280, 800
+# The column of the models, at the left of the picture, and the bar under it.
+COLUMN = 300
+BAR = 46
+MODELS = pathlib.Path(__file__).resolve().parent.parent / "assets"
+OS_RELEASE = "/etc/os-release"
+# A light theme of the desktop, which the window follows.
+LIGHT = """\
+background = "#fbfbfa"
+foreground = "#171717"
+accent = "#1c1c1c"
+"""
 TICKS = os.sysconf("SC_CLK_TCK")
 
 
@@ -94,6 +105,20 @@ class Mouse:
         self.send(self.pointer, 4, b"")
         time.sleep(0.05)
 
+    def closer(self, notches):
+        for _ in range(notches):
+            # From a wheel, one notch up. The length is counted in 1/256.
+            self.send(self.pointer, 5, struct.pack("=I", 0))
+            self.send(self.pointer, 7, struct.pack("=IIii", self.now(), 0, -15 * 256, -1))
+            self.send(self.pointer, 4, b"")
+            time.sleep(0.05)
+
+
+def seat(pixels):
+    """The share of the window that is the seat: orange, on a grey background."""
+    warm = sum(pixels[at] > pixels[at + 2] + 30 for at in range(0, len(pixels), 3))
+    return warm / (WIDTH * HEIGHT)
+
 
 def main(binary, folder):
     if os.environ.get("CI") != "true":
@@ -111,7 +136,6 @@ def main(binary, folder):
     config.write_text(
         "xwayland disable\n"
         f"output * mode --custom {WIDTH}x{HEIGHT}@60Hz\n"
-        "output * scale 2\n"
         "default_border none\n"
     )
     no_screen = {
@@ -142,94 +166,235 @@ def turn(binary, folder, home, environment, sway):
     display = until("the screen", 20, lambda: socket_of("wayland-*"))
     environment["WAYLAND_DISPLAY"] = display.name
 
-    def ask(*words):
-        return subprocess.check_output(["swaymsg", *words], env=environment, text=True)
-
-    def is_open(node):
-        inside = node["nodes"] + node["floating_nodes"]
-        return node.get("app_id") == "kassets" or any(is_open(child) for child in inside)
-
     # There before the window, as the mouse of a real machine.
     mouse = Mouse(str(display))
-    start = time.monotonic()
-    said = pathlib.Path(home, "window.log")
-    with open(said, "w") as errors:
-        timed = environment | {"KASSETS_TIMES": "1"}
-        window = subprocess.Popen([binary], env=timed, stderr=errors)
+    # Out of the way: a row under it would be lit.
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    state = pathlib.Path(home, "kassets/state.toml")
 
-    def ticks():
-        if window.poll() is not None:
-            fail(f"the window closed alone, with the code {window.returncode}")
+    with Kassets(binary, folder, environment) as window:
+        window.shot("no-folder")
+        window.is_idle()
+    if state.exists():
+        fail("something is kept before a folder is opened")
+
+    with Kassets(binary, folder, environment, MODELS) as window:
+        first = window.model("library")
+        window.is_idle()
+
+        # The last one is the other chair, close to the first: what the window says it draws tells
+        # that it is another picture.
+        drawn = len(window.drawn())
+        window.key("Down")
+        window.key("End")
+        until("another picture", 60, lambda: len(window.drawn()) > drawn)
+        second = window.model("next")
+        changed = difference(first, second, COLUMN + 1)
+        print(f"another model: {changed:.1%} of the picture changed")
+        if changed == 0:
+            fail("the key does not show another model")
+
+        mouse.move(700, 400)
+        mouse.left(1)
+        for step in range(1, 21):
+            mouse.move(700 + step * 10, 400 + step * 5)
+        mouse.left(0)
+        turned = window.shot("turned")
+        # The arrow of the mouse is in the pictures: alone, it changes far less.
+        changed = difference(second, turned, COLUMN + 1)
+        print(f"turned: {changed:.1%} of the picture changed")
+        if changed < 0.05:
+            fail("the mouse does not turn the model")
+        # Away and back, for the arrow to be at the same place.
+        mouse.move(500, 200)
+        mouse.move(900, 500)
+        if window.shot("released") != turned:
+            fail("the model still turns once the mouse is released")
+
+        # The keyboard is only there as long as this runs. The pause lets the window take it.
+        words = ["wtype", "-s", "500", "-k", "6", "-s", "60000"]
+        keyboard = subprocess.Popen(words, env=environment)
+        time.sleep(1)
+        above = window.shot("above")
+        keyboard.terminate()
+        keyboard.wait()
+        changed = difference(turned, above, COLUMN + 1)
+        print(f"from above: {changed:.1%} of the picture changed")
+        if changed < 0.05:
+            fail("the key does not show the model from above")
+        if above[1][COLUMN * 3] > 100:
+            fail("no line around the picture says that it has the keyboard")
+        mouse.closer(3)
+        far, near = seat(above[1]), seat(window.shot("closer")[1])
+        print(f"the seat: {far:.1%} of the window, then {near:.1%} from closer")
+        if near < 1.2 * far:
+            fail("the wheel does not come closer")
+
+    # Twice the pixels for each length, as on a dense screen. Without a folder given, the last one
+    # opens again.
+    screen(environment, WIDTH * 2, HEIGHT * 2, 2)
+    with Kassets(binary, folder, environment) as window:
+        window.model("scale-2", 2)
+        # As many pixels as the screen has: with those of the interface, it would be blurred.
+        drawn = window.drawn()
+        size = f" {(WIDTH - COLUMN) * 2} x {(HEIGHT - BAR) * 2} "
+        if not drawn or size not in drawn[-1]:
+            fail(f"the model is not drawn in the pixels of the screen,{size}: {drawn[-1:]}")
+    screen(environment, WIDTH, HEIGHT, 1)
+
+    # In the light theme of a desktop.
+    colors = pathlib.Path(home, "omarchy/current/theme/colors.toml")
+    colors.parent.mkdir(parents=True)
+    colors.write_text(LIGHT)
+    system = pathlib.Path(OS_RELEASE).read_bytes()
+    write(b"ID=omarchy\n", "-a")
+    try:
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        with Kassets(binary, folder, environment) as window:
+            window.model("library-light")
+            screen(environment, 1100, 700, 1)
+            mouse.move(WIDTH - 1, HEIGHT - 1)
+            window.model("library-1100")
+    finally:
+        screen(environment, WIDTH, HEIGHT, 1)
+        write(system)
+
+    state.write_text('last_folder = "/media/disk/workshop"\n')
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment) as window:
+        window.shot("gone")
+
+
+def write(system, *options):
+    """Says to the machine of the CI which desktop it has."""
+    command = ["sudo", "tee", *options, OS_RELEASE]
+    subprocess.run(command, input=system, check=True, stdout=subprocess.DEVNULL)
+
+
+def ask(environment, *words):
+    return subprocess.check_output(["swaymsg", *words], env=environment, text=True)
+
+
+def screen(environment, width, height, scale):
+    # In one word: swaymsg would take --custom for itself.
+    ask(environment, f"output * mode --custom {width}x{height}@60Hz")
+    ask(environment, f"output * scale {scale}")
+
+
+class Kassets:
+    """The window, from its start to the end of its process."""
+
+    def __init__(self, binary, folder, environment, *arguments):
+        self.folder = folder
+        self.environment = environment
+        self.command = [binary, *arguments]
+
+    def __enter__(self):
+        start = time.monotonic()
+        environment = self.environment | {"KASSETS_TIMES": "1"}
+        self.log = pathlib.Path(self.environment["HOME"], "window.log")
+        with open(self.log, "w") as errors:
+            self.process = subprocess.Popen(self.command, env=environment, stderr=errors)
+        try:
+            until("the window", 30, lambda: self.ticks() and self.is_open())
+        except BaseException:
+            self.process.kill()
+            print("\n".join(self.said()))
+            raise
+        print(f"the window is there after {time.monotonic() - start:.1f} s")
+        return self
+
+    def __exit__(self, kind, *_):
+        try:
+            if kind is None:
+                self.ask('[app_id="kassets"]', "kill")
+                code = self.process.wait(timeout=20)
+                if code != 0:
+                    fail(f"closing the window gives the code {code}")
+                print("closed")
+        finally:
+            self.process.kill()
+            print("\n".join(self.said()))
+
+    def said(self):
+        return self.log.read_text().splitlines()
+
+    def drawn(self):
+        """The pictures of models, each with its size."""
+        return [line for line in self.said() if line.startswith("picture: ")]
+
+    def ask(self, *words):
+        return ask(self.environment, *words)
+
+    def is_open(self):
+        def is_in(node):
+            inside = node["nodes"] + node["floating_nodes"]
+            return node.get("app_id") == "kassets" or any(is_in(child) for child in inside)
+
+        return is_in(json.loads(self.ask("-t", "get_tree")))
+
+    def ticks(self):
+        if self.process.poll() is not None:
+            fail(f"the window closed alone, with the code {self.process.returncode}")
         # After the name of the process, which may hold a space.
-        fields = pathlib.Path(f"/proc/{window.pid}/stat").read_text().rpartition(")")[2].split()
+        stat = pathlib.Path(f"/proc/{self.process.pid}/stat").read_text()
+        fields = stat.rpartition(")")[2].split()
         return int(fields[11]) + int(fields[12])
 
-    def used(seconds):
+    def used(self, seconds):
         """The share of one processor the window takes."""
-        before = ticks()
+        before = self.ticks()
         time.sleep(seconds)
-        return (ticks() - before) / TICKS / seconds
+        return (self.ticks() - before) / TICKS / seconds
 
-    def shot(name):
-        until("the end of the drawing", 60, lambda: used(1) < 0.02)
-        subprocess.check_call(["grim", folder / f"{name}.png"], env=environment)
-        raw = subprocess.check_output(["grim", "-t", "ppm", "-"], env=environment)
-        kind, size, _, pixels = raw.split(b"\n", 3)
-        assert kind == b"P6", kind
-        wide, high = map(int, size.split())
-        assert (wide, high) == (WIDTH, HEIGHT) and len(pixels) == wide * high * 3
-        return pixels
-
-    try:
-        until("the window", 30, lambda: ticks() and is_open(json.loads(ask("-t", "get_tree"))))
-        print(f"the window is there after {time.monotonic() - start:.1f} s")
-        still = shot("still")
-        print(f"it is drawn after {time.monotonic() - start:.1f} s")
-
-        # The seat is of a warm wood, on a grey background.
-        warm = sum(
-            still[at] > still[at + 2] + 30 for at in range(0, len(still), 3)
-        ) / (WIDTH * HEIGHT)
-        print(f"{warm:.1%} of the window is the seat")
-        if not 0.01 < warm < 0.5:
-            fail("the object is not in the window")
-
-        idle = used(5)
+    def is_idle(self):
+        idle = self.used(5)
         print(f"nothing moves: {idle:.2%} of a processor")
         if idle > 0.01:
             fail("the processor works while nothing moves")
 
-        mouse.move(500, 400)
-        mouse.left(1)
-        for step in range(1, 21):
-            mouse.move(500 + step * 10, 400 + step * 5)
-        mouse.left(0)
-        turned = shot("turned")
-        # The arrow of the mouse is in the pictures: alone, it changes far less.
-        pairs = zip(still[::3], turned[::3])
-        changed = sum(abs(one - other) > 8 for one, other in pairs) / (WIDTH * HEIGHT)
-        print(f"turned: {changed:.1%} of the window changed")
-        if changed < 0.05:
-            fail("the mouse does not turn the object")
-        # Away and back, for the arrow to be at the same place.
-        mouse.move(300, 200)
-        mouse.move(700, 500)
-        if shot("released") != turned:
-            fail("the object still turns once the mouse is released")
+    def key(self, name):
+        # The pauses let the window take the keyboard, which is only there for that key.
+        words = ["wtype", "-s", "500", "-k", name, "-s", "500"]
+        subprocess.check_call(words, env=self.environment)
 
-        # As many pixels as the screen has: with those of the interface, it would be blurred.
-        drawn = [line for line in said.read_text().splitlines() if line.startswith("picture: ")]
-        if not drawn or f" {WIDTH} x {HEIGHT} " not in drawn[-1]:
-            fail(f"the model is not drawn in the pixels of the screen: {drawn[-1:]}")
+    def shot(self, name):
+        """What the screen shows once nothing moves: its width, and its pixels."""
+        until("the end of the drawing", 60, lambda: self.used(1) < 0.02)
+        subprocess.check_call(["grim", self.folder / f"{name}.png"], env=self.environment)
+        raw = subprocess.check_output(["grim", "-t", "ppm", "-"], env=self.environment)
+        kind, size, _, pixels = raw.split(b"\n", 3)
+        assert kind == b"P6", kind
+        wide, high = map(int, size.split())
+        assert len(pixels) == wide * high * 3
+        return wide, pixels
 
-        ask('[app_id="kassets"]', "kill")
-        code = window.wait(timeout=20)
-        if code != 0:
-            fail(f"closing the window gives the code {code}")
-        print("closed")
-    finally:
-        window.kill()
-        print(said.read_text())
+    def model(self, name, scale=1):
+        """The same, once a model is in the picture: it is far from the grey of the studio."""
+
+        def there():
+            picture = self.shot(name)
+            seen = [red for _, red in reds(picture, COLUMN * scale + 1)]
+            usual = max(set(seen), key=seen.count)
+            share = sum(abs(red - usual) > 40 for red in seen) / len(seen)
+            print(f"{name}: {share:.1%} of the picture is not its background")
+            return picture if share > 0.03 else None
+
+        return until(f"the model of {name}", 60, there)
+
+
+def reds(picture, left):
+    """The red of the pixels at the right of a column, one of them out of five."""
+    wide, pixels = picture
+    for at in range(0, len(pixels) // 3, 5):
+        if at % wide >= left:
+            yield at, pixels[at * 3]
+
+
+def difference(one, other, left):
+    """The share of the pixels that are not the same, at the right of a column."""
+    pairs = list(zip(reds(one, left), reds(other, left)))
+    return sum(abs(a[1] - b[1]) > 8 for a, b in pairs) / len(pairs)
 
 
 main(sys.argv[1], pathlib.Path(sys.argv[2]))

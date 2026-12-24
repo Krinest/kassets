@@ -8,9 +8,11 @@ mod gltf;
 mod lfs;
 mod memory;
 pub mod model;
+mod own_file;
 pub mod report;
 pub mod settings;
 mod sources;
+pub mod state;
 mod textures;
 
 use std::path::Path;

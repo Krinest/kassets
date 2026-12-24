@@ -27,10 +27,10 @@ Once installed, `ka update` does the same: see [the command line](docs/cli.md#up
 
 ## What it needs
 
-`ka` alone opens the window: it needs Wayland or X11, and a graphics card with a Vulkan driver. The
-command line needs no screen, and only `ka render` uses the card. Both are one file, which starts
-only where these libraries are, as on any desktop: xkbcommon and its X11 part, xcb, fontconfig,
-freetype.
+`ka <folder>` opens the window on a folder of models, `ka` alone on the last one: it needs Wayland or
+X11, and a graphics card with a Vulkan driver. The command line needs no screen, and only
+`ka render` uses the card. Both are one file, which starts only where these libraries are, as on any
+desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype.
 
 | | |
 |---|---|
@@ -40,6 +40,7 @@ freetype.
 `tools/packages.sh build` installs what it takes to compile on Ubuntu.
 
 - [What Kassets is and the decisions behind it](docs/design.md)
+- [The window: the mouse and the keys](docs/window.md)
 - [The command line: commands, exit codes, JSON](docs/cli.md)
 - [How textures are found](docs/textures.md)
 - [Broken and hostile files: the limits, the fuzzing](docs/hostile-files.md)
