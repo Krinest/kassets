@@ -20,9 +20,9 @@ use crate::toml_text::{self, Refused};
 
 /// The version written. It is raised when what is known here changes its meaning, and only then:
 /// what is added is kept by who does not know it.
-const VERSION: i64 = 1;
+pub(crate) const VERSION: i64 = 1;
 
-const VERSION_KEY: &str = "version";
+pub(crate) const VERSION_KEY: &str = "version";
 const CHANGE: &str = "change";
 const ON: &str = "on";
 const TEXTURE: &str = "texture";
@@ -259,20 +259,35 @@ pub(crate) fn write_with(
     unknown: &Unknown,
     own: [(&str, &str); 2],
 ) -> Result<Option<String>, TextError> {
-    let mut document = compose(changes, unknown);
+    let document = compose(changes, unknown);
     let keys = [VERSION_KEY, own[0].0, own[1].0];
     if document.iter().all(|(key, _)| keys.contains(&key)) {
         return Ok(None);
     }
+    with_own(document, &own).map(Some)
+}
+
+/// The same, for a file that is there without a change too.
+pub(crate) fn write_whole(
+    changes: &Changes,
+    unknown: &Unknown,
+    own: &[(&str, &str)],
+) -> Result<String, TextError> {
+    with_own(compose(changes, unknown), own)
+}
+
+fn with_own(mut document: DocumentMut, own: &[(&str, &str)]) -> Result<String, TextError> {
+    let mut keys = vec![VERSION_KEY];
     for (key, text) in own {
         put(&mut document, key, Some(on_one_line(text)));
+        keys.push(key);
     }
     first(&mut document, &keys);
-    in_limits(&document).map(Some)
+    in_limits(&document)
 }
 
 /// Left to itself, the library writes a text that holds a line break on several lines.
-fn on_one_line(text: &str) -> Value {
+pub(crate) fn on_one_line(text: &str) -> Value {
     // What JSON escapes is escaped in the same way here. It leaves one character that TOML refuses.
     let escaped = serde_json::Value::from(text).to_string();
     let escaped = escaped.replace('\u{7f}', "\\u007f");

@@ -3,6 +3,7 @@
 pub mod categories;
 pub mod changes;
 mod checks;
+mod content;
 pub mod facts;
 mod fbx;
 pub mod folder;
@@ -24,6 +25,7 @@ pub mod state;
 mod textures;
 mod toml_text;
 pub mod trials;
+pub mod variants;
 #[cfg(target_os = "linux")]
 pub mod watch;
 pub mod zones;

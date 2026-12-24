@@ -24,6 +24,7 @@ mod trial;
 mod worn;
 
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::fmt;
 
 use glam::Vec3;
@@ -324,17 +325,27 @@ impl Changes {
     /// The same, for whoever opens the folder `to`, when the paths of the pictures go from the
     /// folder `from`. Both are whole.
     pub(crate) fn rebased(&self, from: &str, to: &str) -> Self {
+        if from == to {
+            return self.clone();
+        }
+        let Ok(changes) = self.with_textures(|worn| Ok::<_, Infallible>(worn.rebased(from, to)));
+        changes
+    }
+
+    /// The same, with what `to` gives in place of each texture.
+    pub(crate) fn with_textures<E>(
+        &self,
+        mut to: impl FnMut(&Worn) -> Result<Worn, E>,
+    ) -> Result<Self, E> {
         let mut changes = self.clone();
-        if from != to {
-            for whole in changes.by_target.values_mut() {
-                let of_layers = whole.layers.list.iter_mut().map(|it| &mut it.settings);
-                for settings in of_layers.chain([&mut whole.settings]) {
-                    if let Some(Said::To(worn)) = &mut settings.texture {
-                        *worn = worn.rebased(from, to);
-                    }
+        for whole in changes.by_target.values_mut() {
+            let of_layers = whole.layers.list.iter_mut().map(|it| &mut it.settings);
+            for settings in of_layers.chain([&mut whole.settings]) {
+                if let Some(Said::To(worn)) = &mut settings.texture {
+                    *worn = to(worn)?;
                 }
             }
         }
-        changes
+        Ok(changes)
     }
 }

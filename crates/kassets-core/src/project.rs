@@ -3,6 +3,7 @@
 //! touches the lines of its own rules, and no other byte.
 
 use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, Permissions};
 use std::io::{self, Write};
@@ -16,6 +17,7 @@ use crate::Folder;
 use crate::categories::{Change, Rules};
 use crate::folder::FolderError;
 use crate::toml_text::{self, Refused};
+use crate::variants::VARIANTS;
 
 pub const FILE: &str = "kassets.toml";
 
@@ -67,6 +69,20 @@ pub struct Kept {
     pub done: Done,
 }
 
+/// The root of the project the opened folder is in: from it up, the nearest folder where Kassets
+/// keeps something, and else itself. A project does not go past the root of its Git repository.
+pub fn root_of(folder: &Folder) -> &Path {
+    for at in folder.root().ancestors() {
+        if at.join(FILE).is_file() || at.join(VARIANTS).is_dir() {
+            return at;
+        }
+        if at.join(".git").exists() {
+            break;
+        }
+    }
+    folder.root()
+}
+
 /// The rules of the opened folder. A file that is not there holds none.
 pub fn read(folder: &Folder) -> Result<Rules, ProjectError> {
     let text = Found::read(folder)?.map(|found| found.text);
@@ -104,7 +120,7 @@ fn keep_while(
         };
         // A link was put there by the user: it still leads to a file.
         let remove = new.trim().is_empty() && !folder.root().join(FILE).is_symlink();
-        let beside = write_beside(&path, &new).map_err(ProjectError::Unwritable)?;
+        let beside = write_beside(&path, new.as_bytes()).map_err(ProjectError::Unwritable)?;
         meanwhile();
         if Found::read(folder)? != found {
             continue;
@@ -122,22 +138,14 @@ fn keep_while(
 }
 
 /// The new content, in a file beside that goes away by itself unless it is given the name.
-fn write_beside(path: &Path, text: &str) -> io::Result<NamedTempFile> {
+pub(crate) fn write_beside(path: &Path, content: &[u8]) -> io::Result<NamedTempFile> {
     let folder = path.parent().unwrap_or(path);
-    let rights = match fs::metadata(path) {
-        Ok(old) => Some(old.permissions()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => return Err(error),
-    };
-    if rights.as_ref().is_some_and(Permissions::readonly) {
-        // A rename would not mind.
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "it is read-only",
-        ));
-    }
+    let rights = rights_of(path)?;
+    let mut prefix = OsString::from(".");
+    prefix.push(path.file_name().unwrap_or_default());
+    prefix.push(".");
     let mut builder = tempfile::Builder::new();
-    builder.prefix(".kassets.toml.");
+    builder.prefix(&prefix);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -148,9 +156,26 @@ fn write_beside(path: &Path, text: &str) -> io::Result<NamedTempFile> {
     if let Some(rights) = rights {
         beside.as_file().set_permissions(rights)?;
     }
-    beside.write_all(text.as_bytes())?;
+    beside.write_all(content)?;
     beside.as_file().sync_all()?;
     Ok(beside)
+}
+
+/// Those of a file that may be replaced. None when it is not there.
+pub(crate) fn rights_of(path: &Path) -> io::Result<Option<Permissions>> {
+    let rights = match fs::metadata(path) {
+        Ok(old) => old.permissions(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    if rights.readonly() {
+        // A rename would not mind.
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "it is read-only",
+        ));
+    }
+    Ok(Some(rights))
 }
 
 /// The file as it is on the disk.

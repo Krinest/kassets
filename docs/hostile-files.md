@@ -27,6 +27,9 @@ means a file that is broken, or made to do harm.
 | Paths of the parts, in what `inspect` gives | 16 MiB | A name counts for each part under it |
 | The text of the [changes](changes.md) of a model | 8 MiB, and 200 values inside each other | Some forty thousand changes. It may take a hundred times more once parsed, by estimate |
 | The [masks](masks.md) of a model | 4 million triangles, and a number of looks and of lines that follows them | Some hundreds of bytes for each while they are made, by estimate. Past the first, the model has none |
+| Files of the [variants](variants.md) that are listed | 100,000 entries of their folder, 64 KiB of each | The search for textures sees as many. The name and the model are in the first lines |
+| A [variant](variants.md) that is opened | 8 MiB | The one of the changes |
+| A model that is numbered, a texture that is copied | None: they are read 64 KiB at a time | They are the user's own files, chosen by them |
 | What is read of a file of a [trial](changes.md#where-a-trial-is-kept) to list its model | 64 KiB | Far more than the longest path. A kibibyte is enough for most |
 
 `Limits` holds those that a caller can change.

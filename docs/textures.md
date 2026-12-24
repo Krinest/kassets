@@ -19,6 +19,8 @@ A name with the extension of an editor or of a format that is not read (`psd`, `
 `pict`), or with no extension, goes to the second step: such a file is never the one chosen. Any
 other file is not searched for.
 
+What Kassets copied in `kassets/textures/` for a [variant](variants.md#textures) is not looked at.
+
 A step that gives several files stops the search: none is chosen, and they are reported.
 
 ## A material without any picture

@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use percent_encoding::percent_decode_str;
 
 use crate::textures::Index;
-use crate::{is_model, is_texture};
+use crate::{is_model, is_texture, variants};
 
 /// How many files are looked at before those that are wanted are given: each may be a question to a
 /// network disk.
@@ -199,7 +199,10 @@ impl Folder {
         let mut indexed = self.indexed.lock().unwrap_or_else(PoisonError::into_inner);
         let index = indexed.entry(key).or_insert_with(|| {
             Arc::new(if under {
-                let Walk { files, cut } = self.walk(from);
+                let Walk { mut files, cut } = self.walk(from);
+                // To keep a variant changes no model: a copy is not the picture one looks for, nor
+                // a second one that leaves none sure.
+                files.retain(|file| !variants::is_copy(file));
                 Index::of(&files, cut)
             } else {
                 let listing = self.list(from);
