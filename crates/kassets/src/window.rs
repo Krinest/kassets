@@ -1,11 +1,13 @@
 //! The window. Nothing of it is touched by the commands: no device and no screen is opened for
 //! them.
 
+mod bar;
+mod controls;
 mod object;
+mod pose;
 mod shared;
 #[cfg(test)]
 mod tests;
-mod turning;
 mod view;
 
 use std::cell::RefCell;
@@ -13,8 +15,8 @@ use std::env;
 use std::path::Path;
 use std::rc::Rc;
 
+use gpui_design_system::Identity;
 use gpui_design_system::omarchy::Omarchy;
-use gpui_design_system::{Icons, Identity};
 use gpui_kit::{
     App, AppContext, AsyncApp, GraphicalEnvironment, TitlebarOptions, WindowBounds, WindowOptions,
     WindowingRequest, px, size,
@@ -23,6 +25,7 @@ use kassets_core::{Folder, Limits};
 use kassets_render::Prepared;
 
 use crate::output::{Code, Failure};
+use bar::Assets;
 use view::ModelView;
 
 /// Opens the window, and comes back once it is closed.
@@ -42,7 +45,7 @@ pub fn run() -> Result<Code, Failure> {
     let failure = Rc::new(RefCell::new(None));
     let failed = failure.clone();
     gpui_kit::application()
-        .with_assets(Icons)
+        .with_assets(Assets)
         // GPUI panics when it starts on a screen that does not answer. Asked later, it says it.
         .with_windowing(WindowingRequest::Headless)
         .run(move |cx| {
@@ -73,8 +76,11 @@ async fn open(screen: GraphicalEnvironment, cx: &mut AsyncApp) -> Result<(), Str
     let window = cx.update(|cx| {
         let identity = Identity::new("Kassets").desktop(Omarchy::from_system());
         gpui_design_system::init(identity, cx);
-        gpui_kit::open_window(options(cx), cx, |_, cx| {
-            cx.new(|cx| ModelView::new(Box::new(shared::current), object, cx))
+        gpui_kit::open_window(options(cx), cx, |window, cx| {
+            let view = cx.new(|cx| ModelView::new(Box::new(shared::current), object, cx));
+            let focus = view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            view
         })
     });
     window

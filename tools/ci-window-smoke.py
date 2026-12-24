@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Opens the real window in a compositor without a screen, turns the object with a false mouse, and
-closes it. On CI only: it never runs on a machine with a screen.
+"""Opens the real window in a compositor without a screen, moves the object with a false mouse and a
+false keyboard, and closes it. On CI only: it never runs on a machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
 """
@@ -17,6 +17,8 @@ import time
 
 # The pixels of the screen. The interface has half of them on each side.
 WIDTH, HEIGHT = 1280, 800
+# The bar under the picture, in the same pixels.
+BAR = 2 * 46
 TICKS = os.sysconf("SC_CLK_TCK")
 
 
@@ -93,6 +95,20 @@ class Mouse:
         self.send(self.pointer, 2, struct.pack("=III", self.now(), 0x110, pressed))
         self.send(self.pointer, 4, b"")
         time.sleep(0.05)
+
+    def closer(self, notches):
+        for _ in range(notches):
+            # From a wheel, one notch up. The length is counted in 1/256.
+            self.send(self.pointer, 5, struct.pack("=I", 0))
+            self.send(self.pointer, 7, struct.pack("=IIii", self.now(), 0, -15 * 256, -1))
+            self.send(self.pointer, 4, b"")
+            time.sleep(0.05)
+
+
+def seat(pixels):
+    """The share of the window that is the seat: of a warm wood, on a grey background."""
+    warm = sum(pixels[at] > pixels[at + 2] + 30 for at in range(0, len(pixels), 3))
+    return warm / (WIDTH * HEIGHT)
 
 
 def main(binary, folder):
@@ -186,10 +202,7 @@ def turn(binary, folder, home, environment, sway):
         still = shot("still")
         print(f"it is drawn after {time.monotonic() - start:.1f} s")
 
-        # The seat is of a warm wood, on a grey background.
-        warm = sum(
-            still[at] > still[at + 2] + 30 for at in range(0, len(still), 3)
-        ) / (WIDTH * HEIGHT)
+        warm = seat(still)
         print(f"{warm:.1%} of the window is the seat")
         if not 0.01 < warm < 0.5:
             fail("the object is not in the window")
@@ -217,9 +230,22 @@ def turn(binary, folder, home, environment, sway):
         if shot("released") != turned:
             fail("the object still turns once the mouse is released")
 
+        # The pauses let the window take the keyboard, which is only there for that key.
+        key = ["wtype", "-s", "500", "-k", "6", "-s", "500"]
+        subprocess.check_call(key, env=environment)
+        above = seat(shot("above"))
+        print(f"from above, {above:.1%} of the window is the seat")
+        if above < 1.5 * seat(turned):
+            fail("the key does not show the object from above")
+        mouse.closer(3)
+        closer = seat(shot("closer"))
+        print(f"from closer, {closer:.1%}")
+        if closer < 1.2 * above:
+            fail("the wheel does not come closer")
+
         # As many pixels as the screen has: with those of the interface, it would be blurred.
         drawn = [line for line in said.read_text().splitlines() if line.startswith("picture: ")]
-        if not drawn or f" {WIDTH} x {HEIGHT} " not in drawn[-1]:
+        if not drawn or f" {WIDTH} x {HEIGHT - BAR} " not in drawn[-1]:
             fail(f"the model is not drawn in the pixels of the screen: {drawn[-1:]}")
 
         ask('[app_id="kassets"]', "kill")

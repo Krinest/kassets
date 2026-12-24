@@ -8,15 +8,23 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gpui_design_system::Identity;
+use gpui_design_system::motion::COVER;
+use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Bounds, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext,
-    Window, point, px, size,
+    Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, PlatformInput,
+    Point, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, Window, point, px, size,
 };
-use kassets_render::{COLOR_FORMAT, Camera, Driver, Gpu, Picture, Renderer, Request};
+use kassets_core::glam::Vec3;
+use kassets_core::{Folder, Limits};
+use kassets_render::{
+    COLOR_FORMAT, Camera, Driver, Gpu, Light, Picture, Prepared, Renderer, Request, View, Viewpoint,
+};
 
-use super::object;
+use super::controls::{CONTROLS, Mouse, With};
+use super::pose::{Act, Moment, Pose};
 use super::shared::{Draw, Shared, Shown};
 use super::view::ModelView;
+use super::{bar, object};
 
 type Painted = (wgpu::Texture, Bounds<Pixels>);
 
@@ -120,8 +128,16 @@ impl Shown for Target {
     }
 }
 
-/// A window of 200 x 150 with the object in it, on a screen with 2 pixels for each of them.
+/// A window with the object in a picture of 200 x 150, on a screen with 2 pixels for each of them.
 fn open(cx: &mut TestAppContext) -> (Screen, Entity<ModelView>, VisualTestContext) {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    open_on(super::object().unwrap(), cx)
+}
+
+fn open_on(
+    model: Prepared,
+    cx: &mut TestAppContext,
+) -> (Screen, Entity<ModelView>, VisualTestContext) {
     let screen = Screen::default();
     screen.plug_a_card();
     let seen = screen.clone();
@@ -129,18 +145,47 @@ fn open(cx: &mut TestAppContext) -> (Screen, Entity<ModelView>, VisualTestContex
         let card = seen.card.borrow().clone()?;
         Some(Box::new((card, seen.clone())) as Box<dyn Shared>)
     };
-    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
-    let window = cx.open_window(size(px(200.0), px(150.0)), |_, cx| {
-        ModelView::new(Box::new(current), super::object().unwrap(), cx)
+    let window = cx.open_window(around(200.0, 150.0), |window, cx| {
+        let view = ModelView::new(Box::new(current), model, cx);
+        window.focus(&view.focus, cx);
+        view
     });
     let view = window.root(cx).unwrap();
-    let cx = VisualTestContext::from_window(window.into(), cx);
-    cx.run_until_parked();
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    settle(&mut cx);
     (screen, view, cx)
 }
 
+/// The size of a window whose picture has this one.
+fn around(width: f32, height: f32) -> gpui_kit::Size<Pixels> {
+    size(px(width), px(height + bar::HEIGHT))
+}
+
+/// Lets the time go by, then gives the window its next image. Whether it asked for one.
+fn pass(time: Duration, cx: &mut VisualTestContext) -> bool {
+    cx.executor().advance_clock(time);
+    cx.run_until_parked();
+    let asked = cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+    asked > 0
+}
+
+/// Lets the time go by until nothing moves.
+fn settle(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    for _ in 0..50 {
+        if !pass(Duration::from_millis(100), cx) {
+            return;
+        }
+    }
+    panic!("something still moves after five seconds");
+}
+
 fn state(view: &Entity<ModelView>, cx: &VisualTestContext) -> (Camera, usize) {
-    view.read_with(cx, |view, _| (view.turning.camera, view.draws))
+    view.read_with(cx, |view, cx| {
+        let now = cx.background_executor().now();
+        (view.pose.camera(now), view.draws)
+    })
 }
 
 fn at(x: f32, y: f32) -> Point<Pixels> {
@@ -190,7 +235,7 @@ fn the_view_follows_the_mouse(cx: &mut TestAppContext) {
     cx.simulate_mouse_move(at(150.0, 85.0), MouseButton::Left, Modifiers::none());
     let (turned, draws) = state(&view, &cx);
     assert_eq!(draws, 2);
-    assert!((turned.yaw - (first.yaw - 20.0).rem_euclid(360.0)).abs() < 1e-3);
+    assert!((turned.yaw - (first.yaw - 20.0)).abs() < 1e-3);
     assert!((turned.pitch - (first.pitch + 4.0)).abs() < 1e-3);
     assert_eq!(
         (turned.target, turned.distance),
@@ -273,16 +318,21 @@ fn a_lost_device_is_replaced(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_resized_window_keeps_its_proportions(cx: &mut TestAppContext) {
-    let (screen, view, cx) = open(cx);
+    let (screen, view, mut cx) = open(cx);
+    // By hand, for the camera to be kept.
+    cx.simulate_mouse_down(at(100.0, 75.0), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(at(110.0, 75.0), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(at(110.0, 75.0), MouseButton::Left, Modifiers::none());
+    let camera = state(&view, &cx).0;
     let narrow = screen.picture();
     // The pixels of the screen, not those of the interface.
     assert_eq!((narrow.width, narrow.height), (400, 300));
 
-    cx.simulate_resize(size(px(350.0), px(150.0)));
+    cx.simulate_resize(around(350.0, 150.0));
     cx.run_until_parked();
     let wide = screen.picture();
     assert_eq!((wide.width, wide.height), (700, 300));
-    assert_eq!(state(&view, &cx).1, 2);
+    assert_eq!(state(&view, &cx), (camera, 3));
     // What is added is on the sides.
     let changed = difference(&narrow, &middle(&wide, 400));
     assert!(changed < 0.01, "{changed} of the pixels");
@@ -305,6 +355,239 @@ fn the_window_has_the_colours_of_the_command_line(cx: &mut TestAppContext) {
     let request = Request::new(state(&view, &cx).0, 400, 300);
     let picture = renderer.picture(&scene, &request).unwrap();
     assert_eq!(difference(&picture, &screen.picture()), 0.0);
+}
+
+/// The stool, made larger or smaller and put somewhere.
+fn placed(scale: f32, place: Vec3) -> Prepared {
+    let mut model = object::stool();
+    let surfaces = model.meshes.iter_mut().flat_map(|mesh| &mut mesh.surfaces);
+    for position in surfaces.flat_map(|surface| &mut surface.positions) {
+        *position = *position * scale + place;
+    }
+    let folder = Folder::open("/".as_ref()).unwrap();
+    Prepared::new(&folder, &model, &Limits::default())
+}
+
+#[gpui_kit::test]
+fn the_model_is_framed_when_it_opens(cx: &mut TestAppContext) {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    // A pin of 2 cm, and a building of 40 m under the ground and far away.
+    for (height, place) in [(0.02, Vec3::ZERO), (40.0, Vec3::new(150.0, -60.0, 90.0))] {
+        let model = placed(height / 0.45, place);
+        let bounds = model.bounds.unwrap();
+        assert!((bounds.size().y - height).abs() < height * 1e-3);
+        let (screen, view, cx) = open_on(model, cx);
+        let expected = Camera::named(View::ThreeQuarters, &bounds, 400.0 / 300.0);
+        assert_eq!(state(&view, &cx), (expected, 1));
+
+        // The seat, of a warm wood on a grey background, is there and whole.
+        let picture = screen.picture();
+        let pixels = picture.rgba.as_chunks::<4>().0.iter().enumerate();
+        let seat = pixels.filter(|(_, [red, _, blue, _])| *red > blue.saturating_add(30));
+        let places: Vec<(usize, usize)> = seat.map(|(at, _)| (at % 400, at / 400)).collect();
+        assert!(
+            places.len() > 400 * 300 / 100,
+            "{height} m: {}",
+            places.len()
+        );
+        let inside = |(x, y): &(usize, usize)| (5..395).contains(x) && (5..295).contains(y);
+        assert!(places.iter().all(inside), "{height} m: it is cut");
+    }
+}
+
+#[gpui_kit::test]
+fn a_named_view_moves_the_camera_there(cx: &mut TestAppContext) {
+    let (screen, view, mut cx) = open(cx);
+    let model = super::object().unwrap();
+    let bounds = model.bounds.unwrap();
+    let gpu = Gpu::open(Driver::Software).unwrap();
+    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let scene = renderer.upload(&model).unwrap();
+
+    // The last one is the key of 1 on a French keyboard, without Shift.
+    for (key, side) in [
+        ("4", View::Back),
+        ("6", View::Top),
+        ("&", View::ThreeQuarters),
+    ] {
+        let first = state(&view, &cx).0;
+        cx.simulate_keystrokes(key);
+        let draws = state(&view, &cx).1;
+        assert!(pass(COVER / 3, &mut cx));
+        let (midway, more) = state(&view, &cx);
+        assert_eq!(more, draws + 1, "{key}: one picture for each image");
+        settle(&mut cx);
+        let (last, draws) = state(&view, &cx);
+        // That of `ka render --view`.
+        let expected = Viewpoint::Side(side).camera(&bounds, 400.0 / 300.0);
+        assert_eq!(last, expected);
+        assert!(midway != first && midway != last);
+        let picture = renderer.picture(&scene, &Request::new(expected, 400, 300));
+        assert_eq!(difference(&picture.unwrap(), &screen.picture()), 0.0);
+
+        // It is there: nothing is drawn any more.
+        assert!(!pass(Duration::from_secs(60), &mut cx));
+        assert_eq!(state(&view, &cx), (last, draws));
+    }
+}
+
+#[gpui_kit::test]
+fn a_named_view_is_framed_again_in_a_window_of_another_size(cx: &mut TestAppContext) {
+    let (_, view, mut cx) = open(cx);
+    let bounds = super::object().unwrap().bounds.unwrap();
+    cx.simulate_resize(around(60.0, 150.0));
+    settle(&mut cx);
+    let expected = Camera::named(View::ThreeQuarters, &bounds, 120.0 / 300.0);
+    assert_eq!(state(&view, &cx).0, expected);
+}
+
+#[gpui_kit::test]
+fn many_moves_of_the_mouse_give_one_picture(cx: &mut TestAppContext) {
+    let (_, view, mut cx) = open(cx);
+    let (first, draws) = state(&view, &cx);
+    cx.simulate_mouse_down(at(100.0, 75.0), MouseButton::Left, Modifiers::none());
+    // All of them before the next image.
+    cx.update(|window, cx| {
+        for step in 1..=20 {
+            let event = MouseMoveEvent {
+                position: at(100.0 + step as f32, 75.0),
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Modifiers::none(),
+            };
+            window.dispatch_event(PlatformInput::MouseMove(event), cx);
+        }
+    });
+    cx.run_until_parked();
+    let (turned, more) = state(&view, &cx);
+    assert!((turned.yaw - (first.yaw - 8.0)).abs() < 1e-3);
+    assert_eq!(more, draws + 1);
+}
+
+/// What a thing done on the picture changes: the side it is seen from, the target, the distance
+/// and the light.
+fn changed(before: (Camera, Light), after: (Camera, Light)) -> [bool; 4] {
+    let ((before, light), (after, other)) = (before, after);
+    [
+        (before.yaw, before.pitch) != (after.yaw, after.pitch),
+        before.target != after.target,
+        before.distance != after.distance,
+        light != other,
+    ]
+}
+
+#[gpui_kit::test]
+fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
+    let (_, view, mut cx) = open(cx);
+    // Wide enough for all the buttons.
+    cx.simulate_resize(around(520.0, 150.0));
+    // Nothing to wait for.
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    settle(&mut cx);
+    let bounds = super::object().unwrap().bounds.unwrap();
+    let pose = |cx: &VisualTestContext| {
+        view.read_with(cx, |view, cx| {
+            let now = cx.background_executor().now();
+            (view.pose.camera(now), view.pose.light(now))
+        })
+    };
+    // The same start for each, away from every view for all of them to change something.
+    let mut effect = |what: &str, act: &mut dyn FnMut(&mut VisualTestContext)| {
+        view.update(&mut cx, |view, cx| {
+            let at = Moment {
+                now: cx.background_executor().now(),
+                is_calm: true,
+            };
+            view.pose = Pose::default();
+            view.pose.show(bounds);
+            for act in [Act::Turn(50.0, 10.0), Act::Move(0.1, 0.1)] {
+                view.pose.act(act, Duration::ZERO, at);
+            }
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let before = pose(&cx);
+        act(&mut cx);
+        settle(&mut cx);
+        let after = pose(&cx);
+        let changed = changed(before, after);
+        assert!(changed.contains(&true), "{what} does nothing");
+        (changed, after.0)
+    };
+
+    let middle = at(260.0, 75.0);
+    for control in &CONTROLS {
+        let name = control.name;
+        let keys: Vec<_> = (control.keys.iter())
+            .map(|(key, _)| effect(key, &mut |cx| cx.simulate_keystrokes(key)))
+            .collect();
+        let Some((expected, _)) = keys.first() else {
+            panic!("{name}: no key does it");
+        };
+        assert!(keys.iter().all(|(effect, _)| effect == expected), "{name}");
+        for way in control.mouse {
+            let what = format!("{name}, {way:?}");
+            let effects = match *way {
+                Mouse::Drag(button, with, _) => {
+                    let held = Modifiers {
+                        control: with == With::Control,
+                        shift: with == With::Shift,
+                        ..Modifiers::none()
+                    };
+                    vec![effect(&what, &mut |cx| {
+                        cx.simulate_mouse_down(middle, button, held);
+                        cx.simulate_mouse_move(at(290.0, 95.0), button, held);
+                        cx.simulate_mouse_up(at(290.0, 95.0), button, held);
+                    })]
+                }
+                Mouse::Wheel => vec![effect(&what, &mut |cx| {
+                    cx.simulate_event(ScrollEvent {
+                        position: middle,
+                        delta: ScrollDelta::Lines(point(0.0, 3.0)),
+                        ..ScrollEvent::default()
+                    });
+                })],
+                Mouse::DoubleClick => vec![effect(&what, &mut |cx| {
+                    cx.simulate_click(middle, Modifiers::none());
+                    cx.simulate_event(MouseDownEvent {
+                        button: MouseButton::Left,
+                        position: middle,
+                        modifiers: Modifiers::none(),
+                        click_count: 2,
+                        first_mouse: false,
+                    });
+                    cx.simulate_mouse_up(middle, MouseButton::Left, Modifiers::none());
+                })],
+                Mouse::Button => {
+                    let buttons: &[&'static str] = match name {
+                        "Views" => &[
+                            "view-three-quarters",
+                            "view-front",
+                            "view-right",
+                            "view-back",
+                            "view-left",
+                            "view-top",
+                        ],
+                        "Centre" => &["centre"],
+                        "Turn the light" => &["turn-light"],
+                        _ => panic!("{name}: which button?"),
+                    };
+                    let click = |id: &&'static str| {
+                        let id = *id;
+                        effect(id, &mut |cx| cx.update(|window, cx| window.click(id, cx)))
+                    };
+                    let effects: Vec<_> = buttons.iter().map(click).collect();
+                    // A button and its key lead to the same place.
+                    let ends = keys.iter().map(|(_, camera)| camera);
+                    assert!(effects.iter().zip(ends).all(|((_, end), key)| end == key));
+                    effects
+                }
+            };
+            assert!(
+                effects.iter().all(|(effect, _)| effect == expected),
+                "{what}"
+            );
+        }
+    }
 }
 
 #[test]
