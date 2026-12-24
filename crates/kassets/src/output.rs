@@ -245,6 +245,18 @@ pub fn message_line(level: &str, file: Option<&str>, place: Option<&str>, messag
     let _ = writeln!(io::stderr(), "{line}");
 }
 
+/// A length as it is read: in centimetres under one metre, to the millimetre.
+pub fn length(metres: f64) -> String {
+    let millimetres = (metres * 1e3).round();
+    let (number, unit) = if millimetres < 1e3 {
+        (format!("{:.1}", millimetres / 10.0), "cm")
+    } else {
+        (format!("{:.3}", millimetres / 1e3), "m")
+    };
+    let number = number.trim_end_matches('0').trim_end_matches('.');
+    format!("{number} {unit}")
+}
+
 /// A text from a file or from the disk, fit for a terminal: what would act on it is escaped.
 pub fn shown(text: &str) -> String {
     let acts = |c: char| {
@@ -260,4 +272,27 @@ pub fn shown(text: &str) -> String {
         }
     }
     clean
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_length_is_read_in_the_unit_that_suits_it() {
+        for (metres, expected) in [
+            (0.0, "0 cm"),
+            (0.0004, "0 cm"),
+            (0.115, "11.5 cm"),
+            (0.5, "50 cm"),
+            (0.683_998, "68.4 cm"),
+            (0.999_6, "1 m"),
+            (1.0, "1 m"),
+            (1.057, "1.057 m"),
+            (1.75, "1.75 m"),
+            (100.0, "100 m"),
+        ] {
+            assert_eq!(length(metres), expected);
+        }
+    }
 }

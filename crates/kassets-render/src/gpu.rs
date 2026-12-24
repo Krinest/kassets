@@ -1,10 +1,8 @@
 //! The device everything is drawn with.
 
 use std::fmt;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use wgpu::DeviceType;
 
@@ -91,6 +89,8 @@ pub enum Error {
     },
     /// The device has no memory left for what was asked.
     Memory(String),
+    /// The device was lost on the way.
+    Lost(String),
     Read(String),
 }
 
@@ -116,6 +116,7 @@ impl fmt::Display for Error {
                 write!(f, "this device cannot draw a picture of {width} x {height}")
             }
             Self::Memory(reason) => write!(f, "the graphics device has no memory left: {reason}"),
+            Self::Lost(reason) => write!(f, "the graphics device was lost: {reason}"),
             Self::Read(reason) => write!(f, "the picture cannot be read back: {reason}"),
         }
     }
@@ -135,8 +136,6 @@ pub(crate) fn with_memory<T>(device: &wgpu::Device, make: impl FnOnce() -> T) ->
 
 /// How often the device is asked whether it is done.
 const LOOK: Duration = Duration::from_millis(1);
-/// A device that is given a small piece of work and has not done it after this is lost.
-const LOST: Duration = Duration::from_secs(60);
 
 /// Waits until something is there, that comes from the device.
 ///
@@ -154,23 +153,6 @@ pub(crate) fn until<T>(
             return Ok(there);
         }
         thread::sleep(LOOK);
-    }
-}
-
-/// Waits until the device has done all it was given.
-pub(crate) fn done(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(), Error> {
-    let done = Arc::new(AtomicBool::new(false));
-    let told = done.clone();
-    queue.on_submitted_work_done(move || told.store(true, Ordering::Release));
-    let start = Instant::now();
-    let answered = until(device, || {
-        let done = done.load(Ordering::Acquire);
-        (done || start.elapsed() > LOST).then_some(done)
-    })?;
-    if answered {
-        Ok(())
-    } else {
-        Err(Error::Read("the device does not answer".to_owned()))
     }
 }
 

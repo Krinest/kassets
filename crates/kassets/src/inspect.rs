@@ -8,7 +8,7 @@ use kassets_core::folder::FolderError;
 use kassets_core::{Finding, Folder, Limits, read_model};
 use serde::Serialize;
 
-use crate::output::{self, Code, Failure, shown};
+use crate::output::{self, Code, Failure, length, shown};
 
 #[derive(Serialize)]
 struct Inspection {
@@ -19,12 +19,7 @@ struct Inspection {
 }
 
 pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> {
-    let (folder, real) = open(model, folder)?;
-    let reading = read_model(&folder, model, &Limits::default())?;
-    let inspection = Inspection {
-        model: facts::relative(&folder, &real),
-        facts: Facts::of(model, &reading, &folder)?,
-    };
+    let inspection = inspect(model, folder)?;
     let findings = &inspection.facts.findings;
     let code = if findings.iter().any(|finding| finding.kind.is_error()) {
         Code::ModelErrors
@@ -40,6 +35,21 @@ pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Fail
         output::message_line("warning", Some(&file), Some(&finding.place), &message);
     }
     Ok(output::print_document(&inspection, code))
+}
+
+fn inspect(model: &Path, folder: Option<&Path>) -> Result<Inspection, Failure> {
+    let (folder, real) = open(model, folder)?;
+    let reading = read_model(&folder, model, &Limits::default())?;
+    Ok(Inspection {
+        model: facts::relative(&folder, &real),
+        facts: Facts::of(model, &reading, &folder)?,
+    })
+}
+
+/// What the command says.
+#[cfg(test)]
+pub(crate) fn said(model: &Path) -> String {
+    text(&inspect(model, None).unwrap())
 }
 
 /// The folder to open for a model, and the real path of the model in it.
@@ -75,8 +85,10 @@ fn text(inspection: &Inspection) -> String {
     let mut lines = vec![shown(&inspection.model)];
     let size = match facts.size_m {
         Some(size) => format!(
-            "{:.3} × {:.3} × {:.3} m (width × depth × height)",
-            size.width, size.depth, size.height
+            "{} × {} × {} (width × depth × height)",
+            length(size.width),
+            length(size.depth),
+            length(size.height)
         ),
         None => "nothing is shown".into(),
     };

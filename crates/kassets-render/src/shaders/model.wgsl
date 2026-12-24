@@ -13,10 +13,14 @@ struct Frame {
     transparent: u32,
     // The size of the picture.
     size: vec2<f32>,
+    // The thing that is beside the model: the middle and half of the side of the picture of its
+    // ground, and how much of it is there.
+    beside: vec4<f32>,
 }
 
 @group(2) @binding(0) var<uniform> frame: Frame;
 @group(2) @binding(1) var ground_map: texture_2d<f32>;
+@group(2) @binding(2) var beside_map: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
 
@@ -25,6 +29,15 @@ fn ground_light(at: vec2<f32>) -> f32 {
         return 1.0;
     }
     return textureSampleLevel(ground_map, smooth_sampler, ground_uv(at), 0.0).r;
+}
+
+// What is left of the light of the ground by the thing that is beside.
+fn beside_light(at: vec2<f32>) -> f32 {
+    if frame.shadow == 0u || frame.beside.w == 0.0 {
+        return 1.0;
+    }
+    let uv = bent_uv((at - frame.beside.xy) / frame.beside.z);
+    return mix(1.0, textureSampleLevel(beside_map, smooth_sampler, uv, 0.0).r, frame.beside.w);
 }
 
 // ---- What is behind the model ----
@@ -67,7 +80,7 @@ fn background(in: Behind) -> @location(0) vec4<f32> {
     if height > 0.0 && direction.y < 0.0 {
         let along = height / -direction.y;
         let at = frame.eye.xz + direction.xz * along;
-        left = ground_light(at);
+        left = ground_light(at) * beside_light(at);
         if frame.grid != 0u {
             let step_x = (dx.xz - direction.xz * dx.y / direction.y) * along;
             let step_y = (dy.xz - direction.xz * dy.y / direction.y) * along;
@@ -367,6 +380,12 @@ fn lit(s: Surface) -> vec3<f32> {
 fn solid(in: Point, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let s = surface(in, front);
     return vec4(lit(s) + s.emissive, 1.0);
+}
+
+// For the depth alone, in a pass that also has colours.
+@fragment
+fn nothing() -> @location(0) vec4<f32> {
+    return vec4(0.0);
 }
 
 struct Covered {

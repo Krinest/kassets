@@ -1,5 +1,5 @@
 chair.glb
-size       0.684 × 0.671 × 1.057 m (width × depth × height)
+size       68.4 cm × 67.1 cm × 1.057 m (width × depth × height)
 triangles  29096
 
 parts (12)

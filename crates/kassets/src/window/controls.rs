@@ -91,9 +91,21 @@ pub const VIEWS_CONTROL: Control = Control {
     ],
 };
 
+pub const EYE_CONTROL: Control = Control {
+    name: "Eye level",
+    mouse: &[Mouse::Button],
+    keys: &[("e", Act::EyeLevel)],
+};
+
+pub const SIZES_CONTROL: Control = Control {
+    name: "Sizes",
+    mouse: &[Mouse::Button],
+    keys: &[("s", Act::Sizes)],
+};
+
 /// All that is done on the picture. The mouse and the keys are both read from here, so that one
 /// does nothing that the other does not.
-pub static CONTROLS: [Control; 6] = [
+pub static CONTROLS: [Control; 8] = [
     Control {
         name: "Turn",
         mouse: &[Mouse::Drag(MouseButton::Left, With::Nothing, Drag::Turn)],
@@ -135,6 +147,8 @@ pub static CONTROLS: [Control; 6] = [
     LIGHT_CONTROL,
     CENTRE_CONTROL,
     VIEWS_CONTROL,
+    EYE_CONTROL,
+    SIZES_CONTROL,
 ];
 
 impl Control {

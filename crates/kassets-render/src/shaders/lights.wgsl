@@ -48,7 +48,10 @@ fn arrives(ray: u32, at: vec3<f32>) -> f32 {
 const BEND: f32 = 0.35;
 
 fn ground_uv(at: vec2<f32>) -> vec2<f32> {
-    let flat = (at - lights.center.xz) / lights.reach;
+    return bent_uv((at - lights.center.xz) / lights.reach);
+}
+
+fn bent_uv(flat: vec2<f32>) -> vec2<f32> {
     return 0.5 + 0.5 * flat * (1.0 + BEND) / (abs(flat) + BEND);
 }
 

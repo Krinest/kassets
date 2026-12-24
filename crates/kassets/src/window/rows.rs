@@ -2,6 +2,7 @@
 //! nothing of a window.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -55,10 +56,21 @@ impl Row {
     }
 }
 
+/// What was seen of a model once it was read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// It cannot be read.
+    Unreadable,
+    /// It is shown without some of its textures.
+    Incomplete,
+}
+
 #[derive(Default)]
 pub struct Rows {
     list: Vec<Row>,
     chosen: Option<Place>,
+    /// Those with nothing to say have none.
+    marks: HashMap<PathBuf, Mark>,
 }
 
 impl Rows {
@@ -89,8 +101,28 @@ impl Rows {
         self.chosen.as_ref()
     }
 
+    pub fn chosen_row(&self) -> Option<&Row> {
+        self.get(self.chosen_index()?)
+    }
+
     pub fn chosen_index(&self) -> Option<usize> {
         self.index_of(self.chosen.as_ref()?)
+    }
+
+    pub fn mark(&self, place: &Place) -> Option<Mark> {
+        self.marks.get(&place.path).copied()
+    }
+
+    /// Marks the chosen one, or takes its mark away. Whether something changed.
+    pub fn set_mark(&mut self, mark: Option<Mark>) -> bool {
+        let Some(place) = &self.chosen else {
+            return false;
+        };
+        let before = match mark {
+            Some(mark) => self.marks.insert(place.path.clone(), mark),
+            None => self.marks.remove(&place.path),
+        };
+        before != mark
     }
 
     /// Whether the choice changed.

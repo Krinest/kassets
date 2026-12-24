@@ -121,14 +121,18 @@ impl Camera {
         axes(self.yaw, self.pitch)
     }
 
+    /// How far the near plane can be from the camera without cutting what is in a ball.
+    pub(crate) fn near(&self, center: Vec3, radius: f32) -> f32 {
+        ((self.eye() - center).length() - radius * 1.01).max(radius * 1e-3)
+    }
+
     /// From the space of the model to the picture, for a depth that is 1 at the near plane and 0 at
-    /// the infinite. The near plane is as far as the ball around the model lets it be.
-    pub(crate) fn view_projection(&self, aspect: f32, center: Vec3, radius: f32) -> Mat4 {
+    /// the infinite.
+    pub(crate) fn view_projection(&self, aspect: f32, near: f32) -> Mat4 {
         let [right, up, back] = self.axes();
         let eye = self.eye();
         let row = |axis: Vec3| axis.extend(-axis.dot(eye));
         let view = Mat4::from_cols(row(right), row(up), row(back), Vec4::W).transpose();
-        let near = ((eye - center).length() - radius * 1.01).max(radius * 1e-3);
         let field_of_view = self.field_of_view.to_radians();
         rh::proj::directx::perspective_infinite_reverse(field_of_view, aspect, near) * view
     }
@@ -163,7 +167,7 @@ mod tests {
     fn seen(camera: &Camera, aspect: f32, bounds: &Bounds, point: Vec3) -> Vec3 {
         let radius = bounds.size().length() / 2.0;
         camera
-            .view_projection(aspect, center(bounds), radius)
+            .view_projection(aspect, camera.near(center(bounds), radius))
             .project_point3(point)
     }
 

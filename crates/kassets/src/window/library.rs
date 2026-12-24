@@ -19,15 +19,16 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
     KeyBinding, ParentElement, PathPromptOptions, Render, Role, SharedString,
-    StatefulInteractiveElement, Styled, Window, actions, div, px,
+    StatefulInteractiveElement, Styled, Subscription, Window, actions, div, px,
 };
 use kassets_core::folder::Models;
-use kassets_core::{Folder, ReadError, state};
+use kassets_core::{Folder, state};
 use kassets_render::Loader;
 
 use super::list::{LongList, ROW};
-use super::rows::{Row, Rows};
-use super::view::ModelView;
+use super::rows::{Mark, Row, Rows};
+use super::said::{self, Model, Page as Said};
+use super::view::{ModelView, Retry};
 use crate::output::{message_line, shown};
 
 actions!(kassets, [OpenFolder]);
@@ -60,6 +61,7 @@ pub struct Library {
     /// The window of the desktop that chooses a folder is there.
     is_asking: bool,
     takes_focus: bool,
+    _again: Subscription,
     /// The rows built since the start.
     #[cfg(test)]
     built: usize,
@@ -111,6 +113,7 @@ impl Library {
         state: Option<PathBuf>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let again = cx.subscribe(&view, |this, _, _: &Retry, cx| this.ask(cx));
         Self {
             view,
             loader,
@@ -125,6 +128,7 @@ impl Library {
             notice: None,
             is_asking: false,
             takes_focus: false,
+            _again: again,
             #[cfg(test)]
             built: 0,
         }
@@ -274,18 +278,26 @@ impl Library {
 
     /// Shows a model, once it is read.
     fn show(&mut self, index: usize, cx: &mut Context<Self>) {
-        let Page::Open(Open {
-            folder: Some(folder),
-            ..
-        }) = &self.page
-        else {
+        if self.folder().is_some() && self.rows.choose(index) {
+            self.ask(cx);
+            cx.notify();
+        }
+    }
+
+    /// Asks for the chosen model, even if it was read before.
+    fn ask(&self, cx: &mut Context<Self>) {
+        let (Some(folder), Some(row)) = (self.folder(), self.rows.chosen_row()) else {
             return;
         };
-        if self.rows.choose(index)
-            && let Some(place) = self.rows.chosen()
-        {
-            self.loader.ask(folder, &place.path);
-            cx.notify();
+        self.loader.ask(folder, &row.place.path);
+        let name = row.name.clone();
+        self.view.update(cx, |view, cx| view.expect(name, cx));
+    }
+
+    fn folder(&self) -> Option<&Folder> {
+        match &self.page {
+            Page::Open(open) => open.folder.as_ref(),
+            Page::NoFolder | Page::Refused(..) => None,
         }
     }
 
@@ -299,19 +311,32 @@ impl Library {
 
     /// The loader has an answer.
     pub fn answered(&mut self, cx: &mut Context<Self>) {
-        let answer = self.loader.take();
-        // It may be of the folder that was there before.
-        if self.rows.chosen().is_none() {
+        // Nothing when another one was asked for meanwhile.
+        let Some(answer) = self.loader.take() else {
             return;
-        }
-        match answer {
-            Some(Ok(model)) => self.view.update(cx, |view, cx| view.show(model, cx)),
-            Some(Err(error)) => {
-                let sentence = not_read(&error);
-                self.view.update(cx, |view, cx| view.tell(sentence, cx));
+        };
+        // It may be of the folder that was there before.
+        let (Some(folder), Some(row)) = (self.folder(), self.rows.chosen_row()) else {
+            return;
+        };
+        let path = &row.place.path;
+        let file = text(path.strip_prefix(folder.root()).unwrap_or(path));
+        let name = row.name.clone();
+        let mark = match answer {
+            Ok(loaded) => {
+                let is_whole = said::missing(&loaded.facts).next().is_none();
+                let model = Model::of(name, file, loaded);
+                self.view.update(cx, |view, cx| view.show(model, cx));
+                (!is_whole).then_some(Mark::Incomplete)
             }
-            // Another one was asked for meanwhile.
-            None => {}
+            Err(error) => {
+                let page = Said::unreadable(&name, file, &error);
+                self.view.update(cx, |view, cx| view.tell(page, cx));
+                Some(Mark::Unreadable)
+            }
+        };
+        if self.rows.set_mark(mark) {
+            cx.notify();
         }
     }
 
@@ -588,13 +613,28 @@ impl Library {
         }
         let row = self.rows.get(index)?;
         let place = row.place.clone();
+        let colors = palette(cx);
+        let mark = self.rows.mark(&place).map(|mark| match mark {
+            Mark::Unreadable => colors.fail,
+            Mark::Incomplete => colors.wait,
+        });
         let id = SharedString::from(format!("model-{}", place.path.to_string_lossy()));
         let element = ListRow::new(id, row.name.clone())
             // Without a mark, the name starts where the row does.
             .leading_wide(div())
             .decorate(|element| element.h(px(ROW)).py(px(0.0)).pl(px(0.0)))
             .when_some(row.folder.clone(), ListRow::line)
-            .trailing(meta(row.format, cx))
+            .trailing(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .children(mark.map(|color| {
+                        let mark = icon(Icon::Warning);
+                        mark.flex_none().size(px(14.0)).text_color(color)
+                    }))
+                    .child(meta(row.format, cx)),
+            )
             .selected(self.rows.chosen() == Some(&place))
             .on_click(cx.listener(move |this, _, _, cx| {
                 // Others may have come before it since it was drawn.
@@ -624,15 +664,6 @@ fn keep(state: &Path, folder: &Path) {
         let what = format!("the last folder is not kept: {error}");
         message_line("warning", Some(&state.to_string_lossy()), None, &what);
     }
-}
-
-fn not_read(error: &ReadError) -> String {
-    let place = match error.place.as_str() {
-        "" => String::new(),
-        place => format!("{place}: "),
-    };
-    let why = shown(&format!("{place}{}", error.what));
-    format!("This model cannot be read: {why}")
 }
 
 /// A path fit for the screen, whatever its bytes are.
