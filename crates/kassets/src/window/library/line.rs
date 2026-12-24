@@ -130,6 +130,7 @@ impl Library {
             .compact()
             .width(px(CATEGORY))
             .searchable("Find or add a category")
+            .opened_by(&self.filing.opener)
             .disabled(self.changeable().is_empty())
             .on_choose(move |index, window, cx| {
                 // It is what is drawn: it is there.

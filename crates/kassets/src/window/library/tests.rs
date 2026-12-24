@@ -2,6 +2,7 @@
 //! are real ones too: a test asks for their answers itself, as they must not wake its scheduler.
 
 mod again;
+mod column;
 mod grid;
 mod line;
 
@@ -340,11 +341,11 @@ fn a_folder_lists_its_models_and_nothing_else(cx: &mut TestAppContext) {
     ];
     let folder = bench.folder("opened", &files);
     bench.open(&folder);
-    // By name, whatever the case and the folder.
-    assert_eq!(bench.names(), ["Bench", "chair", "lamp"]);
+    // By category, then by name whatever the case.
+    assert_eq!(bench.names(), ["lamp", "Bench", "chair"]);
     assert_eq!(bench.count(), "3");
     let said = bench.read(|library| {
-        let row = library.rows.get(0).unwrap();
+        let row = library.rows.get(1).unwrap();
         (row.format, row.folder.clone())
     });
     assert_eq!(said, ("FBX", Some("seats".into())));
@@ -903,7 +904,8 @@ fn only_the_rows_in_sight_are_built(cx: &mut TestAppContext) {
     assert!(once <= 600 / ROW as usize + 4, "{once} rows");
 
     bench.press("end");
-    let last = folder.join("set199/m19999.glb");
+    // Of the last category, by its name.
+    let last = folder.join("set99/m19899.glb");
     assert_eq!(bench.chosen(), Some(last.clone()));
     assert!(bench.sees(&format!("model-{}", last.display())));
     assert!(built(&bench) < 3_000, "{} rows", built(&bench));
@@ -1024,8 +1026,10 @@ fn the_list_follows_what_is_typed(cx: &mut TestAppContext) {
     ];
     let folder = bench.folder("opened", &files);
     bench.open(&folder);
-    let all = ["armchair", "chair", "lamp", "old_chair", "stool"];
+    // Those of the folder itself after the chairs.
+    let all = ["stool", "armchair", "chair", "lamp", "old_chair"];
     assert_eq!(bench.names(), all);
+    bench.press("down");
 
     bench.press("ctrl-f");
     bench.write("chair");
@@ -1050,7 +1054,7 @@ fn the_list_follows_what_is_typed(cx: &mut TestAppContext) {
         bench.press("backspace");
     }
     assert_eq!(bench.names(), all);
-    assert_eq!((bench.chosen(), bench.read(index)), (first, Some(0)));
+    assert_eq!((bench.chosen(), bench.read(index)), (first, Some(1)));
 }
 
 #[gpui_kit::test]
@@ -1244,7 +1248,8 @@ fn a_long_list_is_searched_without_being_built(cx: &mut TestAppContext) {
     drop(say);
     bench.settle();
     bench.press("end");
-    let last = folder.join("set199/m19999.glb");
+    // Of the last category, by its name.
+    let last = folder.join("set99/m19899.glb");
     assert_eq!(bench.chosen(), Some(last.clone()));
 
     bench.press("ctrl-f");

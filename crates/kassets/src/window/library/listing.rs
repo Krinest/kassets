@@ -6,15 +6,20 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_design_system::motion::PANEL;
-use gpui_design_system::{Button, Icon, KeyList, ListKeys, SplitChange};
+use gpui_design_system::{
+    Button, Carry, GroupHeading, Icon, KeyList, ListKeys, SplitChange, palette,
+};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, Modifiers,
-    ParentElement, ScrollHandle, Styled, Window, canvas, div, point, px,
+    ParentElement, ScrollHandle, SharedString, Styled, Window, canvas, div, point, px,
 };
 
 use super::Library;
+use super::column::{Entry, Models};
+use crate::output::shown;
 use crate::window::choice::How;
 use crate::window::item::{GAP, Item, ROW, Tiles, picture_width, since};
+use crate::window::widths;
 
 /// On each side of the list.
 const SIDE: f32 = 8.0;
@@ -31,6 +36,8 @@ pub struct List {
     is_aside: bool,
     /// Whether the chosen model was whole in the last image.
     has_chosen: bool,
+    /// Those that are carried together: the chosen ones.
+    together: Rc<[usize]>,
     /// What was laid out for this image.
     seen: Rc<RefCell<Vec<Seen>>>,
 }
@@ -51,6 +58,7 @@ impl List {
             epoch: 0,
             is_aside: false,
             has_chosen: false,
+            together: Rc::default(),
             seen: Rc::default(),
         }
     }
@@ -73,6 +81,17 @@ impl List {
         self.is_aside = true;
     }
 
+    /// Stays where it is, and follows none of its models: they changed places.
+    pub fn stay(&mut self) {
+        self.epoch += 1;
+        self.is_aside = true;
+    }
+
+    /// It was scrolled so far when it was left.
+    pub fn scroll_to(&mut self, down: f32) {
+        self.scroll.set_offset(point(px(0.0), px(-down)));
+    }
+
     /// The chosen model comes into sight, if it is not there.
     pub fn bring_chosen(&mut self) {
         self.is_aside = false;
@@ -93,6 +112,7 @@ impl Library {
     /// The list, in a column of this width.
     pub(super) fn models(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         self.list.seen.borrow_mut().clear();
+        self.list.together = self.rows.chosen_numbers().into();
         let tiles = self.widths.is_grid().then(|| Tiles::of(width - 2.0 * SIDE));
         let library = cx.weak_entity();
         let item = move |index, window: &mut Window, cx: &mut App| {
@@ -123,6 +143,20 @@ impl Library {
         let list = match tiles {
             Some(tiles) => list.tiles(px(tiles.least), px(GAP)),
             None => list,
+        };
+        let groups = self.rows.groups();
+        let list = match groups.is_empty() {
+            true => list,
+            false => {
+                let kinds = self.filing.shelf.list();
+                let names = groups.iter().map(|(at, _)| shown(&kinds[*at].name).into());
+                let names: Vec<SharedString> = names.collect();
+                let heading = move |at: usize, _: &mut Window, _: &mut App| {
+                    GroupHeading::new(names[at].clone())
+                };
+                let sizes: Vec<usize> = groups.iter().map(|(_, count)| *count).collect();
+                list.groups(palette(cx).side, sizes, heading)
+            }
         };
         let library = cx.weak_entity();
         // After the list, which has then laid out its models.
@@ -156,8 +190,13 @@ impl Library {
         let width = picture_width(tiles) * window.scale_factor();
         let picture =
             (self.pictures.as_mut()).map(|pictures| pictures.look(&row.place.path, width, now));
+        // Those that are found come from everywhere.
+        let is_mixed = self.rows.query().is_some() && self.column_entry() == Entry::All;
+        let at = self.filing.shelf.of().get(row.number).filter(|_| is_mixed);
+        let category = at.map(|at| shown(&self.filing.shelf.list()[*at].name).into());
         let item = Item {
             row,
+            category,
             query: self.rows.query(),
             mark: self.rows.mark(&row.place),
             picture,
@@ -165,6 +204,10 @@ impl Library {
             is_current: self.rows.chosen() == Some(&row.place),
         };
         let place = row.place.clone();
+        let carried = match self.rows.count_chosen() > 1 && self.rows.is_chosen(row) {
+            true => (self.list.together.clone(), "models".into()),
+            false => (Rc::from([row.number]), row.name.clone()),
+        };
         let on_click = cx.listener(move |this, event: &ClickEvent, window, cx| {
             let how = How::held(event.modifiers());
             // Others may have come before it since it was drawn.
@@ -176,6 +219,12 @@ impl Library {
             }
         });
         let element = item.draw(tiles, on_click, window, cx);
+        let (models, label) = carried;
+        let id = SharedString::from(format!("carry-{}", row.number));
+        let count = models.len();
+        let element = Carry::new(id, Models(models), label)
+            .count(count)
+            .child(element);
         let (share, is_coming) = since(row.arrived, PANEL, cx);
         if is_coming {
             window.request_animation_frame();
@@ -245,7 +294,8 @@ impl Library {
         if !self.widths.has_grid() || !self.tabs.is_library() {
             return false;
         }
-        self.widths.turn(window.viewport_size().width.into());
+        let whole = f32::from(window.viewport_size().width);
+        self.widths.turn(whole - widths::column(whole));
         cx.notify();
         true
     }

@@ -74,6 +74,8 @@ pub fn picture_width(tiles: Option<Tiles>) -> f32 {
 
 pub struct Item<'a> {
     pub row: &'a Row,
+    /// Said when the list does not say it.
+    pub category: Option<SharedString>,
     /// What is looked for: its letters stand out in the name.
     pub query: Option<&'a Query>,
     pub mark: Option<Mark>,
@@ -149,12 +151,10 @@ impl Item<'_> {
             Some(Shown::Unshown(reason, _)) => words(*reason),
             _ => None,
         };
-        let folder = self.row.folder.as_ref();
-        let under: Option<SharedString> = match (why, folder) {
-            (Some(why), Some(folder)) => Some(format!("{why} · {folder}").into()),
-            (Some(why), None) => Some(why.into()),
-            (None, folder) => folder.cloned(),
-        };
+        let said = why.map(SharedString::from).into_iter();
+        let said = said.chain(self.category.clone());
+        let said: Vec<_> = said.chain(self.row.folder.clone()).collect();
+        let under = (!said.is_empty()).then(|| SharedString::from(said.join(" · ")));
         let is_marked = self.picture.is_none()
             || self.mark != Some(Mark::Unreadable)
             || matches!(self.picture, Some(Shown::Picture(..)));

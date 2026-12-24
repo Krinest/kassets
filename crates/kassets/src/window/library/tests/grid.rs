@@ -3,19 +3,19 @@
 
 use gpui_kit::Bounds;
 use kassets_render::Picture;
-use kassets_render::thumbnails::{Cache, HEIGHT, Made, Maker, Thumbnail, WIDTH};
+use kassets_render::thumbnails::{Cache, HEIGHT, Made, Maker, Reason, Thumbnail, WIDTH};
 
 use super::*;
 
-/// What is made, and how many more may be.
+/// What is made, and how many more may be. A model called `walk` has no shape.
 #[derive(Default)]
-struct Easel {
+pub(super) struct Easel {
     state: Mutex<(Vec<String>, usize)>,
     changed: Condvar,
 }
 
 impl Easel {
-    fn allow(&self, more: usize) {
+    pub(super) fn allow(&self, more: usize) {
         let mut state = self.state.lock().unwrap();
         state.1 = state.1.saturating_add(more);
         self.changed.notify_all();
@@ -44,19 +44,25 @@ impl Maker for Painter {
             return Made::GivenUp;
         }
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-        self.0.state.lock().unwrap().0.push(name);
+        self.0.state.lock().unwrap().0.push(name.clone());
         let picture = Picture {
             width: WIDTH,
             height: HEIGHT,
             rgba: vec![128; (WIDTH * HEIGHT * 4) as usize],
         };
-        let picture = Thumbnail::Picture(Arc::new(picture));
+        let picture = match name.as_str() {
+            "walk" => Thumbnail::Unshown {
+                reason: Reason::AnimationOnly,
+                what: "it only moves".into(),
+            },
+            _ => Thumbnail::Picture(Arc::new(picture)),
+        };
         Made::Right(picture, Sources::default())
     }
 }
 
 /// A bench with pictures. `cache` is where they are kept: without it, only those in sight are made.
-fn easel_bench(cache: Option<&Path>, cx: &mut TestAppContext) -> (Bench, Arc<Easel>) {
+pub(super) fn easel_bench(cache: Option<&Path>, cx: &mut TestAppContext) -> (Bench, Arc<Easel>) {
     let easel = Arc::new(Easel::default());
     let cache = cache.map(|path| Cache::new(path.to_owned(), 1 << 30, SystemTime::now));
     let painter = Painter(easel.clone());
@@ -93,7 +99,7 @@ impl Bench {
         self.settle();
     }
 
-    fn wait_for_pictures(&mut self, what: &str, ready: impl Fn(&Self) -> bool) {
+    pub(super) fn wait_for_pictures(&mut self, what: &str, ready: impl Fn(&Self) -> bool) {
         let start = Instant::now();
         while !ready(self) {
             assert!(start.elapsed() < TOO_LONG, "{what}");
@@ -104,7 +110,7 @@ impl Bench {
         self.settle();
     }
 
-    fn bounds(&mut self, id: &str) -> Bounds<Pixels> {
+    pub(super) fn bounds(&mut self, id: &str) -> Bounds<Pixels> {
         let id = SharedString::from(id.to_owned());
         self.cx.update(|window, _| window.find(id).bounds())
     }
@@ -123,7 +129,9 @@ impl Bench {
         self.read(|library| library.rows.chosen_index()).unwrap()
     }
 
+    /// Gives the library this width with the mouse.
     fn drag_line(&mut self, to: f32) {
+        let to = f32::from(self.bounds("library-pane").left()) + to;
         let from = self.bounds("library-handle").center();
         let (button, none) = (MouseButton::Left, Modifiers::none());
         self.cx.simulate_mouse_down(from, button, none);

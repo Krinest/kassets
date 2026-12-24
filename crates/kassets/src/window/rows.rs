@@ -1,8 +1,8 @@
-//! The models of the list, sorted by name or searched, and those that are chosen: plain values,
-//! which know nothing of a window.
+//! The models of the list, sorted by name or searched, all of them or those of a category, and those
+//! that are chosen: plain values, which know nothing of a window.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -81,7 +81,26 @@ pub enum Mark {
     Incomplete,
 }
 
-/// The list is what is found while something is looked for, else every model.
+/// What the list is about. A file without a shape is no model, and is only with the others so.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Part {
+    #[default]
+    Models,
+    /// By its place among the categories.
+    Category(usize),
+    Shapeless,
+}
+
+/// How many there are of each part, of those that are found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub models: usize,
+    pub categories: Vec<usize>,
+    pub shapeless: usize,
+}
+
+/// The list is what is found while something is looked for, else every model, by category once they
+/// are known.
 #[derive(Default)]
 pub struct Rows {
     /// Every model, by its name.
@@ -92,10 +111,22 @@ pub struct Rows {
     /// What is typed.
     text: String,
     query: Option<Query>,
-    /// Where those that are found are in `list`, the best first.
+    /// The numbers of those that are found, the best first.
     found: Option<Vec<usize>>,
-    /// The number of each model of the list, which it keeps wherever it goes.
+    part: Part,
+    /// The place of the category of each model, by its number, and how many categories there are.
+    categories: Vec<usize>,
+    kinds: usize,
+    /// The numbers of the files without a shape.
+    shapeless: HashSet<usize>,
+    /// The number of each model that is shown, in the order of the list. A model keeps its own
+    /// wherever it goes.
     order: Rc<[usize]>,
+    /// Where each one is in `order`, by its number.
+    shown: Vec<Option<usize>>,
+    /// The categories the list is cut in, each with how many models it has.
+    groups: Vec<(usize, usize)>,
+    counts: Counts,
     alone: Vec<(String, usize)>,
     choice: Choice,
     /// Those with nothing to say have none.
@@ -130,31 +161,101 @@ impl Rows {
         text.clone_into(&mut self.text);
         self.query = Query::new(text);
         self.seek();
-        // What is out of sight is not chosen any more: nothing is changed there.
-        if self.choice.count() > 1 {
-            self.choice.keep(&self.order);
-        }
+        self.leave_hidden();
         true
     }
 
+    /// The categories are others: the place of that of each model among the `kinds`, by the number
+    /// of the model, and what the list is about then.
+    pub fn file(&mut self, categories: &[usize], kinds: usize, part: Part) {
+        self.categories = categories.to_owned();
+        self.kinds = kinds;
+        self.look_at(part);
+    }
+
+    /// The list is about this now.
+    pub fn look_at(&mut self, part: Part) {
+        self.part = part;
+        self.fill();
+        self.leave_hidden();
+    }
+
+    /// The files that are seen to have no shape.
+    pub fn set_shapeless(&mut self, paths: &[PathBuf]) {
+        let paths: HashSet<&PathBuf> = paths.iter().collect();
+        let those = self.list.iter();
+        let those = those.filter(|row| paths.contains(&row.place.path));
+        self.shapeless = those.map(|row| row.number).collect();
+        self.look_at(self.part);
+    }
+
+    /// What is out of sight is not chosen any more: nothing is changed there.
+    fn leave_hidden(&mut self) {
+        if self.choice.count() > 1 {
+            self.choice.keep(&self.order);
+        }
+    }
+
+    /// Looks for the words.
     fn seek(&mut self) {
         self.alone.clear();
-        let Some(query) = &self.query else {
-            self.found = None;
-            self.order = self.list.iter().map(|row| row.number).collect();
-            return;
-        };
-        #[cfg(test)]
-        {
-            self.searches += 1;
-        }
-        self.order = self.index.numbers(query).into_iter().collect();
-        let places = self.order.iter().map(|number| self.places[*number]);
-        let found: Vec<usize> = places.collect();
-        if found.is_empty() {
+        self.found = self.query.as_ref().map(|query| {
+            #[cfg(test)]
+            {
+                self.searches += 1;
+            }
+            self.index.numbers(query)
+        });
+        if self.found.as_ref().is_some_and(Vec::is_empty) {
             self.alone = self.count_alone();
         }
-        self.found = Some(found);
+        self.fill();
+    }
+
+    /// Puts in the list what it is about, and counts the rest.
+    fn fill(&mut self) {
+        // A model may have come since they were read.
+        let is_filed = self.kinds > 0 && self.categories.len() >= self.list.len();
+        let mut counts = Counts {
+            categories: vec![0; if is_filed { self.kinds } else { 0 }],
+            ..Counts::default()
+        };
+        let every = || self.list.iter().map(|row| row.number).collect();
+        let every: Vec<usize> = self.found.clone().unwrap_or_else(every);
+        let mut order = Vec::with_capacity(every.len());
+        for number in every {
+            let category = is_filed.then(|| self.categories[number]);
+            let is_in = if self.shapeless.contains(&number) {
+                counts.shapeless += 1;
+                self.part == Part::Shapeless
+            } else {
+                counts.models += 1;
+                if let Some(category) = category {
+                    counts.categories[category] += 1;
+                }
+                match self.part {
+                    Part::Models => true,
+                    Part::Category(_) => category.map(Part::Category) == Some(self.part),
+                    Part::Shapeless => false,
+                }
+            };
+            if is_in {
+                order.push(number);
+            }
+        }
+        self.groups.clear();
+        if is_filed && self.found.is_none() && self.part == Part::Models {
+            // By name in each.
+            order.sort_by_key(|number| self.categories[*number]);
+            let groups = counts.categories.iter().copied().enumerate();
+            self.groups = groups.filter(|(_, count)| *count > 0).collect();
+        }
+        self.shown = vec![None; self.list.len()];
+        for (index, number) in order.iter().enumerate() {
+            self.shown[*number] = Some(index);
+        }
+        self.order = order.into();
+        self.counts = counts;
     }
 
     pub fn text(&self) -> &str {
@@ -194,20 +295,29 @@ impl Rows {
 
     /// How many models are in the list.
     pub fn len(&self) -> usize {
-        self.found.as_ref().map_or(self.list.len(), Vec::len)
+        self.order.len()
     }
 
-    /// How many there are, found or not.
+    /// How many there are, in the list or not.
     pub fn total(&self) -> usize {
         self.list.len()
     }
 
+    pub fn counts(&self) -> &Counts {
+        &self.counts
+    }
+
+    /// The categories the list is cut in, by their places, and how many models each has there.
+    pub fn groups(&self) -> &[(usize, usize)] {
+        &self.groups
+    }
+
     pub fn get(&self, index: usize) -> Option<&Row> {
-        let at = match &self.found {
-            Some(found) => *found.get(index)?,
-            None => index,
-        };
-        self.list.get(at)
+        self.of_number(*self.order.get(index)?)
+    }
+
+    pub fn of_number(&self, number: usize) -> Option<&Row> {
+        self.list.get(*self.places.get(number)?)
     }
 
     /// The number of each model of the list, in its order.
@@ -215,13 +325,9 @@ impl Rows {
         self.order.clone()
     }
 
-    /// None when it is not in the list, or not found.
+    /// None when it is not in the list.
     pub fn index_of(&self, place: &Place) -> Option<usize> {
-        let at = self.at(place)?;
-        match &self.found {
-            Some(found) => found.iter().position(|one| *one == at),
-            None => Some(at),
-        }
+        self.shown[self.list[self.at(place)?].number]
     }
 
     /// Where it is among all the models.
@@ -242,9 +348,9 @@ impl Rows {
         self.chosen_row().map(|row| &row.place)
     }
 
-    /// It stays the chosen one when what is typed does not find it.
+    /// It stays the chosen one when it is not in the list any more.
     pub fn chosen_row(&self) -> Option<&Row> {
-        self.list.get(*self.places.get(self.choice.on()?)?)
+        self.of_number(self.choice.on()?)
     }
 
     /// How many are chosen.

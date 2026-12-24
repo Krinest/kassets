@@ -270,10 +270,10 @@ impl Cache {
         if !version.is_current(folder, path) {
             return None;
         }
-        if !shown {
-            return Some((version, None));
-        }
         let thumbnail = match kept {
+            // It costs nothing to give, and says which files are no models.
+            Kept::Unshown(thumbnail) if !shown => return Some((version, Some(thumbnail))),
+            Kept::Picture(_) if !shown => return Some((version, None)),
             Kept::Unshown(thumbnail) => thumbnail,
             Kept::Picture(jpeg) => Thumbnail::Picture(Arc::new(decoded(jpeg)?)),
         };
