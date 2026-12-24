@@ -1,0 +1,141 @@
+//! The types of the functions, for the tools that read Luau.
+
+use std::fmt::Write;
+
+use super::{DETAILS, Entry, FUNCTIONS, Function, Gives, Kind, On, TEXTURES, VERSION, XYZ};
+use crate::library::NAME;
+
+/// A file of definitions of Luau: what `ka api --luau` writes.
+pub fn types() -> String {
+    String::new()
+}
+
+pub fn types_now() -> String {
+    let mut text = format!(
+        "\
+-- The functions of a script of Kassets, version {VERSION}, as `ka api --luau` writes them.
+-- For the tools that check Luau: it is given to them as a file of definitions, and is no script.
+
+-- As \"#8a5a3c\".
+export type Colour = string
+-- Of a file, from the folder of the script: \"./textures/oak.png\".
+export type Path = string
+export type Axis = {}
+export type Detail = {}
+-- Three numbers: {{ x, y, z }}.
+export type Way = {{ number }}
+-- As many numbers as the function asks for, in metres.
+export type Point = {{ number }}
+export type Ring = {{ Point }}
+-- What `make` is given: a value for each setting, by its name, and `detail`. Their names are not known here.
+export type Settings = any
+-- Those that `:make` is given.
+export type Values = {{ [string]: number | boolean | string }}
+",
+        one_of(&XYZ),
+        one_of(&DETAILS),
+    );
+    for (name, on) in [
+        ("Material", None),
+        ("Setting", None),
+        ("Shape", Some(On::Shape)),
+        ("Part", Some(On::Part)),
+        ("Model", Some(On::Model)),
+    ] {
+        let _ = write!(text, "\ndeclare extern type {name} with\n");
+        for function in FUNCTIONS
+            .iter()
+            .filter(|it| on.is_some_and(|on| it.is_on(on)))
+        {
+            let (says, takes) = (function.says, takes(function));
+            let gives = match function.gives {
+                Gives::Same => name,
+                other => type_of(other),
+            };
+            let _ = write!(
+                text,
+                "\t-- {says}\n\tfunction {}(self, {takes}): {gives}\n",
+                function.name
+            );
+        }
+        text.push_str("end\n");
+    }
+    text.push_str("\n-- What a part holds.\nexport type Thing = Shape | Part\n");
+    let _ = write!(text, "\ndeclare {NAME}: {{\n");
+    for function in FUNCTIONS.iter().filter(|it| it.on == On::Ka) {
+        let (says, takes, gives) = (function.says, takes(function), type_of(function.gives));
+        let _ = write!(
+            text,
+            "\t-- {says}\n\t{}: ({takes}) -> {gives},\n",
+            function.name
+        );
+    }
+    text.push_str("}\n");
+    text
+}
+
+fn type_of(gives: Gives) -> &'static str {
+    match gives {
+        Gives::Model => "Model",
+        Gives::Setting => "Setting",
+        Gives::Part => "Part",
+        Gives::Material => "Material",
+        Gives::Shape => "Shape",
+        Gives::Points => "Ring",
+        Gives::Same => "Thing",
+    }
+}
+
+fn one_of(words: &[&str]) -> String {
+    let words: Vec<_> = words.iter().map(|word| format!("{word:?}")).collect();
+    words.join(" | ")
+}
+
+fn takes(function: &Function) -> String {
+    let mut takes: Vec<_> = function.takes.iter().map(named).collect();
+    if !function.options.is_empty() {
+        let options: Vec<_> = function.options.iter().map(named).collect();
+        let is_needed = function.options.iter().any(|it| it.needed);
+        let mark = if is_needed { "" } else { "?" };
+        takes.push(format!("options: {{ {} }}{mark}", options.join(", ")));
+    }
+    takes.join(", ")
+}
+
+fn named(entry: &Entry) -> String {
+    let name = match entry.name {
+        // A word of Luau.
+        "function" => "f",
+        name => name,
+    };
+    let of = match entry.kind {
+        Kind::Number { .. } | Kind::Whole { .. } => "number".to_owned(),
+        Kind::Numbers { .. } => "number | { number }".to_owned(),
+        Kind::Switch => "boolean".to_owned(),
+        Kind::Word(words) if *words == XYZ => "Axis".to_owned(),
+        Kind::Word(words) => one_of(words),
+        Kind::Name | Kind::Key | Kind::Text => "string".to_owned(),
+        Kind::Colour => "Colour".to_owned(),
+        Kind::Way => "Way".to_owned(),
+        Kind::Points { .. } => "{ Point }".to_owned(),
+        Kind::Rings => "{ Ring }".to_owned(),
+        Kind::Things => "{ Thing }".to_owned(),
+        Kind::Settings => "{ Setting }".to_owned(),
+        Kind::Words => "{ string }".to_owned(),
+        Kind::Textures => {
+            let files = TEXTURES.iter().map(|name| format!("{name}: Path?"));
+            format!("{{ {} }}", files.collect::<Vec<_>>().join(", "))
+        }
+        Kind::Material => "Material".to_owned(),
+        Kind::Function if entry.name == "make" => "(s: Settings) -> Part".to_owned(),
+        Kind::Function => {
+            "(x: number, y: number, z: number) -> (number, number, number)".to_owned()
+        }
+        Kind::Values => "Values".to_owned(),
+    };
+    match (entry.needed, of.contains(" | ")) {
+        (true, _) => format!("{name}: {of}"),
+        (false, true) => format!("{name}: ({of})?"),
+        (false, false) => format!("{name}: {of}?"),
+    }
+}
