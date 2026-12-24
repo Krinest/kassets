@@ -72,7 +72,7 @@ The method was set on the first three shapes. The other three were kept aside an
 | | 25 | 2,812 | 0.93 0.92 0.91 0.92 **0.62** 0.88 | 0.64 |
 | *Aside:* mug, its handle | 70 | 28,376 | 0.97 0.97 0.96 0.97 | 0.96 |
 | | 40 | 9,160 | 0.95 0.95 0.88 0.92 | 0.88 |
-| | 25 | 3,248 | **0.49 0.59 0.19 0.17** | 0.20 |
+| | 25 | 3,248 | 0.74 0.75 **0.22 0.62** | 0.39 |
 | *Aside:* lamp, its ball | 70 | 9,788 | 0.95 0.95 0.94 0.95 | 1.00 |
 | | 40 | 3,116 | 0.91 0.91 0.90 0.90 | 0.99 |
 | | 25 | 1,152 | 0.76 0.78 0.76 0.76 | 1.00 |
@@ -85,8 +85,8 @@ All of these are made by one method and are even. No model made by hand was meas
 ## Where it fails
 
 - **Faces larger than the hollow they should show.** With 25 cells, the groove of the cylinder is
-  narrower than a face and the handle of the mug is one or two faces thick: the hollow is not in the
-  mesh any more, and no reach finds it. The same shapes made of a few large faces with clear edges
+  narrower than a face and the handle of the mug is one or two faces thick: the hollow is hardly in
+  the mesh any more, and for some clicks no reach finds the piece. The same shapes made of a few large faces with clear edges
   are right.
 - **A piece that no hollow closes.** A seat flush with the arms in front goes on into them: from its
   front, the region takes the chair. The brush does the rest.
