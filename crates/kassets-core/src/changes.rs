@@ -297,8 +297,7 @@ impl Changes {
 
     /// All the settings of a place, as they are given. The whole model is never hidden: there would
     /// be nothing left to choose.
-    pub fn put(&mut self, target: Target, mut settings: Settings) {
-        settings.hidden &= target != Target::Model;
+    pub fn put(&mut self, target: Target, settings: Settings) {
         let layers = self.layers(&target);
         self.put_whole(target, Whole { settings, layers });
     }
@@ -313,7 +312,8 @@ impl Changes {
         self.by_target.get(target).cloned().unwrap_or_default()
     }
 
-    fn put_whole(&mut self, target: Target, whole: Whole) {
+    fn put_whole(&mut self, target: Target, mut whole: Whole) {
+        whole.settings.hidden &= target != Target::Model;
         if whole == Whole::default() {
             self.by_target.remove(&target);
         } else {
