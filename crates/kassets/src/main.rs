@@ -69,7 +69,7 @@ enum Command {
     Categories(categories::Options),
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
-    /// Install the latest version of the channel in use (needs `gh`, signed in)
+    /// Install the latest version of the channel in use (needs `curl`)
     Update {
         /// Change the channel, and keep it: stable, beta or next
         #[arg(long, value_parser = channel)]

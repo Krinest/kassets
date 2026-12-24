@@ -12,6 +12,7 @@ use gpui_kit::SharedString;
 use kassets_core::search::{Entry, Index, Query};
 
 use super::choice::{Choice, How};
+use super::tabs::end;
 use crate::output::shown;
 
 /// The words of a search that are looked for alone when nothing is found.
@@ -56,6 +57,11 @@ pub struct Row {
     pub leaving: Option<Instant>,
     /// It is not in the folder any more, and stays as long as it is the chosen one.
     pub is_lost: bool,
+    /// Only right for a row of the list: a tab has its own copy.
+    pub is_favourite: bool,
+    /// What tells it apart from the others of the same name, if any. Only right for a row of the
+    /// list too.
+    pub apart: Option<SharedString>,
     /// Its name as it is searched, until the index takes it.
     entry: Option<Entry>,
     /// Its number in the index: it stays the same while others come and go, and is the one it has
@@ -87,11 +93,56 @@ impl Row {
             arrived: None,
             leaving: None,
             is_lost: false,
+            is_favourite: false,
+            apart: None,
             entry: Some(entry),
             number: 0,
             place: Place::of(path),
         }
     }
+}
+
+/// What tells each of these models of the same name from the others: its folder, or its format when
+/// others are in its folder, or both when neither is enough. A long folder is only said by as much
+/// of its end as no other has.
+fn apart(models: &[Row]) -> Vec<SharedString> {
+    let mut formats: HashMap<&str, usize> = HashMap::new();
+    let mut folders: HashMap<Option<&Path>, usize> = HashMap::new();
+    // A file of each folder whose end is still the one of another.
+    let mut alike: HashMap<Option<&Path>, &Path> = HashMap::new();
+    for row in models {
+        let file = row.place.path.as_path();
+        *formats.entry(row.format).or_default() += 1;
+        *folders.entry(file.parent()).or_default() += 1;
+        alike.insert(file.parent(), file);
+    }
+    // Thousands may have the same name: they are counted, not compared with each other.
+    let mut ends: HashMap<Option<&Path>, String> = HashMap::new();
+    let mut length = 1;
+    while !alike.is_empty() {
+        let mut counts: HashMap<PathBuf, usize> = HashMap::new();
+        for file in alike.values() {
+            *counts.entry(end(file, length)).or_default() += 1;
+        }
+        alike.retain(|folder, file| {
+            let last = end(file, length);
+            let is_alone = counts[&last] == 1;
+            if is_alone {
+                ends.insert(*folder, shown(&last.to_string_lossy()));
+            }
+            !is_alone
+        });
+        length += 1;
+    }
+    let said = models.iter().map(|row| -> SharedString {
+        let folder = row.place.path.parent();
+        match (folders[&folder], formats[row.format]) {
+            (1, _) => ends[&folder].clone().into(),
+            (_, 1) => row.format.into(),
+            _ => format!("{} · {}", ends[&folder], row.format).into(),
+        }
+    });
+    said.collect()
 }
 
 #[cfg(test)]
@@ -114,6 +165,8 @@ pub enum Mark {
 pub enum Part {
     #[default]
     Models,
+    /// Also those without a shape.
+    Favourites,
     /// By its place among the categories.
     Category(usize),
     Shapeless,
@@ -123,6 +176,7 @@ pub enum Part {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
     pub models: usize,
+    pub favourites: usize,
     pub categories: Vec<usize>,
     pub shapeless: usize,
 }
@@ -150,6 +204,8 @@ pub struct Rows {
     kinds: usize,
     /// The numbers of the files without a shape.
     shapeless: HashSet<usize>,
+    /// Whether their model is there or not.
+    favourites: HashSet<PathBuf>,
     /// The number of each model that is shown, in the order of the list. A model keeps its own
     /// wherever it goes.
     order: Rc<[usize]>,
@@ -186,6 +242,7 @@ impl Rows {
         }
         let mut back = HashSet::new();
         for row in &mut rows {
+            row.is_favourite = self.favourites.contains(&row.place.path);
             if let Some(number) = self.left.remove(&row.place.path) {
                 row.number = number;
                 // The index has it.
@@ -203,8 +260,25 @@ impl Rows {
             .add(rows.iter_mut().filter_map(|row| row.entry.take()));
         self.list.extend(rows);
         self.list.sort_by(|one, other| one.place.cmp(&other.place));
+        self.tell_apart();
         self.put();
         true
+    }
+
+    /// Those of the same name are one after the other. It is about the whole folder: what a model
+    /// says does not change with what is looked for.
+    fn tell_apart(&mut self) {
+        let is_same = |one: &Row, other: &Row| one.place.name == other.place.name;
+        for models in self.list.chunk_by_mut(is_same) {
+            if let [row] = models {
+                row.apart = None;
+                continue;
+            }
+            let said = apart(models);
+            for (row, said) in models.iter_mut().zip(said) {
+                row.apart = Some(said);
+            }
+        }
     }
 
     /// Each model of the list is where it is.
@@ -242,6 +316,7 @@ impl Rows {
         }
         self.list.retain(|row| !out.contains(&row.number));
         self.index.leave(&out);
+        self.tell_apart();
         self.put();
         out
     }
@@ -315,6 +390,37 @@ impl Rows {
         self.look_at(self.part);
     }
 
+    /// The favourites that were kept. To call before any model is there.
+    pub fn set_favourites(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+        self.favourites = paths.into_iter().collect();
+    }
+
+    /// These models, by their numbers, become favourites or no longer are. Those that are chosen stay
+    /// so even when they leave the list by it: the same gesture brings them back.
+    pub fn favour(&mut self, models: &[usize], are_favourites: bool) {
+        for number in models {
+            let row = &mut self.list[self.places[*number]];
+            row.is_favourite = are_favourites;
+            if are_favourites {
+                self.favourites.insert(row.place.path.clone());
+            } else {
+                self.favourites.remove(&row.place.path);
+            }
+        }
+        self.fill();
+    }
+
+    /// Whether these models, by their numbers, are all favourites.
+    pub fn are_favourites(&self, models: &[usize]) -> bool {
+        let is_one = |model: &usize| self.of_number(*model).is_some_and(|row| row.is_favourite);
+        models.iter().all(is_one)
+    }
+
+    /// Whether there is a favourite, found or not.
+    pub fn has_favourite(&self) -> bool {
+        self.list.iter().any(|row| row.is_favourite)
+    }
+
     /// What is out of sight is not chosen any more: nothing is changed there.
     fn leave_hidden(&mut self) {
         if self.choice.count() > 1 {
@@ -354,30 +460,36 @@ impl Rows {
             if is_filed && category.is_none() {
                 continue;
             }
-            let is_in = if self.shapeless.contains(&number) {
+            let is_favourite = self.are_favourites(&[number]);
+            counts.favourites += usize::from(is_favourite);
+            let is_shapeless = self.shapeless.contains(&number);
+            if is_shapeless {
                 counts.shapeless += 1;
-                self.part == Part::Shapeless
             } else {
                 counts.models += 1;
                 if let Some(category) = category {
                     counts.categories[category] += 1;
                 }
-                match self.part {
-                    Part::Models => true,
-                    Part::Category(_) => category.map(Part::Category) == Some(self.part),
-                    Part::Shapeless => false,
-                }
+            }
+            let is_in = match self.part {
+                Part::Models => !is_shapeless,
+                Part::Favourites => is_favourite,
+                Part::Category(at) => !is_shapeless && category == Some(at),
+                Part::Shapeless => is_shapeless,
             };
             if is_in {
                 order.push(number);
             }
         }
         self.groups.clear();
-        if is_filed && self.found.is_none() && self.part == Part::Models {
+        let is_cut = matches!(self.part, Part::Models | Part::Favourites);
+        if is_filed && self.found.is_none() && is_cut {
             // By name in each.
             order.sort_by_key(|number| self.categories[*number]);
-            let groups = counts.categories.iter().copied().enumerate();
-            self.groups = groups.filter(|(_, count)| *count > 0).collect();
+            let groups = order
+                .chunk_by(|one, other| self.categories[*one] == self.categories[*other])
+                .filter_map(|group| Some((self.categories[group[0]]?, group.len())));
+            self.groups = groups.collect();
         }
         self.shown = vec![None; self.places.len()];
         for (index, number) in order.iter().enumerate() {

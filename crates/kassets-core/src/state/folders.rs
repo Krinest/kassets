@@ -2,6 +2,7 @@
 //! folder only. No value of it is an error: one that is absent, of another kind or out of its
 //! limits is as if it was never written.
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -12,8 +13,12 @@ use toml_edit::{Array, ArrayOfTables, Item, Table, TableLike, Value, value};
 
 use crate::{is_model, own_file};
 
-/// How many folders are kept. The ones written the longest ago go first.
+/// How many folders are kept, beside those that have favourites. The ones written the longest ago go
+/// first.
 const MOST: usize = 100;
+
+/// The most favourites of a folder: more than anyone chooses by hand.
+const MOST_FAVOURITES: usize = 100_000;
 
 /// Beside `state.toml`.
 const FOLDERS: &str = "folders";
@@ -46,6 +51,8 @@ pub struct FolderState {
     pub list_width: Option<f32>,
     pub grid_width: Option<f32>,
     pub is_grid: bool,
+    /// Those whose model is not there too. Only [`keep_favourites`] changes them.
+    pub favourites: BTreeSet<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -99,8 +106,36 @@ pub fn folder(state: &Path, root: &Path) -> io::Result<Option<FolderState>> {
     Ok(is_its.then(|| read(&document)))
 }
 
-/// What the file holds that is not known here is kept as it is.
+/// What the file holds that is not known here is kept as it is, and so are the favourites: another
+/// window may have changed them.
 pub fn keep_folder(state: &Path, root: &Path, kept: &FolderState) -> io::Result<()> {
+    change(state, root, |document| write(document, kept))
+}
+
+/// Puts models among the favourites of a folder, or takes them out. The others are those of the file.
+pub fn keep_favourites(
+    state: &Path,
+    root: &Path,
+    models: &[PathBuf],
+    are_favourites: bool,
+) -> io::Result<()> {
+    change(state, root, |document| {
+        let mut all = favourites(document);
+        for path in models {
+            if are_favourites {
+                all.insert(path.clone());
+            } else {
+                all.remove(path);
+            }
+        }
+        let all: Array = all.iter().filter_map(|path| path.to_str()).collect();
+        let all = Some(all).filter(|all| !all.is_empty());
+        put(document, "favourites", all.map(Value::Array));
+    })
+}
+
+/// Changes the file of a folder, which is read again first.
+fn change(state: &Path, root: &Path, change: impl FnOnce(&mut Table)) -> io::Result<()> {
     let Some((file, name)) = file(state, root) else {
         return Ok(());
     };
@@ -109,7 +144,7 @@ pub fn keep_folder(state: &Path, root: &Path, kept: &FolderState) -> io::Result<
         document.clear();
         document.insert("folder", value(name));
     }
-    write(&mut document, kept);
+    change(document.as_table_mut());
     own_file::write(&document, &file)?;
     forget_the_oldest(&file)
 }
@@ -142,7 +177,10 @@ fn forget_the_oldest(written: &Path) -> io::Result<()> {
         return Ok(());
     };
     files.sort();
-    for (_, path) in files.into_iter().take(more) {
+    // They were chosen by hand, and are nowhere else.
+    let has_none = |path: &Path| own_file::read(path).is_ok_and(|it| favourites(&it).is_empty());
+    let files = files.into_iter().filter(|(_, path)| has_none(path));
+    for (_, path) in files.take(more) {
         match fs::remove_file(path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
             _ => {}
@@ -187,7 +225,15 @@ fn read(document: &Table) -> FolderState {
         list_width: width("list"),
         grid_width: width("grid"),
         is_grid: widths.is_some_and(|widths| is(widths, "is_grid")),
+        favourites: favourites(document),
     }
+}
+
+fn favourites(document: &Table) -> BTreeSet<PathBuf> {
+    let paths = document.get("favourites").and_then(Item::as_array);
+    let paths = paths.into_iter().flat_map(Array::iter);
+    let paths = paths.filter_map(Value::as_str).filter_map(model);
+    paths.take(MOST_FAVOURITES).collect()
 }
 
 fn read_look(table: &dyn TableLike) -> Look {
@@ -396,6 +442,7 @@ mod tests {
             list_width: Some(333.3),
             grid_width: Some(620.0),
             is_grid: true,
+            favourites: BTreeSet::new(),
         }
     }
 
@@ -452,6 +499,34 @@ mod tests {
     }
 
     #[test]
+    fn two_windows_do_not_lose_the_favourites_of_each_other() {
+        let home = Home::new();
+        let star = |paths: &[&str], are_favourites| {
+            let paths: Vec<PathBuf> = paths.iter().map(PathBuf::from).collect();
+            keep_favourites(&home.state(), Path::new(ROOT), &paths, are_favourites).unwrap();
+        };
+        // The file is not there yet.
+        star(&["seats/été.glb", "lamp.fbx"], true);
+        let both = BTreeSet::from(["lamp.fbx", "seats/été.glb"].map(PathBuf::from));
+        assert_eq!(home.read().unwrap().favourites, both);
+
+        // Another window knew nothing of them when it opened.
+        home.keep(&whole());
+        star(&["bed.glb"], true);
+        star(&["lamp.fbx", "never.glb"], false);
+        let expected = FolderState {
+            favourites: ["bed.glb", "seats/été.glb"].map(PathBuf::from).into(),
+            ..whole()
+        };
+        assert_eq!(home.read(), Some(expected));
+
+        star(&["bed.glb", "seats/été.glb"], false);
+        assert_eq!(home.read(), Some(whole()));
+        let text = fs::read_to_string(home.file()).unwrap();
+        assert!(!text.contains("favourites"), "{text}");
+    }
+
+    #[test]
     fn a_value_that_is_wrong_is_as_if_it_was_not_there() {
         let home = Home::new();
         let nothing = FolderState::default();
@@ -462,6 +537,8 @@ mod tests {
             "chosen = \"../a.glb\"\nfirst = \"/a.glb\"",
             "chosen = \"notes.txt\"\nfirst = \"\"",
             "used = [3, \"../a.glb\", \"/etc/a.glb\", \"notes.txt\"]",
+            "favourites = 3",
+            "favourites = [3, \"../a.glb\", \"/a.glb\", \"notes.txt\", [\"a.glb\"]]",
             "[widths]\nlist = nan\ngrid = inf\nis_grid = 1",
             "[widths]\nlist = -4\ngrid = 1e30",
             "[library]\nview = 3\nyaw = nan\npitch = 91\nlight = \"a\"\nsizes = 1",
@@ -565,9 +642,15 @@ mod tests {
         let is_there = |index| folder(&home.state(), &root(index)).unwrap().is_some();
         assert!((0..MOST).all(is_there));
 
+        // Nobody could find its favourites again.
+        let starred = PathBuf::from("lamp.fbx");
+        keep_favourites(&home.state(), &root(1), &[starred], true).unwrap();
+        let (file, _) = file(&home.state(), &root(1)).unwrap();
+        File::open(file).unwrap().set_modified(start).unwrap();
+
         (MOST..MOST + 3).for_each(keep);
-        assert!((0..3).all(|index| !is_there(index)));
-        assert!((3..MOST + 3).all(is_there));
+        assert!([0, 2, 3].into_iter().all(|index| !is_there(index)));
+        assert!(is_there(1) && (4..MOST + 3).all(is_there));
         // The user may want it.
         assert!(aside.exists());
     }
