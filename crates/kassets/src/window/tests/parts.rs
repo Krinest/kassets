@@ -7,10 +7,10 @@ use super::super::parts::Tree;
 use super::*;
 
 // The rows of the list.
-pub const LEFT: usize = 2;
-pub const LEFT_WOOD: usize = 3;
-pub const CORE: usize = 4;
-pub const RIGHT: usize = 5;
+pub const LEFT: usize = 1;
+pub const LEFT_WOOD: usize = 2;
+pub const CORE: usize = 3;
+pub const RIGHT: usize = 4;
 
 /// On a side of each box, in a picture of 1500 x 400 seen from the front.
 pub const ON_LEFT: (f32, f32) = (499.0, 200.0);
