@@ -12,7 +12,7 @@ use kassets_core::project::{self, Done, ProjectError};
 use serde::Serialize;
 
 use crate::output::{self, Code, Failure, shown};
-use crate::validate::unseen;
+use crate::validate::{listable, unseen};
 
 #[derive(Args)]
 pub struct Options {
@@ -79,10 +79,7 @@ struct Changed {
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let path = options.folder.as_deref().unwrap_or(Path::new("."));
-    let unreadable = |error: io::Error| Failure::unreadable(path, error.to_string());
-    let folder = Folder::open(path).map_err(unreadable)?;
-    // What cannot be listed would pass for an empty folder.
-    fs::read_dir(path).map_err(unreadable)?;
+    let folder = listable(path)?;
     let file = match &options.folder {
         Some(folder) => folder.join(project::FILE),
         None => PathBuf::from(project::FILE),

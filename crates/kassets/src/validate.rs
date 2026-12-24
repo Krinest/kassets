@@ -79,6 +79,15 @@ fn all(path: &Path, json: bool) -> Result<Code, Failure> {
     Ok(report.end(unseen))
 }
 
+/// The folder of the commands that only list it.
+pub fn listable(path: &Path) -> Result<Folder, Failure> {
+    let unreadable = |error: std::io::Error| Failure::unreadable(path, error.to_string());
+    let folder = Folder::open(path).map_err(unreadable)?;
+    // What cannot be listed would pass for an empty folder.
+    fs::read_dir(path).map_err(unreadable)?;
+    Ok(folder)
+}
+
 /// What a listing of the models did not look into.
 pub fn unseen(folder: &Folder, found: &Models) -> Vec<String> {
     let mut unseen: Vec<String> = found

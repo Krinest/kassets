@@ -1,15 +1,13 @@
 //! `ka search`: the models of a folder, by their name and by the folders they are in.
 
-use std::fs;
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
-use kassets_core::Folder;
 use kassets_core::search::{Index, Query};
 use serde::Serialize;
 
 use crate::output::{self, Code, Failure, shown};
-use crate::validate::unseen;
+use crate::validate::{listable, unseen};
 
 #[derive(Serialize)]
 struct Search {
@@ -23,10 +21,7 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
     let query = Query::new(&words.join(" "))
         .ok_or_else(|| Failure::usage("there is no letter or digit to look for"))?;
     let path = folder.unwrap_or(Path::new("."));
-    let unreadable = |error: io::Error| Failure::unreadable(path, error.to_string());
-    let folder = Folder::open(path).map_err(unreadable)?;
-    // What cannot be listed would pass for an empty folder.
-    fs::read_dir(path).map_err(unreadable)?;
+    let folder = listable(path)?;
 
     let listed = folder.models();
     let below = |file: &PathBuf| file.strip_prefix(folder.root()).map(Path::to_owned);
