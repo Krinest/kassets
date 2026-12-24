@@ -235,7 +235,7 @@ fn reduced(picture: &Picture, by: u32) -> Option<RenderImage> {
             for line in y * by..(y + 1) * by {
                 let first = ((line * picture.width + x * by) * 4) as usize;
                 let line = picture.rgba.get(first..first + (by * 4) as usize)?;
-                for pixel in line.chunks_exact(4) {
+                for pixel in line.as_chunks::<4>().0 {
                     for (sum, value) in sum.iter_mut().zip(pixel) {
                         *sum += u32::from(*value);
                     }
