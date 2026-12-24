@@ -215,9 +215,9 @@ impl Rows {
         self.seek();
     }
 
-    /// Takes models out of the list, and says the numbers of those that left it. They are not chosen
-    /// any more, but for one that is chosen alone: it stays, and is said to be lost.
-    pub fn remove(&mut self, paths: &[PathBuf]) -> HashSet<usize> {
+    /// Takes models out of the list. They are not chosen any more, but for one that is chosen alone:
+    /// it stays, and is said to be lost.
+    pub fn remove(&mut self, paths: &[PathBuf]) {
         let places = paths.iter().filter_map(|path| self.at_path(path));
         let mut out: HashSet<usize> = places.map(|at| self.list[at].number).collect();
         if self.choice.count() > 1 {
@@ -232,7 +232,7 @@ impl Rows {
             row.leaving = None;
         }
         if out.is_empty() {
-            return out;
+            return;
         }
         for number in &out {
             let path = &self.list[self.places[*number]].place.path;
@@ -243,7 +243,6 @@ impl Rows {
         self.list.retain(|row| !out.contains(&row.number));
         self.index.leave(&out);
         self.put();
-        out
     }
 
     /// A model begins to leave. Not one that did already, nor the one that is chosen alone.
@@ -502,10 +501,6 @@ impl Rows {
     /// It stays the chosen one when it is not in the list any more.
     pub fn chosen_row(&self) -> Option<&Row> {
         self.of_number(self.choice.on()?)
-    }
-
-    pub fn chosen_number(&self) -> Option<usize> {
-        self.choice.on()
     }
 
     /// How many are chosen.
