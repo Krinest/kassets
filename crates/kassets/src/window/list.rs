@@ -10,10 +10,12 @@ use gpui_design_system::theme::radius;
 use gpui_design_system::{fade, palette};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, App, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
-    Role, ScrollHandle, StatefulInteractiveElement, Styled, TestSupportExt,
+    AnyElement, App, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, Modifiers,
+    ParentElement, Role, ScrollHandle, StatefulInteractiveElement, Styled, TestSupportExt,
     UniformListScrollHandle, Window, div, point, px, uniform_list,
 };
+
+use super::choice::How;
 
 /// The height of every row.
 pub const ROW: f32 = 46.0;
@@ -38,8 +40,8 @@ struct Glide {
 
 /// What the keys ask for.
 pub enum Asked {
-    /// Another row is chosen.
-    Choose(usize),
+    /// The keys go to a row, those on the way being chosen too with Shift.
+    Choose(usize, How),
     /// The chosen one is opened.
     Open,
 }
@@ -203,10 +205,11 @@ impl LongList {
                 .bg(faint.opacity(0.5))
         });
         let on_key = move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
-            if count == 0 || event.keystroke.modifiers.modified() {
+            let held = event.keystroke.modifiers;
+            if count == 0 || held.modified() && held != Modifiers::shift() {
                 return;
             }
-            if event.keystroke.key == "enter" && chosen.is_some() {
+            if event.keystroke.key == "enter" && !held.shift && chosen.is_some() {
                 cx.stop_propagation();
                 return on_ask(Asked::Open, window, cx);
             }
@@ -214,9 +217,7 @@ impl LongList {
                 return;
             };
             cx.stop_propagation();
-            if chosen != Some(to) {
-                on_ask(Asked::Choose(to), window, cx);
-            }
+            on_ask(Asked::Choose(to, How::held(held)), window, cx);
         };
         div()
             .id(self.id)

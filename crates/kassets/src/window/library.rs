@@ -2,7 +2,9 @@
 //! models that were opened from it, each alone in its tab.
 
 mod again;
+mod filing;
 mod finding;
+mod line;
 #[cfg(test)]
 mod tests;
 
@@ -15,8 +17,8 @@ use async_channel::Receiver;
 use gpui_design_system::motion::{HOVER, Motion, PANEL};
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
-    Button, EmptyState, Icon, ListRow, PulsingLabel, Skeleton, Tabs, Type, fade, icon, meta,
-    palette, presence, pressable, tint, tipped,
+    Button, EmptyState, Icon, ListRow, PulsingLabel, Skeleton, Tabs, ToastStack, Type, fade,
+    forget_overlays, icon, meta, palette, presence, pressable, tint, tipped,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -30,7 +32,9 @@ use kassets_core::{Folder, ReadError, state};
 use kassets_render::{Loaded, Loader};
 
 use self::again::Again;
+use self::filing::Filing;
 use self::finding::{Find, Finding, pieces};
+use super::choice::How;
 use super::list::{Asked, LongList, ROW};
 use super::rows::{Mark, Row, Rows};
 use super::said::{self, Model, Page as Said};
@@ -38,7 +42,10 @@ use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::view::{Left, ModelView, Retry};
 use crate::output::{message_line, shown};
 
-actions!(kassets, [OpenFolder, NextTab, PreviousTab, CloseTab]);
+actions!(
+    kassets,
+    [OpenFolder, NextTab, PreviousTab, CloseTab, UndoChange]
+);
 
 /// The width of the column.
 const COLUMN: f32 = 300.0;
@@ -62,6 +69,8 @@ pub struct Library {
     rows: Rows,
     list: LongList,
     finding: Finding,
+    filing: Filing,
+    toasts: Entity<ToastStack>,
     /// How many models there are in the list.
     count: Entity<PulsingLabel>,
     /// The user chose or scrolled: what they look at stays in its place while the list fills.
@@ -109,7 +118,7 @@ enum News {
     },
 }
 
-/// Ctrl O, Ctrl F and the keys of the tabs, wherever the keyboard is.
+/// Ctrl O, Ctrl F, Ctrl Z and the keys of the tabs, wherever the keyboard is.
 pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-o", OpenFolder, None),
@@ -119,6 +128,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
         KeyBinding::new("ctrl-pageup", PreviousTab, None),
         KeyBinding::new("ctrl-w", CloseTab, None),
+        KeyBinding::new("ctrl-z", UndoChange, None),
     ]);
     let library = library.downgrade();
     let act = move |act: fn(&mut Library, &mut Window, &mut Context<Library>), cx: &mut App| {
@@ -131,11 +141,23 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             });
         });
     };
-    let [open, find, next, previous] = [act.clone(), act.clone(), act.clone(), act.clone()];
+    let [open, find, undo] = [act.clone(), act.clone(), act.clone()];
+    let [next, previous] = [act.clone(), act.clone()];
     cx.on_action(move |_: &OpenFolder, cx| {
         open(|library, _, cx| library.choose_folder(cx), cx);
     });
     cx.on_action(move |_: &Find, cx| find(Library::find, cx));
+    cx.on_action(move |_: &UndoChange, cx| {
+        undo(
+            |library, window, cx| {
+                // A field that has nothing more to take back lets the keys go on.
+                if !library.is_writing(window, cx) {
+                    library.undo(cx);
+                }
+            },
+            cx,
+        );
+    });
     cx.on_action(move |_: &NextTab, cx| {
         next(
             |library, window, cx| library.go(library.tabs.beside(1), window, cx),
@@ -185,6 +207,8 @@ impl Library {
             rows: Rows::default(),
             list: LongList::new("models", "Models", cx),
             finding: Finding::new(window, cx),
+            filing: Filing::default(),
+            toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
             is_used: false,
             unread: Vec::new(),
@@ -259,6 +283,7 @@ impl Library {
         });
         self.rows = Rows::default();
         self.finding.leave();
+        self.filing.leave();
         self.list.back_to_the_top();
         self.is_used = false;
         self.unread.clear();
@@ -339,7 +364,7 @@ impl Library {
         }
         self.say_count(cx);
         if self.rows.chosen().is_none() {
-            self.show(0, cx);
+            self.show(0, How::Alone, cx);
         }
     }
 
@@ -350,16 +375,25 @@ impl Library {
         };
         open.is_whole = true;
         self.say_count(cx);
+        self.read_categories(cx);
         cx.notify();
     }
 
-    /// Shows a model in the library, once it is read.
-    fn show(&mut self, index: usize, cx: &mut Context<Self>) {
-        if self.folder().is_some() && self.rows.choose(index) {
-            self.view.update(cx, |view, _| view.expect_another());
-            self.ask(cx);
-            cx.notify();
+    /// Chooses a model in the library. The one the keys are on is shown, once it is read.
+    fn show(&mut self, index: usize, how: How, cx: &mut Context<Self>) {
+        if self.folder().is_none() {
+            return;
         }
+        if self.rows.choose(index, how) {
+            self.show_chosen(cx);
+        }
+        cx.notify();
+    }
+
+    /// The keys are on another model of the library.
+    fn show_chosen(&mut self, cx: &mut Context<Self>) {
+        self.view.update(cx, |view, _| view.expect_another());
+        self.ask(cx);
     }
 
     /// The model of the tab that is shown.
@@ -386,18 +420,18 @@ impl Library {
     }
 
     /// The user chooses a model.
-    fn choose(&mut self, index: usize, cx: &mut Context<Self>) {
+    fn choose(&mut self, index: usize, how: How, cx: &mut Context<Self>) {
         // The list is on its way out.
         if !self.tabs.is_library() {
             return;
         }
         self.is_used = true;
-        self.show(index, cx);
+        self.show(index, how, cx);
         let now = cx.background_executor().now();
         self.list.bring(index, now, cx.reduce_motion());
     }
 
-    /// Opens the chosen model in a tab, or shows the one it has already.
+    /// Opens the model the keys are on in a tab, or shows the one it has already.
     fn open_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(row) = self.rows.chosen_row().filter(|_| self.tabs.is_library()) else {
             return;
@@ -544,7 +578,7 @@ impl Library {
         }
     }
 
-    /// What is missing from the list.
+    /// What is missing from the list, or of what is known of it.
     fn missing(&self) -> Option<SharedString> {
         let unread = match self.unread.len() {
             0 => None,
@@ -554,7 +588,8 @@ impl Library {
         let cut = self
             .is_cut
             .then_some("Too large or too deep: not all is listed.");
-        let said: Vec<&str> = unread.as_deref().into_iter().chain(cut).collect();
+        let said = unread.as_deref().into_iter().chain(cut);
+        let said: Vec<&str> = said.chain(self.filing.refused.as_deref()).collect();
         (!said.is_empty()).then(|| said.join(" ").into())
     }
 
@@ -653,7 +688,7 @@ impl Library {
             let on_ask = move |asked, window: &mut Window, cx: &mut App| {
                 // It is what is drawn: it is there.
                 let _ = library.update(cx, |this, cx| match asked {
-                    Asked::Choose(index) => this.choose(index, cx),
+                    Asked::Choose(index, how) => this.choose(index, how, cx),
                     Asked::Open => this.open_chosen(window, cx),
                 });
             };
@@ -844,13 +879,14 @@ impl Library {
                     }))
                     .child(meta(row.format, cx)),
             )
-            .selected(self.rows.chosen() == Some(&place))
+            .selected(self.rows.is_chosen(row))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 // Others may have come before it since it was drawn.
+                let how = How::held(event.modifiers());
                 if let Some(index) = this.rows.index_of(&place) {
-                    this.choose(index, cx);
+                    this.choose(index, how, cx);
                 }
-                if event.click_count() == 2 {
+                if event.click_count() == 2 && how == How::Alone {
                     this.open_chosen(window, cx);
                 }
             }));
@@ -886,6 +922,8 @@ fn text(path: &Path) -> SharedString {
 impl Render for Library {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = palette(cx);
+        // The lists that are open say it again as they are drawn.
+        forget_overlays(cx);
         if std::mem::take(&mut self.takes_focus) {
             let focus = self.list.focus.clone();
             // Once the list is there.
@@ -895,7 +933,7 @@ impl Render for Library {
         let blank = self.blank(cx);
         self.settle(blank.is_none(), window, cx);
         if let Some(blank) = blank {
-            return whole.child(blank);
+            return whole.child(blank).child(self.toasts.clone());
         }
         // The list slides away when a tab takes its place, and is not there behind it.
         let is_library = self.tabs.is_library();
@@ -922,12 +960,16 @@ impl Render for Library {
             .on_key_down(cx.listener(Self::key))
             .child(self.strip(cx))
             .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .children(column)
-                    .child(div().flex_1().min_w_0().child(self.view.clone())),
+                div().flex_1().min_h_0().flex().children(column).child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(self.line(window, cx))
+                        .child(div().flex_1().min_h_0().child(self.view.clone())),
+                ),
             )
+            .child(self.toasts.clone())
     }
 }

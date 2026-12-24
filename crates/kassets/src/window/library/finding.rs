@@ -12,11 +12,12 @@ use gpui_kit::base::input::{
 };
 use gpui_kit::{
     AnyElement, AppContext, Context, Div, Entity, FocusHandle, Focusable, FontWeight,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Role, SharedString,
+    InteractiveElement, IntoElement, KeyDownEvent, Modifiers, ParentElement, Role, SharedString,
     StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, actions, div, px,
 };
 
 use super::{Library, Page, text};
+use crate::window::choice::How;
 use crate::window::rows::ALONE;
 use crate::window::tabs::LIBRARY;
 
@@ -109,17 +110,23 @@ impl Library {
     }
 
     /// The list follows the field. The picture does not: a word that is typed chooses nothing, and
-    /// a model that is no longer in the list stays the chosen one.
+    /// a model that is no longer in the list stays the chosen one, unless others chosen with it
+    /// still are.
     fn search(&mut self, cx: &mut Context<Self>) {
         let typed = self.finding.input.read(cx).value();
+        let before = self.rows.chosen().cloned();
         if !self.rows.search(&typed) {
             return;
+        }
+        if self.rows.chosen() != before.as_ref() {
+            // Several were chosen, and the one that was shown is not found.
+            self.show_chosen(cx);
         }
         // The best are there, and stay in sight while others are found.
         self.list.back_to_the_top();
         self.is_used = false;
         if self.rows.chosen().is_none() {
-            self.show(0, cx);
+            self.show(0, How::Alone, cx);
         } else if self.rows.query().is_none()
             && let Some(index) = self.rows.chosen_index()
         {
@@ -142,7 +149,10 @@ impl Library {
     fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let first = (self.rows.len() > 0).then_some(0);
         if let Some(index) = self.rows.chosen_index().or(first) {
-            self.choose(index, cx);
+            // Several stay chosen: the one the keys are on is opened.
+            if self.rows.count_chosen() < 2 {
+                self.choose(index, How::Alone, cx);
+            }
             self.open_chosen(window, cx);
         }
     }
@@ -152,9 +162,16 @@ impl Library {
         cx.stop_propagation();
         let (chosen, count) = (self.rows.chosen_index(), self.rows.len());
         let to = self.list.asked(key, chosen, count);
-        if let Some(to) = to.filter(|to| chosen != Some(*to)) {
-            self.choose(to, cx);
+        if let Some(to) = to {
+            self.choose(to, How::Alone, cx);
         }
+    }
+
+    /// Whether what is typed is for a field.
+    pub(super) fn is_writing(&self, window: &Window, cx: &Context<Self>) -> bool {
+        self.finding.has_keys(window, cx)
+            || self.view.read(cx).is_typed(window, cx)
+            || keys_held(cx)
     }
 
     /// A key that what has the keyboard did not take.
@@ -181,6 +198,18 @@ impl Library {
             return self.find(window, cx);
         }
         let is_in_list = self.list.focus.is_focused(window);
+        if is_in_list && pressed.key == "a" && held == Modifiers::control() {
+            cx.stop_propagation();
+            if self.rows.choose_all() {
+                self.show_chosen(cx);
+            }
+            return cx.notify();
+        }
+        if is_plain && pressed.key == "escape" && is_in_list && self.rows.count_chosen() > 1 {
+            cx.stop_propagation();
+            self.rows.choose_one();
+            return cx.notify();
+        }
         if is_plain && pressed.key == "escape" && is_in_list && !self.rows.text().is_empty() {
             cx.stop_propagation();
             return self.look_for("", window, cx);
