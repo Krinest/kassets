@@ -17,7 +17,7 @@ pub const ON_LEFT: (f32, f32) = (499.0, 200.0);
 pub const ON_RIGHT: (f32, f32) = (1001.0, 200.0);
 
 /// The sides of a box, each with its own corners.
-fn a_box(material: usize, side: f32) -> Mesh {
+pub fn a_box(material: usize, side: f32) -> Mesh {
     let mut surface = Surface {
         material: Some(material),
         ..Surface::default()

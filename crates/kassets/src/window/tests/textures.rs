@@ -17,8 +17,8 @@ use super::super::view::Trouble;
 use super::parts::*;
 use super::*;
 
-const RED: [u8; 3] = [200, 30, 30];
-const GREEN: [u8; 3] = [30, 200, 30];
+pub const RED: [u8; 3] = [200, 30, 30];
+pub const GREEN: [u8; 3] = [30, 200, 30];
 const BLUE: [u8; 3] = [30, 30, 200];
 
 /// A picture whose columns have these colours.
@@ -33,7 +33,7 @@ fn paint(path: &Path, columns: &[[u8; 3]]) {
 }
 
 /// A folder with these textures of one colour.
-fn folder_of(textures: &[(&str, [u8; 3])]) -> TempDir {
+pub fn folder_of(textures: &[(&str, [u8; 3])]) -> TempDir {
     let folder = tempfile::tempdir().unwrap();
     for (name, colour) in textures {
         paint(&folder.path().join(name), &[*colour; 4]);
@@ -41,11 +41,11 @@ fn folder_of(textures: &[(&str, [u8; 3])]) -> TempDir {
     folder
 }
 
-type Opened = (Screen, Entity<ModelView>, VisualTestContext);
+pub type Opened = (Screen, Entity<ModelView>, VisualTestContext);
 
 /// The boxes in a window as high as a real one, in this folder. The wood of the left one is chosen,
 /// and the pointer is on its controls: nothing is outlined.
-fn open_in(folder: &TempDir, cx: &mut TestAppContext) -> Opened {
+pub fn open_in(folder: &TempDir, cx: &mut TestAppContext) -> Opened {
     let (screen, view, mut cx) = open_boxes(cx);
     let folder = Folder::open(folder.path()).unwrap();
     view.update(&mut cx, |view, _| view.open_folder(&folder));
@@ -57,7 +57,7 @@ fn open_in(folder: &TempDir, cx: &mut TestAppContext) -> Opened {
     (screen, view, cx)
 }
 
-fn hover(id: &str, cx: &mut VisualTestContext) {
+pub fn hover(id: &str, cx: &mut VisualTestContext) {
     let id = gpui_kit::SharedString::from(id.to_owned());
     cx.update(|window, cx| window.hover(id, cx));
     settle(cx);
@@ -70,7 +70,7 @@ fn click(id: &str, cx: &mut VisualTestContext) {
 }
 
 /// Gives the window what the threads have read, until nothing is waited for.
-fn dressed(view: &Entity<ModelView>, cx: &mut VisualTestContext) {
+pub fn dressed(view: &Entity<ModelView>, cx: &mut VisualTestContext) {
     let start = Instant::now();
     loop {
         view.update(cx, |view, cx| view.woken(cx));
@@ -105,7 +105,7 @@ fn worn(view: &Entity<ModelView>, cx: &VisualTestContext) -> Option<Worn> {
     }
 }
 
-fn label(id: &'static str, cx: &mut VisualTestContext) -> String {
+pub fn label(id: &'static str, cx: &mut VisualTestContext) -> String {
     let label = |window: &mut Window| window.find(id).label().map(str::to_owned);
     cx.update(|window, _| label(window)).unwrap_or_default()
 }
@@ -213,7 +213,9 @@ fn the_files_that_go_together_come_together(cx: &mut TestAppContext) {
     let said = "Texture: oak, colour, normal, roughness";
     assert_eq!(label("part-texture", &mut cx), said);
     // The roughness is now the one of a picture. The metal is still a number.
-    let values = view.read_with(&cx, |view, _| view.trials.values(&view.parts.pieces()));
+    let values = view.read_with(&cx, |view, _| {
+        view.trials.values(&view.parts.pieces(), None)
+    });
     let values = values.unwrap();
     assert_eq!(
         (values.roughness.word, values.metallic.word),
@@ -271,7 +273,9 @@ fn a_pattern_of_a_metre_is_a_metre_long(cx: &mut TestAppContext) {
     }
     // Delete gives back what the model says.
     press("delete", &mut cx);
-    let values = view.read_with(&cx, |view, _| view.trials.values(&view.parts.pieces()));
+    let values = view.read_with(&cx, |view, _| {
+        view.trials.values(&view.parts.pieces(), None)
+    });
     let pattern = values.unwrap().pattern.expect("it wears a texture");
     assert_eq!(
         (pattern.word, pattern.is_changed),

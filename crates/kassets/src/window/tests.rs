@@ -3,6 +3,7 @@
 
 mod changes;
 mod glide;
+mod layers;
 mod parts;
 mod textures;
 

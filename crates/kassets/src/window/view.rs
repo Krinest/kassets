@@ -3,6 +3,7 @@
 mod changing;
 mod history;
 mod panel;
+mod stacking;
 mod texturing;
 
 use std::mem;
@@ -39,6 +40,7 @@ use crate::output::message_line;
 use changing::Changing;
 use history::Comparing;
 use panel::Panel;
+use stacking::Stacking;
 use texturing::Texturing;
 pub use texturing::Trouble;
 
@@ -107,6 +109,7 @@ pub struct ModelView {
     pub trials: Trials,
     panel: Panel,
     changing: Changing,
+    stacking: Stacking,
     texturing: Texturing,
     /// The model is seen as it was opened, as long as something holds it.
     comparing: Comparing,
@@ -186,6 +189,7 @@ impl ModelView {
             trials: Trials::default(),
             panel: Panel::new(window, cx),
             changing: Changing::new(cx),
+            stacking: Stacking::new(cx),
             texturing: Texturing::new(window, cx),
             comparing: Comparing::new(cx),
             click: None,
@@ -382,6 +386,7 @@ impl ModelView {
         self.page = None;
         self.is_gone = false;
         self.parts = Parts::default();
+        self.stacking.leave();
         self.trials.leave();
         self.comparing.release();
         self.outlined.0.clear();
@@ -453,7 +458,10 @@ impl ModelView {
             // What was pointed at was given back with the model before.
             match is_same {
                 true => self.try_again(cx),
-                false => self.shut_textures(cx),
+                false => {
+                    self.shut_textures(cx);
+                    self.stacking.leave();
+                }
             }
             cx.notify();
         }
@@ -726,8 +734,10 @@ impl ModelView {
             false => self.trials.looks(),
         };
         if let Some(looks) = looks {
-            let wrong = card.dress(id, self.folder.as_ref(), looks);
-            for trouble in self.texturing.troubles(wrong) {
+            let dressed = card.dress(id, self.folder.as_ref(), looks);
+            let troubles = self.texturing.troubles(dressed.wrong);
+            let missing = self.stacking.troubles(&model.file, dressed.missing);
+            for trouble in troubles.into_iter().chain(missing) {
                 cx.emit(trouble);
             }
         }
@@ -839,7 +849,10 @@ impl Render for ModelView {
         let picture = canvas(prepare, {
             let view = view.clone();
             move |bounds, overlay: Overlay, window, cx| {
-                view.update(cx, |this, cx| this.paint(bounds, window, cx));
+                view.update(cx, |this, cx| {
+                    this.paint(bounds, window, cx);
+                    this.wait_for_layers(window, cx);
+                });
                 #[cfg(test)]
                 view.update(cx, |this, _| this.said.clone_from(&overlay.said));
                 overlay.paint(bounds, window, cx);

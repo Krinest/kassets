@@ -4,7 +4,7 @@ use std::fs;
 
 use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
 
-use kassets_core::changes::{Changes, Said, Setting, Settings, Share, Target, Tint};
+use kassets_core::changes::{Changes, LayerChange, Said, Setting, Settings, Share, Target, Tint};
 use kassets_core::model::Material;
 use tempfile::TempDir;
 
@@ -50,7 +50,7 @@ fn hidden_count(view: &Entity<ModelView>, cx: &VisualTestContext) -> usize {
 
 /// What the controls show.
 fn values(view: &Entity<ModelView>, cx: &VisualTestContext) -> Values {
-    let values = view.read_with(cx, |view, _| view.trials.values(&view.parts.pieces()));
+    let values = view.read_with(cx, |view, _| view.trials.values(&view.parts.pieces(), None));
     values.expect("something is chosen")
 }
 
@@ -456,17 +456,17 @@ fn tried(with_textures: bool) -> (Trials, Arc<Tree>) {
 fn what_a_picture_gives_has_no_value() {
     let (mut trials, tree) = tried(true);
     let wood: Vec<_> = tree.pieces(LEFT_WOOD).collect();
-    let shown = trials.values(&wood).unwrap();
+    let shown = trials.values(&wood, None).unwrap();
     let words = [shown.tint.word, shown.roughness.word, shown.metallic.word];
     assert_eq!(words, [Some("texture"), Some("texture"), None]);
     assert_eq!(shown.roughness.opened, None);
     let all: Vec<_> = tree.pieces(0).collect();
-    let word = trials.values(&all).unwrap().roughness.word;
+    let word = trials.values(&all, None).unwrap().roughness.word;
     assert_eq!(word, Some("mixed"));
 
-    let rough = Change::Done(Setting::Roughness(half()));
-    trials.change(rough, || vec![Target::Material("Wood".into())]);
-    let shown = trials.values(&wood).unwrap().roughness;
+    let rough = Change::Done(LayerChange::Setting(Setting::Roughness(half())));
+    trials.change(rough, None, || vec![Target::Material("Wood".into())]);
+    let shown = trials.values(&wood, None).unwrap().roughness;
     assert_eq!((shown.word, shown.is_changed), (None, true));
 }
 
@@ -490,19 +490,19 @@ fn what_is_shown_again_shows_nothing_else() {
 fn a_gesture_that_is_given_up_leaves_nothing() {
     let (mut trials, _) = tried(false);
     let targets = || vec![wood_of("frame/left")];
-    let going = Setting::Tint(Said::To(Tint([10, 20, 30])));
-    trials.change(Change::Going(going.clone()), targets);
+    let going = LayerChange::Setting(Setting::Tint(Said::To(Tint([10, 20, 30]))));
+    trials.change(Change::Going(going.clone()), None, targets);
     trials.settle();
     assert!(!trials.changes().is_empty());
-    trials.change(Change::GivenUp, targets);
+    trials.change(Change::GivenUp, None, targets);
     assert!(trials.changes().is_empty());
     assert!(trials.travel(Way::Undo).is_none());
 
     // What was chosen since is not changed by what began before, and another control is another
     // step.
-    trials.change(Change::Going(going), targets);
-    let rough = Setting::Roughness(half());
-    trials.change(Change::Done(rough), || vec![wood_of("frame/right")]);
+    trials.change(Change::Going(going), None, targets);
+    let rough = LayerChange::Setting(Setting::Roughness(half()));
+    trials.change(Change::Done(rough), None, || vec![wood_of("frame/right")]);
     let changes = trials.changes();
     assert!(changes.get(&wood_of("frame/left")).tint.is_some());
     assert_eq!(changes.get(&wood_of("frame/right")).tint, None);
@@ -747,13 +747,14 @@ fn what_a_step_changes_is_chosen(cx: &mut TestAppContext) {
 fn undoing_ends_the_gesture_under_way() {
     let (mut trials, _) = tried(false);
     let targets = || vec![wood_of("frame/left")];
-    trials.change(Change::Going(Setting::Metallic(half())), targets);
+    let metal = LayerChange::Setting(Setting::Metallic(half()));
+    trials.change(Change::Going(metal.clone()), None, targets);
     assert!(trials.history().can_undo);
     assert!(trials.travel(Way::Undo).is_some());
     assert!(trials.changes().is_empty());
 
     // What the hand says next is another gesture, and one step.
-    trials.change(Change::Done(Setting::Metallic(half())), targets);
+    trials.change(Change::Done(metal), None, targets);
     assert_eq!(trials.changes(), of([(wood_of("frame/left"), is_metal())]));
     assert!(trials.travel(Way::Undo).is_some());
     assert!(trials.travel(Way::Undo).is_none());
