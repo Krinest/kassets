@@ -982,8 +982,8 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         worn = window.shot(f"variant-second{theme}")
 
         click(mouse, pill, over)
-        # The small pictures are made meanwhile.
-        time.sleep(8)
+        # The small pictures are made meanwhile, one after the other.
+        time.sleep(20)
         window.glance(f"variant-list{theme}")
         drawn_by("the variant pointed at", lambda: mouse.move(pill - 100, rows[1]))
         time.sleep(2)
@@ -1004,6 +1004,7 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         time.sleep(1)
         window.key("z", "ctrl")
         until("the variant as it was", 20, lambda: now() == before)
+        window.shot(f"variant-undone{theme}")
         window.is_idle()
 
         screen(environment, 1100, 700, 1)
