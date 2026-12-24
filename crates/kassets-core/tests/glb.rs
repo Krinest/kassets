@@ -7,7 +7,7 @@ use std::{env, fs};
 
 use image::codecs::png::PngEncoder;
 use image::codecs::tga::TgaEncoder;
-use image::{ExtendedColorType, ImageEncoder, ImageFormat, Rgba16Image};
+use image::{ExtendedColorType, ImageBuffer, ImageEncoder, ImageFormat, Rgba};
 use kassets_core::glam::{Affine2, Mat4, Quat, Vec2, Vec3};
 use kassets_core::glb::{self, Options, Pictures, WriteError, Written};
 use kassets_core::model::{
@@ -16,6 +16,8 @@ use kassets_core::model::{
 use kassets_core::{Folder, Limits, read_model};
 use serde_json::Value;
 use tempfile::TempDir;
+
+type Rgba16Image = ImageBuffer<Rgba<u16>, Vec<u16>>;
 
 const INSIDE: Options = Options {
     pictures: Pictures::Inside,
