@@ -1,6 +1,7 @@
 //! The view, driven by a false mouse in a window of GPUI that has no screen. The pictures are real
 //! ones: they are drawn by a device of their own, in textures of the format of the window's.
 
+mod changes;
 mod parts;
 
 use std::cell::{Cell, RefCell};
@@ -8,8 +9,8 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use clap::Parser;
@@ -20,8 +21,10 @@ use gpui_kit::{
     Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, PlatformInput,
     Point, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, Window, point, px, size,
 };
+use kassets_core::changes::Places;
+use kassets_core::facts::Facts;
 use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::{Folder, Limits, read_model};
+use kassets_core::{Folder, Limits, Reading, read_model};
 use kassets_render::{
     Beside, COLOR_FORMAT, Camera, Driver, EyeLevel, Gpu, Light, Picture, Prepared, Renderer,
     Request, View, Viewpoint,
@@ -32,6 +35,7 @@ use super::controls::{CONTROLS, Mouse, With};
 use super::pose::{Act, Moment, Pose};
 use super::said::{Model, Page};
 use super::shared::{Draw, Shared, Shown};
+use super::trials::Opened;
 use super::view::{Current, ModelView};
 use crate::{Cli, Command, inspect, render};
 
@@ -154,12 +158,26 @@ fn chair() -> Prepared {
     placed(1.0, Vec3::ZERO)
 }
 
+/// What the chair can be changed by, wherever it is.
+static OPENED: LazyLock<Arc<Opened>> = LazyLock::new(|| {
+    let folder = Folder::open(demo()).unwrap();
+    let file = demo().join("chair_simple.glb");
+    let reading = read_model(&folder, &file, &Limits::default()).unwrap();
+    opened(&reading, &folder)
+});
+
+fn opened(reading: &Reading, folder: &Folder) -> Arc<Opened> {
+    let facts = Facts::of(Path::new("model.glb"), reading, folder).unwrap();
+    Arc::new(Opened::of(Arc::new(Places::of(&reading.model)), &facts))
+}
+
 fn named(prepared: Prepared) -> Model {
     Model {
         name: "chair".into(),
         file: "chair.glb".into(),
         ready: Arc::new(prepared),
         parts: Arc::default(),
+        opened: OPENED.clone(),
         notice: None,
     }
 }

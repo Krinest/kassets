@@ -211,7 +211,11 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
         textures: Vec::new(),
         findings: vec![finding],
     };
-    Ready { prepared, facts }
+    Ready {
+        prepared,
+        facts,
+        places: Arc::new(Places::of(&Model::default())),
+    }
 }
 
 #[test]
