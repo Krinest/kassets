@@ -16,9 +16,16 @@
 //! as it was.
 //!
 //! Neither are the layers: those of all these places add up, in the same order, the widest under.
+//!
+//! # A model exported again
+//!
+//! A change finds its place by names. [`lost()`] tells the parts that are not there any more and those
+//! that may be them, and a [`Giving`] gives one to another.
 
+mod given;
 mod layers;
 mod looks;
+mod lost;
 pub mod text;
 mod trial;
 mod worn;
@@ -29,8 +36,10 @@ use std::fmt;
 
 use glam::Vec3;
 
+pub use given::Giving;
 pub use layers::{Layer, LayerChange, LayerId, LayerLook, Layers, MOST_LAYERS, Mask};
 pub use looks::{Look, Looks, Piece, Places};
+pub use lost::{Likely, Lost, MOST_LIKELY, Reason, lost};
 pub use trial::Trial;
 pub use worn::{TextureFile, Worn};
 
@@ -49,6 +58,28 @@ pub enum Target {
         object: String,
         material: String,
     },
+}
+
+impl Target {
+    /// Its object and its material.
+    fn names(&self) -> (Option<&str>, Option<&str>) {
+        match self {
+            Self::Model => (None, None),
+            Self::Material(material) => (None, Some(material)),
+            Self::Object(object) => (Some(object), None),
+            Self::MaterialOf { object, material } => (Some(object), Some(material)),
+        }
+    }
+
+    /// None without a name.
+    fn of_names(object: Option<String>, material: Option<String>) -> Option<Self> {
+        Some(match (object, material) {
+            (Some(object), Some(material)) => Self::MaterialOf { object, material },
+            (Some(object), None) => Self::Object(object),
+            (None, Some(material)) => Self::Material(material),
+            (None, None) => return None,
+        })
+    }
 }
 
 /// A colour as it is seen: sRGB, eight bits for each of red, green and blue. It takes the place of

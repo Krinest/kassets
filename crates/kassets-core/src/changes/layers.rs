@@ -16,7 +16,7 @@ pub const MOST_LAYERS: usize = 5;
 
 /// How many layers a place gives, and a piece holds, hidden ones included: far more than a hand
 /// puts. What is over it is kept with the changes and is not looked at.
-const MOST_HELD: usize = 64;
+pub(super) const MOST_HELD: usize = 64;
 
 /// What tells a layer from the others, whatever its name. It stays the same in the text. One that
 /// was removed is not used again while the trial lasts.

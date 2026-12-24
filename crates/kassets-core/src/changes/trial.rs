@@ -21,7 +21,7 @@ type Step = BTreeMap<Target, (Whole, Whole)>;
 /// when the model is read again, with the [`Places`] of the new one.
 #[derive(Clone, Debug, Default)]
 pub struct Trial {
-    changes: Changes,
+    pub(super) changes: Changes,
     /// What each place touched by the gesture under way said before it.
     gesture: Option<BTreeMap<Target, Whole>>,
     done: VecDeque<Step>,
@@ -250,7 +250,7 @@ impl Trial {
         true
     }
 
-    fn in_one_step(&mut self, change: impl FnOnce(&mut Self)) {
+    pub(super) fn in_one_step(&mut self, change: impl FnOnce(&mut Self)) {
         let alone = self.gesture.is_none();
         if alone {
             self.begin();
@@ -272,7 +272,7 @@ impl Trial {
     }
 
     /// The only way the changes are written during a gesture.
-    fn put_whole(&mut self, target: Target, whole: Whole) {
+    pub(super) fn put_whole(&mut self, target: Target, whole: Whole) {
         let was = self.changes.whole(&target);
         if was == whole {
             return;

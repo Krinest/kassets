@@ -5,6 +5,8 @@
 //! All of it asks the disk, and is for the background.
 
 mod copies;
+mod given;
+mod moved;
 
 use std::ffi::OsStr;
 use std::fmt;
@@ -20,10 +22,12 @@ use unicode_normalization::UnicodeNormalization;
 use crate::changes::Changes;
 use crate::changes::text::{self, TextError, Unknown, VERSION, VERSION_KEY, Wrong};
 use crate::folder::FolderError;
-use crate::{Folder, content, project, toml_text, trials};
+use crate::{Folder, content, project, trials};
 
 pub use copies::TEXTURES;
 pub(crate) use copies::is_copy;
+pub use given::{GiveError, Given, Holder, Losses};
+pub use moved::Found;
 
 /// Where all that Kassets keeps in a project is, but `kassets.toml`.
 const FOLDER: &str = "kassets";
@@ -37,7 +41,10 @@ const NAME: &str = "name";
 const MODEL: &str = "model";
 /// The number of the content of its model, when it was kept.
 const CONTENT: &str = "content";
-const OWN: [&str; 3] = [NAME, MODEL, CONTENT];
+/// The bytes of the file of its model then. It tells without reading them the models that are not
+/// this one.
+const SIZE: &str = "size";
+const OWN: [&str; 4] = [NAME, MODEL, CONTENT, SIZE];
 
 /// The characters of a name.
 pub const LONGEST_NAME: usize = 120;
@@ -75,6 +82,8 @@ pub struct Variant {
     pub model: PathBuf,
     /// The number of the content of the model, when the variant was kept.
     pub content: Option<String>,
+    /// The bytes of its file then.
+    pub size: Option<u64>,
     /// The pictures go from the opened folder.
     pub changes: Changes,
     /// What is left out of the changes, and of the file once they are kept over.
@@ -104,6 +113,7 @@ pub struct Summary {
     /// The whole path of its model.
     pub model: PathBuf,
     pub content: Option<String>,
+    pub size: Option<u64>,
     /// Whether the model is at this path.
     pub is_there: bool,
     /// Another variant of this model has the same name: they came from two branches.
@@ -170,6 +180,17 @@ impl From<TextError> for VariantError {
         Self::Text(error)
     }
 }
+
+/// What a variant says of itself, once it is understood.
+struct Heading {
+    name: String,
+    model: PathBuf,
+    content: Option<String>,
+    size: Option<u64>,
+}
+
+/// The number of the content of a model, and the bytes of its file.
+type Content = (Option<String>, Option<u64>);
 
 impl Variants {
     /// Those of the project the opened folder is in: see [`project::root_of`]. Nothing is written.
@@ -278,13 +299,14 @@ impl Variants {
     pub fn keep_over(&self, variant: &Variant, changes: &Changes) -> Result<Variant, VariantError> {
         self.is_as_read(variant)?;
         let content = match self.project.locate(&variant.model) {
-            Err(FolderError::NotFound) => variant.content.clone(),
-            real => Some(self.content_of(&real.map_err(VariantError::Model)?)?),
+            Err(FolderError::NotFound) => (variant.content.clone(), variant.size),
+            real => self.content_of(&real.map_err(VariantError::Model)?)?,
         };
         self.or_no_folder(|| {
             let kept = self.with_copies(&changes.rebased(&self.opened, &self.root))?;
             let before = variant.changes.rebased(&self.opened, &self.root);
-            if kept == before && content == variant.content {
+            let is_same = content.0 == variant.content && content.1 == variant.size;
+            if kept == before && is_same {
                 return Ok(variant.clone());
             }
             let text = self.text(
@@ -353,7 +375,7 @@ impl Variants {
     ) -> Result<Variant, VariantError> {
         let name = name_of(name).ok_or(VariantError::NotAName)?;
         let model = self.project.locate(model).map_err(VariantError::Model)?;
-        let content = Some(self.content_of(&model)?);
+        let content = self.content_of(&model)?;
         self.or_no_folder(|| {
             let changes = self.with_copies(&changes.rebased(&self.opened, &self.root))?;
             let text = self.text(&name, &model, &content, &changes, like)?;
@@ -361,8 +383,10 @@ impl Variants {
         })
     }
 
-    fn content_of(&self, model: &Path) -> Result<String, VariantError> {
-        content::of_model(&self.project, model).map_err(VariantError::Model)
+    fn content_of(&self, model: &Path) -> Result<Content, VariantError> {
+        let content = content::of_model(&self.project, model).map_err(VariantError::Model)?;
+        let size = fs::metadata(model)?.len();
+        Ok((Some(content), Some(size)))
     }
 
     /// The text of a variant, with the paths of the pictures from the project.
@@ -370,13 +394,16 @@ impl Variants {
         &self,
         name: &str,
         model: &Path,
-        content: &Option<String>,
+        content: &Content,
         changes: &Changes,
         like: Option<&Variant>,
     ) -> Result<String, VariantError> {
         let model = self.path_in(model).ok_or(VariantError::NotUtf8)?;
-        let mut own = vec![(NAME, name), (MODEL, model.as_str())];
-        own.extend(content.as_ref().map(|content| (CONTENT, content.as_str())));
+        let mut own = vec![
+            (NAME, text::on_one_line(name)),
+            (MODEL, text::on_one_line(&model)),
+        ];
+        own.extend(values_of(content));
         let nothing = Unknown::default();
         let unknown = like.map_or(&nothing, |like| &like.unknown);
         let text = text::write_whole(changes, unknown, &own)?;
@@ -459,13 +486,13 @@ impl Variants {
 
     fn understood(&self, file: &str, bytes: Vec<u8>) -> Result<Variant, VariantError> {
         let read = trials::read(&bytes)?;
-        let said = OWN.map(|key| read.unknown.own(key).map(str::to_owned));
-        let (name, model, content) = self.own(said)?;
+        let own = self.heading(|key| read.unknown.item(key))?;
         Ok(Variant {
             file: file.to_owned(),
-            name,
-            model,
-            content,
+            name: own.name,
+            model: own.model,
+            content: own.content,
+            size: own.size,
             changes: read.changes.rebased(&self.root, &self.opened),
             wrong: read.wrong,
             number: text::number_of(&read.changes),
@@ -474,12 +501,11 @@ impl Variants {
         })
     }
 
-    /// The name, the model and the content, from what is written of them.
-    fn own(
-        &self,
-        said: [Option<String>; 3],
-    ) -> Result<(String, PathBuf, Option<String>), TextError> {
-        let [name, model, content] = said;
+    /// What a variant says of itself, from what is written under each key.
+    fn heading<'a>(&self, item: impl Fn(&str) -> Option<&'a Item>) -> Result<Heading, TextError> {
+        let [name, model, content] =
+            [NAME, MODEL, CONTENT].map(|key| Some(item(key)?.as_str()?.to_owned()));
+        let size = item(SIZE).and_then(Item::as_integer);
         let wrong = |what: &str| TextError::NotUnderstood(what.to_owned());
         let name = name.and_then(|name| name_of(&name));
         let name = name.ok_or_else(|| wrong("`name` is not a name on one line"))?;
@@ -489,31 +515,36 @@ impl Variants {
         };
         let model = model.filter(is_inside);
         let model = model.ok_or_else(|| wrong("`model` is not a path from the project"))?;
-        Ok((name, self.root().join(model), content))
+        Ok(Heading {
+            name,
+            model: self.root().join(model),
+            content,
+            size: size.and_then(|size| u64::try_from(size).ok()),
+        })
     }
 
     fn summary(&self, path: &Path) -> Result<Summary, VariantError> {
         let file = path.file_stem().and_then(OsStr::to_str);
         let file = file.ok_or(VariantError::NotUtf8)?;
         let bytes = head_of(path)?;
-        let said = match first_lines(&bytes)? {
-            Some(said) => said,
+        let own = match first_lines(&bytes)? {
+            Some(document) => self.heading(|key| document.get(key))?,
             // Put in another order by hand: all of it is read, when it is not large.
             None if (bytes.len() as u64) < HEAD => {
                 let read = trials::read(&bytes)?;
-                OWN.map(|key| read.unknown.own(key).map(str::to_owned))
+                self.heading(|key| read.unknown.item(key))?
             }
             None => {
                 let what = "`name` and `model` are not in its first lines";
                 return Err(TextError::NotUnderstood(what.to_owned()).into());
             }
         };
-        let (name, model, content) = self.own(said)?;
         Ok(Summary {
             file: file.to_owned(),
-            name,
-            model,
-            content,
+            name: own.name,
+            model: own.model,
+            content: own.content,
+            size: own.size,
             is_there: false,
             has_twin: false,
         })
@@ -586,14 +617,26 @@ fn name_of(text: &str) -> Option<String> {
 /// The text of a variant once its name is another one, and that name. No other byte changes.
 fn renamed(variant: &Variant, name: &str) -> Result<(String, String), VariantError> {
     let name = name_of(name).ok_or(VariantError::NotAName)?;
-    let not_found = || TextError::NotUnderstood("`name` has no place in it".to_owned());
-    let text = str::from_utf8(&variant.bytes).map_err(|_| not_found())?;
-    let document = toml_text::parse(text).map_err(|_| TextError::NoThread)?;
-    let place = document.get(NAME).and_then(Item::as_value);
-    let place = place.and_then(Value::span).ok_or_else(not_found)?;
-    let mut new = text.to_owned();
-    new.replace_range(place, text::on_one_line(&name).to_string().trim());
+    let new = with_values(variant, &[(NAME, text::on_one_line(&name))])?;
     Ok((name, new))
+}
+
+/// The text of a variant with other values under some of its own keys. The first one is there.
+fn with_values(variant: &Variant, own: &[(&str, Value)]) -> Result<String, TextError> {
+    let text = str::from_utf8(&variant.bytes);
+    let text = text.map_err(|_| TextError::NotUnderstood("it is not UTF-8".to_owned()))?;
+    text::with_values(text, own)
+}
+
+/// What is written of the content of a model.
+fn values_of(content: &Content) -> impl Iterator<Item = (&'static str, Value)> {
+    let (content, size) = content;
+    let size = size.and_then(|size| i64::try_from(size).ok());
+    let content = content.as_deref().map(text::on_one_line);
+    let content = content.map(|content| (CONTENT, content));
+    content
+        .into_iter()
+        .chain(size.map(|size| (SIZE, size.into())))
 }
 
 /// The letters and the digits of a name, without accents, for the name of a file.
@@ -645,7 +688,7 @@ fn head_of(path: &Path) -> Result<Vec<u8>, VariantError> {
 
 /// What the file says of itself, when it is in its first lines as Kassets writes it. The changes
 /// are not looked at. None when only reading it all can tell.
-fn first_lines(bytes: &[u8]) -> Result<Option<[Option<String>; 3]>, TextError> {
+fn first_lines(bytes: &[u8]) -> Result<Option<DocumentMut>, TextError> {
     let mut kept = String::new();
     for line in bytes.split(|byte| *byte == b'\n') {
         let line = str::from_utf8(line).unwrap_or("?").trim();
@@ -666,20 +709,18 @@ fn first_lines(bytes: &[u8]) -> Result<Option<[Option<String>; 3]>, TextError> {
                 _ => return Ok(None),
             }
         }
-        // Texts on one line alone go to the parser: they have nothing inside each other.
+        // Texts on one line and whole numbers alone go to the parser: they have nothing inside each
+        // other.
+        let is_number = key == SIZE && value.bytes().all(|byte| byte.is_ascii_digit());
         let is_text = value.starts_with(['"', '\'']);
         let is_long = value.starts_with("\"\"\"") || value.starts_with("'''");
-        if !OWN.contains(&key) || !is_text || is_long {
+        if !OWN.contains(&key) || !(is_text || is_number) || is_long {
             return Ok(None);
         }
         kept.push_str(line);
         kept.push('\n');
     }
-    let Ok(document) = kept.parse::<DocumentMut>() else {
-        return Ok(None);
-    };
-    let said = |key: &str| Some(document.get(key)?.as_str()?.to_owned());
-    Ok(Some(OWN.map(said)))
+    Ok(kept.parse().ok())
 }
 
 #[cfg(test)]

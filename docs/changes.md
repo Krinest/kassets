@@ -53,7 +53,7 @@ nothing is kept, and waits. A new order of the file changes nothing, except betw
 same name in the same parent: `leg` and `leg#2` are told apart by their order alone, so two of them
 that are swapped swap their changes, and one that is taken away gives its changes to the next.
 An object that is renamed or put in another one leaves its changes behind. Different names are what
-saves from it.
+saves from it, and the changes can be [given](#a-part-that-is-gone) to the new one.
 
 ## The settings
 
@@ -180,6 +180,37 @@ objects that speak for themselves as a whole. The last gesture is always seen, a
 without knowing in which order things were done.
 
 What changes nothing is not kept: a setting back at what the model says leaves nothing.
+
+## A part that is gone
+
+The changes that find nothing are told together, for all the variants and all the trials of the
+model: the part, what was set on it in each, and the parts that may be it. Nothing is given without
+being asked.
+
+**The parts that may be it** are parts that nothing was changed on. The model of before is not there,
+so only the names and the materials are looked at. The likeliest is first:
+
+1. the same name elsewhere in the tree, in what held it if that is still there. Of several, those
+   whose path ends with the most names alike. The case, the separators and the zeros before a number
+   do not count: `Seat.001` and `seat_1` are alike;
+2. in the same place, a name that starts with the whole of the other: `seat` and `seat_01`, or
+   `seat_left` and `seat_right` for one that was split;
+3. when no name is like it, the only one that wears the same material;
+4. else, the only one of the same place.
+
+A material is looked for in the same way, by its name, then as the only one left. More than four parts
+that nothing tells from each other are none, and often nothing is like it: nothing is then said. When
+two parts that are gone may be the same one, it is said too.
+
+**A part that is given** has another name in the changes, and nothing else is different:
+
+- What was inside it follows, where the new one holds the same. When the two paths end with the same
+  names and what held the part is gone too, it is what held it that was renamed: all that was inside
+  follows. An object whose root was renamed is given back in one gesture.
+- A material that is given is given on every object.
+- **What the new part says already stays**, and the rest is added. Its layers stay over those that are
+  given. What both say otherwise is not dropped: it stays on the part that is gone, and still waits.
+- What is not known follows its part, also when it is in `on`.
 
 ## How it is written
 
