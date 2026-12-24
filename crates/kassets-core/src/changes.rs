@@ -371,6 +371,20 @@ impl Changes {
         }
     }
 
+    /// The pictures of all the textures that are worn, by the layers too.
+    pub(crate) fn pictures(&self) -> impl Iterator<Item = &TextureFile> {
+        let settings = self.by_target.values().flat_map(|whole| {
+            let of_layers = whole.layers.list.iter().map(|it| &it.settings);
+            of_layers.chain([&whole.settings])
+        });
+        let worn = settings.filter_map(|settings| settings.texture.as_ref());
+        worn.filter_map(|said| match said {
+            Said::To(worn) => Some(worn.files().values()),
+            Said::AsOpened => None,
+        })
+        .flatten()
+    }
+
     /// The same, for whoever opens the folder `to`, when the paths of the pictures go from the
     /// folder `from`. Both are whole.
     pub(crate) fn rebased(&self, from: &str, to: &str) -> Self {

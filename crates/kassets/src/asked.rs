@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
-use kassets_core::changes::{Changes, Known, Places};
+use kassets_core::changes::{Changes, Choices, Given, Known, Places};
 use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
 use kassets_core::variants::Variant;
 use kassets_core::{Folder, Limits, Reading};
-use kassets_script::Sleeping;
+use kassets_script::{Chosen, Sleeping};
 
 use crate::inspect::{open, read};
 use crate::output::{self, Failure};
@@ -27,6 +27,9 @@ pub struct Making {
     /// With a script, how round what is round is made [default: fine]
     #[arg(long)]
     detail: Option<DetailName>,
+    /// The settings that a record gives. Those that were typed come over them.
+    #[arg(skip)]
+    given: Choices,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -44,6 +47,31 @@ fn setting(text: &str) -> Result<(String, String), String> {
 }
 
 impl Making {
+    /// What a record says: nobody typed it.
+    pub fn of(given: Choices, detail: Detail) -> Self {
+        Self {
+            settings: Vec::new(),
+            detail: Some(match detail {
+                Detail::Fine => DetailName::Fine,
+                Detail::Light => DetailName::Light,
+            }),
+            given,
+        }
+    }
+
+    /// The settings that were given and typed, as the script understood them.
+    pub fn given(&self, all: &[Chosen]) -> Choices {
+        let names: Vec<&str> = all.iter().map(|it| it.setting.name.as_str()).collect();
+        let mut given = self.given.clone();
+        for chosen in all {
+            let name = chosen.setting.name.as_str();
+            if self.settings.iter().any(|(typed, _)| typed == name) {
+                given.put(name, Some(chosen.value.clone()), &names);
+            }
+        }
+        given
+    }
+
     /// Apart from the script, which says what its settings take.
     fn check(&self, model: &Path) -> Result<(), Failure> {
         let is_given = |given: bool, option: &str| {
@@ -68,11 +96,18 @@ impl Making {
         Ok(())
     }
 
+    fn named(&self) -> BTreeMap<String, Given> {
+        let given = self.given.iter();
+        given
+            .map(|(name, value)| (name.to_owned(), value.clone()))
+            .collect()
+    }
+
     fn typed(&self) -> BTreeMap<String, String> {
         self.settings.iter().cloned().collect()
     }
 
-    fn detail(&self) -> Detail {
+    pub fn detail(&self) -> Detail {
         match self.detail {
             None | Some(DetailName::Fine) => Detail::Fine,
             Some(DetailName::Light) => Detail::Light,
@@ -106,34 +141,45 @@ pub struct Opened {
     pub known: Known,
     /// The files a script used, itself included. Those of a file are in its model.
     pub used: Vec<PathBuf>,
+    /// Those a script looked for, and that are not there.
+    pub missing: Vec<PathBuf>,
+    /// All the settings of a script, with their values.
+    pub settings: Vec<Chosen>,
 }
 
 impl Asked<'_> {
     /// What is not right in the changes is said on the error output, and is no failure.
     pub fn open(&self, limits: &Limits) -> Result<Opened, Failure> {
         self.making.check(self.model)?;
-        if !is_script(self.model) {
-            let (folder, real) = open(self.model, self.folder)?;
-            let (reading, _) = read(&folder, self.model, &real, limits)?;
-            let (variant, changes) = self.changes(&folder, &real)?;
-            return Ok(Opened {
-                folder,
-                real,
-                reading,
-                variant,
-                changes,
-                known: Known::default(),
-                used: Vec::new(),
-            });
+        if is_script(self.model) {
+            return self.open_script(&Script::named(self.model, self.folder)?);
         }
-        let script = Script::named(self.model, self.folder)?;
+        let (folder, real) = open(self.model, self.folder)?;
+        let (reading, _) = read(&folder, self.model, &real, limits)?;
+        let (variant, changes) = self.changes(&folder, &real)?;
+        Ok(Opened {
+            folder,
+            real,
+            reading,
+            variant,
+            changes,
+            known: Known::default(),
+            used: Vec::new(),
+            missing: Vec::new(),
+            settings: Vec::new(),
+        })
+    }
+
+    /// The same for the script that `model` names, when it is known already.
+    pub fn open_script(&self, script: &Script) -> Result<Opened, Failure> {
+        self.making.check(self.model)?;
         let (folder, real) = (script.folder().clone(), script.path().to_owned());
         let (variant, changes) = self.changes(&folder, &real)?;
         let asked = kassets_script::Asked {
             kept: changes.choices().clone(),
+            settings: self.making.named(),
             typed: self.making.typed(),
             detail: self.making.detail(),
-            ..Default::default()
         };
         let made = script.run(&asked);
         let (made, files) = made.map_err(|error| script.failure(error))?;
@@ -150,6 +196,8 @@ impl Asked<'_> {
             changes,
             known,
             used: files.scripts.into_iter().chain(files.textures).collect(),
+            missing: files.missing,
+            settings: made.settings,
         })
     }
 

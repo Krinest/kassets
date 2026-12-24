@@ -6,6 +6,7 @@ mod checks;
 mod content;
 pub mod coordinates;
 pub mod export;
+pub mod exports;
 pub mod eyes;
 pub mod facts;
 mod fbx;
