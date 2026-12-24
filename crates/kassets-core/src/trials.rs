@@ -222,11 +222,7 @@ impl Trials {
     }
 
     fn file_of(&self, model: &str) -> PathBuf {
-        // FNV-1a on 64 bits: the same on every machine and in every version.
-        let number = model.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
-        self.folder.join(format!("{number:016x}.toml"))
+        self.folder.join(own_file::named_after(model))
     }
 
     /// Another window may have done it, and written a new one since: that one is found.
@@ -244,14 +240,8 @@ impl Trials {
             Err(TrialError::Text(why)) if is_damage(&why) => why,
             found => return Ok((found?, None)),
         };
-        let mut file = path.with_added_extension("damaged");
-        let mut round = 1;
-        while fs::symlink_metadata(&file).is_ok() {
-            round += 1;
-            file = path.with_added_extension(format!("damaged-{round}"));
-        }
-        match fs::rename(path, &file) {
-            Ok(()) => Ok((None, Some(SetAside { why, file }))),
+        match own_file::rename_aside(path) {
+            Ok(file) => Ok((None, Some(SetAside { why, file }))),
             Err(error) => Err(TrialError::NotSetAside(why, error)),
         }
     }

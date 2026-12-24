@@ -6,8 +6,8 @@
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::path::Path;
-use std::{fmt, thread};
 
 use toml_edit::{Array, ArrayOfTables, Decor, DocumentMut, InlineTable, Item, Table, Value};
 
@@ -16,6 +16,7 @@ use super::{
     TextureFile, Tint, Worn,
 };
 use crate::Role;
+use crate::toml_text::{self, Refused};
 
 /// The version written. It is raised when what is known here changes its meaning, and only then:
 /// what is added is kept by who does not know it.
@@ -59,12 +60,6 @@ const ELSEWHERE: &str = "elsewhere";
 /// hundred times more.
 pub const MOST_BYTES: usize = 8 << 20;
 
-/// Values inside each other: far more than any file has, and few enough to go through.
-const DEEPEST: usize = 200;
-
-/// Room for the deepest text the parser lets through, some six thousand values.
-const STACK: usize = 64 << 20;
-
 /// Why a text is not read, or not written. A file whose text is not read is to be left as it is.
 #[derive(Debug, PartialEq, Eq)]
 pub enum TextError {
@@ -73,7 +68,8 @@ pub enum TextError {
     Newer(i64),
     /// What is wrong in it.
     NotUnderstood(String),
-    /// Nothing is said of the text: the system gives no thread to read it.
+    /// Nothing is said of the text: the system gives no thread to read it, or that thread did not
+    /// end.
     NoThread,
 }
 
@@ -140,7 +136,17 @@ pub fn read(text: &str) -> Result<Read, TextError> {
     if text.len() > MOST_BYTES {
         return Err(TextError::TooLarge);
     }
-    let mut document = parse(text)?;
+    let document = toml_text::parse(text).map_err(|refused| match refused {
+        Refused::NotToml(error) => {
+            let before = error.span().and_then(|at| text.get(..at.start));
+            let line = before.map_or(0, |before| before.matches('\n').count()) + 1;
+            let what = error.message().lines().next().unwrap_or("not TOML");
+            TextError::NotUnderstood(format!("line {line}: {what}"))
+        }
+        Refused::TooDeep => TextError::NotUnderstood(refused.to_string()),
+        Refused::NotRead(_) => TextError::NoThread,
+    })?;
+    let mut document = document.into_mut();
     let not_understood = |what: &str| TextError::NotUnderstood(what.to_owned());
     match document.get(VERSION_KEY).map(Item::as_integer) {
         None | Some(Some(VERSION)) => {}
@@ -368,51 +374,6 @@ fn layer_table(layer: &Layer, mut table: Table) -> Table {
 fn number(id: LayerId) -> Value {
     // One that a text cannot hold is not made.
     i64::try_from(id.get()).unwrap_or(i64::MAX).into()
-}
-
-/// The parser takes eighty lists inside each other, and eighty names for each key in them: enough
-/// for the stack of a usual thread to end before they do.
-fn parse(text: &str) -> Result<DocumentMut, TextError> {
-    let not_understood = |what: &str| TextError::NotUnderstood(what.to_owned());
-    let work = || {
-        let document: DocumentMut = text.parse().map_err(|error: toml_edit::TomlError| {
-            let before = error.span().and_then(|at| text.get(..at.start));
-            let line = before.map_or(0, |before| before.matches('\n').count()) + 1;
-            let what = error.message().lines().next().unwrap_or("not TOML");
-            TextError::NotUnderstood(format!("line {line}: {what}"))
-        })?;
-        if depth(document.as_item()) > DEEPEST {
-            return Err(not_understood("too many values are inside each other"));
-        }
-        Ok(document)
-    };
-    thread::scope(|scope| {
-        let thread = thread::Builder::new().stack_size(STACK);
-        let thread = thread.spawn_scoped(scope, work);
-        let thread = thread.map_err(|_| TextError::NoThread)?;
-        let read = thread.join();
-        read.unwrap_or_else(|_| Err(not_understood("the parser failed")))
-    })
-}
-
-fn depth(item: &Item) -> usize {
-    let of_table = |table: &Table| table.iter().map(|(_, item)| depth(item)).max();
-    1 + match item {
-        Item::None => None,
-        Item::Value(value) => return depth_of_value(value),
-        Item::Table(table) => of_table(table),
-        Item::ArrayOfTables(list) => list.iter().filter_map(of_table).max(),
-    }
-    .unwrap_or(0)
-}
-
-fn depth_of_value(value: &Value) -> usize {
-    1 + match value {
-        Value::Array(list) => list.iter().map(depth_of_value).max(),
-        Value::InlineTable(table) => table.iter().map(|(_, it)| depth_of_value(it)).max(),
-        _ => None,
-    }
-    .unwrap_or(0)
 }
 
 /// So that tables are written in the order they are in here, and not where they were read.

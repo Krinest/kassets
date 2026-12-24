@@ -67,6 +67,19 @@ impl OpenTabs {
         tab.map(|tab| &tab.row)
     }
 
+    /// The tabs of the models, from left to right.
+    pub fn models(&self) -> impl Iterator<Item = (Id, &Row)> {
+        self.models.iter().map(|tab| (tab.id, &tab.row))
+    }
+
+    /// The model of each tab, by the last time it was shown. None for the library.
+    pub fn used(&self) -> impl Iterator<Item = Option<&Row>> {
+        self.used.iter().map(|id| {
+            let tab = self.models.iter().find(|tab| tab.id == *id);
+            tab.map(|tab| &tab.row)
+        })
+    }
+
     /// The tab of a model.
     pub fn of(&self, path: &Path) -> Option<Id> {
         let tab = self.models.iter().find(|tab| tab.row.place.path == path);

@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 
 use super::{Library, Page, text};
+use crate::output::shown;
 use crate::window::choice::How;
 use crate::window::rows::ALONE;
 use crate::window::tabs::LIBRARY;
@@ -27,8 +28,8 @@ pub struct Finding {
     pub(super) input: Entity<InputState>,
     /// The field takes the keyboard, with what it holds selected, at the next image.
     is_asked: bool,
-    /// Another folder is opened: what was looked for in the one before goes, at the next image.
-    is_left: bool,
+    /// Another folder is opened: at the next image, the field holds what is looked for in it.
+    coming: Option<String>,
     /// The keyboard on each of what is offered when nothing is found.
     offers: Vec<FocusHandle>,
     _typed: Subscription,
@@ -53,7 +54,7 @@ impl Finding {
         Self {
             input,
             is_asked: false,
-            is_left: false,
+            coming: None,
             // The words, and the button that empties the field.
             offers: (0..=ALONE)
                 .map(|_| cx.focus_handle().tab_stop(true))
@@ -63,7 +64,12 @@ impl Finding {
     }
 
     pub fn leave(&mut self) {
-        self.is_left = true;
+        self.put(String::new());
+    }
+
+    /// The list already follows these words.
+    pub fn put(&mut self, words: String) {
+        self.coming = Some(words);
     }
 
     fn has_keys(&self, window: &Window, cx: &Context<Library>) -> bool {
@@ -92,8 +98,10 @@ impl Library {
     /// Does what had to wait for a window. The field is there with the list.
     pub(super) fn settle(&mut self, is_there: bool, window: &mut Window, cx: &mut Context<Self>) {
         let input = self.finding.input.clone();
-        if std::mem::take(&mut self.finding.is_left) && !input.read(cx).value().is_empty() {
-            input.update(cx, |input, cx| input.set_value("", window, cx));
+        if let Some(words) = self.finding.coming.take()
+            && *input.read(cx).value() != *words
+        {
+            input.update(cx, |input, cx| input.set_value(words, window, cx));
         }
         if std::mem::take(&mut self.finding.is_asked) && is_there {
             window.defer(cx, move |window, cx| {
@@ -120,6 +128,8 @@ impl Library {
         if !self.rows.search(&typed) {
             return;
         }
+        // The list does not go back to where it was.
+        self.back.first = None;
         if self.rows.chosen() != before.as_ref() {
             // Several were chosen, and the one that was shown is not found.
             self.show_chosen(cx);
@@ -160,6 +170,7 @@ impl Library {
     pub(super) fn is_writing(&self, window: &Window, cx: &Context<Self>) -> bool {
         self.finding.has_keys(window, cx)
             || self.view.read(cx).is_typed(window, cx)
+            || self.column.is_naming()
             || keys_held(cx)
     }
 
@@ -173,6 +184,9 @@ impl Library {
         let pressed = &event.keystroke;
         let held = pressed.modifiers;
         let is_plain = !(held.control || held.alt || held.platform);
+        if self.column.is_naming() {
+            return;
+        }
         if self.is_finding(window, cx) {
             // What is typed is for the field, which keeps Escape while it holds something.
             if is_plain && pressed.key == "escape" {
@@ -188,6 +202,13 @@ impl Library {
         }
         let is_alone = is_plain && !held.shift && !is_typed && !keys_held(cx);
         if is_alone && pressed.key == "g" && self.turn(window, cx) {
+            return cx.stop_propagation();
+        }
+        if is_alone && pressed.key == "c" && !self.changeable().is_empty() {
+            cx.stop_propagation();
+            return self.filing.opener.open(window, cx);
+        }
+        if self.column_key(event, window, cx) {
             return cx.stop_propagation();
         }
         let is_in_list = self.list.focus.is_focused(window);
@@ -219,13 +240,10 @@ impl Library {
         let field = SearchField::new("search", &self.finding.input, "Search the models");
         let field = field.placeholder("Search").moves(&self.list.keys);
         div()
-            .flex_none()
             .flex()
             .items_center()
             .gap(px(10.0))
-            .pl(px(8.0))
-            .pr(px(16.0))
-            .pb(px(8.0))
+            .pr(px(4.0))
             .child(div().flex_1().min_w_0().child(field))
             .child(
                 div()
@@ -241,13 +259,14 @@ impl Library {
         let Page::Open(open) = &self.page else {
             return None;
         };
-        if !open.is_whole || self.rows.len() > 0 || self.rows.total() == 0 {
+        if !open.is_whole || self.rows.len() > 0 || self.rows.query().is_none() {
             return None;
         }
         let root = open.folder.as_ref()?.root();
         let folder = text(root.file_name().map_or(root, Path::new));
+        let place = self.chosen_name().map_or(folder, |name| shown(name).into());
         let words = quoted_title(self.rows.text());
-        let title = format!("“{words}” is not in {}", quoted_title(&folder));
+        let title = format!("“{words}” is not in {}", quoted_title(&place));
         let title = SharedString::from(title);
         let words = self.rows.alone().iter().zip(&self.finding.offers);
         let words = words.enumerate().map(|(rank, ((word, count), focus))| {
@@ -260,7 +279,17 @@ impl Library {
                     this.finding.take_keys(window, cx);
                 }))
         });
-        let words: Vec<Button> = words.collect();
+        // It is found, but not here: no word is offered then.
+        let elsewhere = self.rows.counts().models;
+        let everywhere = (elsewhere > 0).then(|| {
+            Button::secondary("everywhere", format!("Everywhere  {elsewhere}"))
+                .track_focus(&self.finding.offers[0])
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.choose_category(None, cx);
+                    this.finding.take_keys(window, cx);
+                }))
+        });
+        let words: Vec<Button> = everywhere.into_iter().chain(words).collect();
         let clear = Button::secondary("empty-search", "Clear")
             .tooltip("Clear the search (Escape)")
             .track_focus(&self.finding.offers[ALONE])

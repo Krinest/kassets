@@ -25,13 +25,15 @@ use std::env;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_design_system::Identity;
 use gpui_design_system::omarchy::Omarchy;
 use gpui_kit::{
-    App, AppContext, AsyncApp, GraphicalEnvironment, TitlebarOptions, WindowBounds, WindowOptions,
-    WindowingRequest, px, size,
+    App, AppContext, AsyncApp, GraphicalEnvironment, TitlebarOptions, WindowOptions,
+    WindowingRequest,
 };
+use kassets_core::state::WindowState;
 use kassets_core::{Limits, state};
 use kassets_render::thumbnails::Cache;
 use kassets_render::{Loader, Thumbnails};
@@ -39,6 +41,7 @@ use kassets_render::{Loader, Thumbnails};
 use crate::output::{Code, Failure, message_line};
 use bar::Assets;
 use library::Library;
+use library::back::{self, Keeper};
 use pictures::Pictures;
 use view::ModelView;
 
@@ -65,6 +68,8 @@ pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
         env::var_os("HOME").as_deref(),
     );
     let folder = folder.or_else(|| last_folder(state.as_deref()?));
+    let keeper = state.map(|state| Arc::new(Keeper::new(state)));
+    let kept = keeper.clone();
     let failure = Rc::new(RefCell::new(None));
     let failed = failure.clone();
     gpui_kit::application()
@@ -73,13 +78,17 @@ pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
         .with_windowing(WindowingRequest::Headless)
         .run(move |cx| {
             cx.spawn(async move |cx| {
-                if let Err(message) = open(screen, folder, state, cx).await {
+                if let Err(message) = open(screen, folder, keeper, cx).await {
                     *failed.borrow_mut() = Some(no_window(message));
                     cx.update(|cx| cx.quit());
                 }
             })
             .detach();
         });
+    // What the window left as it closed.
+    if let Some(kept) = kept {
+        kept.write();
+    }
     match failure.take() {
         Some(failure) => Err(failure),
         None => Ok(Code::Done),
@@ -114,7 +123,7 @@ fn last_folder(state: &Path) -> Option<PathBuf> {
 async fn open(
     screen: GraphicalEnvironment,
     folder: Option<PathBuf>,
-    state: Option<PathBuf>,
+    keeper: Option<Arc<Keeper>>,
     cx: &mut AsyncApp,
 ) -> Result<(), String> {
     let connected = cx.update(|cx| cx.request_windowing(WindowingRequest::Windowed(screen)));
@@ -130,13 +139,14 @@ async fn open(
     let loader = Loader::new(Limits::default(), SEEN, wake.clone())
         .map_err(|error| format!("models cannot be read in the background: {error}"))?;
     let pictures = pictures(wake);
+    let size = keeper.as_deref().map(Keeper::window).unwrap_or_default();
     let window = cx.update(|cx| {
         let identity = Identity::new("Kassets").desktop(Omarchy::from_system());
         gpui_design_system::init(identity, cx);
-        gpui_kit::open_window(options(cx), cx, |window, cx| {
+        gpui_kit::open_window(options(size, cx), cx, |window, cx| {
             let view = cx.new(|cx| ModelView::new(Box::new(shared::current), cx));
             cx.new(|cx| {
-                let mut library = Library::new(view, loader, pictures, state, window, cx);
+                let mut library = Library::new(view, loader, pictures, keeper, window, cx);
                 library.watch(changed);
                 if let Some(folder) = folder {
                     library.open(folder, cx);
@@ -177,13 +187,9 @@ fn pictures(wake: impl Fn() + Send + Sync + 'static) -> Option<Pictures> {
     }
 }
 
-fn options(cx: &App) -> WindowOptions {
+fn options(size: WindowState, cx: &App) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::centered(
-            None,
-            size(px(1280.0), px(800.0)),
-            cx,
-        )),
+        window_bounds: Some(back::bounds(size, cx)),
         titlebar: Some(TitlebarOptions {
             title: Some("Kassets".into()),
             ..TitlebarOptions::default()

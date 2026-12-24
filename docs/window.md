@@ -12,11 +12,11 @@
 | All those of the list | | Ctrl A |
 | Back to one | Click | Escape |
 | Open it in its own tab | Double click | Enter |
-| From the list to the grid, and back | The button beside the folder | G |
+| From the list to the grid, and back | The button beside the search | G |
 | A wider or a narrower list | Drag the line, two clicks for its usual width | On the line: ← →, Shift ← →, Home, End |
 
 The list has the keyboard when a folder opens, and Tab goes from it to the picture, its bar, then the
-line.
+line. Shift Tab goes to the search, then to the column of the categories.
 
 The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
 the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
@@ -25,11 +25,46 @@ ready in time are seen on the way, and the others are given up.
 With several chosen, the picture is the one of the model the keys are on, and that one is opened by
 Enter. The others stay chosen meanwhile.
 
+## The categories
+
+They are a column at the left of the list, each with how many models it has. `All` is over them, and
+its list is cut by category. What is chosen in the column is what the list is about.
+
+| | Mouse | Keys |
+|---|---|---|
+| A category alone, or `All` | Click | In the column: ↑ ↓, Home, End |
+| Back to `All`, then to the list | | Escape; Enter goes to the list at once |
+| Put models in a category | Drag them on it | C, then its name |
+| Put models in a new category | Drag them on `New category`, then type its name | C, then its name |
+| Rename a category | Two clicks | F2 |
+| Merge a category into another | Drag it on the other, or give it the name of the other | F2, then that name |
+| `Rename`, `As the folders` | The right button | The menu key, or Shift F10 |
+| Undo | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
+
+The models that are chosen are carried together, with how many they are. Another one is carried
+alone, and the others stay chosen. `New category` is there while a model is carried. Escape gives up
+what is carried, and the name that is typed: nothing is made then.
+
+Each of these is one step to undo, whatever the number of models. It is shown at once and written
+behind, as said [below](#the-line-over-the-picture). `As the folders` is there when a rule says
+something of the category: its models go back to the category their folder gives.
+
+The counts follow the search, and a category where nothing is found is not in the column meanwhile,
+unless it is the chosen one. When the words are only found elsewhere, `Everywhere` goes to `All`. The
+models found there say their category.
+
+A file that holds only an animation, or no shape, is no model: it is in `Animations`, under the
+categories, and is not counted elsewhere. It goes there once it is looked at, which the small
+pictures do in the background; from then on it is known at once. Nothing is put there.
+
+The categories are there once the whole folder is read. The column is 168 px wide, 200 in a window
+of 1400 or more.
+
 ## The list and the grid
 
 Each model has a small picture, in a row while the list is narrow, in a tile once it is 400 px wide.
 The line between the list and the picture goes from the one to the other, and so does G; each keeps
-the width it was given until the window is closed. The chosen model stays in sight. The picture keeps
+the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line.
 
@@ -63,7 +98,8 @@ What is typed chooses nothing: the picture stays, even of a model that is no lon
 nothing is found, each word is offered alone, with how many models it finds.
 
 With several chosen, those that are not found are not chosen any more, even once they are in the list
-again. When the one that was shown is among them, the first of the others is shown.
+again. When the one that was shown is among them, the first of the others is shown. It is the same
+when another category is looked at, and when one of them goes to another category.
 
 ## The line over the picture
 
@@ -73,11 +109,12 @@ is there in the library and in the tab of a model.
 | | Mouse | Keys |
 |---|---|---|
 | Copy the path of the folder | Click on it | |
-| Change the category | The list at the right: one that is there, or a new name | In the list: ↑ ↓, Enter, Escape |
+| Change the category | The list at the right: one that is there, or a new name | C opens it, then ↑ ↓, Enter, Escape |
 | Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
 What is chosen changes together, in one step to undo. Models of several categories say how many
-there are. A model that the search hides is not changed: its category is there, and cannot be opened.
+there are. A model that is not in the list, because of the search or of the category that is looked at,
+is not changed: its category is there, and cannot be opened.
 
 The change is that of `ka categories move`: no file is moved, and it is kept in
 [`kassets.toml`](kassets-toml.md), read again first so that what was changed in it meanwhile stays.
@@ -112,8 +149,32 @@ put where it is looked for.
 - A folder that cannot be watched, as one on the network, is looked at each time the window gets the
   focus back. So is a texture in a hidden folder, which is never watched.
 
-Nothing is asked of the disk while nothing changes. The list itself does not follow the folder: open
-it again to see the models that were added, and the small pictures of those that changed.
+Nothing is asked of the disk while nothing changes.
+
+## The list follows the folder
+
+A model that is put in the opened folder comes in the list, in its place, and in its category. One
+that is taken away leaves it after five seconds, as a tool may save by deleting then writing. A model,
+or a texture it uses, that is saved again has a new small picture; the one before stays until then.
+
+- What is looked at does not move: the chosen model, or else the first in sight, stays where it is
+  when others come or go above it.
+- The chosen model that is taken away stays in the list, struck out, until another one is chosen. The
+  line over the picture says that it is not in the folder any more, in its tab too. It is as it was
+  if it comes back.
+  Its category is not changed meanwhile.
+- With several chosen, those that are taken away are not chosen any more.
+- A category comes with its first model and goes with its last one. The one that is looked at stays so
+  as long as it has a model.
+- A file that is renamed is one that leaves and another that comes: a category given to the model by
+  hand stays with the old name.
+- Many at once, as when a folder is copied or a branch changed, come and go in groups, once nothing
+  was written for half a second, and are not animated.
+- A folder that is not watched whole, for it has too many folders or is on the network, is said so
+  under the list. It is compared with the disk when the window gets the focus back, every five
+  seconds at most.
+- When the opened folder itself goes away, its models stay in the list and it is said under it. It is
+  looked for each time the window gets the focus back.
 
 ## The tabs
 
@@ -136,12 +197,36 @@ starts with those of the library.
 
 Two models of the same name are followed by their folder, as long as both have a tab.
 
-Opening another folder closes the tabs, once a folder is chosen. No file is changed by it: only the
-cameras are lost.
+Opening another folder closes the tabs, once a folder is chosen. They are there again when that folder
+is opened again.
 
 A tab that is not shown holds no model. Those seen last are kept ready, within one limit for all the
 tabs together, and come back at once; another is read again, and the picture before stays meanwhile,
 as in the library.
+
+## What comes back
+
+A folder that is opened again is as it was left, at the next start of the window or in the same one:
+
+- its tabs in their order, the one that was shown, and the camera, the light, the sizes and the eye
+  level of each;
+- the model and the category that were chosen, the words that were looked for, the place in the list,
+  and the widths of the list and of the grid.
+
+A category that is not there any more is `All`.
+
+The window has the size it had. Its place on the screen is for the desktop to say.
+
+Nothing moves at the start, and nothing is asked. The list is there first, and of the models only the
+one that is shown is read. A tab whose file is gone stays, and says it. The list goes back to its
+place once the whole folder is read, by the model that was at its top, for others may have come before
+it; what is typed, chosen or scrolled meanwhile wins.
+
+It is written one second after things settle, and when the window closes, never in the folder itself:
+see [where things are kept](design.md#where-things-are-kept). A hundred folders are kept, the one left
+the longest ago goes first. A value that means nothing is as the first time. A file that cannot be
+read is renamed beside, with `.damaged` after its name, and the folder opens as the first time. A path
+that is not UTF-8 is not kept.
 
 ## The picture
 

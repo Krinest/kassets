@@ -9,7 +9,8 @@ use gpui_design_system::{
 };
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    div, px,
 };
 
 use super::{Library, text};
@@ -24,10 +25,13 @@ const CATEGORY: f32 = 170.0;
 impl Library {
     /// Those the line is about, by their numbers.
     fn on_line(&self) -> Vec<usize> {
-        match self.tabs.model() {
-            Some(row) => vec![row.number],
+        let models = match self.tabs.model() {
+            // None as long as the list is not there.
+            Some(row) => self.rows.number_of(&row.place).into_iter().collect(),
             None => self.rows.chosen_numbers(),
-        }
+        };
+        // None when its file is gone.
+        self.rows.there(models)
     }
 
     /// The same, but for those that the search hides: nothing is changed out of sight.
@@ -85,8 +89,19 @@ impl Library {
     }
 
     /// The folder of a model. A click copies its path.
-    fn folder_line(&self, row: Option<&Row>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn folder_line(&self, row: Option<&Row>, cx: &mut Context<Self>) -> AnyElement {
         let colors = palette(cx);
+        if row.is_some_and(|row| self.is_lost(row)) {
+            let said = div()
+                .id("line-lost")
+                .ui_text()
+                .text_size(px(12.0))
+                .line_height(px(15.0))
+                .text_color(colors.wait)
+                .child("Not in the folder any more")
+                .test_support();
+            return enter("line-lost-said", 0, said).into_any_element();
+        }
         let path = row.and_then(|row| row.place.path.parent());
         let path = path.map(|path| path.to_string_lossy().into_owned());
         let folder = row.map(|row| {
@@ -120,6 +135,7 @@ impl Library {
             // No wider than what it says.
             div().flex().child(button).into_any_element()
         })
+        .into_any_element()
     }
 
     /// None as long as the categories are not known.
@@ -130,6 +146,7 @@ impl Library {
             .compact()
             .width(px(CATEGORY))
             .searchable("Find or add a category")
+            .opened_by(&self.filing.opener)
             .disabled(self.changeable().is_empty())
             .on_choose(move |index, window, cx| {
                 // It is what is drawn: it is there.

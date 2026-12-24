@@ -52,7 +52,8 @@ is the one of a rule, or else of the first folder by path.
 - A link is followed only to a file of the opened folder.
 - A file of more than 8 MiB is not read, nor written over.
 - A file that is not understood is said, with the line, and never written over: it is not TOML,
-  `categories` is not a table under its `[categories]` header, or a category is not a name.
+  `categories` is not a table under its `[categories]` header, a category is not a name, or more
+  than 200 values are inside each other.
 - A rule for a folder or a model that is not there is kept and says nothing: it may be on another
   branch, or on a disk that is not plugged in. A model renamed or moved on the disk leaves its rule
   behind.

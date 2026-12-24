@@ -5,6 +5,11 @@
 pub const LEAST: f32 = 240.0;
 pub const LEAST_VIEW: f32 = 330.0;
 
+/// The width of the column of the categories in a window of this one, its line with it.
+pub fn column(window: f32) -> f32 {
+    if window < 1400.0 { 168.0 } else { 200.0 }
+}
+
 /// From this width on, it is a grid.
 const GRID: f32 = 400.0;
 /// The width of the list until it is changed.
@@ -40,6 +45,21 @@ impl Widths {
             before: None,
             has_grid,
         }
+    }
+
+    /// The width of the list, the one of the grid once there was one, and which of them is there.
+    pub fn kept(&self) -> (f32, Option<f32>, bool) {
+        (self.now.list, self.now.grid, self.now.is_grid)
+    }
+
+    /// As they were kept. A width that is not one of a list, or of a grid, changes nothing.
+    pub fn restore(&mut self, list: Option<f32>, grid: Option<f32>, is_grid: bool) {
+        self.now.list = list
+            .filter(|width| (LEAST..GRID).contains(width))
+            .unwrap_or(self.now.list);
+        self.now.grid = grid.filter(|width| *width >= GRID).or(self.now.grid);
+        self.now.is_grid = is_grid && self.has_grid && self.now.grid.is_some();
+        self.before = None;
     }
 
     pub fn has_grid(&self) -> bool {
@@ -137,6 +157,25 @@ mod tests {
         assert_eq!((widths.given(), widths.is_grid()), (620.0, true));
         widths.turn(1280.0);
         assert_eq!(widths.given(), 350.0);
+    }
+
+    #[test]
+    fn the_widths_come_back_within_their_limits() {
+        let mut widths = Widths::new(true);
+        widths.resize(350.0, true);
+        widths.resize(620.0, true);
+        let (list, grid, is_grid) = widths.kept();
+        let mut next = Widths::new(true);
+        next.restore(Some(list), grid, is_grid);
+        assert_eq!(next.kept(), widths.kept());
+        // A width of the one is not a width of the other.
+        next.restore(Some(500.0), Some(100.0), false);
+        assert_eq!(next.kept(), (350.0, Some(620.0), false));
+
+        let mut without = Widths::new(false);
+        without.restore(Some(300.0), Some(620.0), true);
+        assert_eq!((without.given(), without.is_grid()), (300.0, false));
+        Widths::new(true).restore(None, None, true);
     }
 
     #[test]

@@ -22,6 +22,7 @@ pub mod sisters;
 mod sources;
 pub mod state;
 mod textures;
+mod toml_text;
 pub mod trials;
 #[cfg(target_os = "linux")]
 pub mod watch;

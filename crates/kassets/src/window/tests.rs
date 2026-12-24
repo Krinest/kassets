@@ -177,14 +177,33 @@ fn placed(scale: f32, place: Vec3) -> Prepared {
     Prepared::new(&folder, &model, &limits)
 }
 
+/// The pixels of the screen, along a side, for one of a picture that no test looks at: drawn without
+/// a card, a whole one takes longer than all the rest of the test.
+pub const COARSE: u32 = 16;
+
 /// A window with a chair in a picture of 200 x 150, on a screen with 2 pixels for each of them.
 fn open(cx: &mut TestAppContext) -> (Screen, Entity<ModelView>, VisualTestContext) {
     cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
     open_on(chair(), cx)
 }
 
+/// The same for a test that does not look at the picture: it is a coarse one.
+fn open_unseen(cx: &mut TestAppContext) -> (Entity<ModelView>, VisualTestContext) {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    let (_, view, cx) = open_with(chair(), COARSE, cx);
+    (view, cx)
+}
+
 fn open_on(
     model: Prepared,
+    cx: &mut TestAppContext,
+) -> (Screen, Entity<ModelView>, VisualTestContext) {
+    open_with(model, 1, cx)
+}
+
+fn open_with(
+    model: Prepared,
+    coarse: u32,
     cx: &mut TestAppContext,
 ) -> (Screen, Entity<ModelView>, VisualTestContext) {
     let screen = Screen::default();
@@ -192,6 +211,7 @@ fn open_on(
     let current = screen.current();
     let window = cx.open_window(around(200.0, 150.0), |window, cx| {
         let mut view = ModelView::new(current, cx);
+        view.coarse = coarse;
         view.show(named(model), cx);
         window.focus(&view.focus, cx);
         view
@@ -469,7 +489,7 @@ fn a_named_view_moves_the_camera_there(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_named_view_is_framed_again_in_a_window_of_another_size(cx: &mut TestAppContext) {
-    let (_, view, mut cx) = open(cx);
+    let (view, mut cx) = open_unseen(cx);
     let bounds = chair().bounds.unwrap();
     cx.simulate_resize(around(60.0, 150.0));
     settle(&mut cx);
@@ -479,7 +499,7 @@ fn a_named_view_is_framed_again_in_a_window_of_another_size(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn many_moves_of_the_mouse_give_one_picture(cx: &mut TestAppContext) {
-    let (_, view, mut cx) = open(cx);
+    let (view, mut cx) = open_unseen(cx);
     let (first, draws) = state(&view, &cx);
     cx.simulate_mouse_down(at(100.0, 75.0), MouseButton::Left, Modifiers::none());
     // All of them before the next image.
@@ -513,7 +533,7 @@ fn changed(before: (Camera, Light), after: (Camera, Light)) -> [bool; 4] {
 
 #[gpui_kit::test]
 fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
-    let (_, view, mut cx) = open(cx);
+    let (view, mut cx) = open_unseen(cx);
     // Wide enough for all the buttons.
     cx.simulate_resize(around(760.0, 150.0));
     // Nothing to wait for.
@@ -916,7 +936,7 @@ fn the_distance_is_kept_when_the_model_changes(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_digit_typed_in_a_field_does_not_change_the_view(cx: &mut TestAppContext) {
-    let (_, view, mut cx) = open(cx);
+    let (view, mut cx) = open_unseen(cx);
     // GPUI tells of a focus that leaves only in an active window.
     cx.update(|window, _| window.activate_window());
     cx.simulate_resize(around(760.0, 200.0 + bar::HEIGHT));
@@ -948,7 +968,7 @@ fn a_digit_typed_in_a_field_does_not_change_the_view(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_views_are_in_a_menu_when_there_is_no_room(cx: &mut TestAppContext) {
-    let (_, view, mut cx) = open(cx);
+    let (view, mut cx) = open_unseen(cx);
     let find = |id: &'static str, cx: &mut VisualTestContext| {
         cx.update(|window, _| window.try_find(id).map(|found| found.bounds()))
     };

@@ -21,6 +21,7 @@ enum End {
     Grey(u8),
     /// One that weighs more once kept.
     Noise,
+    Shapeless,
     Unreadable,
     Failed,
     Panic,
@@ -105,6 +106,10 @@ impl Maker for Actor {
                 let pixel = |at| [noise(at), noise(at), noise(at), 255];
                 picture(pixels.flat_map(pixel).collect())
             }
+            End::Shapeless => Made::Right(
+                Thumbnail::unshown(Reason::AnimationOnly, "it only moves"),
+                sources.clone(),
+            ),
             End::Unreadable => Made::Right(
                 Thumbnail::unshown(Reason::Unreadable, "it is cut"),
                 sources.clone(),
@@ -240,7 +245,9 @@ impl Window<'_> {
         self.until("something is still to be done", |state| {
             let is_busy = |known: &Known| matches!(known.step, Step::Looking | Step::Making);
             let lists = [&state.sight, &state.others];
-            lists.iter().all(|list| list.to_look.is_empty())
+            state.touched.is_empty()
+                && !state.is_finding
+                && lists.iter().all(|list| list.to_look.is_empty())
                 && lists.iter().all(|list| list.to_make.is_empty())
                 && !state.known.values().any(is_busy)
         });
@@ -363,6 +370,69 @@ fn a_model_that_changed_gets_a_new_picture() {
 }
 
 #[test]
+fn a_file_saved_again_has_only_its_models_made_again() {
+    let home = Home::new();
+    home.write("chair.wood.png", "wood");
+    let window = home.window();
+    let all = home.models(&["chair", "lamp", "table"]);
+    window.see(&["table"]);
+    window.settle();
+    window.thumbnails.in_folder(&all);
+    assert_eq!(window.made().len(), 3);
+
+    // One that is not in sight is made after the one that is.
+    let save = |name: &str| {
+        home.write(name, "saved by another tool");
+        home.path(name)
+    };
+    let saved = [save("chair.wood.png"), save("table")];
+    // Written just before it is read, it may be another one.
+    thread::sleep(Duration::from_millis(50));
+    window.thumbnails.look_again(&saved);
+    assert_eq!(window.made(), ["table", "chair"]);
+    // Told again, and nothing changed.
+    window.thumbnails.look_again(&saved);
+    assert_eq!(window.made(), [] as [&str; 0]);
+
+    // Saved once more while it is made: the one from before is there until the last is.
+    home.stage.end("table", End::Grey(200));
+    home.stage.shut("table");
+    home.write("table", "one more");
+    window.thumbnails.look_again(&saved[1..]);
+    assert_eq!(window.next_begun(), "table");
+    assert!(is_near(window.grey("table"), 100));
+    home.write("table", "and another, longer");
+    window.thumbnails.look_again(&saved[1..]);
+    home.stage.open("table");
+    assert_eq!(window.made(), ["table"]);
+    assert!(is_near(window.grey("table"), 200));
+}
+
+#[test]
+fn a_model_that_left_is_not_made_and_keeps_its_picture() {
+    let home = Home::new();
+    let window = home.window();
+    window.see(&["chair"]);
+    assert_eq!(window.made(), ["chair"]);
+    let chair = [home.path("chair")];
+    window.thumbnails.in_folder(&chair);
+    fs::remove_file(&chair[0]).unwrap();
+    window.thumbnails.without(&chair);
+    window.open();
+    assert_eq!(window.made(), [] as [&str; 0]);
+    assert!(is_near(window.grey("chair"), 100));
+
+    // It is back, with another one.
+    let came = home.models(&["chair", "lamp"]);
+    home.write("chair", "not the same");
+    window.thumbnails.also(&came);
+    window.thumbnails.look_again(&came);
+    let mut made = window.made();
+    made.sort();
+    assert_eq!(made, ["chair", "lamp"]);
+}
+
+#[test]
 fn a_model_that_changes_while_it_is_read_is_looked_at_again() {
     let home = Home::new();
     home.write("chair.wood.png", "wood");
@@ -456,6 +526,36 @@ fn a_model_that_cannot_be_shown_is_not_tried_again() {
     window.open();
     assert_eq!(window.made(), ["cut"]);
     assert!(is_near(window.grey("cut"), 50));
+}
+
+#[test]
+fn a_file_without_a_shape_is_told_from_the_models() {
+    let home = Home::new();
+    home.stage.end("walk", End::Shapeless);
+    let names = ["chair", "walk"];
+    let shapeless = |window: &Window, round: &mut Option<u64>| window.thumbnails.shapeless(round);
+    let window = home.window();
+    let mut round = None;
+    assert_eq!(shapeless(&window, &mut round), Some(Vec::new()));
+    window.thumbnails.in_folder(&home.models(&names));
+    assert_eq!(window.made(), names);
+    let walk = Some(vec![home.path("walk")]);
+    assert_eq!(shapeless(&window, &mut round), walk);
+    assert_eq!(shapeless(&window, &mut round), None);
+    drop(window);
+
+    // It is kept, and known without being in sight.
+    let window = home.window();
+    let mut round = None;
+    window.thumbnails.in_folder(&home.models(&names));
+    assert_eq!(window.made(), [] as [&str; 0]);
+    assert_eq!(shapeless(&window, &mut round), walk);
+
+    home.stage.end("walk", End::Grey(50));
+    home.write("walk", "with a shape");
+    window.open();
+    assert_eq!(window.made(), ["walk"]);
+    assert_eq!(shapeless(&window, &mut round), Some(Vec::new()));
 }
 
 #[test]

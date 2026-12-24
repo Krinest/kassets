@@ -183,6 +183,19 @@ pub struct Category {
     key: String,
 }
 
+impl Category {
+    /// What [`key`] gives for its name.
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+}
+
+/// What tells the names of two categories apart, whatever their accents and their case. None when
+/// nothing is typed.
+pub fn key(name: &str) -> Option<String> {
+    Some(Name::typed(name)?.key)
+}
+
 /// The categories of the models of a folder.
 #[derive(Clone, Debug)]
 pub struct Categories {
