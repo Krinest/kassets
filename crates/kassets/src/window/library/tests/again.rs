@@ -87,6 +87,7 @@ fn paint(path: &Path, color: [u8; 3]) {
 #[gpui_kit::test]
 fn a_model_saved_again_is_shown_again(cx: &mut TestAppContext) {
     let (mut bench, file) = shown(cx);
+    bench.draw_whole();
     // Held by the hand, with another light.
     for key in ["4", "right", "+", "l"] {
         bench.press(key);
@@ -130,6 +131,7 @@ fn a_model_saved_again_is_shown_again(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_texture_saved_again_is_shown_again(cx: &mut TestAppContext) {
     let mut bench = bench(cx);
+    bench.draw_whole();
     bench.calm(true);
     let folder = plate(&bench);
     bench.open(&folder);
