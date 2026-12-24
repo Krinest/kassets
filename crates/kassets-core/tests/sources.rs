@@ -3,7 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use kassets_core::{Folder, Limits, ReadError, Sources, pictures_named, read_with_sources};
+use kassets_core::{
+    Folder, Limits, ReadError, Sources, pictures_named, read_with_sources, same_pictures,
+};
 use serde_json::json;
 
 fn write(path: &Path, bytes: &[u8]) {
@@ -44,7 +46,7 @@ fn what_a_model_is_made_of_is_told() {
 
     // Its geometry is not there: the model is not read further.
     let (_, result, sources) = read(&root);
-    assert!(result.is_err());
+    assert!(!result.unwrap_err().is_not_there());
     assert_eq!(sources.missing, ["chair%201.bin"]);
     assert_eq!(sources.files, [] as [PathBuf; 0]);
 
@@ -63,7 +65,12 @@ fn what_a_model_is_made_of_is_told() {
     }
     // What was listed is not listed again.
     assert_eq!(pictures_named(&folder, &sources.names), [] as [PathBuf; 0]);
-    let folder = Folder::open(&root).unwrap();
+    assert!(same_pictures(&folder, &folder.clone(), &sources.names));
+    let again = folder.listed_again();
+    assert!(!same_pictures(&folder, &again, &sources.names));
+    // Nothing of what came has one of these names.
+    assert!(same_pictures(&folder, &again, &["seat".to_owned()]));
+    let folder = again;
     let come = ["else/back_normal.png", "else/legs.PNG"].map(|file| root.join(file));
     assert_eq!(pictures_named(&folder, &sources.names), come);
 
@@ -71,6 +78,14 @@ fn what_a_model_is_made_of_is_told() {
     let (_, _, found) = read(&root);
     assert_eq!(found.names, sources.names);
     assert!(come.iter().all(|file| found.files.contains(file)));
+}
+
+#[test]
+fn a_model_that_is_gone_is_told_from_one_that_lacks_a_file() {
+    let home = tempfile::tempdir().unwrap();
+    let (_, result, sources) = read(home.path());
+    assert!(result.unwrap_err().is_not_there());
+    assert_eq!(sources, Sources::default());
 }
 
 #[test]
