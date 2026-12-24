@@ -9,17 +9,12 @@ use std::path::{Path, PathBuf};
 use kassets_core::changes::{Changes, Lost, Places, Target, lost};
 use kassets_core::folder::FolderError;
 use kassets_core::trials::Trials;
-use kassets_core::variants::{Summary, VARIANTS, Variant, VariantError, Variants, name_of};
+use kassets_core::variants::{Summary, VARIANTS, Variant, VariantError, Variants};
 use kassets_core::{Folder, facts, state};
 use serde::Serialize;
 
+use crate::named::{ENDING, is_file, matching, some_of, word};
 use crate::output::{self, Code, Failure, shown};
-
-/// The ending of the file of a variant.
-const ENDING: &str = ".toml";
-
-/// How many variants a message names.
-const MOST_NAMED: usize = 8;
 
 /// Where the trials of the user are. None without a home.
 pub fn trials() -> Option<Trials> {
@@ -299,14 +294,7 @@ pub fn named(folder: &Folder, model: &Path, real: &Path, given: &str) -> Result<
     let refused = |why: VariantError| not_understood(model, why.to_string());
     let variants = Variants::of(folder).map_err(refused)?;
     let listed = variants.of_model(real).map_err(refused)?;
-    let all = &listed.variants;
-    let by_file = |file: &str| all.iter().filter(|it| it.file == file).collect::<Vec<_>>();
-    let mut found = given.strip_suffix(ENDING).map(by_file).unwrap_or_default();
-    if found.is_empty() {
-        let name = name_of(given);
-        let is_it = |it: &&Summary| it.file == given || name.as_ref() == Some(&it.name);
-        found = all.iter().filter(is_it).collect();
-    }
+    let found = matching(&listed.variants, given, |it| (&it.file, &it.name));
     match found[..] {
         [one] => variants.open(&one.file).map_err(|why| {
             let what = format!("the variant {}{ENDING}: {why}", one.file);
@@ -335,25 +323,16 @@ fn none_of_it(
     unread: &[(PathBuf, VariantError)],
 ) -> Failure {
     // A file that is asked for and is not understood is not one that is missing.
-    let stem = given.strip_suffix(ENDING).unwrap_or(given);
-    let file = format!("{stem}{ENDING}");
-    let damaged = unread.iter().find(|(path, _)| {
-        path.file_name()
-            .is_some_and(|name| name.to_str() == Some(file.as_str()))
-    });
-    if let Some((_, why)) = damaged {
+    if let Some((path, why)) = unread.iter().find(|(path, _)| is_file(path, given)) {
+        let file = path.file_name().unwrap_or_default().to_string_lossy();
         return not_understood(model, format!("the variant {file}: {why}"));
     }
     let mut what = format!("this model has no variant `{given}`");
     if all.is_empty() {
         what.push_str(": it has none");
     } else {
-        let names = all.iter().take(MOST_NAMED);
-        let names: Vec<_> = names.map(|it| format!("`{}`", it.name)).collect();
-        what.push_str(&format!(". It has {}", names.join(", ")));
-        if all.len() > MOST_NAMED {
-            what.push_str(&format!(" and {} more", all.len() - MOST_NAMED));
-        }
+        let names = some_of(all.iter().map(|it| it.name.as_str()));
+        what.push_str(&format!(". It has {names}"));
     }
     if !unread.is_empty() {
         let count = unread.len();
@@ -368,17 +347,6 @@ fn none_of_it(
 
 fn not_understood(model: &Path, what: String) -> Failure {
     Failure::of_kind(Code::Unreadable, "not_understood", Some(model), what)
-}
-
-/// The file of a variant as it is typed in a shell.
-fn word(file: &str) -> String {
-    let file = format!("{file}{ENDING}");
-    let is_plain = |c: char| c.is_alphanumeric() || matches!(c, '.' | '_' | '-');
-    if file.chars().all(is_plain) {
-        file
-    } else {
-        format!("'{}'", file.replace('\'', r"'\''"))
-    }
 }
 
 /// The lines of the text of `inspect`: none for a model without a variant.

@@ -880,7 +880,7 @@ fn an_eye_level_view_gives_the_picture_of_the_command_line(cx: &mut TestAppConte
         };
         assert_eq!(difference(&picture, &screen.picture()), 0.0, "{name}");
         // Not a rounding apart: the same camera, to the last bit.
-        let eyes = Viewpoint::EyeLevel(eyes(&view, cx));
+        let eyes = Viewpoint::EyeLevel(eyes(&view, cx), View::ThreeQuarters.yaw());
         let bounds = chair().bounds.unwrap();
         assert_eq!(state(&view, cx).0, eyes.camera(&bounds, 1520.0 / 400.0));
     };

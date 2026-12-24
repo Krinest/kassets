@@ -1,5 +1,6 @@
 //! Where a picture is seen from. Lengths are in metres and angles in degrees.
 
+use kassets_core::eyes::THREE_QUARTERS;
 use kassets_core::glam::{Mat4, Vec3, Vec4, camera::rh};
 use kassets_core::model::Bounds;
 
@@ -45,10 +46,15 @@ impl View {
         Self::Top,
     ];
 
+    /// Where it is around the model: [`Camera::yaw`].
+    pub fn yaw(self) -> f32 {
+        self.angles().0
+    }
+
     /// The yaw and the pitch of the view.
     pub(crate) fn angles(self) -> (f32, f32) {
         match self {
-            Self::ThreeQuarters => (35.0, 18.0),
+            Self::ThreeQuarters => (THREE_QUARTERS, 18.0),
             Self::Front => (0.0, 6.0),
             Self::Right => (90.0, 6.0),
             Self::Back => (180.0, 6.0),

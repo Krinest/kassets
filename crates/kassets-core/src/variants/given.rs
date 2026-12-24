@@ -311,7 +311,7 @@ impl Variants {
             return Ok(());
         }
         // No link is followed there: it may have become one.
-        self.folder(VARIANTS)?;
+        self.files.folder().map_err(VariantError::from)?;
         let variants = self.root().join(VARIANTS);
         let has_trials = steps.iter().any(|it| !it.path.starts_with(&variants));
         let _lock = has_trials.then(|| trials.lock()).transpose()?;

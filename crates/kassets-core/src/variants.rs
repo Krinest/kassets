@@ -8,32 +8,27 @@ mod copies;
 mod given;
 mod moved;
 
-use std::ffi::OsStr;
 use std::fmt;
-use std::fs::{self, File, Permissions};
-use std::hash::{BuildHasher, RandomState};
-use std::io::{self, Read as _};
+use std::fs;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use deunicode::deunicode;
 use toml_edit::{DocumentMut, Item, Value};
-use unicode_normalization::UnicodeNormalization;
 
 use crate::changes::Changes;
 use crate::changes::text::{self, TextError, Unknown, VERSION, VERSION_KEY, Wrong};
 use crate::folder::FolderError;
+use crate::kept::{self, Files, HEAD, KeptError};
 use crate::{Folder, content, project, trials};
 
+pub use crate::kept::{Deleted, LONGEST_NAME, name_of};
 pub use copies::TEXTURES;
 pub(crate) use copies::is_copy;
 pub use given::{GiveError, Given, Holder, Losses};
 pub use moved::Found;
 
-/// Where all that Kassets keeps in a project is, but `kassets.toml`.
-const FOLDER: &str = "kassets";
 /// From the root of the project.
 pub const VARIANTS: &str = "kassets/variants";
-const EXTENSION: &str = "toml";
 
 /// Its name, as somebody gave it.
 const NAME: &str = "name";
@@ -46,27 +41,11 @@ const CONTENT: &str = "content";
 const SIZE: &str = "size";
 const OWN: [&str; 4] = [NAME, MODEL, CONTENT, SIZE];
 
-/// The characters of a name.
-pub const LONGEST_NAME: usize = 120;
-/// The letters of a name that are in the one of its file.
-const LONGEST_SLUG: usize = 40;
-
-/// Those drawn at random for the name of a file: none is taken for another.
-const DRAWN: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
-
-/// How many names of files are tried before giving up: something is wrong with the disk.
-const TRIES: usize = 100;
-
-/// How many entries of the folder are looked at.
-const MOST_ENTRIES: usize = 100_000;
-
-/// What is read of a file to list it: the name and the model are in the first lines.
-const HEAD: u64 = 64 << 10;
-
 /// The variants of the project the opened folder is in.
 #[derive(Clone, Debug)]
 pub struct Variants {
     project: Folder,
+    files: Files,
     /// The root of the project, and the opened folder.
     root: String,
     opened: String,
@@ -120,14 +99,6 @@ pub struct Summary {
     pub has_twin: bool,
 }
 
-/// What it takes to put back a variant that was deleted.
-#[derive(Clone, Debug)]
-pub struct Deleted {
-    file: String,
-    bytes: Vec<u8>,
-    rights: Option<Permissions>,
-}
-
 /// Why a variant is not read, or not written. What is on the disk is as it was.
 #[derive(Debug)]
 pub enum VariantError {
@@ -169,6 +140,20 @@ impl fmt::Display for VariantError {
 
 impl std::error::Error for VariantError {}
 
+impl From<KeptError> for VariantError {
+    fn from(error: KeptError) -> Self {
+        match error {
+            KeptError::NotAName => Self::NotAName,
+            KeptError::NotUtf8 => Self::NotUtf8,
+            KeptError::Text(error) => Self::Text(error),
+            KeptError::NotThere => Self::NotThere,
+            KeptError::Changed => Self::Changed,
+            KeptError::Link(path) => Self::Link(path),
+            KeptError::Io(error) => Self::Io(error),
+        }
+    }
+}
+
 impl From<io::Error> for VariantError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
@@ -200,6 +185,7 @@ impl Variants {
         Ok(Self {
             root: whole(&project).ok_or(VariantError::NotUtf8)?,
             opened: whole(opened).ok_or(VariantError::NotUtf8)?,
+            files: Files::new(project.root(), VARIANTS, "variant"),
             project,
         })
     }
@@ -211,21 +197,12 @@ impl Variants {
 
     /// All those of the project. No model is read, and only the first lines of each file are.
     pub fn list(&self) -> Result<Listed, VariantError> {
-        let mut listed = Listed::default();
-        let Some(folder) = self.folder(VARIANTS)? else {
-            return Ok(listed);
+        let (paths, cut) = self.files.paths()?;
+        let mut listed = Listed {
+            cut,
+            ..Listed::default()
         };
-        for (seen, entry) in fs::read_dir(folder)?.enumerate() {
-            if seen == MOST_ENTRIES {
-                listed.cut = true;
-                break;
-            }
-            let path = entry?.path();
-            // Neither what other tools leave there, nor those being written.
-            let is_hidden = path.file_name().is_some_and(crate::folder::is_hidden);
-            if is_hidden || path.extension() != Some(OsStr::new(EXTENSION)) {
-                continue;
-            }
+        for path in paths {
             match self.summary(&path) {
                 Ok(summary) => listed.variants.push(summary),
                 // Removed meanwhile.
@@ -266,7 +243,7 @@ impl Variants {
     /// is not understood is there: it is to be mended, and is not gone.
     pub(crate) fn has(&self, model: &Path, file: &str) -> bool {
         let read = || {
-            self.folder(VARIANTS)?.ok_or(VariantError::NotThere)?;
+            self.files.folder()?.ok_or(VariantError::NotThere)?;
             self.summary(&self.path_of(file)?)
         };
         match read() {
@@ -278,7 +255,7 @@ impl Variants {
 
     /// One of them, by the name of its file without `.toml`.
     pub fn open(&self, file: &str) -> Result<Variant, VariantError> {
-        let bytes = self.bytes_of(file)?;
+        let bytes = self.files.bytes_of(file)?;
         self.understood(file, bytes)
     }
 
@@ -346,34 +323,14 @@ impl Variants {
     /// Removes the file. The textures that were copied for it stay: another variant may wear them,
     /// on another branch too.
     pub fn delete(&self, variant: &Variant) -> Result<Deleted, VariantError> {
-        let path = self.path_of(&variant.file)?;
-        let rights = project::rights_of(&path)?;
-        self.is_as_read(variant)?;
-        fs::remove_file(path)?;
-        Ok(Deleted {
-            file: variant.file.clone(),
-            bytes: variant.bytes.clone(),
-            rights,
-        })
+        Ok(self.files.delete(&variant.file, &variant.bytes)?)
     }
 
     /// The same file again, to the byte. One that took its place meanwhile is left.
     pub fn put_back(&self, deleted: &Deleted) -> Result<Variant, VariantError> {
         let variant = self.understood(&deleted.file, deleted.bytes.clone())?;
-        self.make_folder(VARIANTS)?;
-        let path = self.path_of(&deleted.file)?;
-        let beside = project::write_beside(&path, &deleted.bytes)?;
-        if let Some(rights) = &deleted.rights {
-            beside.as_file().set_permissions(rights.clone())?;
-        }
-        match beside.persist_noclobber(&path) {
-            Ok(_) => Ok(variant),
-            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
-                self.is_as_read(&variant)?;
-                Ok(variant)
-            }
-            Err(error) => Err(error.error.into()),
-        }
+        self.files.put_back(deleted)?;
+        Ok(variant)
     }
 
     fn create(
@@ -429,21 +386,10 @@ impl Variants {
 
     /// Writes a new file, over none.
     fn add(&self, name: &str, text: String) -> Result<Variant, VariantError> {
-        self.make_folder(VARIANTS)?;
-        let slug = slug(name, "variant");
-        for _ in 0..TRIES {
-            let file = format!("{slug}-{}", drawn());
-            let path = self.path_of(&file)?;
-            // Before it is there: what would not be read again is not written.
-            let variant = self.understood(&file, text.clone().into_bytes())?;
-            let beside = project::write_beside(&path, &variant.bytes)?;
-            match beside.persist_noclobber(&path) {
-                Ok(_) => return Ok(variant),
-                Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error.error.into()),
-            }
-        }
-        Err(io::Error::from(io::ErrorKind::AlreadyExists).into())
+        // Before it is there: what would not be read again is not written.
+        let mut variant = self.understood("", text.into_bytes())?;
+        variant.file = self.files.add(name, &variant.bytes)?;
+        Ok(variant)
     }
 
     /// Writes over a file that is still as it was read. `meanwhile` is what happens just before:
@@ -454,44 +400,20 @@ impl Variants {
         text: String,
         meanwhile: impl FnOnce(),
     ) -> Result<Variant, VariantError> {
-        let path = self.path_of(&variant.file)?;
         let new = self.understood(&variant.file, text.into_bytes())?;
-        if new.bytes != variant.bytes {
-            let beside = project::write_beside(&path, &new.bytes)?;
-            meanwhile();
-            self.is_as_read(variant)?;
-            beside.persist(&path).map_err(|error| error.error)?;
-        }
+        let (read, written) = (&variant.bytes, &new.bytes);
+        self.files
+            .replace(&variant.file, read, written, meanwhile)?;
         Ok(new)
     }
 
     /// Whether the file holds what was read, to the byte. A date says less.
     fn is_as_read(&self, variant: &Variant) -> Result<(), VariantError> {
-        if self.bytes_of(&variant.file)? == variant.bytes {
-            Ok(())
-        } else {
-            Err(VariantError::Changed)
-        }
+        Ok(self.files.is_as_read(&variant.file, &variant.bytes)?)
     }
 
-    fn bytes_of(&self, file: &str) -> Result<Vec<u8>, VariantError> {
-        self.folder(VARIANTS)?.ok_or(VariantError::NotThere)?;
-        let path = self.path_of(file)?;
-        if path.is_symlink() {
-            return Err(VariantError::Link(path));
-        }
-        trials::bytes_of(&path)?.ok_or(VariantError::NotThere)
-    }
-
-    /// Whether the folder is there and is no link is for [`Self::folder`] to say.
     fn path_of(&self, file: &str) -> Result<PathBuf, VariantError> {
-        // What is given may have been typed: it is a name, and leads nowhere else.
-        let is_name = Path::new(file).file_name() == Some(OsStr::new(file));
-        if !is_name || file.starts_with('.') {
-            return Err(VariantError::NotThere);
-        }
-        let file = format!("{file}.{EXTENSION}");
-        Ok(self.root().join(VARIANTS).join(file))
+        Ok(self.files.path_of(file)?)
     }
 
     fn understood(&self, file: &str, bytes: Vec<u8>) -> Result<Variant, VariantError> {
@@ -534,9 +456,8 @@ impl Variants {
     }
 
     fn summary(&self, path: &Path) -> Result<Summary, VariantError> {
-        let file = path.file_stem().and_then(OsStr::to_str);
-        let file = file.ok_or(VariantError::NotUtf8)?;
-        let bytes = head_of(path)?;
+        let file = kept::file_at(path)?;
+        let bytes = kept::head_of(path)?;
         let own = match first_lines(&bytes)? {
             Some(document) => self.heading(|key| document.get(key))?,
             // Put in another order by hand: all of it is read, when it is not large.
@@ -567,61 +488,13 @@ impl Variants {
         Some(steps?.join("/"))
     }
 
-    /// One of the folders where Kassets writes, if it is there. One that a link leads to is
-    /// refused: it is not known what is there.
-    fn folder(&self, name: &str) -> Result<Option<PathBuf>, VariantError> {
-        let path = self.root().join(name);
-        match fs::canonicalize(&path) {
-            Ok(real) if real != path => Err(VariantError::Link(path)),
-            Ok(_) if !path.is_dir() => Err(io::Error::from(io::ErrorKind::NotADirectory).into()),
-            Ok(_) => Ok(Some(path)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                // It, or the one that holds it, may be a link to nothing.
-                let mut both = path.ancestors().take(2);
-                match both.find(|it| it.is_symlink()) {
-                    Some(link) => Err(VariantError::Link(link.to_owned())),
-                    None => Ok(None),
-                }
-            }
-            Err(error) => Err(error.into()),
-        }
-    }
-
-    fn make_folder(&self, name: &str) -> Result<PathBuf, VariantError> {
-        if let Some(folder) = self.folder(name)? {
-            return Ok(folder);
-        }
-        let folder = self.root().join(name);
-        fs::create_dir_all(&folder)?;
-        Ok(folder)
-    }
-
     /// Takes back the folders made by some work that ends with an error.
     fn or_no_folder<T>(
         &self,
         work: impl FnOnce() -> Result<T, VariantError>,
     ) -> Result<T, VariantError> {
-        let folders = [FOLDER, VARIANTS, TEXTURES].map(|name| self.root().join(name));
-        let is_new = |folder: &PathBuf| fs::symlink_metadata(folder).is_err();
-        let new: Vec<PathBuf> = folders.into_iter().filter(is_new).collect();
-        let done = work();
-        if done.is_err() {
-            for folder in new.iter().rev() {
-                // Only an empty one goes away.
-                let _ = fs::remove_dir(folder);
-            }
-        }
-        done
+        kept::or_no_folder(self.root(), &[VARIANTS, TEXTURES], work)
     }
-}
-
-/// The name as it is kept, without spaces around it and with each accent stored in one way. None
-/// when it is not one.
-pub fn name_of(text: &str) -> Option<String> {
-    let name: String = text.trim().nfc().collect();
-    let ends_line = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
-    let is_name = (1..=LONGEST_NAME).contains(&name.chars().count()) && !name.contains(ends_line);
-    is_name.then_some(name)
 }
 
 /// The text of a variant once its name is another one, and that name. No other byte changes.
@@ -647,53 +520,6 @@ fn values_of(content: &Content) -> impl Iterator<Item = (&'static str, Value)> {
     content
         .into_iter()
         .chain(size.map(|size| (SIZE, size.into())))
-}
-
-/// The letters and the digits of a name, without accents, for the name of a file.
-fn slug(name: &str, by_default: &str) -> String {
-    let plain = deunicode(name).to_ascii_lowercase();
-    let words = plain.split(|c: char| !c.is_ascii_alphanumeric());
-    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
-    let mut slug = words.join("-");
-    slug.truncate(LONGEST_SLUG);
-    let slug = slug.trim_end_matches('-');
-    let slug = if slug.is_empty() { by_default } else { slug };
-    slug.to_owned()
-}
-
-/// Four characters at random. The standard library draws the keys of its tables from the system.
-fn drawn() -> String {
-    let mut number = RandomState::new().hash_one(DRAWN);
-    let count = DRAWN.len() as u64;
-    let draw = |_| {
-        let drawn = DRAWN[(number % count) as usize];
-        number /= count;
-        char::from(drawn)
-    };
-    (0..4).map(draw).collect()
-}
-
-/// The start of a file that is no link.
-fn head_of(path: &Path) -> Result<Vec<u8>, VariantError> {
-    let read = || -> Result<Vec<u8>, VariantError> {
-        let kind = fs::symlink_metadata(path)?;
-        if kind.is_symlink() {
-            return Err(VariantError::Link(path.to_owned()));
-        }
-        // Before it is opened: a pipe would wait for ever.
-        if !kind.is_file() {
-            return Err(io::Error::other("it is not a file").into());
-        }
-        let mut bytes = Vec::new();
-        File::open(path)?.take(HEAD).read_to_end(&mut bytes)?;
-        Ok(bytes)
-    };
-    match read() {
-        Err(VariantError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
-            Err(VariantError::NotThere)
-        }
-        read => read,
-    }
 }
 
 /// What the file says of itself, when it is in its first lines as Kassets writes it. The changes
@@ -774,21 +600,5 @@ mod tests {
         let listed = variants.list().unwrap();
         assert_eq!((listed.variants.len(), listed.unread.len()), (1, 0));
         assert_eq!(variants.replace(&blue, text, || {}).unwrap().name, "Green");
-    }
-
-    #[test]
-    fn a_file_is_named_after_the_letters_and_digits_of_a_name() {
-        for (name, expected) in [
-            ("Blue seat", "blue-seat"),
-            ("  \u{c9}t\u{e9} / 2:  B ", "ete-2-b"),
-            ("CON", "con"),
-            ("../..", "variant"),
-            ("\u{10ffff}", "variant"),
-        ] {
-            assert_eq!(slug(name, "variant"), expected, "{name}");
-        }
-        assert_eq!(slug(&"a".repeat(120), "variant").len(), LONGEST_SLUG);
-        let drawn = drawn();
-        assert!(drawn.len() == 4 && drawn.bytes().all(|it| DRAWN.contains(&it)));
     }
 }
