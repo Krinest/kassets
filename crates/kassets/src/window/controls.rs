@@ -275,6 +275,8 @@ impl Hand {
         ];
         let (steps, is_smooth) = match event.delta {
             ScrollDelta::Lines(lines) => (lines.y / NOTCH, false),
+            // A wheel that is set to go by pages: one for each notch.
+            ScrollDelta::Pages(pages) => (pages.y, false),
             ScrollDelta::Pixels(pixels) => (f32::from(pixels.y) / TRACKPAD, true),
         };
         let act = Act::Closer { steps, toward };
