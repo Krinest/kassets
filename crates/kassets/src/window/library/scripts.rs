@@ -54,6 +54,7 @@ impl Library {
 
     /// The yes of the user, for all the scripts of the project.
     pub(super) fn trust(&mut self, project: &Untrusted, cx: &mut Context<Self>) {
+        self.take_keys_back(cx);
         let (scripts, project) = (self.loader.scripts().clone(), project.clone());
         let said = cx.background_spawn(async move { scripts.trust(&project) });
         cx.spawn(async move |library, cx| {
@@ -62,6 +63,17 @@ impl Library {
             let _ = library.update(cx, |library, cx| library.trusted(said, cx));
         })
         .detach();
+    }
+
+    pub(super) fn stop_run(&mut self, cx: &mut Context<Self>) {
+        self.loader.scripts().stop();
+        self.take_keys_back(cx);
+    }
+
+    /// The button that was clicked goes away: the keys would go with it.
+    fn take_keys_back(&mut self, cx: &mut Context<Self>) {
+        self.takes_focus = true;
+        cx.notify();
     }
 
     fn trusted(&mut self, said: Result<(), String>, cx: &mut Context<Self>) {

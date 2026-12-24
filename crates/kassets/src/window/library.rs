@@ -298,9 +298,7 @@ impl Library {
         let run = cx.subscribe(&view, |this, _, asked: &RunScripts, cx| {
             this.trust(&asked.0, cx);
         });
-        let stop = cx.subscribe(&view, |this, _, _: &StopRun, _| {
-            this.loader.scripts().stop()
-        });
+        let stop = cx.subscribe(&view, |this, _, _: &StopRun, cx| this.stop_run(cx));
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.came_back(cx);

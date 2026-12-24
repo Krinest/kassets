@@ -402,6 +402,7 @@ fn a_run_is_stopped_by_hand(cx: &mut TestAppContext) {
     assert!(!bench.sees("running"));
     let (title, _) = bench.wrong().unwrap();
     assert_eq!(title, "Stopped: this is the last model it gave");
+    assert!(bench.is_in_list());
 
     // A save during a run is what counts, and starts it again.
     bench.save(&folder.join("a.luau"), &format!("{ENDLESS} --"));
