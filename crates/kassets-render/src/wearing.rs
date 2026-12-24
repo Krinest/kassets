@@ -5,6 +5,7 @@
 use bytemuck::{Pod, Zeroable, cast_slice};
 use kassets_core::changes::{Look, Looks};
 
+use crate::prepared::Coordinates;
 use crate::{PieceKey, Scene};
 
 /// What a piece has in place of what its material says. The same as `Change` in `material.wgsl`.
@@ -16,8 +17,14 @@ pub(crate) struct Change {
     /// Below 0 when there is none.
     roughness: f32,
     metallic: f32,
-    unused: [f32; 2],
+    /// What the coordinates of the model are multiplied by for the texture that is worn.
+    scale: f32,
+    /// The length of its pattern in metres when it is laid without them. 0 when it is not.
+    projected: f32,
 }
+
+/// The length of a pattern nobody said, on a piece without coordinates.
+const USUAL_PATTERN: f32 = 1.0;
 
 impl Change {
     /// As the model was opened.
@@ -25,16 +32,37 @@ impl Change {
         tint: [0.0; 4],
         roughness: -1.0,
         metallic: -1.0,
-        unused: [0.0; 2],
+        scale: 1.0,
+        projected: 0.0,
     };
 
-    fn of(look: &Look) -> Self {
+    fn of(look: &Look, coordinates: Coordinates) -> Self {
         let tint = look.tint.map(|tint| tint.linear().extend(1.0).to_array());
         Self {
             tint: tint.unwrap_or(Self::NONE.tint),
             roughness: look.roughness.map_or(-1.0, |share| share.get()),
             metallic: look.metallic.map_or(-1.0, |share| share.get()),
             ..Self::NONE
+        }
+        .laid(look, coordinates)
+    }
+
+    /// How the texture is laid: see `docs/changes.md`.
+    fn laid(self, look: &Look, coordinates: Coordinates) -> Self {
+        if look.texture.is_none() {
+            return self;
+        }
+        let pattern = look.pattern.map(|length| length.get());
+        match (coordinates, pattern) {
+            (Coordinates::Even(length), Some(pattern)) => Self {
+                scale: length / pattern,
+                ..self
+            },
+            (Coordinates::Even(_) | Coordinates::Uneven, None) => self,
+            (Coordinates::Uneven | Coordinates::None, _) => Self {
+                projected: pattern.unwrap_or(USUAL_PATTERN),
+                ..self
+            },
         }
     }
 }
@@ -62,8 +90,8 @@ impl Changed {
 
 impl Scene {
     /// Puts the changes of the model on it, in place of those it had: the next image has them. The
-    /// tint, the roughness, the metal and what is hidden are drawn, not yet the textures nor the
-    /// layers.
+    /// tint, the roughness, the metal and what is hidden are drawn, not yet the layers. The textures
+    /// stay as they were: they are files, which a [`Wardrobe`](crate::Wardrobe) reads.
     ///
     /// The looks are those of the model it was made from. Whether something is not as it was, and
     /// has to be drawn again.
@@ -81,7 +109,11 @@ impl Scene {
             let look = look(piece.key);
             is_moved |= piece.is_hidden != look.hidden;
             piece.is_hidden = look.hidden;
-            let new = Change::of(&look);
+            if piece.asked != look.texture {
+                self.dressed = None;
+            }
+            let new = Change::of(&look, piece.coordinates);
+            piece.asked = look.texture;
             if *value != new {
                 *value = new;
                 changed = Some((changed.map_or(index, |(first, _)| first), index));

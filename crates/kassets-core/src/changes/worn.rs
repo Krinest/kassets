@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
-use crate::folder::FolderError;
+use crate::folder::{FolderError, read_at_most};
 use crate::model::Channel;
 use crate::roles::PICTURES;
 use crate::{Folder, Role, has_extension, sisters};
@@ -82,6 +82,12 @@ impl TextureFile {
         Ok(real)
     }
 
+    /// The bytes of the file, if it has no more than `most`. One that is said to be from elsewhere is
+    /// read there: whoever gives it has decided that it may be.
+    pub fn read(&self, folder: &Folder, most: u64) -> Result<Vec<u8>, FolderError> {
+        read_at_most(&self.locate(folder)?, most)
+    }
+
     /// The same picture for whoever opens the folder `to`, when the path goes from the folder
     /// `from`. Both are whole. The disk is only asked whether a link leads out of the folder.
     fn rebased(&self, from: &str, to: &str) -> Self {
@@ -107,7 +113,7 @@ fn is_picture(path: &Path) -> bool {
 
 /// A texture that is worn: its pictures, each with what it is for. There is at least one. A copy
 /// costs nothing.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Worn(Arc<BTreeMap<Role, TextureFile>>);
 
 impl Worn {

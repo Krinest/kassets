@@ -132,7 +132,7 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--view <name>` | `three-quarters` (default), `front`, `back`, `left`, `right`, `top`: the whole model from that side. `eye-level`: from the eyes of someone |
 | `--eye-height <m>`, `--distance <m>`, `--fov <degrees>` | With `--view eye-level`: the eyes above the ground (1.6), the model that far on the ground (3), the field of view from bottom to top (60) |
 | `--camera <json or file>` | The exact camera, instead of `--view`: the `camera` object that `--json` gives, or a file that holds it |
-| `--trial` | With the changes tried on the model in the window, as they are [kept](changes.md#where-a-trial-is-kept). The tint, the roughness, the metal and what is hidden are drawn, not yet the textures nor the layers. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
+| `--trial` | With the changes tried on the model in the window, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal and what is hidden are drawn, not yet the layers. A texture that cannot be read is a finding, and what it is put on is drawn as the model says. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
 | `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close |
 | `--grid` | Lines on the ground every 10 cm |

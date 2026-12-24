@@ -14,9 +14,9 @@ use tempfile::TempDir;
 
 use common::{command, demo, document, gltf, run, text};
 use compare::Difference;
-use kassets_core::changes::{Changes, Said, Settings, Target, Tint};
+use kassets_core::changes::{Changes, Said, Settings, Target, TextureFile, Tint, Worn};
 use kassets_core::trials::Trials;
-use kassets_core::{Folder, state};
+use kassets_core::{Folder, Role, state};
 use kassets_render::Picture;
 
 /// The faces of the cube, in the order +X, -X, +Y, -Y, +Z, -Z: a colour says which side is seen.
@@ -357,13 +357,16 @@ fn the_options_change_the_picture() {
 #[test]
 fn a_model_is_drawn_with_its_trial() {
     let (folder, home) = (cube(), TempDir::new().unwrap());
-    let render = |more: &[&str]| {
+    let run = |more: &[&str]| {
         let mut args = vec!["render", "cube.gltf", "--driver", "software"];
-        args.extend(["--size", "128x128", "--output", "a.png", "--force"]);
+        args.extend(["--size", "128x128", "--force"]);
         args.extend(more);
         let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
         let output = command(binary, folder.path(), &home).args(args).output();
-        let output = output.expect("kassets starts");
+        output.expect("kassets starts")
+    };
+    let render = |more: &[&str]| {
+        let output = run(&[&["--output", "a.png"][..], more].concat());
         done(&output);
         (picture(&folder.path().join("a.png")), text(&output.stderr))
     };
@@ -388,6 +391,35 @@ fn a_model_is_drawn_with_its_trial() {
     // Only when it is asked for.
     assert!(render(&[]).0 == opened);
     assert_eq!(faces(&render(&["--trial"]).0), ["blue"]);
+
+    // With a texture: the last picture is one, of a cube seen on a grey. Then one that is gone.
+    let worn = |name: &str| {
+        let color = TextureFile::inside(Path::new(name)).unwrap();
+        let texture = Worn::new([(Role::Colour, color)].into()).unwrap();
+        let mut changes = Changes::default();
+        let settings = Settings {
+            texture: Some(Said::To(texture)),
+            ..Settings::default()
+        };
+        changes.put(Target::Model, settings);
+        file.give(changes);
+        file.write().unwrap();
+    };
+    fs::copy(folder.path().join("a.png"), folder.path().join("wood.png")).unwrap();
+    worn("wood.png");
+    let (dressed, said) = render(&["--trial"]);
+    assert!(dressed != opened, "{said}");
+    let before = fs::read(folder.path().join("wood.png")).unwrap();
+    let refused = run(&["--trial", "--output", "wood.png"]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(fs::read(folder.path().join("wood.png")).unwrap() == before);
+    worn("gone.png");
+    let (same, said) = render(&["--trial"]);
+    assert!(same == opened);
+    assert!(
+        said.contains("gone.png") && said.contains("cannot be worn"),
+        "{said}"
+    );
 }
 
 #[test]

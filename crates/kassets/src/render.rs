@@ -7,15 +7,15 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
-use kassets_core::changes::{Looks, Places};
+use kassets_core::changes::{Looks, Places, TextureFile};
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
 use kassets_core::trials::Trials;
-use kassets_core::{Finding, Folder, Limits, Model, read_model, state};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model, read_model, state};
 use kassets_render::{
     Background, COLOR_FORMAT, Camera, Driver, Error, EyeLevel, Filter, Gpu, LONGEST_SIDE, Light,
-    Prepared, Renderer, Request, SIDE, View, Viewpoint,
+    Prepared, Renderer, Request, SIDE, View, Viewpoint, Wardrobe,
 };
 use serde::{Deserialize, Serialize};
 
@@ -228,19 +228,30 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
 
     let looks = options
         .trial
-        .then(|| tried(&folder, model, &real, &reading.model))
+        .then(|| tried(&folder, model, &real, &reading.model, &destination))
         .transpose()?;
     let (gpu, driver) = device(options.driver)?;
     let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).map_err(not_drawn)?;
     let mut scene = renderer.upload(&prepared).map_err(not_drawn)?;
+    let mut drawing_findings = prepared.findings.clone();
+    drawing_findings.extend(scene.findings.iter().cloned());
     if let Some(looks) = &looks {
-        scene.wear(looks);
+        let wardrobe = Wardrobe::new(&renderer.uploader(), limits, 0, || {});
+        let wardrobe = wardrobe.map_err(|error| {
+            let what = format!("the textures cannot be read: {error}");
+            Failure::of_kind(Code::NoPicture, "graphics", None, what)
+        })?;
+        let dressed = wardrobe.dress_whole(&mut scene, &folder, looks);
+        drawing_findings.extend(dressed.wrong.into_iter().map(|wrong| Finding {
+            kind: FindingKind::Damaged,
+            place: format!("texture {:?}", wrong.file.path()),
+            what: format!("it cannot be worn: {}", wrong.why),
+            count: 1,
+        }));
     }
     let picture = renderer.picture(&scene, &request).map_err(not_drawn)?;
     let png = picture.png().map_err(not_drawn)?;
 
-    let mut drawing_findings = prepared.findings.clone();
-    drawing_findings.extend(scene.findings.iter().cloned());
     let file = model.to_string_lossy();
     for finding in findings.iter().chain(&drawing_findings) {
         let message = counted(finding);
@@ -274,7 +285,13 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
 }
 
 /// The model with its trial. What is not right in it is said, and the rest is drawn.
-fn tried(folder: &Folder, given: &Path, real: &Path, model: &Model) -> Result<Looks, Failure> {
+fn tried(
+    folder: &Folder,
+    given: &Path,
+    real: &Path,
+    model: &Model,
+    destination: &Destination,
+) -> Result<Looks, Failure> {
     let state = state::path(
         env::var_os("XDG_STATE_HOME").as_deref(),
         env::var_os("HOME").as_deref(),
@@ -293,7 +310,13 @@ fn tried(folder: &Folder, given: &Path, real: &Path, model: &Model) -> Result<Lo
     for wrong in &opened.wrong {
         warn(&wrong.to_string());
     }
-    let looks = Places::of(model).looks(&opened.changes);
+    let places = Places::of(model);
+    let looks = places.looks(&opened.changes);
+    if let Destination::File(path) = destination {
+        let worn = places.pieces().filter_map(|it| looks.of(it).texture);
+        let files = worn.flat_map(|worn| worn.files().values().cloned().collect::<Vec<_>>());
+        never_worn(path, folder, files)?;
+    }
     if !looks.waiting().is_empty() {
         let count = looks.waiting().len();
         warn(&format!(
@@ -400,6 +423,22 @@ fn never_a_source(output: &Path, real: &Path, model: &Model) -> Result<(), Failu
     });
     if target == real || sources.any(|source| source == target) {
         let what = "this file is part of the model: it is never written over";
+        return Err(Failure::usage_of(output, what));
+    }
+    Ok(())
+}
+
+/// The same for the textures of the changes.
+fn never_worn(
+    output: &Path,
+    folder: &Folder,
+    mut files: impl Iterator<Item = TextureFile>,
+) -> Result<(), Failure> {
+    let Ok(target) = fs::canonicalize(output) else {
+        return Ok(());
+    };
+    if files.any(|file| file.locate(folder).is_ok_and(|real| real == target)) {
+        let what = "this file is a texture that is tried on the model: it is never written over";
         return Err(Failure::usage_of(output, what));
     }
     Ok(())
