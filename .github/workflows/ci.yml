@@ -249,6 +249,9 @@ jobs:
     concurrency:
       group: beta-${{ github.ref }}
       cancel-in-progress: false
+    # What beta.yml may ask for: given here only, to a job that never runs for a pull request.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/beta.yml
