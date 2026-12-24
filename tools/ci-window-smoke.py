@@ -857,6 +857,10 @@ def history(binary, folder, home, environment, mouse, theme=""):
         drawn_by("the roughness", lambda: click(mouse, line, roughness))
         mouse.move(WIDTH // 2, 120)
         changed = window.shot(f"undo-arrows{theme}")
+        # What counts the changed parts lists them.
+        mouse.move(WIDTH - 175, foot)
+        window.shot(f"undo-unkept{theme}")
+        mouse.move(WIDTH // 2, 120)
         # The key stays down while the picture is taken.
         words = ["wtype", "-s", "500", "-P", "b", "-s", "15000", "-p", "b", "-s", "500"]
         keyboard = subprocess.Popen(words, env=environment)
@@ -879,6 +883,11 @@ def history(binary, folder, home, environment, mouse, theme=""):
         screen(environment, 1100, 700, 1)
         window.shot(f"undo-1100{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
+        # The seat, folded by its chevron, says that a part in it is changed.
+        window.shot(f"undo-wide{theme}")
+        click(mouse, WIDTH - PANEL + 41, 335)
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"undo-holding{theme}")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 

@@ -21,6 +21,9 @@ const MANY: usize = 24;
 /// The objects that are said to hold a part, at most: the nearest ones.
 const HOLDERS: usize = 6;
 
+/// How many of the changed parts are named, at most.
+const LISTED: usize = 12;
+
 /// How the first row is said, with the name of the model beside.
 pub const WHOLE: &str = "Whole model";
 
@@ -33,6 +36,19 @@ pub struct Tree {
     /// The path of the object that all the others are in, when there is one: it has no row, for it
     /// is the whole model under another name.
     root: Option<String>,
+}
+
+/// What of the list is not as it was kept.
+#[derive(Debug, Default, PartialEq)]
+pub struct Unkept {
+    /// The rows that are not as they were kept.
+    pub rows: HashSet<usize>,
+    /// The rows that hold such a part and are not one themselves.
+    pub holding: HashSet<usize>,
+    /// How many parts are changed.
+    pub count: usize,
+    /// The names of the first of them.
+    pub names: Vec<SharedString>,
 }
 
 /// The whole model, an object, or the material of one object. An object that holds nothing and has
@@ -215,6 +231,59 @@ impl Tree {
         };
         let rows = self.parts.iter().enumerate().filter(is_all);
         (rows.map(|(at, _)| at).collect(), before[self.parts.len()].1)
+    }
+
+    /// What is not as it was kept, from the pieces that do not look the same and the places that
+    /// something else is said of. A row is changed when all its pieces are, or when something else
+    /// is said of it and one of them is.
+    pub fn unkept(
+        &self,
+        is_changed: impl Fn(PieceKey) -> bool,
+        is_said: impl Fn(&Target) -> bool,
+    ) -> Unkept {
+        let mut unkept = Unkept::default();
+        // Of the rows before each one: the pieces, and those that are changed.
+        let mut before = vec![(0, 0)];
+        for part in &self.parts {
+            let (mut pieces, mut changed) = before[before.len() - 1];
+            pieces += usize::from(part.piece.is_some());
+            if part.piece.is_some_and(&is_changed) {
+                changed += 1;
+                if unkept.names.len() < LISTED {
+                    unkept.names.push(self.name_in_list(part));
+                }
+            }
+            before.push((pieces, changed));
+        }
+        unkept.count = before[self.parts.len()].1;
+        let root = self.root.clone().map(Target::Object);
+        for (at, part) in self.parts.iter().enumerate() {
+            let (from, to) = (before[at], before[part.end]);
+            let (pieces, changed) = (to.0 - from.0, to.1 - from.1);
+            if changed == 0 {
+                continue;
+            }
+            let is_root = |root: &Target| at == 0 && is_said(root);
+            if changed == pieces || is_said(&part.target) || root.as_ref().is_some_and(is_root) {
+                unkept.rows.insert(at);
+            } else {
+                unkept.holding.insert(at);
+            }
+        }
+        unkept
+    }
+
+    /// The name of a part out of the tree: a material is said with the object it is of.
+    fn name_in_list(&self, part: &Part) -> SharedString {
+        let holder = part.up.and_then(|up| self.parts.get(up));
+        let holder = holder.filter(|holder| match (&holder.target, &part.target) {
+            (Target::Object(holder), Target::MaterialOf { object, .. }) => holder == object,
+            _ => false,
+        });
+        match holder {
+            Some(holder) => format!("{} / {}", holder.name, part.name).into(),
+            None => part.name.clone(),
+        }
     }
 
     /// Those that hold a part, from the nearest one to the whole model.

@@ -545,6 +545,18 @@ case and its accents, makes the button say `Replace`: it writes over that one.
 the picture and in the list of the variants. The model on which something is tried is called `Not
 kept` there, and `As opened` otherwise.
 
+**In the list of the parts**, a part that is not as the model was opened, or as its variant was
+kept, has the same dot: by what is seen, so one that the variant changes and that nobody touched since
+has none, and one that was given back by hand loses it. An object has it when all it holds is changed,
+or when something was said of the object itself. An object that holds a changed part and is folded has
+it fainter, as in what a search finds. A material that is changed everywhere marks each of its parts.
+All that `Keep` writes counts, so a part that was hidden and a layer do.
+
+**At the foot of the panel**, `Not kept` says it, with how many parts are changed; pointing at it
+lists them, and the round arrow beside gives all back. What waits for a part that is not in the file
+is not kept either, and is counted on none. What is only pointed at, a texture or a variant, is not
+said.
+
 **The name over the picture**, at the left of the category, is there once the model has a variant. It
 opens the list of the others, with their pictures as they are seen now. The one that is pointed at is
 worn, and leaves nothing behind: another one, Escape or a click elsewhere gives back what was there.
