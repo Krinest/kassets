@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use tempfile::NamedTempFile;
-use toml_edit::{Document, Item, Value};
+use toml_edit::{Document, Value};
 
 use crate::Folder;
 use crate::categories::{Change, Rules};

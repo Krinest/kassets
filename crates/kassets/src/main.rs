@@ -1,3 +1,4 @@
+mod categories;
 mod inspect;
 mod output;
 mod render;
@@ -50,6 +51,8 @@ enum Command {
         #[arg(long)]
         folder: Option<PathBuf>,
     },
+    /// List the categories of the models of a folder, or change them
+    Categories(categories::Options),
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
     /// Install the latest version of the channel in use (needs `gh`, signed in)
@@ -94,6 +97,7 @@ fn main() -> ExitCode {
         Some(Command::Validate { path, folder }) => {
             validate::run(&path, folder.as_deref(), cli.json)
         }
+        Some(Command::Categories(options)) => categories::run(&options, cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),
         Some(Command::Update {
             channel,

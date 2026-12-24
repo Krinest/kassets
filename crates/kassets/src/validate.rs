@@ -4,6 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use kassets_core::facts::{self, Facts};
+use kassets_core::folder::Models;
 use kassets_core::{Finding, FindingKind, Folder, Limits, read_model};
 use serde::Serialize;
 
@@ -74,18 +75,24 @@ fn all(path: &Path, json: bool) -> Result<Code, Failure> {
         let findings = check(&folder, file).map_err(|failure| failure.of(&given));
         report.add(name, &given, findings);
     }
+    let unseen = unseen(&folder, &found);
+    Ok(report.end(unseen))
+}
+
+/// What a listing of the models did not look into.
+pub fn unseen(folder: &Folder, found: &Models) -> Vec<String> {
     let mut unseen: Vec<String> = found
         .unread
         .iter()
         .map(|unread| {
-            let name = facts::relative(&folder, unread);
+            let name = facts::relative(folder, unread);
             format!("{name}: the folder cannot be read")
         })
         .collect();
     if found.cut {
         unseen.push("the folder is too large or too deep: some of it was not seen".into());
     }
-    Ok(report.end(unseen))
+    unseen
 }
 
 fn check(folder: &Folder, file: &Path) -> Result<Vec<Finding>, Failure> {

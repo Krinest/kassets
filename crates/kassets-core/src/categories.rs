@@ -58,7 +58,7 @@ impl Name {
     }
 
     fn says_nothing(&self) -> bool {
-        SAY_NOTHING.is_empty()
+        SAY_NOTHING.contains(&self.key.as_str())
     }
 }
 
@@ -321,7 +321,7 @@ impl Categories {
                 rules.by_place.insert(place, to.clone());
             }
         }
-        Ok(Change::between(&self.rules, &self.rules))
+        Ok(Change::between(&self.rules, &rules))
     }
 
     /// Renames a category. A name already taken by another merges it into that one.
@@ -346,7 +346,7 @@ impl Categories {
         } else {
             self.renamed(from, &to, |own| *own == to)?
         };
-        Ok(Change::between(&self.rules, &self.rules))
+        Ok(Change::between(&self.rules, &rules))
     }
 
     /// The rules that give `to` to all that gives `from`. `enough` says whether a place that has
@@ -419,12 +419,12 @@ impl Categories {
         if !known {
             return Err(Refusal::NoCategory(category.to_owned()));
         }
-        Ok(Change::between(&self.rules, &self.rules))
+        Ok(Change::between(&self.rules, &rules))
     }
 
     /// Takes back every change.
     pub fn reset_all(&self) -> Change {
-        Change::between(&self.rules, &self.rules)
+        Change::between(&self.rules, &Rules::default())
     }
 }
 
