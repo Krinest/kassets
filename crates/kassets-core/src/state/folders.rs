@@ -11,6 +11,7 @@ use std::time::SystemTime;
 
 use toml_edit::{Array, ArrayOfTables, Item, Table, TableLike, Value, value};
 
+use crate::scripts::is_script;
 use crate::{is_model, own_file};
 
 /// How many folders are kept, beside those that have favourites. The ones written the longest ago go
@@ -340,13 +341,13 @@ fn write_look(table: &mut dyn TableLike, look: &Look) {
     }
 }
 
-/// A path that stays in the folder it goes from, to a model.
+/// A path that stays in the folder it goes from, to a model or to a script.
 fn model(path: &str) -> Option<PathBuf> {
     let path = Path::new(path);
     let is_below = path
         .components()
         .all(|part| matches!(part, Component::Normal(_)));
-    (is_below && is_model(path)).then(|| path.to_owned())
+    (is_below && (is_model(path) || is_script(path))).then(|| path.to_owned())
 }
 
 /// The table of that name, which takes the place of what is not one.

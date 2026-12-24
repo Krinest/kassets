@@ -33,6 +33,7 @@ use crate::is_model;
 use crate::kept::FOLDER;
 use crate::project::{self, FILE};
 use crate::roles::PICTURES;
+use crate::scripts::is_script;
 use crate::variants::{TEXTURES, VARIANTS};
 use crate::views::VIEWS;
 
@@ -40,8 +41,8 @@ use crate::views::VIEWS;
 /// the pauses of an export that writes in several times, short enough to seem at once.
 pub const QUIET: Duration = Duration::from_millis(500);
 
-/// What changed since the last time it was taken. The paths are those of the models, pictures and
-/// `.bin` files, as [`Folder::models`] gives them.
+/// What changed since the last time it was taken. The paths are those of the models, scripts, pictures
+/// and `.bin` files, as [`Folder::models`] gives them.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Changes {
     /// Like the two sets after it, holds nothing that is out of the opened folder.
@@ -873,13 +874,13 @@ fn mask() -> WatchMask {
         | WatchMask::DONT_FOLLOW
 }
 
-/// A model, or a file a model may use.
+/// A model, a script, or a file a model may use.
 fn is_told(path: &Path) -> bool {
     let kind = |extension: &str| {
         let is = |wanted: &&str| extension.eq_ignore_ascii_case(wanted);
         is(&"bin") || PICTURES.iter().any(is)
     };
-    is_model(path) || path.extension().and_then(|e| e.to_str()).is_some_and(kind)
+    is_model(path) || is_script(path) || path.extension().and_then(|e| e.to_str()).is_some_and(kind)
 }
 
 /// Why a folder is not watched. None when the listing cannot read it either, or it is no longer

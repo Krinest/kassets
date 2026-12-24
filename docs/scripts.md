@@ -4,7 +4,9 @@ This is a design. Of it, the [functions](#the-functions), which [give a model](#
 [writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes) and [the list of the trusted
 projects](#the-list-of-the-trusted-projects) are built. So are [the settings in a variant and in a
 trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka inspect`, `render`,
-`validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. The window does not show such a model yet. It is in
+`validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window shows such
+a model](window.md#a-model-made-by-a-script), as its script is written: neither its settings nor its text are there
+yet. The rest of the window is in
 [its mockup](mockups/scripts/README.md), which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts

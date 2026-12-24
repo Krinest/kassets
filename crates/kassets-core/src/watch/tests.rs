@@ -159,6 +159,16 @@ fn a_file_replaced_by_a_rename_is_a_change() {
 }
 
 #[test]
+fn a_script_is_told_as_a_model_is() {
+    let mut it = watching(&["chair.luau"]);
+    write(&it.path(".chair.luau.swp"), "second");
+    fs::rename(it.path(".chair.luau.swp"), it.path("chair.luau")).unwrap();
+    write(&it.path("caster.luau"), "first");
+    let [added, changed] = ["caster.luau", "chair.luau"].map(|name| vec![name.to_owned()]);
+    assert_eq!(it.told(), [added, changed, vec![]]);
+}
+
+#[test]
 fn a_model_added_or_removed_is_told() {
     let mut it = watching(&["old/table.fbx"]);
     write(&it.path("chair.gltf"), "model");

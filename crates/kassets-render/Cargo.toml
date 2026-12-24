@@ -10,6 +10,7 @@ publish.workspace = true
 bytemuck = { version = "=1.25.2", features = ["derive", "min_const_generics"] }
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "tga"] }
 kassets-core = { path = "../kassets-core" }
+kassets-script = { path = "../kassets-script" }
 pollster = "=1.0.3"
 # The one gpui-fast depends on: the window will share its device with this crate.
 wgpu = { version = "=31.0.1", default-features = false, features = ["std", "vulkan", "wgsl"] }

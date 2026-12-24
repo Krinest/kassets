@@ -89,7 +89,7 @@ buffers. It follows their addresses, and Luau has no other. A list, or keys that
 
 ## What it weighs
 
-The binary grows by 2.0 MB (4 %), or 0.8 MB in the archive, and needs `libstdc++.so.6` of GCC 11 or later.
-The version of glibc it asks for stays 2.35.
+2.0 MB of the binary (4 %), or 0.8 MB of the archive. It needs `libstdc++.so.6` of GCC 11 or later, which
+`tools/packages.sh run` installs. The version of glibc it asks for stays 2.35.
 
 `mlua`, `mlua-sys` and Luau are under the MIT licence, `libm` too.
