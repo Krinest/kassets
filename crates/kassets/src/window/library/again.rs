@@ -6,12 +6,13 @@
 //! all seen in one way.
 
 use std::mem;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::{AppContext, Context, Task};
 use kassets_core::watch::{Changes, Watcher};
-use kassets_core::{Folder, ReadError, is_model};
+use kassets_core::{Folder, ReadError, is_model, is_texture};
 
 use super::{Library, Page};
 use crate::output::message_line;
@@ -92,6 +93,12 @@ impl Again {
     }
 }
 
+/// Every file that is said to have changed in some way.
+fn moved_or_saved(changes: &Changes) -> impl Iterator<Item = &PathBuf> {
+    let moved = changes.added.iter().chain(&changes.removed);
+    moved.chain(&changes.changed)
+}
+
 impl Library {
     /// The folders opened from now on are watched. `wake` is called in another thread, and tells the
     /// window to call [`Self::woken`].
@@ -107,6 +114,7 @@ impl Library {
         if let Some(changes) = changes {
             self.changed(&changes, cx);
         }
+        self.view.update(cx, |view, cx| view.woken(cx));
         if self.pictures.is_some() && self.tabs.is_library() {
             cx.notify();
         }
@@ -125,6 +133,12 @@ impl Library {
         }
         if changes.list_again || has_moved {
             self.renew_pictures();
+        }
+        let mut all = moved_or_saved(changes);
+        if changes.list_again || all.any(|path| is_texture(path)) {
+            let saved: Vec<PathBuf> = changes.changed.iter().cloned().collect();
+            self.view
+                .update(cx, |view, cx| view.textures_changed(&saved, cx));
         }
         if changes.list_again || has_begun {
             self.following.look_at_all();
@@ -151,6 +165,8 @@ impl Library {
             && let Some(folder) = &mut open.folder
         {
             let again = folder.listed_again();
+            self.view
+                .update(cx, |view, cx| view.folder_again(&again, cx));
             let before = mem::replace(folder, again);
             // It may hold a hundred thousand names.
             cx.background_spawn(async move { drop(before) }).detach();

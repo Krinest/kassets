@@ -621,6 +621,32 @@ pub fn materials() -> Model {
 }
 
 #[test]
+fn a_picture_that_is_slid_is_the_same_beside() {
+    let prepared = chair();
+    let mut request = three_quarters(prepared.bounds, 240, 160);
+    request.grid = true;
+    // 40 pixels to the left.
+    let slid = Request {
+        aside: -0.25,
+        ..request
+    };
+    let pictures = draw_each(&prepared, [request, slid]);
+    let [plain, slid] = &pictures[..] else {
+        unreachable!()
+    };
+    let part = |picture: &Picture, from: u32| Picture {
+        width: 200,
+        height: 160,
+        rgba: (0..160 * 200)
+            .flat_map(|at| pixel(picture, from + at % 200, at / 200))
+            .collect(),
+    };
+    let apart = Difference::between(&part(plain, 40), &part(slid, 0)).unwrap();
+    // The middle of a pixel is rounded otherwise: an edge may be on its other side.
+    assert!(apart.changed <= 16, "{apart:?}");
+}
+
+#[test]
 fn what_is_beside_a_model_does_not_change_it() {
     for (side, reference) in [(1.0, Reference::Person), (0.1, Reference::Can)] {
         let low = Vec3::new(-0.5, 0.0, -0.5) * side;

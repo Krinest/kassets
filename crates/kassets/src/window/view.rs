@@ -1,9 +1,12 @@
 //! The view of a model: its picture, the panel of its parts and the bar under it.
 
 mod changing;
+mod history;
 mod panel;
+mod texturing;
 
 use std::mem;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::{HOVER, PANEL};
@@ -15,24 +18,29 @@ use gpui_kit::{
     ParentElement, Pixels, Render, ScrollEvent, SharedString, Styled, Subscription, Task, Window,
     black, canvas, div, rgb,
 };
+use kassets_core::Folder;
 use kassets_core::model::Bounds as Bounds3;
-use kassets_render::{Beside, Error, Marked, Outline, PieceKey, Request};
+use kassets_render::{Beside, Camera, Error, Marked, Outline, PieceKey, Request};
 
 use super::bar::{Folded, bar};
 use super::beat::{Beat, PERIOD};
-use super::card::{Card, Sent, is_measured};
+use super::card::{Card, Sent, Wake, is_measured};
 use super::choice::How;
 use super::controls::{self, Click, Hand};
 use super::parts::Parts;
+use super::pictures::Pictures;
 use super::pose::{Act, Moment, Pose};
 use super::said::{self, Model, Page};
 use super::shared::Shared;
-use super::sizes::Overlay;
+use super::sizes::{Framing, Overlay};
 use super::tabs::{Id, LIBRARY};
 use super::trials::Trials;
 use crate::output::message_line;
 use changing::Changing;
+use history::Comparing;
 use panel::Panel;
+use texturing::Texturing;
+pub use texturing::Trouble;
 
 /// A model that comes sooner is not said to be coming: nothing blinks.
 const LATE: Duration = Duration::from_millis(120);
@@ -63,6 +71,10 @@ impl EventEmitter<Left> for ModelView {}
 /// but what is left there of the last models seen.
 pub struct ModelView {
     current: Current,
+    /// Told when a texture was read. The window then calls [`Self::woken`].
+    wake: Wake,
+    /// The opened one, where the textures are.
+    folder: Option<Folder>,
     /// What is in the picture.
     shown: Option<Model>,
     /// What was read last and is on its way to the card.
@@ -95,8 +107,13 @@ pub struct ModelView {
     pub trials: Trials,
     panel: Panel,
     changing: Changing,
+    texturing: Texturing,
+    /// The model is seen as it was opened, as long as something holds it.
+    comparing: Comparing,
     /// The last click, until the card is asked what is under it.
     click: Option<Click>,
+    /// The one that was asked about: the camera of the user, then what the picture was drawn with.
+    asked: Option<(Camera, (Camera, f32))>,
     /// What has an outline, which goes away after the choice, and how much of it is there.
     outlined: (Vec<PieceKey>, f32),
     /// The same for the hidden part whose row is pointed at.
@@ -140,8 +157,17 @@ impl ModelView {
             // The view may be closed.
             let _ = view.update(cx, Self::start_again);
         });
+        // A key that is let go once the window is not there is never heard of.
+        cx.observe_window_activation(window, |view, window, cx| {
+            if !window.is_window_active() {
+                view.let_go_of_b(cx);
+            }
+        })
+        .detach();
         Self {
             current,
+            wake: Arc::new(|| {}),
+            folder: None,
             shown: None,
             coming: None,
             waiting: None,
@@ -160,7 +186,10 @@ impl ModelView {
             trials: Trials::default(),
             panel: Panel::new(window, cx),
             changing: Changing::new(cx),
+            texturing: Texturing::new(window, cx),
+            comparing: Comparing::new(cx),
             click: None,
+            asked: None,
             outlined: (Vec::new(), 0.0),
             pointed: (Vec::new(), 0.0),
             focus: cx.focus_handle().tab_stop(true),
@@ -177,6 +206,15 @@ impl ModelView {
         }
     }
 
+    /// `wake` is called in another thread, and tells the window to call [`Self::woken`]. The
+    /// pictures are those of the textures.
+    pub fn read_with(&mut self, wake: Wake, pictures: Option<Pictures>) {
+        self.wake = wake;
+        if let Some(pictures) = pictures {
+            self.texturing.has_pictures(pictures);
+        }
+    }
+
     /// What is asked for from now on is another model of the same tab.
     pub fn expect_another(&mut self) {
         self.is_new = true;
@@ -186,6 +224,7 @@ impl ModelView {
     /// was, and nothing moves.
     pub fn begin(&mut self, tab: Id, mut pose: Pose, cx: &mut Context<Self>) {
         pose.shape(self.pose.aspect());
+        pose.share_room(&self.pose);
         self.tab = tab;
         self.pose = pose;
         self.next = None;
@@ -224,6 +263,7 @@ impl ModelView {
             return;
         };
         pose.shape(self.pose.aspect());
+        pose.share_room(&self.pose);
         if is_same {
             pose.come_from(&self.pose, moment(cx));
         }
@@ -331,6 +371,7 @@ impl ModelView {
         }
         self.empty(cx);
         self.trials.forget();
+        self.leave_folder();
         self.beat = None;
     }
 
@@ -342,6 +383,7 @@ impl ModelView {
         self.is_gone = false;
         self.parts = Parts::default();
         self.trials.leave();
+        self.comparing.release();
         self.outlined.0.clear();
         self.pointed.0.clear();
         self.click = None;
@@ -365,7 +407,9 @@ impl ModelView {
         };
         let light = pose.light(moment(cx).now);
         let has_sizes = pose.has_sizes();
-        let card = self.card.get_or_insert_with(|| Card::new(shared));
+        let card = self
+            .card
+            .get_or_insert_with(|| Card::new(shared, self.wake.clone()));
         let coming = self.coming.as_ref().map(|coming| &coming.model);
         let Some(model) = coming.or(self.shown.as_ref()) else {
             return card.want(None);
@@ -392,6 +436,8 @@ impl ModelView {
             }
             self.parts.show(model.parts.clone(), before.is_some());
             (self.trials).show(&model.file, &model.opened, &model.parts);
+            let is_same = before.is_some();
+            self.comparing.release();
             self.outlined.0 = self.parts.pieces();
             self.pointed.0.clear();
             self.changing.pointed = None;
@@ -404,6 +450,11 @@ impl ModelView {
             // Another one was chosen since: it has its own time before it is late.
             let is_waiting = self.waiting.is_some() && !is_last;
             self.waiting = is_waiting.then(|| Self::wait(cx));
+            // What was pointed at was given back with the model before.
+            match is_same {
+                true => self.try_again(cx),
+                false => self.shut_textures(cx),
+            }
             cx.notify();
         }
     }
@@ -536,6 +587,7 @@ impl ModelView {
         self.fields.contains_focused(window, cx)
             || self.panel.is_typed(window, cx)
             || self.changing.is_typed(window, cx)
+            || self.texturing.is_typed(window, cx)
     }
 
     /// A key that is not one of the picture goes on to who wants it.
@@ -548,6 +600,9 @@ impl ModelView {
         }
         if self.is_typed(window, cx) {
             return;
+        }
+        if self.before_key(event, window, cx) {
+            return cx.stop_propagation();
         }
         if let Some(act) = controls::of_key(&event.keystroke) {
             cx.stop_propagation();
@@ -590,7 +645,9 @@ impl ModelView {
         };
         let camera = self.pose.camera(moment(cx).now);
         let id = self.shown.as_ref().map(Model::id);
-        if id != Some(answer.model) || answer.request.camera != camera {
+        // Not the one of the picture: a model that glides is still seen from the same place.
+        let is_same = self.asked.is_some_and(|(asked, _)| asked == camera);
+        if id != Some(answer.model) || !is_same {
             return;
         }
         if answer.piece.is_none() && click.is_double && click.how == How::Alone {
@@ -629,14 +686,20 @@ impl ModelView {
         if width > 0 && height > 0 {
             // As `ka render` does for a picture of that size.
             self.pose.shape(width as f32 / height as f32);
+            let was_moving = self.pose.is_moving(self.now);
+            let taken = self.taken() / f32::from(bounds.size.height);
+            self.pose.leave_room(taken, moment(cx));
+            if !was_moving && self.pose.is_moving(self.now) {
+                window.request_animation_frame();
+            }
         }
         // The sizes of a model that is not in the picture are not said.
         let is_there = (self.shown.as_ref().zip(self.card.as_ref()))
             .is_some_and(|(model, card)| card.has(model.id()));
         let beside = self.pose.beside(self.now).filter(|_| is_there);
         let overlay = beside.map(|beside| {
-            let camera = self.pose.camera(self.now);
-            Overlay::new(&camera, self.pose.bounds(), &beside, bounds, window, cx)
+            let framing = Framing::new(self.pose.seen(self.now), bounds.size, self.taken());
+            Overlay::new(&framing, self.pose.bounds(), &beside, bounds, window, cx)
         });
         overlay.unwrap_or_default()
     }
@@ -658,8 +721,15 @@ impl ModelView {
         if !card.has(id) {
             return;
         }
-        if let Some(looks) = self.trials.looks() {
-            card.wear(id, looks);
+        let looks = match self.comparing.is_on() {
+            true => self.trials.as_opened(),
+            false => self.trials.looks(),
+        };
+        if let Some(looks) = looks {
+            let wrong = card.dress(id, self.folder.as_ref(), looks);
+            for trouble in self.texturing.troubles(wrong) {
+                cx.emit(trouble);
+            }
         }
 
         let (width, height) = pixels(bounds, window);
@@ -668,7 +738,9 @@ impl ModelView {
         }
         #[cfg(test)]
         let (width, height) = (width.div_ceil(self.coarse), height.div_ceil(self.coarse));
-        let mut request = Request::new(self.pose.camera(self.now), width, height);
+        let seen = self.pose.seen(self.now);
+        let mut request = Request::new(seen.0, width, height);
+        request.aside = seen.1;
         request.light = self.pose.light(self.now);
         request.beside = self.pose.beside(self.now).filter(|it| card.has_beside(it));
         let marked = |(pieces, shown): &(Vec<PieceKey>, f32)| {
@@ -710,6 +782,15 @@ impl ModelView {
                 from.x / bounds.size.width * width as f32,
                 from.y / bounds.size.height * height as f32,
             ];
+            let camera = self.pose.camera(self.now);
+            match self.asked {
+                // The second of two clicks is for what was under the first one, which the model may
+                // be leaving.
+                Some((asked, seen)) if click.is_double && asked == camera => {
+                    (request.camera, request.aside) = seen;
+                }
+                _ => self.asked = Some((camera, seen)),
+            }
             card.ask(id, &request, at, click);
             cx.on_next_frame(window, Self::hear);
         }
@@ -741,8 +822,14 @@ impl Render for ModelView {
         self.outlined.1 = fade("outlined", is_outlined, HOVER, window, cx);
         let is_pointed = self.point(window);
         self.pointed.1 = fade("pointed", is_pointed, HOVER, window, cx);
+        self.compare(window, cx);
+        // Nothing is around what is compared.
+        if self.comparing.is_on() {
+            (self.outlined.1, self.pointed.1) = (0.0, 0.0);
+        }
         let hidden = self.all_hidden(window, cx);
         let panel = self.panel(window, cx);
+        let before = self.before_button(window, cx);
         let prepare = {
             let view = view.clone();
             move |bounds, window: &mut Window, cx: &mut App| {
@@ -831,12 +918,13 @@ impl Render for ModelView {
             .bg(colors.bg)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
+            .on_key_up(cx.listener(Self::key_up))
             .child(picture)
             .child(bar(
                 &view,
                 (self.tab, &self.pose),
                 &self.fields,
-                self.shown.is_some(),
+                (self.shown.is_some(), before),
                 self.folded(),
                 window,
                 cx,

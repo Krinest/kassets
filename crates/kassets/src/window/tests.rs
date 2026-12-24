@@ -2,7 +2,9 @@
 //! ones: they are drawn by a device of their own, in textures of the format of the window's.
 
 mod changes;
+mod glide;
 mod parts;
+mod textures;
 
 use std::cell::{Cell, RefCell};
 use std::fs::File;

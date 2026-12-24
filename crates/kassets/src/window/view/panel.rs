@@ -1,7 +1,9 @@
 //! The panel at the right of the view: the parts of the model, then what is chosen of them. It comes
-//! over the picture, which does not change: a second click lands where the first one did.
+//! over the picture, where only a model that it would cut moves: a second click lands where the
+//! first one did.
 
 use std::collections::HashSet;
+use std::mem;
 use std::rc::Rc;
 
 use gpui_design_system::motion::PANEL;
@@ -12,13 +14,13 @@ use gpui_design_system::{
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, Entity, FocusHandle, Focusable, FontWeight,
-    InteractiveElement, IntoElement, Keystroke, Modifiers, ParentElement, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, div,
-    point, px,
+    InteractiveElement, IntoElement, Keystroke, Modifiers, ParentElement, Pixels, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt,
+    Window, div, point, px,
 };
 
-use super::ModelView;
 use super::changing::eye;
+use super::{ModelView, moment};
 use crate::window::choice::How;
 use crate::window::parts::Said;
 
@@ -32,6 +34,8 @@ pub struct Panel {
     /// The one of the list.
     focus: FocusHandle,
     scroll: ScrollHandle,
+    /// The height the list had.
+    tall: Pixels,
     /// The keys of the search that move in the list.
     keys: ListKeys,
     input: Entity<InputState>,
@@ -63,11 +67,16 @@ impl Panel {
             is_open: false,
             focus: cx.focus_handle().tab_stop(true),
             scroll: ScrollHandle::new(),
+            tall: px(0.0),
             keys: ListKeys::new(),
             input,
             _typed: typed,
             said: Said::default(),
         }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.is_open
     }
 
     /// Whether the keyboard is on its search.
@@ -88,16 +97,44 @@ impl Panel {
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.focus, cx);
     }
+
+    /// The list got lower, for the window did or something unfolded under it: the row that is
+    /// chosen stays in sight, if it was.
+    fn keep_in_sight(&mut self, row: Option<usize>) {
+        let tall = self.scroll.bounds().size.height;
+        let before = mem::replace(&mut self.tall, tall);
+        let Some(row) = row.filter(|_| tall > px(0.0) && tall < before) else {
+            return;
+        };
+        let from = self.scroll.offset();
+        let top = from.y + px(ROW) * row as f32;
+        let bottom = top + px(ROW);
+        // A pixel for what is rounded.
+        if top >= px(-1.0) && bottom <= before + px(1.0) && bottom > tall {
+            self.scroll
+                .set_offset(point(from.x, from.y - (bottom - tall)));
+        }
+    }
 }
 
 impl ModelView {
+    /// How much of the right of the picture the panel covers, once it is there.
+    pub(super) fn taken(&self) -> f32 {
+        match self.panel.is_open && self.shown.is_some() {
+            true => WIDTH,
+            false => 0.0,
+        }
+    }
+
     /// The choice changed. The panel comes with the first one, and stays without any.
     pub(super) fn chose(&mut self, cx: &mut Context<Self>) {
         if self.parts.on().is_some() {
             self.outlined.0 = self.parts.pieces();
             self.panel.is_open = true;
             self.changing.is_judged = false;
+            self.pose.look_again(moment(cx));
         }
+        self.textures_of_another(cx);
         cx.notify();
     }
 
@@ -112,7 +149,9 @@ impl ModelView {
             window.focus(&self.panel.focus, cx);
         } else {
             self.parts.clear();
-            if self.panel.has_keys(window, cx) || self.changing.has_keys(window, cx) {
+            let is_on_page = self.texturing.has_keys(window, cx);
+            self.shut_textures(cx);
+            if is_on_page || self.panel.has_keys(window, cx) || self.changing.has_keys(window, cx) {
                 window.focus(&self.focus, cx);
             }
         }
@@ -139,6 +178,10 @@ impl ModelView {
             }
             return is_escape;
         }
+        if self.texturing.is_open() && is_escape {
+            self.close_textures(window, cx);
+            return true;
+        }
         if self.is_typed(window, cx) {
             return false;
         }
@@ -150,6 +193,7 @@ impl ModelView {
             return is_all;
         }
         match pressed.key.as_str() {
+            "enter" if self.texturing.is_in_list(window) => self.take_hot(window, cx),
             "escape" if self.changing.has_keys(window, cx) => self.panel.focus(window, cx),
             "escape" if self.parts.on().is_some() => {
                 self.parts.clear();
@@ -158,6 +202,7 @@ impl ModelView {
             "escape" if self.panel.is_open => self.turn_panel(false, window, cx),
             "p" => self.turn_panel(!self.panel.is_open, window, cx),
             "u" if self.parts.holder().is_some() => self.widen(cx),
+            "t" if self.parts.on().is_some() => self.open_textures(window, cx),
             "h" if self.can_hide() => self.turn_chosen(cx),
             "m" if self
                 .parts
@@ -188,8 +233,23 @@ impl ModelView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let is_there = self.panel.is_open && self.shown.is_some();
+        if self.texturing.is_open() && !(is_there && self.parts.on().is_some()) {
+            if self.texturing.has_keys(window, cx) {
+                window.focus(
+                    if is_there {
+                        &self.panel.focus
+                    } else {
+                        &self.focus
+                    },
+                    cx,
+                );
+            }
+            self.shut_textures(cx);
+        }
         let share = fade("parts-there", is_there, PANEL, window, cx);
+        self.begin_pictures();
         if !is_there && share <= 0.0 {
+            self.end_pictures(window);
             return None;
         }
         // A part that is chosen in the view without being found, or another model, empties it.
@@ -205,7 +265,28 @@ impl ModelView {
             self.panel.said = said;
         }
         self.hold_values();
-        let chosen = self.chosen_part(cx);
+        let on = self.parts.on();
+        let row = on.and_then(|on| self.parts.rows().iter().position(|part| *part == on));
+        self.panel.keep_in_sight(row);
+        // It takes the place of all that is between the head and the foot, which goes on behind it
+        // until it is whole.
+        let (covered, page) = self.texture_page(window, cx);
+        let parts = (covered < 1.0).then(|| {
+            let chosen = self.chosen_part(window, cx);
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .child(div().size_full().p(px(6.0)).child(self.parts_list(cx)))
+                        .children(self.no_part_found(cx)),
+                )
+                .child(presence("part-chosen", is_chosen, chosen))
+        });
         let panel = div()
             .id("parts-panel")
             .absolute()
@@ -226,10 +307,12 @@ impl ModelView {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(div().size_full().p(px(6.0)).child(self.parts_list(cx)))
-                    .children(self.no_part_found(cx)),
+                    .overflow_hidden()
+                    .children(parts)
+                    .children(page),
             )
-            .child(presence("part-chosen", is_chosen, chosen))
+            .child(self.panel_foot(cx))
+            .child(self.pictures_end(cx))
             .test_support();
         Some(panel.into_any_element())
     }
@@ -391,7 +474,7 @@ impl ModelView {
     }
 
     /// What is chosen: its name, where it is and what it is made of, then what changes it.
-    fn chosen_part(&self, cx: &mut Context<Self>) -> Div {
+    fn chosen_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let said = self.panel.said.clone();
         let line = |text: Div| {
@@ -458,6 +541,6 @@ impl ModelView {
             .border_color(colors.line)
             .ui_text()
             .child(head)
-            .children(self.part_controls(cx))
+            .children(self.part_controls(window, cx))
     }
 }

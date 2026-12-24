@@ -2,18 +2,20 @@
 
 use std::slice;
 
-use gpui_design_system::motion::HOVER;
+use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
     Button, ColourChange, ColourRow, FollowFocus, Icon, NumberChange, ScrollArea, Slider, fade,
-    palette, space,
+    look, palette, presence, space,
 };
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
-    ParentElement, Rgba, ScrollHandle, StatefulInteractiveElement, Styled, Window, div, px, rgb,
+    KeyDownEvent, ParentElement, Rgba, ScrollHandle, Stateful, StatefulInteractiveElement, Styled,
+    Window, div, px, rgb,
 };
-use kassets_core::changes::{Said, Setting, Share, Target, Tint};
+use kassets_core::changes::{Length, Said, Setting, Share, Target, Tint};
 
 use super::ModelView;
+use super::history::FOOT;
 use super::panel::{HEAD, ROW};
 use crate::window::said::floating;
 use crate::window::trials::{Change, Shown, Values, hundredths, of_hundredths};
@@ -23,10 +25,15 @@ const LIST: f32 = 4.0 * ROW + 12.0;
 /// The lines that say what is chosen.
 const SAID: f32 = 88.0;
 /// The least the controls take: they are all there when none is unfolded.
-const LEAST: f32 = 126.0;
+const LEAST: f32 = 126.0 + super::texturing::ROW;
 /// The height of a control, and the width of its name.
 const LINE: f32 = 34.0;
 const LABEL: f32 = 68.0;
+
+/// The lengths of a pattern that the line goes over, in metres, and its step: an arrow makes it
+/// longer by 6 %. Its decimals keep the three digits of a length that is typed.
+const PATTERN: (f64, f64) = (0.01, 10.0);
+const PATTERN_STEP: f64 = 0.0251;
 
 pub struct Changing {
     /// Around the controls.
@@ -37,6 +44,10 @@ pub struct Changing {
     /// What the controls show, and whether what is chosen can be hidden. It stays while they fold
     /// away.
     held: Option<(Values, bool)>,
+    /// How long the pattern is, said while its line goes away.
+    pattern: Option<Shown<Length>>,
+    /// The line of the pattern is dragged, or a key is held on it.
+    is_measuring: bool,
     /// A hand is on a control: nothing is drawn around what it changes.
     pub is_judged: bool,
     /// The row of the list under the pointer.
@@ -52,6 +63,8 @@ impl Changing {
             scroll: ScrollHandle::new(),
             is_picking: false,
             held: None,
+            pattern: None,
+            is_measuring: false,
             is_judged: false,
             pointed: None,
             hidden: 0,
@@ -97,11 +110,14 @@ impl ModelView {
         if self.parts.on().is_some() {
             let values = self.trials.values(&self.parts.pieces());
             self.changing.held = values.map(|values| (values, self.can_hide()));
+            let pattern = values.and_then(|values| values.pattern);
+            self.changing.pattern = pattern.or(self.changing.pattern);
+            self.hold_texture();
         }
     }
 
     /// What a control says is on the model at the next image.
-    fn tell_change(&mut self, change: Change, cx: &mut Context<Self>) {
+    pub(super) fn tell_change(&mut self, change: Change, cx: &mut Context<Self>) {
         self.changing.is_judged = true;
         let parts = &self.parts;
         self.trials.change(change, || parts.targets());
@@ -205,10 +221,48 @@ impl ModelView {
     }
 
     /// The same for every part of any model. They scroll when the panel is low.
-    pub(super) fn part_controls(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn part_controls(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let (values, _) = self.changing.held?;
         let height = f32::from(self.hand.picture.size.height);
-        let most = px((height - HEAD - LIST - SAID).max(LEAST));
+        let most = px((height - HEAD - LIST - SAID - FOOT).max(LEAST));
+        let as_opened = Said::AsOpened;
+        let is_dressed = self.texturing.wearing.as_ref();
+        let is_dressed = is_dressed.is_some_and(|wearing| wearing.is_changed);
+        let texture_back = self.back_slot(
+            ("part-texture-back", "Texture"),
+            is_dressed,
+            Setting::Texture(Said::AsOpened),
+            window,
+            cx,
+        );
+        let texture = self.texture_row(window, cx);
+        let pattern = self.pattern_line(window, cx);
+        let is_laid = values.pattern.is_some();
+        let tint_back = self.back_slot(
+            ("part-tint-back", "Tint"),
+            values.tint.is_changed,
+            Setting::Tint(as_opened),
+            window,
+            cx,
+        );
+        let roughness_back = self.back_slot(
+            ("part-roughness-back", "Roughness"),
+            values.roughness.is_changed,
+            Setting::Roughness(Said::AsOpened),
+            window,
+            cx,
+        );
+        let metal_back = self.back_slot(
+            ("part-metal-back", "Metal"),
+            values.metallic.is_changed,
+            Setting::Metallic(Said::AsOpened),
+            window,
+            cx,
+        );
         let controls = div()
             .flex_none()
             .flex()
@@ -217,26 +271,64 @@ impl ModelView {
             .pt(px(4.0))
             .pb(px(10.0))
             .child(
-                // The name of the colour takes the ink that is around it.
-                div()
-                    .py(px(2.0))
-                    .text_color(ink(values.tint.is_changed, cx))
-                    .child(self.tint_row(values.tint, cx)),
+                self.put_back_by_key("part-texture-line", Setting::Texture(Said::AsOpened), cx)
+                    .flex()
+                    .items_center()
+                    .gap(space::SM)
+                    .h(px(super::texturing::ROW))
+                    .pr(space::SM)
+                    .children(texture)
+                    .child(texture_back),
             )
-            .child(share_row(
-                "part-roughness",
-                "Roughness",
-                values.roughness,
-                Setting::Roughness,
-                cx,
-            ))
-            .child(share_row(
-                "part-metal",
-                "Metal",
-                values.metallic,
-                Setting::Metallic,
-                cx,
-            ));
+            .child(presence("part-pattern-there", is_laid, pattern))
+            .child(
+                self.put_back_by_key("part-tint-line", Setting::Tint(as_opened), cx)
+                    .flex()
+                    .items_start()
+                    .gap(space::SM)
+                    .py(px(2.0))
+                    .pr(space::SM)
+                    // The name of the colour takes the ink that is around it.
+                    .text_color(ink(values.tint.is_changed, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(self.tint_row(values.tint, cx)),
+                    )
+                    // Beside its first line, whatever is unfolded under it.
+                    .child(tint_back.mt(px(3.0))),
+            )
+            .child(
+                self.put_back_by_key(
+                    "part-roughness-line",
+                    Setting::Roughness(Said::AsOpened),
+                    cx,
+                )
+                .child(
+                    share_row(
+                        "part-roughness",
+                        "Roughness",
+                        values.roughness,
+                        Setting::Roughness,
+                        cx,
+                    )
+                    .child(roughness_back),
+                ),
+            )
+            .child(
+                self.put_back_by_key("part-metal-line", Setting::Metallic(Said::AsOpened), cx)
+                    .child(
+                        share_row(
+                            "part-metal",
+                            "Metal",
+                            values.metallic,
+                            Setting::Metallic,
+                            cx,
+                        )
+                        .child(metal_back),
+                    ),
+            );
         let scroll = &self.changing.scroll;
         let area = ScrollArea::new("part-controls", scroll, most).fading(palette(cx).side);
         let area = FollowFocus::new("part-controls", scroll, area.child(controls));
@@ -251,6 +343,116 @@ impl ModelView {
             }))
             .child(area);
         Some(around.into_any_element())
+    }
+
+    /// How long the pattern of the texture is, in metres. Its line goes by ratios: a pattern is made
+    /// twice as long as easily whatever its length.
+    fn pattern_line(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(pattern) = self.changing.pattern else {
+            return div().into_any_element();
+        };
+        let back = self.back_slot(
+            ("part-pattern-back", "Pattern"),
+            pattern.is_changed,
+            Setting::Pattern(Said::AsOpened),
+            window,
+            cx,
+        );
+        let view = cx.weak_entity();
+        let (shortest, longest) = PATTERN;
+        let range = line_of(shortest)..=line_of(longest);
+        let mut slider = Slider::new(
+            "part-pattern",
+            "Pattern",
+            line_of(metres(pattern.value)),
+            range,
+        )
+        .step(PATTERN_STEP)
+        .written(
+            |at| metres_said(length_at(at, 3)),
+            |text| {
+                let typed = text.trim().trim_end_matches('m').trim();
+                let metres: f64 = typed.parse().ok()?;
+                (metres > 0.0).then(|| line_of(metres))
+            },
+        )
+        .on_change(move |change, _, cx| {
+            // The view may be closed.
+            let _ = view.update(cx, |view, cx| view.measure_pattern(change, cx));
+        });
+        if let Some(word) = pattern.word {
+            slider = slider.mixed(word);
+        }
+        self.put_back_by_key("part-pattern-line", Setting::Pattern(Said::AsOpened), cx)
+            .child(control_line("Pattern", pattern.is_changed, slider, cx).child(back))
+            .into_any_element()
+    }
+
+    /// A hand goes by round numbers. What is typed is kept as it is.
+    fn measure_pattern(&mut self, change: NumberChange, cx: &mut Context<Self>) {
+        let is_dragged = matches!(change, NumberChange::Changing(_));
+        let was_dragged = std::mem::replace(&mut self.changing.is_measuring, is_dragged);
+        let digits = if is_dragged || was_dragged { 2 } else { 3 };
+        let said = Setting::Pattern(Said::To(length_at(change.value(), digits)));
+        let change = match is_dragged {
+            true => Change::Going(said),
+            false => Change::Done(said),
+        };
+        self.tell_change(change, cx);
+    }
+
+    /// Puts a setting of what is chosen back as the model says it, in one step.
+    fn put_back(&mut self, setting: Setting, cx: &mut Context<Self>) {
+        self.changing.is_judged = true;
+        self.trials.put_back(&self.parts.targets(), setting);
+        cx.notify();
+    }
+
+    /// The line of a setting, where Delete does what its arrow does.
+    fn put_back_by_key(
+        &self,
+        id: &'static str,
+        setting: Setting,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        div()
+            .id(id)
+            .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+                let pressed = &event.keystroke;
+                // In a field it takes a letter away.
+                if pressed.key == "delete"
+                    && !pressed.modifiers.modified()
+                    && !view.changing.is_typed(window, cx)
+                {
+                    cx.stop_propagation();
+                    view.put_back(setting.clone(), cx);
+                }
+            }))
+    }
+
+    /// The arrow at the end of a line, there once the setting is not as the model says. Its place
+    /// is kept without it: nothing moves when it comes.
+    fn back_slot(
+        &self,
+        (id, name): (&'static str, &str),
+        is_changed: bool,
+        setting: Setting,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let there = ElementId::Name(format!("{id}-there").into());
+        let shown = fade(there, is_changed, PANEL, window, cx);
+        let button = (shown > 0.0).then(|| {
+            let what = format!("{name} as opened (Delete)");
+            let button = Button::icon(id, Icon::Lucide("rotate-ccw"), what)
+                .disabled(!is_changed)
+                .on_click(cx.listener(move |view, _, _, cx| view.put_back(setting.clone(), cx)));
+            div().opacity(shown).child(button)
+        });
+        div()
+            .flex_none()
+            .size(look().sizes.icon_button)
+            .children(button)
     }
 
     fn tint_row(&self, tint: Shown<Tint>, cx: &mut Context<Self>) -> ColourRow {
@@ -317,6 +519,11 @@ fn share_row(
     if let Some(word) = share.word {
         slider = slider.mixed(word);
     }
+    control_line(label, share.is_changed, slider, cx)
+}
+
+/// The name of a setting, then what changes it.
+fn control_line(label: &'static str, is_changed: bool, slider: Slider, cx: &App) -> Div {
     div()
         .flex()
         .items_center()
@@ -329,15 +536,71 @@ fn share_row(
                 .w(px(LABEL))
                 .whitespace_nowrap()
                 .text_size(px(12.5))
-                .text_color(ink(share.is_changed, cx))
+                .text_color(ink(is_changed, cx))
                 .child(label),
         )
         .child(div().flex_1().min_w_0().child(slider))
 }
 
+fn metres(length: Length) -> f64 {
+    // To the millimetre: it is held as a whole number of them.
+    (f64::from(length.get()) * 1000.0).round() / 1000.0
+}
+
+/// Where a length in metres is on the line of the pattern.
+fn line_of(metres: f64) -> f64 {
+    metres.log10()
+}
+
+/// The length at a place of that line, with so many digits.
+fn length_at(at: f64, digits: i32) -> Length {
+    let exact = 10_f64.powf(at);
+    let unit = 10_f64.powi(at.floor() as i32 + 1 - digits);
+    let (shortest, longest) = PATTERN;
+    let round = ((exact / unit).round() * unit).clamp(shortest, longest);
+    Length::new(round as f32).expect("the line is within the lengths there are")
+}
+
+/// `0.30 m`, or `0.255 m` when it is not a whole number of centimetres.
+fn metres_said(length: Length) -> String {
+    let metres = metres(length);
+    let is_round = ((metres * 100.0).round() - metres * 100.0).abs() < 0.01;
+    match is_round {
+        true => format!("{metres:.2} m"),
+        false => format!("{metres:.3} m"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_length_is_written_as_it_was_typed() {
+        for typed in [0.01, 0.25, 0.255, 0.3, 1.0, 1.25, 9.99, 10.0] {
+            // As the slider holds it: with the decimals of its step.
+            let held = (line_of(typed) * 10_000.0).round() / 10_000.0;
+            assert_eq!(metres(length_at(held, 3)), typed);
+        }
+        let said = [0.3, 0.255, 1.0].map(|it| metres_said(Length::new(it).unwrap()));
+        assert_eq!(said, ["0.30 m", "0.255 m", "1.00 m"]);
+    }
+
+    #[test]
+    fn each_step_of_the_pattern_is_another_length() {
+        let (shortest, longest) = PATTERN;
+        for by in [PATTERN_STEP, -PATTERN_STEP] {
+            let mut at = if by > 0.0 { shortest } else { longest };
+            for _ in 0..200 {
+                let next = (line_of(at) + by).clamp(line_of(shortest), line_of(longest));
+                let next = metres(length_at(next, 2));
+                let is_end = next == shortest || next == longest;
+                assert!(is_end || next != at, "it stays at {at} m");
+                at = next;
+            }
+            assert_eq!(at, if by > 0.0 { longest } else { shortest });
+        }
+    }
 
     #[test]
     fn a_colour_is_the_same_on_both_sides() {

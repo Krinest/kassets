@@ -11,7 +11,7 @@ use gpui_design_system::theme::radius;
 use gpui_design_system::{Type, palette};
 use gpui_kit::{
     AnyElement, App, AvailableSpace, Bounds, ContentMask, Hsla, IntoElement, ParentElement,
-    PathBuilder, Pixels, Styled, Window, black, div, point, px, size, white,
+    PathBuilder, Pixels, Size, Styled, Window, black, div, point, px, size, white,
 };
 use kassets_core::facts;
 use kassets_core::glam::{Vec2, Vec3};
@@ -57,6 +57,30 @@ struct Mark {
     shown: f32,
 }
 
+/// What the picture was drawn with.
+pub struct Framing {
+    camera: Camera,
+    /// In pixels of the interface: the size of the picture, how far to the right it is slid, and
+    /// the width that nothing covers.
+    picture: Vec2,
+    across: f32,
+    free: f32,
+}
+
+impl Framing {
+    /// From how far to the right the picture is, in shares of its height, and the width of what
+    /// covers its right.
+    pub fn new((camera, across): (Camera, f32), picture: Size<Pixels>, taken: f32) -> Self {
+        let picture = Vec2::new(picture.width.into(), picture.height.into());
+        Self {
+            camera,
+            picture,
+            across: across * picture.y,
+            free: picture.x - taken,
+        }
+    }
+}
+
 /// Placed in the window, ready to be painted.
 #[derive(Default)]
 pub struct Overlay {
@@ -68,9 +92,9 @@ pub struct Overlay {
 }
 
 impl Overlay {
-    /// Lays out the sizes for this camera, over a picture that is there in the window.
+    /// Lays out the sizes for this framing, over a picture that is there in the window.
     pub fn new(
-        camera: &Camera,
+        framing: &Framing,
         model: &model::Bounds,
         beside: &Beside,
         picture: Bounds<Pixels>,
@@ -79,8 +103,8 @@ impl Overlay {
     ) -> Self {
         let colors = palette(cx);
         let mut overlay = Self::default();
-        let whole = Vec2::new(picture.size.width.into(), picture.size.height.into());
-        for (index, mark) in marks(camera, model, beside, whole).into_iter().enumerate() {
+        let free = Vec2::new(framing.free, framing.picture.y);
+        for (index, mark) in marks(framing, model, beside).into_iter().enumerate() {
             let shown = mark.shown * beside.shown;
             if shown <= 0.0 {
                 continue;
@@ -105,12 +129,12 @@ impl Overlay {
                 .opacity(shown)
                 .child(mark.label)
                 .into_any_element();
-            let free = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
-            let taken = label.layout_as_root(free, window, cx);
+            let any = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
+            let taken = label.layout_as_root(any, window, cx);
             let half = Vec2::new(taken.width.into(), taken.height.into()) / 2.0;
             let apart = half.dot(mark.out.abs()) + LABEL_APART;
             let edge = half + LABEL_APART;
-            let middle = (mark.at + mark.out * apart).min(whole - edge).max(edge);
+            let middle = (mark.at + mark.out * apart).min(free - edge).max(edge);
             let corner = middle - half;
             let origin = picture.origin + point(px(corner.x), px(corner.y));
             window.with_content_mask(Some(ContentMask { bounds: picture }), |window| {
@@ -148,8 +172,8 @@ impl Overlay {
 }
 
 /// The width, the depth and the height, then what is beside the model.
-fn marks(camera: &Camera, model: &model::Bounds, beside: &Beside, picture: Vec2) -> Vec<Mark> {
-    let seen = Seen::new(camera, picture);
+fn marks(framing: &Framing, model: &model::Bounds, beside: &Beside) -> Vec<Mark> {
+    let seen = Seen::new(framing);
     let middle = seen.at(model.min + model.size() / 2.0);
     let of_line = |line: Line| {
         let [from, to] = line.ends;
@@ -179,10 +203,13 @@ fn marks(camera: &Camera, model: &model::Bounds, beside: &Beside, picture: Vec2)
         mark.lines = [Some(whole)].into_iter().chain(ends).flatten().collect();
         mark
     };
-    let mut marks: Vec<Mark> = lines(camera, model).into_iter().map(of_line).collect();
+    let mut marks: Vec<Mark> = lines(&framing.camera, model)
+        .into_iter()
+        .map(of_line)
+        .collect();
     let height = beside.reference.height();
     let top = seen.at(beside.place + Vec3::Y * height);
-    let is_seen = |at: &Vec2| at.cmpge(Vec2::ZERO).all() && at.cmple(picture).all();
+    let is_seen = |at: &Vec2| at.cmpge(Vec2::ZERO).all() && at.cmple(framing.picture).all();
     let top = top.filter(is_seen);
     marks.push(Mark {
         lines: Vec::new(),
@@ -278,17 +305,23 @@ struct Seen {
     /// The pixels of a metre that is one metre away.
     scale: f32,
     picture: Vec2,
+    /// Where the camera looks at in it.
+    middle: Vec2,
     /// What is closer than this is not drawn.
     near: f32,
 }
 
 impl Seen {
-    fn new(camera: &Camera, picture: Vec2) -> Self {
+    fn new(framing: &Framing) -> Self {
+        let Framing {
+            camera, picture, ..
+        } = framing;
         Self {
             eye: camera.eye(),
             axes: camera.axes(),
             scale: picture.y / 2.0 / (camera.field_of_view.to_radians() / 2.0).tan(),
-            picture,
+            picture: *picture,
+            middle: picture / 2.0 + Vec2::X * framing.across,
             near: camera.distance * 1e-3,
         }
     }
@@ -302,7 +335,7 @@ impl Seen {
         (depth >= self.near).then(|| {
             let away = point - self.eye;
             let at = Vec2::new(away.dot(self.axes[0]), -away.dot(self.axes[1]));
-            self.picture / 2.0 + at * self.scale / depth
+            self.middle + at * self.scale / depth
         })
     }
 
@@ -352,6 +385,12 @@ mod tests {
             self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             low + (high - low) * (self.0 >> 8) as f32 / (1 << 24) as f32
         }
+    }
+
+    /// The whole picture, which nothing covers.
+    fn framing(camera: Camera) -> Framing {
+        let picture = Size::new(px(PICTURE.x), px(PICTURE.y));
+        Framing::new((camera, 0.0), picture, 0.0)
     }
 
     fn on_the_ground(size: [f32; 3]) -> model::Bounds {
@@ -424,7 +463,7 @@ mod tests {
                     }
                 }
                 whole += usize::from(seen == 3);
-                let marks = marks(&camera, &model, &Beside::of(&model), PICTURE);
+                let marks = marks(&framing(camera), &model, &Beside::of(&model));
                 let drawn: Vec<_> = marks.iter().filter(|mark| mark.shown > 0.0).collect();
                 for (index, one) in drawn.iter().enumerate() {
                     for other in &drawn[..index] {
@@ -444,7 +483,7 @@ mod tests {
     fn each_line_says_what_it_measures() {
         let model = on_the_ground([0.42, 1.2, 0.05]);
         let camera = Camera::named(View::ThreeQuarters, &model, 4.0 / 3.0);
-        let found = marks(&camera, &model, &Beside::of(&model), PICTURE);
+        let found = marks(&framing(camera), &model, &Beside::of(&model));
         let labels: Vec<&str> = found.iter().map(|mark| mark.label.as_str()).collect();
         assert_eq!(labels, ["42 cm", "5 cm", "1.2 m", "1.75 m"]);
         // The height is the one that goes up.
@@ -452,7 +491,7 @@ mod tests {
         assert!(foot.y - top.y > 100.0, "{foot} {top}");
 
         let can = on_the_ground([0.1, 0.2, 0.1]);
-        let found = marks(&camera, &can, &Beside::of(&can), PICTURE);
+        let found = marks(&framing(camera), &can, &Beside::of(&can));
         assert_eq!(found[3].label, "11.5 cm");
     }
 
@@ -466,7 +505,7 @@ mod tests {
             distance: 3.0,
             field_of_view: 40.0,
         };
-        let found = marks(&camera, &model, &Beside::of(&model), PICTURE);
+        let found = marks(&framing(camera), &model, &Beside::of(&model));
         let ends = found[0].lines[0];
         let mut across = ends.map(|end| end.x);
         across.sort_by(f32::total_cmp);

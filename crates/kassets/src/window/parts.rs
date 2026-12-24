@@ -517,6 +517,43 @@ impl Parts {
         self.material = Some(key);
     }
 
+    /// Chooses what these pieces are, and unfolds what holds them: the row that is just them, else
+    /// their material when they are all of it, else each of them.
+    pub fn choose_pieces(&mut self, pieces: &[PieceKey]) {
+        let wanted: HashSet<PieceKey> = pieces.iter().copied().collect();
+        let is_it = |found: Vec<PieceKey>| {
+            let found: HashSet<PieceKey> = found.into_iter().collect();
+            found == wanted
+        };
+        let mut rows = 0..self.tree.parts.len();
+        let row = rows.find(|part| is_it(self.tree.pieces(*part).collect()));
+        if let Some(row) = row {
+            self.choose(row, How::Alone);
+        } else {
+            let material = pieces.first().and_then(|piece| {
+                let is_all = is_it(self.tree.of_material(piece.material).collect());
+                let row = self.tree.get(self.tree.at(*piece)?)?;
+                is_all.then(|| row.material().cloned())?
+            });
+            match material {
+                Some(key) => self.take_material(key),
+                None => {
+                    let rows = pieces.iter().filter_map(|piece| self.tree.at(*piece));
+                    self.chosen = rows.collect();
+                    self.from = self.on();
+                    self.clicked = None;
+                    self.material = None;
+                }
+            }
+        }
+        for part in &self.chosen {
+            for up in self.tree.above(*part) {
+                self.folded.remove(&up);
+            }
+        }
+        self.reveal();
+    }
+
     /// What a change of what is chosen is said of. What is inside another one is not there.
     pub fn targets(&self) -> Vec<Target> {
         if let Some(key) = &self.material {

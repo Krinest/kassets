@@ -169,7 +169,9 @@ The model that is looked at is read again when its file, a file beside it that i
 it uses is saved by another tool. The camera, the light and the sizes stay, and nothing is said: the
 picture before is there until the new one takes its place. A view that is chosen is framed again for
 the new shape, as when the window changes size. A texture that was missing is worn as soon as it is
-put where it is looked for.
+put where it is looked for. A texture of the folder that was [put on a part](#choosing-a-texture) is
+read again too, and the list of the textures follows those that come and go. One from elsewhere is not
+watched.
 
 - A file is read once nothing was written in the folder for half a second. If it cannot be read then,
   the picture stays for five seconds more, as the rest may be coming; then the page says why.
@@ -300,12 +302,14 @@ A part is seen through the holes of a texture, and so is a click. A mouse that m
 while it is held is a click: past that it turns the model, or its light with Ctrl.
 
 The list comes at the right with the first part chosen, over the picture. The model does not move: the
-second click lands where the first one did. Under the list is what is chosen: its name, the objects
+second click lands where the first one did. Only a model that the list would cut
+[glides beside it](#beside-the-list). Under the list is what is chosen: its name, the objects
 it is in, its material and on how many objects of the model that one is, then [what changes
 it](#changing-a-part).
 
 Of a model of more than 24 parts, the objects come folded and the list has a search, which looks in
-the names of the objects and of the materials. Escape goes from it to the list.
+the names of the objects and of the materials. Escape goes from it to the list. When nothing is
+found, it says `“velvet” is not in chair`.
 
 Two parts of the same name are told apart as in [`changes.md`](changes.md): `leg` and `leg#2`. One
 without a name is `#1`.
@@ -313,12 +317,36 @@ without a name is `#1`.
 What is chosen is of the model that is shown. It holds when that one is saved by another tool, for the
 parts that keep their names, and goes away with another model.
 
+The chosen row that is in sight stays so when the list gets lower, for the window does or the colour
+unfolds.
+
+### Beside the list
+
+A model that is whole in the picture and that the list would cut glides to the left, no more than it
+has to. It is seen from the same side and at the same distance, or from a little further when it is
+wider than what is left. The camera does not move: the picture slides, and the model is still what it
+turns around.
+
+- It is about the box of the model, and of what is beside it with its sizes. Once it has to move, it
+  is beside the list until that one goes away: nothing shakes at the limit.
+- A model that the picture cuts already is looked at from close, and stays. So does any model when
+  nearly nothing is left of the picture.
+- `Centre` and the views put it in the middle of what is left, as in a picture of that size.
+- When the list goes away, the model comes back to where it was. Once it is turned, moved or brought
+  closer by hand, it stays where it is instead, and `Centre` puts it back in the middle. At eye level
+  it always comes back, and its distance is never changed.
+- Another part that is chosen brings out a model that was moved under the list.
+- The second of two fast clicks is for what was under the first one, even when the model leaves.
+- What is kept until the next start is the camera without the slide.
+
 ## Changing a part
 
 Every part of any model has the same controls, under its name:
 
 | | Mouse | Keys |
 |---|---|---|
+| Texture | Click on its line, which shows [those of the folder](#choosing-a-texture) | T |
+| Pattern: how long a texture that was put there is, from 0.01 to 10 m | Drag, or click on the number and type it | As for the roughness: an arrow makes it 6 % longer |
 | Tint | Click on its line, which unfolds a square, a line of hues and a field for `#rrggbb` | Enter on its line, then the arrows; Escape folds it |
 | Roughness, metal, from 0 to 100 % | Drag, or click on the number and type it | ← →, ten times as far with Shift; Home, End; Enter to type it |
 | Hide, or show again | The eye beside its name, or the one of its row | H |
@@ -352,6 +380,65 @@ hidden.
 **The outline goes away while the pointer is on a control**, or once one was used: a colour is not
 judged with a white line around it. It comes back with the pointer in the picture, or with another
 choice.
+
+## Choosing a texture
+
+The textures of the opened folder take the place of the list of the parts, by folder, each with its
+picture. `As opened`, the first one, gives back what the model has.
+
+| | Mouse | Keys |
+|---|---|---|
+| See one on the model | Point at it | ↑ ↓, and ← → while nothing is typed |
+| Put it there | Click | Enter, which goes back too |
+| Look for one | The field | Type |
+| One from elsewhere on the disk | The folder beside the field | Tab goes to it |
+| Back to the list and the controls | The arrow | Escape |
+
+**What is pointed at is worn at once and leaves nothing**: it goes away with the pointer, with Escape
+and with what is typed, and is no step to undo. What is chosen is one step. A texture is read once it
+is pointed at for 70 ms: those that are gone over cost nothing, and the picture stays as it was until
+the last one is there.
+
+The files that go together, as said in [`textures.md`](textures.md#the-files-that-go-together), are
+one texture and are put in place together. The line of the texture says which: `colour, normal,
+roughness`. A normal map or a roughness without a colour is not proposed.
+
+One from elsewhere comes with the files that go with it beside it. It is over those of the folder
+until another folder is opened, and is a path of this machine: see
+[`changes.md`](changes.md).
+
+The pattern is said to be `as opened` until it is given a length: a model says where its picture goes,
+not how long it is. See [the length of a pattern](changes.md#the-length-of-a-pattern).
+
+The textures are listed in the background, and only the pictures of those in sight are made: see
+[`thumbnails.md`](thumbnails.md#the-pictures-of-the-textures). One that cannot be read has a sign, with
+why in its tooltip. One that is put on the model and cannot be read is said once.
+
+## Taking it back
+
+| | Mouse | Keys |
+|---|---|---|
+| Undo, redo | The two arrows at the bottom of the panel | Ctrl Z; Ctrl Shift Z or Ctrl Y |
+| One setting as the model says | The arrow at the end of its line | Delete, on its line |
+| All as opened | The third button at the bottom of the panel | |
+| See the model as it was opened | `Before`, in the bar, held | B, held; Space or Enter held on `Before` |
+
+**One gesture is one step**, from the press to the release, whatever it says on the way. Each model has
+its history, which stays as long as the folder is open. A step that is taken back while the hand is
+still on a control ends the gesture first. What is done again stays so until something else is
+changed. All as opened is one step like another, and asks nothing.
+
+The keys are for the history while the panel is open, or in the tab of a model, once something was
+tried on it; else they are for [the categories](#the-categories). In a field they are for its text.
+What a step changes is chosen, when the panel is open and the choice does not show all of it.
+
+**The arrow of a setting** is there once it is not as the model says, for what is chosen: with several
+parts, or a material everywhere, it puts all of them back. One part of a material that was changed
+everywhere goes back alone. Its place is kept without it, so nothing moves when it comes.
+
+**`Before`** is there once the model is not as it was opened. Nothing is changed by it: what is hidden
+is seen again as long as it is held, without the outline, and with no fade between the two. It lets go
+when the window loses the focus or another model is shown.
 
 What is changed stays with its model as long as the folder is open: another model can be looked at
 meanwhile. When the file is saved by another tool, each change finds its part by its names.
