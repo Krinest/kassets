@@ -55,6 +55,8 @@ pub enum TextError {
     Newer(i64),
     /// What is wrong in it.
     NotUnderstood(String),
+    /// Nothing is said of the text: the system gives no thread to read it.
+    NoThread,
 }
 
 impl fmt::Display for TextError {
@@ -66,6 +68,7 @@ impl fmt::Display for TextError {
                 "these changes are of version {version}, and this Kassets knows {VERSION}"
             ),
             Self::NotUnderstood(what) => write!(f, "the changes are not understood: {what}"),
+            Self::NoThread => f.write_str("the system gives no thread to read the changes"),
         }
     }
 }
@@ -104,6 +107,13 @@ pub struct Unknown {
     by_target: BTreeMap<Target, Table>,
     /// Those whose place is not understood, in their order.
     others: Vec<Table>,
+}
+
+impl Unknown {
+    /// The text under a key that whoever keeps the file put beside the changes.
+    pub(crate) fn own(&self, key: &str) -> Option<&str> {
+        self.document.get(key)?.as_str()
+    }
 }
 
 pub fn read(text: &str) -> Result<Read, TextError> {
@@ -183,6 +193,46 @@ pub fn read(text: &str) -> Result<Read, TextError> {
 
 /// The same changes always give the same text. `unknown` is what was read with them, if they were.
 pub fn write(changes: &Changes, unknown: &Unknown) -> Result<String, TextError> {
+    in_limits(&compose(changes, unknown))
+}
+
+/// The same, with keys and texts of whoever keeps the file, each on one line and before all but the
+/// version. None when they would be alone: there is no change, nor anything that is not known.
+pub(crate) fn write_with(
+    changes: &Changes,
+    unknown: &Unknown,
+    own: [(&str, &str); 2],
+) -> Result<Option<String>, TextError> {
+    let mut document = compose(changes, unknown);
+    let keys = [VERSION_KEY, own[0].0, own[1].0];
+    if document.iter().all(|(key, _)| keys.contains(&key)) {
+        return Ok(None);
+    }
+    for (key, text) in own {
+        put(&mut document, key, Some(on_one_line(text)));
+    }
+    first(&mut document, &keys);
+    in_limits(&document).map(Some)
+}
+
+/// Left to itself, the library writes a text that holds a line break on several lines.
+fn on_one_line(text: &str) -> Value {
+    // What JSON escapes is escaped in the same way here. It leaves one character that TOML refuses.
+    let escaped = serde_json::Value::from(text).to_string();
+    let escaped = escaped.replace('\u{7f}', "\\u007f");
+    escaped.parse().unwrap_or_else(|_| text.into())
+}
+
+fn in_limits(document: &DocumentMut) -> Result<String, TextError> {
+    let text = document.to_string();
+    if text.len() > MOST_BYTES {
+        // It would not be read back.
+        return Err(TextError::TooLarge);
+    }
+    Ok(text)
+}
+
+fn compose(changes: &Changes, unknown: &Unknown) -> DocumentMut {
     let mut tables: BTreeMap<&Target, Table> = BTreeMap::new();
     for (target, table) in &unknown.by_target {
         tables.insert(target, table.clone());
@@ -235,12 +285,7 @@ pub fn write(changes: &Changes, unknown: &Unknown) -> Result<String, TextError> 
     if !list.is_empty() {
         document.insert(CHANGE, Item::ArrayOfTables(list));
     }
-    let text = document.to_string();
-    if text.len() > MOST_BYTES {
-        // It would not be read back.
-        return Err(TextError::TooLarge);
-    }
-    Ok(text)
+    document
 }
 
 /// The parser takes eighty lists inside each other, and eighty names for each key in them: enough
@@ -262,7 +307,7 @@ fn parse(text: &str) -> Result<DocumentMut, TextError> {
     thread::scope(|scope| {
         let thread = thread::Builder::new().stack_size(STACK);
         let thread = thread.spawn_scoped(scope, work);
-        let thread = thread.map_err(|_| not_understood("the system gives no thread to read it"))?;
+        let thread = thread.map_err(|_| TextError::NoThread)?;
         let read = thread.join();
         read.unwrap_or_else(|_| Err(not_understood("the parser failed")))
     })
