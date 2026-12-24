@@ -123,7 +123,7 @@ fn some() -> Changes {
 }
 
 fn textured(file: TextureFile) -> Setting {
-    let worn = Worn::new(BTreeMap::from([(Role::Color, file)])).unwrap();
+    let worn = Worn::new(BTreeMap::from([(Role::Colour, file)])).unwrap();
     Setting::Texture(Said::To(worn))
 }
 
@@ -135,7 +135,7 @@ fn inside(path: &str) -> TextureFile {
 fn color(changes: &Changes, key: &str) -> TextureFile {
     let texture = changes.get(&material(key)).texture;
     let worn = texture.and_then(Said::value).unwrap();
-    worn.files()[&Role::Color].clone()
+    worn.files()[&Role::Colour].clone()
 }
 
 #[test]
