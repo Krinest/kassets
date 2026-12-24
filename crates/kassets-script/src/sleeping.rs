@@ -58,7 +58,7 @@ impl Sleeping {
                 unsure.extend(self.missing(shown, changes).cloned());
             }
         }
-        let mut known = Known::default();
+        let mut known = self.known.clone();
         for place in &unsure {
             known.add_place(place);
         }

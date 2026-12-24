@@ -111,9 +111,7 @@ pub fn met(settings: &[&Setting], kept: &Choices) -> (Vec<(usize, Given)>, Vec<U
             let what = format!("{why}. {} is used", said(&used));
             say(Some(used.clone()), what);
         }
-        if unmet.is_empty() && used == settings[at].written {
-            given.push((at, used));
-        }
+        given.push((at, used));
     }
     (given, unmet)
 }
