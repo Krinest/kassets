@@ -32,7 +32,7 @@ pub struct Card {
     /// What could not be made beside a model: the model is shown without it.
     not_beside: Option<Beside>,
     texture: Option<((u32, u32), Box<dyn Shown>)>,
-    /// What was last drawn: the same is not drawn again.
+    /// What was last drawn: the same is not drawn again. None while its light is not the exact one.
     drawn: Option<(u64, Request)>,
 }
 
@@ -256,7 +256,14 @@ impl Card {
         }
         let (_, texture) = self.texture.as_ref().expect("it was just made");
         let start = Instant::now();
-        texture.draw(window, &mut |view| renderer.draw(scene, request, view))?;
+        let mut is_exact = false;
+        texture.draw(window, &mut |view| {
+            is_exact = renderer.follow(scene, request, view)?;
+            Ok(())
+        })?;
+        if !is_exact {
+            self.drawn = None;
+        }
         if !is_measured() {
             return Ok(Duration::ZERO);
         }

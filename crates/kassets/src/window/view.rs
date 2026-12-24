@@ -427,6 +427,10 @@ impl ModelView {
         let mut painted = Ok(());
         if card.is_new(id, &request) {
             painted = card.draw(id, &request, window).map(|measuring| {
+                if card.is_new(id, &request) {
+                    // The light of a large model takes several images.
+                    cx.on_next_frame(window, |_, _, cx| cx.notify());
+                }
                 if let Some(beat) = &mut self.beat {
                     beat.leave_out(measuring);
                 }

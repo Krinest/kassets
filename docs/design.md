@@ -44,9 +44,12 @@ The card is shared with the window, which waits behind whatever is asked of it. 
 `kassets-render` sends a model from another thread, 8 MB at a time, waits for the card between two
 steps without holding what the window needs, and gives up there once the model is no longer wanted.
 The light of a model is found there too, a few directions at a time: its first picture costs no more
-than the next ones. The card keeps the model that is shown and, within 512 MB, the last ones before
-it. When it has no memory left, those leave first, then the one that is shown; a model that does not
-fit alone is said not to.
+than the next ones. While the light of a very large model moves, an image asks the card for 8
+million triangles at most to light it: the main light then has 8 to 16 directions instead of 64, and
+the exact ones are drawn over the images that follow the end of the move. Only the window does so.
+The card keeps the model that is shown and, within 512 MB, the last ones before it. When it has no
+memory left, those leave first, then the one that is shown; a model that does not fit alone is said
+not to.
 
 How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.md).
 
