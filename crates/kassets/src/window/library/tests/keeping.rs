@@ -59,6 +59,15 @@ impl Bench {
     }
 
     /// The watch says that something was written among the variants.
+    /// How many rows of the list of the parts have a dot.
+    fn dots(&mut self) -> usize {
+        self.cx.update(|window, _| {
+            let rows = 0..64_usize;
+            rows.filter(|row| window.try_find(("part-dot", *row)).is_some())
+                .count()
+        })
+    }
+
     fn variants_changed(&mut self) {
         self.changed(&watch::Changes {
             variants: true,
@@ -84,6 +93,7 @@ fn a_trial_is_kept_under_a_name(cx: &mut TestAppContext) {
     // Nothing is in the project before it is asked for.
     assert_eq!(content(file.parent().unwrap()), before);
     assert!(bench.is_dotted(&file));
+    assert!(bench.sees("part-unkept"));
 
     // Giving up the name changes nothing.
     bench.click("part-keep");
@@ -102,6 +112,9 @@ fn a_trial_is_kept_under_a_name(cx: &mut TestAppContext) {
     assert_eq!(bench.tried(), tried);
     assert!(!bench.is_dotted(&file));
     assert!(!bench.sees("part-keep") && !bench.sees("part-as-new"));
+    // Once kept, no part says that it is changed.
+    assert!(!bench.sees("part-unkept"));
+    assert_eq!(bench.dots(), 0);
     bench.rest();
     assert_eq!(files(&bench.home), 0);
 
@@ -126,10 +139,16 @@ fn a_changed_variant_is_kept_over_or_as_new(cx: &mut TestAppContext) {
     // The arrow goes back to what is kept.
     bench.tries(BACK, 0.25);
     assert_eq!(bench.worn(), "Variant: Blue, changed");
+    // What the variant changes and nobody touched since has no dot.
+    assert!(bench.sees("part-unkept"));
+    let tried = bench.dots();
+    assert!(tried > 0);
     assert!(bench.is_dotted(&file));
     assert_eq!(said(&the_only(&file)), said(&first));
     bench.click("part-all");
     assert_eq!(bench.tried(), first.changes);
+    assert!(!bench.sees("part-unkept"));
+    assert_eq!(bench.dots(), 0);
     assert_eq!(bench.worn(), "Variant: Blue");
     assert!(!bench.is_dotted(&file));
 
