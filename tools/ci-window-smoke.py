@@ -327,6 +327,8 @@ def turn(binary, folder, home, environment, sway):
         window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
+    long_folders(binary, folder, home, environment)
+
     # A box under 50 cm, which stands beside a can.
     small = pathlib.Path(home, "small")
     small.mkdir()
@@ -399,6 +401,7 @@ def turn(binary, folder, home, environment, sway):
         screen(environment, WIDTH, HEIGHT, 1)
         told_apart(binary, folder, environment, mouse, same, "-light")
         parts(binary, folder, home, environment, mouse, "-light")
+        long_folders(binary, folder, home, environment, "-light")
     finally:
         screen(environment, WIDTH, HEIGHT, 1)
         write(system)
@@ -428,6 +431,20 @@ def turn(binary, folder, home, environment, sway):
     mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment) as window:
         window.shot("gone")
+
+
+def long_folders(binary, folder, home, environment, theme=""):
+    """Two models of the same name, in long folders that differ at their end only."""
+    opened = pathlib.Path(home, "long-folders")
+    if not opened.exists():
+        for end in ["summer", "winter"]:
+            path = opened / f"sets/furniture_of_the_old_workshop_by_the_river_{end}/chair.gltf"
+            path.parent.mkdir(parents=True)
+            box(path, 0.5, 0.8, 0.5)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"long-folders{theme}")
+        window.find("chair river")
+        window.glance(f"long-folders-search{theme}")
 
 
 def carry(mouse, start, end, wide=WIDTH, high=HEIGHT):

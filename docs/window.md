@@ -95,7 +95,8 @@ When no picture can be made at all, the list is there without them and has no gr
 With several chosen, the frame of the one the keys are on stands out in the grid.
 
 A name without room is cut in its middle in a row. In a tile it goes to a second line after a `_`, a
-`-`, a `.` or a space. It is whole in its tooltip.
+`-`, a `.` or a space. It is whole in its tooltip. So is the folder under a name in a row: cut in its
+middle, for two folders that differ at their end to be told apart.
 
 In the grid, models of the same name, whatever the case, say under it what tells them apart: the
 folder, or the format for those of one folder, or both when neither is enough. The folder is said by
