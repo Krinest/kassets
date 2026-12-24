@@ -10,7 +10,7 @@ result at the distance it will be seen from, and find that configuration again l
 line gives the same results, so that a script or an agent can do it too.
 
 **A model is made by a script**, whose settings are changed in the window and which exports a GLB or an
-FBX: see [`scripts.md`](scripts.md). The window shows such a model, and the commands inspect, draw, check and
+FBX: see [`scripts.md`](scripts.md). The window shows such a model and exports it, and the commands inspect, draw, check and
 export it, as a GLB; its settings and its text are not in the window yet. A file that has no script is read and
 changed as this page says.
 
