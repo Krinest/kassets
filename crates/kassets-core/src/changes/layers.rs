@@ -260,6 +260,9 @@ impl Stack {
     }
 }
 
+/// The nearest part that says something, and the material as a place.
+type Around = (Option<usize>, Option<Place>);
+
 /// The layers that the places of a model say, and what they give once they are added up. Each
 /// stack is made once, for all the pieces that have the same.
 pub(super) struct Stacks<'a> {
@@ -267,8 +270,7 @@ pub(super) struct Stacks<'a> {
     said: HashMap<Place, Layers>,
     /// For each part, itself or the nearest one that holds it, among those that say something.
     nearest: Vec<Option<usize>>,
-    /// By the nearest part that says something, and the material as a place.
-    known: HashMap<(Option<usize>, Option<Place>), Arc<[Layer]>>,
+    known: HashMap<Around, Arc<[Layer]>>,
 }
 
 impl<'a> Stacks<'a> {
