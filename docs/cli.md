@@ -7,6 +7,10 @@ ka [<folder>]
 ka inspect <model> [--folder <path>] [--json]
 ka validate <model or folder> [--folder <path>] [--json]
 ka search <words>... [--folder <path>] [--json]
+ka categories [--folder <path>] [--json]
+ka categories move <model>... --to <category>
+ka categories rename <category> <new name>
+ka categories reset <category> | --all
 ka render <model> [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
 ka --version
@@ -92,6 +96,26 @@ the text, with a warning.
 
 Finding nothing is not an error: it is said on the error output, and the code is 0. A search without
 a letter or a digit is a wrong command.
+
+## `categories`
+
+Lists the categories of the models of a folder, the current one or `--folder <path>`, with the number
+of models in each. The folder is listed as `validate` lists it, and no model is opened: an animation
+without a mesh counts too. How a category is named, and when two names are the same one, is in
+[`kassets-toml.md`](kassets-toml.md).
+
+The changes move no file. They are kept in `kassets.toml`, at the root of the folder.
+
+| Command | |
+|---|---|
+| `move <model>... --to <category>` | Puts models in a category, a new one if there is none of that name. The models are given as files, as for `inspect`. One put back in the category of its folder follows it again |
+| `rename <category> <new name>` | Renames a category: its folders are called so, and what is added to them follows. A name already taken merges the two, under the name of the one that was there |
+| `reset <category>` | Takes back what was changed about it: what was put in it leaves, and the folders of that name have it again |
+| `reset --all` | Takes back every change |
+
+A change says how many models it concerns and the file written. Nothing is asked: all of it can be
+taken back. When nothing had to change, it says so and the code is 0. A category that does not
+exist, or a model that is not in the folder, is a wrong command.
 
 ## `render`
 
@@ -182,7 +206,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings`; of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings`; of `categories`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `message` | A sentence |
@@ -225,6 +249,21 @@ asked.
 |---|---|
 | `models` | The paths found, from the folder searched, the best first |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
+
+### `categories`
+
+| Field | |
+|---|---|
+| `categories` | By name: `name`, `models` (paths from the folder, sorted) |
+| `complete` | `false` when a folder could not be looked into: the error output says which |
+
+After a change, they are what they became, with:
+
+| Field | |
+|---|---|
+| `action` | `written`, `removed` (the file had nothing left to keep) or `unchanged` |
+| `file` | `kassets.toml`, by the folder given |
+| `changed` | The models whose category is another, or has another name |
 
 ### `render`
 

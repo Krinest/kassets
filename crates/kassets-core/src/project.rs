@@ -1,0 +1,533 @@
+//! `kassets.toml`, at the root of the opened folder: what is kept for it. Its shape is written in
+//! `docs/kassets-toml.md`. It belongs to the user, who may version it and write in it: a change
+//! touches the lines of its own rules, and no other byte.
+
+use std::collections::HashSet;
+use std::fmt;
+use std::fs::{self, Permissions};
+use std::io::{self, Write};
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+use tempfile::NamedTempFile;
+use toml_edit::{Document, Value};
+
+use crate::Folder;
+use crate::categories::{Change, Rules};
+use crate::folder::FolderError;
+
+pub const FILE: &str = "kassets.toml";
+
+const TABLE: &str = "categories";
+const HEADER: &str = "[categories]";
+
+/// More than any set of rules needs.
+const MOST_BYTES: u64 = 64 << 20;
+
+/// How many times a change starts again because the file was changed meanwhile.
+const TRIES: usize = 10;
+
+#[derive(Debug)]
+pub enum ProjectError {
+    Unreadable(FolderError),
+    /// What is wrong in it, and where. It is never written over.
+    NotUnderstood(String),
+    Unwritable(io::Error),
+    /// Someone else goes on writing it.
+    Busy,
+}
+
+impl fmt::Display for ProjectError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreadable(error) => error.fmt(f),
+            Self::NotUnderstood(what) => write!(f, "not understood, so left as it is: {what}"),
+            Self::Unwritable(error) => write!(f, "the file cannot be written: {error}"),
+            Self::Busy => f.write_str("the file is being written by something else"),
+        }
+    }
+}
+
+impl std::error::Error for ProjectError {}
+
+/// What was done of the file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Done {
+    Written,
+    /// It had nothing left to keep.
+    Removed,
+    Unchanged,
+}
+
+/// The rules as they are in the file once a change is kept, those written elsewhere included.
+#[derive(Debug)]
+pub struct Kept {
+    pub rules: Rules,
+    pub done: Done,
+}
+
+/// The rules of the opened folder. A file that is not there holds none.
+pub fn read(folder: &Folder) -> Result<Rules, ProjectError> {
+    let text = Found::read(folder)?.map(|found| found.text);
+    Ok(Content::of(text.as_deref().unwrap_or_default())?.rules)
+}
+
+/// Keeps a change, made to the rules as they are in the file now.
+pub fn keep(folder: &Folder, change: &Change) -> Result<Kept, ProjectError> {
+    keep_while(folder, change, || {})
+}
+
+/// `meanwhile` is what happens between the two readings: nothing, but for a test.
+fn keep_while(
+    folder: &Folder,
+    change: &Change,
+    mut meanwhile: impl FnMut(),
+) -> Result<Kept, ProjectError> {
+    for _ in 0..TRIES {
+        let found = Found::read(folder)?;
+        let text = found.as_ref().map_or("", |found| &found.text);
+        let content = Content::of(text)?;
+        let rules = change.applied(&content.rules);
+        if rules == content.rules {
+            let done = Done::Unchanged;
+            return Ok(Kept { rules, done });
+        }
+        let new = content.with(text, &rules);
+        if Content::of(&new)?.rules != rules {
+            let what = "a change has no place in it".to_owned();
+            return Err(ProjectError::NotUnderstood(what));
+        }
+        let path = match &found {
+            Some(found) => found.path.clone(),
+            None => folder.root().join(FILE),
+        };
+        // A link was put there by the user: it still leads to a file.
+        let remove = new.trim().is_empty() && !folder.root().join(FILE).is_symlink();
+        let beside = write_beside(&path, &new).map_err(ProjectError::Unwritable)?;
+        meanwhile();
+        if Found::read(folder)? != found {
+            continue;
+        }
+        let done = if remove {
+            fs::remove_file(&path).map(|()| Done::Removed)
+        } else {
+            let named = beside.persist(&path).map_err(|error| error.error);
+            named.map(|_| Done::Written)
+        };
+        let done = done.map_err(ProjectError::Unwritable)?;
+        return Ok(Kept { rules, done });
+    }
+    Err(ProjectError::Busy)
+}
+
+/// The new content, in a file beside that goes away by itself unless it is given the name.
+fn write_beside(path: &Path, text: &str) -> io::Result<NamedTempFile> {
+    let folder = path.parent().unwrap_or(path);
+    let rights = match fs::metadata(path) {
+        Ok(old) => Some(old.permissions()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    if rights.as_ref().is_some_and(Permissions::readonly) {
+        // A rename would not mind.
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "it is read-only",
+        ));
+    }
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(".kassets.toml.");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // As any new file: the mask of the user takes away what it takes.
+        builder.permissions(Permissions::from_mode(0o666));
+    }
+    let mut beside = builder.tempfile_in(folder)?;
+    if let Some(rights) = rights {
+        beside.as_file().set_permissions(rights)?;
+    }
+    beside.write_all(text.as_bytes())?;
+    beside.as_file().sync_all()?;
+    Ok(beside)
+}
+
+/// The file as it is on the disk.
+#[derive(PartialEq, Eq)]
+struct Found {
+    /// The real one, when it is a link.
+    path: PathBuf,
+    text: String,
+}
+
+impl Found {
+    fn read(folder: &Folder) -> Result<Option<Self>, ProjectError> {
+        let path = folder.root().join(FILE);
+        match fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(ProjectError::Unreadable(error.into())),
+            Ok(_) => {}
+        }
+        // A link that leads out of the folder, or to nothing, is an error from here on.
+        let path = folder.locate(&path).map_err(ProjectError::Unreadable)?;
+        let bytes = folder.read(&path, MOST_BYTES);
+        let bytes = bytes.map_err(ProjectError::Unreadable)?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| ProjectError::NotUnderstood("it is not UTF-8".into()))?;
+        Ok(Some(Self { path, text }))
+    }
+}
+
+/// What the text of the file says, and where.
+struct Content {
+    rules: Rules,
+    table: Option<Table>,
+}
+
+/// Where the table of the categories is, in bytes.
+struct Table {
+    /// The line of its header.
+    header: Range<usize>,
+    /// In the order of the file.
+    entries: Vec<Entry>,
+}
+
+/// One rule: a line of its own.
+struct Entry {
+    place: String,
+    line: Range<usize>,
+    category: Range<usize>,
+}
+
+impl Content {
+    fn of(text: &str) -> Result<Self, ProjectError> {
+        let document = Document::parse(text).map_err(|error| {
+            let what = error.message().lines().collect::<Vec<_>>().join(", ");
+            not_understood(text, error.span(), &what)
+        })?;
+        let mut rules = Rules::default();
+        let Some(item) = document.get(TABLE) else {
+            return Ok(Self { rules, table: None });
+        };
+        let not_a_table = || {
+            not_understood(
+                text,
+                item.span(),
+                "`categories` is not a table with its header",
+            )
+        };
+        let table = item.as_table().filter(|table| !table.is_dotted());
+        let table = table.ok_or_else(not_a_table)?;
+        let header = table.span().ok_or_else(not_a_table)?;
+
+        let mut entries = Vec::new();
+        for (place, item) in table.iter() {
+            let key = table.key(place).and_then(|key| key.span());
+            let category = item.as_str().filter(|name| !name.trim().is_empty());
+            let value = item.as_value().and_then(Value::span);
+            let (Some(key), Some(category), Some(value)) = (key.clone(), category, value) else {
+                let what = format!("the category of \"{place}\" is not a name");
+                return Err(not_understood(text, key, &what));
+            };
+            rules.set(place, category);
+            entries.push(Entry {
+                place: place.to_owned(),
+                line: line_of(text, key.start..value.end),
+                category: value,
+            });
+        }
+        let table = Table {
+            header: line_of(text, header),
+            entries,
+        };
+        Ok(Self {
+            rules,
+            table: Some(table),
+        })
+    }
+
+    /// The text once it holds `rules`.
+    fn with(&self, text: &str, rules: &Rules) -> String {
+        let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let entries = self.table.iter().flat_map(|table| &table.entries);
+        let there: HashSet<&str> = entries.map(|entry| entry.place.as_str()).collect();
+        let new = rules.iter().filter(|(place, _)| !there.contains(place));
+        let mut new = new
+            .map(|(place, name)| (place, rule(place, name)))
+            .peekable();
+
+        let mut out = text.to_owned();
+        let Some(table) = &self.table else {
+            // The last line stays as it was, with its end or without: what is taken back leaves
+            // the same bytes.
+            let closed = text.is_empty() || text.ends_with('\n');
+            if !closed {
+                out.push_str(end);
+            }
+            if !text.is_empty() {
+                out.push_str(end);
+            }
+            out.push_str(HEADER);
+            for (_, line) in new {
+                out.push_str(end);
+                out.push_str(&line);
+            }
+            if closed {
+                out.push_str(end);
+            }
+            return out;
+        };
+
+        out.truncate(table.header.end);
+        let mut done = table.header.end;
+        for entry in &table.entries {
+            // Right after the rule before, so that a comment stays over the rule it is about.
+            while let Some((_, line)) = new.next_if(|(place, _)| *place < entry.place.as_str()) {
+                add_line(&mut out, &line, end);
+            }
+            out.push_str(&text[done..entry.line.start]);
+            done = entry.line.end;
+            let line = &text[entry.line.clone()];
+            match rules.get(&entry.place) {
+                Some(name) if self.rules.get(&entry.place) == Some(name) => out.push_str(line),
+                Some(name) => {
+                    out.push_str(&text[entry.line.start..entry.category.start]);
+                    out.push_str(&quoted(name));
+                    out.push_str(&text[entry.category.end..entry.line.end]);
+                }
+                None if line.ends_with('\n') => {}
+                None => drop_line_end(&mut out),
+            }
+        }
+        for (_, line) in new {
+            add_line(&mut out, &line, end);
+        }
+        out.push_str(&text[done..]);
+        if rules.is_empty() {
+            drop_header(&mut out, table.header.clone());
+        }
+        out
+    }
+}
+
+fn not_understood(text: &str, at: Option<Range<usize>>, what: &str) -> ProjectError {
+    let before = at.and_then(|at| text.get(..at.start));
+    ProjectError::NotUnderstood(match before {
+        Some(before) => format!("line {}: {what}", before.matches('\n').count() + 1),
+        None => what.to_owned(),
+    })
+}
+
+/// The whole lines of what is at `at`, the end of the last one included.
+fn line_of(text: &str, at: Range<usize>) -> Range<usize> {
+    let start = text[..at.start].rfind('\n').map_or(0, |end| end + 1);
+    let end = text[at.end..].find('\n');
+    start..end.map_or(text.len(), |end| at.end + end + 1)
+}
+
+/// After a last line that has no end, the new one has none either.
+fn add_line(out: &mut String, line: &str, end: &str) {
+    if out.ends_with('\n') {
+        out.push_str(line);
+        out.push_str(end);
+    } else {
+        out.push_str(end);
+        out.push_str(line);
+    }
+}
+
+fn drop_line_end(out: &mut String) {
+    if out.ends_with('\n') {
+        out.pop();
+        if out.ends_with('\r') {
+            out.pop();
+        }
+    }
+}
+
+/// Takes away the header of a table without rules, and the empty line that was put before it. One
+/// with a comment of its own stays.
+fn drop_header(out: &mut String, header: Range<usize>) {
+    // It may have lost its end with the last rule.
+    let header = header.start..header.end.min(out.len());
+    let line = &out[header.clone()];
+    let next = out[header.end..].trim_start_matches([' ', '\t']);
+    if line.trim() != HEADER || next.starts_with('#') {
+        return;
+    }
+    let closed = line.ends_with('\n');
+    let after = out.split_off(header.end);
+    out.truncate(header.start);
+    let empty_line = out.lines().next_back() == Some("");
+    if empty_line {
+        drop_line_end(out);
+    }
+    if !closed {
+        drop_line_end(out);
+    }
+    let first = after.strip_prefix("\r\n").or(after.strip_prefix('\n'));
+    out.push_str(match first {
+        Some(rest) if out.is_empty() => rest,
+        _ => &after,
+    });
+}
+
+/// Always written the same way, on one line, whatever the names hold.
+fn rule(place: &str, category: &str) -> String {
+    format!("{} = {}", quoted(place), quoted(category))
+}
+
+fn quoted(text: &str) -> String {
+    let mut quoted = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => quoted.extend(['\\', c]),
+            c if c.is_control() => quoted.push_str(&format!("\\u{:04X}", c as u32)),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    quoted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::categories::Categories;
+
+    fn rules(rules: &[(&str, &str)]) -> Rules {
+        let mut all = Rules::default();
+        for (place, category) in rules {
+            all.set(place, category);
+        }
+        all
+    }
+
+    /// The text once its rules are those given, then once they are what they were.
+    fn there_and_back(text: &str, new: &[(&str, &str)]) -> (String, String) {
+        let content = Content::of(text).unwrap();
+        let changed = content.with(text, &rules(new));
+        let again = Content::of(&changed).unwrap();
+        assert_eq!(again.rules, rules(new), "{changed}");
+        let back = again.with(&changed, &content.rules);
+        (changed, back)
+    }
+
+    #[test]
+    fn a_table_that_comes_and_goes_leaves_the_same_bytes() {
+        for text in [
+            "",
+            "[views]\nfront = 1",
+            "# mine\n[views]\nfront = 1 # yes\n",
+            "[views]\r\nfront = 1\r\n",
+            "[views]\r\nfront = 1",
+            "a = 1\n\n\n",
+            "a = 1\n# the end",
+        ] {
+            let (changed, back) = there_and_back(text, &[("a/", "Seats"), ("b/c.glb", "Lamps")]);
+            assert!(changed.starts_with(text), "{changed}");
+            assert_eq!(back, text, "{changed:?}");
+        }
+        let (changed, _) = there_and_back("a = 1\n", &[("a/", "Seats"), ("b/c.glb", "Lamps")]);
+        let table = "\n[categories]\n\"a/\" = \"Seats\"\n\"b/c.glb\" = \"Lamps\"\n";
+        assert_eq!(changed, format!("a = 1\n{table}"));
+    }
+
+    #[test]
+    fn a_change_touches_its_own_line_only() {
+        let text = "# first\n[categories] # mine\n# the b\n  'b/' = 'Bees' # why\n\n\
+                    \"d/\" = \"Dogs\"\n\n# next\n[views]\nz = 1\na = 2\n";
+        let (changed, back) = there_and_back(
+            text,
+            &[
+                ("a/", "Ants"),
+                ("b/", "Birds"),
+                ("c/", "Cats"),
+                ("d/", "Dogs"),
+            ],
+        );
+        let expected = "# first\n[categories] # mine\n\"a/\" = \"Ants\"\n# the b\n  \
+                        'b/' = \"Birds\" # why\n\"c/\" = \"Cats\"\n\n\
+                        \"d/\" = \"Dogs\"\n\n# next\n[views]\nz = 1\na = 2\n";
+        assert_eq!(changed, expected);
+        assert_eq!(back, text.replace("'Bees'", "\"Bees\""));
+
+        // All that others wrote is still there once no rule is.
+        let content = Content::of(text).unwrap();
+        let empty = content.with(text, &Rules::default());
+        assert_eq!(
+            empty,
+            "# first\n[categories] # mine\n# the b\n\n\n# next\n[views]\nz = 1\na = 2\n"
+        );
+    }
+
+    #[test]
+    fn a_table_between_others_goes_without_a_hole() {
+        let first = "[categories]\n\"a/\" = \"Ants\"\n\n[views]\nz = 1\n";
+        let gone = |text| Content::of(text).unwrap().with(text, &Rules::default());
+        assert_eq!(gone(first), "[views]\nz = 1\n");
+        let second = "[looks]\nb = 1\n\n[categories]\n\"a/\" = \"Ants\"\n\n[views]\nz = 1\n";
+        assert_eq!(gone(second), "[looks]\nb = 1\n\n[views]\nz = 1\n");
+    }
+
+    #[test]
+    fn any_name_is_one_line() {
+        let odd = "a\"b\\c\nd\u{1b}\u{7f}é/";
+        let (changed, _) = there_and_back("", &[(odd, "Chaises \"du\" fond")]);
+        assert_eq!(changed.lines().count(), 2, "{changed}");
+        assert!(changed.contains('é'), "{changed}");
+    }
+
+    #[test]
+    fn what_is_not_a_rule_is_not_understood() {
+        for (text, line) in [
+            ("a = 1\ncategories = 3\n", "line 2"),
+            ("a =\n", "line 1"),
+            ("categories.\"a/\" = \"Seats\"\n", ""),
+            ("[[categories]]\n\"a/\" = \"Seats\"\n", ""),
+            ("[categories]\n\"a/\" = \"Seats\"\n\"b/\" = 3\n", "line 3"),
+            ("[categories]\n\"a/\" = \" \"\n", "line 2"),
+            ("[categories.a]\nb = \"Seats\"\n", ""),
+        ] {
+            let error = Content::of(text).err().expect(text).to_string();
+            assert!(error.contains(line), "{text}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_change_made_elsewhere_is_not_lost() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = Folder::open(home.path()).unwrap();
+        let file = home.path().join(FILE);
+        let models = vec![PathBuf::from("chairs/a.glb"), PathBuf::from("lamps/b.glb")];
+        let categories = Categories::new(folder.root(), models, Rules::default());
+        let change = categories.rename("Chairs", "Seats").unwrap();
+
+        // Between the two readings, someone else writes the file for the first time.
+        let mut first = true;
+        let kept = keep_while(&folder, &change, || {
+            if std::mem::take(&mut first) {
+                fs::write(&file, "[categories]\n\"lamps/\" = \"Lights\"\n").unwrap();
+            }
+        });
+        let both = rules(&[("chairs/", "Seats"), ("lamps/", "Lights")]);
+        assert_eq!(kept.unwrap().rules, both);
+        assert_eq!(read(&folder).unwrap(), both);
+
+        // Taken back, it leaves alone what was written since for the same folder.
+        fs::write(&file, "[categories]\n\"chairs/\" = \"Benches\"\n").unwrap();
+        let kept = keep(&folder, &change.undo()).unwrap();
+        assert_eq!(kept.done, Done::Unchanged);
+        assert_eq!(kept.rules, rules(&[("chairs/", "Benches")]));
+
+        // Someone who never stops is said, and nothing is left beside.
+        let mut size = 0;
+        fs::remove_file(&file).unwrap();
+        let busy = keep_while(&folder, &change, || {
+            size += 1;
+            fs::write(&file, format!("a = {size}\n")).unwrap();
+        });
+        assert!(matches!(busy, Err(ProjectError::Busy)), "{busy:?}");
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 1);
+    }
+}
