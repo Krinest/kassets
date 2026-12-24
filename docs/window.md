@@ -97,6 +97,12 @@ With several chosen, the frame of the one the keys are on stands out in the grid
 A name without room is cut in its middle in a row. In a tile it goes to a second line after a `_`, a
 `-`, a `.` or a space. It is whole in its tooltip.
 
+In the grid, models of the same name, whatever the case, say under it what tells them apart: the
+folder, or the format for those of one folder, or both when neither is enough. The folder is said by
+as much of its end as it takes, as in [the tabs](#the-tabs), and the name then has one line. It is
+about the whole opened folder: it stays the same while something is looked for, and follows the
+models that come and go.
+
 Only what is in sight is built, and 64 pictures more at most stay on the card.
 
 ## Search

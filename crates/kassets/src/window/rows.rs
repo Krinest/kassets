@@ -12,6 +12,7 @@ use gpui_kit::SharedString;
 use kassets_core::search::{Entry, Index, Query};
 
 use super::choice::{Choice, How};
+use super::tabs::end;
 use crate::output::shown;
 
 /// The words of a search that are looked for alone when nothing is found.
@@ -58,6 +59,9 @@ pub struct Row {
     pub is_lost: bool,
     /// Only right for a row of the list: a tab has its own copy.
     pub is_favourite: bool,
+    /// What tells it apart from the others of the same name, if any. Only right for a row of the
+    /// list too.
+    pub apart: Option<SharedString>,
     /// Its name as it is searched, until the index takes it.
     entry: Option<Entry>,
     /// Its number in the index: it stays the same while others come and go, and is the one it has
@@ -90,11 +94,55 @@ impl Row {
             leaving: None,
             is_lost: false,
             is_favourite: false,
+            apart: None,
             entry: Some(entry),
             number: 0,
             place: Place::of(path),
         }
     }
+}
+
+/// What tells each of these models of the same name from the others: its folder, or its format when
+/// others are in its folder, or both when neither is enough. A long folder is only said by as much
+/// of its end as no other has.
+fn apart(models: &[Row]) -> Vec<SharedString> {
+    let mut formats: HashMap<&str, usize> = HashMap::new();
+    let mut folders: HashMap<Option<&Path>, usize> = HashMap::new();
+    // A file of each folder whose end is still the one of another.
+    let mut alike: HashMap<Option<&Path>, &Path> = HashMap::new();
+    for row in models {
+        let file = row.place.path.as_path();
+        *formats.entry(row.format).or_default() += 1;
+        *folders.entry(file.parent()).or_default() += 1;
+        alike.insert(file.parent(), file);
+    }
+    // Thousands may have the same name: they are counted, not compared with each other.
+    let mut ends: HashMap<Option<&Path>, String> = HashMap::new();
+    let mut length = 1;
+    while !alike.is_empty() {
+        let mut counts: HashMap<PathBuf, usize> = HashMap::new();
+        for file in alike.values() {
+            *counts.entry(end(file, length)).or_default() += 1;
+        }
+        alike.retain(|folder, file| {
+            let last = end(file, length);
+            let is_alone = counts[&last] == 1;
+            if is_alone {
+                ends.insert(*folder, shown(&last.to_string_lossy()));
+            }
+            !is_alone
+        });
+        length += 1;
+    }
+    let said = models.iter().map(|row| -> SharedString {
+        let folder = row.place.path.parent();
+        match (folders[&folder], formats[row.format]) {
+            (1, _) => ends[&folder].clone().into(),
+            (_, 1) => row.format.into(),
+            _ => format!("{} · {}", ends[&folder], row.format).into(),
+        }
+    });
+    said.collect()
 }
 
 #[cfg(test)]
@@ -212,8 +260,25 @@ impl Rows {
             .add(rows.iter_mut().filter_map(|row| row.entry.take()));
         self.list.extend(rows);
         self.list.sort_by(|one, other| one.place.cmp(&other.place));
+        self.tell_apart();
         self.put();
         true
+    }
+
+    /// Those of the same name are one after the other. It is about the whole folder: what a model
+    /// says does not change with what is looked for.
+    fn tell_apart(&mut self) {
+        let is_same = |one: &Row, other: &Row| one.place.name == other.place.name;
+        for models in self.list.chunk_by_mut(is_same) {
+            if let [row] = models {
+                row.apart = None;
+                continue;
+            }
+            let said = apart(models);
+            for (row, said) in models.iter_mut().zip(said) {
+                row.apart = Some(said);
+            }
+        }
     }
 
     /// Each model of the list is where it is.
@@ -251,6 +316,7 @@ impl Rows {
         }
         self.list.retain(|row| !out.contains(&row.number));
         self.index.leave(&out);
+        self.tell_apart();
         self.put();
         out
     }

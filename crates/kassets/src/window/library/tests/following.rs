@@ -366,3 +366,20 @@ fn a_folder_that_goes_away_does_not_empty_the_list(cx: &mut TestAppContext) {
     assert_eq!(bench.names(), ["a", "c"]);
     assert_eq!(bench.foot(), "");
 }
+
+#[gpui_kit::test]
+fn it_follows_the_models_that_come_and_go(cx: &mut TestAppContext) {
+    let (mut bench, _easel) = easel_bench(None, cx);
+    let folder = bench.folder("opened", &["a.glb", "new/door.glb"]);
+    bench.open(&folder);
+    bench.press("g");
+    let (new, old) = (folder.join("new/door.glb"), folder.join("old/door.glb"));
+    assert_eq!(bench.apart(&new), None);
+    bench.changed(&came(&old));
+    bench.settle();
+    assert_eq!(bench.apart(&new).as_deref(), Some("new"));
+    assert_eq!(bench.apart(&old).as_deref(), Some("old"));
+    bench.changed(&left(&old));
+    bench.wait_for_the_absent();
+    assert_eq!(bench.apart(&new), None);
+}
