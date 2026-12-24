@@ -75,7 +75,7 @@ pub(crate) struct Common {
 
 /// Sends models to the device of a [`Renderer`] from another thread, while it draws.
 #[derive(Clone)]
-pub struct Uploader(Arc<Common>);
+pub struct Uploader(pub(crate) Arc<Common>);
 
 impl Uploader {
     /// Sends a model and lights it, in small steps: whoever draws with the same device never waits
@@ -597,7 +597,9 @@ pub(crate) fn put_some(
     let Some(shape) = &scene.shapes[piece.shape] else {
         return;
     };
-    pass.set_bind_group(1, &scene.materials[piece.material].values, &[]);
+    let own = &scene.materials[piece.material].values;
+    let values = piece.worn.as_ref().map_or(own, |outfit| &outfit.values);
+    pass.set_bind_group(1, values, &[]);
     pass.set_vertex_buffer(0, shape.vertices.slice(..));
     pass.set_vertex_buffer(1, scene.places.slice(..));
     pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);

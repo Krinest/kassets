@@ -109,6 +109,38 @@ struct Point {
     @location(3) uvs: vec4<f32>,
     @location(4) @interpolate(flat) side: f32,
     @location(5) @interpolate(flat) piece: u32,
+    // Where it is along the axes of the part, in metres, and the first two of these axes. Only for a
+    // texture that is laid along them.
+    @location(6) along: vec3<f32>,
+    @location(7) @interpolate(flat) axis_x: vec3<f32>,
+    @location(8) @interpolate(flat) axis_y: vec3<f32>,
+}
+
+// The axes of a part, turned so that a picture is upright on it whatever tool made the model: the one
+// nearest to the height is the second, and the one nearest to the width of the others the first.
+fn axes_of(place: Place) -> array<vec3<f32>, 2> {
+    var axes = array(
+        unit(vec3(place.x.x, place.y.x, place.z.x), vec3(0.0)),
+        unit(vec3(place.x.y, place.y.y, place.z.y), vec3(0.0)),
+        unit(vec3(place.x.z, place.y.z, place.z.z), vec3(0.0)),
+    );
+    var high = 1u;
+    if abs(axes[0].y) > abs(axes[high].y) {
+        high = 0u;
+    }
+    if abs(axes[2].y) > abs(axes[high].y) {
+        high = 2u;
+    }
+    var wide = (high + 1u) % 3u;
+    let other = (high + 2u) % 3u;
+    if abs(axes[other].x) > abs(axes[wide].x) {
+        wide = other;
+    }
+    let up = unit(axes[high] * select(-1.0, 1.0, axes[high].y >= 0.0), vec3(0.0, 1.0, 0.0));
+    let across = axes[wide] * select(-1.0, 1.0, axes[wide].x >= 0.0);
+    // A flat part, or one that leans, has no such three axes.
+    let upright = unit(cross(up, vec3(0.0, 0.0, 1.0)), vec3(1.0, 0.0, 0.0));
+    return array(unit(across - up * dot(across, up), upright), up);
 }
 
 @vertex
@@ -126,6 +158,17 @@ fn model(in: Vertex, place: Place, @builtin(instance_index) piece: u32) -> Point
         dot(place.z.xyz, in.tangent.xyz),
     );
     let side = place.normal_x.w;
+    var along = vec3(0.0);
+    var axes = array(vec3(0.0), vec3(0.0));
+    if changes[piece].projected > 0.0 {
+        axes = axes_of(place);
+        let from_part = world - vec3(place.x.w, place.y.w, place.z.w);
+        along = vec3(
+            dot(from_part, axes[0]),
+            dot(from_part, axes[1]),
+            dot(from_part, cross(axes[0], axes[1])),
+        );
+    }
     return Point(
         frame.view_projection * vec4(world, 1.0),
         world,
@@ -134,6 +177,9 @@ fn model(in: Vertex, place: Place, @builtin(instance_index) piece: u32) -> Point
         in.uvs,
         side,
         piece,
+        along,
+        axes[0],
+        axes[1],
     );
 }
 
@@ -173,18 +219,83 @@ const FOLLOWS: f32 = 0.95;
 const BENT: f32 = 0.7;
 const LIES: f32 = 0.3;
 
+// Another axis than the one a surface faces is seen from this share of it on: 37 degrees from it.
+const NEARLY: f32 = 0.75;
+
+// How the texture that is worn is laid. `out` is the side of the triangle that is its front.
+fn lay(in: Point, uvs: Uvs, corners: vec3<f32>, out: vec3<f32>) -> Laid {
+    let across = dpdx(in.position);
+    let down = dpdy(in.position);
+    let along_dx = dpdx(in.along);
+    let along_dy = dpdy(in.along);
+    var laid: Laid;
+    if look.worn == 0u {
+        return laid;
+    }
+    let change = changes[in.piece];
+    if change.projected <= 0.0 {
+        let map = look.worn - 1u;
+        let dx = turned(map, uvs.dx) * change.scale;
+        let dy = turned(map, uvs.dy) * change.scale;
+        laid.at[0] = (turned(map, uvs.at) + look.maps[map].shift) * change.scale;
+        laid.dx[0] = dx;
+        laid.dy[0] = dy;
+        laid.share = vec3(1.0, 0.0, 0.0);
+        // Where the coordinates grow on the surface (Mikkelsen, 2010). The model has tangents only
+        // when it has a normal map, and they are those of its own.
+        let first = cross(down, corners);
+        let second = cross(corners, across);
+        let turn = select(-1.0, 1.0, dot(across, first) >= 0.0);
+        let right = (first * dx.x + second * dy.x) * turn;
+        // V goes down.
+        let up = (first * dx.y + second * dy.y) * -turn;
+        let longest = max(max(length(right), length(up)), 1e-30);
+        laid.right[0] = right / longest;
+        laid.up[0] = up / longest;
+        return laid;
+    }
+    // The normals of leaves are bent: they do not say what a surface faces.
+    let facing = select(out, corners, dot(out, corners) >= BENT);
+    let axis_z = cross(in.axis_x, in.axis_y);
+    let faces = vec3(dot(facing, in.axis_x), dot(facing, in.axis_y), dot(facing, axis_z));
+    let side = select(vec3(-1.0), vec3(1.0), faces >= vec3(0.0));
+    let much = abs(faces);
+    let most = max(much.x, max(much.y, much.z));
+    let share = max(much - most * NEARLY, vec3(0.0));
+    laid.share = share / (share.x + share.y + share.z);
+    // The right and the top of the picture for who looks at each side of a box, along the axes.
+    var rights = array(vec3(0.0, 0.0, -side.x), vec3(1.0, 0.0, 0.0), vec3(side.z, 0.0, 0.0));
+    var ups = array(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -side.y), vec3(0.0, 1.0, 0.0));
+    let axes = mat3x3(in.axis_x, in.axis_y, axis_z);
+    for (var axis = 0u; axis < 3u; axis++) {
+        let right = rights[axis];
+        let up = ups[axis];
+        laid.at[axis] = vec2(dot(in.along, right), -dot(in.along, up)) / change.projected;
+        laid.dx[axis] = vec2(dot(along_dx, right), -dot(along_dx, up)) / change.projected;
+        laid.dy[axis] = vec2(dot(along_dy, right), -dot(along_dy, up)) / change.projected;
+        // Only what lies on the surface leans it.
+        let to_right = axes * right;
+        let to_up = axes * up;
+        laid.right[axis] = to_right - corners * dot(to_right, corners);
+        laid.up[axis] = to_up - corners * dot(to_up, corners);
+    }
+    return laid;
+}
+
 fn surface(in: Point, front: bool) -> Surface {
     let uvs = coordinates(in.uvs, frame.sharp != 0u);
-    let made = matter(in.piece, uvs);
-    let base = made.color;
-    let metallic = made.metallic;
-    let bump = made.bump;
-    let occlusion = number(5u, occlusion_map, occlusion_sampler, uvs);
-
     let to_eye = normalize(frame.eye.xyz - in.position);
     let corners = unit(in.normal, vec3(0.0, 1.0, 0.0));
     var plane = unit(cross(dpdx(in.position), dpdy(in.position)), corners);
     plane *= select(-1.0, 1.0, dot(plane, to_eye) >= 0.0);
+
+    // The plane looks at the eye, and the front of a mirrored part is turned over.
+    let out = plane * select(-1.0, 1.0, front == (in.side > 0.0));
+    let made = matter(in.piece, uvs, lay(in, uvs, corners, out));
+    let base = made.color;
+    let metallic = made.metallic;
+    let bump = made.bump;
+    let occlusion = made.occlusion;
 
     // A mirrored part has its triangles turned over.
     var turned = select(-1.0, 1.0, front == (in.side > 0.0));
@@ -199,7 +310,10 @@ fn surface(in: Point, front: bool) -> Surface {
     // As MikkTSpace asks: the axes are used as they come between the corners.
     let bitangent = cross(in.normal, in.tangent.xyz) * in.tangent.w;
     let scale = look.normal_scale;
-    let bent = in.tangent.xyz * bump.x * scale + bitangent * bump.y * scale + in.normal * bump.z;
+    var bent = in.tangent.xyz * bump.x * scale + bitangent * bump.y * scale + in.normal * bump.z;
+    if look.maps[4].is_worn != 0u {
+        bent = made.slope + corners * bump.z;
+    }
     var normal = unit(bent, in.normal) * turned;
 
     // Seen almost from its side, a bump may face away: it is brought back to the limit.

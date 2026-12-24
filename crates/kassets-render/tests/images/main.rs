@@ -7,6 +7,7 @@ mod parts;
 mod scene;
 mod shapes;
 mod thumbnail;
+mod worn;
 
 use std::time::Instant;
 

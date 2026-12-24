@@ -168,8 +168,8 @@ impl<T> Said<T> {
 ///
 /// Roughness and metal take the place of the number of the material and of its picture.
 ///
-/// A texture takes the place of all the pictures of the material. The size of its pattern is said
-/// apart: it stays when the texture changes.
+/// A texture takes the place of the pictures of the material, but for its opacity and what it emits.
+/// The size of its pattern is said apart: it stays when the texture changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Setting {
     Texture(Said<Worn>),
