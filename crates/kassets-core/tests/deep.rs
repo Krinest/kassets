@@ -14,30 +14,29 @@ fn key() -> String {
     vec!["a"; MOST].join(".")
 }
 
-fn inline_tables() -> String {
-    let open = format!("{{{} = ", key()).repeat(MOST);
-    format!("{open}1{}", "}".repeat(MOST))
+/// `count` inline tables inside each other, each under a long key.
+fn inline_tables(count: usize) -> String {
+    let open = format!("{{{} = ", key()).repeat(count);
+    format!("{open}1{}", "}".repeat(count))
 }
 
-/// Each way to nest, with all of them at once last: some six thousand levels.
+/// Each way to nest. The last three hold some six thousand levels.
 fn files() -> [(&'static str, String); 5] {
     let arrays = format!(
         "{}{}{}",
-        "[".repeat(MOST),
-        inline_tables(),
-        "]".repeat(MOST)
+        "[".repeat(MOST - 1),
+        inline_tables(1),
+        "]".repeat(MOST - 1)
     );
     let mixed = format!("{{{} = [", key()).repeat(MOST / 2);
     let mixed = format!("{mixed}1{}", "]}".repeat(MOST / 2));
+    let all = format!("[[{}]]\n{} = [{}]\n", key(), key(), inline_tables(MOST - 1));
     [
         ("headers", format!("[{}]\n{} = 1\n", key(), key())),
-        ("inline tables", format!("a = {}\n", inline_tables())),
         ("arrays", format!("a = {arrays}\n")),
         ("arrays and tables", format!("a = {mixed}\n")),
-        (
-            "all of them",
-            format!("[[{}]]\n{} = {arrays}\n", key(), key()),
-        ),
+        ("inline tables", format!("a = {}\n", inline_tables(MOST))),
+        ("all of them", all),
     ]
 }
 
@@ -49,16 +48,19 @@ fn as_the_window<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -
 
 #[test]
 fn a_project_file_of_thousands_of_levels_is_refused() {
+    let mut taken = Vec::new();
     for (way, text) in files() {
         let home = tempfile::tempdir().unwrap();
         fs::write(home.path().join(FILE), text).unwrap();
         let folder = Folder::open(home.path()).unwrap();
         // Kept in the log: an overflow ends the program without saying which.
         eprintln!("{way}");
-        let read = as_the_window(move || project::read(&folder));
-        let Err(ProjectError::NotUnderstood(what)) = read else {
-            panic!("{way}: {read:?}");
-        };
-        assert!(what.starts_with("line "), "{way}: {what}");
+        match as_the_window(move || project::read(&folder)) {
+            Err(ProjectError::NotUnderstood(what)) => {
+                assert!(what.starts_with("line "), "{way}: {what}");
+            }
+            read => taken.push(format!("{way}: {read:?}")),
+        }
     }
+    assert!(taken.is_empty(), "not refused: {taken:#?}");
 }
