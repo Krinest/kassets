@@ -2,7 +2,6 @@
 //! its pictures are the first ones asked for.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -42,10 +41,6 @@ pub struct List {
     has_chosen: bool,
     /// Those that are carried together: the chosen ones.
     together: Rc<[usize]>,
-    /// The number of the model that the list holds in its place when others come or go.
-    anchor: Option<usize>,
-    /// That one left: for one image, this other one, the first, takes its place under its number.
-    heir: Option<(usize, usize)>,
     /// How many models a line had in the last image, and the height of one.
     lines: (usize, f32),
     /// What was laid out for this image.
@@ -56,8 +51,6 @@ struct Seen {
     index: usize,
     /// Not only near what is in sight.
     is_visible: bool,
-    /// Not under the heading that stays at the top.
-    is_clear: bool,
     is_whole: bool,
 }
 
@@ -71,8 +64,6 @@ impl List {
             is_aside: false,
             has_chosen: false,
             together: Rc::default(),
-            anchor: None,
-            heir: None,
             lines: (1, ROW),
             seen: Rc::default(),
         }
@@ -100,23 +91,6 @@ impl List {
     pub fn stay(&mut self) {
         self.epoch += 1;
         self.is_aside = true;
-    }
-
-    /// Some models of the list, which was in this order, left it: what is in sight stays there. The
-    /// kit does it as long as the one it holds is in the list, and else the next one stands for it.
-    /// Not the chosen one, which would be brought into sight.
-    pub fn lose(&mut self, order: &[usize], left: &HashSet<usize>, chosen: Option<usize>) {
-        let held = self.heir.or(self.anchor.map(|anchor| (anchor, anchor)));
-        let Some((holder, held)) = held.filter(|(holder, _)| left.contains(holder)) else {
-            return;
-        };
-        let Some(at) = order.iter().position(|one| *one == holder) else {
-            return;
-        };
-        let stays = |one: &&usize| !left.contains(one) && Some(**one) != chosen;
-        let next = order[at..].iter().find(stays);
-        let next = next.or_else(|| order[..at].iter().rev().find(stays));
-        self.heir = next.map(|next| (*next, held));
     }
 
     /// It was scrolled so far when it was left.
@@ -176,13 +150,7 @@ impl Library {
             }
         };
         let (order, epoch) = (self.rows.order(), self.list.epoch);
-        let heir = self.list.heir.take();
-        let key = move |index: usize| {
-            let number = order[index];
-            let held = heir.filter(|(heir, _)| *heir == number);
-            let number = held.map_or(number, |(_, held)| held);
-            ElementId::Integer((epoch << 32) | number as u64)
-        };
+        let key = move |index: usize| ElementId::Integer((epoch << 32) | order[index] as u64);
         let chosen = self.rows.chosen_index().filter(|_| !self.list.is_aside);
         let height = tiles.map_or(ROW, |tiles| tiles.height());
         let list = KeyList::new("models", "Models", &self.list.scroll, None)
@@ -290,7 +258,6 @@ impl Library {
         let seen = self.list.seen.clone();
         let is_cut = !self.rows.groups().is_empty();
         let heading = px(if is_cut { HEADING } else { 0.0 });
-        let gap = px(if tiles.is_some() { GAP } else { 0.0 });
         let look = canvas(
             move |bounds, window, _| {
                 let mask = window.content_mask().bounds;
@@ -299,8 +266,6 @@ impl Library {
                 seen.borrow_mut().push(Seen {
                     index,
                     is_visible: shown > px(0.0),
-                    // As the kit says which line is the first one.
-                    is_clear: bounds.bottom() + gap > clear,
                     is_whole: shown > bounds.size.height - px(1.0)
                         && bounds.top() > clear - px(1.0),
                 });
@@ -407,15 +372,6 @@ impl Library {
         self.list.has_chosen = seen
             .iter()
             .any(|it| it.is_whole && Some(it.index) == chosen);
-        let in_sight = || {
-            let clear = seen.iter().filter(|it| it.is_visible && it.is_clear);
-            clear.map(|it| it.index)
-        };
-        let held =
-            chosen.filter(|chosen| !self.list.is_aside && in_sight().any(|it| it == *chosen));
-        let held = held.or(in_sight().min());
-        let held = held.and_then(|index| self.rows.get(index));
-        self.list.anchor = held.map(|row| row.number);
         if self.list.is_aside && self.list.has_chosen {
             self.list.is_aside = false;
             window.request_animation_frame();
