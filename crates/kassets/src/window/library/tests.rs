@@ -42,7 +42,7 @@ fn bench(cx: &mut TestAppContext) -> Bench {
         built = Some(library.clone());
         Root::new(library, window, cx)
     });
-    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    let cx = VisualTestContext::from_window(window.into(), cx);
     cx.run_until_parked();
     Bench {
         library: built.unwrap(),
