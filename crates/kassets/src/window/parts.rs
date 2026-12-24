@@ -13,6 +13,7 @@ use kassets_core::search::{Index, Query};
 use kassets_render::PieceKey;
 
 use super::choice::How;
+use super::settings::title;
 use crate::output::shown;
 
 /// With more pieces than this, a model comes with its objects folded and has a search.
@@ -49,6 +50,36 @@ pub struct Unkept {
     pub count: usize,
     /// The names of the first of them.
     pub names: Vec<SharedString>,
+    /// The settings of the script that are not as they were kept, by their names.
+    pub settings: Vec<SharedString>,
+}
+
+impl Unkept {
+    /// What is not kept as it is read, and how much more there is.
+    pub fn listed(&self) -> Vec<SharedString> {
+        let settings = self.settings.iter().map(|name| title(name));
+        let mut all: Vec<SharedString> = settings.chain(self.names.iter().cloned()).collect();
+        all.truncate(LISTED);
+        let more = (self.settings.len() + self.count).saturating_sub(all.len());
+        if more > 0 {
+            all.push(format!("and {more} more").into());
+        }
+        all
+    }
+
+    /// How many of each: `2 parts, 1 setting`. None when nothing can be counted.
+    pub fn counted(&self) -> Option<String> {
+        let count = |count: usize, what: &str| match count {
+            0 => None,
+            1 => Some(format!("1 {what}")),
+            many => Some(format!("{many} {what}s")),
+        };
+        let parts = count(self.count, "part");
+        let all: Vec<String> = (parts.into_iter())
+            .chain(count(self.settings.len(), "setting"))
+            .collect();
+        (!all.is_empty()).then(|| all.join(", "))
+    }
 }
 
 /// The whole model, an object, or the material of one object. An object that holds nothing and has

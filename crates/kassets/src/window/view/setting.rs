@@ -26,6 +26,7 @@ use super::changing::ink;
 use super::history::FOOT;
 use super::panel::{HEAD, ROW};
 use crate::output::shown;
+use crate::window::parts::Unkept;
 use crate::window::settings::{Control, LINE, Line, Number, Settings, control, title, value};
 
 /// The height of their title.
@@ -202,7 +203,7 @@ impl ModelView {
             self.deciding.changed = count;
         }
         let there = fade("settings-changed-there", count > 0, HOVER, window, cx);
-        let is_unkept = choices != self.trials.kept_choices();
+        let is_unkept = !self.trials.unkept().settings.is_empty();
         let dotted = fade("settings-dot-there", is_unkept, HOVER, window, cx);
         let turned = fade("settings-turned", is_open, PANEL, window, cx);
         let changed = SharedString::from(format!("{} changed", self.deciding.changed));
@@ -292,7 +293,7 @@ impl ModelView {
             let at = lines.partition_point(|(other, _)| *other < top);
             lines.insert(at, (top, Line::Setting(rank)));
         }
-        let (choices, kept) = (self.trials.choices(), self.trials.kept_choices());
+        let (choices, unkept) = (self.trials.choices(), self.trials.unkept());
         let mut before = std::mem::take(&mut self.deciding.lines);
         let mut rows = Vec::new();
         for (top, line) in lines {
@@ -306,7 +307,7 @@ impl ModelView {
                     let is_read = chosen.is_read;
                     let row = self.setting_row(
                         (&chosen.setting, is_read),
-                        (&choices, &kept),
+                        (&choices, &unkept),
                         &handles.1,
                         window,
                         cx,
@@ -344,7 +345,7 @@ impl ModelView {
     fn setting_row(
         &self,
         (setting, is_read): (&Setting, bool),
-        (choices, kept): (&Choices, &Choices),
+        (choices, unkept): (&Choices, &Unkept),
         menu: &FocusHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -353,7 +354,7 @@ impl ModelView {
         let id = |part: &str| ElementId::Name(format!("setting-{name}{part}").into());
         let said = choices.get(&name);
         let is_changed = said.is_some();
-        let is_unkept = said != kept.get(&name);
+        let is_unkept = unkept.settings.contains(&name);
         let read = fade(id("-read"), is_read, PANEL, window, cx);
         let dotted = fade(id("-dot-there"), is_unkept, HOVER, window, cx);
         let words = title(&name);

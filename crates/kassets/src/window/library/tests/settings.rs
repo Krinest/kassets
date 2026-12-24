@@ -142,6 +142,10 @@ fn a_setting_is_dragged_and_the_model_follows(cx: &mut TestAppContext) {
     assert!(bench.is_dotted(&folder.join("a.luau")));
     assert_eq!(content(&folder), before);
 
+    // The foot counts it as it does the parts.
+    let foot = bench.label("part-unkept");
+    assert_eq!(foot, "Not kept, 1 setting changed: Width");
+
     // One that stays in the picture does not move the eyes at all.
     let camera = bench.looks();
     bench.drags("width", &[0.9, 0.8]);

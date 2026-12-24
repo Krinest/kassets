@@ -39,7 +39,7 @@ pub struct Keeping {
     is_asked: bool,
     /// The one that could not be used: it is not to be typed again.
     proposed: SharedString,
-    /// The pointer is on what says that something is not kept: the changed parts are listed.
+    /// The pointer is on what says that something is not kept: what is changed is listed.
     is_listed: bool,
     /// What that says. It stays while it goes away.
     said: Arc<Unkept>,
@@ -120,7 +120,7 @@ impl ModelView {
             .children(keep)
     }
 
-    /// Beside the arrow that gives all back: that something is not kept, and of how many parts.
+    /// Beside the arrow that gives all back: that something is not kept, and how much.
     pub(super) fn unkept_said(
         &mut self,
         window: &mut Window,
@@ -138,13 +138,12 @@ impl ModelView {
         }
         let unkept = &self.keeping.said;
         // What waits for a part that is not there is changed on none.
-        let count = match unkept.count {
-            0 => None,
-            1 => Some("1 part".to_owned()),
-            many => Some(format!("{many} parts")),
-        };
+        let count = unkept.counted();
         let said = match &count {
-            Some(count) => format!("{NOT_KEPT}, {count} changed: {}", listed(unkept).join(", ")),
+            Some(count) => format!(
+                "{NOT_KEPT}, {count} changed: {}",
+                unkept.listed().join(", ")
+            ),
             None => NOT_KEPT.to_owned(),
         };
         let line = || div().whitespace_nowrap().overflow_hidden().text_ellipsis();
@@ -175,18 +174,18 @@ impl ModelView {
         Some(label.into_any_element())
     }
 
-    /// The changed parts, over the foot, as long as the pointer is on what counts them.
+    /// What is changed, over the foot, as long as the pointer is on what counts them.
     pub(super) fn unkept_list(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let is_there = self.keeping.is_listed && self.keeping.said.count > 0;
+        let is_there = self.keeping.is_listed && self.keeping.said.counted().is_some();
         let shown = fade("unkept-list-there", is_there, HOVER, window, cx);
         if shown <= 0.0 {
             return None;
         }
-        let names = listed(&self.keeping.said).into_iter().map(|name| {
+        let names = self.keeping.said.listed().into_iter().map(|name| {
             div()
                 .whitespace_nowrap()
                 .overflow_hidden()
@@ -247,14 +246,4 @@ impl ModelView {
         .proposed(self.keeping.proposed.clone())
         .child(foot.into_any_element())
     }
-}
-
-/// The names of the changed parts, and how many more there are.
-fn listed(unkept: &Unkept) -> Vec<SharedString> {
-    let mut names = unkept.names.clone();
-    let more = unkept.count.saturating_sub(names.len());
-    if more > 0 {
-        names.push(format!("and {more} more").into());
-    }
-    names
 }

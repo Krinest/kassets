@@ -533,12 +533,19 @@ impl Now {
             return;
         };
         let now = &self.looks;
-        let unkept = self.tree.unkept(
+        let mut unkept = self.tree.unkept(
             |piece| before.of(piece) != now.of(piece) || before.layers(piece) != now.layers(piece),
             |place| {
                 kept.get(place) != tried.get(place) || kept.layers(place) != tried.layers(place)
             },
         );
+        let (before, now) = (kept.choices(), tried.choices());
+        let changed = now
+            .iter()
+            .filter(|(name, it)| before.get(name) != Some(*it));
+        let gone = before.iter().filter(|(name, _)| now.get(name).is_none());
+        let settings = changed.chain(gone).map(|(name, _)| name.to_owned().into());
+        unkept.settings = settings.collect();
         self.unkept = Arc::new(unkept);
     }
 
@@ -838,13 +845,6 @@ impl Trials {
             .unwrap_or_default()
     }
 
-    /// What is kept of the settings where what is tried is, to tell what is not.
-    pub fn kept_choices(&self) -> Choices {
-        let kept = self.worn().and_then(|worn| self.variants.kept(&worn));
-        kept.map(|changes| changes.choices().clone())
-            .unwrap_or_default()
-    }
-
     /// What a control says of a setting of the script. All of a gesture is one step of the trial.
     pub fn choose(&mut self, settings: &[Chosen], name: &str, value: Value, is_done: bool) {
         if self.choosing.as_deref() != Some(name) {
@@ -858,9 +858,7 @@ impl Trials {
         if let Some((trial, _)) = self.trial() {
             kassets_script::choose(trial, settings, name, value);
         }
-        if let Some(worn) = self.worn() {
-            self.changed.insert(worn);
-        }
+        self.look();
         if is_done {
             self.finish();
         }
