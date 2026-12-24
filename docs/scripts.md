@@ -2,8 +2,10 @@
 
 This is a design. Of it, the [functions](#the-functions), which [give a model](#in-the-code), the
 [writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes) and [the list of the trusted
-projects](#the-list-of-the-trusted-projects) are built. Nothing shows such a model yet, neither the window nor
-a command. The window is in [its mockup](mockups/scripts/README.md), which runs the scripts of this page.
+projects](#the-list-of-the-trusted-projects) are built. [The window shows such a
+model](window.md#a-model-made-by-a-script), as its script is written: neither its settings nor its text are in
+the window yet, and no command makes one. The rest of the window is in [its
+mockup](mockups/scripts/README.md), which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
 is what it gives. A GLB or an FBX is what it exports: a consequence, linked to it, never the subject. A
