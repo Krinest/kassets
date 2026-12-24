@@ -206,6 +206,7 @@ fn a_pattern_of_a_metre_is_a_metre_long() {
     let side = 300;
     let away = 5.5;
     let metre = side as f32 / 2.0 / (away * 15_f32.to_radians().tan());
+    let mut far = Vec::new();
     for (name, (surface, size)) in [
         ("with coordinates", with_uvs(|uv| uv)),
         ("turned", with_uvs(|uv| Vec2::new(uv.y, -uv.x) * 3.0)),
@@ -234,13 +235,13 @@ fn a_pattern_of_a_metre_is_a_metre_long() {
             for (line, channel) in [(row, across[0]), (column, across[1])] {
                 let line: Vec<f32> = line.iter().map(|it| f32::from(it[channel])).collect();
                 let (seen, wanted) = (period(&line), length * metre);
-                assert!(
-                    (seen - wanted).abs() < 1.5,
-                    "{name}: {seen} pixels, not {wanted}"
-                );
+                if (seen - wanted).abs() >= 1.5 {
+                    far.push(format!("{name}: {seen} pixels, not {wanted}"));
+                }
             }
         }
     }
+    assert!(far.is_empty(), "{far:#?}");
 }
 
 /// The same pictures as those of a material of its own, laid and lit the same way.
@@ -277,11 +278,14 @@ fn a_worn_texture_is_seen_as_the_one_of_a_model() {
         (Role::Packed, "packed.png"),
     ]);
     let (low, high) = (Vec3::new(-0.2, 0.0, -0.3), Vec3::new(0.4, 0.5, 0.3));
-    let near = |a: &Picture, b: &Picture, what: &str| {
+    // All are told at once: each run of these tests is long.
+    let mut far = Vec::new();
+    let mut near = |a: &Picture, b: &Picture, what: &str| {
         // Some pixels may be on the other side of an edge, or of a shadow.
         let difference = Difference::between(a, b).unwrap();
-        println!("{what}: {difference}");
-        assert!(difference.is_tolerated(), "{what}: {difference}");
+        if !difference.is_tolerated() {
+            far.push(format!("{what}: {difference}"));
+        }
     };
 
     let own = as_its_own(files, block(low, high));
@@ -337,6 +341,7 @@ fn a_worn_texture_is_seen_as_the_one_of_a_model() {
             near(&worn, &wanted, name);
         }
     }
+    assert!(far.is_empty(), "{far:#?}");
 }
 
 #[test]

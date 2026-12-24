@@ -114,6 +114,9 @@ struct Point {
     @location(6) along: vec3<f32>,
     @location(7) @interpolate(flat) axis_x: vec3<f32>,
     @location(8) @interpolate(flat) axis_y: vec3<f32>,
+    // `scale` and `projected` of the change of the piece. They come from here: the pixels beside a
+    // triangle, which tell the size of what is read, find nothing in a buffer with lavapipe.
+    @location(9) @interpolate(flat) laid: vec2<f32>,
 }
 
 // The axes of a part, turned so that a picture is upright on it whatever tool made the model: the one
@@ -160,7 +163,8 @@ fn model(in: Vertex, place: Place, @builtin(instance_index) piece: u32) -> Point
     let side = place.normal_x.w;
     var along = vec3(0.0);
     var axes = array(vec3(0.0), vec3(0.0));
-    if changes[piece].projected > 0.0 {
+    let change = changes[piece];
+    if change.projected > 0.0 {
         axes = axes_of(place);
         let from_part = world - vec3(place.x.w, place.y.w, place.z.w);
         along = vec3(
@@ -180,6 +184,7 @@ fn model(in: Vertex, place: Place, @builtin(instance_index) piece: u32) -> Point
         along,
         axes[0],
         axes[1],
+        vec2(change.scale, change.projected),
     );
 }
 
@@ -251,47 +256,51 @@ struct Along {
     dy: vec3<f32>,
 }
 
-// How the texture that is worn is laid. `out` is the side of the triangle that is its front.
+// How the texture that is worn is laid. `out` is the side of the triangle that is its front. The two
+// ways are both made, and one is chosen: see `first_side`.
 fn lay(in: Point, uvs: Uvs, corners: vec3<f32>, out: vec3<f32>) -> Laid {
     let across = dpdx(in.position);
     let down = dpdy(in.position);
     let along = Along(in.along, dpdx(in.along), dpdy(in.along));
-    let change = changes[in.piece];
-    if look.worn == 0u || change.projected <= 0.0 {
-        let map = max(look.worn, 1u) - 1u;
-        let dx = turned(map, uvs.dx) * change.scale;
-        let dy = turned(map, uvs.dy) * change.scale;
-        // Where the coordinates grow on the surface (Mikkelsen, 2010). The model has tangents only
-        // when it has a normal map, and they are those of its own.
-        let first = cross(down, corners);
-        let second = cross(corners, across);
-        let turn = select(-1.0, 1.0, dot(across, first) >= 0.0);
-        let side = Side(
-            (turned(map, uvs.at) + look.maps[map].shift) * change.scale,
-            dx,
-            dy,
-            unit((first * dx.x + second * dy.x) * turn, vec3(0.0)),
-            // V goes down.
-            unit((first * dx.y + second * dy.y) * -turn, vec3(0.0)),
-        );
-        return Laid(side, side, side, vec3(1.0, 0.0, 0.0));
-    }
-    // The normals of leaves are bent: they do not say what a surface faces.
+    let map = max(look.worn, 1u) - 1u;
+    let scale = in.laid.x;
+    let is_projected = in.laid.y > 0.0;
+    let pattern = select(1.0, in.laid.y, is_projected);
+
+    // With the coordinates of the model. Where they grow on the surface (Mikkelsen, 2010): the model
+    // has tangents only when it has a normal map, and they are those of its own.
+    let dx = turned(map, uvs.dx) * scale;
+    let dy = turned(map, uvs.dy) * scale;
+    let first = cross(down, corners);
+    let second = cross(corners, across);
+    let turn = select(-1.0, 1.0, dot(across, first) >= 0.0);
+    let right = unit((first * dx.x + second * dy.x) * turn, vec3(0.0));
+    // V goes down.
+    let up = unit((first * dx.y + second * dy.y) * -turn, vec3(0.0));
+
+    // Without them. The normals of leaves are bent: they do not say what a surface faces.
     let facing = select(out, corners, dot(out, corners) >= BENT);
     let axes = mat3x3(in.axis_x, in.axis_y, cross(in.axis_x, in.axis_y));
     let faces = facing * axes;
     let much = abs(faces);
     let most = max(much.x, max(much.y, much.z));
     let share = max(much - most * NEARLY, vec3(0.0));
+    let whole = max(share.x + share.y + share.z, 1e-20);
     // The right and the top of the picture for who looks at each side of a box.
     let side = select(vec3(-1.0), vec3(1.0), faces >= vec3(0.0));
     let height = vec3(0.0, 1.0, 0.0);
-    let pattern = change.projected;
+    let x = from_side(along, vec3(0.0, 0.0, -side.x), height, axes, corners, pattern);
     return Laid(
-        from_side(along, vec3(0.0, 0.0, -side.x), height, axes, corners, pattern),
+        Side(
+            select((turned(map, uvs.at) + look.maps[map].shift) * scale, x.at, is_projected),
+            select(dx, x.dx, is_projected),
+            select(dy, x.dy, is_projected),
+            select(right, x.right, is_projected),
+            select(up, x.up, is_projected),
+        ),
         from_side(along, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -side.y), axes, corners, pattern),
         from_side(along, vec3(side.z, 0.0, 0.0), height, axes, corners, pattern),
-        share / (share.x + share.y + share.z),
+        select(vec3(1.0, 0.0, 0.0), share / whole, is_projected),
     );
 }
 

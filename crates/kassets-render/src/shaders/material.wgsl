@@ -163,9 +163,6 @@ struct Side {
 
 // With the coordinates of the model, it is laid once. Without them it comes along the axes of the
 // part: the one the surface faces, and up to three where it faces none more than another.
-//
-// Not in an array: on the pixels beside a triangle, that only serve to tell the size of what is read,
-// lavapipe leaves nothing in one that is read by its index.
 struct Laid {
     x: Side,
     y: Side,
@@ -187,14 +184,23 @@ fn side_texel(
     return share * sampled(picture, filtering, side.at, side.dx, side.dy, vec2(0u), sharp);
 }
 
-// A map of the texture that is worn.
-fn worn_texel(picture: texture_2d<f32>, filtering: sampler, laid: Laid, sharp: bool) -> vec4<f32> {
-    return side_texel(picture, filtering, laid.x, laid.share.x, sharp)
-        + side_texel(picture, filtering, laid.y, laid.share.y, sharp)
-        + side_texel(picture, filtering, laid.z, laid.share.z, sharp);
+// A map that a texture may replace, from the first side when it is one of the texture that is worn.
+// Nothing here is done under a condition: the pixels beside a triangle have to know what they read.
+fn first_side(
+    map: u32,
+    picture: texture_2d<f32>,
+    filtering: sampler,
+    uvs: Uvs,
+    laid: Laid,
+) -> vec4<f32> {
+    let is_worn = look.maps[map].is_worn != 0u;
+    let at = select(turned(map, uvs.at) + look.maps[map].shift, laid.x.at, is_worn);
+    let dx = select(turned(map, uvs.dx), laid.x.dx, is_worn);
+    let dy = select(turned(map, uvs.dy), laid.x.dy, is_worn);
+    return sampled(picture, filtering, at, dx, dy, look.maps[map].wrap, uvs.sharp);
 }
 
-// A map that a texture may replace.
+// The same, from all the sides.
 fn placed(
     map: u32,
     picture: texture_2d<f32>,
@@ -202,10 +208,13 @@ fn placed(
     uvs: Uvs,
     laid: Laid,
 ) -> vec4<f32> {
-    if look.maps[map].is_worn != 0u {
-        return worn_texel(picture, filtering, laid, uvs.sharp);
+    let first = first_side(map, picture, filtering, uvs, laid);
+    if look.maps[map].is_worn == 0u || laid.share.x >= 1.0 {
+        return first;
     }
-    return texel(map, picture, filtering, uvs);
+    return laid.share.x * first
+        + side_texel(picture, filtering, laid.y, laid.share.y, uvs.sharp)
+        + side_texel(picture, filtering, laid.z, laid.share.z, uvs.sharp);
 }
 
 fn number(map: u32, picture: texture_2d<f32>, filtering: sampler, uvs: Uvs) -> f32 {
@@ -249,21 +258,26 @@ struct Leaning {
     long: f32,
 }
 
-fn side_bump(side: Side, share: f32, sharp: bool) -> Leaning {
-    if share <= 0.0 {
-        return Leaning(vec3(0.0), 0.0, 0.0);
-    }
-    let seen = sampled(normal_map, normal_sampler, side.at, side.dx, side.dy, vec2(0u), sharp);
-    let bump = seen.xyz * 2.0 - 1.0;
+// `bump` is the normal of the picture there.
+fn leaning(side: Side, share: f32, bump: vec3<f32>) -> Leaning {
     let slope = side.right * bump.x + side.up * bump.y;
     return Leaning(share * slope, share * bump.z, share * length(bump));
 }
 
-fn worn_bump(laid: Laid, sharp: bool) -> Leaning {
-    let x = side_bump(laid.x, laid.share.x, sharp);
-    let y = side_bump(laid.y, laid.share.y, sharp);
-    let z = side_bump(laid.z, laid.share.z, sharp);
-    return Leaning(x.slope + y.slope + z.slope, x.out + y.out + z.out, x.long + y.long + z.long);
+// `first` is the normal from the first side.
+fn worn_bump(laid: Laid, first: vec3<f32>, sharp: bool) -> Leaning {
+    var sum = leaning(laid.x, laid.share.x, first);
+    if laid.share.x < 1.0 {
+        let y_share = laid.share.y;
+        let z_share = laid.share.z;
+        // Each has its share in it already.
+        let from_y = side_texel(normal_map, normal_sampler, laid.y, y_share, sharp).xyz * 2.0 - y_share;
+        let from_z = side_texel(normal_map, normal_sampler, laid.z, z_share, sharp).xyz * 2.0 - z_share;
+        let y = leaning(laid.y, 1.0, from_y);
+        let z = leaning(laid.z, 1.0, from_z);
+        sum = Leaning(sum.slope + y.slope + z.slope, sum.out + y.out + z.out, sum.long + y.long + z.long);
+    }
+    return sum;
 }
 
 // The material of a piece, with its changes.
@@ -274,15 +288,13 @@ fn matter(piece: u32, uvs: Uvs, laid: Laid) -> Matter {
     let rough = placed(3u, roughness_map, roughness_sampler, uvs, laid)[look.maps[3].channel];
     let roughness = look.roughness * rough;
     let occlusion = placed(5u, occlusion_map, occlusion_sampler, uvs, laid)[look.maps[5].channel];
-    var bump: vec3<f32>;
+    var bump = first_side(4u, normal_map, normal_sampler, uvs, laid).xyz * 2.0 - 1.0;
     var slope = vec3(0.0);
     if look.maps[4].is_worn != 0u {
-        let worn = worn_bump(laid, uvs.sharp);
+        let worn = worn_bump(laid, bump, uvs.sharp);
         slope = worn.slope;
         // Its length is what is read of it.
         bump = vec3(sqrt(max(worn.long * worn.long - worn.out * worn.out, 0.0)), 0.0, worn.out);
-    } else {
-        bump = texel(4u, normal_map, normal_sampler, uvs).xyz * 2.0 - 1.0;
     }
     let change = changes[piece];
     var color = look.base_color.rgb * seen;
