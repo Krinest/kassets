@@ -5,19 +5,19 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: Run tests, build the binary, or read made-up models
+        description: Run tests, build the binary, or read made-up files
         type: choice
         options: [test, build, fuzz]
       package:
         type: choice
-        options: [kassets-core, kassets-render, kassets]
+        options: [kassets-core, kassets-script, kassets-render, kassets]
       test:
         description: The name of a test, or a part of it (empty for all those of the package)
         type: string
       format:
         description: What the fuzzing reads
         type: choice
-        options: [all, fbx, glb, gltf]
+        options: [all, fbx, glb, gltf, script]
         default: all
       minutes:
         description: How long the fuzzing lasts for each format
@@ -48,9 +48,9 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ${{ env.PACKAGE == 'kassets-core' && 'core' || 'window' }}
+          shared-key: ${{ env.PACKAGE == 'kassets-core' && 'core' || env.PACKAGE == 'kassets-script' && 'script' || 'window' }}
           save-if: false
-      - if: env.PACKAGE != 'kassets-core'
+      - if: env.PACKAGE != 'kassets-core' && env.PACKAGE != 'kassets-script'
         run: tools/packages.sh build run driver
       - if: env.PACKAGE == 'kassets-core' && env.ACTION == 'test'
         run: tools/gltf-validator.sh

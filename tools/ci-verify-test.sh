@@ -36,7 +36,7 @@ for job in "${jobs[@]}"; do
 done
 
 # What a change does not build may be skipped, and only that.
-none=(BUILD_NEEDED=false CORE=skipped WINDOW=skipped SCENES=skipped PICTURES=skipped)
+none=(BUILD_NEEDED=false CORE=skipped SCRIPT=skipped WINDOW=skipped SCENES=skipped PICTURES=skipped)
 expect green 'a change of a document builds nothing' "${none[@]}"
 expect red 'what is not built cannot fail unseen' "${none[@]}" SCENES=failure
 expect red 'nothing is skipped when what to build is not known' "${none[@]}" BUILD_NEEDED=
