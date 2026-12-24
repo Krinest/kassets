@@ -65,6 +65,9 @@ jobs:
         with:
           shared-key: release
           save-if: false
+      # A commit from before the window has no such script, and needs nothing.
+      - name: System packages
+        run: if [ -e tools/packages.sh ]; then tools/packages.sh build run; fi
       # Built again: a binary holds its version and its channel.
       - name: Build and package
         id: package

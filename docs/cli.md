@@ -3,12 +3,24 @@
 `kassets` and `ka` are the same command. Only the help shows the name it was started by.
 
 ```
+ka
 ka inspect <model> [--folder <path>] [--json]
 ka validate <model or folder> [--folder <path>] [--json]
 ka render <model> [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
 ka --version
 ```
+
+## Without a command
+
+The window opens, and the command ends with it: code 0 when it is closed. It takes no option;
+`--json` alone is a wrong command. Without a screen (neither Wayland nor X11), or when no window can
+open, it says so and the code is 4.
+
+With `KASSETS_TIMES` set, each picture of the model writes the time it took on the error output, the
+work of the card included.
+
+The commands below open no window and need no screen.
 
 ## The opened folder
 
@@ -100,7 +112,7 @@ that was not published, or one in a folder that cannot be written, is not replac
 | 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder |
 | 2 | The command is wrong |
 | 3 | A file cannot be read: it is missing or cannot be opened, or Git LFS did not download it. The model or a file it is made of. Or a file cannot be written |
-| 4 | `render` only: no picture can be drawn. Vulkan finds no driver, not the one asked for, or the device fails |
+| 4 | `render`: no picture can be drawn. Vulkan finds no driver, not the one asked for, or the device fails. Without a command: no window can open |
 
 For `update`, 1 means that it could not update (nothing is changed), 2 that the command is wrong,
 a lower version without `--yes` included, and 3 that the settings cannot be read or written.

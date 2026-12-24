@@ -43,6 +43,9 @@ jobs:
         with:
           shared-key: release
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: System packages
+        if: steps.plan.outputs.publish == 'true'
+        run: tools/packages.sh build run
       - name: Build and package
         id: package
         if: steps.plan.outputs.publish == 'true'

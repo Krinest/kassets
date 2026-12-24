@@ -63,7 +63,7 @@ A renderer takes seconds to make with lavapipe, so these tests share one, except
 
 - The driver is chosen, never guessed. Without lavapipe the tests fail and say what was found; they
   are never skipped.
-- `tools/ci-software-driver.sh` sets `LP_NATIVE_VECTOR_WIDTH` to 256. With 128, Mesa 23.2 draws
+- `tools/packages.sh driver` sets `LP_NATIVE_VECTOR_WIDTH` to 256. With 128, Mesa 23.2 draws
   black stripes over textures.
 - A kept picture is small (256 pixels, 384 for those of the renderer), in `tests/images/kept/`, and
   listed in `PROVENANCE.md`.

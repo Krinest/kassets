@@ -227,14 +227,6 @@ fn ka_and_kassets_answer_the_same() {
 }
 
 #[test]
-fn no_argument_shows_the_help_and_exits_2() {
-    let output = run::<&str>(&demo(), &[]);
-    assert_eq!(output.status.code(), Some(2));
-    assert!(output.stdout.is_empty());
-    assert!(text(&output.stderr).contains("inspect"));
-}
-
-#[test]
 fn textures_elsewhere_are_read_with_the_folder_given() {
     let folder = TempDir::new().unwrap();
     let models = folder.path().join("models");
