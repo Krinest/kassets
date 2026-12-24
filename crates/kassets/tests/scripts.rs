@@ -269,7 +269,7 @@ fn a_folder_that_is_not_trusted_runs_nothing_and_says_it() {
     ended(&output, 1);
     let found = document(&output);
     assert_eq!(found["scripts_not_run"], Value::Null);
-    let names: Vec<_> = found["models"].as_array().unwrap().iter();
+    let names = found["models"].as_array().unwrap().iter();
     let names: Vec<_> = names.map(|it| it["model"].as_str().unwrap()).collect();
     assert_eq!(names, ["chair.gltf", "stool.luau", "tables/broken.luau"]);
     let error = &found["models"][2]["error"];
