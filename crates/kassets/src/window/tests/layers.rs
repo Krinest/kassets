@@ -1,5 +1,7 @@
 //! The layers over a part: where each is seen, their stack, and what is done in it.
 
+use std::collections::HashSet;
+
 use gpui_kit::SharedString;
 use kassets_core::changes::{
     Changes, LayerChange, LayerId, Layers, MOST_LAYERS, Mask, Said, Setting, Share, Target, Tint,
@@ -99,7 +101,7 @@ fn undo(view: &Entity<ModelView>, cx: &mut VisualTestContext) {
 }
 
 /// The places of the pixels that are clearly not the same.
-fn changed(one: &Picture, other: &Picture) -> Vec<usize> {
+fn changed(one: &Picture, other: &Picture) -> HashSet<usize> {
     let pixels = one.rgba.as_chunks::<4>().0.iter();
     let pixels = pixels.zip(other.rgba.as_chunks::<4>().0).enumerate();
     let is_changed = |one: &[u8; 4], other: &[u8; 4]| {
@@ -184,12 +186,12 @@ fn a_layer_covers_only_what_its_mask_says(cx: &mut TestAppContext) {
     ] {
         let count = some.len();
         assert!(count > 30 && count < all * 9 / 10, "{name}: {count}");
-        let outside = some.iter().filter(|at| !everywhere.contains(at)).count();
+        let outside = some.difference(&everywhere).count();
         // The light that it sends beside it, at most.
         assert!(outside * 20 < count, "{name}: {outside} of {count}");
     }
     // An edge is no hollow, and the sides that are seen do not look up.
-    let both = edges.iter().filter(|at| hollows.contains(at)).count();
+    let both = edges.intersection(&hollows).count();
     assert!(both * 10 < hollows.len(), "{both} of {}", hollows.len());
     assert!(above.len() < all / 2, "{} of {all}", above.len());
 }
@@ -378,8 +380,8 @@ fn a_layer_has_the_controls_of_a_material(cx: &mut TestAppContext) {
     press("enter", &mut cx);
     assert!(has("part-strength-track", &mut cx) && has("part-mask", &mut cx));
     click("part-roughness-track", &mut cx);
-    press("t", &mut cx);
     assert_eq!(label("part-texture", &mut cx), "Texture: No texture");
+    press("t", &mut cx);
     click("texture-red.png", &mut cx);
     dressed(&view, &mut cx);
     press("escape", &mut cx);
