@@ -458,7 +458,8 @@ def told_apart(binary, folder, environment, mouse, opened, theme):
         window.key("f")
         for _ in range(3):
             window.key("Down")
-        until("the plate", 60, window.drawn)
+            # A key is lost while the picture before is still drawn.
+            window.model(f"same-first{theme}")
         window.key("f")
         window.shot(f"favourites-list{theme}")
         window.key("g")
@@ -661,10 +662,11 @@ def shelf(folder):
 
 def twins(folder):
     """Writes models of which some have the same name, in two formats and in folders of which two
-    are long, and two whose name is long: one alone, one shared."""
+    are long, and two whose name is long: one alone, one shared. All in one category, for their
+    tiles to be side by side."""
     incomplete(folder)
     names = ["interior/door.glb", "interior/door.gltf", "exterior/door.glb"]
-    names += ["roof_panel_corner_piece_left.gltf"]
+    names += ["roof_panel_corner_piece_for_the_left_side.gltf"]
     names += [
         f"the_north_wing_of_the_ground_floor_{when}/wall_panel_with_a_very_long_name.gltf"
         for when in ["as_first_drawn", "as_built"]
@@ -673,6 +675,9 @@ def twins(folder):
         path = folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
         box(path, 0.5 + at % 3 * 0.3, 0.4 + at % 2 * 0.6, 0.3)
+    places = {"./"} | {name.rpartition("/")[0] + "/" for name in names if "/" in name}
+    rules = "".join(f'"{place}" = "Props"\n' for place in sorted(places))
+    (folder / "kassets.toml").write_text("[categories]\n" + rules)
 
 
 def box(path, width, height, depth):
