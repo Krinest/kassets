@@ -69,8 +69,7 @@ impl OwnTexture {
         let file = colour.path.as_ref().map(PathBuf::from);
         let name = match &file {
             Some(file) => name_of(file),
-            // Named as a file is, but for its extension.
-            None => name_of(Path::new(&format!("{}.png", colour.name))),
+            None => name_inside(&colour.name),
         };
         let has = |role: Role| match role {
             Role::Colour => true,
@@ -85,6 +84,14 @@ impl OwnTexture {
             file,
             words: words(has),
         })
+    }
+}
+
+/// The name of a picture that is in the model: as the one of a file, without an extension to drop.
+fn name_inside(name: &str) -> String {
+    match name.trim().is_empty() {
+        true => "In the model".into(),
+        false => name_of(Path::new(&format!("{name}.png"))),
     }
 }
 
@@ -707,4 +714,15 @@ fn show(trial: &mut Trial, now: &Now, pieces: &[PieceKey]) {
     let left = left.filter(|part| part.piece.is_some_and(|it| !looks.of(it).hidden));
     let left: Vec<Target> = left.map(|part| part.target.clone()).collect();
     trial.hide(places, &left, true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_inside_the_model_has_a_name() {
+        let names = ["", "fabric_basecolor", "wood.001"].map(name_inside);
+        assert_eq!(names, ["In the model", "fabric", "wood.001"]);
+    }
 }
