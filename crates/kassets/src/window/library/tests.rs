@@ -31,7 +31,7 @@ use kassets_render::{Camera, Light, Prepared, Ready, Thumbnails, View};
 use tempfile::TempDir;
 
 use super::super::card::SEEN;
-use super::super::tests::{Screen, demo};
+use super::super::tests::{COARSE, Screen, demo};
 use super::*;
 
 struct Bench {
@@ -41,9 +41,6 @@ struct Bench {
     screen: Screen,
     keeper: Arc<Keeper>,
 }
-
-/// Drawn without a card, a picture takes longer than all the rest of a test, and few look at it.
-const COARSE: u32 = 16;
 
 /// A window of 1000 x 600 without a folder. Its picture is a coarse one: see
 /// [`Bench::draw_whole`].
