@@ -222,7 +222,7 @@ impl Library {
             query: self.rows.query(),
             mark: self.rows.mark(&row.place),
             picture,
-            is_tried: self.kept.is_tried(&row.place.path),
+            is_tried: self.kept.unkept(&row.place.path).is_some(),
             is_chosen: self.rows.is_chosen(row),
             is_current: self.rows.chosen() == Some(&row.place),
         };

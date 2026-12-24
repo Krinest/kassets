@@ -7,6 +7,8 @@ use std::rc::Rc;
 
 use kassets_core::Folder;
 use kassets_core::folder::FolderError;
+use kassets_core::scripts::MOST_BYTES;
+use kassets_core::typed::Typed;
 use mlua::{Lua, MultiValue, Result, Table, Value};
 
 use crate::check::Bench;
@@ -22,9 +24,6 @@ const ASK: &str = "require";
 /// What is added to that path when it does not end so.
 const ENDING: &str = ".luau";
 
-/// Bytes of one script. The reader of Luau takes up to some hundred times that, which is not counted.
-const MOST_BYTES: u64 = 1 << 20;
-
 /// Scripts read for the one that is run: a circle aside, each is read once.
 const MOST_SCRIPTS: usize = 100;
 
@@ -34,6 +33,8 @@ const GIVEN_BACK: &str = "given back";
 
 pub struct Scripts {
     folder: Folder,
+    /// Those that are not read from the disk.
+    typed: Typed,
     /// Their real paths, by their rank.
     paths: RefCell<Vec<PathBuf>>,
     /// The rank of those that gave their value. None while one runs.
@@ -47,7 +48,7 @@ pub struct Scripts {
 impl Scripts {
     pub fn new(
         lua: &Lua,
-        folder: Folder,
+        (folder, typed): (Folder, Typed),
         given: Table,
         bench: Rc<Bench>,
         used: Used,
@@ -56,6 +57,7 @@ impl Scripts {
         lua.set_named_registry_value(GIVEN_BACK, lua.create_table()?)?;
         let scripts = Self {
             folder,
+            typed,
             paths: RefCell::default(),
             known: RefCell::default(),
             bench,
@@ -148,8 +150,18 @@ impl Scripts {
     }
 
     fn value(self: &Rc<Self>, lua: &Lua, rank: usize, path: &Path) -> Result<Value> {
-        let source = self.folder.read(path, MOST_BYTES);
-        let source = source.map_err(|error| unread(&error))?;
+        // The reader of Luau takes up to some hundred times the bytes of a script, not counted.
+        let source = match self.typed.get(path) {
+            Some(text) if text.len() as u64 > MOST_BYTES => {
+                let (size, most) = (text.len() as u64, MOST_BYTES);
+                return Err(unread(&FolderError::TooLarge { size, most }).into());
+            }
+            Some(text) => text.as_bytes().to_vec(),
+            None => {
+                let read = self.folder.read(path, MOST_BYTES);
+                read.map_err(|error| unread(&error))?
+            }
+        };
         let own = given::globals_of_its_own(lua, &lua.named_registry_value(GIVEN)?)?;
         let (scripts, from) = (Rc::clone(self), path.to_owned());
         let ask = move |lua: &Lua, written: Value| scripts.asked(lua, &from, &written);

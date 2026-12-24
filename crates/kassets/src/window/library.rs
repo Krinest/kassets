@@ -15,6 +15,7 @@ mod setting;
 mod shelf;
 #[cfg(test)]
 mod tests;
+mod unsaved;
 mod variants;
 mod written;
 
@@ -40,6 +41,7 @@ use kassets_core::folder::Models;
 use kassets_core::scripts::is_script;
 use kassets_core::state::FolderState;
 use kassets_core::trials::Listed;
+use kassets_core::unsaved::Listed as Typed;
 use kassets_render::{Loaded, Loader, Unread};
 
 use self::again::Again;
@@ -48,7 +50,7 @@ use self::column::{Column, HEAD};
 use self::filing::Filing;
 use self::finding::{Find, Finding};
 use self::following::Following;
-use self::kept::{Kept, NOT_KEPT};
+use self::kept::Kept;
 use self::listing::List;
 use self::setting::Making;
 use self::variants::{Listing, Varying};
@@ -60,7 +62,7 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, StopRun, TakeBack, Trouble,
+    Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, Save, StopRun, TakeBack, Trouble,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -130,6 +132,7 @@ pub struct Library {
     _trouble: Subscription,
     _left: Subscription,
     _keep: Subscription,
+    _save: Subscription,
     _take_back: Subscription,
     _run: Subscription,
     _stop: Subscription,
@@ -165,6 +168,8 @@ enum News {
     /// The folder, and how it was left.
     Opened(Folder, Option<Box<FolderState>>),
     Refused(io::Error),
+    /// The texts that are not saved.
+    Typed(Typed),
     /// The models something is tried on.
     Tried(Listed),
     /// Their variants.
@@ -305,6 +310,9 @@ impl Library {
             this.tabs.keep(left.tab, &left.pose);
         });
         let keep = cx.subscribe(&view, |this, _, asked: &Keep, cx| this.keep(asked, cx));
+        let save = cx.subscribe(&view, |this, _, asked: &Save, cx| {
+            this.save_script(asked, cx);
+        });
         let take_back = cx.subscribe(&view, |this, _, _: &TakeBack, cx| this.undo(cx));
         let run = cx.subscribe(&view, |this, _, asked: &RunScripts, cx| {
             this.trust(&asked.0, cx);
@@ -322,11 +330,13 @@ impl Library {
         let changed = cx.observe(&view, |this, _, cx| {
             this.stir(cx);
             this.keep_trials(cx);
+            this.keep_texts(cx);
             this.follow_settings(cx);
         });
         let sized = cx.observe_window_bounds(window, |this, window, cx| this.resized(window, cx));
         let closed = cx.on_release(|this, cx| {
             this.give_trials(cx);
+            this.give_texts(cx);
             this.set_down(cx);
         });
         Self {
@@ -361,6 +371,7 @@ impl Library {
             _trouble: trouble,
             _left: left,
             _keep: keep,
+            _save: save,
             _take_back: take_back,
             _run: run,
             _stop: stop,
@@ -378,14 +389,18 @@ impl Library {
     pub fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let (say, news) = async_channel::unbounded();
         self.give_trials(cx);
+        self.give_texts(cx);
         self.set_down(cx);
         self.loader.scripts().stop();
         let (from, back) = (path.clone(), self.back.reader());
-        let disk = self.back.disk();
+        let (disk, texts) = (self.back.disk(), self.back.texts());
         let reading = async move {
             back.left();
             if let Some(disk) = &disk {
                 disk.leave();
+            }
+            if let Some(texts) = &texts {
+                texts.leave();
             }
             let folder = match Folder::open(&from) {
                 Ok(folder) => folder,
@@ -397,6 +412,12 @@ impl Library {
             // An error means that nobody listens any more: another folder is opened.
             let opened = News::Opened(folder.clone(), back.folder(folder.root()));
             if say.send(opened).await.is_err() {
+                return;
+            }
+            // Before any script runs: it runs with them.
+            if let Some(texts) = &texts
+                && say.send(News::Typed(texts.list(&folder))).await.is_err()
+            {
                 return;
             }
             if let Some(disk) = &disk
@@ -495,6 +516,7 @@ impl Library {
         let mut found = Vec::new();
         let mut before = None;
         let mut tried = Listed::default();
+        let mut typed = Typed::default();
         let mut varied = None;
         for news in news {
             match news {
@@ -507,6 +529,7 @@ impl Library {
                     self.again.follow(&folder);
                     open.folder = Some(folder);
                 }
+                News::Typed(listed) => typed = listed,
                 News::Tried(listed) => tried = listed,
                 News::Varied(listing) => varied = Some(listing),
                 News::Refused(error) => {
@@ -527,6 +550,7 @@ impl Library {
                 }
             }
         }
+        self.texts_listed(typed, cx);
         self.trials_listed(tried);
         if let Some(listing) = varied {
             self.variants_listed(listing, cx);
@@ -1079,8 +1103,8 @@ impl Library {
         let at = ids.iter().position(|id| *id == shown).unwrap_or(0);
         let mut tabs = Tabs::new("tabs", "Open models", at).tab("library", "Library");
         for ((id, row), name) in self.tabs.models().zip(self.tabs.names()) {
-            let is_tried = self.kept.is_tried(&row.place.path);
-            let unkept = is_tried.then(|| NOT_KEPT.into());
+            let unkept = self.kept.unkept(&row.place.path);
+            let unkept = unkept.map(SharedString::from);
             tabs = tabs.tab(id.0.to_string(), name).closable().unkept(unkept);
         }
         let on = |act: fn(&mut Self, Id, &mut Window, &mut Context<Self>)| {

@@ -53,7 +53,7 @@ pub struct Unsaved {
 pub struct Text {
     /// The real path of its script.
     pub script: PathBuf,
-    /// The real path of the model it was typed beside: itself, or one that uses it.
+    /// The model it was typed beside, as the list gives it: itself, or one that uses it.
     pub model: PathBuf,
     /// What tells the file it was typed over: see [`number_of`].
     pub base: String,

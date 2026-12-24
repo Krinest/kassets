@@ -49,8 +49,11 @@ impl ModelView {
     /// `Keep`, or `As new`: writes over what the model wears, or asks for a name. Of no effect when
     /// nothing is to be kept.
     pub fn ask_to_keep(&mut self, is_new: bool, window: &mut Window, cx: &mut Context<Self>) {
-        // In the text, it is the script that is to be saved, and here it is only read.
-        if self.scripting.has_keys(window, cx) {
+        // On its side, it is the script that is to be saved, as the foot says.
+        if self.has_panel() && self.is_script_side() {
+            if !is_new {
+                self.save_script(cx);
+            }
             return;
         }
         self.trials.finish();
@@ -69,6 +72,7 @@ impl ModelView {
             if !self.panel.is_open() {
                 self.turn_panel(true, window, cx);
             }
+            // The panel was shut on the side of the script.
             if self.is_script_side() {
                 self.turn_side(false, false, window, cx);
             }

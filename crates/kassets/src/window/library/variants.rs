@@ -26,6 +26,7 @@ use kassets_core::variants::{Variant, VariantError, Variants};
 
 use super::filing::DONE;
 use super::setting::Artist;
+use super::unsaved::SavedScript;
 use super::written::{Disk, Place, Read};
 use super::{Library, kept};
 use crate::output::{message_line, shown};
@@ -75,6 +76,8 @@ enum Done {
     /// A change of the categories, which knows what it was.
     Filed,
     Kept(Box<(PathBuf, Step)>),
+    /// Scripts that were saved together.
+    Saved(Vec<SavedScript>),
 }
 
 /// The small picture of a variant.
@@ -242,6 +245,11 @@ impl Varying {
 
     pub fn index(&self) -> Option<Arc<Index>> {
         self.index.clone()
+    }
+
+    /// A picture that nobody shows any more.
+    pub fn gone(&mut self, picture: Option<Arc<RenderImage>>) {
+        self.gone.extend(picture);
     }
 
     /// The categories were changed.
@@ -509,12 +517,18 @@ impl Library {
     fn say_last(&mut self, cx: &mut Context<Self>) {
         let last = match self.varying.steps.last() {
             Some(Done::Kept(last)) => Some(last.1.to()),
-            Some(Done::Filed) | None => None,
+            Some(Done::Filed | Done::Saved(_)) | None => None,
         };
         self.view.update(cx, |view, cx| {
             view.trials.just_kept = last;
             cx.notify();
         });
+    }
+
+    /// Scripts are saved.
+    pub(super) fn saved_some(&mut self, saved: Vec<SavedScript>, cx: &mut Context<Self>) {
+        self.varying.steps.push(Done::Saved(saved));
+        self.say_last(cx);
     }
 
     /// A change of the categories is the last thing that was done, or no longer is.
@@ -529,11 +543,12 @@ impl Library {
     /// Takes back the last thing that was done: a variant that was kept, or a change of the
     /// categories.
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
-        if self.varying.is_busy {
+        if self.varying.is_busy || self.kept.is_saving {
             return;
         }
         match self.varying.steps.pop() {
             Some(Done::Kept(last)) => self.take_back(last, cx),
+            Some(Done::Saved(last)) => self.unsave(last, cx),
             // Asked for without one too: some are not known yet.
             Some(Done::Filed) | None => self.unfile(cx),
         }
@@ -796,6 +811,7 @@ impl Library {
             queue: sitter.queue,
             folder,
             scripts: self.loader.scripts().clone(),
+            typed: self.view.read(cx).typed(),
         };
         let Some(path) = self.kept.known().find(|(known, _)| **known == file) else {
             return;
