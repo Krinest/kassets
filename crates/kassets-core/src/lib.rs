@@ -13,8 +13,10 @@ pub mod model;
 mod own_file;
 pub mod project;
 pub mod report;
+mod roles;
 pub mod search;
 pub mod settings;
+pub mod sisters;
 mod sources;
 pub mod state;
 mod textures;
@@ -31,6 +33,7 @@ pub use model::Model;
 /// Where Kassets keeps what is the user's: see the XDG specification.
 pub use own_file::folder as user_folder;
 pub use report::{Finding, FindingKind, ReadError, ReadErrorKind};
+pub use roles::{Role, is_texture};
 pub use sources::Sources;
 pub use textures::{pictures_named, same_pictures};
 

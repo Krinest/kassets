@@ -16,6 +16,11 @@ on = { material = "Metal" }
 tint = "#8a5a3c"
 
 [[change]]
+on = { material = "Seat" }
+texture = { color = "wood/oak_color.png", normal = "wood/oak_normal.png" }
+pattern = 0.5
+
+[[change]]
 on = { object = "chair/frame/leg#2" }
 hidden = true
 
@@ -49,12 +54,33 @@ All can be left out: what is absent is left to a wider place, and then to the mo
 
 | Setting | Value |
 |---|---|
+| `texture` | The pictures that take the place of all those of the material: see below |
+| `pattern` | How long the pattern of the texture is, in metres, from 0.001 to 1000, to the millimetre. It is said apart from the texture, and stays when another one is put in its place |
 | `tint` | A colour as it is seen, `#rrggbb` in sRGB. It takes the place of the colour of the material, and keeps the pattern of its picture |
 | `roughness`, `metallic` | From 0 to 1, to the thousandth. It takes the place of the number of the material, which multiplies its picture |
 | `hidden` | `true`. `false` says nothing |
 
-`"as opened"` in place of a tint or of a number gives what the model says, whatever a wider place
+`"as opened"` in place of a texture, of a tint or of a number gives what the model says, whatever a wider place
 says.
+
+### A texture
+
+Each picture is given for what it is for: `color`, `normal` (OpenGL), `roughness`, `metallic`,
+`occlusion`, `height`, `emissive`, `opacity`, or `occlusion_roughness_metallic` for the three in the
+red, the green and the blue of one picture. One of these three that also has a picture of its own is
+read from that one.
+
+- **A path is from the opened folder**, with `/` between the folders. One that leaves the folder is
+  wrong.
+- **A picture from elsewhere is written in full, and said to be so**:
+  `color = { elsewhere = "/srv/textures/wool.png" }`. It means nothing on another machine.
+- **All the files are written, and never guessed again**: one that comes beside them later does not
+  change what was judged.
+- A name that is not UTF-8 cannot be written: such a file is listed, and not worn.
+- A picture for something not known, or whose place is given in a way not known, is kept as long as
+  the texture is not changed. The others are worn.
+
+How the files that go together are told: [`textures.md`](textures.md#the-files-that-go-together).
 
 ## Which one wins
 

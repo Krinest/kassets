@@ -1,8 +1,9 @@
 //! The changes put on a model as it was read.
 
 use std::collections::{HashMap, HashSet};
+use std::mem;
 
-use super::{Changes, Said, Setting, Settings, Share, Target, Tint};
+use super::{Changes, Length, Said, Setting, Settings, Share, Target, Tint, Worn};
 use crate::Model;
 use crate::model::Material;
 
@@ -16,8 +17,10 @@ pub struct Piece {
 }
 
 /// What a piece looks like now. None is what the model says.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Look {
+    pub texture: Option<Worn>,
+    pub pattern: Option<Length>,
     pub tint: Option<Tint>,
     pub roughness: Option<Share>,
     pub metallic: Option<Share>,
@@ -122,7 +125,8 @@ impl Places {
             pieces: HashMap::new(),
             waiting: Vec::new(),
         };
-        for (target, &settings) in changes.iter() {
+        for (target, settings) in changes.iter() {
+            let settings = settings.clone();
             match self.find(target) {
                 Some(Place::Model) => looks.model = settings,
                 Some(Place::Material(material)) => {
@@ -138,7 +142,8 @@ impl Places {
         // A part comes after the one that holds it, which is then done.
         for (part, parent) in self.parents.iter().enumerate() {
             if let Some(parent) = *parent {
-                looks.objects[part] = looks.objects[part].over(looks.objects[parent]);
+                let own = mem::take(&mut looks.objects[part]);
+                looks.objects[part] = own.over(&looks.objects[parent]);
             }
         }
         looks
@@ -214,22 +219,28 @@ impl Places {
     }
 
     /// The setting, as opened when it gives a piece what the model does.
-    pub(super) fn plain(&self, piece: Piece, setting: Setting) -> Setting {
+    pub(super) fn plain(&self, piece: Piece, setting: &Setting) -> Setting {
         let own = &self.own[self.rank(piece.material)];
         let same = match setting {
-            Setting::Tint(Said::To(tint)) => own.tint == Some(tint),
-            Setting::Roughness(Said::To(share)) => own.roughness == Some(share),
-            Setting::Metallic(Said::To(share)) => own.metallic == Some(share),
+            Setting::Tint(Said::To(tint)) => own.tint == Some(*tint),
+            Setting::Roughness(Said::To(share)) => own.roughness == Some(*share),
+            Setting::Metallic(Said::To(share)) => own.metallic == Some(*share),
+            // The model names its pictures its own way, and does not say how large it lays them.
+            Setting::Texture(Said::To(_)) | Setting::Pattern(Said::To(_)) => false,
             _ => true,
         };
-        if same { setting.as_opened() } else { setting }
+        if same {
+            setting.as_opened()
+        } else {
+            setting.clone()
+        }
     }
 
     /// Whether a piece looks as the setting asks, whoever says it.
-    pub(super) fn is_seen(&self, looks: &Looks, piece: Piece, setting: Setting) -> bool {
+    pub(super) fn is_seen(&self, looks: &Looks, piece: Piece, setting: &Setting) -> bool {
         let is = looks.settings(piece).like(setting);
-        let is = is.unwrap_or(setting.as_opened());
-        self.plain(piece, is) == self.plain(piece, setting)
+        let is = is.unwrap_or_else(|| setting.as_opened());
+        self.plain(piece, &is) == self.plain(piece, setting)
     }
 
     /// Whether something is true of every piece of each place.
@@ -333,6 +344,8 @@ impl Looks {
     pub fn of(&self, piece: Piece) -> Look {
         let settings = self.settings(piece);
         Look {
+            texture: settings.texture.and_then(Said::value),
+            pattern: settings.pattern.and_then(Said::value),
             tint: settings.tint.and_then(Said::value),
             roughness: settings.roughness.and_then(Said::value),
             metallic: settings.metallic.and_then(Said::value),
@@ -347,11 +360,13 @@ impl Looks {
 
     /// What is said of a piece in the end. A piece the model does not have is as opened.
     fn settings(&self, piece: Piece) -> Settings {
-        let of = |list: &[Settings], index: usize| list.get(index).copied().unwrap_or_default();
         let last = self.materials.len().saturating_sub(1);
-        let own = self.pieces.get(&piece).copied().unwrap_or_default();
-        own.over(of(&self.objects, piece.part))
-            .over(of(&self.materials, piece.material.unwrap_or(last)))
-            .over(self.model)
+        let wider = [
+            self.objects.get(piece.part),
+            self.materials.get(piece.material.unwrap_or(last)),
+            Some(&self.model),
+        ];
+        let own = self.pieces.get(&piece).cloned().unwrap_or_default();
+        wider.into_iter().flatten().fold(own, Settings::over)
     }
 }
