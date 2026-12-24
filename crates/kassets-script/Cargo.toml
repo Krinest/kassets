@@ -1,0 +1,17 @@
+[package]
+name = "kassets-script"
+description = "Runs the scripts of a project, closed in"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kassets-core = { path = "../kassets-core" }
+# The maths of the scripts: those of the system are not the same on each machine.
+libm = "=0.2.16"
+# Luau, whose virtual machine and compiler are C++, built with it. No machine code is made (`luau-jit`).
+mlua = { version = "=0.12.3", features = ["luau"] }
+
+[dev-dependencies]
+tempfile = "=3.27.0"
