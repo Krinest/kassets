@@ -61,7 +61,7 @@ pub fn written(file: &str, typed: &str) -> String {
     let text = file.strip_prefix(MARK).unwrap_or(file);
     let mark = &file[..file.len() - text.len()];
     let (long, all) = (text.matches("\r\n").count(), text.matches('\n').count());
-    if long == 0 {
+    if long != all {
         return format!("{mark}{typed}");
     }
     if long == all {
