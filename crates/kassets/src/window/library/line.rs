@@ -9,7 +9,8 @@ use gpui_design_system::{
 };
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+    ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
+    div, px,
 };
 
 use super::{Library, text};
@@ -86,8 +87,19 @@ impl Library {
     }
 
     /// The folder of a model. A click copies its path.
-    fn folder_line(&self, row: Option<&Row>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn folder_line(&self, row: Option<&Row>, cx: &mut Context<Self>) -> AnyElement {
         let colors = palette(cx);
+        if row.is_some_and(|row| self.is_lost(row)) {
+            let said = div()
+                .id("line-lost")
+                .ui_text()
+                .text_size(px(12.0))
+                .line_height(px(15.0))
+                .text_color(colors.wait)
+                .child("Not in the folder any more")
+                .test_support();
+            return enter("line-lost-said", 0, said).into_any_element();
+        }
         let path = row.and_then(|row| row.place.path.parent());
         let path = path.map(|path| path.to_string_lossy().into_owned());
         let folder = row.map(|row| {
@@ -121,6 +133,7 @@ impl Library {
             // No wider than what it says.
             div().flex().child(button).into_any_element()
         })
+        .into_any_element()
     }
 
     /// None as long as the categories are not known.

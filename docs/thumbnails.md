@@ -50,10 +50,19 @@ When any of these changed:
 
 - the size or the date of the model, or of a file it is made of: textures, geometry;
 - a file of geometry that was missing, or the pictures that the folder holds for the names the model
-  looks for. One that has come is seen when the folder is opened again;
+  looks for;
 - the version of the pictures, `VERSION`: see [`image-tests.md`](image-tests.md).
 
 A file that changed while the model was read has its model made once more.
+
+While a folder is open, the watch says what to look at:
+
+- a file that is saved again: only the models known to be made of it are looked at, those in sight
+  first and the others in the background;
+- a picture or a geometry that comes or goes: every model is looked at, as any of them may look for
+  it by its name. So is it when some changes were lost, or when a folder that is not watched whole is
+  compared with the disk;
+- a model that is taken away is not looked at: the picture it had stays until it leaves the list.
 
 To know it costs, for each model: a file of the cache to open and read, then one question about the
 model and one about each file it is made of. No model is read. The folder is listed once, for all the

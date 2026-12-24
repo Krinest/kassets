@@ -112,8 +112,29 @@ put where it is looked for.
 - A folder that cannot be watched, as one on the network, is looked at each time the window gets the
   focus back. So is a texture in a hidden folder, which is never watched.
 
-Nothing is asked of the disk while nothing changes. The list itself does not follow the folder: open
-it again to see the models that were added, and the small pictures of those that changed.
+Nothing is asked of the disk while nothing changes.
+
+## The list follows the folder
+
+A model that is put in the opened folder comes in the list, in its place, and in its category. One
+that is taken away leaves it after five seconds, as a tool may save by deleting then writing. A model,
+or a texture it uses, that is saved again has a new small picture; the one before stays until then.
+
+- What is looked at does not move: the chosen model, or else the first in sight, stays where it is
+  when others come or go above it.
+- The chosen model that is taken away stays in the list, struck out, until another one is chosen. The
+  line over the picture says that it is not in the folder any more, in its tab too. It is as it was
+  if it comes back.
+- With several chosen, those that are taken away are not chosen any more.
+- A file that is renamed is one that leaves and another that comes: a category given to the model by
+  hand stays with the old name.
+- Many at once, as when a folder is copied or a branch changed, come and go in groups, once nothing
+  was written for half a second, and are not animated.
+- A folder that is not watched whole, for it has too many folders or is on the network, is said so
+  under the list. It is compared with the disk when the window gets the focus back, every five
+  seconds at most.
+- When the opened folder itself goes away, its models stay in the list and it is said under it. It is
+  looked for each time the window gets the focus back.
 
 ## The tabs
 

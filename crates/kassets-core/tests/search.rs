@@ -164,3 +164,20 @@ fn the_letters_found_are_told_as_they_are_written() {
     // Found in a folder or an extension: nowhere in the name.
     assert_eq!(marked("props glb", "Chair"), [""; 0]);
 }
+
+#[test]
+fn a_model_that_leaves_is_not_found_and_moves_no_number() {
+    let mut index = index(&["b/chair.glb", "a/chair.glb", "c/chair.glb"]);
+    let query = Query::new("chair").unwrap();
+    assert_eq!(index.numbers(&query), [1, 0, 2]);
+    index.leave(&[0].into());
+    assert_eq!(
+        (index.numbers(&query), index.count(&query)),
+        (vec![1, 2], 2)
+    );
+    // The number of one that left is not given to another.
+    index.add([Entry::new(PathBuf::from("d/chair.glb"))]);
+    assert_eq!(index.numbers(&query), [1, 2, 3]);
+    index.come_back(&[0].into());
+    assert_eq!(index.numbers(&query), [1, 0, 2, 3]);
+}
