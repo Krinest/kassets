@@ -38,6 +38,9 @@ mod toml_text;
 pub mod trials;
 #[cfg(target_os = "linux")]
 pub mod trust;
+pub mod typed;
+#[cfg(target_os = "linux")]
+pub mod unsaved;
 pub mod variants;
 pub mod views;
 #[cfg(target_os = "linux")]

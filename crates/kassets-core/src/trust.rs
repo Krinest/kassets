@@ -25,6 +25,7 @@ use toml_edit::{Array, DocumentMut, Item, Value, value};
 use crate::Folder;
 use crate::folder::FolderError;
 use crate::toml_text::{self, Refused};
+use crate::typed::Typed;
 use crate::{own_file, project};
 
 /// Beside `state.toml`.
@@ -41,8 +42,8 @@ const PROJECTS: &str = "projects";
 const MOST_BYTES: usize = 1 << 20;
 
 /// The rights to write of everybody, and of the group too.
-const ALL: u32 = 0o002;
-const GROUP_AND_ALL: u32 = 0o022;
+pub(crate) const ALL: u32 = 0o002;
+pub(crate) const GROUP_AND_ALL: u32 = 0o022;
 /// Everybody writes there, and each removes only what is theirs: `/tmp`.
 const SHARED: u32 = 0o1002;
 
@@ -138,6 +139,7 @@ impl Trusted {
         Ok(Runnable {
             path: self.folder.locate(path)?,
             folder: self.folder.clone(),
+            typed: Typed::default(),
         })
     }
 }
@@ -147,6 +149,7 @@ impl Trusted {
 pub struct Runnable {
     folder: Folder,
     path: PathBuf,
+    typed: Typed,
 }
 
 impl Runnable {
@@ -164,6 +167,15 @@ impl Runnable {
     /// The real path of the script.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The same, with texts that stand for those of the disk: for it, and for those it asks for.
+    pub fn with(self, typed: Typed) -> Self {
+        Self { typed, ..self }
+    }
+
+    pub fn typed(&self) -> &Typed {
+        &self.typed
     }
 }
 
@@ -457,7 +469,7 @@ impl List {
 }
 
 /// Refuses what another user could have written. `shared` are the rights that nobody else may have.
-fn is_ours(path: &Path, known: &Metadata, shared: u32) -> Result<(), TrustError> {
+pub(crate) fn is_ours(path: &Path, known: &Metadata, shared: u32) -> Result<(), TrustError> {
     let path = path.display();
     if known.uid() != rustix::process::geteuid().as_raw() {
         let what = format!("{path} belongs to another user");
@@ -470,7 +482,7 @@ fn is_ours(path: &Path, known: &Metadata, shared: u32) -> Result<(), TrustError>
     Ok(())
 }
 
-fn flags(flags: OFlags) -> i32 {
+pub(crate) fn flags(flags: OFlags) -> i32 {
     flags.bits().cast_signed()
 }
 
