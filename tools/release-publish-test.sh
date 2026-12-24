@@ -35,13 +35,36 @@ esac
 GH
 chmod +x "$tmp/bin/gh"
 
-# The two scripts of the job, as the runner chains them: what `Check` writes to GITHUB_ENV is in the
-# environment of what follows. The attestation, between the two, is GitHub's.
+# The names under `env:` of a step of the job, and of the workflow.
+step_env() { # <step>
+  awk -v step="      - name: $1" '$0 == step { found = 1; next }
+       found && /^      - / { exit }
+       found && /^        env:$/ { on = 1; next }
+       on && /^          [A-Z_0-9]+:/ { sub(/:.*/, ""); print $1; next }
+       { on = 0 }' "$tmp/job"
+}
+workflow_env() {
+  awk '/^env:$/ { on = 1; next } on && /^  [A-Z_0-9]+:/ { sub(/:.*/, ""); print $1; next } { on = 0 }' "$workflow"
+}
+
+# A script of the job gets what the workflow gives it and nothing else: the names of the two `env:`,
+# with their values from here, what an earlier step wrote to GITHUB_ENV, and what the runner sets.
+# FAKE is for the false `gh`.
+run_step() { # <step> <script>
+  local name names given=()
+  while IFS= read -r name; do given+=("$name"); done <"$GITHUB_ENV"
+  names="$(workflow_env) $(step_env "$1")"
+  for name in $names; do given+=("$name=${!name?the test has no value for it}"); done
+  env -i PATH="$PATH" FAKE="$FAKE" GITHUB_ENV="$GITHUB_ENV" RUNNER_TEMP="$RUNNER_TEMP" \
+    GITHUB_SHA=abc "${given[@]}" bash "$2"
+}
+
+# The two scripts of the job, as the runner chains them. The attestation, between the two, is
+# GitHub's.
 run_job() {
-  bash "$tmp/check.sh" || return
+  run_step Check "$tmp/check.sh" || return
   [ ! -e "$tmp/attestation-fails" ] || return
-  while IFS= read -r line; do export "${line?}"; done <"$GITHUB_ENV"
-  bash "$tmp/publish.sh"
+  run_step Publish "$tmp/publish.sh"
 }
 
 failed=0
@@ -56,7 +79,7 @@ publish() { # <beta> <typed version> [sha256]: accepted or refused
   local archive="$tmp/work/release-out/kassets-$2-x86_64-linux.tar.gz"
   echo archive >"$archive"
   : >"$tmp/env"
-  if (cd "$tmp/work" && export PATH="$tmp/bin:$PATH" FAKE="$tmp" RUNNER_TEMP="$tmp/runner" GITHUB_ENV="$tmp/env" \
+  if (cd "$tmp/work" && export PATH="$tmp/bin:$PATH" FAKE="$tmp" RUNNER_TEMP="$tmp/runner" GITHUB_ENV="$tmp/env" GH_TOKEN=token CARGO_INCREMENTAL=0 \
       GH_REPO=some/repo BETA=$1 CONFIRM=$2 COMMIT=abc \
       SHA256=${3:-$(sha256sum "$archive" | cut -d' ' -f1)} && run_job) >"$tmp/log" 2>&1
   then echo accepted; else echo refused; fi

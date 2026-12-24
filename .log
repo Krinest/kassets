@@ -1,0 +1,20 @@
+ok   the first version without a stable tag
+ok   the number counts the commits of the branch
+ok   a tag of another form is not a stable one
+ok   nothing since the stable tag
+ok   a fix after a stable
+ok   the number counts from the stable tag
+ok   a feature after a stable
+ok   a break while the major is 0
+ok   a Release-As moves the version
+ok   the most recent Release-As wins
+ok   a Release-As holds until it is released
+ok   a Release-As under the last stable is an error
+ok   a Release-As equal to the last stable is an error
+ok   a Release-As that is not X.Y.Z is an error
+ok   a released Release-As is forgotten
+ok   a break after 1.0
+ok   the next version is the one of its branch
+ok   a stable tag does not make the next number go back
+ok   a next branch that is already released
+ok   an unknown channel

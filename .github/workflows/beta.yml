@@ -121,7 +121,7 @@ jobs:
             [ "$draft" = true ] || fail "the release $tag exists"
           fi
           # For the two steps below: what was checked here is what they attest and publish.
-          printf '%s\n' "TAG=$tag" "ARCHIVE=$archive" "FORM=$form" >>"$GITHUB_ENV"
+          printf '%s\n' "TAG=$tag" "ARCHIVE=$archive" "FORM=$form" "VERSION=$VERSION" >>"$GITHUB_ENV"
       # GitHub signs that this run of this repository made these bytes (docs/releases.md). When it
       # fails, nothing has been written yet: the job is run again.
       - name: Attest
