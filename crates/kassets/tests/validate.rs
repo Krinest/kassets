@@ -135,8 +135,12 @@ fn warnings_alone_exit_0() {
     let output = run(&demo(), &["validate", "."]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let report = text(&output.stdout);
+    // Nobody trusted the demo: its scripts are said, and are no warning.
+    let (not_run, counts) = report.split_once("\n\n").unwrap();
+    assert!(not_run.starts_with("not run: 2 scripts, "), "{report}");
+    assert_eq!(not_run.lines().count(), 1, "{report}");
     assert_eq!(
-        report,
+        counts,
         "4 models: 0 with errors, 0 with warnings, 4 right\n"
     );
 }
