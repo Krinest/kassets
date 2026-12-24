@@ -14,6 +14,9 @@ use tempfile::TempDir;
 
 use common::{command, demo, document, gltf, run, text};
 use compare::Difference;
+use kassets_core::changes::{Changes, Said, Settings, Target, Tint};
+use kassets_core::trials::Trials;
+use kassets_core::{Folder, state};
 use kassets_render::Picture;
 
 /// The faces of the cube, in the order +X, -X, +Y, -Y, +Z, -Z: a colour says which side is seen.
@@ -349,6 +352,42 @@ fn the_options_change_the_picture() {
     assert_eq!(made(&["--background", "transparent"]).rgba[..4], [0; 4]);
     let wide = made(&["--size", "200x100", "--textures", "sharp"]);
     assert_eq!((wide.width, wide.height), (200, 100));
+}
+
+#[test]
+fn a_model_is_drawn_with_its_trial() {
+    let (folder, home) = (cube(), TempDir::new().unwrap());
+    let render = |more: &[&str]| {
+        let mut args = vec!["render", "cube.gltf", "--driver", "software"];
+        args.extend(["--size", "128x128", "--output", "a.png", "--force"]);
+        args.extend(more);
+        let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+        let output = command(binary, folder.path(), &home).args(args).output();
+        let output = output.expect("kassets starts");
+        done(&output);
+        (picture(&folder.path().join("a.png")), text(&output.stderr))
+    };
+    let (opened, _) = render(&[]);
+    let (same, said) = render(&["--trial"]);
+    assert!(same == opened);
+    assert!(said.contains("nothing is changed"), "{said}");
+
+    let state = state::path(Some(home.path().as_os_str()), None).unwrap();
+    let real = fs::canonicalize(folder.path()).unwrap();
+    let real_folder = Folder::open(&real).unwrap();
+    let trial = Trials::beside(&state).open(&real_folder, &real.join("cube.gltf"));
+    let file = trial.unwrap().file;
+    let mut changes = Changes::default();
+    let blue = Settings {
+        tint: Some(Said::To(Tint([0, 0, 220]))),
+        ..Settings::default()
+    };
+    changes.put(Target::Model, blue);
+    file.give(changes);
+    file.write().unwrap();
+    // Only when it is asked for.
+    assert!(render(&[]).0 == opened);
+    assert_eq!(faces(&render(&["--trial"]).0), ["blue"]);
 }
 
 #[test]

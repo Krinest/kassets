@@ -18,7 +18,7 @@ use crate::pipelines::{Cull, MARK_FORMAT, NUMBER_FORMAT};
 use crate::prepared::LookKind;
 use crate::renderer::{Common, FrameValues, bind_frame, depth, put, view_projection};
 use crate::scene::{Piece, Scene, bind};
-use crate::{DEPTH_FORMAT, Error, Renderer, Request, SAMPLES};
+use crate::{DEPTH_FORMAT, Error, PieceKey, Renderer, Request, SAMPLES};
 
 /// The samples along a side of the pixel that is asked about: a wire thinner than it is found too.
 /// The same as in `parts.wgsl`.
@@ -27,16 +27,6 @@ const FINER: usize = 5;
 const REACH: f32 = 3.0;
 /// The pixels of the picture in one of the interface that an outline follows.
 const SCALES: [f32; 2] = [0.5, 4.0];
-
-/// What names a piece of a model: the material of one object. It stays the same whatever the piece
-/// is drawn with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct PieceKey {
-    /// Its index in the parts of the model.
-    pub part: usize,
-    /// The one the model says, by its index. None for a surface without a material.
-    pub material: Option<usize>,
-}
 
 /// What is outlined in an image of a window. It is no part of a [`Request`]: the picture of a model
 /// has no outline.
@@ -52,7 +42,7 @@ pub struct Outline {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Marked {
-    /// Those the model does not have are left out.
+    /// Those the model does not have are left out, and those that are hidden.
     pub pieces: Vec<PieceKey>,
     /// How much of the outline is there, from 0 to 1.
     pub shown: f32,
@@ -193,8 +183,7 @@ impl Renderer {
         let beside = beside.and(self.beside.as_ref()).map(|there| &there.scene);
         let to_pixel = around_pixel(at, size) * view_projection(request, scene, beside);
         let pieces = scene
-            .pieces
-            .iter()
+            .pieces_shown()
             .filter(|piece| scene.triangles(piece) > 0 && !is_away(&piece.corners, &to_pixel));
         let pieces: Vec<&Piece> = pieces.collect();
         if pieces.is_empty() {
@@ -517,7 +506,7 @@ impl Scene {
                 return Vec::new();
             }
             let keys: HashSet<_> = marked.pieces.iter().collect();
-            let pieces = self.pieces.iter();
+            let pieces = self.pieces_shown();
             pieces.filter(|piece| keys.contains(&piece.key)).collect()
         };
         let (chosen, pointed) = (named(&outline.chosen), named(&outline.pointed));

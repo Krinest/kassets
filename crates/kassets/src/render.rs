@@ -1,15 +1,18 @@
 //! `ka render`: a picture of a model, without a window.
 
+use std::env;
 use std::fs::{self, File, Permissions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
+use kassets_core::changes::{Looks, Places};
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
-use kassets_core::{Finding, Limits, Model, read_model};
+use kassets_core::trials::Trials;
+use kassets_core::{Finding, Folder, Limits, Model, read_model, state};
 use kassets_render::{
     Background, COLOR_FORMAT, Camera, Driver, Error, EyeLevel, Filter, Gpu, LONGEST_SIDE, Light,
     Prepared, Renderer, Request, SIDE, View, Viewpoint,
@@ -55,6 +58,9 @@ pub struct Options {
     /// The exact camera: the `camera` that `--json` gives, or a file that holds it
     #[arg(long, value_name = "JSON OR FILE")]
     camera: Option<String>,
+    /// With the changes that are kept of the model: those tried in the window
+    #[arg(long)]
+    trial: bool,
     /// [default: studio]
     #[arg(long)]
     background: Option<BackgroundName>,
@@ -220,9 +226,16 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     }
     request.grid = options.grid;
 
+    let looks = options
+        .trial
+        .then(|| tried(&folder, model, &real, &reading.model))
+        .transpose()?;
     let (gpu, driver) = device(options.driver)?;
     let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).map_err(not_drawn)?;
-    let scene = renderer.upload(&prepared).map_err(not_drawn)?;
+    let mut scene = renderer.upload(&prepared).map_err(not_drawn)?;
+    if let Some(looks) = &looks {
+        scene.wear(looks);
+    }
     let picture = renderer.picture(&scene, &request).map_err(not_drawn)?;
     let png = picture.png().map_err(not_drawn)?;
 
@@ -258,6 +271,36 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         let line = format!("{}: {width} x {height}\n", shown(&report.file));
         output::print(&line, Code::Done)
     })
+}
+
+/// The model with its trial. What is not right in it is said, and the rest is drawn.
+fn tried(folder: &Folder, given: &Path, real: &Path, model: &Model) -> Result<Looks, Failure> {
+    let state = state::path(
+        env::var_os("XDG_STATE_HOME").as_deref(),
+        env::var_os("HOME").as_deref(),
+    );
+    let state = state.ok_or_else(|| Failure::usage("--trial: neither XDG_STATE_HOME nor HOME"))?;
+    let opened = Trials::beside(&state).open(folder, real);
+    let opened = opened.map_err(|error| Failure::unreadable(given, error.to_string()))?;
+    let file = given.to_string_lossy();
+    let warn = |what: &str| output::message_line("warning", Some(&file), Some("trial"), what);
+    if let Some(aside) = &opened.set_aside {
+        let to = aside.file.display();
+        warn(&format!("{}. It is set aside: {to}", aside.why));
+    } else if opened.changes.is_empty() {
+        warn("nothing is changed on this model");
+    }
+    for wrong in &opened.wrong {
+        warn(&wrong.to_string());
+    }
+    let looks = Places::of(model).looks(&opened.changes);
+    if !looks.waiting().is_empty() {
+        let count = looks.waiting().len();
+        warn(&format!(
+            "{count} of its changes are for places the model does not have"
+        ));
+    }
+    Ok(looks)
 }
 
 fn viewpoint(options: &Options) -> Result<Viewpoint, Failure> {

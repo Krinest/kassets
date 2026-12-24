@@ -63,12 +63,31 @@ All can be left out: what is absent is left to a wider place, and then to the mo
 |---|---|
 | `texture` | The pictures that take the place of all those of the material: see below |
 | `pattern` | How long the pattern of the texture is, in metres, from 0.001 to 1000, to the millimetre. It is said apart from the texture, and stays when another one is put in its place |
-| `tint` | A colour as it is seen, `#rrggbb` in sRGB. It takes the place of the colour of the material, and keeps the pattern of its picture |
-| `roughness`, `metallic` | From 0 to 1, to the thousandth. It takes the place of the number of the material, which multiplies its picture |
+| `tint` | A colour as it is seen, `#rrggbb` in sRGB. It takes the place of the colour of the material, and keeps the pattern of its picture: see [below](#a-tint) |
+| `roughness`, `metallic` | From 0 to 1, to the thousandth. It takes the place of the number of the material and of its picture: the whole of the material has this one |
 | `hidden` | `true`. `false` says nothing |
 
 `"as opened"` in place of a texture, of a tint or of a number gives what the model says, whatever a wider place
 says.
+
+### A tint
+
+- On a material without a picture of its colour, **the tint is the colour**, exactly.
+- On one that has a picture, each place is the tint, multiplied by how light the picture is there and
+  divided by how light it is on the average. So a red tint on a green wood is a red wood, the picture
+  as a whole has the lightness of the tint, and what the material multiplied its picture by is gone
+  with the colour.
+- Lightness is that of the light and not of the bytes: `0.2126 R + 0.7152 G + 0.0722 B` of the linear
+  colour. The average is that of the whole picture, without what is transparent when the picture also
+  says the opacity. It is computed once, when the picture is read.
+- What would be lighter than white is cut there, channel by channel: a very light tint loses a part of
+  the pattern. A picture that is all black has none, and gives the tint.
+- **In a picture that holds several materials side by side**, the average is still that of the whole
+  picture: a part that wears a light corner of it is lighter than the tint, and one that wears a dark
+  corner is darker.
+
+Glass takes the colour of its tint, and stays glass whatever its metal is set to. The opacity, the holes
+and what a material emits are not changed by these settings.
 
 ### A texture
 

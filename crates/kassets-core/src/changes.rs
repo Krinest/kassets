@@ -166,7 +166,7 @@ impl<T> Said<T> {
 
 /// One setting, and what is said of it.
 ///
-/// Roughness and metal take the place of the number of the material, which multiplies its picture.
+/// Roughness and metal take the place of the number of the material and of its picture.
 ///
 /// A texture takes the place of all the pictures of the material. The size of its pattern is said
 /// apart: it stays when the texture changes.

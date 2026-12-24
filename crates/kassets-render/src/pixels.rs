@@ -153,6 +153,25 @@ impl Pixels {
         self
     }
 
+    /// How light its colours are on the average, from 0 to 1 and as light. What is not there does not
+    /// count. It is told from a small level, whose pixels are means already.
+    pub fn lightness(&self) -> f32 {
+        const SIDE: u32 = 64;
+        let light = to_light();
+        let (mut sum, mut seen) = (0.0, 0.0);
+        for [r, g, b, alpha] in self.levels[self.first_level(SIDE)].as_chunks::<4>().0 {
+            let [r, g, b] = [r, g, b].map(|byte| light[usize::from(*byte)]);
+            let there = match self.kind {
+                Kind::ColorAndOpacity => f32::from(*alpha),
+                Kind::Plain | Kind::Color => 1.0,
+            };
+            // The same as in `material.wgsl`.
+            sum += (r * 0.2126 + g * 0.7152 + b * 0.0722) * there;
+            seen += there;
+        }
+        if seen > 0.0 { sum / seen } else { 0.0 }
+    }
+
     pub fn size(&self, level: usize) -> (u32, u32) {
         ((self.width >> level).max(1), (self.height >> level).max(1))
     }
@@ -281,6 +300,27 @@ mod tests {
         assert_eq!(mixed.levels[1], [188, 188, 188, 255]);
         let mixed = Pixels::new(2, 1, rgba, Kind::Plain);
         assert_eq!(mixed.levels[1], [128, 128, 128, 255]);
+    }
+
+    #[test]
+    fn the_lightness_of_a_picture_is_the_mean_of_its_light() {
+        let near = |pixels: &Pixels, wanted: f32| {
+            let lightness = pixels.lightness();
+            assert!(
+                (lightness - wanted).abs() < 0.004,
+                "{lightness}, not {wanted}"
+            );
+        };
+        let half = vec![0, 0, 0, 255, 255, 255, 255, 255];
+        near(&Pixels::new(2, 1, half, Kind::Color), 0.5);
+        // Told from a smaller level, and as light: a grey of 128 is far from a half.
+        let grey = vec![128; 256 * 128 * 4];
+        near(&Pixels::new(256, 128, grey, Kind::Color), 0.2159);
+        let hole = vec![255, 255, 255, 255, 0, 0, 0, 0];
+        near(&Pixels::new(2, 1, hole.clone(), Kind::ColorAndOpacity), 1.0);
+        near(&Pixels::new(2, 1, hole, Kind::Color), 0.5);
+        let nothing = Pixels::new(1, 1, vec![255, 255, 255, 0], Kind::ColorAndOpacity);
+        near(&nothing, 0.0);
     }
 
     #[test]

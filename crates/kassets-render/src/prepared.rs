@@ -126,7 +126,9 @@ pub(crate) struct LookValues {
     occlusion: f32,
     /// The opacity a point needs to be there. Below 0 when the opacity mixes.
     cutoff: f32,
-    unused: [f32; 3],
+    /// How light the picture of the colour is on the average, which a tint needs. 0 without one.
+    lightness: f32,
+    unused: [f32; 2],
     maps: [MapValues; ROLES],
 }
 
@@ -239,6 +241,7 @@ impl Prepared {
         let known = Known {
             pictures: HashMap::new(),
             with_opacity: HashSet::new(),
+            lightness: Vec::new(),
         };
         let shape = Shape::new(surface, None);
         let part = Part {
@@ -442,6 +445,8 @@ fn kind(map: &Map, color: bool, with_opacity: &HashSet<usize>) -> Kind {
 struct Known {
     pictures: HashMap<(usize, Kind), usize>,
     with_opacity: HashSet<usize>,
+    /// Of each picture, by its index.
+    lightness: Vec<f32>,
 }
 
 fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look {
@@ -511,7 +516,11 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
             normal_scale: material.normal_scale,
             occlusion: material.occlusion_strength,
             cutoff,
-            unused: [0.0; 3],
+            lightness: match material.base_color_map {
+                Some(_) => known.lightness[pictures[0].0],
+                None => 0.0,
+            },
+            unused: [0.0; 2],
             maps,
         },
         pictures,
@@ -637,6 +646,7 @@ fn pictures(
     let known = Known {
         pictures: known,
         with_opacity,
+        lightness: pictures.iter().map(Pixels::lightness).collect(),
     };
     (pictures, known)
 }
