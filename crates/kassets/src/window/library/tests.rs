@@ -9,6 +9,7 @@ mod folder;
 mod following;
 mod grid;
 mod history;
+mod keeping;
 mod kept;
 mod line;
 

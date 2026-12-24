@@ -2,6 +2,7 @@
 
 mod changing;
 mod history;
+mod keeping;
 mod kept;
 mod panel;
 mod stacking;
@@ -40,6 +41,8 @@ use super::trials::Trials;
 use crate::output::message_line;
 use changing::Changing;
 use history::Comparing;
+use keeping::Keeping;
+pub use keeping::{Keep, TakeBack};
 use kept::{Waits, end_gestures};
 use panel::Panel;
 use stacking::Stacking;
@@ -114,6 +117,8 @@ pub struct ModelView {
     stacking: Stacking,
     waits: Waits,
     texturing: Texturing,
+    /// The name that is asked for what is tried.
+    keeping: Keeping,
     /// The model is seen as it was opened, as long as something holds it.
     comparing: Comparing,
     /// The last click, until the card is asked what is under it.
@@ -195,6 +200,7 @@ impl ModelView {
             stacking: Stacking::new(cx),
             waits: Waits::default(),
             texturing: Texturing::new(window, cx),
+            keeping: Keeping::default(),
             comparing: Comparing::new(cx),
             click: None,
             asked: None,
@@ -391,6 +397,7 @@ impl ModelView {
         self.is_gone = false;
         self.parts = Parts::default();
         self.stacking.leave();
+        self.keeping = Keeping::default();
         self.trials.leave();
         self.comparing.release();
         self.outlined.0.clear();
@@ -465,6 +472,7 @@ impl ModelView {
                 false => {
                     self.shut_textures(cx);
                     self.stacking.leave();
+                    self.keeping = Keeping::default();
                 }
             }
             cx.notify();

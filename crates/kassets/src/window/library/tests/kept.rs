@@ -13,18 +13,18 @@ use crate::window::library::kept::PATIENCE;
 use crate::window::trials::{Change, Way};
 
 /// The parts of the chair of the demo that are changed here.
-const SEAT: &str = "chair/frame/seat";
-const BACK: &str = "chair/frame/back";
+pub(super) const SEAT: &str = "chair/frame/seat";
+pub(super) const BACK: &str = "chair/frame/back";
 
 /// What is on the disk for a model.
-fn on_disk(state: &TempDir, model: &Path) -> Changes {
+pub(super) fn on_disk(state: &TempDir, model: &Path) -> Changes {
     let folder = Folder::open(model.parent().unwrap()).unwrap();
     let trials = Trials::beside(&state_in(state));
     let model = fs::canonicalize(model).unwrap();
     trials.open(&folder, &model).unwrap().changes
 }
 
-fn files(state: &TempDir) -> usize {
+pub(super) fn files(state: &TempDir) -> usize {
     let trials = state_in(state).with_file_name("trials");
     let entries = fs::read_dir(trials).into_iter().flatten();
     let names = entries.map(|entry| entry.unwrap().path());
@@ -47,7 +47,7 @@ fn without_the_seat(file: &Path) {
 
 impl Bench {
     /// A hand is done with the metal of a part of the model that is shown.
-    fn tries(&mut self, part: &str, share: f32) {
+    pub(super) fn tries(&mut self, part: &str, share: f32) {
         let setting = Setting::Metallic(Said::To(Share::new(share).unwrap()));
         let target = Target::Object(part.to_owned());
         let change = |library: &mut Library, cx: &mut Context<Library>| {
@@ -64,7 +64,7 @@ impl Bench {
     }
 
     /// What is tried on the model that is shown.
-    fn tried(&self) -> Changes {
+    pub(super) fn tried(&self) -> Changes {
         self.library.read_with(&self.cx, |library, cx| {
             library.view.read(cx).trials.changes()
         })
@@ -84,7 +84,7 @@ impl Bench {
         })
     }
 
-    fn is_dotted(&self, model: &Path) -> bool {
+    pub(super) fn is_dotted(&self, model: &Path) -> bool {
         let model = fs::canonicalize(model).unwrap();
         self.read(|library| library.kept.is_tried(&model))
     }
@@ -104,7 +104,7 @@ impl Bench {
     }
 
     /// Another window on the same folder, whose state is the one of `home`.
-    fn starts(home: TempDir, folder: &Path, cx: &mut TestAppContext) -> Self {
+    pub(super) fn starts(home: TempDir, folder: &Path, cx: &mut TestAppContext) -> Self {
         let loader = Loader::new(Limits::default(), 1 << 30, || {}).unwrap();
         let mut bench = bench_at(home, loader, None, cx);
         bench.calm(true);
@@ -116,7 +116,7 @@ impl Bench {
 }
 
 /// A real chair, chosen in the library.
-fn chair(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn chair(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("opened/chair.glb");
@@ -180,7 +180,7 @@ fn a_trial_is_there_after_a_crash(cx: &mut TestAppContext) {
     // As it was opened, there is nothing to keep.
     let all = |library: &mut Library, cx: &mut Context<Library>| {
         library.view.update(cx, |view, cx| {
-            view.trials.all_as_opened();
+            view.trials.all_as_kept();
             cx.notify();
         });
     };
@@ -281,13 +281,13 @@ fn a_click_shorter_than_an_image_is_kept(cx: &mut TestAppContext) {
 }
 
 /// The page of the textures, for the whole chair.
-fn on_the_textures(bench: &mut Bench) {
+pub(super) fn on_the_textures(bench: &mut Bench) {
     for key in ["p", "down", "t"] {
         bench.press(key);
     }
 }
 
-fn dressed(bench: &mut Bench) {
+pub(super) fn dressed(bench: &mut Bench) {
     bench.wait("the texture", |bench| {
         bench.library.read_with(&bench.cx, |library, cx| {
             !library.view.read(cx).card().unwrap().is_waiting()
