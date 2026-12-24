@@ -145,7 +145,8 @@ pub fn bar(
         })
     };
     let views = tipped(
-        div().id("views").min_w_0().child(views),
+        // Room for one of them at least: without any width, the kit asks for images without end.
+        div().id("views").min_w(px(80.0)).child(views),
         VIEWS_CONTROL.tooltip(),
         f32::from(look().sizes.segmented),
         window,
