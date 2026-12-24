@@ -11,9 +11,12 @@ An edge is where the surface turns outwards, a hollow where it turns inwards. Un
 neither, from 60° it is one in full, and in between its mask is weaker.
 
 - **What turns is added up over a short way**, straight across the bend, through the narrow faces
-  beside it: 0.7 % of the diagonal of the model on each side for an edge, 1.4 % for a hollow. So a
-  bevel, or a round edge of twenty faces, is one edge, and a wide cylinder has none. A sharp bend is
-  one whatever is beside it.
+  beside it. A bend beside it counts in full up to 0.5 % of the diagonal of the model for an edge, then
+  less and less, and for nothing from 0.9 %. For a hollow, 1.3 % and 1.9 %. So a bevel, or a round edge
+  of twenty faces, is one edge, and a wide cylinder has none. A sharp bend is one whatever is beside it.
+- **A bend that hardly turns takes little from those beside it**: at most twice what a round would turn
+  over that way, if it bent everywhere as there. The side between the two triangles of a square is no
+  edge because one is near.
 - **Where two pieces meet without sharing a point**, the hollow is the line where their faces cross.
   A piece that only stands on another counts too, up to 0.03 % of the diagonal apart. What is left of
   an edge inside another piece, or on it, is taken away: the foot of a box on a table is a hollow, not
@@ -98,32 +101,50 @@ it again.
 
 | Shape | Cells | Edge | Hollow | Lines for each face |
 |---|---|---|---|---|
-| Armchair | 70 | 2.8 % | 4.0 % | 3.2 |
-|  | 40 | 2.4 % | 3.0 % | 2.8 |
-|  | 25 | 2.4 % | 2.0 % | 3.3 |
-| Box on box | 70 | 2.7 % | 1.4 % | 2.5 |
-|  | 40 | 3.1 % | 1.6 % | 1.9 |
+| Armchair | 70 | 2.1 % | 4.3 % | 2.8 |
+|  | 40 | 2.3 % | 2.8 % | 2.7 |
+|  | 25 | 2.3 % | 2.1 % | 3.3 |
+| Box on box | 70 | 1.6 % | 2.1 % | 2.5 |
+|  | 40 | 3.1 % | 1.8 % | 2.0 |
 |  | 25 | 2.2 % | 0.1 % | 1.8 |
-| Grooved cylinder | 70 | 2.5 % | 0.4 % | 1.6 |
+| Grooved cylinder | 70 | 2.3 % | 0.6 % | 1.5 |
 |  | 40 | 0.2 % | 0.0 % | 0.8 |
 |  | 25 | 1.2 % | 0.0 % | 2.2 |
-| Cushion on frame | 70 | 4.2 % | 7.8 % | 4.4 |
-|  | 40 | 2.3 % | 5.2 % | 3.0 |
+| Cushion on frame | 70 | 2.3 % | 7.7 % | 4.0 |
+|  | 40 | 2.2 % | 4.7 % | 3.1 |
 |  | 25 | 0.9 % | 0.5 % | 2.0 |
-| Mug | 70 | 1.9 % | 2.8 % | 2.6 |
-|  | 40 | 4.6 % | 3.9 % | 4.1 |
-|  | 25 | 14.5 % | 1.3 % | 6.5 |
-| Lamp | 70 | 3.3 % | 1.2 % | 2.5 |
-|  | 40 | 7.9 % | 0.2 % | 2.4 |
+| Mug | 70 | 1.7 % | 2.8 % | 2.5 |
+|  | 40 | 4.5 % | 3.7 % | 4.1 |
+|  | 25 | 14.4 % | 1.5 % | 6.4 |
+| Lamp | 70 | 5.2 % | 1.3 % | 2.4 |
+|  | 40 | 7.7 % | 0.3 % | 2.4 |
 |  | 25 | 5.7 % | 0.1 % | 2.7 |
+
+A gentle round is worn the same all along. This is the mean of the mask over a round and, between
+brackets, its least and its most along the line, when the faces get wider and narrower by more than
+half. The rim turns by 90°, and the bottom of the groove by 120°.
+
+| Radius, share of the diagonal | 8 pieces | 20 pieces | 100 pieces |
+|---|---|---|---|
+| Rim, 1 % | 0.95 (0.93 to 0.96) | 0.97 (0.97 to 0.98) | 0.98 (0.98 to 0.99) |
+| Rim, 1.5 % | 0.72 (0.68 to 0.75) | 0.76 (0.75 to 0.77) | 0.77 (0.77 to 0.77) |
+| Rim, 2 % | 0.40 (0.36 to 0.42) | 0.41 (0.40 to 0.42) | 0.43 (0.43 to 0.43) |
+| Rim, 3 % | 0.04 (0.01 to 0.08) | 0.05 (0.03 to 0.06) | 0.08 (0.07 to 0.08) |
+| Groove, 2 % | 0.91 (0.89 to 0.93) | 0.96 (0.96 to 0.97) | 0.99 (0.99 to 0.99) |
+| Groove, 3 % | 0.75 (0.74 to 0.80) | 0.87 (0.86 to 0.88) | 0.91 (0.91 to 0.91) |
+| Groove, 4 % | 0.50 (0.44 to 0.56) | 0.56 (0.54 to 0.57) | 0.61 (0.61 to 0.62) |
+
+From a radius to one larger by 0.1 % of the diagonal, no mean moves by more than 0.14. It was 0.56
+when a bend counted in full or not at all.
 
 ## Where it fails
 
-- **A round edge whose faces are wider than the way that is looked at.** The turn is then cut in
-  bends that are gentle one by one. The table shows it: with 25 cells, the box on a box hardly has a
-  hollow left, and the lip of the groove comes and goes.
-- **A wide round edge** is none: past a radius of about 2 % of the diagonal, it is a curved surface.
-  The cushions of the armchair have no edge.
+- **A round edge cut in very few faces**, wider than the way that is looked at. Its bends are then
+  judged one by one, and are too gentle: with 25 cells, the box on a box hardly has a hollow left.
+- **The lips of a narrow groove.** Where an edge and a hollow are nearer to each other than about 1 % of
+  the diagonal, each takes from the other, and the wear of the lip still varies with the faces.
+- **A wide round edge** is weak from a radius of about 2 % of the diagonal, and none past 3 %: it is a
+  curved surface. The cushions of the armchair have no edge.
 - **A thin round bar is an edge all over**: a leg under about 4 % of the diagonal thick, more or
   less. Nothing near it tells it from a round edge.
 - **A few hundred lines on one face.** Past 256, the farthest are lost: hundreds of pebbles on a floor
@@ -142,11 +163,11 @@ it again.
 all along whether they are still wanted, and stops when they are not. Only the joining of the corners
 does not ask.
 
-For `n` faces: the skin is made by sorting, as for the zones; each bend looks at 64 faces at most on
-each side; the pieces are put in a tree of boxes, and each face looks for those it meets there; the
-distances go from point to point, the nearest first. On a million faces, a test counts it: fewer than
-80 looks for each face. A script that does the same took 1.6 s for 240,000 faces. The release build
-was not timed.
+For `n` faces: the skin is made by sorting, as for the zones; each bend looks at 128 faces at most on
+each side, and stops once it is one in full; the pieces are put in a tree of boxes, and each face
+looks for those it meets there; the distances go from point to point, the nearest first. On a million
+faces, a test counts it: fewer than 80 looks for each face. A script that does the same took 1.6 s for
+240,000 faces. The release build was not timed.
 
 It keeps **10 bytes for each triangle**: 6 for its corners and 4 for where its lines begin. Then 4 for
 each line of a face, and 32 for each line. A million small faces take 10 MB. A model whose parts share
