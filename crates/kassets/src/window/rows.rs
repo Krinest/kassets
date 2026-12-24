@@ -1,5 +1,5 @@
-//! The models of the list, sorted by name, and the one that is chosen: plain values, which know
-//! nothing of a window.
+//! The models of the list, sorted by name or searched, and the one that is chosen: plain values,
+//! which know nothing of a window.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -7,8 +7,12 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use gpui_kit::SharedString;
+use kassets_core::search::{Entry, Index, Query};
 
 use crate::output::shown;
+
+/// The words of a search that are looked for alone when nothing is found.
+pub const ALONE: usize = 6;
 
 /// Where a model is in the list. It stays the same while others come before it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -27,6 +31,10 @@ pub struct Row {
     pub folder: Option<SharedString>,
     /// When it came in the list.
     pub arrived: Option<Instant>,
+    /// Its name as it is searched, until the index takes it.
+    entry: Option<Entry>,
+    /// Its number in the index.
+    number: usize,
 }
 
 impl Row {
@@ -35,6 +43,8 @@ impl Row {
         let name = text(path.file_stem().unwrap_or_default().as_ref());
         let extension = path.extension().unwrap_or_default();
         let is = |known: &str| extension.eq_ignore_ascii_case(known);
+        let below = path.strip_prefix(root).unwrap_or(&path);
+        let entry = Entry::new(below.to_owned());
         let folder = path.parent().and_then(|at| at.strip_prefix(root).ok());
         let folder = folder.filter(|folder| !folder.as_os_str().is_empty());
         Self {
@@ -48,6 +58,8 @@ impl Row {
             },
             folder: folder.map(|folder| text(folder).into()),
             arrived: None,
+            entry: Some(entry),
+            number: 0,
             place: Place {
                 name: name.to_lowercase(),
                 path,
@@ -65,34 +77,138 @@ pub enum Mark {
     Incomplete,
 }
 
+/// The list is what is found while something is looked for, else every model.
 #[derive(Default)]
 pub struct Rows {
+    /// Every model, by its name.
     list: Vec<Row>,
+    index: Index,
+    /// Where each model of the index is in `list`.
+    places: Vec<usize>,
+    /// What is typed.
+    text: String,
+    query: Option<Query>,
+    /// Where those that are found are in `list`, the best first.
+    found: Option<Vec<usize>>,
+    alone: Vec<(String, usize)>,
     chosen: Option<Place>,
     /// Those with nothing to say have none.
     marks: HashMap<PathBuf, Mark>,
+    /// The searches made since the start.
+    #[cfg(test)]
+    pub searches: usize,
 }
 
 impl Rows {
     /// The list is already sorted: the sort finds it as one run, and only merges the new ones.
-    pub fn add(&mut self, rows: Vec<Row>) {
+    pub fn add(&mut self, mut rows: Vec<Row>) {
+        for (rank, row) in rows.iter_mut().enumerate() {
+            row.number = self.list.len() + rank;
+        }
+        self.index
+            .add(rows.iter_mut().filter_map(|row| row.entry.take()));
         self.list.extend(rows);
         self.list.sort_by(|one, other| one.place.cmp(&other.place));
+        self.places.resize(self.list.len(), 0);
+        for (at, row) in self.list.iter().enumerate() {
+            self.places[row.number] = at;
+        }
+        self.seek();
     }
 
+    /// Looks for what is typed. Whether it is something else than before.
+    pub fn search(&mut self, text: &str) -> bool {
+        if self.text == text {
+            return false;
+        }
+        text.clone_into(&mut self.text);
+        self.query = Query::new(text);
+        self.seek();
+        true
+    }
+
+    fn seek(&mut self) {
+        self.alone.clear();
+        let Some(query) = &self.query else {
+            self.found = None;
+            return;
+        };
+        #[cfg(test)]
+        {
+            self.searches += 1;
+        }
+        let numbers = self.index.numbers(query).into_iter();
+        let found: Vec<usize> = numbers.map(|number| self.places[number]).collect();
+        if found.is_empty() {
+            self.alone = self.count_alone();
+        }
+        self.found = Some(found);
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn query(&self) -> Option<&Query> {
+        self.query.as_ref()
+    }
+
+    /// When nothing is found, each word that is typed and how many models it finds alone, but for
+    /// those that find none either.
+    pub fn alone(&self) -> &[(String, usize)] {
+        &self.alone
+    }
+
+    fn count_alone(&self) -> Vec<(String, usize)> {
+        let mut words: Vec<&str> = Vec::new();
+        for word in self.text.split_whitespace() {
+            if !words.contains(&word) {
+                words.push(word);
+            }
+            if words.len() == ALONE {
+                break;
+            }
+        }
+        if words.len() < 2 {
+            // It is the whole of what was looked for.
+            return Vec::new();
+        }
+        let counted = words.into_iter().filter_map(|word| {
+            let count = self.index.count(&Query::new(word)?);
+            (count > 0).then(|| (word.to_owned(), count))
+        });
+        counted.collect()
+    }
+
+    /// How many models are in the list.
     pub fn len(&self) -> usize {
+        self.found.as_ref().map_or(self.list.len(), Vec::len)
+    }
+
+    /// How many there are, found or not.
+    pub fn total(&self) -> usize {
         self.list.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.list.is_empty()
-    }
-
     pub fn get(&self, index: usize) -> Option<&Row> {
-        self.list.get(index)
+        let at = match &self.found {
+            Some(found) => *found.get(index)?,
+            None => index,
+        };
+        self.list.get(at)
     }
 
+    /// None when it is not in the list, or not found.
     pub fn index_of(&self, place: &Place) -> Option<usize> {
+        let at = self.at(place)?;
+        match &self.found {
+            Some(found) => found.iter().position(|one| *one == at),
+            None => Some(at),
+        }
+    }
+
+    /// Where it is among all the models.
+    fn at(&self, place: &Place) -> Option<usize> {
         let order = |row: &Row| -> Ordering { row.place.cmp(place) };
         self.list.binary_search_by(order).ok()
     }
@@ -101,8 +217,9 @@ impl Rows {
         self.chosen.as_ref()
     }
 
+    /// It stays the chosen one when what is typed does not find it.
     pub fn chosen_row(&self) -> Option<&Row> {
-        self.get(self.chosen_index()?)
+        self.list.get(self.at(self.chosen.as_ref()?)?)
     }
 
     pub fn chosen_index(&self) -> Option<usize> {
@@ -127,13 +244,13 @@ impl Rows {
 
     /// Whether the choice changed.
     pub fn choose(&mut self, index: usize) -> bool {
-        let Some(row) = self.list.get(index) else {
+        let Some(place) = self.get(index).map(|row| row.place.clone()) else {
             return false;
         };
-        if self.chosen.as_ref() == Some(&row.place) {
+        if self.chosen.as_ref() == Some(&place) {
             return false;
         }
-        self.chosen = Some(row.place.clone());
+        self.chosen = Some(place);
         true
     }
 }

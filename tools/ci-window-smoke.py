@@ -249,6 +249,13 @@ def turn(binary, folder, home, environment, sway):
         if size not in window.drawn()[-1]:
             fail(f"the fields of the eye level are not there: {window.drawn()[-1]}")
 
+    with Kassets(binary, folder, environment, MODELS) as window:
+        window.model("search")
+        window.find("simple")
+        window.glance("search")
+        window.find("chair velvet")
+        window.glance("nothing-found")
+
     # A box under 50 cm, which stands beside a can.
     small = pathlib.Path(home, "small")
     small.mkdir()
@@ -493,6 +500,16 @@ class Kassets:
         # The pauses let the window take the keyboard, which is only there for that key.
         words = ["wtype", "-s", "500", "-k", name, "-s", "500"]
         subprocess.check_call(words, env=self.environment)
+
+    def find(self, words):
+        """Types in the field, in place of what it holds."""
+        keys = ["-M", "ctrl", "-k", "f", "-m", "ctrl"]
+        command = ["wtype", "-s", "500", *keys, "-s", "500", words, "-s", "500"]
+        subprocess.check_call(command, env=self.environment)
+
+    def glance(self, name):
+        """What the screen shows now: the caret of a field never lets the window be still."""
+        subprocess.check_call(["grim", self.folder / f"{name}.png"], env=self.environment)
 
     def shot(self, name):
         """What the screen shows once nothing moves: its width, and its pixels."""

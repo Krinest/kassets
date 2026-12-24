@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use kassets_core::search::{Index, Query};
+use kassets_core::search::{Entry, Index, Query};
 
 fn found<'a>(index: &'a Index, words: &str) -> Vec<&'a Path> {
     index.search(&Query::new(words).expect("something to look for"))
@@ -114,4 +114,53 @@ fn a_query_without_a_letter_or_a_digit_looks_for_nothing() {
     for words in ["", "   ", "_ - . /"] {
         assert!(Query::new(words).is_none(), "{words:?}");
     }
+}
+
+#[test]
+fn an_index_that_grows_finds_as_one_made_at_once() {
+    let names = [
+        "z/chair.glb",
+        "chair_02.glb",
+        "old_chair.glb",
+        "a/chair.glb",
+        "desk.glb",
+    ];
+    let mut growing = Index::default();
+    let query = Query::new("chair").unwrap();
+    for batch in names.chunks(2) {
+        growing.add(batch.iter().map(|name| Entry::new(PathBuf::from(name))));
+    }
+    assert_eq!(growing.search(&query), index(&names).search(&query));
+    // By the order they were given in.
+    assert_eq!(growing.numbers(&query), [3, 0, 1, 2]);
+    assert_eq!(growing.count(&query), 4);
+}
+
+/// The parts of a name that are marked.
+fn marked<'a>(words: &str, name: &'a str) -> Vec<&'a str> {
+    let marks = Query::new(words).unwrap().marks(name);
+    marks.into_iter().map(|mark| &name[mark]).collect()
+}
+
+#[test]
+fn the_letters_found_are_told_as_they_are_written() {
+    assert_eq!(marked("chair", "Office_Chair_02"), ["Chair"]);
+    // In the order of the name, whatever that of the words.
+    assert_eq!(marked("02 office", "Office_Chair_02"), ["Office", "02"]);
+    // What separates them is between the letters that are found.
+    assert_eq!(marked("officechair", "Office_Chair"), ["Office_Chair"]);
+    // At the start of a word rather than inside.
+    let arms = Query::new("arm").unwrap().marks("Swarm_arm");
+    assert_eq!((arms.len(), arms[0].start), (1, 6));
+    // Two words that share letters are marked once.
+    assert_eq!(marked("chair air", "Chair"), ["Chair"]);
+    // Accents, in one character or in two, and letters that are written as two.
+    assert_eq!(marked("ele", "\u{e9}l\u{e9}phant"), ["\u{e9}l\u{e9}"]);
+    assert_eq!(
+        marked("ele", "e\u{301}le\u{301}phant"),
+        ["e\u{301}le\u{301}"]
+    );
+    assert_eq!(marked("stras", "Stra\u{df}e"), ["Stra\u{df}"]);
+    // Found in a folder or an extension: nowhere in the name.
+    assert_eq!(marked("props glb", "Chair"), [""; 0]);
 }

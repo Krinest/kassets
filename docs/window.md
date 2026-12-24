@@ -13,6 +13,25 @@ The one before stays, and can be turned, until the next one is ready. It is dimm
 the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
 ready in time are seen on the way, and the others are given up.
 
+## Search
+
+| | Mouse | Keys |
+|---|---|---|
+| Search | The field over the list | / or Ctrl F, from anywhere |
+| Move in the list from the field | | ↑ ↓, Page Up, Page Down |
+| Show the chosen one, or else the first | | Enter |
+| Empty the field | The cross in it | Escape, also from the list |
+| Back to the list | | Escape once more |
+
+The list follows what is typed, as `ka search` does and in the same order: the best first, and the
+letters found stand out in the names. The search goes on while the folder is read, and only another
+folder empties it.
+
+What is typed chooses nothing: the picture stays, even of a model that is no longer in the list. When
+nothing is found, each word is offered alone, with how many models it finds.
+
+## What cannot be read
+
 A model that cannot be read has a page in place of its picture: which file, where in it, why, and what
 to do about it. Its mark in the list stays while the folder is open, until it is read.
 

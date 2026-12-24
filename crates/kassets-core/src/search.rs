@@ -1,18 +1,21 @@
 //! Models found by their name and by the folders they are in, whatever the accents and the case.
 //! It works on names already listed and reads nothing: a window can ask at each key.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use deunicode::deunicode_char;
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::decompose_compatible;
 
 /// The names of the models of a folder, prepared once.
+#[derive(Default)]
 pub struct Index {
-    /// By path: what is as good as another stays in this order.
-    entries: Vec<Entry>,
+    /// By path: what is as good as another stays in this order. Each with its number.
+    entries: Vec<(usize, Entry)>,
 }
 
-struct Entry {
+/// The name of a model, prepared. This is the long part of making an index, and needs none.
+pub struct Entry {
     path: PathBuf,
     name: Folded,
     /// The bytes of the folded name before its extension.
@@ -54,31 +57,102 @@ impl Query {
         let whole = words.concat();
         (!words.is_empty()).then_some(Self { words, whole })
     }
+
+    /// Where its words are in a name as it is written, in bytes and in order, each one where it is
+    /// the best found. A word that is elsewhere, in a folder or an extension, has no place.
+    pub fn marks(&self, name: &str) -> Vec<Range<usize>> {
+        let (folded, origins) = trace(name);
+        let mut marks: Vec<Range<usize>> = Vec::new();
+        for word in &self.words {
+            let Some(at) = folded.place(word) else {
+                continue;
+            };
+            let last = origins[at + word.len() - 1];
+            let mut end = last;
+            // The whole of the last letter, and the accents stored after it.
+            for (rank, c) in name[last..].chars().enumerate() {
+                if rank > 0 && !is_accent(c) {
+                    break;
+                }
+                end += c.len_utf8();
+            }
+            marks.push(origins[at]..end);
+        }
+        marks.sort_by_key(|mark| mark.start);
+        marks.dedup_by(|next, mark| {
+            let is_joined = next.start <= mark.end;
+            if is_joined {
+                mark.end = mark.end.max(next.end);
+            }
+            is_joined
+        });
+        marks
+    }
 }
 
 impl Index {
     /// `paths` are from the folder that was listed: its own name is not searched.
     pub fn new(paths: impl IntoIterator<Item = PathBuf>) -> Self {
-        let mut entries: Vec<Entry> = paths.into_iter().map(Entry::new).collect();
-        entries.sort_by(|a, b| a.path.cmp(&b.path));
-        Self { entries }
+        let mut index = Self::default();
+        index.add(paths.into_iter().map(Entry::new));
+        index
+    }
+
+    /// More models, while their folder is read. Each is numbered in the order it is given, from 0.
+    pub fn add(&mut self, entries: impl IntoIterator<Item = Entry>) {
+        let next = self.entries.len();
+        let numbered = entries.into_iter().enumerate();
+        self.entries
+            .extend(numbered.map(|(rank, entry)| (next + rank, entry)));
+        // Those that were there are one run, which is only merged with the new ones.
+        self.entries.sort_by(|(_, a), (_, b)| a.path.cmp(&b.path));
     }
 
     /// The paths that hold every word, the best first.
     pub fn search(&self, query: &Query) -> Vec<&Path> {
+        let found = self.ranked(query).into_iter();
+        found.map(|(_, entry)| entry.path.as_path()).collect()
+    }
+
+    /// The same, by their numbers.
+    pub fn numbers(&self, query: &Query) -> Vec<usize> {
+        let found = self.ranked(query).into_iter();
+        found.map(|(number, _)| *number).collect()
+    }
+
+    /// How many paths hold every word.
+    pub fn count(&self, query: &Query) -> usize {
+        let entries = self.entries.iter();
+        entries
+            .filter(|(_, entry)| entry.rank(query).is_some())
+            .count()
+    }
+
+    fn ranked(&self, query: &Query) -> Vec<&(usize, Entry)> {
         let mut found: Vec<_> = self
             .entries
             .iter()
-            .filter_map(|entry| Some((entry.rank(query)?, entry.path.as_path())))
+            .filter_map(|entry| Some((entry.1.rank(query)?, entry)))
             .collect();
         // A stable sort: ties stay by path.
         found.sort_by_key(|(rank, _)| *rank);
-        found.into_iter().map(|(_, path)| path).collect()
+        found.into_iter().map(|(_, entry)| entry).collect()
+    }
+}
+
+impl Folded {
+    /// Where a word is: at the start of one rather than inside.
+    fn place(&self, word: &str) -> Option<usize> {
+        let mut starts = self.words.iter().copied();
+        starts
+            .find(|&at| self.text[at..].starts_with(word))
+            .or_else(|| self.text.find(word))
     }
 }
 
 impl Entry {
-    fn new(path: PathBuf) -> Self {
+    /// `path` is from the folder that is listed: its own name is not searched.
+    pub fn new(path: PathBuf) -> Self {
         // What is not UTF-8 in a name is not typed: the rest of it is still found.
         let lossy = |text: Option<&std::ffi::OsStr>| {
             text.map(|text| text.to_string_lossy().into_owned())
@@ -138,20 +212,37 @@ impl Entry {
     }
 }
 
+fn is_accent(c: char) -> bool {
+    matches!(c, '\u{300}'..='\u{36f}')
+}
+
 /// Accents go, however they are stored, and so do the case and what separates words. A letter that
 /// is no accented one (`ß`, `œ`, `ø`…) is written as ASCII does: `ss`, `oe`, `o`.
 fn fold(text: &str) -> Folded {
+    trace(text).0
+}
+
+/// The same, and for each byte of it, where the letter it comes from is in `text`.
+fn trace(text: &str) -> (Folded, Vec<usize>) {
     #[cfg(test)]
     work::FOLDED.set(work::FOLDED.get() + 1);
     let mut folded = Folded {
         text: String::with_capacity(text.len()),
         words: Vec::new(),
     };
-    let accent = |c: &char| matches!(c, '\u{300}'..='\u{36f}');
-    let mut chars = text.nfkd().filter(|c| !accent(c)).peekable();
+    let mut plain = Vec::with_capacity(text.len());
+    for (at, c) in text.char_indices() {
+        decompose_compatible(c, |c| {
+            if !is_accent(c) {
+                plain.push((at, c));
+            }
+        });
+    }
+    let mut origins = Vec::with_capacity(text.len());
+    let mut chars = plain.into_iter().peekable();
     // The character before, in the same word.
     let mut before: Option<char> = None;
-    while let Some(c) = chars.next() {
+    while let Some((at, c)) = chars.next() {
         if c.is_whitespace() || c.is_ascii_punctuation() || c.is_control() {
             before = None;
             continue;
@@ -159,22 +250,24 @@ fn fold(text: &str) -> Folded {
         let starts = before.is_none_or(|before| {
             // `officeChair`, `FBXChair`, `chair02`.
             let capital = c.is_uppercase()
-                && (!before.is_uppercase() || chars.peek().is_some_and(|next| next.is_lowercase()));
+                && (!before.is_uppercase()
+                    || chars.peek().is_some_and(|(_, next)| next.is_lowercase()));
             capital || c.is_numeric() != before.is_numeric()
         });
         if starts {
             folded.words.push(folded.text.len());
         }
         before = Some(c);
-        for lower in c.to_lowercase().filter(|c| !accent(c)) {
+        for lower in c.to_lowercase().filter(|c| !is_accent(*c)) {
             let latin = matches!(lower, '\u{80}'..='\u{24f}' | '\u{1e00}'..='\u{1eff}');
             match deunicode_char(lower).filter(|_| latin && lower.is_alphabetic()) {
                 Some(plain) => folded.text.push_str(plain),
                 None => folded.text.push(lower),
             }
         }
+        origins.resize(folded.text.len(), at);
     }
-    folded
+    (folded, origins)
 }
 
 /// What a search costs, counted rather than timed, so that its test never fails by chance.

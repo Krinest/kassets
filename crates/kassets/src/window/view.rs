@@ -339,10 +339,14 @@ impl ModelView {
         cx.notify();
     }
 
+    /// Whether the keys are for a field of the bar.
+    pub fn is_typed(&self, window: &Window, cx: &App) -> bool {
+        self.fields.contains_focused(window, cx)
+    }
+
     /// A key that is not one of the picture goes on to who wants it.
     pub fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let is_typed = self.fields.contains_focused(window, cx);
-        if keys_held(cx) || self.shown.is_none() || is_typed {
+        if keys_held(cx) || self.shown.is_none() || self.is_typed(window, cx) {
             return;
         }
         if let Some(act) = controls::of_key(&event.keystroke) {
