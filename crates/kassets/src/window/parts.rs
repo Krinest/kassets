@@ -21,12 +21,18 @@ const MANY: usize = 24;
 /// The objects that are said to hold a part, at most: the nearest ones.
 const HOLDERS: usize = 6;
 
+/// How the first row is said, with the name of the model beside.
+pub const WHOLE: &str = "Whole model";
+
 /// All that can be chosen in a model.
 #[derive(Default)]
 pub struct Tree {
     /// Each one is followed by those it holds. The first is the whole model.
     parts: Vec<Part>,
     materials: Vec<SharedString>,
+    /// The path of the object that all the others are in, when there is one: it has no row, for it
+    /// is the whole model under another name.
+    root: Option<String>,
 }
 
 /// The whole model, an object, or the material of one object. An object that holds nothing and has
@@ -34,7 +40,7 @@ pub struct Tree {
 pub struct Part {
     pub name: SharedString,
     pub target: Target,
-    /// How deep it is, from 1. The objects at the root are beside the whole model.
+    /// How deep it is, from 1. What is right under the whole model is beside it.
     pub level: usize,
     /// None for the whole model only.
     up: Option<usize>,
@@ -83,6 +89,10 @@ impl Tree {
             end: 1,
             piece: None,
         }];
+        let root = match roots[..] {
+            [root] => Some(root),
+            _ => None,
+        };
         // Each with what holds it. The next one is the last.
         let mut next: Vec<(usize, usize)> = roots.into_iter().rev().map(|at| (at, 0)).collect();
         while let Some((at, up)) = next.pop() {
@@ -90,13 +100,16 @@ impl Tree {
             let step = object.path.rsplit('/').next().unwrap_or_default();
             let name = said(&object.name, step);
             let level = if up == 0 { 1 } else { parts[up].level + 1 };
+            // The single root has no row: what it holds, its materials too, comes right under the
+            // whole model.
+            let is_root = root == Some(at);
             let worn = object.materials.iter();
             let worn = worn.filter_map(|key| Some((key.clone(), Some(*keys.get(key.as_str())?))));
             let bare = object.is_partly_bare.then(|| (String::new(), None));
             let worn: Vec<(String, Option<usize>)> = worn.chain(bare).collect();
-            let is_one = worn.len() == 1 && held[at].is_empty();
-            let of_object = parts.len();
-            if !is_one {
+            let is_one = !is_root && worn.len() == 1 && held[at].is_empty();
+            let of_object = if is_root { 0 } else { parts.len() };
+            if !is_one && !is_root {
                 parts.push(Part {
                     name: name.clone(),
                     target: Target::Object(object.path.clone()),
@@ -110,7 +123,10 @@ impl Tree {
                 let end = parts.len() + 1;
                 let (name, level, up) = match is_one {
                     true => (name.clone(), level, up),
-                    false => (named(&materials, material), level + 1, of_object),
+                    false => {
+                        let level = if is_root { level } else { level + 1 };
+                        (named(&materials, material), level, of_object)
+                    }
                 };
                 parts.push(Part {
                     name,
@@ -132,7 +148,12 @@ impl Tree {
                 parts[up].end = parts[up].end.max(parts[at].end);
             }
         }
-        Self { parts, materials }
+        let root = root.map(|at| objects[at].path.clone());
+        Self {
+            parts,
+            materials,
+            root,
+        }
     }
 
     pub fn get(&self, part: usize) -> Option<&Part> {
@@ -232,6 +253,10 @@ impl Tree {
             }
             places.insert(part.target.clone(), at);
         }
+        // What a trial or a variant says of the single root is said of all there is.
+        if let Some(root) = &self.root {
+            places.insert(Target::Object(root.clone()), 0);
+        }
         places
     }
 
@@ -240,9 +265,12 @@ impl Tree {
         self.parts.iter().skip(1).map(|part| match &part.target {
             Target::MaterialOf { object, material } => {
                 let up = part.up.and_then(|up| self.parts.get(up));
-                let is_row_of_material = up.is_some_and(
-                    |up| matches!(&up.target, Target::Object(holder) if holder == object),
-                );
+                let is_row_of_material = up.is_some_and(|up| match &up.target {
+                    Target::Object(holder) => holder == object,
+                    // A material of the single root.
+                    Target::Model => self.root.as_ref() == Some(object),
+                    _ => false,
+                });
                 match is_row_of_material {
                     true => format!("{object}/{material}").into(),
                     false => format!("{material}/{object}").into(),
@@ -270,6 +298,8 @@ fn named(materials: &[SharedString], material: Option<usize>) -> SharedString {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Said {
     pub name: SharedString,
+    /// The name of the model, beside the whole of it.
+    pub of: Option<SharedString>,
     /// The objects it is in.
     pub place: Option<SharedString>,
     /// What it is made of.
@@ -638,14 +668,20 @@ impl Parts {
             }
             None => pieces(self.tree.pieces(on).count()),
         };
+        let holder = self.holder().and_then(|up| match up {
+            0 => Some(WHOLE.into()),
+            up => self.tree.get(up).map(|up| up.name.clone()),
+        });
+        let (name, of) = match on {
+            0 => (WHOLE.into(), Some(part.name.clone())),
+            _ => (part.name.clone(), None),
+        };
         Some(Said {
-            name: part.name.clone(),
+            name,
+            of,
             place: (!above.is_empty()).then(|| above.join(" / ").into()),
             what: what.into(),
-            holder: self
-                .holder()
-                .and_then(|up| self.tree.get(up))
-                .map(|up| up.name.clone()),
+            holder,
             everywhere,
         })
     }
