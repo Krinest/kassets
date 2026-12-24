@@ -400,13 +400,15 @@ def comes_back(binary, folder, environment):
         window.key("Return")
         opened = window.shot("back-tab")
         window.key("l")
+        # A key is lost while the picture before is still drawn.
+        lit = window.shot("back-lit")
         window.key("Right")
         before = window.shot("back-before")
         window.key("Right")
         after = window.shot("back-turned")
         # Closed at once: it is written on the way out.
         window.key("Left")
-    for name, one in [("the tab", opened), ("the next step", after)]:
+    for name, one in [("the tab", opened), ("the light", lit), ("the next step", after)]:
         changed = difference(one, before, 0)
         print(f"turned from {name}: {changed:.1%} of the picture changed")
         if changed < 0.05:
@@ -490,17 +492,20 @@ def followed(binary, folder, home, environment):
         before = window.shot("follow-before")
         new = opened / "shelf.gltf"
         box(new, 0.3, 1.2, 0.3)
-        time.sleep(3)
-        came = window.shot("follow-came")
-        if listed(came) == listed(before):
-            fail("a model that comes in the folder is not in the list")
+        # Seen as it comes, however long the machine takes to draw.
+        until(
+            "the model that comes in the list",
+            60,
+            lambda: listed(window.shot("follow-came")) != listed(before),
+        )
         window.is_idle()
         new.unlink()
         # It leaves once it did not come back for a while.
-        time.sleep(8)
-        left = window.shot("follow-left")
-        if listed(left) != listed(before):
-            fail("a model taken out of the folder is still in the list")
+        until(
+            "the model that leaves the list",
+            60,
+            lambda: listed(window.shot("follow-left")) == listed(before),
+        )
         window.is_idle()
 
 
