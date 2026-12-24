@@ -4,8 +4,9 @@ one with a key, moves it with a false mouse and a false keyboard, shows its size
 like from eye level, and closes it. Opens a model in a tab, goes back to the library and closes the
 tab. Closes the window on a turned camera, and starts it again on the same picture. Saves a texture
 again while its model is looked at. Puts a model in the folder and takes it away. Shows the pictures
-of a list and of a grid. Then opens the window again on what it has to say without a folder. On CI
-only: it never runs on a machine with a screen.
+of a list and of a grid. Carries a model over a category, and drops one where a new category is made.
+Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
+machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
 """
@@ -24,9 +25,11 @@ import time
 import zlib
 
 WIDTH, HEIGHT = 1280, 800
-# The column of the models with its line, at the left of the picture, the bar under it, the line over
-# it that says what is chosen, and the row of the tabs over all, with its line.
-COLUMN = 321
+# The column of the categories, then with it that of the models and its line, at the left of the
+# picture, the bar under it, the line over it that says what is chosen, and the row of the tabs over
+# all, with its line.
+CATEGORIES = 168
+COLUMN = CATEGORIES + 321
 BAR = 46
 LINE = 46
 TABS = 35
@@ -217,7 +220,7 @@ def turn(binary, folder, home, environment, sway):
         if changed < 0.05:
             fail("the mouse does not turn the model")
         # Away and back, for the arrow to be at the same place.
-        mouse.move(500, 200)
+        mouse.move(520, 200)
         mouse.move(900, 500)
         if window.shot("released") != turned:
             fail("the model still turns once the mouse is released")
@@ -321,6 +324,15 @@ def turn(binary, folder, home, environment, sway):
     shelf(many)
     with Kassets(binary, folder, environment, many) as window:
         listed = window.shot("list-pictures")
+        # The first model, held over the second category, then let go where nothing takes it.
+        carry(mouse, (CATEGORIES + 100, 141), (80, 167))
+        window.shot("carried")
+        mouse.move(900, 500)
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot("carried-back")
+        if (many / "kassets.toml").exists():
+            fail("a model let go over the picture is in another category")
         window.key("g")
         grid = window.shot("grid")
         window.is_idle()
@@ -362,6 +374,7 @@ def turn(binary, folder, home, environment, sway):
         with Kassets(binary, folder, environment, many) as window:
             window.key("g")
             window.shot("grid-light-1100")
+            named(window, mouse, many)
     finally:
         screen(environment, WIDTH, HEIGHT, 1)
         write(system)
@@ -391,6 +404,41 @@ def turn(binary, folder, home, environment, sway):
     mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment) as window:
         window.shot("gone")
+
+
+def carry(mouse, start, end, wide=WIDTH, high=HEIGHT):
+    """Takes what is at a place of the screen, of this size, to another, and holds it there."""
+
+    def move(x, y):
+        mouse.move(round(x * WIDTH / wide), round(y * HEIGHT / high))
+
+    move(*start)
+    mouse.left(1)
+    steps = 12
+    for step in range(1, steps + 1):
+        there = zip(start, end)
+        move(*(at + (to - at) * step / steps for at, to in there))
+    # What is under the pointer moves while the place for a new category comes.
+    time.sleep(1)
+    move(end[0] + 2, end[1])
+
+
+def named(window, mouse, folder):
+    """Drops a model where a new category is made, and types its name, at the smallest size."""
+    # One keyboard for all: a window whose keyboard goes away leaves the field.
+    words = ["wtype", "-s", "4000", "Boxes", "-s", "4000", "-k", "Return", "-s", "3000"]
+    keyboard = subprocess.Popen(words, env=window.environment)
+    time.sleep(1)
+    carry(mouse, (CATEGORIES + 80, 170), (80, 243), 1100, 700)
+    mouse.left(0)
+    time.sleep(3.5)
+    window.glance("naming-light-1100")
+    file = folder / "kassets.toml"
+    until("the new category", 20, lambda: file.exists() and "Boxes" in file.read_text())
+    time.sleep(1)
+    window.glance("named-light-1100")
+    keyboard.wait()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
 def comes_back(binary, folder, environment):

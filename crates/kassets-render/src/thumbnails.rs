@@ -75,6 +75,17 @@ impl Thumbnail {
         }
     }
 
+    fn is_shapeless(&self) -> bool {
+        use Reason::{AnimationOnly, NothingShown};
+        matches!(
+            self,
+            Self::Unshown {
+                reason: AnimationOnly | NothingShown,
+                ..
+            }
+        )
+    }
+
     fn memory(&self) -> u64 {
         match self {
             Self::Picture(picture) => picture.rgba.len() as u64,
@@ -139,6 +150,9 @@ struct State {
     is_finding: bool,
     /// The model whose thumbnail is being looked for.
     looking: Option<Model>,
+    /// Those of `known` that have no shape, and how many times they were others.
+    shapeless: HashSet<Model>,
+    shapes: u64,
     /// The bytes of the pictures in `known`.
     held: u64,
     /// Goes up each time a picture is asked for, to know which was used last.
@@ -210,8 +224,8 @@ impl Thumbnails {
     /// `cache` is where they are kept: see [`Cache::folder`]. Without it they are only in memory.
     ///
     /// `wake` is called in another thread each time a thumbnail in sight begins to be made or is
-    /// there: it should do no more than tell the window to look again. Nothing is drawn before
-    /// [`Self::draw_with`].
+    /// there, and when [another file](Self::shapeless) is seen to have no shape: it should do no
+    /// more than tell the window to look again. Nothing is drawn before [`Self::draw_with`].
     pub fn new(
         cache: Option<PathBuf>,
         limits: Limits,
@@ -253,6 +267,8 @@ impl Thumbnails {
             touched: HashSet::new(),
             is_finding: false,
             looking: None,
+            shapeless: HashSet::new(),
+            shapes: 0,
             held: 0,
             uses: 0,
             holds: 0,
@@ -331,6 +347,8 @@ impl Thumbnails {
             }
         } else {
             state.held = 0;
+            state.shapeless.clear();
+            state.shapes += 1;
             forgotten = Some((
                 mem::take(&mut state.known),
                 mem::take(&mut state.sight),
@@ -406,6 +424,23 @@ impl Thumbnails {
         let known = state.known.get_mut(path)?;
         known.used = uses;
         known.thumbnail.clone()
+    }
+
+    /// The files that have no shape, among those looked at up to now: they are no models. None when
+    /// they are those of the last time, whose `round` is given back. Never waits.
+    pub fn shapeless(&self, round: &mut Option<u64>) -> Option<Vec<PathBuf>> {
+        let state = self.shared.lock();
+        if *round == Some(state.shapes) {
+            return None;
+        }
+        *round = Some(state.shapes);
+        Some(
+            state
+                .shapeless
+                .iter()
+                .map(|path| path.to_path_buf())
+                .collect(),
+        )
     }
 
     /// Whether the thumbnail of a model is being made now. Never waits.
@@ -520,6 +555,7 @@ impl Shared {
                 continue;
             }
             let is_found = found.is_some();
+            let shapes = state.shapes;
             let known = state.known.entry(job.path.clone()).or_default();
             let is_touched = mem::take(&mut known.is_touched);
             known.step = match is_found {
@@ -535,6 +571,7 @@ impl Shared {
             }
             let more = state.settle(&job.path, self.memory);
             let is_seen = is_found && state.sight.set.contains(&job.path);
+            let is_seen = is_seen || state.shapes != shapes;
             drop(state);
             self.changed.notify_all();
             drop((old, more));
@@ -639,9 +676,10 @@ impl Shared {
             };
             known.version = version;
             known.lost = 0;
+            let shapes = state.shapes;
             let old = state.show(&job.path, Some(thumbnail));
             let more = state.settle(&job.path, self.memory);
-            let is_seen = state.sight.set.contains(&job.path);
+            let is_seen = state.sight.set.contains(&job.path) || state.shapes != shapes;
             drop(state);
             self.changed.notify_all();
             drop((old, more));
@@ -820,6 +858,12 @@ impl State {
             |thumbnail: &Option<Thumbnail>| thumbnail.as_ref().map_or(0, Thumbnail::memory);
         self.held += memory(&thumbnail);
         self.held -= memory(&known.thumbnail);
+        // One let go was a picture, and one found without it is a picture too.
+        let has_changed = match thumbnail.as_ref().is_some_and(Thumbnail::is_shapeless) {
+            true => self.shapeless.insert(path.into()),
+            false => self.shapeless.remove(path),
+        };
+        self.shapes += u64::from(has_changed);
         mem::replace(&mut known.thumbnail, thumbnail)
     }
 

@@ -132,8 +132,8 @@ pub struct Back {
     chosen: Option<PathBuf>,
     /// The first model in sight, until the list is there and goes to it.
     pub(super) first: Option<PathBuf>,
-    /// The category that is chosen, by its name.
-    category: Option<String>,
+    /// The first model of the list was chosen for want of another.
+    pub(super) is_first_chosen: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -153,7 +153,7 @@ impl Back {
             written: None,
             chosen: None,
             first: None,
-            category: None,
+            is_first_chosen: false,
         }
     }
 
@@ -168,7 +168,7 @@ impl Back {
         self.written = None;
         self.chosen = None;
         self.first = None;
-        self.category = None;
+        self.is_first_chosen = false;
     }
 
     /// Leaves out what is already written.
@@ -291,7 +291,7 @@ impl Library {
             library: look(LIBRARY, chosen.as_deref().unwrap_or(Path::new(""))),
             chosen,
             words: self.rows.text().to_owned(),
-            category: self.back.category.clone(),
+            category: self.chosen_category().map(str::to_owned),
             first,
             list_width: Some(list_width),
             grid_width,
@@ -317,7 +317,7 @@ impl Library {
         };
         self.widths
             .restore(kept.list_width, kept.grid_width, kept.is_grid);
-        self.back.category = kept.category;
+        self.choose_category(kept.category, cx);
         // Unless something else is typed already.
         if self.rows.text().is_empty() {
             self.back.first = kept.first.map(|path| root.join(path));
@@ -379,6 +379,7 @@ impl Library {
             }
             self.back.chosen = None;
         }
+        self.back.is_first_chosen = true;
         self.show(0, How::Alone, cx);
     }
 }

@@ -13,7 +13,7 @@ use crate::window::rows::MADE;
 
 impl Bench {
     /// Those that are not there have waited enough, and have left.
-    fn wait_for_the_absent(&mut self) {
+    pub(super) fn wait_for_the_absent(&mut self) {
         self.pass(PATIENCE.as_millis() as u64);
         self.settle();
     }
@@ -53,14 +53,15 @@ fn a_new_model_comes_in_the_list_in_its_place(cx: &mut TestAppContext) {
     bench.changed(&came(&folder.join("lamps/d.glb")));
     bench.changed(&came(&folder.join("maps/paint.png")));
     bench.settle();
-    assert_eq!(bench.names(), ["a", "B", "c", "d"]);
+    // By category, then by name.
+    assert_eq!(bench.names(), ["d", "a", "B", "c"]);
     assert_eq!(bench.count(), "4");
     assert_eq!(bench.chosen(), Some(folder.join("a.glb")));
 
     // Each has its category, one that was not there too.
     bench.press("down");
     assert_eq!(bench.category(), ("B".into(), "Opened".into()));
-    bench.press("end");
+    bench.press("home");
     assert_eq!(bench.category(), ("d".into(), "Lamps".into()));
 
     // While something is looked for, it comes if it is found.

@@ -102,6 +102,7 @@ impl Library {
     /// The loader or the watch has something to say, or a picture of the list changes.
     pub fn woken(&mut self, cx: &mut Context<Self>) {
         self.answered(cx);
+        self.sort_shapes(cx);
         let changes = self.again.watcher.as_ref().and_then(Watcher::take);
         if let Some(changes) = changes {
             self.changed(&changes, cx);

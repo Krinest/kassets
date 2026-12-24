@@ -5,6 +5,11 @@
 pub const LEAST: f32 = 240.0;
 pub const LEAST_VIEW: f32 = 330.0;
 
+/// The width of the column of the categories in a window of this one, its line with it.
+pub fn column(window: f32) -> f32 {
+    if window < 1400.0 { 168.0 } else { 200.0 }
+}
+
 /// From this width on, it is a grid.
 const GRID: f32 = 400.0;
 /// The width of the list until it is changed.

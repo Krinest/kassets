@@ -46,7 +46,7 @@ impl Bench {
 
     fn wheel(&mut self, lines: f32) {
         self.cx.simulate_event(ScrollEvent {
-            position: point(px(100.0), px(400.0)),
+            position: point(px(300.0), px(400.0)),
             delta: ScrollDelta::Lines(point(0.0, -lines)),
             ..ScrollEvent::default()
         });
@@ -514,4 +514,51 @@ fn the_window_opens_as_large_as_it_was(cx: &mut TestAppContext) {
     });
     // The size it goes back to.
     assert_eq!(maximized, WindowBounds::Maximized(there));
+}
+
+#[gpui_kit::test]
+fn the_chosen_category_comes_back(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let sets = ["beds", "chairs", "lamps", "tables"];
+    let names = sets.iter().flat_map(|set| {
+        let names = (0..20).map(move |index| format!("{set}/{set}_{index:02}.glb"));
+        names.collect::<Vec<_>>()
+    });
+    let names: Vec<_> = names.collect();
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let folder = bench.folder("opened", &names);
+    bench.open(&folder);
+    // In `All`, the place is found again past the names of several categories.
+    let first = "lamps_07";
+    let library = bench.library.clone();
+    library.update(&mut bench.cx, |library, cx| {
+        let index = (0..80).find(|index| library.rows.get(*index).unwrap().name == first);
+        let down = library.down_to(index.unwrap());
+        library.list.scroll_to(down);
+        cx.notify();
+    });
+    drop(library);
+    bench.settle();
+    assert_eq!(bench.first_name().as_deref(), Some(first));
+    let again = |bench: Bench, cx: &mut TestAppContext| {
+        let loader = Loader::new(Limits::default(), 1 << 30, || {}).unwrap();
+        let mut bench = bench_at(bench.close(), loader, None, cx);
+        bench.open(&folder);
+        bench
+    };
+    let mut bench = again(bench, cx);
+    assert_eq!(bench.first_name().as_deref(), Some(first));
+
+    let chairs = bench.row("Chairs");
+    bench.click(&chairs);
+    let bench = again(bench, cx);
+    assert_eq!(bench.chosen_category().as_deref(), Some("Chairs"));
+    assert_eq!(bench.names().len(), 20);
+
+    // It is gone since: every model is there.
+    fs::remove_dir_all(folder.join("chairs")).unwrap();
+    let mut bench = again(bench, cx);
+    assert_eq!((bench.chosen_category(), bench.names().len()), (None, 60));
+    bench.rest();
+    assert_eq!(bench.kept(&folder).unwrap().category, None);
 }

@@ -7,17 +7,24 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_design_system::motion::PANEL;
-use gpui_design_system::{Button, Icon, KeyList, ListKeys, SplitChange};
+use gpui_design_system::{
+    Button, Carry, GroupHeading, Icon, KeyList, ListKeys, SplitChange, palette,
+};
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, Modifiers,
-    ParentElement, ScrollHandle, Styled, Window, canvas, div, point, px,
+    ParentElement, ScrollHandle, SharedString, Styled, Window, canvas, div, point, px,
 };
 
+use super::column::{Entry, Models};
 use super::{Library, Page};
+use crate::output::shown;
 use crate::window::choice::How;
 use crate::window::item::{GAP, Item, ROW, Tiles, picture_width, since};
 use crate::window::rows::Row;
+use crate::window::widths;
 
+/// Of the name of a category in the list, which stays over its models.
+const HEADING: f32 = 32.0;
 /// On each side of the list.
 const SIDE: f32 = 8.0;
 
@@ -33,6 +40,8 @@ pub struct List {
     is_aside: bool,
     /// Whether the chosen model was whole in the last image.
     has_chosen: bool,
+    /// Those that are carried together: the chosen ones.
+    together: Rc<[usize]>,
     /// The number of the model that the list holds in its place when others come or go.
     anchor: Option<usize>,
     /// That one left: for one image, this other one, the first, takes its place under its number.
@@ -47,6 +56,8 @@ struct Seen {
     index: usize,
     /// Not only near what is in sight.
     is_visible: bool,
+    /// Not under the heading that stays at the top.
+    is_clear: bool,
     is_whole: bool,
 }
 
@@ -59,6 +70,7 @@ impl List {
             epoch: 0,
             is_aside: false,
             has_chosen: false,
+            together: Rc::default(),
             anchor: None,
             heir: None,
             lines: (1, ROW),
@@ -84,6 +96,12 @@ impl List {
         self.is_aside = true;
     }
 
+    /// Stays where it is, and follows none of its models: they changed places.
+    pub fn stay(&mut self) {
+        self.epoch += 1;
+        self.is_aside = true;
+    }
+
     /// Some models of the list, which was in this order, left it: what is in sight stays there. The
     /// kit does it as long as the one it holds is in the list, and else the next one stands for it.
     /// Not the chosen one, which would be brought into sight.
@@ -101,16 +119,8 @@ impl List {
         self.heir = next.map(|next| (*next, held));
     }
 
-    #[cfg(test)]
-    pub fn scroll_to(&self, y: f32) {
-        self.scroll.set_offset(point(px(0.0), px(-y)));
-    }
-
-    /// Shows this model first, wherever the chosen one is.
-    fn put(&mut self, index: usize) {
-        self.back_to_the_top();
-        let (columns, height) = self.lines;
-        let down = (index / columns) as f32 * height;
+    /// It was scrolled so far when it was left.
+    pub fn scroll_to(&self, down: f32) {
         self.scroll.set_offset(point(px(0.0), px(-down)));
     }
 
@@ -134,6 +144,7 @@ impl Library {
     /// The list, in a column of this width.
     pub(super) fn models(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         self.list.seen.borrow_mut().clear();
+        self.list.together = self.rows.chosen_numbers().into();
         let tiles = self.widths.is_grid().then(|| Tiles::of(width - 2.0 * SIDE));
         self.list.lines = match tiles {
             Some(tiles) => {
@@ -184,6 +195,20 @@ impl Library {
             Some(tiles) => list.tiles(px(tiles.least), px(GAP)),
             None => list,
         };
+        let groups = self.rows.groups();
+        let list = match groups.is_empty() {
+            true => list,
+            false => {
+                let kinds = self.filing.shelf.list();
+                let names = groups.iter().map(|(at, _)| shown(&kinds[*at].name).into());
+                let names: Vec<SharedString> = names.collect();
+                let heading = move |at: usize, _: &mut Window, _: &mut App| {
+                    GroupHeading::new(names[at].clone())
+                };
+                let sizes: Vec<usize> = groups.iter().map(|(_, count)| *count).collect();
+                list.groups(palette(cx).side, sizes, heading)
+            }
+        };
         let library = cx.weak_entity();
         // After the list, which has then laid out its models.
         let sighted = canvas(
@@ -216,8 +241,15 @@ impl Library {
         let width = picture_width(tiles) * window.scale_factor();
         let picture =
             (self.pictures.as_mut()).map(|pictures| pictures.look(&row.place.path, width, now));
+        // Those that are found come from everywhere.
+        let is_mixed = self.rows.query().is_some() && self.column_entry() == Entry::All;
+        let shelf = &self.filing.shelf;
+        let at = shelf.of().get(row.number).copied().flatten();
+        let at = at.filter(|_| is_mixed);
+        let category = at.map(|at| shown(&shelf.list()[at].name).into());
         let item = Item {
             row,
+            category,
             query: self.rows.query(),
             mark: self.rows.mark(&row.place),
             picture,
@@ -225,6 +257,10 @@ impl Library {
             is_current: self.rows.chosen() == Some(&row.place),
         };
         let place = row.place.clone();
+        let carried = match self.rows.count_chosen() > 1 && self.rows.is_chosen(row) {
+            true => (self.list.together.clone(), "models".into()),
+            false => (Rc::from([row.number]), row.name.clone()),
+        };
         let on_click = cx.listener(move |this, event: &ClickEvent, window, cx| {
             let how = How::held(event.modifiers());
             // Others may have come before it since it was drawn.
@@ -236,18 +272,37 @@ impl Library {
             }
         });
         let element = item.draw(tiles, on_click, window, cx);
+        let element = match row.is_lost {
+            // Nothing is changed of one that is not in the folder.
+            true => element,
+            false => {
+                let (models, label) = carried;
+                let id = SharedString::from(format!("carry-{}", row.number));
+                let count = models.len();
+                let carry = Carry::new(id, Models(models), label).count(count);
+                carry.child(element).into_any_element()
+            }
+        };
         let (share, is_coming) = since(row.arrived, PANEL, cx);
         if is_coming {
             window.request_animation_frame();
         }
         let seen = self.list.seen.clone();
+        let is_cut = !self.rows.groups().is_empty();
+        let heading = px(if is_cut { HEADING } else { 0.0 });
+        let gap = px(if tiles.is_some() { GAP } else { 0.0 });
         let look = canvas(
             move |bounds, window, _| {
-                let shown = window.content_mask().bounds.intersect(&bounds).size.height;
+                let mask = window.content_mask().bounds;
+                let shown = mask.intersect(&bounds).size.height;
+                let clear = mask.top() + heading;
                 seen.borrow_mut().push(Seen {
                     index,
                     is_visible: shown > px(0.0),
-                    is_whole: shown > bounds.size.height - px(1.0),
+                    // As the kit says which line is the first one.
+                    is_clear: bounds.bottom() + gap > clear,
+                    is_whole: shown > bounds.size.height - px(1.0)
+                        && bounds.top() > clear - px(1.0),
                 });
             },
             |_, (), _, _| {},
@@ -268,7 +323,8 @@ impl Library {
     /// before. What it held may have changed: its place is the one of a model.
     fn go_back(&mut self) {
         let is_whole = matches!(&self.page, Page::Open(open) if open.is_whole);
-        if !is_whole {
+        // The categories say in which order they are.
+        if !is_whole || !(self.filing.is_known() || self.filing.refused.is_some()) {
             return;
         }
         let is_untouched = self.is_untouched();
@@ -277,17 +333,55 @@ impl Library {
         };
         let row = self.rows.find(&first);
         match row.and_then(|row| self.rows.index_of(&row.place)) {
-            Some(index) => self.list.put(index),
+            Some(index) => {
+                let down = self.down_to(index);
+                self.list.back_to_the_top();
+                self.list.scroll_to(down);
+            }
             None => self.list.bring_chosen(),
         }
     }
 
     /// The first model in sight. None when the list is at its top.
     pub(super) fn first_in_sight(&self) -> Option<&Row> {
-        let (columns, height) = self.list.lines;
         // A line that is there but for a pixel is whole.
-        let line = ((self.list.scrolled() + 1.0) / height) as usize;
-        self.rows.get(line * columns).filter(|_| line > 0)
+        let (columns, height) = self.list.lines;
+        let down = self.list.scrolled() + 1.0;
+        let blocks = self.blocks();
+        let (first, count, top) = blocks.into_iter().rfind(|(_, _, top)| *top <= down)?;
+        let line = ((down - top) / height) as usize;
+        let line = line.min(count.div_ceil(columns).saturating_sub(1));
+        let index = first + line * columns;
+        self.rows.get(index).filter(|_| index > 0)
+    }
+
+    /// How far the list is scrolled when this model is the first in sight.
+    pub(super) fn down_to(&self, index: usize) -> f32 {
+        let (columns, height) = self.list.lines;
+        let mut blocks = self.blocks().into_iter();
+        let block = blocks.rfind(|(first, ..)| *first <= index);
+        block.map_or(0.0, |(first, _, top)| {
+            top + ((index - first) / columns) as f32 * height
+        })
+    }
+
+    /// The groups of the list, or the whole of it: the index of the first model of each, how many
+    /// it has, and where it is.
+    fn blocks(&self) -> Vec<(usize, usize, f32)> {
+        let (columns, height) = self.list.lines;
+        let groups = self.rows.groups();
+        if groups.is_empty() {
+            return vec![(0, self.rows.len(), 0.0)];
+        }
+        let gap = if self.widths.is_grid() { GAP } else { 0.0 };
+        let (mut first, mut top) = (0, 0.0);
+        let blocks = groups.iter().map(|(_, count)| {
+            let block = (first, *count, top);
+            first += count;
+            top += HEADING + count.div_ceil(columns) as f32 * height - gap;
+            block
+        });
+        blocks.collect()
     }
 
     /// The keys ask for a model.
@@ -313,7 +407,10 @@ impl Library {
         self.list.has_chosen = seen
             .iter()
             .any(|it| it.is_whole && Some(it.index) == chosen);
-        let in_sight = || seen.iter().filter(|it| it.is_visible).map(|it| it.index);
+        let in_sight = || {
+            let clear = seen.iter().filter(|it| it.is_visible && it.is_clear);
+            clear.map(|it| it.index)
+        };
         let held =
             chosen.filter(|chosen| !self.list.is_aside && in_sight().any(|it| it == *chosen));
         let held = held.or(in_sight().min());
@@ -345,7 +442,8 @@ impl Library {
         if !self.widths.has_grid() || !self.tabs.is_library() {
             return false;
         }
-        self.widths.turn(window.viewport_size().width.into());
+        let whole = f32::from(window.viewport_size().width);
+        self.widths.turn(whole - widths::column(whole));
         cx.notify();
         true
     }

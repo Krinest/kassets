@@ -43,6 +43,8 @@ pub struct Pictures {
     were_awaited: HashSet<PathBuf>,
     /// None when nothing was asked for since the folder is opened.
     asked: Option<Vec<PathBuf>>,
+    /// The files without a shape that were given last. None when the models are others since.
+    shapeless: Option<u64>,
     /// Goes up with each image of the window.
     frame: u64,
     /// How many may still be made for this one, and whether some are left for the next.
@@ -75,6 +77,7 @@ impl Pictures {
             awaited: HashSet::new(),
             were_awaited: HashSet::new(),
             asked: None,
+            shapeless: None,
             frame: 0,
             left: 0,
             is_behind: false,
@@ -97,8 +100,14 @@ impl Pictures {
     }
 
     /// Every model of the folder.
-    pub fn in_folder(&self, paths: &[PathBuf]) {
+    pub fn in_folder(&mut self, paths: &[PathBuf]) {
         self.thumbnails.in_folder(paths);
+        self.shapeless = None;
+    }
+
+    /// The files that have no shape, when others are known than the last time.
+    pub fn shapeless(&mut self) -> Option<Vec<PathBuf>> {
+        self.thumbnails.shapeless(&mut self.shapeless)
     }
 
     /// Models that came in the folder, or came back in it.

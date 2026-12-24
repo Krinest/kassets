@@ -21,6 +21,7 @@ enum End {
     Grey(u8),
     /// One that weighs more once kept.
     Noise,
+    Shapeless,
     Unreadable,
     Failed,
     Panic,
@@ -105,6 +106,10 @@ impl Maker for Actor {
                 let pixel = |at| [noise(at), noise(at), noise(at), 255];
                 picture(pixels.flat_map(pixel).collect())
             }
+            End::Shapeless => Made::Right(
+                Thumbnail::unshown(Reason::AnimationOnly, "it only moves"),
+                sources.clone(),
+            ),
             End::Unreadable => Made::Right(
                 Thumbnail::unshown(Reason::Unreadable, "it is cut"),
                 sources.clone(),
@@ -521,6 +526,36 @@ fn a_model_that_cannot_be_shown_is_not_tried_again() {
     window.open();
     assert_eq!(window.made(), ["cut"]);
     assert!(is_near(window.grey("cut"), 50));
+}
+
+#[test]
+fn a_file_without_a_shape_is_told_from_the_models() {
+    let home = Home::new();
+    home.stage.end("walk", End::Shapeless);
+    let names = ["chair", "walk"];
+    let shapeless = |window: &Window, round: &mut Option<u64>| window.thumbnails.shapeless(round);
+    let window = home.window();
+    let mut round = None;
+    assert_eq!(shapeless(&window, &mut round), Some(Vec::new()));
+    window.thumbnails.in_folder(&home.models(&names));
+    assert_eq!(window.made(), names);
+    let walk = Some(vec![home.path("walk")]);
+    assert_eq!(shapeless(&window, &mut round), walk);
+    assert_eq!(shapeless(&window, &mut round), None);
+    drop(window);
+
+    // It is kept, and known without being in sight.
+    let window = home.window();
+    let mut round = None;
+    window.thumbnails.in_folder(&home.models(&names));
+    assert_eq!(window.made(), [] as [&str; 0]);
+    assert_eq!(shapeless(&window, &mut round), walk);
+
+    home.stage.end("walk", End::Grey(50));
+    home.write("walk", "with a shape");
+    window.open();
+    assert_eq!(window.made(), ["walk"]);
+    assert_eq!(shapeless(&window, &mut round), Some(Vec::new()));
 }
 
 #[test]

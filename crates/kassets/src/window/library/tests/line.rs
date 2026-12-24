@@ -6,12 +6,12 @@ use super::*;
 
 impl Bench {
     /// What the line says: a name or how many, then the category.
-    fn line(&mut self) -> (String, String) {
+    pub(super) fn line(&mut self) -> (String, String) {
         (self.label("line-name"), self.label("category"))
     }
 
     /// The results that are said now, each with its second line.
-    fn toasts(&self) -> Vec<String> {
+    pub(super) fn toasts(&self) -> Vec<String> {
         self.library.read_with(&self.cx, |library, cx| {
             let toasts = library.toasts.read(cx).toasts();
             let said = toasts.map(|toast| match toast.second_line() {
@@ -54,16 +54,16 @@ impl Bench {
 }
 
 /// What `kassets.toml` holds, when it is there.
-fn kept(folder: &Path) -> Option<String> {
+pub(super) fn kept(folder: &Path) -> Option<String> {
     fs::read_to_string(folder.join(FILE)).ok()
 }
 
-fn rules(lines: &[&str]) -> Option<String> {
+pub(super) fn rules(lines: &[&str]) -> Option<String> {
     let lines = lines.iter().map(|line| format!("{line}\n"));
     Some(format!("[categories]\n{}", lines.collect::<String>()))
 }
 
-fn said(name: &str, category: &str) -> (String, String) {
+pub(super) fn said(name: &str, category: &str) -> (String, String) {
     (name.to_owned(), category.to_owned())
 }
 
@@ -75,15 +75,16 @@ fn the_line_says_the_chosen_model(cx: &mut TestAppContext) {
     let stool = format!("{long}/stool.glb");
     let folder = bench.folder("opened", &["chair.glb", "lights/lamp.glb", &stool]);
     bench.open(&folder);
+    bench.press("end");
     // Directly in the opened folder, which has a name too.
     assert_eq!(bench.line(), said("chair", "Opened"));
     assert_eq!(bench.label("line-folder-name"), "opened");
-    bench.press("down");
+    bench.press("up");
     assert_eq!(bench.line(), said("lamp", "Lights"));
     assert_eq!(bench.label("line-folder-name"), "lights");
 
     // Cut in its middle: both ends say where it is.
-    bench.press("down");
+    bench.press("up");
     assert_eq!(bench.line(), said("stool", "Chairs"));
     assert_eq!(bench.label("line-folder-name"), long);
     let shown = bench.label("line-folder-name-shown");
@@ -110,7 +111,7 @@ fn no_category_is_said_until_every_model_is_there(cx: &mut TestAppContext) {
     bench.settle();
     assert_eq!(bench.label("line-name"), "a");
     assert!(!bench.sees("category"));
-    // It comes before the other in the list, and after it in the index.
+    // They come before the other in the list, and after it in the index.
     say.try_send(found(
         &folder,
         ["lamps/B.glb", "beds/0.glb"].map(Into::into),
@@ -120,8 +121,8 @@ fn no_category_is_said_until_every_model_is_there(cx: &mut TestAppContext) {
     bench.settle();
     for (key, name, category) in [
         ("home", "0", "Beds"),
-        ("down", "a", "Seats"),
         ("down", "B", "Lamps"),
+        ("down", "a", "Seats"),
     ] {
         bench.press(key);
         assert_eq!(bench.line(), said(name, category));
@@ -217,6 +218,7 @@ fn a_model_out_of_sight_is_not_changed(cx: &mut TestAppContext) {
     let files = ["chairs/oak.glb", "chairs/pine.glb", "lamps/brass.glb"];
     let folder = bench.folder("opened", &files);
     bench.open(&folder);
+    bench.press("end");
     // Of several, those that are not found are not chosen any more, even once they are again.
     bench.press("ctrl-a");
     assert_eq!(bench.chosen(), Some(folder.join("lamps/brass.glb")));
@@ -252,8 +254,8 @@ fn changes_are_undone_the_last_one_first(cx: &mut TestAppContext) {
     bench.file_in_new("To mend");
     let one = rules(&[r#""chairs/a.glb" = "To mend""#]);
     assert_eq!(kept(&folder), one);
-    // In the tab of the other one. The file is not named twice.
-    bench.press("down");
+    // In the tab of the other one, which is now before it. The file is not named twice.
+    bench.press("up");
     bench.press("enter");
     bench.file_in("To mend");
     assert_eq!(bench.line(), said("b", "To mend"));
@@ -293,7 +295,7 @@ fn a_change_made_meanwhile_is_kept(cx: &mut TestAppContext) {
     bench.file_in_new("To mend");
     let both = by_hand.replace("\"lamps/\"", "\"chairs/a.glb\" = \"To mend\"\n\"lamps/\"");
     assert_eq!(kept(&folder), Some(both));
-    bench.press("down");
+    bench.press("up");
     assert_eq!(bench.line(), said("b", "Lights"));
     bench.press("ctrl-z");
     assert_eq!(kept(&folder).as_deref(), Some(by_hand));

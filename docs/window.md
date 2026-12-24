@@ -12,11 +12,11 @@
 | All those of the list | | Ctrl A |
 | Back to one | Click | Escape |
 | Open it in its own tab | Double click | Enter |
-| From the list to the grid, and back | The button beside the folder | G |
+| From the list to the grid, and back | The button beside the search | G |
 | A wider or a narrower list | Drag the line, two clicks for its usual width | On the line: ← →, Shift ← →, Home, End |
 
 The list has the keyboard when a folder opens, and Tab goes from it to the picture, its bar, then the
-line.
+line. Shift Tab goes to the search, then to the column of the categories.
 
 The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
 the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
@@ -24,6 +24,41 @@ ready in time are seen on the way, and the others are given up.
 
 With several chosen, the picture is the one of the model the keys are on, and that one is opened by
 Enter. The others stay chosen meanwhile.
+
+## The categories
+
+They are a column at the left of the list, each with how many models it has. `All` is over them, and
+its list is cut by category. What is chosen in the column is what the list is about.
+
+| | Mouse | Keys |
+|---|---|---|
+| A category alone, or `All` | Click | In the column: ↑ ↓, Home, End |
+| Back to `All`, then to the list | | Escape; Enter goes to the list at once |
+| Put models in a category | Drag them on it | C, then its name |
+| Put models in a new category | Drag them on `New category`, then type its name | C, then its name |
+| Rename a category | Two clicks | F2 |
+| Merge a category into another | Drag it on the other, or give it the name of the other | F2, then that name |
+| `Rename`, `As the folders` | The right button | The menu key, or Shift F10 |
+| Undo | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
+
+The models that are chosen are carried together, with how many they are. Another one is carried
+alone, and the others stay chosen. `New category` is there while a model is carried. Escape gives up
+what is carried, and the name that is typed: nothing is made then.
+
+Each of these is one step to undo, whatever the number of models. It is shown at once and written
+behind, as said [below](#the-line-over-the-picture). `As the folders` is there when a rule says
+something of the category: its models go back to the category their folder gives.
+
+The counts follow the search, and a category where nothing is found is not in the column meanwhile,
+unless it is the chosen one. When the words are only found elsewhere, `Everywhere` goes to `All`. The
+models found there say their category.
+
+A file that holds only an animation, or no shape, is no model: it is in `Animations`, under the
+categories, and is not counted elsewhere. It goes there once it is looked at, which the small
+pictures do in the background; from then on it is known at once. Nothing is put there.
+
+The categories are there once the whole folder is read. The column is 168 px wide, 200 in a window
+of 1400 or more.
 
 ## The list and the grid
 
@@ -63,7 +98,8 @@ What is typed chooses nothing: the picture stays, even of a model that is no lon
 nothing is found, each word is offered alone, with how many models it finds.
 
 With several chosen, those that are not found are not chosen any more, even once they are in the list
-again. When the one that was shown is among them, the first of the others is shown.
+again. When the one that was shown is among them, the first of the others is shown. It is the same
+when another category is looked at, and when one of them goes to another category.
 
 ## The line over the picture
 
@@ -73,11 +109,12 @@ is there in the library and in the tab of a model.
 | | Mouse | Keys |
 |---|---|---|
 | Copy the path of the folder | Click on it | |
-| Change the category | The list at the right: one that is there, or a new name | In the list: ↑ ↓, Enter, Escape |
+| Change the category | The list at the right: one that is there, or a new name | C opens it, then ↑ ↓, Enter, Escape |
 | Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
 What is chosen changes together, in one step to undo. Models of several categories say how many
-there are. A model that the search hides is not changed: its category is there, and cannot be opened.
+there are. A model that is not in the list, because of the search or of the category that is looked at,
+is not changed: its category is there, and cannot be opened.
 
 The change is that of `ka categories move`: no file is moved, and it is kept in
 [`kassets.toml`](kassets-toml.md), read again first so that what was changed in it meanwhile stays.
@@ -125,7 +162,10 @@ or a texture it uses, that is saved again has a new small picture; the one befor
 - The chosen model that is taken away stays in the list, struck out, until another one is chosen. The
   line over the picture says that it is not in the folder any more, in its tab too. It is as it was
   if it comes back.
+  Its category is not changed meanwhile.
 - With several chosen, those that are taken away are not chosen any more.
+- A category comes with its first model and goes with its last one. The one that is looked at stays so
+  as long as it has a model.
 - A file that is renamed is one that leaves and another that comes: a category given to the model by
   hand stays with the old name.
 - Many at once, as when a folder is copied or a branch changed, come and go in groups, once nothing
@@ -170,8 +210,10 @@ A folder that is opened again is as it was left, at the next start of the window
 
 - its tabs in their order, the one that was shown, and the camera, the light, the sizes and the eye
   level of each;
-- the model that was chosen, the words that were looked for, the place in the list, and the widths of
-  the list and of the grid.
+- the model and the category that were chosen, the words that were looked for, the place in the list,
+  and the widths of the list and of the grid.
+
+A category that is not there any more is `All`.
 
 The window has the size it had. Its place on the screen is for the desktop to say.
 

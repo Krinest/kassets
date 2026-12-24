@@ -25,11 +25,13 @@ const CATEGORY: f32 = 170.0;
 impl Library {
     /// Those the line is about, by their numbers.
     fn on_line(&self) -> Vec<usize> {
-        match self.tabs.model() {
-            // None when its file is gone, and as long as the list is not there.
+        let models = match self.tabs.model() {
+            // None as long as the list is not there.
             Some(row) => self.rows.number_of(&row.place).into_iter().collect(),
             None => self.rows.chosen_numbers(),
-        }
+        };
+        // None when its file is gone.
+        self.rows.there(models)
     }
 
     /// The same, but for those that the search hides: nothing is changed out of sight.
@@ -144,6 +146,7 @@ impl Library {
             .compact()
             .width(px(CATEGORY))
             .searchable("Find or add a category")
+            .opened_by(&self.filing.opener)
             .disabled(self.changeable().is_empty())
             .on_choose(move |index, window, cx| {
                 // It is what is drawn: it is there.

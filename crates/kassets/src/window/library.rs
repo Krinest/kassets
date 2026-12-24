@@ -3,11 +3,13 @@
 
 mod again;
 pub mod back;
+mod column;
 mod filing;
 mod finding;
 mod following;
 mod line;
 mod listing;
+mod shelf;
 #[cfg(test)]
 mod tests;
 
@@ -18,16 +20,15 @@ use std::time::Duration;
 
 use async_channel::Receiver;
 use gpui_design_system::motion::PANEL;
-use gpui_design_system::theme::radius;
 use gpui_design_system::{
     Button, EmptyState, Icon, PulsingLabel, Skeleton, Split, Tabs, ToastStack, Type, fade,
-    forget_overlays, icon, look, palette, presence, pressable, tipped,
+    forget_overlays, icon, look, palette, presence,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext, Context, Entity, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, KeyBinding, ParentElement, PathPromptOptions, Render, Role,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, actions, div, px,
+    AnyElement, AnyWindowHandle, App, AppContext, Context, Entity, FocusHandle, InteractiveElement,
+    IntoElement, KeyBinding, ParentElement, PathPromptOptions, Render, SharedString, Styled,
+    Subscription, Window, actions, div, px,
 };
 use kassets_core::folder::Models;
 use kassets_core::state::FolderState;
@@ -36,6 +37,7 @@ use kassets_render::{Loaded, Loader};
 
 use self::again::Again;
 use self::back::{Back, Keeper};
+use self::column::{Column, HEAD};
 use self::filing::Filing;
 use self::finding::{Find, Finding};
 use self::following::Following;
@@ -81,6 +83,8 @@ pub struct Library {
     openings: u64,
     finding: Finding,
     filing: Filing,
+    /// The categories, at the left of the list.
+    column: Column,
     toasts: Entity<ToastStack>,
     /// How many models there are in the list.
     count: Entity<PulsingLabel>,
@@ -231,6 +235,7 @@ impl Library {
             openings: 0,
             finding: Finding::new(window, cx),
             filing: Filing::default(),
+            column: Column::new(cx),
             toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
             is_used: false,
@@ -314,6 +319,7 @@ impl Library {
         }
         self.finding.leave();
         self.filing.leave();
+        self.column.leave();
         self.back.leave();
         self.list.back_to_the_top();
         self.is_used = false;
@@ -407,12 +413,13 @@ impl Library {
             return;
         };
         open.is_whole = true;
-        if let Some(pictures) = &self.pictures {
+        if let Some(pictures) = &mut self.pictures {
             let paths = self.rows.paths().into_iter().map(|(_, path)| path);
             pictures.in_folder(&paths.collect::<Vec<_>>());
         }
         self.choose_first(true, cx);
         self.say_count(cx);
+        self.sort_shapes(cx);
         self.read_categories(cx);
         self.catch_up(cx);
         cx.notify();
@@ -709,26 +716,19 @@ impl Library {
         })
     }
 
-    /// `width` is its own from the start, also while it comes or its line moves.
-    fn column(
-        &mut self,
-        width: f32,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
+    /// The models, under the search. `width` is its own from the start, also while it comes or its
+    /// line moves.
+    fn models_pane(&mut self, width: f32, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let colors = palette(cx);
         let head = div()
             .flex_none()
             .flex()
             .items_center()
-            .justify_between()
             .gap(px(8.0))
-            .h(px(46.0))
-            .pl(px(8.0))
-            .pr(px(8.0))
-            .child(self.folder_button(window, cx))
+            .h(px(HEAD))
+            .px(px(8.0))
+            .child(div().flex_1().min_w_0().child(self.find_line()))
             .children(self.turn_button(cx));
-        let find = self.find_line();
         let nothing = self.nothing_found(cx);
         let list = if self.rows.total() == 0 {
             let line = |id: &'static str, index: usize, width, height| {
@@ -777,7 +777,6 @@ impl Library {
             .flex_col()
             .bg(colors.side)
             .child(head)
-            .child(find)
             .child(
                 div()
                     .relative()
@@ -789,21 +788,39 @@ impl Library {
             .child(presence("foot-shown", is_said, foot))
     }
 
-    /// The list and the picture, and the line between them that is dragged.
+    /// The categories, the list and the picture, and the line between these two that is dragged.
     fn panes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = palette(cx);
         // The list slides away when a tab takes its place, and is not there behind it.
         let is_library = self.tabs.is_library();
         let share = fade(("column", self.openings), is_library, PANEL, window, cx);
-        let room = f32::from(window.viewport_size().width);
+        let whole = f32::from(window.viewport_size().width);
+        let categories = widths::column(whole);
+        let room = whole - categories;
         let width = self.widths.in_window(room);
-        let column = (is_library || share > 0.0).then(|| self.column(width, window, cx));
+        let column = (is_library || share > 0.0).then(|| self.models_pane(width, cx));
         if column.is_none()
             && let Some(pictures) = &mut self.pictures
         {
             pictures.in_sight(Vec::new());
             pictures.end(window);
         }
+        let beside = column
+            .is_some()
+            .then(|| self.categories(categories, window, cx));
+        let around = div().size_full().flex().overflow_hidden().child(
+            div()
+                .id("categories")
+                .relative()
+                .flex_none()
+                .w(px(categories * share))
+                .h_full()
+                .overflow_hidden()
+                .children(beside.map(|beside| {
+                    let place = div().absolute().top_0().right_0().h_full();
+                    place.child(beside)
+                })),
+        );
         let rest = div()
             .size_full()
             .flex()
@@ -813,7 +830,7 @@ impl Library {
         if is_library && share >= 1.0 {
             let library = cx.weak_entity();
             let pane = div().size_full().overflow_hidden().bg(colors.side);
-            return Split::new("library", "Width of the list", px(self.widths.given()))
+            let split = Split::new("library", "Width of the list", px(self.widths.given()))
                 .min(px(widths::LEAST))
                 .max(px(self.widths.most(room)))
                 .usual(px(self.widths.usual(room)))
@@ -822,13 +839,16 @@ impl Library {
                 .on_resize(move |change, _, cx| {
                     // It is what is drawn: it is there.
                     let _ = library.update(cx, |this, cx| this.resize(change, cx));
-                })
-                .into_any_element();
+                });
+            let split = div().flex_1().min_w_0().h_full().child(split);
+            return around.child(split).into_any_element();
         }
         // The names are those of the kit's: what is in them stays what it was.
-        div()
+        let sliding = div()
             .id("library")
-            .size_full()
+            .flex_1()
+            .min_w_0()
+            .h_full()
             .flex()
             .overflow_hidden()
             .child(
@@ -859,8 +879,8 @@ impl Library {
                     .h_full()
                     .overflow_hidden()
                     .child(rest),
-            )
-            .into_any_element()
+            );
+        around.child(sliding).into_any_element()
     }
 
     /// The row of the tabs. It is there with the library alone too: the picture does not move down
@@ -888,60 +908,6 @@ impl Library {
             // A press, whatever the button, leaves the keyboard where it is.
             .capture_any_mouse_down(|_, window, _| window.prevent_default())
             .child(tabs.on_choose(on(Self::go)).on_close(on(Self::close)))
-    }
-
-    /// The name of the folder, which changes it.
-    fn folder_button(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = palette(cx);
-        let path = match &self.page {
-            Page::Open(open) => open.folder.as_ref().map_or(&*open.path, Folder::root),
-            _ => Path::new(""),
-        };
-        // The root of the disk has no name.
-        let name = text(path.file_name().map_or(path, Path::new));
-        let element = div()
-            .id("folder")
-            .role(Role::Button)
-            .aria_label(format!("{name}: open another folder"))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .min_w_0()
-            .h(px(30.0))
-            .px(px(9.0))
-            .rounded(radius::BUTTON)
-            .cursor_pointer()
-            .ui_text()
-            .text_size(px(13.0))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(colors.text)
-            .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx)))
-            .child(
-                icon(Icon::Folder)
-                    .flex_none()
-                    .size(px(15.0))
-                    .text_color(colors.faint),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .child(name),
-            )
-            .child(
-                icon(Icon::Choose)
-                    .flex_none()
-                    .size(px(12.0))
-                    .text_color(colors.faint),
-            );
-        let element = pressable(element, move |element, hover, pressed| {
-            let shown = hover.max(pressed);
-            element.bg(colors.hover.opacity(shown))
-        });
-        let around = div().id("folder-around").min_w_0().child(element);
-        tipped(around, "Open another folder (Ctrl O)", 30.0, window, cx)
     }
 }
 

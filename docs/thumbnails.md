@@ -14,8 +14,9 @@ reduces it. Textures are read whole, then kept up to 1024 pixels on a side.
 1. The models in sight, the last ones asked for first. A new request takes the place of the one before.
 2. The other models of the folder.
 
-One is made at a time, and the window is told when one in sight begins and when it is there. None
-starts, and the one being made waits between two steps, while the model that is looked at is read.
+One is made at a time, and the window is told when one in sight begins and when it is there, and when
+any file is seen to have no shape. None starts, and the one being made waits between two steps, while
+the model that is looked at is read.
 When a device is lost, what was asked for waits for the next one.
 
 ## The device
