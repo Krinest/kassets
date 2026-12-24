@@ -1,7 +1,8 @@
 # Models made by a script
 
-This is a design. Of it, the [writing of a GLB](#export) and the [shapes](#the-shapes) are built, without
-the language that will call them. The window is in [its mockup](mockups/scripts/README.md),
+This is a design. Of it, the [writing of a GLB](#export), [the list of the trusted
+projects](#the-list-of-the-trusted-projects) and the [shapes](#the-shapes), without the language that will
+call them, are built. The window is in [its mockup](mockups/scripts/README.md),
 which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
@@ -265,8 +266,59 @@ picture. When one is chosen, the place of the picture asks: `Run the scripts of 
   is never in the project: a folder does not say of itself that it can be trusted.
 - What comes later in this project, by `git pull` too, runs without a question. That is the price, and the
   reason for the second wall. `ka trust --remove` takes it back.
-- On the command line, a script that is named is run: naming it is asking. A command on a folder runs its
-  scripts when the project is trusted, or with `--trust` for that time only.
+- On the command line, a script that is named is run: naming it is asking, for that script and those it
+  requires, and nothing is remembered. A command on a folder runs its scripts when the project is trusted,
+  or with `--trust` for that time only.
+
+### The list of the trusted projects
+
+`kassets/trusted.toml`, in the state folder of the user (XDG), written for them alone:
+
+```toml
+version = 1
+projects = [
+  "/work/workshop",
+]
+```
+
+**What is trusted is a path**, as in other tools: the one of [the root of the project](variants.md#the-root-of-the-project),
+once every link is followed, to the letter.
+
+| | |
+|---|---|
+| A link to a trusted project | The same project |
+| A folder of a trusted project | The same project, whatever was put there, a clone of another repository too |
+| That folder, opened, when it has a `kassets.toml`, a `kassets/variants/`, a `kassets/views/` or a `.git` of its own | Another project: it is asked |
+| The folder around a trusted project | Another project. When something of Kassets comes there, it becomes the root, and it is asked |
+| A project that was moved | Asked again |
+| **Another folder that comes at the same path** | **Trusted.** What a project holds changes all the time, and nothing in it says that it is still the same one. `ka trust --remove` works on a folder that is gone |
+| A trusted path that becomes a link | What it leads to is asked |
+| Another case on a disk that does not mind it, a second mount | Another path: it is asked |
+
+**Some projects are never remembered**, and it is said why. They can still be run once, with `--trust` or by
+the name of a script:
+
+- the home folder, and what holds it, `/` among them: all that is ever downloaded would be trusted. One
+  `kassets.toml` left in the home is enough to make it the root of a folder in it;
+- a folder where every user writes and removes only what is theirs, as `/tmp`;
+- a path that is not UTF-8: a text that stands for it could stand for another one;
+- a project that holds the state folder of the user: it could have brought the list with it.
+
+**Every doubt answers no.** When the list is not whole, is larger than 1 MiB, cannot be read, is a link,
+belongs to another user, can be written by others, or is of another version, nobody is trusted, and it is
+said. A yes sets a damaged list aside (`trusted.toml.damaged`) and starts a new one. In the other cases the
+yes is refused. Without a `HOME`, there is no list.
+
+It is written whole or not at all, by one Kassets at a time. On a disk that has no lock, it is not written:
+a removal could be lost.
+
+**What it does not close.** Who sets the environment of the user, or writes in their files, already runs
+what they want. A folder that comes with a state folder beside the project, and a file that sets
+`XDG_STATE_HOME` to it for another tool, is that: the tool asked before it took that file.
+
+In the code, `Trust` of `kassets-core` holds the list. What runs a script takes a `Runnable`, which only that
+module makes: from a trusted project, from `--trust`, or from the name typed on the command line. So the
+check cannot be forgotten.
 
 ### What it can reach
 

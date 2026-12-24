@@ -17,7 +17,7 @@ pub const ON_LEFT: (f32, f32) = (499.0, 200.0);
 pub const ON_RIGHT: (f32, f32) = (1001.0, 200.0);
 
 /// The sides of a box, each with its own corners.
-fn a_box(material: usize, side: f32) -> Mesh {
+pub fn a_box(material: usize, side: f32) -> Mesh {
     let mut surface = Surface {
         material: Some(material),
         ..Surface::default()
@@ -185,6 +185,8 @@ fn a_model_that_is_not_cut_does_not_move(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_part_chosen_in_the_list_is_outlined_in_the_view(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_boxes(cx);
+    // The controls that come do not reach the row under the pointer.
+    cx.simulate_resize(around(1900.0, 600.0));
     press("p", &mut cx);
     let before = screen.picture();
     // It is behind the side of the box that holds it.
