@@ -95,6 +95,12 @@ know nothing else of a file.
 - A picture that a model does not name rightly is looked for by its name, never guessed:
   [`textures.md`](textures.md).
 
+## The changes of a model
+
+What is changed is data of its own, in `kassets-core`: the differences only, by the names of the
+parts. The model is never copied nor modified. The renderer, the window and the command line read the
+same one: see [`changes.md`](changes.md).
+
 ## Stack
 
 - Rust 2024. Three crates: `kassets-core` (reading, model, variants, checks: no GPU, no window),
