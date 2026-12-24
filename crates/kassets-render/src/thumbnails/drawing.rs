@@ -22,9 +22,9 @@ use kassets_script::ScriptErrorKind;
 
 use super::{HEIGHT, Made, Maker, Reason, Thumbnail, WIDTH};
 use crate::gpu::until;
-use crate::script::{How, Who};
+use crate::script::{Given, How, Who};
 use crate::{
-    COLOR_FORMAT, Camera, Error, Picture, Prepared, Renderer, Request, Scripts, Unread, View,
+    COLOR_FORMAT, Camera, Error, Picture, Prepared, Renderer, Request, Scripts, Unread, View, With,
 };
 
 /// The longest side a texture is kept at. A tile shows most of the model, and a part of a texture
@@ -125,16 +125,22 @@ impl Maker for Drawing {
         let mut sources = Sources::default();
         // In the size its file says: the picture of a model that is corrected is the same, and is not
         // to be made again.
+        let with = With {
+            detail: Detail::Light,
+            ..With::default()
+        };
         let how = How {
             who: Who::Small,
-            detail: Detail::Light,
+            with: &with,
         };
         let read = (self.scripts).read(folder, path, &self.limits, how, &mut sources, go_on);
         let Some(read) = read else {
             return Made::GivenUp;
         };
-        let (reading, textures) = match read {
-            Ok(read) => read,
+        let Given {
+            reading, textures, ..
+        } = match read {
+            Ok(given) => given,
             Err(Unread::Untrusted(_)) => {
                 return Made::NotRun("it is a script that was not run".to_owned());
             }

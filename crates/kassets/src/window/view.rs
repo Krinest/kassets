@@ -6,6 +6,7 @@ mod keeping;
 mod kept;
 mod panel;
 mod running;
+mod setting;
 mod stacking;
 mod texturing;
 
@@ -50,6 +51,7 @@ use panel::Panel;
 pub use running::RUN_LATE;
 pub use running::{RunScripts, StopRun};
 use running::{Running, Stale};
+use setting::Deciding;
 use stacking::Stacking;
 use texturing::Texturing;
 pub use texturing::Trouble;
@@ -91,6 +93,8 @@ pub struct ModelView {
     shown: Option<Model>,
     /// What was read last and is on its way to the card.
     coming: Option<Coming>,
+    /// The one of the same file that a hand asked for since: what is on its way is shown first.
+    after: Option<Model>,
     /// What was chosen last, until it is shown or cannot be.
     waiting: Option<Waiting>,
     /// Its name, which is still read while the words go away.
@@ -121,6 +125,7 @@ pub struct ModelView {
     /// What is tried on the models of the folder.
     pub trials: Trials,
     panel: Panel,
+    deciding: Deciding,
     changing: Changing,
     stacking: Stacking,
     waits: Waits,
@@ -191,6 +196,7 @@ impl ModelView {
             folder: None,
             shown: None,
             coming: None,
+            after: None,
             waiting: None,
             name: SharedString::default(),
             page: None,
@@ -208,6 +214,7 @@ impl ModelView {
             parts: Parts::default(),
             trials: Trials::default(),
             panel: Panel::new(window, cx),
+            deciding: Deciding::new(cx),
             changing: Changing::new(cx),
             stacking: Stacking::new(cx),
             waits: Waits::default(),
@@ -262,6 +269,7 @@ impl ModelView {
     pub fn turn_to(&mut self, tab: Id, pose: Pose) {
         // What is on its way was for the tab before.
         self.coming = None;
+        self.after = None;
         self.is_new = false;
         // Its own picture may still be there.
         self.next = (tab != self.tab).then_some((tab, pose));
@@ -308,6 +316,8 @@ impl ModelView {
         if let Some(coming) = &mut self.coming {
             coming.is_last = false;
         }
+        self.after = None;
+        self.deciding.leave();
         self.measure(&name, cx);
         self.name = name;
         self.is_gone = false;
@@ -346,14 +356,19 @@ impl ModelView {
         let Some(bounds) = (*model.ready).as_ref().bounds else {
             return self.tell(Page::nothing(&model), cx);
         };
-        if self.shown.as_ref().map(Model::id) == Some(model.id()) {
+        let is_same = |coming: &Coming| coming.model.file == model.file;
+        self.after = None;
+        if self.trials.is_choosing() && self.coming.as_ref().is_some_and(is_same) {
+            // Each shape of a hand that goes on is seen, or none would be.
+            self.after = Some(model);
+        } else if self.shown.as_ref().map(Model::id) == Some(model.id()) {
             // It was left, then chosen again, or it is in both tabs.
             self.coming = None;
             self.waiting = None;
             self.is_new = false;
             self.is_gone = false;
             self.arrive(true, cx);
-            self.frame(bounds, &model.file);
+            self.frame(bounds, &model.file, false);
             cx.notify();
         } else {
             self.measure(&model.name, cx);
@@ -365,12 +380,14 @@ impl ModelView {
         self.advance(cx);
     }
 
-    /// Frames the model that is there from now on, if it is not the one the pose is of.
-    fn frame(&mut self, bounds: Bounds3, file: &SharedString) {
+    /// Frames the model that is there from now on, if it is not the one the pose is of. A hand that
+    /// changes its settings keeps what it looks at.
+    fn frame(&mut self, bounds: Bounds3, file: &SharedString, is_by_hand: bool) {
         if self.is_new {
             self.pose.show(bounds);
         } else if *self.pose.bounds() != bounds {
             match self.pose.file == *file {
+                true if is_by_hand => self.pose.hold(bounds),
                 true => self.pose.reshape(bounds),
                 false => self.pose.show(bounds),
             }
@@ -412,6 +429,7 @@ impl ModelView {
     fn empty(&mut self, cx: &mut Context<Self>) {
         self.shown = None;
         self.coming = None;
+        self.after = None;
         self.waiting = None;
         self.page = None;
         self.is_gone = false;
@@ -460,6 +478,8 @@ impl ModelView {
         } else if let Some(Coming { model, is_last }) = self.coming.take() {
             card.show(model.id(), cx);
             let before = self.shown.take().filter(|shown| shown.file == model.file);
+            let is_other = |it: &Model| it.settings.with != model.settings.with;
+            let is_by_hand = before.as_ref().is_some_and(is_other);
             if let Some(before) = &before {
                 // The last model of a script is shown again when the next one is wrong.
                 if before.id() != model.id() {
@@ -471,7 +491,7 @@ impl ModelView {
             }
             self.arrive(false, cx);
             if let Some(bounds) = bounds {
-                self.frame(bounds, &model.file);
+                self.frame(bounds, &model.file, is_by_hand);
             }
             self.parts.show(model.parts.clone(), before.is_some());
             (self.trials).show(&model.file, &model.opened, &model.parts);
@@ -501,6 +521,11 @@ impl ModelView {
                 }
             }
             cx.notify();
+            if let Some(model) = self.after.take() {
+                let is_last = true;
+                self.coming = Some(Coming { model, is_last });
+                self.advance(cx);
+            }
         }
     }
 
@@ -630,6 +655,7 @@ impl ModelView {
     pub fn is_typed(&self, window: &Window, cx: &App) -> bool {
         self.fields.contains_focused(window, cx)
             || self.panel.is_typed(window, cx)
+            || self.deciding.is_typed(window, cx)
             || self.changing.is_typed(window, cx)
             || self.texturing.is_typed(window, cx)
     }
@@ -864,6 +890,9 @@ impl Render for ModelView {
         }
         let is_held = self.hand.is_holding();
         self.trials.settle();
+        if !self.trials.is_choosing() && !self.comparing.is_on() {
+            self.pose.step_back(moment(cx));
+        }
         let is_outlined = self.parts.on().is_some() && !self.changing.is_judged;
         self.outlined.1 = fade("outlined", is_outlined, HOVER, window, cx);
         let is_pointed = self.point(window);

@@ -1,0 +1,367 @@
+//! The model of a script with what is seen of its settings. The view says what that is after each
+//! gesture, and the script runs again when it is not what the model was asked with: a value under a
+//! hand, a variant that is pointed at, a step back, the model as it was opened.
+
+use std::collections::{BTreeSet, HashMap};
+use std::mem;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui_kit::{App, AppContext, AsyncApp, Context, RenderImage, SharedString, Task};
+use kassets_core::changes::{Changes, Looks, Target, lost_but};
+use kassets_core::scripts::is_script;
+use kassets_core::solids::Detail;
+use kassets_core::{Folder, Limits};
+use kassets_render::{Portrait, Scripts, Unread, With};
+use kassets_script::Sleeping;
+
+use super::Library;
+use super::again::Asked;
+use crate::window::card::Ready;
+use crate::window::pictures;
+
+/// What runs for nobody who looks waits so long before it tries again, and so many times.
+const PAUSE: Duration = Duration::from_millis(300);
+const TRIES: usize = 40;
+
+#[derive(Default)]
+pub struct Making {
+    /// The script that was asked for last, and with what.
+    asked: Option<(PathBuf, With)>,
+    /// It is not run before its trial is there: it would run twice.
+    is_due: bool,
+    /// Why it gives nothing with what was tried on it, while it runs as it is written.
+    refused: Option<Unread>,
+    /// The small pictures wait for the hand.
+    is_held: bool,
+    /// Goes up when a script is saved: what was made before is of another text.
+    texts: u64,
+    sleeping: HashMap<SharedString, Sleeping>,
+    /// The parts that are being looked for, one model at a time.
+    looking: Option<Task<()>>,
+    /// What they were last looked for in.
+    looked: Option<Looked>,
+}
+
+/// A model, by its number, and what was said of its parts.
+#[derive(Clone, PartialEq)]
+struct Looked {
+    file: SharedString,
+    model: u64,
+    texts: u64,
+    waiting: Vec<Target>,
+}
+
+impl Making {
+    /// Another folder is opened.
+    pub fn leave(&mut self) {
+        *self = Self {
+            texts: self.texts + 1,
+            ..Self::default()
+        };
+    }
+
+    /// What tells a model of a script from the one before it: neither its settings nor how often it
+    /// was read.
+    pub fn texts(&self) -> u64 {
+        self.texts
+    }
+
+    /// A picture that they use changed.
+    pub fn repainted(&mut self) {
+        self.texts += 1;
+    }
+
+    /// Nothing is looked for any more.
+    #[cfg(test)]
+    pub fn is_at_rest(&self) -> bool {
+        self.looking.is_none()
+    }
+
+    pub fn is_due(&self) -> bool {
+        self.is_due
+    }
+
+    /// A script was saved, maybe one that others use.
+    pub fn saved(&mut self) {
+        self.texts += 1;
+        self.sleeping.clear();
+        self.looking = None;
+        self.looked = None;
+    }
+
+    /// The model is read again whatever was wrong.
+    pub fn ask(&mut self, path: &Path, with: &With) {
+        self.asked = Some((path.to_owned(), with.clone()));
+        self.is_due = false;
+        self.refused = None;
+    }
+
+    /// Another model is asked for, which has to wait for its trial.
+    pub fn wait(&mut self) {
+        self.asked = None;
+        self.is_due = true;
+        self.refused = None;
+    }
+
+    pub fn take_refused(&mut self) -> Option<Unread> {
+        self.refused.take()
+    }
+}
+
+impl Library {
+    /// What the model of the tab that is shown has to be made with.
+    pub(super) fn with(&self, path: &Path, cx: &App) -> With {
+        let Some(file) = self.file_of(path).filter(|_| is_script(path)) else {
+            return With::default();
+        };
+        let view = self.view.read(cx);
+        if view.shown().is_some_and(|shown| shown.file == file) {
+            return view.with();
+        }
+        let worn = view.trials.variants.worn(&file);
+        let changes = view.trials.of(&worn);
+        With {
+            kept: changes
+                .map(|changes| changes.choices().clone())
+                .unwrap_or_default(),
+            detail: Detail::Fine,
+        }
+    }
+
+    /// Asks the loader for the model that is wanted, or waits for what was tried on it.
+    pub(super) fn ask_loader(&mut self, cx: &App) {
+        let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
+            return;
+        };
+        let path = row.place.path.clone();
+        if is_script(&path) && self.awaits_trial() {
+            self.loader.leave();
+            return self.making.wait();
+        }
+        let with = self.with(&path, cx);
+        self.loader.ask(folder, &path, &with);
+        self.making.ask(&path, &with);
+    }
+
+    /// The trial is there, or is too late.
+    pub(super) fn ask_if_due(&mut self, cx: &App) {
+        if self.making.is_due() && !self.awaits_trial() {
+            self.ask_loader(cx);
+        }
+    }
+
+    /// The view was changed: the script that is looked at runs with what is seen of it now.
+    pub(super) fn follow_settings(&mut self, cx: &mut Context<Self>) {
+        self.rest(cx);
+        if self.is_used || !self.is_used {
+            return;
+        }
+        let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
+            return;
+        };
+        let path = row.place.path.clone();
+        let Some((asked, before)) = &self.making.asked else {
+            return;
+        };
+        // Another tab may have been shown just now, and not be asked for yet.
+        if *asked != path || !is_script(&path) {
+            return;
+        }
+        let with = self.with(&path, cx);
+        if *before == with {
+            return;
+        }
+        self.loader.follow(folder, &path, &with);
+        self.making.ask(&path, &with);
+        if let Some(pictures) = &mut self.pictures {
+            pictures.wait();
+        }
+        // One that runs already goes on, and so does what is said of it.
+        if !self.is_awaiting() {
+            self.again.asked = Some(Asked::Changed);
+            self.tell_run(&path, cx);
+        }
+    }
+
+    /// The small pictures go on once nothing is made for who looks, and no hand is on a setting.
+    pub(super) fn pictures_go_on(&mut self, cx: &App) {
+        self.making.is_held = self.view.read(cx).trials.is_choosing();
+        if !self.making.is_held
+            && let Some(pictures) = &mut self.pictures
+        {
+            pictures.go_on();
+        }
+    }
+
+    /// What waited for the hand.
+    fn rest(&mut self, cx: &mut Context<Self>) {
+        if self.view.read(cx).trials.is_choosing() || self.is_awaiting() {
+            return;
+        }
+        if mem::take(&mut self.making.is_held) {
+            self.pictures_go_on(cx);
+        }
+        self.look_for_parts(cx);
+    }
+
+    /// The script gives nothing with what was tried on it, and no model of it is known: it is run as
+    /// it is written, for there to be something to go back from. Whether it is.
+    pub(super) fn ask_as_written(&mut self, error: &Unread, cx: &mut Context<Self>) -> bool {
+        let is_tried = matches!(&self.making.asked, Some((_, with)) if !with.kept.is_empty());
+        if !is_tried || self.making.refused.is_some() || !matches!(error, Unread::Script(_)) {
+            return false;
+        }
+        let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
+            return false;
+        };
+        let path = row.place.path.clone();
+        self.loader.ask(folder, &path, &With::default());
+        self.making.refused = Some(error.clone());
+        self.again.asked = Some(Asked::Chosen);
+        self.tell_run(&path, cx);
+        true
+    }
+
+    /// Finds which of the changed parts that are not in the picture are gone. The settings may only
+    /// have taken them away: nothing is said of these.
+    fn look_for_parts(&mut self, cx: &mut Context<Self>) {
+        if self.making.looking.is_some() {
+            return;
+        }
+        let view = self.view.read(cx);
+        let Some(shown) = view.shown().filter(|it| is_script(Path::new(&*it.file))) else {
+            return;
+        };
+        let looked = Looked {
+            file: shown.file.clone(),
+            model: shown.id(),
+            texts: self.making.texts,
+            waiting: view.trials.waiting().to_vec(),
+        };
+        if self.making.looked.as_ref() == Some(&looked) {
+            return;
+        }
+        let model = self.kept.known().find(|(file, _)| **file == looked.file);
+        let (Some(model), Some(folder)) = (model.map(|it| it.1.to_owned()), self.folder()) else {
+            return;
+        };
+        let folder = folder.clone();
+        let (places, with) = (shown.opened.places().clone(), shown.settings.with.clone());
+        // What is seen comes first: the rest is where the script may be run to find a part.
+        let trials = &view.trials;
+        let mut all: Vec<Changes> = trials.seen().cloned().into_iter().collect();
+        all.extend(trials.every(&looked.file).cloned());
+        let scripts = self.loader.scripts().clone();
+        let sleeping = self.making.sleeping.remove(&looked.file);
+        let mut sleeping = sleeping.unwrap_or_default();
+        self.making.looked = Some(looked.clone());
+        let task = cx.spawn(async move |library, cx| {
+            // The light one may lack parts that the script gives.
+            if with.detail == Detail::Fine {
+                sleeping.saw(&with.kept, &places);
+            }
+            let mut lost = None;
+            if looked.waiting.is_empty() {
+                lost = Some(BTreeSet::new());
+            }
+            for _ in 0..TRIES {
+                if lost.is_some() {
+                    break;
+                }
+                let (scripts, folder, model) = (scripts.clone(), folder.clone(), model.clone());
+                let (places, all) = (places.clone(), all.clone());
+                let look = cx.background_spawn(async move {
+                    let known = scripts.known_for(&folder, &model, &mut sleeping, &places, &all);
+                    let lost = known.map(|known| {
+                        let seen: Vec<&Changes> = all.iter().take(1).collect();
+                        let lost = lost_but(&places, &known, &seen);
+                        let parts = lost.iter().flat_map(|lost| lost.set.values());
+                        let parts = parts.flat_map(|set| set.iter().map(|(part, _)| part.clone()));
+                        parts.collect::<BTreeSet<Target>>()
+                    });
+                    (sleeping, lost)
+                });
+                (sleeping, lost) = look.await;
+                if lost.is_none() {
+                    cx.background_executor().timer(PAUSE).await;
+                }
+            }
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| {
+                library.making.looking = None;
+                (library.making.sleeping).insert(looked.file.clone(), sleeping);
+                library.view.update(cx, |view, cx| {
+                    view.say_lost(looked.file, lost.unwrap_or_default(), cx);
+                });
+                // Something else may be shown since.
+                library.rest(cx);
+            });
+        });
+        self.making.looking = Some(task);
+    }
+}
+
+/// A picture, or why there is none.
+type Drawn = Result<Option<Arc<RenderImage>>, String>;
+
+/// What draws a model away from the window, from its file.
+#[derive(Clone)]
+pub struct Artist {
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+    pub folder: Folder,
+    pub scripts: Scripts,
+}
+
+impl Artist {
+    /// The model that is shown, that much smaller. None when there is nothing to see of it.
+    pub async fn draw(
+        &self,
+        ready: Ready,
+        looks: Arc<Looks>,
+        smaller: u32,
+        cx: &AsyncApp,
+    ) -> Drawn {
+        let artist = self.clone();
+        let drawn = cx.background_spawn(async move {
+            let drawn = artist.portrait().draw((*ready).as_ref(), &looks);
+            drawn.map(|picture| pictures::reduced(&picture, smaller).map(Arc::new))
+        });
+        drawn.await
+    }
+
+    /// The same from its file, for one that is not shown, or not with these settings. A script lets
+    /// the one that is looked at go first.
+    pub async fn read(
+        &self,
+        model: &Path,
+        changes: &Changes,
+        smaller: u32,
+        cx: &AsyncApp,
+    ) -> Drawn {
+        for _ in 0..TRIES {
+            let (artist, model, changes) = (self.clone(), model.to_owned(), changes.clone());
+            let drawn = cx.background_spawn(async move {
+                let drawn = artist.portrait().read(&model, &changes, &artist.scripts)?;
+                let small = |picture| pictures::reduced(&picture, smaller).map(Arc::new);
+                Some(drawn.map(small))
+            });
+            match drawn.await {
+                Some(drawn) => return drawn,
+                None => cx.background_executor().timer(PAUSE).await,
+            }
+        }
+        Err("other scripts have to run first".to_owned())
+    }
+
+    fn portrait(&self) -> Portrait<'_> {
+        Portrait {
+            device: &self.device,
+            queue: &self.queue,
+            folder: &self.folder,
+            limits: Limits::default(),
+        }
+    }
+}

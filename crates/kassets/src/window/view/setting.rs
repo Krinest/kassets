@@ -1,0 +1,610 @@
+//! The settings of a script, over the list of the parts: a control for each. What they say is tried,
+//! as the changes of a part are, and the model follows the hand. The panel has room for them or for
+//! the part that is chosen, never for both.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use gpui_design_system::motion::{HOVER, PANEL};
+use gpui_design_system::{
+    Button, FollowFocus, Icon, Menu, NumberChange, NumberField, ScrollArea, Segmented, Select,
+    SelectOption, Slider, Switch, Tooltip, Type, fade, hoverable, icon, look, palette, presence,
+    space,
+};
+use gpui_kit::{
+    AnyElement, App, AppContext, Context, Div, ElementId, Entity, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window, div, px, radians,
+};
+use kassets_core::changes::Choices;
+use kassets_core::solids::Detail;
+use kassets_render::With;
+use kassets_script::{Given, Setting};
+
+use super::ModelView;
+use super::changing::ink;
+use super::history::FOOT;
+use super::panel::{HEAD, ROW};
+use crate::output::shown;
+use crate::window::settings::{Control, LINE, Line, Number, Settings, control, title, value};
+
+/// The height of their title.
+const TITLE: f32 = 36.0;
+/// The width of a name, and of the field of a number.
+const LABEL: f32 = 76.0;
+const FIELD: f32 = 118.0;
+/// The line of the detail, apart from the others.
+const DETAIL: f32 = 48.0;
+/// The least height they scroll in, and what they leave to the parts: so much, or this share.
+const LEAST: f32 = 150.0;
+const PARTS: f32 = 96.0;
+const PARTS_SHARE: f32 = 0.27;
+/// How far out of sight the lines are drawn, for the next stops of the keyboard to be there.
+const AROUND: f32 = 3.0 * LINE;
+/// What is left of a setting that changes nothing for now.
+const IDLE: f32 = 0.42;
+/// Past so many words, a choice is searched.
+const SEARCHED: usize = 8;
+
+/// The key of the menu, and of its entry.
+const MENU: &str = "settings-menu";
+
+pub struct Deciding {
+    /// Of their title.
+    title: FocusHandle,
+    /// Around the controls.
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+    menu: Entity<Menu>,
+    /// Folded by hand: they are also as long as a part is chosen.
+    is_shut: bool,
+    /// How the model is made to be looked at. It is of no trial.
+    detail: Detail,
+    /// Of the lines that are drawn: around each, and of its menu.
+    lines: HashMap<usize, (FocusHandle, FocusHandle)>,
+    /// How many are changed, said while it goes away.
+    changed: usize,
+}
+
+impl Deciding {
+    pub fn new(cx: &mut Context<ModelView>) -> Self {
+        let view = cx.weak_entity();
+        let menu = cx.new(|cx| {
+            Menu::new(MENU, "More for the settings", cx).entry(
+                "settings-as-written",
+                "As written",
+                Some(Icon::Lucide("rotate-ccw")),
+                move |_, cx| {
+                    // The view may be closed.
+                    let _ = view.update(cx, |view, cx| {
+                        view.trials.all_as_written();
+                        cx.notify();
+                    });
+                },
+            )
+        });
+        Self {
+            title: cx.focus_handle().tab_stop(true),
+            focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            menu,
+            is_shut: false,
+            detail: Detail::Fine,
+            lines: HashMap::new(),
+            changed: 0,
+        }
+    }
+
+    pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+
+    /// Whether the keyboard writes in one of them.
+    pub fn is_typed(&self, window: &Window, cx: &App) -> bool {
+        // The context of every field of GPUI Kit.
+        let is_field = || window.context_stack().iter().any(|it| it.contains("Input"));
+        self.has_keys(window, cx) && is_field()
+    }
+
+    /// Another model is asked for: the detail is never kept.
+    pub fn leave(&mut self) {
+        self.detail = self.detail;
+    }
+}
+
+impl ModelView {
+    /// What the script of the model that is shown has to be run with for what is seen of it: with
+    /// what is tried or pointed at, or as it is written while the model is compared with that.
+    pub fn with(&self) -> With {
+        let kept = match self.comparing.is_on() {
+            true => Choices::default(),
+            false => self.trials.choices(),
+        };
+        With {
+            kept,
+            detail: self.deciding.detail,
+        }
+    }
+
+    fn are_settings_open(&self) -> bool {
+        !self.deciding.is_shut
+    }
+
+    /// Unfolding them lets go of the part: there is no room for both.
+    fn turn_settings(&mut self, is_open: bool, cx: &mut Context<Self>) {
+        self.deciding.is_shut = !is_open;
+        if is_open {
+            self.parts.clear();
+            self.shut_textures(cx);
+        }
+        cx.notify();
+    }
+
+    /// What a control says. The model follows.
+    fn choose_setting(&mut self, name: &str, to: Given, is_done: bool, cx: &mut Context<Self>) {
+        // The control may be of the model before.
+        let Some(settings) = self.shown.as_ref().map(|shown| shown.settings.clone()) else {
+            return;
+        };
+        self.trials.choose(&settings.chosen, name, to, is_done);
+        cx.notify();
+    }
+
+    fn choose_detail(&mut self, detail: Detail, cx: &mut Context<Self>) {
+        self.deciding.detail = detail;
+        cx.notify();
+    }
+
+    /// Over the list of the parts. None for a model that has none.
+    pub(super) fn settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
+        let settings = self.shown.as_ref()?.settings.clone();
+        if settings.chosen.is_empty() {
+            return None;
+        }
+        let colors = palette(cx);
+        let is_open = self.are_settings_open();
+        if !is_open && self.deciding.has_keys(window, cx) {
+            self.panel.focus(window, cx);
+        }
+        let height = self.settings_height(&settings);
+        let body = self.setting_lines(&settings, height, window, cx);
+        let block = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .border_b_1()
+            .border_color(colors.line)
+            .ui_text()
+            .text_color(colors.text)
+            .child(self.settings_title(is_open, window, cx))
+            .child(presence("settings-body", is_open, body));
+        Some(block)
+    }
+
+    /// They take what they need, and leave some rows to the parts.
+    fn settings_height(&self, settings: &Settings) -> f32 {
+        let room = f32::from(self.hand.picture.size.height) - HEAD - FOOT;
+        let parts = self.parts.rows().len() as f32 * ROW + 12.0;
+        let left = parts.min(PARTS.max(room * PARTS_SHARE));
+        (settings.height + DETAIL).min(LEAST.max(room - TITLE - left))
+    }
+
+    fn settings_title(
+        &mut self,
+        is_open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let colors = palette(cx);
+        let choices = self.trials.choices();
+        let count = choices.len();
+        if count > 0 {
+            self.deciding.changed = count;
+        }
+        let there = fade("settings-changed-there", count > 0, HOVER, window, cx);
+        let is_unkept = choices != self.trials.kept_choices();
+        let dotted = fade("settings-dot-there", is_unkept, HOVER, window, cx);
+        let turned = fade("settings-turned", is_open, PANEL, window, cx);
+        let changed = SharedString::from(format!("{} changed", self.deciding.changed));
+        let chevron = icon(Icon::Chevron)
+            .size(px(12.0))
+            .text_color(colors.faint)
+            .with_transformation(Transformation::rotate(radians(
+                -std::f32::consts::FRAC_PI_2 * (1.0 - turned),
+            )));
+        let line = div()
+            .id("settings")
+            .role(Role::Button)
+            .aria_label(match count {
+                0 => "Settings".into(),
+                _ => SharedString::from(format!("Settings, {changed}")),
+            })
+            .aria_expanded(is_open)
+            .track_focus(&self.deciding.title)
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(5.0))
+            .h(px(28.0))
+            .px(px(6.0))
+            .rounded(px(7.0))
+            .text_size(px(12.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .cursor_pointer()
+            .on_click(cx.listener(move |view, _, _, cx| view.turn_settings(!is_open, cx)))
+            .child(chevron)
+            .child(div().flex_1().child("Settings"))
+            .children((dotted > 0.0).then(|| dot("settings-dot".into(), dotted, cx)))
+            .children((there > 0.0).then(|| {
+                div()
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(colors.faint)
+                    .opacity(there)
+                    .child(changed)
+            }));
+        let has_keys = self.deciding.title.is_focused(window) && window.last_input_was_keyboard();
+        let ring = fade("settings-ring", has_keys, HOVER, window, cx);
+        let line = hoverable(line, move |line, hover| {
+            line.bg(colors.hover.opacity(hover))
+                .children((ring > 0.0).then(|| {
+                    let frame = div().absolute().inset_0().rounded(px(7.0));
+                    frame.border_2().border_color(colors.text.opacity(ring))
+                }))
+        });
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .h(px(TITLE))
+            .pl(px(5.0))
+            .pr(px(9.0))
+            .child(line)
+            .children((there > 0.0).then(|| {
+                div()
+                    .flex_none()
+                    .opacity(there)
+                    .child(self.deciding.menu.clone())
+            }))
+    }
+
+    /// Only the lines in sight are there, and the one that has the keyboard or is under a hand.
+    fn setting_lines(
+        &mut self,
+        settings: &Arc<Settings>,
+        height: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let scrolled = -f32::from(self.deciding.scroll.offset().y);
+        let seen = settings.between(scrolled - AROUND, scrolled + height + AROUND);
+        let mut lines = seen.to_vec();
+        let has_keys = |rank: &&usize| {
+            let line = &self.deciding.lines[*rank];
+            line.0.contains_focused(window, cx)
+        };
+        let held = self.deciding.lines.keys().find(has_keys).copied();
+        let away = held.filter(|rank| !lines.iter().any(|(_, it)| *it == Line::Setting(*rank)));
+        if let Some((top, rank)) = away.and_then(|rank| Some((settings.top_of(rank)?, rank))) {
+            let at = lines.partition_point(|(other, _)| *other < top);
+            lines.insert(at, (top, Line::Setting(rank)));
+        }
+        let (choices, kept) = (self.trials.choices(), self.trials.kept_choices());
+        let mut before = std::mem::take(&mut self.deciding.lines);
+        let mut rows = Vec::new();
+        for (top, line) in lines {
+            let row = match line {
+                Line::Group(name) => group(name, cx),
+                Line::Setting(rank) => {
+                    let handles = before
+                        .remove(&rank)
+                        .unwrap_or_else(|| (cx.focus_handle(), cx.focus_handle().tab_stop(true)));
+                    let chosen = &settings.chosen[rank];
+                    let is_read = chosen.is_read;
+                    let row = self.setting_row(
+                        (&chosen.setting, is_read),
+                        (&choices, &kept),
+                        &handles.1,
+                        window,
+                        cx,
+                    );
+                    let row = div().track_focus(&handles.0).child(row);
+                    self.deciding.lines.insert(rank, handles);
+                    row
+                }
+            };
+            rows.push(row.absolute().top(px(top)).left_0().right_0());
+        }
+        let all = div()
+            .relative()
+            .flex_none()
+            .h(px(settings.height + DETAIL))
+            .children(rows)
+            .child(
+                self.detail_row(cx)
+                    .absolute()
+                    .top(px(settings.height))
+                    .left_0()
+                    .right_0(),
+            );
+        let scroll = &self.deciding.scroll;
+        let area = ScrollArea::new("setting-lines", scroll, px(height)).fading(palette(cx).side);
+        let area = FollowFocus::new("setting-lines", scroll, area.child(all));
+        div()
+            .id("setting-lines-around")
+            .track_focus(&self.deciding.focus)
+            .h(px(height))
+            .child(area)
+            .into_any_element()
+    }
+
+    fn setting_row(
+        &self,
+        (setting, is_read): (&Setting, bool),
+        (choices, kept): (&Choices, &Choices),
+        menu: &FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let name = SharedString::from(setting.name.clone());
+        let id = |part: &str| ElementId::Name(format!("setting-{name}{part}").into());
+        let said = choices.get(&name);
+        let is_changed = false;
+        let is_unkept = said != kept.get(&name);
+        let read = fade(id("-read"), is_read, PANEL, window, cx);
+        let dotted = fade(id("-dot-there"), is_unkept, HOVER, window, cx);
+        let words = title(&name);
+        let label = match is_read || !is_read {
+            true => words.clone(),
+            false => format!("{words}, changes nothing for now").into(),
+        };
+        let tip = tip(setting, &words, is_read);
+        let control = self.setting_control(setting, (label, said), menu, cx);
+        let written = setting.written.clone();
+        let by_key = name.clone();
+        let row = div()
+            .id(id("-line"))
+            .on_key_down(cx.listener(move |view, event: &KeyDownEvent, window, cx| {
+                let pressed = &event.keystroke;
+                // In a field it takes a letter away.
+                if pressed.key == "delete"
+                    && !pressed.modifiers.modified()
+                    && !view.deciding.is_typed(window, cx)
+                {
+                    cx.stop_propagation();
+                    view.choose_setting(&by_key, written.clone(), true, cx);
+                }
+            }))
+            .relative()
+            .flex()
+            .items_center()
+            .gap(space::SM)
+            .h(px(LINE))
+            .pl(px(14.0))
+            .pr(px(14.0))
+            .children((dotted > 0.0).then(|| {
+                let dot = dot(id("-dot"), dotted, cx);
+                div()
+                    .absolute()
+                    .left(px(5.0))
+                    .top(px((LINE - 5.0) / 2.0))
+                    .child(dot)
+            }))
+            .child(
+                div()
+                    .id(id("-name"))
+                    .flex_none()
+                    .w(px(LABEL))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(12.5))
+                    .text_color(ink(is_changed, cx))
+                    .opacity(IDLE + (1.0 - IDLE) * read)
+                    .tooltip(move |_, cx| Tooltip::view(tip.clone(), cx))
+                    .child(words.clone()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .opacity(IDLE + (1.0 - IDLE) * read)
+                    .child(control),
+            )
+            .child(self.as_written_slot(setting, &words, is_changed, window, cx))
+            .test_support();
+        div().child(row)
+    }
+
+    fn setting_control(
+        &self,
+        setting: &Setting,
+        (label, said): (SharedString, Option<&Given>),
+        menu: &FocusHandle,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let name = setting.name.clone();
+        let id = SharedString::from(format!("setting-{name}"));
+        let now = value(setting, said);
+        let view = cx.weak_entity();
+        let tell = move |to: Given, is_done: bool, cx: &mut App| {
+            // The view may be closed.
+            let _ = view.update(cx, |view, cx| view.choose_setting(&name, to, is_done, cx));
+        };
+        let by_number = {
+            let tell = tell.clone();
+            move |change: NumberChange, _: &mut Window, cx: &mut App| {
+                let is_done = matches!(change, NumberChange::Done(_));
+                tell(Given::Number(change.value()), is_done, cx);
+            }
+        };
+        let number = |given: &Given| match given {
+            Given::Number(number) => *number,
+            _ => 0.0,
+        };
+        let chosen = |all: &[String]| {
+            let is_it = |word: &String| now == Given::Word(word.clone());
+            all.iter().position(is_it)
+        };
+        match control(setting) {
+            Control::Slider(how) => slider(id, label, number(&now), how)
+                .mark(number(&setting.written))
+                .on_change(by_number)
+                .into_any_element(),
+            Control::Field(how) => {
+                let mut field = NumberField::new(id, label, number(&now))
+                    .step(how.step)
+                    .decimals(how.decimals)
+                    .on_change(by_number);
+                if let Some(min) = how.min {
+                    field = field.min(min);
+                }
+                if let Some(max) = how.max {
+                    field = field.max(max);
+                }
+                if let Some(unit) = how.unit.beside() {
+                    field = field.unit(unit);
+                }
+                div().w(px(FIELD)).child(field).into_any_element()
+            }
+            Control::Switch => {
+                let is_on = now == Given::Switch(true);
+                Switch::new(id, is_on, label)
+                    .on_click(move |_, _, cx| tell(Given::Switch(!is_on), true, cx))
+                    .into_any_element()
+            }
+            Control::Words(all) => {
+                let options = all.iter().map(|word| (word.clone(), shown(word)));
+                let at = chosen(&all);
+                Segmented::optional(id, label, options, at)
+                    .on_choose(move |at, _, cx| tell(Given::Word(all[at].clone()), true, cx))
+                    .into_any_element()
+            }
+            Control::Menu(all) => {
+                let options = all.iter().enumerate();
+                let options =
+                    options.map(|(at, word)| SelectOption::new(at.to_string(), shown(word)));
+                let at = chosen(&all).unwrap_or_default();
+                let mut menu = Select::new(id, options, at).compact().track_focus(menu);
+                if all.len() > SEARCHED {
+                    menu = menu.searchable(format!("Search {label}"));
+                }
+                menu.on_choose(move |at, _, cx| tell(Given::Word(all[at].clone()), true, cx))
+                    .into_any_element()
+            }
+        }
+    }
+
+    /// The arrow at the end of a line, as that of a change of a part. Its place is kept without it.
+    fn as_written_slot(
+        &self,
+        setting: &Setting,
+        words: &SharedString,
+        is_changed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let id =
+            |part: &str| ElementId::Name(format!("setting-{}-back{part}", setting.name).into());
+        let there = fade(id("-there"), is_changed, PANEL, window, cx);
+        let button = (there > 0.0).then(|| {
+            let (name, written) = (setting.name.clone(), setting.written.clone());
+            let what = format!("{words} as written (Delete)");
+            let button = Button::icon(id(""), Icon::Lucide("rotate-ccw"), what)
+                .disabled(!is_changed)
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.choose_setting(&name, written.clone(), true, cx);
+                }));
+            div().opacity(there).child(button)
+        });
+        div()
+            .flex_none()
+            .size(look().sizes.icon_button)
+            .children(button)
+    }
+
+    /// Apart, under the others: it is for the eye, and of no trial.
+    fn detail_row(&self, cx: &mut Context<Self>) -> Div {
+        const ALL: [Detail; 2] = [Detail::Fine, Detail::Light];
+        let at = ALL.iter().position(|it| *it == self.deciding.detail);
+        let words = [("fine", "Fine"), ("light", "Light")];
+        let view = cx.weak_entity();
+        let choice = Segmented::new("setting-detail:", "Detail", words, at.unwrap_or_default())
+            .on_choose(move |at, _, cx| {
+                // The view may be closed.
+                let _ = view.update(cx, |view, cx| view.choose_detail(ALL[at], cx));
+            });
+        div()
+            .mx(px(14.0))
+            .pt(px(8.0))
+            .h(px(DETAIL - 8.0))
+            .border_t_1()
+            .border_color(palette(cx).line)
+            .flex()
+            .items_center()
+            .gap(space::SM)
+            .child(
+                div()
+                    .id("setting-detail-name")
+                    .flex_none()
+                    .w(px(LABEL))
+                    .text_size(px(12.5))
+                    .text_color(palette(cx).mute)
+                    .tooltip(|_, cx| Tooltip::view("For the eye only: it is not kept".into(), cx))
+                    .child("Detail"),
+            )
+            .child(choice)
+    }
+}
+
+fn slider(id: SharedString, label: SharedString, value: f64, how: Number) -> Slider {
+    let range = how.min.unwrap_or(0.0)..=how.max.unwrap_or(0.0);
+    Slider::new(id, label, value, range).step(how.step).written(
+        move |value| how.written(value),
+        move |typed| how.read(typed),
+    )
+}
+
+/// What the name does not say: all of it, the words of the script, and why it is grey.
+fn tip(setting: &Setting, words: &SharedString, is_read: bool) -> SharedString {
+    let note = setting.note.as_deref().map(shown);
+    let idle = (!is_read).then(|| "It changes nothing with the others as they are.".to_owned());
+    let all = [Some(words.to_string()), note, idle];
+    all.into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n")
+        .into()
+}
+
+fn group(name: SharedString, cx: &App) -> Div {
+    div()
+        .px(px(14.0))
+        .pt(px(7.0))
+        .text_size(px(11.5))
+        .line_height(px(16.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(palette(cx).faint)
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .text_ellipsis()
+        .child(name)
+}
+
+/// What is not kept, as the tab says it.
+fn dot(id: ElementId, there: f32, cx: &App) -> AnyElement {
+    div()
+        .id(id)
+        .role(Role::Image)
+        .aria_label("Changed, not kept")
+        .flex_none()
+        .size(px(5.0))
+        .rounded_full()
+        .bg(palette(cx).text)
+        .opacity(there)
+        .test_support()
+        .into_any_element()
+}

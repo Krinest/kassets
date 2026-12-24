@@ -66,6 +66,7 @@ impl Library {
     }
 
     pub(super) fn stop_run(&mut self, cx: &mut Context<Self>) {
+        self.loader.follow_no_more();
         self.loader.scripts().stop();
         self.take_keys_back(cx);
     }

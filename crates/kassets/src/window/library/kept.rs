@@ -13,12 +13,12 @@ use std::time::Duration;
 
 use gpui_design_system::{Question, QuestionPicture, Toast, toast};
 use gpui_kit::{App, AppContext, Context, IntoElement, RenderImage, SharedString, Task, Window};
+use kassets_core::Folder;
 use kassets_core::changes::Changes;
-use kassets_core::changes::text::Wrong;
+use kassets_core::changes::text::{At, Wrong};
 use kassets_core::trials::{Listed, TrialError};
-use kassets_core::{Folder, Limits};
-use kassets_render::Portrait;
 
+use super::setting::Artist;
 use super::variants::Came;
 use super::written::{self, Heard, Place, Read, Written};
 use super::{Library, text};
@@ -299,6 +299,7 @@ impl Library {
 
     /// What the loader said while the trial was waited for.
     fn answered_before(&mut self, cx: &mut Context<Self>) {
+        self.ask_if_due(cx);
         if mem::take(&mut self.kept.is_answered) {
             self.answered(cx);
         }
@@ -491,10 +492,7 @@ impl Library {
         if let Some(first) = all.first()
             && self.kept.told.insert(place.name())
         {
-            let title = match all.len() {
-                1 => format!("1 change of {name} is not understood"),
-                many => format!("{many} changes of {name} are not understood"),
-            };
+            let title = title_of(name, all);
             for wrong in all {
                 let model = place.model.to_string_lossy();
                 message_line(
@@ -626,27 +624,28 @@ impl Library {
         cx.notify();
         let Some(sitter) = sitter else { return };
         let (disk, round) = (self.back.disk(), self.kept.round);
-        let scripts = self.loader.scripts().clone();
+        // What is shown says all of it.
+        let changes = changes.or_else(|| sitter.seen.is_some().then(Changes::default));
+        let artist = Artist {
+            device: sitter.device,
+            queue: sitter.queue,
+            folder,
+            scripts: self.loader.scripts().clone(),
+        };
         cx.spawn(async move |library, cx| {
-            let drawn = cx.background_spawn(async move {
-                let portrait = Portrait {
-                    device: &sitter.device,
-                    queue: &sitter.queue,
-                    folder: &folder,
-                    limits: Limits::default(),
-                };
-                let drawn = match &sitter.seen {
-                    Some((ready, looks)) => portrait.draw((**ready).as_ref(), looks),
-                    None => {
-                        // A tab that was not shown yet.
-                        let read = || disk?.read(&place?).ok().map(|it| it.changes);
-                        let changes = changes.or_else(read).unwrap_or_default();
-                        portrait.read(&model, &changes, &scripts)
-                    }
-                };
-                drawn.map(|picture| pictures::reduced(&picture, 1).map(Arc::new))
+            let changes = cx.background_spawn(async move {
+                // A tab that was not shown yet.
+                let read = || disk?.read(&place?).ok().map(|it| it.changes);
+                changes.or_else(read).unwrap_or_default()
             });
-            let drawn = drawn.await.unwrap_or_else(|error| {
+            let changes = changes.await;
+            let drawn = match sitter.seen {
+                Some(seen) if seen.choices == *changes.choices() => {
+                    artist.draw(seen.ready, seen.looks, 1, cx).await
+                }
+                _ => artist.read(&model, &changes, 1, cx).await,
+            };
+            let drawn = drawn.unwrap_or_else(|error| {
                 let what = format!("the question has no picture: {error}");
                 message_line("warning", None, None, &what);
                 None
@@ -720,6 +719,22 @@ impl Library {
         self.settled_with_the_other(&place, cx);
         self.write_trials_soon(cx);
         self.close_tab(tab, window, cx);
+    }
+}
+
+/// What is not understood, by what it is.
+fn title_of(name: &str, all: &[Wrong]) -> String {
+    let settings = all
+        .iter()
+        .filter(|wrong| !matches!(wrong.at, At::Change(_)));
+    let what = match settings.count() {
+        0 => "change",
+        many if many == all.len() => "setting",
+        _ => "line",
+    };
+    match all.len() {
+        1 => format!("1 {what} of {name} is not understood"),
+        many => format!("{many} {what}s of {name} are not understood"),
     }
 }
 

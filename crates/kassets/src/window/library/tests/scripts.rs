@@ -44,7 +44,7 @@ fn scripts(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) 
 }
 
 /// The same, opened, and its project is trusted by a click.
-fn trusted(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn trusted(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let (mut bench, folder) = scripts(files, cx);
     bench.open(&folder);
     bench.wait("the question", Bench::is_asked_to_run);
@@ -60,7 +60,7 @@ impl Bench {
     }
 
     /// What is said over the last model of a script that does not give one any more.
-    fn wrong(&self) -> Option<(String, String)> {
+    pub(super) fn wrong(&self) -> Option<(String, String)> {
         self.library.read_with(&self.cx, |library, cx| {
             let wrong = library.view.read(cx).wrong()?;
             Some((wrong.title.to_string(), wrong.what.to_string()))
@@ -68,27 +68,27 @@ impl Bench {
     }
 
     /// The width of what is in the picture.
-    fn width(&self) -> f32 {
+    pub(super) fn width(&self) -> f32 {
         self.library.read_with(&self.cx, |library, cx| {
             let model = library.view.read(cx).shown().expect("a model");
             (*model.ready).as_ref().bounds.unwrap().size().x
         })
     }
 
-    fn chosen_pieces(&self) -> Vec<kassets_render::PieceKey> {
+    pub(super) fn chosen_pieces(&self) -> Vec<kassets_render::PieceKey> {
         self.library
             .read_with(&self.cx, |library, cx| library.view.read(cx).parts.pieces())
     }
 
     /// A script is saved, and the watch says it. A run sooner than that may take it for one that
     /// changed again since: files are dated by a clock that is a little late.
-    fn save(&mut self, file: &Path, text: &str) {
+    pub(super) fn save(&mut self, file: &Path, text: &str) {
         fs::write(file, text).unwrap();
         thread::sleep(Duration::from_millis(50));
         self.changed(&saved(file));
     }
 
-    fn wait_for_width(&mut self, width: f32) {
+    pub(super) fn wait_for_width(&mut self, width: f32) {
         self.wait("the new model", |bench| {
             assert!(bench.shown().is_some() && bench.told().is_none());
             (bench.width() - width).abs() < 1e-4

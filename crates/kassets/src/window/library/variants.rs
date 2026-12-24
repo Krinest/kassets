@@ -18,17 +18,17 @@ use gpui_kit::{
     ParentElement, RenderImage, Role, SharedString, StatefulInteractiveElement, Styled, Window,
     div, px,
 };
+use kassets_core::Folder;
 use kassets_core::changes::{Changes, Looks};
+use kassets_core::scripts::is_script;
 use kassets_core::trials::TrialError;
 use kassets_core::variants::{Variant, VariantError, Variants};
-use kassets_core::{Folder, Limits};
-use kassets_render::Portrait;
 
 use super::filing::DONE;
+use super::setting::Artist;
 use super::written::{Disk, Place, Read};
 use super::{Library, kept};
 use crate::output::{message_line, shown};
-use crate::window::pictures;
 use crate::window::rows::Row;
 use crate::window::said::sentence;
 use crate::window::trials::Step;
@@ -79,7 +79,7 @@ enum Done {
 
 /// The small picture of a variant.
 struct Drawn {
-    /// Of the model it is of, as it was read.
+    /// Of the model it is of, as it was read. Of the text of a script, which gives several.
     model: u64,
     changes: Changes,
     picture: Arc<RenderImage>,
@@ -767,8 +767,13 @@ impl Library {
         let Some(sitter) = view.sitter(&file) else {
             return;
         };
-        let Some((ready, _)) = sitter.seen else {
+        let Some(seen) = sitter.seen else {
             return;
+        };
+        // Its settings make another model of it, which the changes say.
+        let model = match is_script(Path::new(&*file)) {
+            true => self.making.texts(),
+            false => model,
         };
         let variants = view.trials.variants.list(&file).iter();
         let all = [Of::opened(&file)].into_iter();
@@ -786,30 +791,35 @@ impl Library {
         if due.is_empty() {
             return;
         }
-        let (device, queue) = (sitter.device, sitter.queue);
+        let artist = Artist {
+            device: sitter.device,
+            queue: sitter.queue,
+            folder,
+            scripts: self.loader.scripts().clone(),
+        };
+        let Some(path) = self.kept.known().find(|(known, _)| **known == file) else {
+            return;
+        };
+        let path = path.1.to_owned();
         self.varying.drawing += 1;
         let (round, drawing) = (self.varying.round, self.varying.drawing);
         cx.spawn(async move |library, cx| {
             for (of, changes, looks) in due {
-                let (device, queue, folder) = (device.clone(), queue.clone(), folder.clone());
-                let ready = ready.clone();
-                let drawn = cx.background_spawn(async move {
-                    let portrait = Portrait {
-                        device: &device,
-                        queue: &queue,
-                        folder: &folder,
-                        limits: Limits::default(),
-                    };
-                    let drawn = portrait.draw((*ready).as_ref(), &looks);
-                    drawn.map(|picture| pictures::reduced(&picture, SMALLER).map(Arc::new))
-                });
-                let picture = match drawn.await {
+                let drawn = match seen.choices == *changes.choices() {
+                    true => {
+                        let (ready, looks) = (seen.ready.clone(), Arc::new(looks));
+                        artist.draw(ready, looks, SMALLER, cx).await
+                    }
+                    false => artist.read(&path, &changes, SMALLER, cx).await,
+                };
+                let picture = match drawn {
                     Ok(Some(picture)) => picture,
                     Ok(None) => continue,
                     Err(why) => {
                         let what = format!("a variant has no picture: {why}");
                         message_line("warning", None, None, &what);
-                        return;
+                        // The script of another one may be right.
+                        continue;
                     }
                 };
                 let drawn = Drawn {
