@@ -263,6 +263,8 @@ def turn(binary, folder, home, environment, sway):
     with Kassets(binary, folder, environment, MODELS) as window:
         window.model("several")
         window.key("End", "shift")
+        # The window answers no click while the last of them comes.
+        window.model("several")
         # Their category, with those there are.
         mouse.move(WIDTH - 100, TABS + LINE // 2)
         mouse.left(1)
