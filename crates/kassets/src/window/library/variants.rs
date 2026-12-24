@@ -558,7 +558,7 @@ impl Library {
         let round = self.varying.round;
         cx.spawn(async move |library, cx| {
             let done = cx.background_spawn(async move {
-                Variants::of(&folder)?.take_back(&kept, before.as_deref(), &worn)
+                Variants::of(&folder)?.take_back_kept(&kept, before.as_deref(), &worn)
             });
             let done = done.await;
             // The window may be closed.

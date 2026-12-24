@@ -330,7 +330,7 @@ impl Variants {
     /// there when it is None. So are the textures that were copied for it, unless another variant or
     /// some of the changes `worn` in the opened folder have them. A file that something else has
     /// written since is left, and nothing is done.
-    pub fn take_back(
+    pub fn take_back_kept(
         &self,
         kept: &Variant,
         before: Option<&Variant>,

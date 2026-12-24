@@ -694,7 +694,7 @@ fn a_variant_that_was_kept_is_taken_back() {
     let kept = home.keep("Wool", &wool);
     assert_eq!(kept.copied.len(), 1);
     assert_eq!(kept.copied[0].folder(), WOOL);
-    variants.take_back(&kept, None, &[]).unwrap();
+    variants.take_back_kept(&kept, None, &[]).unwrap();
     assert_eq!(home.all(), empty);
     assert!(!home.path("project/kassets").exists());
 
@@ -705,7 +705,7 @@ fn a_variant_that_was_kept_is_taken_back() {
     let blue = variants.open(&blue.file).unwrap();
     let over = variants.keep_over(&blue, &wool).unwrap();
     assert!(over.is_as(&variants.open(&over.file).unwrap()) && !over.is_as(&blue));
-    variants.take_back(&over, Some(&blue), &[]).unwrap();
+    variants.take_back_kept(&over, Some(&blue), &[]).unwrap();
     assert_eq!(home.all(), before);
 
     // What something else has written since is left, with its textures.
@@ -713,7 +713,7 @@ fn a_variant_that_was_kept_is_taken_back() {
     fs::write(home.file(&over), "mine").unwrap();
     let after = home.all();
     for before in [Some(&blue), None] {
-        let back = variants.take_back(&over, before, &[]);
+        let back = variants.take_back_kept(&over, before, &[]);
         assert!(matches!(back, Err(VariantError::Changed)), "{back:?}");
     }
     assert_eq!(home.all(), after);
@@ -730,7 +730,7 @@ fn a_copy_that_is_worn_is_not_taken_back() {
     let first = home.keep("One", &wool);
     let second = home.keep("Two", &wool);
     assert!(second.copied.is_empty());
-    variants.take_back(&first, None, &[]).unwrap();
+    variants.take_back_kept(&first, None, &[]).unwrap();
     assert!(is_there());
     variants.delete(&second).unwrap();
     fs::remove_dir_all(home.path("project").join(WOOL)).unwrap();
@@ -738,7 +738,7 @@ fn a_copy_that_is_worn_is_not_taken_back() {
     // By what is tried.
     let kept = home.keep("One", &wool);
     let tried = [kept.changes.clone()];
-    variants.take_back(&kept, None, &tried).unwrap();
+    variants.take_back_kept(&kept, None, &tried).unwrap();
     assert!(is_there());
     fs::remove_dir_all(home.path("project").join(WOOL)).unwrap();
 
@@ -746,7 +746,7 @@ fn a_copy_that_is_worn_is_not_taken_back() {
     for file in ["wool_color.png", "mine.txt"] {
         let kept = home.keep("One", &wool);
         home.place(&format!("project/{WOOL}/{file}"), "mine");
-        variants.take_back(&kept, None, &[]).unwrap();
+        variants.take_back_kept(&kept, None, &[]).unwrap();
         assert!(is_there(), "{file}");
         fs::remove_dir_all(home.path("project").join(WOOL)).unwrap();
     }
