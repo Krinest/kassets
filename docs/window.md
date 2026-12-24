@@ -297,18 +297,42 @@ A part is seen through the holes of a texture, and so is a click. A mouse that m
 while it is held is a click: past that it turns the model, or its light with Ctrl.
 
 The list comes at the right with the first part chosen, over the picture. The model does not move: the
-second click lands where the first one did. Under the list is what is chosen: its name, the objects
+second click lands where the first one did. Only a model that the list would cut
+[glides beside it](#beside-the-list). Under the list is what is chosen: its name, the objects
 it is in, its material and on how many objects of the model that one is, then [what changes
 it](#changing-a-part).
 
 Of a model of more than 24 parts, the objects come folded and the list has a search, which looks in
-the names of the objects and of the materials. Escape goes from it to the list.
+the names of the objects and of the materials. Escape goes from it to the list. When nothing is
+found, it says `“velvet” is not in chair`.
 
 Two parts of the same name are told apart as in [`changes.md`](changes.md): `leg` and `leg#2`. One
 without a name is `#1`.
 
 What is chosen is of the model that is shown. It holds when that one is saved by another tool, for the
 parts that keep their names, and goes away with another model.
+
+The chosen row that is in sight stays so when the list gets lower, for the window does or the colour
+unfolds.
+
+### Beside the list
+
+A model that is whole in the picture and that the list would cut glides to the left, no more than it
+has to. It is seen from the same side and at the same distance, or from a little further when it is
+wider than what is left. The camera does not move: the picture slides, and the model is still what it
+turns around.
+
+- It is about the box of the model, and of what is beside it with its sizes. Once it has to move, it
+  is beside the list until that one goes away: nothing shakes at the limit.
+- A model that the picture cuts already is looked at from close, and stays. So does any model when
+  nearly nothing is left of the picture.
+- `Centre` and the views put it in the middle of what is left, as in a picture of that size.
+- When the list goes away, the model comes back to where it was. Once it is turned, moved or brought
+  closer by hand, it stays where it is instead, and `Centre` puts it back in the middle. At eye level
+  it always comes back, and its distance is never changed.
+- Another part that is chosen brings out a model that was moved under the list.
+- The second of two fast clicks is for what was under the first one, even when the model leaves.
+- What is kept until the next start is the camera without the slide.
 
 ## Changing a part
 

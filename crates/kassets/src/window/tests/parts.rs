@@ -12,9 +12,9 @@ pub const LEFT_WOOD: usize = 3;
 pub const CORE: usize = 4;
 pub const RIGHT: usize = 5;
 
-/// On a side of each box, in a picture of 1200 x 400 seen from the front.
-pub const ON_LEFT: (f32, f32) = (349.0, 200.0);
-pub const ON_RIGHT: (f32, f32) = (851.0, 200.0);
+/// On a side of each box, in a picture of 1500 x 400 seen from the front.
+pub const ON_LEFT: (f32, f32) = (499.0, 200.0);
+pub const ON_RIGHT: (f32, f32) = (1001.0, 200.0);
 
 /// The sides of a box, each with its own corners.
 fn a_box(material: usize, side: f32) -> Mesh {
@@ -111,7 +111,7 @@ pub fn open_these(
 ) -> (Screen, Entity<ModelView>, VisualTestContext) {
     let (screen, view, mut cx) = open_model(model, 2, cx);
     cx.update(|_, cx| cx.set_reduce_motion(true));
-    cx.simulate_resize(around(1200.0, 400.0));
+    cx.simulate_resize(around(1500.0, 400.0));
     cx.simulate_keystrokes("2");
     settle(&mut cx);
     (screen, view, cx)
@@ -144,9 +144,9 @@ fn a_click_takes_the_most_precise_part(cx: &mut TestAppContext) {
     click_at(ON_RIGHT, none, &mut cx);
     assert_eq!(chosen(&view, &cx), [RIGHT]);
     // A click that turns the model is none.
-    cx.simulate_mouse_down(at(349.0, 200.0), MouseButton::Left, none);
-    cx.simulate_mouse_move(at(359.0, 200.0), MouseButton::Left, none);
-    cx.simulate_mouse_up(at(359.0, 200.0), MouseButton::Left, none);
+    cx.simulate_mouse_down(at(499.0, 200.0), MouseButton::Left, none);
+    cx.simulate_mouse_move(at(509.0, 200.0), MouseButton::Left, none);
+    cx.simulate_mouse_up(at(509.0, 200.0), MouseButton::Left, none);
     settle(&mut cx);
     assert_eq!(chosen(&view, &cx), [RIGHT]);
     click_at((10.0, 10.0), none, &mut cx);
@@ -154,15 +154,20 @@ fn a_click_takes_the_most_precise_part(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_model_does_not_move_when_the_panel_comes(cx: &mut TestAppContext) {
+fn a_model_that_is_not_cut_does_not_move(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_boxes(cx);
     let place = |screen: &Screen| screen.shown.borrow().as_ref().map(|(_, bounds)| *bounds);
+    let across = |cx: &VisualTestContext| {
+        let now = cx.executor().now();
+        view.read_with(cx, |view, _| view.pose.seen(now).1)
+    };
     let before = (state(&view, &cx).0, place(&screen));
     assert!(!has("parts-panel", &mut cx));
 
     click_at(ON_LEFT, Modifiers::none(), &mut cx);
     assert!(has("parts-panel", &mut cx));
     assert_eq!((state(&view, &cx).0, place(&screen)), before);
+    assert_eq!(across(&cx), 0.0);
     // The second click lands where the first one did.
     click_at(ON_LEFT, Modifiers::none(), &mut cx);
     assert_eq!(chosen(&view, &cx), [LEFT]);

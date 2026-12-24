@@ -2,6 +2,7 @@
 //! ones: they are drawn by a device of their own, in textures of the format of the window's.
 
 mod changes;
+mod glide;
 mod parts;
 
 use std::cell::{Cell, RefCell};

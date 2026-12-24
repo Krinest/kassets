@@ -307,7 +307,8 @@ impl Hand {
         let from_middle = event.position - self.picture.center();
         let height = f32::from(self.picture.size.height).max(1.0);
         let toward = [
-            f32::from(from_middle.x) / height,
+            // From the middle of what the camera sees.
+            f32::from(from_middle.x) / height - pose.across(at.now),
             -f32::from(from_middle.y) / height,
         ];
         let (steps, is_smooth) = match event.delta {
