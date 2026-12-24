@@ -37,6 +37,7 @@ and under which licence. `tools/private-check.sh` refuses one that is not listed
 | `crates/kassets-render/tests/images/kept/chosen.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/chosen-base.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/dressed.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
+| `crates/kassets-render/tests/images/kept/exported.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/layered.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/materials.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/scene.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |

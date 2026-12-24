@@ -10,8 +10,9 @@ use serde_json::Value;
 use super::WriteError;
 use crate::project;
 
-/// What the `generator` of a file written here says.
-pub(super) const GENERATOR: &str = "Kassets";
+/// What the `generator` of a file written here says. The reader looks at it too: an object that shows
+/// nothing is a point there, and may be anything in the file of another tool.
+pub(crate) const GENERATOR: &str = "Kassets";
 
 /// No JSON written here is near this long.
 const LONGEST_JSON: u32 = 256 << 20;

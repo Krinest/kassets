@@ -299,7 +299,7 @@ impl Reader<'_> {
             let what = "the meshes of the file are on no object: they are not shown";
             self.findings.add(FindingKind::Damaged, "Geometry", what);
         }
-        let parts = tree(raw).map_err(|part| {
+        let parts = tree(raw, false).map_err(|part| {
             let what = "its place is not a number, or is far too large";
             Problem::damaged(place("Model", &origin[part].element), what)
         })?;

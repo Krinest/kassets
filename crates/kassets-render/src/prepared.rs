@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
+use kassets_core::coordinates::Coordinates;
 use kassets_core::glam::{Mat2, Mat3, Mat4, Vec2, Vec3};
 use kassets_core::model::{
     Bounds, Channel, Map, Material, Part, Surface, Texture, TextureSource, Transparency, Wrap,
@@ -21,7 +22,7 @@ pub(crate) const VERTEX_FLOATS: usize = 14;
 /// number of the first of those -1 for a mirrored part. The last number of the two others is for each
 /// piece: [`LENGTH`] and [`FIRST_FACE`].
 pub(crate) const PLACE_FLOATS: usize = 24;
-/// How long one of the coordinates of a piece is, as [`Coordinates::told`] says it.
+/// How long one of the coordinates of a piece is, as [`told`] says it.
 pub(crate) const LENGTH: usize = 19;
 /// The rank of its first triangle among those of the model.
 pub(crate) const FIRST_FACE: usize = 23;
@@ -86,78 +87,25 @@ pub(crate) struct Piece {
     pub coordinates: Coordinates,
 }
 
-/// What the texture coordinates of a piece are worth to lay another texture with.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Coordinates {
-    /// There are none, or they are all at one point.
-    None,
-    /// One of them is not as long everywhere: a length measured on them would be wrong.
-    Uneven,
-    /// How long one of them is, in metres.
-    Even(f32),
+/// What the coordinates of a shape are worth on a part. `uvs` are the ones of the pictures of the
+/// material.
+fn measured(shape: &Shape, uvs: &MapValues, world: Mat4) -> Coordinates {
+    let corner = |index: u32| {
+        let vertex = &shape.vertices[index as usize];
+        let position = world.transform_point3(Vec3::from_slice(vertex));
+        (position, uvs.place(vertex))
+    };
+    Coordinates::of(shape.triangles.len(), |triangle| {
+        shape.triangles[triangle].map(corner)
+    })
 }
 
-impl Coordinates {
-    /// For `layers.wgsl`.
-    pub fn told(self) -> f32 {
-        match self {
-            Self::None => -1.0,
-            Self::Uneven => 0.0,
-            Self::Even(length) => length,
-        }
-    }
-
-    /// How far from the mean a length may be, in one direction or another, and on how much of the
-    /// surface. The bars of the demo chair pass, a picture stretched twice in one direction does not.
-    const NEAR: f32 = 1.25;
-    const MOST: f32 = 0.5;
-    /// The triangles that are measured: a large shape is known from some of them.
-    const MEASURED: usize = 10_000;
-
-    /// `uvs` are the ones of the pictures of the material.
-    fn of(shape: &Shape, uvs: &MapValues, world: Mat4) -> Self {
-        let corner = |index: u32| {
-            let vertex = &shape.vertices[index as usize];
-            let position = world.transform_point3(Vec3::from_slice(vertex));
-            (position, uvs.place(vertex))
-        };
-        let step = (shape.triangles.len() / Self::MEASURED).max(1);
-        let (mut area, mut uv_area) = (0.0_f32, 0.0_f32);
-        // Of each triangle: its area, and the squares of the longest and of the shortest length of a
-        // coordinate on it.
-        let mut lengths = Vec::new();
-        for triangle in shape.triangles.iter().step_by(step) {
-            let [(a, at), (b, bt), (c, ct)] = triangle.map(corner);
-            let (e, f) = (b - a, c - a);
-            let (p, q) = (bt - at, ct - at);
-            let twice = p.perp_dot(q);
-            let own = e.cross(f).length() / 2.0;
-            area += own;
-            uv_area += twice.abs() / 2.0;
-            let (u, v) = ((e * q.y - f * p.y) / twice, (f * p.x - e * q.x) / twice);
-            // The squares of the singular values of the matrix whose columns are these two.
-            let (mean, apart) = (
-                (u.length_squared() + v.length_squared()) / 2.0,
-                (u.length_squared() - v.length_squared()) / 2.0,
-            );
-            let half = apart.hypot(u.dot(v));
-            lengths.push((own, mean + half, mean - half));
-        }
-        let length = (area / uv_area).sqrt();
-        if !(length.is_finite() && length > 0.0) {
-            return Self::None;
-        }
-        let [least, most] = [length / Self::NEAR, length * Self::NEAR].map(|side| side * side);
-        // What is not a number, on a triangle without coordinates, is not even.
-        let even = lengths
-            .iter()
-            .filter(|(_, long, short)| *long <= most && *short >= least);
-        let even: f32 = even.map(|(own, ..)| own).sum();
-        if even >= area * Self::MOST {
-            Self::Even(length)
-        } else {
-            Self::Uneven
-        }
+/// How long one of the coordinates is, for `layers.wgsl`.
+pub(crate) fn told(coordinates: Coordinates) -> f32 {
+    match coordinates {
+        Coordinates::None => -1.0,
+        Coordinates::Uneven => 0.0,
+        Coordinates::Even(length) => length,
     }
 }
 
@@ -395,7 +343,7 @@ impl Prepared {
                 let of = &shapes[shape];
                 let mut piece = Piece::new(key, shape, material, of, part.world);
                 let uvs = looks[material].own_coordinates();
-                piece.coordinates = Coordinates::of(of, &uvs, part.world);
+                piece.coordinates = measured(of, &uvs, part.world);
                 pieces.push(piece);
             }
         }
@@ -899,33 +847,36 @@ mod tests {
 
     #[test]
     fn a_length_is_measured_on_coordinates_that_are_even() {
-        let measured = |change: fn(Vec2) -> Vec2, size: Vec3| {
+        let of_square = |change: fn(Vec2) -> Vec2, size: Vec3| {
             let mut surface = square();
             surface.uv_sets[0] = surface.uv_sets[0].iter().map(|uv| change(*uv)).collect();
             let shape = Shape::new(&surface, None);
-            Coordinates::of(&shape, &MapValues::NONE, Mat4::from_scale(size))
+            measured(&shape, &MapValues::NONE, Mat4::from_scale(size))
         };
         let near = |found: Coordinates, wanted: f32| match found {
             Coordinates::Even(length) => assert!((length - wanted).abs() < 1e-5, "{length}"),
             _ => panic!("{found:?}"),
         };
-        near(measured(|uv| uv, Vec3::ONE), 1.0);
-        near(measured(|uv| uv * 4.0, Vec3::splat(2.0)), 0.5);
+        near(of_square(|uv| uv, Vec3::ONE), 1.0);
+        near(of_square(|uv| uv * 4.0, Vec3::splat(2.0)), 0.5);
         // Turned and mirrored.
-        near(measured(|uv| uv.yx() * 2.0, Vec3::new(-1.0, 1.0, 1.0)), 0.5);
-        let stretched = measured(|uv| uv * Vec2::new(2.0, 1.0), Vec3::ONE);
+        near(
+            of_square(|uv| uv.yx() * 2.0, Vec3::new(-1.0, 1.0, 1.0)),
+            0.5,
+        );
+        let stretched = of_square(|uv| uv * Vec2::new(2.0, 1.0), Vec3::ONE);
         assert_eq!(stretched, Coordinates::Uneven);
         // The part is stretched, and its coordinates make up for it.
         near(
-            measured(|uv| uv * Vec2::new(3.0, 1.0), Vec3::new(3.0, 1.0, 1.0)),
+            of_square(|uv| uv * Vec2::new(3.0, 1.0), Vec3::new(3.0, 1.0, 1.0)),
             1.0,
         );
-        let at_one_point = measured(|_| Vec2::ONE, Vec3::ONE);
+        let at_one_point = of_square(|_| Vec2::ONE, Vec3::ONE);
         assert_eq!(at_one_point, Coordinates::None);
         let mut without = square();
         without.uv_sets.clear();
         let shape = Shape::new(&without, None);
-        let found = Coordinates::of(&shape, &MapValues::NONE, Mat4::IDENTITY);
+        let found = measured(&shape, &MapValues::NONE, Mat4::IDENTITY);
         assert_eq!(found, Coordinates::None);
     }
 
