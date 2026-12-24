@@ -2,6 +2,7 @@
 //! ones: they are drawn by a device of their own, in textures of the format of the window's.
 
 use std::cell::{Cell, RefCell};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -12,17 +13,17 @@ use gpui_kit::{
     Bounds, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext,
     Window, point, px, size,
 };
-use kassets_render::{COLOR_FORMAT, Camera, Driver, Gpu, Picture, Renderer, Request};
+use kassets_core::{Folder, Limits, read_model};
+use kassets_render::{COLOR_FORMAT, Camera, Driver, Gpu, Picture, Prepared, Renderer, Request};
 
-use super::object;
 use super::shared::{Draw, Shared, Shown};
-use super::view::ModelView;
+use super::view::{Current, ModelView};
 
 type Painted = (wgpu::Texture, Bounds<Pixels>);
 
 /// The false screen: its device, and what it was given to show.
 #[derive(Clone, Default)]
-struct Screen {
+pub struct Screen {
     card: Rc<RefCell<Option<Card>>>,
     shown: Rc<RefCell<Option<Painted>>>,
     /// The times the window was painted.
@@ -42,7 +43,7 @@ struct Target {
 }
 
 impl Screen {
-    fn plug_a_card(&self) {
+    pub fn plug_a_card(&self) {
         let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
         let lost = Arc::new(AtomicBool::new(false));
         let flag = lost.clone();
@@ -57,6 +58,15 @@ impl Screen {
 
     fn card(&self) -> Card {
         self.card.borrow().clone().expect("a card is there")
+    }
+
+    /// What gives the view its device.
+    pub fn current(&self) -> Current {
+        let screen = self.clone();
+        Box::new(move || {
+            let card = screen.card.borrow().clone()?;
+            Some(Box::new((card, screen.clone())) as Box<dyn Shared>)
+        })
     }
 
     /// What is in the window now.
@@ -120,18 +130,27 @@ impl Shown for Target {
     }
 }
 
-/// A window of 200 x 150 with the object in it, on a screen with 2 pixels for each of them.
+pub fn demo() -> &'static Path {
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/demo"))
+}
+
+fn chair() -> Prepared {
+    let folder = Folder::open(demo()).unwrap();
+    let limits = Limits::default();
+    let reading = read_model(&folder, &demo().join("chair_simple.glb"), &limits).unwrap();
+    Prepared::new(&folder, &reading.model, &limits)
+}
+
+/// A window of 200 x 150 with a chair in it, on a screen with 2 pixels for each of them.
 fn open(cx: &mut TestAppContext) -> (Screen, Entity<ModelView>, VisualTestContext) {
     let screen = Screen::default();
     screen.plug_a_card();
-    let seen = screen.clone();
-    let current = move || {
-        let card = seen.card.borrow().clone()?;
-        Some(Box::new((card, seen.clone())) as Box<dyn Shared>)
-    };
+    let current = screen.current();
     cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
     let window = cx.open_window(size(px(200.0), px(150.0)), |_, cx| {
-        ModelView::new(Box::new(current), super::object().unwrap(), cx)
+        let mut view = ModelView::new(current, cx);
+        view.show(chair(), cx);
+        view
     });
     let view = window.root(cx).unwrap();
     let cx = VisualTestContext::from_window(window.into(), cx);
@@ -301,23 +320,35 @@ fn the_window_has_the_colours_of_the_command_line(cx: &mut TestAppContext) {
     let (screen, view, cx) = open(cx);
     let gpu = Gpu::open(Driver::Software).unwrap();
     let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
-    let scene = renderer.upload(&super::object().unwrap()).unwrap();
+    let scene = renderer.upload(&chair()).unwrap();
     let request = Request::new(state(&view, &cx).0, 400, 300);
     let picture = renderer.picture(&scene, &request).unwrap();
     assert_eq!(difference(&picture, &screen.picture()), 0.0);
 }
 
-#[test]
-fn the_object_has_its_size_and_its_faces_outside() {
-    let model = object::stool();
-    let bounds = super::object().unwrap().bounds.unwrap();
-    assert!((bounds.size().y - 0.45).abs() < 1e-5);
-    assert!(bounds.min.y.abs() < 1e-5);
-    for surface in model.meshes.iter().flat_map(|mesh| &mesh.surfaces) {
-        for triangle in &surface.triangles {
-            let [a, b, c] = triangle.map(|index| surface.positions[index as usize]);
-            let out = surface.normals[triangle[0] as usize];
-            assert!((b - a).cross(c - a).dot(out) > 0.0);
-        }
-    }
+#[gpui_kit::test]
+fn another_model_takes_the_place_of_the_one_shown(cx: &mut TestAppContext) {
+    let (screen, view, mut cx) = open(cx);
+    let (camera, _) = state(&view, &cx);
+    let before = screen.picture();
+    cx.simulate_mouse_down(at(100.0, 75.0), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(at(170.0, 60.0), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(at(170.0, 60.0), MouseButton::Left, Modifiers::none());
+
+    // In place of the picture, which is not painted any more.
+    view.update(&mut cx, |view, cx| view.tell("No.".into(), cx));
+    cx.run_until_parked();
+    screen.shown.take();
+    redraw(&mut cx);
+    assert!(screen.shown.borrow().is_none());
+
+    // Framed again, whatever was done with the one before.
+    view.update(&mut cx, |view, cx| view.show(chair(), cx));
+    cx.run_until_parked();
+    assert_eq!(state(&view, &cx).0, camera);
+    assert_eq!(
+        view.read_with(&cx, |view, _| view.told().map(str::to_owned)),
+        None
+    );
+    assert_eq!(difference(&before, &screen.picture()), 0.0);
 }

@@ -4018,6 +4018,7 @@ dependencies = [
 name = "kassets"
 version = "0.0.0"
 dependencies = [
+ "async-channel",
  "clap",
  "gpui-design-system",
  "gpui-fast-wgpu",

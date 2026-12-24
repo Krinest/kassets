@@ -123,7 +123,7 @@ jobs:
       - name: Tests
         run: cargo test --locked --workspace --exclude kassets-core
       # The binary is the one the tests have just built.
-      - name: The window opens, turns the object and closes
+      - name: The window opens a folder, shows its models and closes
         run: tools/ci-window-smoke.py target/debug/kassets target/window
       # What the window shows is for the eye to judge, a green run included.
       - name: Pictures of the window

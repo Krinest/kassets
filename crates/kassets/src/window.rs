@@ -1,7 +1,9 @@
 //! The window. Nothing of it is touched by the commands: no device and no screen is opened for
 //! them.
 
-mod object;
+mod library;
+mod list;
+mod rows;
 mod shared;
 #[cfg(test)]
 mod tests;
@@ -10,7 +12,8 @@ mod view;
 
 use std::cell::RefCell;
 use std::env;
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_design_system::omarchy::Omarchy;
@@ -19,14 +22,19 @@ use gpui_kit::{
     App, AppContext, AsyncApp, GraphicalEnvironment, TitlebarOptions, WindowBounds, WindowOptions,
     WindowingRequest, px, size,
 };
-use kassets_core::{Folder, Limits};
-use kassets_render::Prepared;
+use kassets_core::{Limits, state};
+use kassets_render::Loader;
 
-use crate::output::{Code, Failure};
+use crate::output::{Code, Failure, message_line};
+use library::Library;
 use view::ModelView;
 
-/// Opens the window, and comes back once it is closed.
-pub fn run() -> Result<Code, Failure> {
+/// The bytes that the models seen may take, for each to come back at once.
+const SEEN: u64 = 1 << 30;
+
+/// Opens the window on a folder, or else on the last one, and comes back once it is closed.
+pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
+    let folder = folder.map(there).transpose()?;
     let is_named = |name| env::var_os(name).is_some_and(|value| !value.is_empty());
     if !is_named("WAYLAND_DISPLAY") && !is_named("DISPLAY") {
         return Err(no_window(
@@ -39,6 +47,11 @@ pub fn run() -> Result<Code, Failure> {
         activation_token,
         ..GraphicalEnvironment::detect()
     };
+    let state = state::path(
+        env::var_os("XDG_STATE_HOME").as_deref(),
+        env::var_os("HOME").as_deref(),
+    );
+    let folder = folder.or_else(|| last_folder(state.as_deref()?));
     let failure = Rc::new(RefCell::new(None));
     let failed = failure.clone();
     gpui_kit::application()
@@ -47,7 +60,7 @@ pub fn run() -> Result<Code, Failure> {
         .with_windowing(WindowingRequest::Headless)
         .run(move |cx| {
             cx.spawn(async move |cx| {
-                if let Err(message) = open(screen, cx).await {
+                if let Err(message) = open(screen, folder, state, cx).await {
                     *failed.borrow_mut() = Some(no_window(message));
                     cx.update(|cx| cx.quit());
                 }
@@ -64,22 +77,73 @@ fn no_window(message: impl Into<String>) -> Failure {
     Failure::of_kind(Code::NoPicture, "no_window", None, message)
 }
 
-async fn open(screen: GraphicalEnvironment, cx: &mut AsyncApp) -> Result<(), String> {
+/// The whole path of what was given. A file is one too: the window says what is wrong with it.
+fn there(folder: &Path) -> Result<PathBuf, Failure> {
+    let path = std::path::absolute(folder).and_then(|path| path.metadata().map(|_| path));
+    path.map_err(|error| {
+        let what = match error.kind() {
+            io::ErrorKind::NotFound => "there is no such folder, nor such a command".to_owned(),
+            _ => error.to_string(),
+        };
+        Failure::unreadable(folder, what)
+    })
+}
+
+/// A state that cannot be read never prevents the start.
+fn last_folder(state: &Path) -> Option<PathBuf> {
+    state::last_folder(state).unwrap_or_else(|error| {
+        let what = format!("the last folder is not known: {error}");
+        message_line("warning", Some(&state.to_string_lossy()), None, &what);
+        None
+    })
+}
+
+async fn open(
+    screen: GraphicalEnvironment,
+    folder: Option<PathBuf>,
+    state: Option<PathBuf>,
+    cx: &mut AsyncApp,
+) -> Result<(), String> {
     let connected = cx.update(|cx| cx.request_windowing(WindowingRequest::Windowed(screen)));
     connected
         .await
         .map_err(|error| format!("the screen does not answer: {error:#}"))?;
-    let object = object()?;
+    // One word waiting is enough: the last answer is the only one that is given.
+    let (tell, answers) = async_channel::bounded(1);
+    let wake = move || {
+        let _ = tell.try_send(());
+    };
+    let loader = Loader::new(Limits::default(), SEEN, wake)
+        .map_err(|error| format!("models cannot be read in the background: {error}"))?;
     let window = cx.update(|cx| {
         let identity = Identity::new("Kassets").desktop(Omarchy::from_system());
         gpui_design_system::init(identity, cx);
         gpui_kit::open_window(options(cx), cx, |_, cx| {
-            cx.new(|cx| ModelView::new(Box::new(shared::current), object, cx))
+            let view = cx.new(|cx| ModelView::new(Box::new(shared::current), cx));
+            cx.new(|cx| {
+                let mut library = Library::new(view, loader, state, cx);
+                if let Some(folder) = folder {
+                    library.open(folder, cx);
+                }
+                library
+            })
         })
     });
-    window
+    let (_, library) = window
         .await
         .map_err(|error| format!("the window does not open: {error:#}"))?;
+    cx.update(|cx| {
+        library::bind_keys(&library, cx);
+        library.update(cx, |_, cx| {
+            cx.spawn(async move |library, cx| {
+                // Until the window is closed.
+                while answers.recv().await.is_ok() && library.update(cx, Library::answered).is_ok()
+                {
+                }
+            })
+            .detach();
+        });
+    });
     Ok(())
 }
 
@@ -97,10 +161,4 @@ fn options(cx: &App) -> WindowOptions {
         app_id: Some("kassets".to_owned()),
         ..WindowOptions::default()
     }
-}
-
-fn object() -> Result<Prepared, String> {
-    // It names no file: nothing is read there.
-    let folder = Folder::open(Path::new("/")).map_err(|error| error.to_string())?;
-    Ok(Prepared::new(&folder, &object::stool(), &Limits::default()))
 }

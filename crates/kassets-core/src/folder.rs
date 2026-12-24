@@ -4,14 +4,20 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read};
+use std::iter;
+use std::mem;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use percent_encoding::percent_decode_str;
 
 use crate::is_model;
 
 use crate::textures::Index;
+
+/// How many files are looked at before those that are models are given: each may be a question to a
+/// network disk.
+const AT_ONCE: usize = 500;
 
 /// The folder opened by the user. Every file a model names goes through it.
 #[derive(Clone, Debug)]
@@ -22,10 +28,13 @@ pub struct Folder {
     deepest: usize,
     /// The folders already listed, shared by the clones: many models are read from one folder,
     /// which may be a whole home or a network disk.
-    listed: Arc<Mutex<HashMap<PathBuf, Arc<Listing>>>>,
+    listed: Arc<Mutex<HashMap<PathBuf, Listed>>>,
     /// The names of those files, sorted once for all the models.
     indexed: Arc<Mutex<Indexes>>,
 }
+
+/// Empty until the disk answers.
+type Listed = Arc<OnceLock<Arc<Listing>>>;
 
 /// By the folder they start from, and whether the folders under it are in.
 type Indexes = HashMap<(PathBuf, bool), Arc<Index>>;
@@ -48,11 +57,19 @@ pub(crate) struct Walk {
     pub files: Vec<PathBuf>,
     /// A limit was reached: some were not seen.
     pub cut: bool,
-    unread: Vec<PathBuf>,
 }
 
-/// The models of the opened folder.
-#[derive(Debug)]
+/// One folder of a walk.
+struct Step {
+    /// Empty when a limit was reached.
+    listing: Arc<Listing>,
+    /// The folder, when it could not be read.
+    unread: Option<PathBuf>,
+    cut: bool,
+}
+
+/// Models of the opened folder.
+#[derive(Debug, Default)]
 pub struct Models {
     /// Their paths, sorted.
     pub files: Vec<PathBuf>,
@@ -139,12 +156,14 @@ impl Folder {
     /// What is directly in a folder of the opened one. It is read from the disk once: open the
     /// folder again to see what was added since.
     pub(crate) fn list(&self, folder: &Path) -> Arc<Listing> {
-        // A panic cannot leave the map half written.
-        let mut listed = self.listed.lock().unwrap_or_else(PoisonError::into_inner);
-        let listing = listed.entry(folder.to_owned());
-        listing
-            .or_insert_with(|| Arc::new(listing_of(folder, self.most_entries)))
-            .clone()
+        let listed = {
+            // A panic cannot leave the map half written.
+            let mut listed = self.listed.lock().unwrap_or_else(PoisonError::into_inner);
+            listed.entry(folder.to_owned()).or_default().clone()
+        };
+        // Out of the lock: whoever reads a model does not wait for another folder of a slow disk.
+        let read = || Arc::new(listing_of(folder, self.most_entries));
+        listed.get_or_init(read).clone()
     }
 
     /// The files directly in a folder, or all those under it, by their names. Built once, as the
@@ -154,7 +173,7 @@ impl Folder {
         let mut indexed = self.indexed.lock().unwrap_or_else(PoisonError::into_inner);
         let index = indexed.entry(key).or_insert_with(|| {
             Arc::new(if under {
-                let Walk { files, cut, .. } = self.walk(from);
+                let Walk { files, cut } = self.walk(from);
                 Index::of(&files, cut)
             } else {
                 let listing = self.list(from);
@@ -167,49 +186,81 @@ impl Folder {
     /// Every model under the folder. A linked folder is not followed, a hidden one is not entered,
     /// and a link that leads out of the folder is left out.
     pub fn models(&self) -> Models {
-        let Walk {
-            mut files,
-            cut,
-            unread,
-        } = self.walk(&self.root);
-        files.retain(|file| {
-            // A link to a folder is listed as a file. What cannot be opened is kept: it is a model
-            // with an error.
-            let left_out = |e| matches!(e, FolderError::Outside | FolderError::NotAFile);
-            is_model(file) && !self.locate(file).is_err_and(left_out)
-        });
-        files.sort();
-        Models { files, unread, cut }
+        let mut all = Models::default();
+        for some in self.models_as_read() {
+            all.files.extend(some.files);
+            all.unread.extend(some.unread);
+            all.cut |= some.cut;
+        }
+        all.files.sort();
+        all
     }
 
-    /// What is under a folder, itself included. No link to a folder is followed, and no hidden
-    /// folder is entered.
+    /// The same models, a few at a time while the folders are read, the nearest first. Something
+    /// is given for each folder, a model or not: whoever asks can stop there.
+    pub fn models_as_read(&self) -> impl Iterator<Item = Models> {
+        self.steps(&self.root).flat_map(move |step| {
+            let mut unread = Vec::from_iter(step.unread);
+            let parts = step.listing.files.len().div_ceil(AT_ONCE).max(1);
+            (0..parts).map(move |part| {
+                let files = step.listing.files.iter().skip(part * AT_ONCE);
+                let files = files.take(AT_ONCE).filter(|file| self.holds_model(file));
+                Models {
+                    files: files.cloned().collect(),
+                    unread: mem::take(&mut unread),
+                    cut: step.cut,
+                }
+            })
+        })
+    }
+
+    fn holds_model(&self, file: &Path) -> bool {
+        // A link to a folder is listed as a file. What cannot be opened is kept: it is a model
+        // with an error.
+        let left_out = |e| matches!(e, FolderError::Outside | FolderError::NotAFile);
+        is_model(file) && !self.locate(file).is_err_and(left_out)
+    }
+
+    /// What is under a folder, itself included.
     pub(crate) fn walk(&self, from: &Path) -> Walk {
         let mut files = Vec::new();
-        let mut unread = Vec::new();
         let mut cut = false;
+        for step in self.steps(from) {
+            files.extend_from_slice(&step.listing.files);
+            cut |= step.cut;
+        }
+        Walk { files, cut }
+    }
+
+    /// A folder and those under it, the nearest first. No link to a folder is followed, and no
+    /// hidden folder is entered.
+    fn steps(&self, from: &Path) -> impl Iterator<Item = Step> {
         let mut left = self.most_entries;
         let mut next = VecDeque::from([(from.to_owned(), 0)]);
-        while let Some((folder, depth)) = next.pop_front() {
-            let listing = self.list(&folder);
-            if listing.unread {
-                unread.push(folder.clone());
-            }
+        iter::from_fn(move || {
+            let (folder, depth) = next.pop_front()?;
+            let mut listing = self.list(&folder);
+            let unread = listing.unread.then_some(folder);
             let seen = listing.files.len() + listing.folders.len();
-            if listing.too_many || seen > left {
-                cut = true;
-                break;
-            }
-            left -= seen;
-            files.extend_from_slice(&listing.files);
-            if depth < self.deepest {
-                let folders = listing.folders.iter();
-                next.extend(folders.map(|folder| (folder.clone(), depth + 1)));
+            let mut cut = listing.too_many || seen > left;
+            if cut {
+                next.clear();
+                listing = Arc::default();
             } else {
-                cut |= !listing.folders.is_empty();
+                left -= seen;
+                if depth < self.deepest {
+                    let folders = listing.folders.iter();
+                    next.extend(folders.map(|folder| (folder.clone(), depth + 1)));
+                } else {
+                    cut = !listing.folders.is_empty();
+                }
             }
-        }
-        Walk { files, cut, unread }
+            Some(Step {
+                listing,
+                unread,
+                cut,
+            })
+        })
     }
 
     /// The real path of the folder.
@@ -332,4 +383,103 @@ fn without_dots(path: &Path) -> Option<PathBuf> {
         }
     }
     Some(clean)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder that holds everything a list has to sort out. The second one is beside it.
+    fn a_folder() -> (tempfile::TempDir, Folder) {
+        let home = tempfile::tempdir().unwrap();
+        let place = |path: &str| {
+            let path = home.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "content").unwrap();
+        };
+        for path in [
+            "opened/lamp.glb",
+            "opened/notes.txt",
+            "opened/seats/CHAIR.FBX",
+            "opened/seats/chair.png",
+            "opened/seats/old/chair.gltf",
+            "opened/.kept/hidden.glb",
+            "elsewhere/away.glb",
+        ] {
+            place(path);
+        }
+        fs::create_dir(home.path().join("opened/folder.glb")).unwrap();
+        #[cfg(unix)]
+        for (to, link) in [
+            ("elsewhere", "opened/linked"),
+            ("elsewhere", "opened/linked.glb"),
+            ("elsewhere/away.glb", "opened/away.glb"),
+            ("opened/lamp.glb", "opened/seats/lamp.glb"),
+            ("nowhere.glb", "opened/seats/lost.glb"),
+        ] {
+            std::os::unix::fs::symlink(home.path().join(to), home.path().join(link)).unwrap();
+        }
+        let folder = Folder::open(&home.path().join("opened")).unwrap();
+        (home, folder)
+    }
+
+    fn names(folder: &Folder, files: &[PathBuf]) -> Vec<String> {
+        let from_root = |file: &PathBuf| file.strip_prefix(folder.root()).unwrap().to_owned();
+        let names = files.iter().map(from_root);
+        names.map(|name| name.to_str().unwrap().into()).collect()
+    }
+
+    #[test]
+    fn a_folder_lists_its_models_and_nothing_else() {
+        let (_home, folder) = a_folder();
+        let models = folder.models();
+        assert_eq!(
+            names(&folder, &models.files),
+            [
+                "lamp.glb",
+                "seats/CHAIR.FBX",
+                "seats/lamp.glb",
+                "seats/lost.glb",
+                "seats/old/chair.gltf",
+            ]
+        );
+        assert!(models.unread.is_empty() && !models.cut);
+    }
+
+    #[test]
+    fn the_models_are_given_folder_by_folder_while_they_are_read() {
+        let (_home, folder) = a_folder();
+        let mut steps = folder.models_as_read();
+        assert_eq!(names(&folder, &steps.next().unwrap().files), ["lamp.glb"]);
+        // Only what was asked for is read.
+        let not_read_yet = folder.root().join("seats/late.glb");
+        fs::write(&not_read_yet, "content").unwrap();
+        // A folder without a model gives a step too.
+        assert!(steps.next().unwrap().files.is_empty());
+        let seats = steps.next().unwrap().files;
+        assert!(seats.contains(&not_read_yet), "{seats:?}");
+        assert_eq!(steps.count(), 1);
+    }
+
+    #[test]
+    fn a_large_folder_is_given_in_parts() {
+        let home = tempfile::tempdir().unwrap();
+        for index in 0..AT_ONCE + 1 {
+            fs::write(home.path().join(format!("{index}.glb")), "").unwrap();
+        }
+        let folder = Folder::open(home.path()).unwrap();
+        let parts: Vec<_> = folder.models_as_read().map(|m| m.files.len()).collect();
+        assert_eq!(parts, [AT_ONCE, 1]);
+        assert_eq!(folder.models().files.len(), AT_ONCE + 1);
+    }
+
+    #[test]
+    fn what_is_not_seen_is_said() {
+        let (_home, folder) = a_folder();
+        let shallow = folder.clone().searching_at_most(100, 1).models();
+        assert!(shallow.cut);
+        assert_eq!(shallow.files.len(), 4);
+        let small = folder.searching_at_most(1, 16).models();
+        assert!(small.cut && small.files.is_empty());
+    }
 }

@@ -3,7 +3,7 @@
 `kassets` and `ka` are the same command. Only the help shows the name it was started by.
 
 ```
-ka
+ka [<folder>]
 ka inspect <model> [--folder <path>] [--json]
 ka validate <model or folder> [--folder <path>] [--json]
 ka render <model> [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>]
@@ -13,8 +13,18 @@ ka --version
 
 ## Without a command
 
-The window opens, and the command ends with it: code 0 when it is closed. It takes no option;
-`--json` alone is a wrong command. Without a screen (neither Wayland nor X11), or when no window can
+The window opens, and the command ends with it: code 0 when it is closed. `ka <folder>` opens that
+folder and lists its models; `ka` alone opens the last one again. A path that does not exist is an
+error, before any window: the code is 3. A file given in place of a folder, or a last folder that is
+gone, is said in the window, which offers to choose another.
+
+A command named like a folder wins: `ka render` is the command, `ka ./render` opens the folder.
+
+Nothing is written in the folder. The last one is kept in `$XDG_STATE_HOME/kassets/state.toml`
+(`~/.local/state` without the variable). A file that cannot be read or written there is said on the
+error output, and prevents nothing.
+
+There is no option; `--json` alone is a wrong command. Without a screen (neither Wayland nor X11), or when no window can
 open, it says so and the code is 4.
 
 With `KASSETS_TIMES` set, each picture of the model writes the time it took on the error output, the
@@ -45,7 +55,7 @@ Says whether a model, or every model of a folder, can be used: the errors (it ca
 the warnings of each.
 
 A folder given is the opened folder, and `--folder` goes with a model only. Its models are those
-found under it, sorted by path. A linked folder is not followed, a hidden one is not entered, and a
+found under it, sorted by path, the same as in the window. A linked folder is not followed, a hidden one is not entered, and a
 link that leads out of the folder is left out.
 
 A model that fails never stops the others. In a folder, one that cannot be opened is an error of
