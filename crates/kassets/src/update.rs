@@ -37,7 +37,7 @@ struct Installed {
 struct World<'a> {
     /// `None` for a build that was not published.
     installed: Option<Installed>,
-    gh: PathBuf,
+    curl: PathBuf,
     settings: Option<PathBuf>,
     /// Asks a question to whoever is at the terminal; `None` when nobody is.
     confirm: Option<&'a mut dyn FnMut(&str) -> bool>,
@@ -86,7 +86,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             option_env!("KASSETS_VERSION"),
             option_env!("KASSETS_CHANNEL"),
         ),
-        gh: "gh".into(),
+        curl: "curl".into(),
         settings: Settings::path(env("XDG_CONFIG_HOME").as_deref(), env("HOME").as_deref()),
         confirm: attended.then_some(&mut ask as &mut dyn FnMut(&str) -> bool),
     };
@@ -139,7 +139,7 @@ fn update(options: &Options, world: World) -> Result<Update, Failure> {
     }
     let channel = options.channel.or(kept).unwrap_or(from.channel());
 
-    let releases = releases(&world.gh)?;
+    let releases = releases(&world.curl)?;
     let target = match wanted {
         Some(wanted) => {
             if !releases.iter().any(|release| release.version == wanted) {
@@ -189,7 +189,7 @@ fn update(options: &Options, world: World) -> Result<Update, Failure> {
                 return Ok(done);
             }
         }
-        install(&world.gh, &installed.file, target)?;
+        install(&world.curl, &installed.file, target)?;
         done.action = Action::Installed;
     }
 
