@@ -9,7 +9,7 @@ use std::mem;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui_kit::{Context, Task};
+use gpui_kit::{AppContext, Context, Task};
 use kassets_core::watch::{Changes, Watcher};
 use kassets_core::{Folder, ReadError, is_model};
 

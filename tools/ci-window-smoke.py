@@ -2,8 +2,8 @@
 """Opens the real window in a compositor without a screen, on a folder of models, chooses another
 one with a key, moves it with a false mouse and a false keyboard, shows its sizes and what it looks
 like from eye level, and closes it. Opens a model in a tab, goes back to the library and closes the
-tab. Saves a texture again while its model is looked at. Then opens the window again on what it has to say without a folder. On CI only: it never runs
-on a machine with a screen.
+tab. Saves a texture again while its model is looked at. Then opens the window again on what it has
+to say without a folder. On CI only: it never runs on a machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
 """
