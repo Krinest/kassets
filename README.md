@@ -43,6 +43,7 @@ desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype.
 - [The window: the mouse and the keys](docs/window.md)
 - [The command line: commands, exit codes, JSON](docs/cli.md)
 - [How textures are found](docs/textures.md)
+- [Zones: choosing a piece the file does not tell apart, and where it fails](docs/zones.md)
 - [Broken and hostile files: the limits, the fuzzing](docs/hostile-files.md)
 - [How to work in this repository](AGENTS.md)
 - [Versions and betas](docs/releases.md)
