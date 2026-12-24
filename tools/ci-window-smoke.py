@@ -153,6 +153,8 @@ def turn(binary, folder, home, environment, sway):
 
     # There before the window, as the mouse of a real machine.
     mouse = Mouse(str(display))
+    # Out of the way: a row under it would be lit.
+    mouse.move(WIDTH - 1, HEIGHT - 1)
     state = pathlib.Path(home, "kassets/state.toml")
 
     with Kassets(binary, folder, environment) as window:
@@ -165,11 +167,16 @@ def turn(binary, folder, home, environment, sway):
         first = window.model("library")
         window.is_idle()
 
+        # The last one is the other chair, close to the first: what the window says it draws tells
+        # that it is another picture.
+        drawn = len(window.drawn())
         window.key("Down")
+        window.key("End")
+        until("another picture", 60, lambda: len(window.drawn()) > drawn)
         second = window.model("next")
         changed = difference(first, second, COLUMN + 1)
         print(f"another model: {changed:.1%} of the picture changed")
-        if changed < 0.01:
+        if changed == 0:
             fail("the key does not show another model")
 
         mouse.move(700, 400)
@@ -195,7 +202,7 @@ def turn(binary, folder, home, environment, sway):
     with Kassets(binary, folder, environment) as window:
         window.model("scale-2", 2)
         # As many pixels as the screen has: with those of the interface, it would be blurred.
-        drawn = [line for line in window.said() if line.startswith("picture: ")]
+        drawn = window.drawn()
         width = (WIDTH - COLUMN) * 2
         if not drawn or f" {width} x " not in drawn[-1]:
             fail(f"the model is not drawn in the {width} pixels of the screen: {drawn[-1:]}")
@@ -273,6 +280,10 @@ class Kassets:
 
     def said(self):
         return self.log.read_text().splitlines()
+
+    def drawn(self):
+        """The pictures of models, each with its size."""
+        return [line for line in self.said() if line.startswith("picture: ")]
 
     def ask(self, *words):
         return ask(self.environment, *words)
