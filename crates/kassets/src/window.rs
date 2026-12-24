@@ -6,6 +6,7 @@ mod beat;
 mod card;
 mod choice;
 mod controls;
+mod exporting;
 mod item;
 mod library;
 mod parts;

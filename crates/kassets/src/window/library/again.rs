@@ -152,6 +152,8 @@ impl Library {
             self.variants_again(cx);
         }
         self.follow_changes(changes, cx);
+        // Any file may be one that went in an export, or one that was made.
+        self.count_exports(cx);
         // What a script that is running gives is of before.
         let has_script = moved_or_saved(changes).any(|path| is_script(path));
         self.look(has_script, cx);
@@ -162,6 +164,7 @@ impl Library {
         if self.again.is_blind {
             self.compare_soon(cx);
             self.variants_again(cx);
+            self.count_exports(cx);
         }
         // Also when it is watched: a texture in a hidden folder is not.
         self.look_again(cx);

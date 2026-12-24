@@ -1,0 +1,488 @@
+//! What the exports of a script ask of the disk and of the scripts, for the background. Nothing here
+//! knows of the window.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use kassets_core::changes::{Changes, Choices, Places};
+use kassets_core::exports::{
+    Checked, Export, ExportError, Exports, Inputs, Listed, Origin, Place, Undo,
+};
+use kassets_core::project::root_of;
+use kassets_core::solids::Detail;
+use kassets_core::variants::{Variant, Variants};
+use kassets_core::{Folder, Limits, export, glb};
+use kassets_render::{Scripts, Unread};
+use kassets_script::Asked;
+
+use super::said::sentence;
+use crate::output::shown;
+
+/// An export that is there, whatever its file became.
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub export: Export,
+    /// Where it is now, from the root of the project.
+    pub file: String,
+    pub state: State,
+    /// When its file was written.
+    pub when: Option<SystemTime>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    Current,
+    /// It would be made otherwise now: a click makes it again.
+    Late,
+    /// Somebody has to look at it, and why.
+    Untold(String),
+}
+
+impl State {
+    fn of(checked: &Checked) -> Self {
+        let why = match &checked.place {
+            Place::There | Place::Moved(_) => match &checked.is_current {
+                Ok(true) => return Self::Current,
+                Ok(false) => return Self::Late,
+                Err(why) => sentence(why),
+            },
+            Place::Changed => {
+                "Something else has written it since it was exported: it is left.".to_owned()
+            }
+            Place::Several(files) => {
+                let files: Vec<String> = files.iter().map(|file| shown(file)).collect();
+                format!(
+                    "It was moved, and these are the same: {}. Keep one.",
+                    files.join(", ")
+                )
+            }
+            Place::Gone => "It is not in the project any more.".to_owned(),
+        };
+        Self::Untold(why)
+    }
+}
+
+/// The exports of a script, as they are on the disk.
+#[derive(Clone, Debug, Default)]
+pub struct Known {
+    /// By file.
+    pub rows: Vec<Row>,
+    /// What keeps some of them from being known.
+    pub trouble: Option<String>,
+}
+
+impl Known {
+    /// Nothing is run nor written.
+    pub fn read(folder: &Folder, script: &Path) -> Self {
+        let read = || -> Result<Self, String> {
+            let exports = Exports::of(folder).map_err(|error| sentence(&error.to_string()))?;
+            let listed = exports
+                .list()
+                .map_err(|error| sentence(&error.to_string()))?;
+            let real = folder.locate(script);
+            let real = real.map_err(|error| sentence(&error.to_string()))?;
+            let inside = real.strip_prefix(exports.root()).ok();
+            let Some(script) = inside.and_then(Path::to_str) else {
+                return Ok(Self::default());
+            };
+            let rows = exports.check_of(&listed, script).into_iter();
+            let rows = rows.map(|(export, checked)| {
+                let file = match &checked.place {
+                    Place::Moved(to) => to.clone(),
+                    _ => export.file.clone(),
+                };
+                let known = fs::metadata(exports.root().join(&file));
+                Row {
+                    state: State::of(&checked),
+                    when: known.and_then(|known| known.modified()).ok(),
+                    file,
+                    export,
+                }
+            });
+            let mut rows: Vec<Row> = rows.collect();
+            rows.sort_by(|a, b| a.file.cmp(&b.file));
+            Ok(Self {
+                rows,
+                trouble: trouble(&listed),
+            })
+        };
+        read().unwrap_or_else(|why| Self {
+            rows: Vec::new(),
+            trouble: Some(why),
+        })
+    }
+
+    /// Those that a click makes again.
+    pub fn late(&self) -> impl Iterator<Item = &Row> {
+        self.rows.iter().filter(|row| row.state == State::Late)
+    }
+}
+
+/// The records of the project that are not understood: which script they are of is not known.
+fn trouble(listed: &Listed) -> Option<String> {
+    if listed.cut {
+        return Some("There are too many records: not all the exports are here.".to_owned());
+    }
+    let (path, why) = listed.unread.first()?;
+    let name = shown(&path.file_name().unwrap_or_default().to_string_lossy());
+    let more = match listed.unread.len() - 1 {
+        0 => String::new(),
+        more => format!(" And {more} more."),
+    };
+    Some(format!(
+        "{name} cannot be read: {}{more}",
+        sentence(&why.to_string())
+    ))
+}
+
+/// An export that is asked for, of what is kept.
+#[derive(Clone, Debug)]
+pub struct Wanted {
+    /// The opened folder.
+    pub folder: Folder,
+    pub script: PathBuf,
+    /// The name of the file of the variant.
+    pub variant: Option<String>,
+    pub detail: Detail,
+    /// Where it goes when it is not beside its script.
+    pub into: Option<PathBuf>,
+    /// The name that was typed, which may be a path. None for the usual one.
+    pub name: Option<String>,
+}
+
+/// Where an export goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    /// From the root of the project, whose name comes with it.
+    pub file: String,
+    pub project: String,
+    pub is_beside: bool,
+    /// An export is there, whose place it takes.
+    pub is_there: bool,
+    /// Why nothing would be written.
+    pub refused: Option<String>,
+}
+
+/// What an export is made with, and what it is made of.
+struct Origins<'a> {
+    exports: &'a Exports,
+    variant: Option<&'a Variant>,
+}
+
+impl Wanted {
+    /// Nothing is run nor written: it is said before the export is asked for.
+    pub fn target(&self) -> Target {
+        let mut target = Target {
+            file: String::new(),
+            project: String::new(),
+            is_beside: true,
+            is_there: false,
+            refused: None,
+        };
+        if let Err(why) = self.look_at(&mut target) {
+            target.refused = Some(why);
+        }
+        target
+    }
+
+    fn look_at(&self, target: &mut Target) -> Result<(), String> {
+        let (project, exports) = project_of(&self.folder)?;
+        let variant = variant_of(&project, self.variant.as_deref())?;
+        let origins = Origins {
+            exports: &exports,
+            variant: variant.as_ref(),
+        };
+        let script = self.folder.locate(&self.script);
+        let script = script.map_err(|error| sentence(&error.to_string()))?;
+        // Only what says whose it is: the script has not run.
+        let inputs = Inputs {
+            script: &script,
+            variant: variant.as_ref(),
+            settings: &Choices::default(),
+            detail: self.detail,
+            files: &[],
+        };
+        let origin = exports.origin(&inputs).map_err(said)?;
+        let name = exports.root().file_name().unwrap_or_default();
+        target.project = name.to_string_lossy().into_owned();
+        let mut say = |file: &str| {
+            target.is_beside = exports.root().join(file).parent() == script.parent();
+            target.file = file.to_owned();
+        };
+        let file = self.file(&origins, &script)?;
+        say(&file);
+        let (file, before) = exports
+            .target(&origin, &file, self.is_named())
+            .map_err(said)?;
+        say(&file);
+        let is_there = fs::symlink_metadata(exports.root().join(&file)).is_ok();
+        let Some(before) = before else {
+            return match is_there {
+                true => Err(said(ExportError::Foreign(file))),
+                false => Ok(()),
+            };
+        };
+        target.is_there = is_there;
+        let alone = Listed {
+            exports: vec![before],
+            ..Listed::default()
+        };
+        // It is looked for where the record says: one that was moved is where it was exported to.
+        let is_ours = alone.exports[0].file != file
+            || !is_there
+            || exports.check(&alone)[0].place == Place::There;
+        match is_ours {
+            true => Ok(()),
+            false => Err(said(ExportError::NotAsWritten(file))),
+        }
+    }
+
+    fn is_named(&self) -> bool {
+        self.into.is_some() || self.name.is_some()
+    }
+
+    /// From the root of the project.
+    fn file(&self, origins: &Origins, script: &Path) -> Result<String, String> {
+        let usual = origins
+            .exports
+            .default_file(script, origins.variant, self.detail);
+        let usual = usual.map_err(|error| sentence(&error.to_string()))?;
+        if !self.is_named() {
+            return Ok(usual);
+        }
+        let usual = origins.exports.root().join(usual);
+        let folder = self.into.as_deref().or(usual.parent()).unwrap_or(&usual);
+        let path = match &self.name {
+            Some(name) => folder.join(name),
+            None => folder.join(usual.file_name().unwrap_or_default()),
+        };
+        let file = origins.exports.file_at(&path).map_err(said)?;
+        file.ok_or_else(|| {
+            "It is out of the project, where nothing would say that it is out of date.".to_owned()
+        })
+    }
+}
+
+/// What a click asks for.
+#[derive(Clone, Debug)]
+pub enum Order {
+    New(Wanted),
+    /// The same as its record says, where it is now.
+    Again {
+        folder: Folder,
+        script: PathBuf,
+        row: Box<Row>,
+    },
+}
+
+impl Order {
+    /// The name of its record, when it has one.
+    pub fn record(&self) -> Option<&str> {
+        match self {
+            Self::New(_) => None,
+            Self::Again { row, .. } => Some(&row.export.record),
+        }
+    }
+}
+
+/// An export that is on the disk.
+#[derive(Debug)]
+pub struct Exported {
+    /// From the root of the project, whose name comes with it.
+    pub file: String,
+    pub project: String,
+    /// What the file does not hold, one sentence each.
+    pub lost: Vec<String>,
+    /// Empty when it was up to date already.
+    pub undo: Undo,
+}
+
+/// Makes an export and writes it. None once `go_on` says no: nothing is written then.
+pub fn write(
+    scripts: &Scripts,
+    order: &Order,
+    go_on: &dyn Fn() -> bool,
+) -> Option<Result<Exported, String>> {
+    let none = Choices::default();
+    let (folder, script, variant, settings, detail) = match order {
+        Order::New(it) => (&it.folder, &it.script, &it.variant, &none, it.detail),
+        Order::Again {
+            folder,
+            script,
+            row,
+        } => {
+            let it = &row.export;
+            (folder, script, &it.variant, &it.settings, it.detail)
+        }
+    };
+    let work = || -> Result<Option<Exported>, String> {
+        let (project, exports) = project_of(folder)?;
+        let variant = variant_of(&project, variant.as_deref())?;
+        let changes = variant.as_ref().map(|it| it.changes.clone());
+        let changes = changes.unwrap_or_default();
+        let asked = Asked {
+            kept: changes.choices().clone(),
+            settings: settings
+                .iter()
+                .map(|(name, value)| (name.to_owned(), value.clone()))
+                .collect(),
+            detail,
+            ..Asked::default()
+        };
+        let Some(made) = scripts.make(folder, script, &asked, go_on) else {
+            return Ok(None);
+        };
+        let made = made.map_err(|error| not_made(&error))?;
+        let used = made.files.scripts.iter().chain(&made.files.textures);
+        let files: Vec<PathBuf> = used.chain(&made.files.missing).cloned().collect();
+        let inputs = Inputs {
+            script: &made.script,
+            variant: variant.as_ref(),
+            settings,
+            detail,
+            files: &files,
+        };
+        // First: what changes while the pictures are read is then seen.
+        let origin: Origin = exports.origin(&inputs).map_err(said)?;
+        let model = &made.made.reading.model;
+        let looks = Places::of(model).looks(&changes);
+        let seen = export::as_seen(model, &looks, &project, &Limits::default());
+        let seen = seen.map_err(|error| sentence(&error.to_string()))?;
+        let (file, before) = match order {
+            Order::Again { row, .. } => (row.file.clone(), Some(row.export.clone())),
+            Order::New(wanted) => {
+                let origins = Origins {
+                    exports: &exports,
+                    variant: variant.as_ref(),
+                };
+                let file = wanted.file(&origins, &made.script)?;
+                let target = exports.target(&origin, &file, wanted.is_named());
+                target.map_err(said)?
+            }
+        };
+        if !go_on() {
+            return Ok(None);
+        }
+        let written = exports.write(&origin, &file, before.as_ref(), &seen.model);
+        let written = written.map_err(said)?;
+        let mut lost = seen.lost;
+        lost.extend(written.lost);
+        let project = exports.root().file_name().unwrap_or_default();
+        Ok(Some(Exported {
+            file: written.export.file,
+            project: project.to_string_lossy().into_owned(),
+            lost,
+            undo: written.undo,
+        }))
+    };
+    work().transpose()
+}
+
+/// Puts the disk back as it was before some exports.
+pub fn take_back(folder: &Folder, undo: &Undo) -> Result<(), ExportError> {
+    Exports::of(folder)?.take_back(undo)
+}
+
+/// What the file would not hold of what is seen, kept or not. None once `go_on` says no, or when the
+/// script gives no model: who exports is told why.
+pub fn lost(
+    scripts: &Scripts,
+    folder: &Folder,
+    script: &Path,
+    (changes, detail): (&Changes, Detail),
+    go_on: &dyn Fn() -> bool,
+) -> Option<Vec<String>> {
+    let asked = Asked {
+        kept: changes.choices().clone(),
+        detail,
+        ..Asked::default()
+    };
+    let made = scripts.make(folder, script, &asked, go_on)?.ok()?;
+    let model = &made.made.reading.model;
+    let looks = Places::of(model).looks(changes);
+    let seen = export::as_seen(model, &looks, folder, &Limits::default()).ok()?;
+    let mut lost = seen.lost;
+    if go_on() {
+        lost.extend(glb::lost(&seen.model).ok()?);
+    }
+    Some(lost)
+}
+
+/// The project a folder is in, and its exports.
+fn project_of(folder: &Folder) -> Result<(Folder, Exports), String> {
+    let project = Folder::open(root_of(folder));
+    let project = project.map_err(|error| sentence(&error.to_string()))?;
+    let exports = Exports::of(&project).map_err(|error| sentence(&error.to_string()))?;
+    Ok((project, exports))
+}
+
+/// As it is on the disk now.
+fn variant_of(project: &Folder, file: Option<&str>) -> Result<Option<Variant>, String> {
+    let Some(file) = file else {
+        return Ok(None);
+    };
+    let variant = Variants::of(project).and_then(|variants| variants.open(file));
+    let variant = variant.map_err(|why| sentence(&format!("the variant {file}.toml: {why}")))?;
+    Ok(Some(variant))
+}
+
+fn said(error: ExportError) -> String {
+    sentence(&error.to_string())
+}
+
+fn not_made(error: &Unread) -> String {
+    match error {
+        Unread::Script(error) => match error.line {
+            Some(line) => {
+                let file = shown(&error.file.to_string_lossy());
+                format!("Line {line} of {file}: {}", sentence(&error.what))
+            }
+            None => sentence(&error.what),
+        },
+        Unread::File(_) | Unread::Untrusted(_) => sentence(&error.to_string()),
+    }
+}
+
+/// When a file was written, in a few words.
+pub fn ago(when: SystemTime, now: SystemTime) -> String {
+    const MINUTE: u64 = 60;
+    const HOUR: u64 = 60 * MINUTE;
+    const DAY: u64 = 24 * HOUR;
+    // A clock that was put back says nothing.
+    let seconds = now.duration_since(when).unwrap_or_default().as_secs();
+    match seconds {
+        0..MINUTE => "now".to_owned(),
+        MINUTE..HOUR => format!("{} min ago", seconds / MINUTE),
+        HOUR..DAY => format!("{} h ago", seconds / HOUR),
+        _ => match seconds / DAY {
+            1 => "1 day ago".to_owned(),
+            days => format!("{days} days ago"),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn a_date_is_said_in_a_few_words() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1 << 30);
+        for (seconds, words) in [
+            (0, "now"),
+            (59, "now"),
+            (60, "1 min ago"),
+            (3_599, "59 min ago"),
+            (3_600, "1 h ago"),
+            (86_399, "23 h ago"),
+            (86_400, "1 day ago"),
+            (864_000, "10 days ago"),
+        ] {
+            assert_eq!(ago(now - Duration::from_secs(seconds), now), words);
+        }
+        assert_eq!(ago(now + Duration::from_secs(90), now), "now");
+    }
+}

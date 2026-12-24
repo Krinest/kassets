@@ -84,7 +84,6 @@ fn an_export_is_made_from_what_is_saved(cx: &mut TestAppContext) {
     let plain = fs::read(&file).unwrap();
     bench.tries(TOP, 0.5);
     let tried = bench.tried();
-    assert_eq!(bench.exporting(), "Keep and export");
     let before = all_of(&folder);
     bench.click("export-pill");
     assert_eq!(bench.label("export-do"), "Keep and export");
