@@ -70,7 +70,7 @@ impl Bench {
         })
     }
 
-    fn waiting(&self) -> Vec<Target> {
+    pub(super) fn waiting(&self) -> Vec<Target> {
         self.library.read_with(&self.cx, |library, cx| {
             library.view.read(cx).trials.waiting().to_vec()
         })

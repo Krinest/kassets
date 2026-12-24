@@ -1,6 +1,8 @@
 //! What was tried is still there when the model is not the same any more: the changes of a part that
 //! is gone wait for it, and are said. And what a picture of the model is made from.
 
+use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui_design_system::fade;
@@ -9,7 +11,8 @@ use gpui_kit::{
     AnyElement, Context, DispatchPhase, Entity, IntoElement, MouseButton, MouseUpEvent,
     ParentElement, SharedString, Styled, Window, div,
 };
-use kassets_core::changes::{Changes, Looks, Target};
+use kassets_core::changes::{Changes, Choices, Looks, Target};
+use kassets_core::scripts::is_script;
 
 use super::ModelView;
 use crate::output::shown;
@@ -21,7 +24,15 @@ pub struct Sitter {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     /// None when it is not the one that is shown: it has to be read.
-    pub seen: Option<(Ready, Arc<Looks>)>,
+    pub seen: Option<Seen>,
+}
+
+/// The model that is shown, as it is seen.
+pub struct Seen {
+    pub ready: Ready,
+    pub looks: Arc<Looks>,
+    /// What its script was run with.
+    pub choices: Choices,
 }
 
 /// What is said of the changes that wait, still drawn while it goes away.
@@ -29,9 +40,27 @@ pub struct Sitter {
 pub struct Waits {
     notice: Option<Arc<Notice>>,
     is_unfolded: bool,
+    /// Of a script, by its file: the changed parts that it does not give any more.
+    lost: Option<(SharedString, BTreeSet<Target>)>,
 }
 
 impl ModelView {
+    /// Says which of the changed parts of a script are gone. A part that its settings take away
+    /// waits in silence, and so do those that nothing is known of yet.
+    pub fn say_lost(&mut self, file: SharedString, lost: BTreeSet<Target>, cx: &mut Context<Self>) {
+        self.waits.lost = Some((file, lost));
+        cx.notify();
+    }
+
+    fn is_lost(&self, part: &Target) -> bool {
+        let Some(shown) = &self.shown else {
+            return false;
+        };
+        let lost = self.waits.lost.as_ref();
+        let lost = lost.filter(|(file, _)| *file == shown.file);
+        !is_script(Path::new(&*shown.file)) || lost.is_some_and(|(_, lost)| lost.contains(part))
+    }
+
     /// None without a device to draw with.
     pub fn sitter(&self, file: &SharedString) -> Option<Sitter> {
         let shared = (self.current)().filter(|shared| !shared.is_lost())?;
@@ -40,7 +69,11 @@ impl ModelView {
         Some(Sitter {
             device: shared.device().clone(),
             queue: shared.queue().clone(),
-            seen: shown.map(|shown| shown.ready.clone()).zip(looks),
+            seen: shown.zip(looks).map(|(shown, looks)| Seen {
+                ready: shown.ready.clone(),
+                looks,
+                choices: shown.settings.with.kept.clone(),
+            }),
         })
     }
 
@@ -57,14 +90,16 @@ impl ModelView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let changes = self.trials.seen();
-        let waiting = self.trials.waiting();
+        let waiting = self.trials.waiting().iter();
+        let waiting: Vec<Target> = waiting.filter(|it| self.is_lost(it)).cloned().collect();
         let is_there = !waiting.is_empty();
         if let Some(changes) = changes.filter(|_| is_there) {
-            self.waits.notice = Some(Arc::new(notice(waiting, changes)));
+            self.waits.notice = Some(Arc::new(notice(&waiting, changes)));
         }
         let there = fade("waits-there", is_there, HOVER, window, cx);
         if there <= 0.0 {
-            self.waits = Waits::default();
+            self.waits.notice = None;
+            self.waits.is_unfolded = false;
             return None;
         }
         let notice = self.waits.notice.clone()?;

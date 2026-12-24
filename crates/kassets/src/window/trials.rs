@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use gpui_kit::SharedString;
 use kassets_core::changes::{
-    Changes, Layer, LayerChange, LayerId, Length, Look, Looks, MOST_LAYERS, Mask, Places, Said,
-    Setting, Settings, Share, Target, Tint, Trial, Worn,
+    Changes, Choices, Given as Value, Layer, LayerChange, LayerId, Length, Look, Looks,
+    MOST_LAYERS, Mask, Places, Said, Setting, Settings, Share, Target, Tint, Trial, Worn,
 };
 use kassets_core::facts::{Facts, MaterialFacts};
 use kassets_core::glam::Vec3;
@@ -18,6 +18,7 @@ use kassets_core::sisters::name_of;
 use kassets_core::variants::Variant;
 use kassets_core::{Folder, Role};
 use kassets_render::PieceKey;
+use kassets_script::Chosen;
 
 use super::parts::{Tree, Unkept};
 use super::variants::{Of, Variants};
@@ -177,6 +178,10 @@ impl<T> Given<T> {
 }
 
 impl Opened {
+    pub fn places(&self) -> &Arc<Places> {
+        &self.places
+    }
+
     pub fn of(places: Arc<Places>, facts: &Facts) -> Self {
         let tint = |[r, g, b]: [f32; 3], is_picture| {
             // One that is out of what a screen shows starts from the nearest one.
@@ -528,12 +533,19 @@ impl Now {
             return;
         };
         let now = &self.looks;
-        let unkept = self.tree.unkept(
+        let mut unkept = self.tree.unkept(
             |piece| before.of(piece) != now.of(piece) || before.layers(piece) != now.layers(piece),
             |place| {
                 kept.get(place) != tried.get(place) || kept.layers(place) != tried.layers(place)
             },
         );
+        let (before, now) = (kept.choices(), tried.choices());
+        let changed = now
+            .iter()
+            .filter(|(name, it)| before.get(name) != Some(*it));
+        let gone = before.iter().filter(|(name, _)| now.get(name).is_none());
+        let settings = changed.chain(gone).map(|(name, _)| name.to_owned().into());
+        unkept.settings = settings.collect();
         self.unkept = Arc::new(unkept);
     }
 
@@ -554,6 +566,8 @@ pub struct Trials {
     pointed: Option<Of>,
     now: Option<Now>,
     gesture: Option<Gesture>,
+    /// The setting of the script that a hand is changing, from its first value to its last.
+    choosing: Option<String>,
     /// Those that changed and were not [taken](Self::take_changed) since.
     changed: HashSet<Of>,
     /// What was kept last, if that is what is to be undone next.
@@ -563,7 +577,16 @@ pub struct Trials {
 impl Trials {
     /// Another model is shown, or the same one that was read again: its changes are put on it.
     pub fn show(&mut self, file: &SharedString, opened: &Arc<Opened>, tree: &Arc<Tree>) {
-        self.leave();
+        // A hand goes on over what it changes, and so does what is pointed at: each model that a
+        // setting gives comes here.
+        match &self.now {
+            Some(now) if now.file == *file => {
+                if self.gesture.is_some() {
+                    self.finish();
+                }
+            }
+            _ => self.leave(),
+        }
         let as_opened = Arc::new(opened.places.looks(&Changes::default()));
         self.now = Some(Now {
             file: file.clone(),
@@ -594,7 +617,8 @@ impl Trials {
     /// What changed since the last time, whatever did it. A gesture that is under way is for later:
     /// it is one change, once it ends.
     pub fn take_changed(&mut self) -> Vec<Changed> {
-        let on = self.gesture.as_ref().and_then(|_| self.worn());
+        let is_going = self.gesture.is_some() || self.choosing.is_some();
+        let on = self.worn().filter(|_| is_going);
         let all = self.changed.iter().filter(|of| Some(*of) != on.as_ref());
         let all: Vec<Of> = all.cloned().collect();
         let taken = all.into_iter().filter_map(|of| {
@@ -613,7 +637,12 @@ impl Trials {
 
     /// A hand is changing something: more than looking at it.
     pub fn is_held(&self) -> bool {
-        self.gesture.as_ref().is_some_and(|it| !it.is_tried)
+        self.choosing.is_some() || self.gesture.as_ref().is_some_and(|it| !it.is_tried)
+    }
+
+    /// A hand is changing a setting of the script.
+    pub fn is_choosing(&self) -> bool {
+        self.choosing.is_some()
     }
 
     pub fn has_changed(&self) -> bool {
@@ -669,10 +698,19 @@ impl Trials {
         all.map(|(_, trial)| trial.changes())
     }
 
+    /// All that is kept and tried on a model.
+    pub fn every(&self, file: &SharedString) -> impl Iterator<Item = &Changes> {
+        let tried = self.by_worn.iter().filter(move |(of, _)| of.file == *file);
+        let kept = self.variants.list(file).iter();
+        let kept = kept.map(|variant| &variant.changes);
+        kept.chain(tried.map(|(_, trial)| trial.changes()))
+    }
+
     /// What was tried is this, in place of all that was done here. Without a history.
     pub fn put(&mut self, of: &Of, changes: Changes) {
         if self.worn().as_ref() == Some(of) {
             self.gesture = None;
+            self.choosing = None;
         }
         self.changed.remove(of);
         self.by_worn.insert(of.clone(), Trial::new(changes));
@@ -800,6 +838,42 @@ impl Trials {
         self.of(&self.pointed.clone().unwrap_or_else(worn))
     }
 
+    /// What is seen says these settings of the script.
+    pub fn choices(&self) -> Choices {
+        let seen = self.seen();
+        seen.map(|changes| changes.choices().clone())
+            .unwrap_or_default()
+    }
+
+    /// What a control says of a setting of the script. All of a gesture is one step of the trial.
+    pub fn choose(&mut self, settings: &[Chosen], name: &str, value: Value, is_done: bool) {
+        if self.choosing.as_deref() != Some(name) {
+            self.finish();
+            let Some((trial, _)) = self.trial() else {
+                return;
+            };
+            trial.begin();
+            self.choosing = Some(name.to_owned());
+        }
+        if let Some((trial, _)) = self.trial() {
+            kassets_script::choose(trial, settings, name, value);
+        }
+        self.look();
+        if is_done {
+            self.finish();
+        }
+    }
+
+    /// Every setting is as the script says, in one step.
+    pub fn all_as_written(&mut self) {
+        self.in_one_step(|trial, _| {
+            let choices = trial.changes().choices().clone();
+            for (name, _) in choices.iter() {
+                trial.choose(name, None, &[]);
+            }
+        });
+    }
+
     /// What a model looks like with some changes, if it is the one that is shown.
     pub fn looks_with(&self, file: &SharedString, changes: Option<&Changes>) -> Option<Looks> {
         let now = self.now.as_ref().filter(|now| now.file == *file)?;
@@ -859,7 +933,9 @@ impl Trials {
         let trial = self.by_worn.get(&worn);
         History {
             // A gesture that is under way is a step once it ends, which undoing does first.
-            can_undo: trial.is_some_and(Trial::can_undo) || self.gesture.is_some(),
+            can_undo: trial.is_some_and(Trial::can_undo)
+                || self.gesture.is_some()
+                || self.choosing.is_some(),
             can_redo: trial.is_some_and(Trial::can_redo),
             is_changed: self.of(&worn).is_some_and(|changes| !changes.is_empty()),
             is_unkept: self.is_unkept(&worn),
@@ -1168,6 +1244,7 @@ impl Trials {
         }
         self.settle();
         self.gesture = None;
+        self.choosing = None;
         if let Some((trial, _)) = self.trial() {
             trial.end();
         }

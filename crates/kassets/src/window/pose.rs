@@ -157,6 +157,8 @@ pub struct Pose {
     /// The yaw of the light.
     light: Motion,
     aside: Aside,
+    /// Whether all of the model was in the picture before a hand changed its shape.
+    was_whole: Option<bool>,
 }
 
 /// Of use once a model is shown.
@@ -191,6 +193,7 @@ impl Default for Pose {
             is_travel: false,
             light: Motion::settled(Light::default().yaw),
             aside: Aside::default(),
+            was_whole: None,
         }
     }
 }
@@ -200,6 +203,7 @@ impl Pose {
     /// eyes stay where they are.
     pub fn show(&mut self, bounds: Bounds) {
         self.bounds = bounds;
+        self.was_whole = None;
         self.frame();
         self.goal = self.wanted();
         self.way = Motion::settled(1.0);
@@ -210,6 +214,7 @@ impl Pose {
     /// the hand stays, but for the ground.
     pub fn reshape(&mut self, bounds: Bounds) {
         self.bounds = bounds;
+        self.was_whole = None;
         if self.free.named.is_some() {
             self.frame();
         } else {
@@ -217,6 +222,29 @@ impl Pose {
         }
         self.goal = self.wanted();
         self.jump();
+    }
+
+    /// The same model has another shape, and a hand may still be giving it others: nothing moves
+    /// until [`Self::step_back`].
+    pub fn hold(&mut self, bounds: Bounds) {
+        self.was_whole.get_or_insert(self.is_whole());
+        self.bounds = bounds;
+    }
+
+    /// The hand is away. The camera steps back when the model left the picture, from the same side;
+    /// otherwise it stays, but for what would cut the model. One that was looked at from close is
+    /// not one that left.
+    pub fn step_back(&mut self, at: Moment) {
+        let Some(was_whole) = self.was_whole.take() else {
+            return;
+        };
+        // The numbers of the eye level say where the eyes are, whatever is seen from there.
+        if self.is_at_eye_level || !was_whole || self.is_whole() {
+            return self.clear(at);
+        }
+        self.frame();
+        self.travel(COVER, at);
+        self.place_again(COVER, at);
     }
 
     /// The picture has this width over its height. A view that is chosen is framed again.
@@ -700,6 +728,46 @@ mod tests {
             assert_eq!(pose.light(at.now), Light::default());
             assert!(!pose.is_moving(at.now));
         }
+    }
+
+    #[test]
+    fn the_camera_steps_back_only_from_a_model_that_left_the_picture() {
+        let (mut pose, at) = pose(chair());
+        let first = pose.camera(at.now);
+        for (size, is_in) in [
+            (Vec3::new(0.52, 0.88, 0.5), true),
+            (Vec3::splat(3.0), false),
+        ] {
+            let bounds = Bounds {
+                min: Vec3::ZERO,
+                max: size,
+            };
+            pose.hold(bounds);
+            assert_eq!(pose.camera(at.now), first);
+            pose.step_back(at);
+            assert_eq!(pose.is_moving(at.now), !is_in);
+            // Nothing jumps.
+            assert_eq!(pose.camera(at.now), first);
+            let end = pose.camera(at.now + COVER);
+            match is_in {
+                true => assert_eq!(end, first),
+                false => assert_eq!(end, Camera::named(View::ThreeQuarters, &bounds, 1.6)),
+            }
+        }
+        // Looked at from close, it was not in the picture before either.
+        let (mut pose, at) = super::tests::pose(chair());
+        let closer = Act::Closer {
+            steps: 8.0,
+            toward: [0.0, 0.0],
+        };
+        pose.act(closer, Duration::ZERO, at);
+        let close = pose.camera(at.now);
+        pose.hold(Bounds {
+            min: Vec3::ZERO,
+            max: Vec3::splat(3.0),
+        });
+        pose.step_back(at);
+        assert_eq!(pose.camera(at.now + COVER), close);
     }
 
     #[test]
