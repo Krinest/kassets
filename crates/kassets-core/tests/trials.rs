@@ -436,7 +436,7 @@ fn the_trial_of_another_model_is_left_alone() {
     assert!(is_said, "{opened:?}");
     assert_eq!(home.all().len(), 2);
     let listed = home.trials().list(&home.folder("project")).unwrap();
-    assert_eq!(listed.unread, [chair.clone()]);
+    assert_eq!(listed.unread, [chair.as_path()]);
 }
 
 #[test]
