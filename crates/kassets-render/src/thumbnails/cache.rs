@@ -7,6 +7,7 @@
 //! What is found there may be damaged, or made by someone else: a file that is not exactly what
 //! would have been written is not there.
 
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -152,6 +153,12 @@ impl Version {
             pictures: named(folder, &sources.names),
             names: sources.names,
         }
+    }
+
+    /// Whether the model is made of one of these files, from the opened folder.
+    pub fn uses(&self, files: &HashSet<&Path>) -> bool {
+        let mut own = self.files.iter();
+        own.any(|(file, _)| files.contains(file.as_path()))
     }
 
     /// Whether nothing changed since. It costs one question to the disk for the model and one for

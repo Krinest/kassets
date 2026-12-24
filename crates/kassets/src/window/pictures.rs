@@ -110,6 +110,24 @@ impl Pictures {
         self.thumbnails.shapeless(&mut self.shapeless)
     }
 
+    /// Models that came in the folder, or came back in it.
+    pub fn also(&self, paths: &[PathBuf]) {
+        self.thumbnails.also(paths);
+        self.thumbnails.look_again(paths);
+    }
+
+    /// Models that are not there: the pictures they had stay.
+    pub fn without(&mut self, paths: &[PathBuf]) {
+        self.thumbnails.without(paths);
+        // They are asked for again if they come back.
+        self.asked = None;
+    }
+
+    /// Files that were saved again, models or what they are made of.
+    pub fn look_again(&self, paths: &[PathBuf]) {
+        self.thumbnails.look_again(paths);
+    }
+
     /// The model that is looked at goes first: nothing is made until [`Self::go_on`].
     pub fn wait(&mut self) {
         if self.hold.is_none() {
@@ -199,6 +217,11 @@ impl Pictures {
     #[cfg(test)]
     pub fn asked(&self) -> &[PathBuf] {
         self.asked.as_deref().unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub fn is_being_made(&self, path: &Path) -> bool {
+        self.thumbnails.is_being_made(path)
     }
 
     /// Whether a place is drawn empty.

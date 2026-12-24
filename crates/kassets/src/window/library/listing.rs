@@ -2,6 +2,7 @@
 //! its pictures are the first ones asked for.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -41,6 +42,10 @@ pub struct List {
     has_chosen: bool,
     /// Those that are carried together: the chosen ones.
     together: Rc<[usize]>,
+    /// The number of the model that the list holds in its place when others come or go.
+    anchor: Option<usize>,
+    /// That one left: for one image, this other one, the first, takes its place under its number.
+    heir: Option<(usize, usize)>,
     /// How many models a line had in the last image, and the height of one.
     lines: (usize, f32),
     /// What was laid out for this image.
@@ -51,6 +56,8 @@ struct Seen {
     index: usize,
     /// Not only near what is in sight.
     is_visible: bool,
+    /// Not under the heading that stays at the top.
+    is_clear: bool,
     is_whole: bool,
 }
 
@@ -64,6 +71,8 @@ impl List {
             is_aside: false,
             has_chosen: false,
             together: Rc::default(),
+            anchor: None,
+            heir: None,
             lines: (1, ROW),
             seen: Rc::default(),
         }
@@ -93,8 +102,25 @@ impl List {
         self.is_aside = true;
     }
 
+    /// Some models of the list, which was in this order, left it: what is in sight stays there. The
+    /// kit does it as long as the one it holds is in the list, and else the next one stands for it.
+    /// Not the chosen one, which would be brought into sight.
+    pub fn lose(&mut self, order: &[usize], left: &HashSet<usize>, chosen: Option<usize>) {
+        let held = self.heir.or(self.anchor.map(|anchor| (anchor, anchor)));
+        let Some((holder, held)) = held.filter(|(holder, _)| left.contains(holder)) else {
+            return;
+        };
+        let Some(at) = order.iter().position(|one| *one == holder) else {
+            return;
+        };
+        let stays = |one: &&usize| !left.contains(one) && Some(**one) != chosen;
+        let next = order[at..].iter().find(stays);
+        let next = next.or_else(|| order[..at].iter().rev().find(stays));
+        self.heir = next.map(|next| (*next, held));
+    }
+
     /// It was scrolled so far when it was left.
-    pub fn scroll_to(&mut self, down: f32) {
+    pub fn scroll_to(&self, down: f32) {
         self.scroll.set_offset(point(px(0.0), px(-down)));
     }
 
@@ -150,7 +176,13 @@ impl Library {
             }
         };
         let (order, epoch) = (self.rows.order(), self.list.epoch);
-        let key = move |index: usize| ElementId::Integer((epoch << 32) | order[index] as u64);
+        let heir = self.list.heir.take();
+        let key = move |index: usize| {
+            let number = order[index];
+            let held = heir.filter(|(heir, _)| *heir == number);
+            let number = held.map_or(number, |(_, held)| held);
+            ElementId::Integer((epoch << 32) | number as u64)
+        };
         let chosen = self.rows.chosen_index().filter(|_| !self.list.is_aside);
         let height = tiles.map_or(ROW, |tiles| tiles.height());
         let list = KeyList::new("models", "Models", &self.list.scroll, None)
@@ -211,8 +243,10 @@ impl Library {
             (self.pictures.as_mut()).map(|pictures| pictures.look(&row.place.path, width, now));
         // Those that are found come from everywhere.
         let is_mixed = self.rows.query().is_some() && self.column_entry() == Entry::All;
-        let at = self.filing.shelf.of().get(row.number).filter(|_| is_mixed);
-        let category = at.map(|at| shown(&self.filing.shelf.list()[*at].name).into());
+        let shelf = &self.filing.shelf;
+        let at = shelf.of().get(row.number).copied().flatten();
+        let at = at.filter(|_| is_mixed);
+        let category = at.map(|at| shown(&shelf.list()[at].name).into());
         let item = Item {
             row,
             category,
@@ -238,30 +272,50 @@ impl Library {
             }
         });
         let element = item.draw(tiles, on_click, window, cx);
-        let (models, label) = carried;
-        let id = SharedString::from(format!("carry-{}", row.number));
-        let count = models.len();
-        let element = Carry::new(id, Models(models), label)
-            .count(count)
-            .child(element);
+        let element = match row.is_lost {
+            // Nothing is changed of one that is not in the folder.
+            true => element,
+            false => {
+                let (models, label) = carried;
+                let id = SharedString::from(format!("carry-{}", row.number));
+                let count = models.len();
+                let carry = Carry::new(id, Models(models), label).count(count);
+                carry.child(element).into_any_element()
+            }
+        };
         let (share, is_coming) = since(row.arrived, PANEL, cx);
         if is_coming {
             window.request_animation_frame();
         }
         let seen = self.list.seen.clone();
+        let is_cut = !self.rows.groups().is_empty();
+        let heading = px(if is_cut { HEADING } else { 0.0 });
+        let gap = px(if tiles.is_some() { GAP } else { 0.0 });
         let look = canvas(
             move |bounds, window, _| {
-                let shown = window.content_mask().bounds.intersect(&bounds).size.height;
+                let mask = window.content_mask().bounds;
+                let shown = mask.intersect(&bounds).size.height;
+                let clear = mask.top() + heading;
                 seen.borrow_mut().push(Seen {
                     index,
                     is_visible: shown > px(0.0),
-                    is_whole: shown > bounds.size.height - px(1.0),
+                    // As the kit says which line is the first one.
+                    is_clear: bounds.bottom() + gap > clear,
+                    is_whole: shown > bounds.size.height - px(1.0)
+                        && bounds.top() > clear - px(1.0),
                 });
             },
             |_, (), _, _| {},
         );
-        let around = div().relative().w_full().opacity(share);
-        let look = look.absolute().size_full();
+        let left = row
+            .leaving
+            .map_or((0.0, false), |at| since(Some(at), PANEL, cx));
+        if left.1 {
+            window.request_animation_frame();
+        }
+        let around = div().relative().w_full().opacity(share * (1.0 - left.0));
+        // Said in full: after the item, its own place would be one line lower.
+        let look = look.absolute().top_0().left_0().size_full();
         Some(around.child(element).child(look).into_any_element())
     }
 
@@ -353,20 +407,30 @@ impl Library {
         self.list.has_chosen = seen
             .iter()
             .any(|it| it.is_whole && Some(it.index) == chosen);
+        let in_sight = || {
+            let clear = seen.iter().filter(|it| it.is_visible && it.is_clear);
+            clear.map(|it| it.index)
+        };
+        let held =
+            chosen.filter(|chosen| !self.list.is_aside && in_sight().any(|it| it == *chosen));
+        let held = held.or(in_sight().min());
+        let held = held.and_then(|index| self.rows.get(index));
+        self.list.anchor = held.map(|row| row.number);
         if self.list.is_aside && self.list.has_chosen {
             self.list.is_aside = false;
             window.request_animation_frame();
         }
-        let Some(pictures) = &mut self.pictures else {
-            return;
-        };
         // On its way out for the tab of a model, it asks for nothing more.
         if !self.tabs.is_library() {
             seen.clear();
         }
         seen.sort_by_key(|it| (!it.is_visible, it.index));
         let rows = seen.iter().filter_map(|it| self.rows.get(it.index));
+        let rows = rows.filter(|row| !self.is_absent(row));
         let paths: Vec<PathBuf> = rows.map(|row| row.place.path.clone()).collect();
+        let Some(pictures) = &mut self.pictures else {
+            return;
+        };
         pictures.in_sight(paths);
         if pictures.end(window) {
             window.request_animation_frame();

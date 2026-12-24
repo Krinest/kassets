@@ -145,6 +145,9 @@ struct State {
     /// Those in sight, then all the others, as they were asked for.
     sight: Wanted,
     others: Wanted,
+    /// Files that changed, and whether the models made of them are being looked for.
+    touched: HashSet<PathBuf>,
+    is_finding: bool,
     /// The model whose thumbnail is being looked for.
     looking: Option<Model>,
     /// Those of `known` that have no shape, and how many times they were others.
@@ -183,6 +186,8 @@ struct Known {
     /// None when it is not known what it depends on.
     version: Option<Arc<Version>>,
     used: u64,
+    /// It changed while one of the threads worked on it.
+    is_touched: bool,
     /// How many times the device was lost while it was made.
     lost: u32,
 }
@@ -259,6 +264,8 @@ impl Thumbnails {
             known: HashMap::new(),
             sight: Wanted::default(),
             others: Wanted::default(),
+            touched: HashSet::new(),
+            is_finding: false,
             looking: None,
             shapeless: HashSet::new(),
             shapes: 0,
@@ -375,6 +382,38 @@ impl Thumbnails {
         drop(old);
     }
 
+    /// More models of the folder, after those that are there. Never waits.
+    pub fn also(&self, paths: &[PathBuf]) {
+        let mut state = self.shared.lock();
+        for path in paths {
+            state.others.add(path.as_path().into());
+        }
+        drop(state);
+        self.shared.changed.notify_all();
+    }
+
+    /// Models that are not there any more: nothing is looked at nor made for them. What was made is
+    /// still given. Never waits.
+    pub fn without(&self, paths: &[PathBuf]) {
+        let paths: HashSet<&Path> = paths.iter().map(PathBuf::as_path).collect();
+        let mut state = self.shared.lock();
+        state.sight.leave_out(&paths);
+        state.others.leave_out(&paths);
+        drop(state);
+        self.shared.changed.notify_all();
+    }
+
+    /// Files of the folder that changed, models or what models are made of. Only the thumbnails made
+    /// from them are looked at again, those in sight first; meanwhile the ones from before are still
+    /// given. A file that comes or goes may be one that a model looks for by its name: it takes
+    /// [`Self::open`]. Never waits.
+    pub fn look_again(&self, paths: &[PathBuf]) {
+        let mut state = self.shared.lock();
+        state.touched.extend(paths.iter().cloned());
+        drop(state);
+        self.shared.changed.notify_all();
+    }
+
     /// What there is to show for a model now. When the model changed, it is the one from before
     /// until the new one is there. None when it is not known yet, or was not in sight for long.
     /// Never waits.
@@ -446,6 +485,21 @@ impl Wanted {
             all,
         }
     }
+
+    fn add(&mut self, model: Model) {
+        if self.set.insert(model.clone()) {
+            self.to_look.push_back(model.clone());
+            self.all.push(model);
+        }
+    }
+
+    fn leave_out(&mut self, paths: &HashSet<&Path>) {
+        let stays = |model: &Model| !paths.contains(&**model);
+        self.all.retain(stays);
+        self.set.retain(stays);
+        self.to_look.retain(stays);
+        self.to_make.retain(stays);
+    }
 }
 
 impl Shared {
@@ -466,6 +520,10 @@ impl Shared {
             let job = loop {
                 if state.closed {
                     return;
+                }
+                if !state.touched.is_empty() {
+                    state = self.find_touched(state);
+                    continue;
                 }
                 if let Some(job) = state.next_to_look() {
                     break job;
@@ -499,10 +557,11 @@ impl Shared {
             let is_found = found.is_some();
             let shapes = state.shapes;
             let known = state.known.entry(job.path.clone()).or_default();
-            known.step = if is_found {
-                Step::Done(job.round)
-            } else {
-                Step::ToMake
+            let is_touched = mem::take(&mut known.is_touched);
+            known.step = match is_found {
+                true if is_touched => Step::ToLook,
+                true => Step::Done(job.round),
+                false => Step::ToMake,
             };
             let mut old = None;
             if let Some(Some((version, thumbnail))) = found {
@@ -520,6 +579,38 @@ impl Shared {
                 (self.wake)();
             }
         }
+    }
+
+    /// Has the thumbnails made from the files that changed looked at again. The lock is not held
+    /// while they are looked for: there may be many.
+    fn find_touched<'a>(&'a self, mut state: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
+        let touched = mem::take(&mut state.touched);
+        let Some(folder) = state.folder.clone() else {
+            return state;
+        };
+        state.is_finding = true;
+        let mut all = Vec::with_capacity(state.known.len());
+        for (path, known) in &mut state.known {
+            // What it is being made of is not known yet.
+            known.is_touched |= matches!(known.step, Step::Looking | Step::Making);
+            all.push((path.clone(), known.version.clone()));
+        }
+        drop(state);
+        let inside = touched.iter();
+        let inside: HashSet<&Path> = inside
+            .filter_map(|path| path.strip_prefix(folder.root()).ok())
+            .collect();
+        all.retain(|(path, version)| {
+            let uses = |version: &Arc<Version>| version.uses(&inside);
+            touched.contains(&**path) || version.as_ref().is_some_and(uses)
+        });
+        let mut state = self.lock();
+        state.is_finding = false;
+        for (path, _) in &all {
+            state.look_at(path);
+        }
+        self.changed.notify_all();
+        state
     }
 
     /// The thread that makes.
@@ -579,7 +670,10 @@ impl Shared {
                 continue;
             }
             let known = state.known.entry(job.path.clone()).or_default();
-            known.step = Step::Done(job.round);
+            known.step = match mem::take(&mut known.is_touched) {
+                true => Step::ToLook,
+                false => Step::Done(job.round),
+            };
             known.version = version;
             known.lost = 0;
             let shapes = state.shapes;
@@ -673,6 +767,24 @@ impl State {
         !self.closed && folder.is_some_and(|folder| folder.root() == job.folder.root())
     }
 
+    /// What is known of a model may no longer be right.
+    fn look_at(&mut self, path: &Model) {
+        // Another folder may have been opened meanwhile.
+        let Some(known) = self.known.get_mut(path) else {
+            return;
+        };
+        // The others are looked at, or made, after the change.
+        if !matches!(known.step, Step::Done(_)) {
+            return;
+        }
+        known.step = Step::ToLook;
+        for wanted in [&mut self.sight, &mut self.others] {
+            if wanted.set.contains(path) {
+                wanted.to_look.push_back(path.clone());
+            }
+        }
+    }
+
     fn next_to_look(&mut self) -> Option<Job> {
         let folder = self.folder.as_ref()?;
         for (wanted, shown) in [(&mut self.sight, true), (&mut self.others, false)] {
@@ -710,6 +822,8 @@ impl State {
         // One in sight may be about to be found missing.
         let looking = self.looking.as_ref();
         let is_sight_known = self.sight.to_look.is_empty()
+            && self.touched.is_empty()
+            && !self.is_finding
             && !looking.is_some_and(|path| self.sight.set.contains(path));
         let others = is_sight_known && self.keeps;
         for (wanted, shown, is_time) in [

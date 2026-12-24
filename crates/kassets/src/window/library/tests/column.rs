@@ -3,6 +3,7 @@
 
 use kassets_core::project::FILE;
 
+use super::again::{came, left};
 use super::grid::easel_bench;
 use super::line::{kept, rules, said};
 use super::*;
@@ -402,4 +403,90 @@ fn files_without_a_shape_are_no_models(cx: &mut TestAppContext) {
     bench.lift(&model(&folder.join("chairs/a.glb")));
     bench.drop_on("column-animations");
     assert_eq!(kept(&folder), None);
+}
+
+#[gpui_kit::test]
+fn a_model_that_comes_is_in_its_category_and_leaves_it(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let folder = bench.folder("opened", &["chairs/a.glb", "chairs/b.glb", "lamps/c.glb"]);
+    let file = |name: &str| folder.join(name);
+    bench.open(&folder);
+    for name in ["beds/d.glb", "chairs/ab.glb"] {
+        bench.changed(&came(&file(name)));
+    }
+    bench.settle();
+    let more = all(&[("Beds", 1), ("Chairs", 3), ("Lamps", 1)]);
+    assert_eq!(bench.categories(), more);
+    assert_eq!(bench.names(), ["d", "a", "ab", "b", "c"]);
+    assert_eq!(bench.read(|library| library.rows.counts().models), 5);
+    assert_eq!(bench.chosen(), Some(file("chairs/a.glb")));
+
+    // The category that is looked at stays the same while others come and go.
+    let lamps = bench.row("Lamps");
+    bench.click(&lamps);
+    bench.changed(&came(&file("lamps/e.glb")));
+    bench.changed(&left(&file("beds/d.glb")));
+    bench.wait_for_the_absent();
+    assert_eq!(bench.categories(), all(&[("Chairs", 3), ("Lamps", 2)]));
+    assert_eq!(bench.chosen_category().as_deref(), Some("Lamps"));
+    assert_eq!(bench.names(), ["c", "e"]);
+    // Its last models leave, and it goes with them.
+    for name in ["lamps/c.glb", "lamps/e.glb"] {
+        bench.changed(&left(&file(name)));
+    }
+    bench.wait_for_the_absent();
+    assert_eq!(bench.categories(), all(&[("Chairs", 3)]));
+    assert_eq!(bench.chosen_category(), None);
+    assert_eq!(bench.names(), ["a", "ab", "b"]);
+
+    // The chosen one stays where it was, counted once, and is not carried.
+    bench.changed(&came(&file("beds/d.glb")));
+    bench.changed(&left(&file("chairs/a.glb")));
+    bench.wait_for_the_absent();
+    assert!(bench.sees("line-lost"));
+    assert_eq!(bench.names(), ["d", "a", "ab", "b"]);
+    assert_eq!(bench.categories(), all(&[("Beds", 1), ("Chairs", 3)]));
+    let beds = bench.row("Beds");
+    bench.lift(&model(&file("chairs/a.glb")));
+    assert!(!bench.sees("column-new"));
+    bench.drop_on(&beds);
+    assert_eq!(kept(&folder), None);
+
+    // It leaves once another is chosen, which is still the one that is changed.
+    bench.click(&model(&file("chairs/b.glb")));
+    assert_eq!(bench.names(), ["d", "ab", "b"]);
+    assert_eq!(bench.categories(), all(&[("Beds", 1), ("Chairs", 2)]));
+    bench.lift(&model(&file("chairs/b.glb")));
+    bench.drop_on(&beds);
+    assert_eq!(kept(&folder), rules(&[r#""chairs/b.glb" = "Beds""#]));
+    assert_eq!(bench.categories(), all(&[("Beds", 2), ("Chairs", 1)]));
+}
+
+#[gpui_kit::test]
+fn what_is_looked_at_stays_when_a_category_comes(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let names: Vec<_> = (0..60).map(|at| format!("lamps/m{at:02}.glb")).collect();
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let folder = bench.folder("opened", &names);
+    bench.open(&folder);
+    bench.read(|library| library.list.scroll_to(10.0 * ROW + 10.0));
+    bench.cx.update(|window, _| window.refresh());
+    bench.settle();
+    // The one before it is under the name of the category.
+    let first = model(&folder.join(names[10]));
+    let top = bench.bounds(&first).top();
+    let bed = folder.join("beds/a.glb");
+    bench.changed(&came(&bed));
+    bench.settle();
+    assert_eq!(bench.read(|library| library.rows.groups().len()), 2);
+    assert_eq!(bench.bounds(&first).top(), top);
+    bench.changed(&left(&bed));
+    bench.wait_for_the_absent();
+    assert_eq!(bench.read(|library| library.rows.groups().len()), 1);
+    assert_eq!(bench.bounds(&first).top(), top);
+    // It leaves too: the next one takes its place.
+    bench.changed(&left(&folder.join(names[10])));
+    bench.wait_for_the_absent();
+    let next = model(&folder.join(names[11]));
+    assert_eq!(bench.bounds(&next).top(), top);
 }

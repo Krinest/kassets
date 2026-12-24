@@ -17,12 +17,29 @@ use crate::output::shown;
 /// The words of a search that are looked for alone when nothing is found.
 pub const ALONE: usize = 6;
 
+/// The place of a model that is not in the list.
+const NOWHERE: usize = usize::MAX;
+
 /// Where a model is in the list. It stays the same while others come before it.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Place {
     /// In lowercase.
     name: String,
     pub path: PathBuf,
+}
+
+impl Place {
+    fn of(path: PathBuf) -> Self {
+        Self {
+            name: name_of(&path).to_lowercase(),
+            path,
+        }
+    }
+}
+
+/// The file without its extension.
+fn name_of(path: &Path) -> String {
+    shown(&path.file_stem().unwrap_or_default().to_string_lossy())
 }
 
 #[derive(Clone)]
@@ -35,16 +52,22 @@ pub struct Row {
     pub folder: Option<SharedString>,
     /// When it came in the list.
     pub arrived: Option<Instant>,
+    /// When it began to leave it.
+    pub leaving: Option<Instant>,
+    /// It is not in the folder any more, and stays as long as it is the chosen one.
+    pub is_lost: bool,
     /// Its name as it is searched, until the index takes it.
     entry: Option<Entry>,
-    /// Its number in the index: it stays the same while others come.
+    /// Its number in the index: it stays the same while others come and go, and is the one it has
+    /// when it comes back.
     pub number: usize,
 }
 
 impl Row {
     pub fn of(root: &Path, path: PathBuf) -> Self {
+        #[cfg(test)]
+        MADE.set(MADE.get() + 1);
         let text = |path: &Path| shown(&path.to_string_lossy());
-        let name = text(path.file_stem().unwrap_or_default().as_ref());
         let extension = path.extension().unwrap_or_default();
         let is = |known: &str| extension.eq_ignore_ascii_case(known);
         let below = path.strip_prefix(root).unwrap_or(&path);
@@ -52,7 +75,7 @@ impl Row {
         let folder = path.parent().and_then(|at| at.strip_prefix(root).ok());
         let folder = folder.filter(|folder| !folder.as_os_str().is_empty());
         Self {
-            name: name.clone().into(),
+            name: name_of(&path).into(),
             format: if is("fbx") {
                 "FBX"
             } else if is("glb") {
@@ -62,14 +85,19 @@ impl Row {
             },
             folder: folder.map(|folder| text(folder).into()),
             arrived: None,
+            leaving: None,
+            is_lost: false,
             entry: Some(entry),
             number: 0,
-            place: Place {
-                name: name.to_lowercase(),
-                path,
-            },
+            place: Place::of(path),
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The rows that were prepared.
+    pub static MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// What was seen of a model once it was read.
@@ -108,6 +136,8 @@ pub struct Rows {
     index: Index,
     /// Where each model of the index is in `list`.
     places: Vec<usize>,
+    /// The numbers of those that left.
+    left: HashMap<PathBuf, usize>,
     /// What is typed.
     text: String,
     query: Option<Query>,
@@ -115,7 +145,8 @@ pub struct Rows {
     found: Option<Vec<usize>>,
     part: Part,
     /// The place of the category of each model, by its number, and how many categories there are.
-    categories: Vec<usize>,
+    /// None for one that left, or that has just come.
+    categories: Vec<Option<usize>>,
     kinds: usize,
     /// The numbers of the files without a shape.
     shapeless: HashSet<usize>,
@@ -138,19 +169,112 @@ pub struct Rows {
 
 impl Rows {
     /// The list is already sorted: the sort finds it as one run, and only merges the new ones.
-    pub fn add(&mut self, mut rows: Vec<Row>) {
-        for (rank, row) in rows.iter_mut().enumerate() {
-            row.number = self.list.len() + rank;
+    /// One that is there already stays as it is. Whether there are more models than before.
+    pub fn add(&mut self, mut rows: Vec<Row>) -> bool {
+        let mut is_back = false;
+        rows.retain(|row| {
+            let Some(at) = self.at(&row.place) else {
+                return true;
+            };
+            let there = &mut self.list[at];
+            there.leaving = None;
+            is_back |= mem::take(&mut there.is_lost);
+            false
+        });
+        if rows.is_empty() {
+            return is_back;
+        }
+        let mut back = HashSet::new();
+        for row in &mut rows {
+            if let Some(number) = self.left.remove(&row.place.path) {
+                row.number = number;
+                // The index has it.
+                row.entry = None;
+                back.insert(number);
+            } else {
+                row.number = self.places.len();
+                self.places.push(NOWHERE);
+            }
+        }
+        if !back.is_empty() {
+            self.index.come_back(&back);
         }
         self.index
             .add(rows.iter_mut().filter_map(|row| row.entry.take()));
         self.list.extend(rows);
         self.list.sort_by(|one, other| one.place.cmp(&other.place));
-        self.places.resize(self.list.len(), 0);
+        self.put();
+        true
+    }
+
+    /// Each model of the list is where it is.
+    fn put(&mut self) {
         for (at, row) in self.list.iter().enumerate() {
             self.places[row.number] = at;
         }
         self.seek();
+    }
+
+    /// Takes models out of the list, and says the numbers of those that left it. They are not chosen
+    /// any more, but for one that is chosen alone: it stays, and is said to be lost.
+    pub fn remove(&mut self, paths: &[PathBuf]) -> HashSet<usize> {
+        let places = paths.iter().filter_map(|path| self.at_path(path));
+        let mut out: HashSet<usize> = places.map(|at| self.list[at].number).collect();
+        if self.choice.count() > 1 {
+            let sight = self.order.iter().copied();
+            let sight: Vec<usize> = sight.filter(|one| !out.contains(one)).collect();
+            self.choice.keep(&sight);
+        }
+        if let Some(on) = self.choice.on().filter(|on| out.contains(on)) {
+            out.remove(&on);
+            let row = &mut self.list[self.places[on]];
+            row.is_lost = true;
+            row.leaving = None;
+        }
+        if out.is_empty() {
+            return out;
+        }
+        for number in &out {
+            let path = &self.list[self.places[*number]].place.path;
+            self.marks.remove(path);
+            self.left.insert(path.clone(), *number);
+            self.places[*number] = NOWHERE;
+        }
+        self.list.retain(|row| !out.contains(&row.number));
+        self.index.leave(&out);
+        self.put();
+        out
+    }
+
+    /// A model begins to leave. Not one that did already, nor the one that is chosen alone.
+    pub fn fade(&mut self, path: &Path, now: Instant) -> bool {
+        let Some(at) = self.at_path(path) else {
+            return false;
+        };
+        let is_alone = self.choice.count() < 2;
+        let row = &mut self.list[at];
+        if row.leaving.is_some() || (is_alone && self.choice.on() == Some(row.number)) {
+            return false;
+        }
+        row.leaving = Some(now);
+        true
+    }
+
+    fn at_path(&self, path: &Path) -> Option<usize> {
+        self.at(&Place::of(path.to_owned()))
+    }
+
+    /// Whether a model is no longer in the folder.
+    pub fn is_lost(&self, place: &Place) -> bool {
+        self.at(place).is_none_or(|at| self.list[at].is_lost)
+    }
+
+    /// The one that was chosen as it left the folder, once another is.
+    pub fn lost_behind(&self) -> Option<&Path> {
+        let on = self.choice.on();
+        let mut lost = self.list.iter().filter(|row| row.is_lost);
+        let lost = lost.find(|row| Some(row.number) != on);
+        lost.map(|row| &*row.place.path)
     }
 
     /// Looks for what is typed. Whether it is something else than before.
@@ -167,7 +291,7 @@ impl Rows {
 
     /// The categories are others: the place of that of each model among the `kinds`, by the number
     /// of the model, and what the list is about then.
-    pub fn file(&mut self, categories: &[usize], kinds: usize, part: Part) {
+    pub fn file(&mut self, categories: &[Option<usize>], kinds: usize, part: Part) {
         self.categories = categories.to_owned();
         self.kinds = kinds;
         self.look_at(part);
@@ -183,9 +307,11 @@ impl Rows {
     /// The files that are seen to have no shape.
     pub fn set_shapeless(&mut self, paths: &[PathBuf]) {
         let paths: HashSet<&PathBuf> = paths.iter().collect();
-        let those = self.list.iter();
-        let those = those.filter(|row| paths.contains(&row.place.path));
-        self.shapeless = those.map(|row| row.number).collect();
+        let those = self.list.iter().map(|row| (&row.place.path, row.number));
+        // One that left may come back.
+        let those = those.chain(self.left.iter().map(|(path, number)| (path, *number)));
+        let those = those.filter(|(path, _)| paths.contains(path));
+        self.shapeless = those.map(|(_, number)| number).collect();
         self.look_at(self.part);
     }
 
@@ -214,17 +340,20 @@ impl Rows {
 
     /// Puts in the list what it is about, and counts the rest.
     fn fill(&mut self) {
-        // A model may have come since they were read.
-        let is_filed = self.kinds > 0 && self.categories.len() >= self.list.len();
+        let is_filed = self.kinds > 0;
         let mut counts = Counts {
-            categories: vec![0; if is_filed { self.kinds } else { 0 }],
+            categories: vec![0; self.kinds],
             ..Counts::default()
         };
         let every = || self.list.iter().map(|row| row.number).collect();
         let every: Vec<usize> = self.found.clone().unwrap_or_else(every);
         let mut order = Vec::with_capacity(every.len());
         for number in every {
-            let category = is_filed.then(|| self.categories[number]);
+            let category = self.categories.get(number).copied().flatten();
+            // It has just come: it is in the list as soon as its category is known.
+            if is_filed && category.is_none() {
+                continue;
+            }
             let is_in = if self.shapeless.contains(&number) {
                 counts.shapeless += 1;
                 self.part == Part::Shapeless
@@ -250,7 +379,7 @@ impl Rows {
             let groups = counts.categories.iter().copied().enumerate();
             self.groups = groups.filter(|(_, count)| *count > 0).collect();
         }
-        self.shown = vec![None; self.list.len()];
+        self.shown = vec![None; self.places.len()];
         for (index, number) in order.iter().enumerate() {
             self.shown[*number] = Some(index);
         }
@@ -342,12 +471,25 @@ impl Rows {
 
     /// A model of the folder, found or not.
     pub fn find(&self, path: &Path) -> Option<&Row> {
-        self.list.iter().find(|row| row.place.path == path)
+        self.at_path(path).map(|at| &self.list[at])
     }
 
-    /// Every model, by its number.
-    pub fn paths(&self) -> Vec<(usize, PathBuf)> {
+    /// Every model of the list, with its number. One that is lost keeps its category meanwhile.
+    pub fn every(&self) -> Vec<(usize, PathBuf)> {
         let rows = self.list.iter();
+        rows.map(|row| (row.number, row.place.path.clone()))
+            .collect()
+    }
+
+    /// Of these models, by their numbers, those that are in the folder.
+    pub fn there(&self, mut models: Vec<usize>) -> Vec<usize> {
+        models.retain(|model| self.of_number(*model).is_some_and(|row| !row.is_lost));
+        models
+    }
+
+    /// Every model of the folder, with its number.
+    pub fn paths(&self) -> Vec<(usize, PathBuf)> {
+        let rows = self.list.iter().filter(|row| !row.is_lost);
         rows.map(|row| (row.number, row.place.path.clone()))
             .collect()
     }
@@ -360,6 +502,10 @@ impl Rows {
     /// It stays the chosen one when it is not in the list any more.
     pub fn chosen_row(&self) -> Option<&Row> {
         self.of_number(self.choice.on()?)
+    }
+
+    pub fn chosen_number(&self) -> Option<usize> {
+        self.choice.on()
     }
 
     /// How many are chosen.
@@ -412,7 +558,11 @@ impl Rows {
 
     /// Chooses all that is in the list. Whether the keys are on another one.
     pub fn choose_all(&mut self) -> bool {
-        self.change(|rows, choice| choice.choose_all(&rows.order))
+        self.change(|rows, choice| {
+            let is_there = |one: &usize| !rows.list[rows.places[*one]].is_lost;
+            let sight: Vec<usize> = rows.order.iter().copied().filter(is_there).collect();
+            choice.choose_all(&sight);
+        })
     }
 
     /// Comes back to the one the keys are on.

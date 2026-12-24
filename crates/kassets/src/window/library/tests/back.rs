@@ -3,6 +3,7 @@
 use gpui_kit::{ScrollDelta, ScrollEvent, WindowBounds};
 use kassets_core::state::{Aim, FolderState, Look, Tab, WindowState};
 
+use super::again::came;
 use super::grid::easel_bench;
 use super::*;
 use crate::window::library::back::bounds;
@@ -205,7 +206,7 @@ fn a_tab_whose_model_is_gone_says_so(cx: &mut TestAppContext) {
     assert_eq!(bench.tabs(), tabs);
     let said = bench.told().unwrap();
     assert!(said.contains("seats/gone.glb"), "{said}");
-    assert!(bench.sees("not-shown"));
+    assert!(bench.sees("not-shown") && bench.sees("line-lost"));
     // The mouse does not move what is not there: it may come back.
     let middle = point(px(500.0), px(300.0));
     let (button, none) = (MouseButton::Left, Modifiers::none());
@@ -318,6 +319,13 @@ fn the_chosen_model_comes_back(cx: &mut TestAppContext) {
     assert_eq!(bench.shown().as_deref(), Some("c"));
     assert_eq!(bench.named(), Some(View::Top));
     assert!(reader.begun.try_recv().is_err());
+
+    // One that comes before it while the folder is open does not take its place.
+    let before = bench.folder("opened", &["0.glb"]).join("0.glb");
+    bench.changed(&came(&before));
+    assert_eq!(bench.names(), ["0", "a", "b", "c"]);
+    assert_eq!(bench.chosen(), Some(folder.join("c.glb")));
+    fs::remove_file(before).unwrap();
 
     // It is gone since: the first one takes its place.
     let home = bench.close();

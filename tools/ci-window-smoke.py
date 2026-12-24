@@ -3,9 +3,10 @@
 one with a key, moves it with a false mouse and a false keyboard, shows its sizes and what it looks
 like from eye level, and closes it. Opens a model in a tab, goes back to the library and closes the
 tab. Closes the window on a turned camera, and starts it again on the same picture. Saves a texture
-again while its model is looked at. Shows the pictures of a list and of a grid. Carries a model over
-a category, and drops one where a new category is made. Then opens the window again on what it has to
-say without a folder. On CI only: it never runs on a machine with a screen.
+again while its model is looked at. Puts a model in the folder and takes it away. Shows the pictures
+of a list and of a grid. Carries a model over a category, and drops one where a new category is made.
+Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
+machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
 """
@@ -307,6 +308,7 @@ def turn(binary, folder, home, environment, sway):
 
     comes_back(binary, folder, environment)
     saved_again(binary, folder, home, environment)
+    followed(binary, folder, home, environment)
 
     # A box under 50 cm, which stands beside a can.
     small = pathlib.Path(home, "small")
@@ -446,13 +448,15 @@ def comes_back(binary, folder, environment):
         window.key("Return")
         opened = window.shot("back-tab")
         window.key("l")
+        # A key is lost while the picture before is still drawn.
+        lit = window.shot("back-lit")
         window.key("Right")
         before = window.shot("back-before")
         window.key("Right")
         after = window.shot("back-turned")
         # Closed at once: it is written on the way out.
         window.key("Left")
-    for name, one in [("the tab", opened), ("the next step", after)]:
+    for name, one in [("the tab", opened), ("the light", lit), ("the next step", after)]:
         changed = difference(one, before, 0)
         print(f"turned from {name}: {changed:.1%} of the picture changed")
         if changed < 0.05:
@@ -515,6 +519,41 @@ def saved_again(binary, folder, home, environment):
         # Said once it did not come back for a while.
         time.sleep(8)
         window.shot("saved-gone")
+        window.is_idle()
+
+
+def followed(binary, folder, home, environment):
+    """Another tool puts a model in the opened folder, then takes it away."""
+
+    def listed(picture):
+        wide, pixels = picture
+        rows = range(0, len(pixels), wide * 3)
+        return b"".join(pixels[row : row + COLUMN * 3] for row in rows)
+
+    opened = pathlib.Path(home, "followed")
+    opened.mkdir()
+    for at, name in enumerate(["bench", "crate", "table"]):
+        box(opened / f"{name}.gltf", 0.4 + at * 0.3, 0.5, 0.4)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model("follow-before")
+        # Its picture may have been the last thing to come.
+        before = window.shot("follow-before")
+        new = opened / "shelf.gltf"
+        box(new, 0.3, 1.2, 0.3)
+        # Seen as it comes, however long the machine takes to draw.
+        until(
+            "the model that comes in the list",
+            60,
+            lambda: listed(window.shot("follow-came")) != listed(before),
+        )
+        window.is_idle()
+        new.unlink()
+        # It leaves once it did not come back for a while.
+        until(
+            "the model that leaves the list",
+            60,
+            lambda: listed(window.shot("follow-left")) == listed(before),
+        )
         window.is_idle()
 
 

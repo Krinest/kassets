@@ -120,6 +120,12 @@ impl Column {
     }
 }
 
+/// Whether the models of a list are all in it still, in the same order.
+fn is_kept(before: &[usize], after: &[usize]) -> bool {
+    let mut after = after.iter();
+    before.iter().all(|one| after.any(|it| it == one))
+}
+
 impl Library {
     /// The name of the category the list is about, or that it will be about once they are known.
     /// None for every model.
@@ -219,8 +225,9 @@ impl Library {
         self.relist(cx, |rows| rows.file(&of, kinds, part));
         if is_gone {
             self.list.back_to_the_top();
-        } else if !is_first && self.rows.order() != order {
-            // A model that goes elsewhere does not take the list with it.
+        } else if !is_first && !is_kept(&order, &self.rows.order()) {
+            // A model that goes elsewhere does not take the list with it. When others only come
+            // between, what is looked at stays in its place.
             self.list.stay();
         }
     }
@@ -241,7 +248,7 @@ impl Library {
         let shelf = &self.filing.shelf;
         let at = shelf.index_of(id);
         let mut models = models.0.iter();
-        models.all(|model| shelf.of().get(*model).copied() == at)
+        models.all(|model| shelf.of().get(*model).copied().flatten() == at)
     }
 
     /// Gives a category another name. One that is taken merges it into the one that has it.
@@ -274,8 +281,12 @@ impl Library {
 
     /// A new category for these models: its name is typed first.
     fn name_new(&mut self, models: &Models, cx: &mut Context<Self>) {
+        let models = self.rows.there(models.0.to_vec());
+        if models.is_empty() {
+            return;
+        }
         self.column.naming = Some(Naming::New {
-            models: models.0.clone(),
+            models: models.into(),
             name: self.filing.shelf.free(NEW),
         });
         cx.notify();

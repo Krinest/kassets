@@ -9,7 +9,7 @@ use async_channel::{Receiver, Sender};
 use gpui_design_system::{SelectOpener, SelectOption, Toast, quoted_title, toast};
 use gpui_kit::{App, AsyncApp, Context, SharedString, WeakEntity, Window};
 use kassets_core::Folder;
-use kassets_core::categories::{Categories, Category, Change};
+use kassets_core::categories::{Categories, Category, Change, Rules};
 use kassets_core::project::{self, Done, ProjectError};
 
 use super::Library;
@@ -46,6 +46,8 @@ enum Ask {
     Change(Arc<What>),
     /// Takes the last change back.
     Undo,
+    /// These are the models now, each with its number.
+    Follow(Vec<(usize, PathBuf)>),
 }
 
 /// A change that is asked for.
@@ -65,33 +67,47 @@ pub enum What {
 
 pub struct Known {
     categories: Categories,
-    /// The rank of each model in the categories, by its number.
-    ranks: Arc<[usize]>,
+    /// The rank of each model in the categories, by its number. None for one that left the folder.
+    ranks: Arc<[Option<usize>]>,
 }
 
 impl Known {
-    /// `models` are all those of the folder, each with its number.
-    fn read(folder: &Folder, mut models: Vec<(usize, PathBuf)>) -> Result<Self, ProjectError> {
-        let rules = project::read(folder)?;
+    /// `models` are all those of the list, each with its number.
+    fn read(folder: &Folder, models: Vec<(usize, PathBuf)>) -> Result<Self, ProjectError> {
+        Ok(Self::with(folder, models, project::read(folder)?))
+    }
+
+    /// The same rules, on other models.
+    fn follow(&self, folder: &Folder, models: Vec<(usize, PathBuf)>) -> Self {
+        Self::with(folder, models, self.categories.rules().clone())
+    }
+
+    fn with(folder: &Folder, mut models: Vec<(usize, PathBuf)>, rules: Rules) -> Self {
         models.sort_by(|one, other| one.1.cmp(&other.1));
-        let mut ranks = vec![0; models.len()];
+        let most = models.iter().map(|(number, _)| number + 1).max();
+        let mut ranks = vec![None; most.unwrap_or_default()];
         for (rank, (number, _)) in models.iter().enumerate() {
-            ranks[*number] = rank;
+            ranks[*number] = Some(rank);
         }
         let below = |path: &Path| path.strip_prefix(folder.root()).unwrap_or(path).to_owned();
         let models = models.iter().map(|(_, path)| below(path)).collect();
         let categories = Categories::new(folder.root(), models, rules);
-        Ok(Self {
+        Self {
             categories,
             ranks: ranks.into(),
-        })
+        }
     }
 
-    fn with(&self, categories: Categories) -> Self {
+    /// The same models, under other rules.
+    fn under(&self, categories: Categories) -> Self {
         Self {
             categories,
             ranks: self.ranks.clone(),
         }
+    }
+
+    fn rank(&self, model: usize) -> Option<usize> {
+        *self.ranks.get(model)?
     }
 
     /// What `ka categories` does: the file is read again first, and what was changed in it
@@ -101,8 +117,8 @@ impl Known {
         let is_first = rules.is_empty();
         let before = self.categories.with(rules);
         let ranks = |models: &[usize]| -> Vec<usize> {
-            let ranks = models.iter().filter_map(|one| self.ranks.get(*one));
-            ranks.copied().collect()
+            let ranks = models.iter().filter_map(|one| self.rank(*one));
+            ranks.collect()
         };
         let change = match what {
             What::Move { models, to, .. } => before.move_to(&ranks(models), to),
@@ -139,7 +155,7 @@ impl Known {
             }
         };
         Ok(Filed {
-            known: self.with(after),
+            known: self.under(after),
             change,
             news: News {
                 done: kept.done,
@@ -153,7 +169,7 @@ impl Known {
         let kept = project::keep(folder, &change.undo()).map_err(of_file)?;
         let after = self.categories.with(kept.rules);
         Ok(Filed {
-            known: self.with(after),
+            known: self.under(after),
             change: change.clone(),
             news: News {
                 done: kept.done,
@@ -216,8 +232,8 @@ impl Filing {
     /// None as long as nothing right can be said.
     pub(super) fn say(&self, models: &[usize]) -> Option<Said> {
         let of = self.shelf.of();
-        let all = models.iter().filter_map(|model| of.get(*model));
-        let all: HashSet<usize> = all.copied().collect();
+        let all = models.iter().map(|model| *of.get(*model)?);
+        let all = all.collect::<Option<HashSet<usize>>>()?;
         let at = all.iter().next().copied().filter(|_| all.len() == 1);
         (!all.is_empty()).then(|| Said {
             options: self.shelf.options().to_vec(),
@@ -242,7 +258,7 @@ impl Library {
         };
         let (asks, asked) = async_channel::unbounded();
         self.filing.asks = Some(asks);
-        let (round, models) = (self.filing.round, self.rows.paths());
+        let (round, models) = (self.filing.round, self.rows.every());
         // Not held by the library: what is asked for is written, whatever is opened meanwhile.
         cx.spawn(async move |library, cx| {
             let from = folder.clone();
@@ -258,6 +274,15 @@ impl Library {
         .detach();
     }
 
+    /// Models came in the folder or left it: they are filed again, after the changes that were asked
+    /// for. To call each time those of the list are not the same.
+    pub(super) fn models_changed(&self) {
+        if let Some(asks) = &self.filing.asks {
+            // Nobody listens when `kassets.toml` was not understood.
+            let _ = asks.try_send(Ask::Follow(self.rows.every()));
+        }
+    }
+
     fn known(
         &mut self,
         round: u64,
@@ -269,10 +294,12 @@ impl Library {
         }
         match read {
             Ok(known) => {
+                let is_first = self.rows.counts().categories.is_empty();
                 self.filing.known = Some(known);
                 self.shelve(cx);
-                // Nobody looks at anything yet: the first one of the list is the one to show.
-                let is_new = self.back.is_first_chosen && self.is_untouched();
+                // Nobody looks at anything yet: the first one of the list is the one to show. Not one
+                // that comes later.
+                let is_new = is_first && self.back.is_first_chosen && self.is_untouched();
                 if is_new && self.tabs.is_library() && self.rows.query().is_none() {
                     self.list.back_to_the_top();
                     if self.rows.chosen_index() != Some(0) {
@@ -307,8 +334,10 @@ impl Library {
         self.file(self.changeable(), to, cx);
     }
 
-    /// Puts models in a category, a new one if there is none of that name.
+    /// Puts models in a category, a new one if there is none of that name. Not those that left the
+    /// folder while they were carried.
     pub(super) fn file(&mut self, models: Vec<usize>, to: String, cx: &mut Context<Self>) {
+        let models = self.rows.there(models);
         if models.is_empty() {
             return;
         }
@@ -420,6 +449,14 @@ async fn file(
         let (folder, before) = (folder.clone(), known.clone());
         let background = cx.background_executor();
         let (is_undo, filed) = match ask {
+            Ask::Follow(models) => {
+                let follow = async move { before.follow(&folder, models) };
+                known = Arc::new(background.spawn(follow).await);
+                let now = Ok(known.clone());
+                // The window may be closed.
+                let _ = library.update(cx, |library, cx| library.known(round, now, cx));
+                continue;
+            }
             Ask::Change(what) => {
                 let change = async move { before.change(&folder, &what) };
                 (false, background.spawn(change).await)

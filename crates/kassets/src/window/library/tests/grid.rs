@@ -22,7 +22,7 @@ impl Easel {
     }
 
     /// The names of the models in the order their pictures were made.
-    fn made(&self) -> Vec<String> {
+    pub(super) fn made(&self) -> Vec<String> {
         self.state.lock().unwrap().0.clone()
     }
 }
@@ -73,14 +73,14 @@ pub(super) fn easel_bench(cache: Option<&Path>, cx: &mut TestAppContext) -> (Ben
     (bench, easel)
 }
 
-fn name(index: usize) -> String {
+pub(super) fn name(index: usize) -> String {
     format!("m{index:05}")
 }
 
 impl Bench {
     /// Opens a folder of that many models, which are not on the disk. The first one is said not to
     /// be readable: the pictures wait for nothing more.
-    fn fill(&mut self, count: usize) -> PathBuf {
+    pub(super) fn fill(&mut self, count: usize) -> PathBuf {
         let (say, folder) = self.slow_folder();
         let names = (0..count).map(|index| format!("{}.glb", name(index)));
         say.try_send(found(&folder, names)).unwrap();
@@ -91,7 +91,7 @@ impl Bench {
     }
 
     /// Until the model that is looked at is there, or cannot be.
-    fn catch_up(&mut self, what: &str) {
+    pub(super) fn catch_up(&mut self, what: &str) {
         self.wait(what, |bench| {
             let chosen = bench.read(|library| library.rows.chosen().cloned());
             chosen.is_some_and(|place| bench.read(|library| library.rows.mark(&place).is_some()))
@@ -115,7 +115,7 @@ impl Bench {
         self.cx.update(|window, _| window.find(id).bounds())
     }
 
-    fn item(&mut self, folder: &Path, index: usize) -> Bounds<Pixels> {
+    pub(super) fn item(&mut self, folder: &Path, index: usize) -> Bounds<Pixels> {
         let path = folder.join(format!("{}.glb", name(index)));
         self.bounds(&format!("model-{}", path.display()))
     }

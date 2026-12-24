@@ -29,7 +29,7 @@ pub struct Again {
     /// Dropped with the folder, which ends it.
     watcher: Option<Watcher>,
     /// Some changes are not told: the folder is looked at when the window comes back.
-    is_blind: bool,
+    pub(super) is_blind: bool,
     /// Until the loader answers.
     pub(super) asked: Option<Asked>,
     /// Something changed since the loader was asked.
@@ -115,7 +115,7 @@ impl Library {
     /// All that the watch says comes here.
     pub(super) fn changed(&mut self, changes: &Changes, cx: &mut Context<Self>) {
         self.again.is_blind |= changes.unwatched.is_some() || changes.gone;
-        // A list is only of use to find pictures: a model that comes or goes changes nothing in it.
+        // This list is only of use to find pictures: a model that comes or goes changes nothing in it.
         let mut moved = changes.added.iter().chain(&changes.removed);
         let has_moved = moved.any(|path| !is_model(path));
         // What came between the first list and the start of the watch was never told.
@@ -123,20 +123,27 @@ impl Library {
         if changes.list_again || has_moved || has_begun {
             self.list_again(cx);
         }
+        if changes.list_again || has_moved {
+            self.renew_pictures();
+        }
+        if changes.list_again || has_begun {
+            self.following.look_at_all();
+        }
+        self.follow_changes(changes, cx);
         self.look_again();
     }
 
     /// The window has the focus again.
     pub(super) fn came_back(&mut self, cx: &mut Context<Self>) {
         if self.again.is_blind {
-            self.list_again(cx);
+            self.compare_soon(cx);
         }
         // Also when it is watched: a texture in a hidden folder is not.
         self.look_again();
     }
 
     /// Pictures that came since the folder was listed are found from now on.
-    fn list_again(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn list_again(&mut self, cx: &mut Context<Self>) {
         if let Page::Open(open) = &mut self.page
             && let Some(folder) = &mut open.folder
         {
@@ -148,7 +155,7 @@ impl Library {
     }
 
     /// Has the model that is shown read again if it changed. Nothing is said of it meanwhile.
-    fn look_again(&mut self) {
+    pub(super) fn look_again(&mut self) {
         let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
             return;
         };

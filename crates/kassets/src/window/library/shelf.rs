@@ -22,8 +22,9 @@ pub struct Kind {
 pub struct Shelf {
     /// By name. None is empty.
     list: Vec<Kind>,
-    /// Where the category of each model is in `list`, by the number of the model.
-    of: Vec<usize>,
+    /// Where the category of each model is in `list`, by the number of the model. None for one that
+    /// left the folder.
+    of: Vec<Option<usize>>,
     /// Those that are offered for a model, in the same order.
     options: Vec<SelectOption>,
     /// The next id.
@@ -35,7 +36,7 @@ impl Shelf {
     /// them, the oldest first. A category that was `before` keeps its id.
     pub fn new<'a>(
         categories: &Categories,
-        ranks: &[usize],
+        ranks: &[Option<usize>],
         coming: impl IntoIterator<Item = &'a What>,
         before: &Self,
     ) -> Self {
@@ -49,7 +50,8 @@ impl Shelf {
                 by_rank[*rank] = at;
             }
         }
-        let mut of: Vec<usize> = ranks.iter().map(|rank| by_rank[*rank]).collect();
+        let of = ranks.iter().map(|rank| rank.map(|rank| by_rank[rank]));
+        let mut of: Vec<Option<usize>> = of.collect();
         for what in coming {
             follow(what, &mut names, &mut of);
         }
@@ -57,7 +59,9 @@ impl Shelf {
         // The first model of each: those with none are gone.
         let mut first = vec![None; names.len()];
         for (number, at) in of.iter().enumerate() {
-            first[*at].get_or_insert(number);
+            if let Some(at) = at {
+                first[*at].get_or_insert(number);
+            }
         }
         let mut there: Vec<(usize, usize)> = first
             .iter()
@@ -75,7 +79,7 @@ impl Shelf {
             let (key, name) = &names[at];
             // Another name for one that is gone, whose models are here.
             let renamed = || {
-                let was = before.list.get(*before.of.get(first)?)?;
+                let was = before.list.get((*before.of.get(first)?)?)?;
                 (!keys.contains(was.key.as_str())).then_some(was.id)
             };
             let same = before.list.iter().find(|was| was.key == *key);
@@ -98,7 +102,7 @@ impl Shelf {
         });
         Self {
             options: options.collect(),
-            of: of.iter().map(|at| places[at]).collect(),
+            of: of.iter().map(|at| at.map(|at| places[&at])).collect(),
             list,
             next,
         }
@@ -109,7 +113,7 @@ impl Shelf {
     }
 
     /// Where the category of each model is in the list, by the number of the model.
-    pub fn of(&self) -> &[usize] {
+    pub fn of(&self) -> &[Option<usize>] {
         &self.of
     }
 
@@ -141,7 +145,7 @@ impl Shelf {
 }
 
 /// Does what is asked for. Taking a category back to its folders is only shown once it is written.
-fn follow(what: &What, names: &mut Vec<(String, String)>, of: &mut [usize]) {
+fn follow(what: &What, names: &mut Vec<(String, String)>, of: &mut [Option<usize>]) {
     let find = |names: &[(String, String)], key: &str| names.iter().position(|one| one.0 == key);
     match what {
         What::Move { models, to, .. } => {
@@ -151,7 +155,7 @@ fn follow(what: &What, names: &mut Vec<(String, String)>, of: &mut [usize]) {
                 names.len() - 1
             });
             for model in models {
-                if let Some(of) = of.get_mut(*model) {
+                if let Some(Some(of)) = of.get_mut(*model) {
                     *of = at;
                 }
             }
@@ -163,7 +167,7 @@ fn follow(what: &What, names: &mut Vec<(String, String)>, of: &mut [usize]) {
             };
             match find(names, &key).filter(|there| *there != from) {
                 Some(there) => {
-                    for of in of.iter_mut().filter(|of| **of == from) {
+                    for of in of.iter_mut().flatten().filter(|of| **of == from) {
                         *of = there;
                     }
                 }
@@ -190,7 +194,11 @@ mod tests {
 
     /// The models are numbered from the last one of the folder to the first.
     fn shelf(coming: &[What], before: &Shelf) -> Shelf {
-        Shelf::new(&categories(), &[3, 2, 1, 0], coming, before)
+        Shelf::new(&categories(), &[3, 2, 1, 0].map(Some), coming, before)
+    }
+
+    fn places(shelf: &Shelf) -> Vec<usize> {
+        shelf.of().iter().copied().flatten().collect()
     }
 
     fn said(shelf: &Shelf) -> Vec<(usize, &str)> {
@@ -217,10 +225,10 @@ mod tests {
     fn a_category_stays_the_same_under_another_name() {
         let first = shelf(&[], &Shelf::default());
         assert_eq!(said(&first), [(0, "Beds"), (1, "Chairs"), (2, "Lamps")]);
-        assert_eq!(first.of(), [2, 1, 1, 0]);
+        assert_eq!(places(&first), [2, 1, 1, 0]);
         let seats = shelf(&[rename("chairs", "Seats")], &first);
         assert_eq!(said(&seats), [(0, "Beds"), (2, "Lamps"), (1, "Seats")]);
-        assert_eq!(seats.of(), [1, 2, 2, 0]);
+        assert_eq!(places(&seats), [1, 2, 2, 0]);
         // It could not be written.
         assert_eq!(said(&shelf(&[], &seats)), said(&first));
         assert_eq!(seats.free("Seats"), "Seats 2");
@@ -232,7 +240,7 @@ mod tests {
         let first = shelf(&[], &Shelf::default());
         let merged = shelf(&[rename("Lamps", "CHAIRS")], &first);
         assert_eq!(said(&merged), [(0, "Beds"), (1, "Chairs")]);
-        assert_eq!(merged.of(), [1, 1, 1, 0]);
+        assert_eq!(places(&merged), [1, 1, 1, 0]);
         // Back again, it is another one: nothing that is there changes for it.
         assert_eq!(
             said(&shelf(&[], &merged)),
@@ -251,7 +259,23 @@ mod tests {
         let last = shelf(&coming, &first);
         assert_eq!(last.list().len(), 2);
         assert_eq!(last.named("MENDED").map(|kind| &*kind.name), Some("Mended"));
-        assert_eq!(last.of(), [1, 1, 0, 1]);
+        assert_eq!(places(&last), [1, 1, 0, 1]);
         assert_eq!(first.next, 3);
+    }
+
+    #[test]
+    fn a_model_that_left_is_in_no_category() {
+        let first = shelf(&[], &Shelf::default());
+        let models = ["beds/a.glb", "chairs/b.glb", "tables/e.glb"];
+        let models = models.iter().map(PathBuf::from).collect();
+        let now = Categories::new(Path::new("/opened"), models, Rules::default());
+        // The last model of the lamps left, one of the chairs too, and another one came.
+        let ranks = [None, None, Some(1), Some(0), Some(2)];
+        let coming = [file(&[0, 4], "Beds")];
+        let moved = Shelf::new(&now, &ranks, &coming, &first);
+        assert_eq!(said(&moved), [(0, "Beds"), (1, "Chairs")]);
+        assert_eq!(moved.of(), [None, None, Some(1), Some(0), Some(0)]);
+        let there = Shelf::new(&now, &ranks, &[], &first);
+        assert_eq!(said(&there), [(0, "Beds"), (1, "Chairs"), (3, "Tables")]);
     }
 }

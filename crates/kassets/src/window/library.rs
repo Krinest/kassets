@@ -6,6 +6,7 @@ pub mod back;
 mod column;
 mod filing;
 mod finding;
+mod following;
 mod line;
 mod listing;
 mod shelf;
@@ -39,6 +40,7 @@ use self::back::{Back, Keeper};
 use self::column::{Column, HEAD};
 use self::filing::Filing;
 use self::finding::{Find, Finding};
+use self::following::Following;
 use self::listing::List;
 use super::choice::How;
 use super::item::ROW;
@@ -66,6 +68,7 @@ pub struct Library {
     loader: Loader,
     again: Again,
     back: Back,
+    following: Following,
     page: Page,
     tabs: OpenTabs,
     /// Around the row of the tabs, which keeps the keyboard once it has it.
@@ -221,6 +224,7 @@ impl Library {
             loader,
             again: Again::default(),
             back: Back::new(keeper, window),
+            following: Following::default(),
             page: Page::NoFolder,
             tabs: OpenTabs::default(),
             strip: cx.focus_handle(),
@@ -324,6 +328,7 @@ impl Library {
         self.notice = None;
         self.takes_focus = true;
         self.again.leave();
+        self.following = Following::default();
         self.tabs.close_all();
         let pose = self.tabs.pose(LIBRARY);
         self.view.update(cx, |view, cx| view.clear(pose, cx));
@@ -416,6 +421,7 @@ impl Library {
         self.say_count(cx);
         self.sort_shapes(cx);
         self.read_categories(cx);
+        self.catch_up(cx);
         cx.notify();
     }
 
@@ -437,6 +443,7 @@ impl Library {
             return;
         }
         self.view.update(cx, |view, _| view.expect_another());
+        self.let_go(cx);
         self.ask(cx);
     }
 
@@ -742,7 +749,7 @@ impl Library {
         } else {
             self.models(width, cx)
         };
-        let foot = self.notice.map(SharedString::from).or(self.missing());
+        let foot = self.foot();
         let is_said = foot.is_some();
         let foot = div()
             .id("foot")

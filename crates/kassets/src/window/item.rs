@@ -115,10 +115,14 @@ impl Item<'_> {
         let is_tile = tiles.is_some();
         let current = SharedString::from(format!("{id}-current"));
         let current = fade(current, self.is_current && is_tile, PANEL, window, cx);
+        let said: SharedString = match self.row.is_lost {
+            true => format!("{}, not in the folder any more", self.row.name).into(),
+            false => self.row.name.clone(),
+        };
         let element = div()
             .id(SharedString::from(id))
             .role(Role::ListItem)
-            .aria_label(self.row.name.clone())
+            .aria_label(said)
             .aria_selected(self.is_chosen)
             .relative()
             .w_full()
@@ -238,12 +242,15 @@ impl Item<'_> {
         let name = &self.row.name;
         // The letters that are found stand out from the rest of the name.
         let ink = match self.query {
-            Some(_) => colors.mute,
-            None => colors.text,
+            None if !self.row.is_lost => colors.text,
+            _ => colors.mute,
         };
         let ink = tint("name-ink", ink, HOVER, window, cx);
         let id = SharedString::from(format!("{id}-name"));
-        let named = div().text_color(ink).font_weight(FontWeight::MEDIUM);
+        let named = div()
+            .text_color(ink)
+            .font_weight(FontWeight::MEDIUM)
+            .when(self.row.is_lost, |named| named.line_through());
         let Some(query) = self.query else {
             let cut = CutText::new(id, name.clone());
             let cut = if is_tile { cut.two_lines() } else { cut };
