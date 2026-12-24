@@ -216,11 +216,11 @@ impl Work {
         // It is seen once, and a script can catch the error it gives: so it asks for the next one.
         let again = Rc::new(OnceCell::<InterruptHandle>::new());
         let own = Rc::clone(&again);
-        let handle = lua.set_interrupt_oneshot(move |_| {
+        let handle = lua.set_interrupt_oneshot(move |lua| {
             if let Some(handle) = own.get() {
                 handle.arm();
             }
-            Err(Said::failed("it is stopped").into())
+            Err(Said::stopped(lua).into())
         });
         let _ = again.set(handle.clone());
         let _ = sender.send(Sent::Ready(handle));

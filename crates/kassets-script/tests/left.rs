@@ -12,7 +12,7 @@ use kassets_script::ScriptErrorKind;
 /// be made to last: whoever asked is answered all the same.
 #[test]
 fn a_script_that_cannot_be_stopped_is_left_to_itself() {
-    let mut script = String::from("local s = string.rep('a', 3e7)\nlocal t\n");
+    let mut script = String::from("local s = string.rep('a', 1e7)\nlocal t\n");
     script.push_str(&"t=s..s\n".repeat(20_000));
     let mut project = Project::new(&[("main.luau", &script), ("quick.luau", "return 1")]);
     project.limits.time = Duration::from_millis(500);

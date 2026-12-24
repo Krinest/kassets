@@ -1,6 +1,8 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use mlua::Lua;
+
 /// Why a script gave nothing back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScriptError {
@@ -44,6 +46,9 @@ impl std::error::Error for ScriptError {}
 /// What Luau puts between an error and where it was.
 const TRACE: &str = "\nstack traceback:";
 
+/// Calls looked at for one of a script: what is above it is ours.
+const DEEPEST_LOOK: usize = 20;
+
 /// An error before the names of the files are put on it. Luau knows a script by its rank, `@0` for the
 /// first: a name could be too long for it, or look like a place.
 #[derive(Clone, Debug)]
@@ -74,6 +79,21 @@ impl Said {
             kind: ScriptErrorKind::Failed,
             at: None,
             what: what.into(),
+        }
+    }
+
+    /// What a script gets where it is told to stop.
+    pub fn stopped(lua: &Lua) -> Self {
+        let mut calls = (0..DEEPEST_LOOK).map_while(|level| {
+            lua.inspect_stack(level, |call| {
+                let script = call.source().short_src?;
+                let line = call.current_line()?;
+                place_of(&format!("{script}:{line}"))
+            })
+        });
+        Self {
+            at: calls.find_map(|place| place),
+            ..Self::failed("it is stopped")
         }
     }
 
@@ -140,18 +160,21 @@ impl Said {
     }
 }
 
-/// The place an error of Luau starts with, `@0:12: `, and the rest. That of the prelude says nothing
-/// to whoever wrote the script.
-fn without_place(text: &str) -> (Option<(usize, u32)>, &str) {
-    let Some((place, rest)) = text.split_once(": ") else {
-        return (None, text);
-    };
-    if let Some(at) = place_of(place) {
-        return (Some(at), rest);
+/// The place an error of Luau starts with, `@0:12: `, and the rest. Each coroutine it goes through
+/// puts one more before it: the last is where it was. That of the prelude says nothing to whoever
+/// wrote the script.
+fn without_place(mut text: &str) -> (Option<(usize, u32)>, &str) {
+    let mut at = None;
+    while let Some((place, rest)) = text.split_once(": ") {
+        let of_prelude = place.strip_prefix("prelude:");
+        if let Some(found) = place_of(place) {
+            at = Some(found);
+        } else if of_prelude.is_none_or(|line| line.parse::<u32>().is_err()) {
+            break;
+        }
+        text = rest;
     }
-    let of_prelude = place.strip_prefix("prelude:");
-    let is_prelude = of_prelude.is_some_and(|line| line.parse::<u32>().is_ok());
-    (None, if is_prelude { rest } else { text })
+    (at, text)
 }
 
 /// The first line of a script in the calls that led to an error, the last call first.

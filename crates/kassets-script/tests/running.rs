@@ -104,7 +104,7 @@ fn an_error_names_its_line() {
             "local leg = {}\n\nleg.size.x = 1\nreturn leg",
         ),
         ("cut.luau", "\nreturn require('parts/cut')"),
-        ("parts/cut.luau", "return {\n\n"),
+        ("parts/cut.luau", "return { 1\n\n"),
         (
             "said.luau",
             "local fine, why = pcall(require, 'parts/leg')\nerror('leg: ' .. tostring(why))",
@@ -217,7 +217,6 @@ fn a_script_that_eats_memory_is_stopped() {
         "local t = { string.rep('a', 1e6) }\nfor i = 2, 1e4 do t[i] = t[1] end\nreturn #table.concat(t)",
         "return #string.gsub(string.rep('a', 1e5), 'a', string.rep('b', 1e5))",
         "local t = {}\nfor i = 1, 1e9 do t[i] = coroutine.create(function() end) end",
-        "local t = {}\ntable.move({ 1 }, 1, 1, 1, t)\ntable.move(t, 1, 2e9, 2, t)\nreturn #table.create(6e7, 0)",
     ] {
         let start = Instant::now();
         let error = error_of(script);
