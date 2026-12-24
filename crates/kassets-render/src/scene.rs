@@ -38,7 +38,7 @@ pub struct Scene {
     /// Those of the model.
     pub(crate) pictures: Vec<wgpu::TextureView>,
     /// What it was made from, for the masks of its layers.
-    pub(crate) geometry: near::Geometry,
+    pub(crate) geometry: near::Lent,
     /// Those masks, once a layer has needed them.
     pub(crate) near: Option<Arc<Slot>>,
     /// Whether `memory` has them.
@@ -268,10 +268,7 @@ impl Scene {
             shapes,
             materials,
             pictures,
-            geometry: near::Geometry {
-                shapes: prepared.shapes.clone(),
-                places: prepared.places.clone(),
-            },
+            geometry: near::Lent::by(prepared),
             near: None,
             counts_near: false,
             dressed: None,

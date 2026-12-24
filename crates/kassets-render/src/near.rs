@@ -3,23 +3,46 @@
 //! when a layer first needs them.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 
 use kassets_core::Model;
 use kassets_core::glam::{Mat4, Vec3, Vec4};
 use kassets_core::masks::{Masks, NoMasks};
 use kassets_core::model::{Mesh, Part, Surface};
 
-use crate::prepared::{PLACE_FLOATS, Shape};
+use crate::prepared::{PLACE_FLOATS, Prepared, Shape};
 use crate::renderer::Common;
 use crate::scene::{Piece, filled};
 use crate::sending::{Steps, Stop};
 
-/// The triangles of a scene, still held by the [`Prepared`](crate::Prepared) it was made from.
-#[derive(Clone)]
+/// The triangles of a scene, as long as the [`Prepared`] it was made from is there. A window keeps
+/// scenes that it does not show: they do not hold the memory of their model for layers that may never
+/// come.
+pub(crate) struct Lent {
+    shapes: Weak<Vec<Shape>>,
+    places: Weak<Vec<[f32; PLACE_FLOATS]>>,
+}
+
+/// The same, held while the masks are made.
 pub(crate) struct Geometry {
-    pub shapes: Arc<Vec<Shape>>,
-    pub places: Arc<Vec<[f32; PLACE_FLOATS]>>,
+    shapes: Arc<Vec<Shape>>,
+    places: Arc<Vec<[f32; PLACE_FLOATS]>>,
+}
+
+impl Lent {
+    pub fn by(prepared: &Prepared) -> Self {
+        Self {
+            shapes: Arc::downgrade(&prepared.shapes),
+            places: Arc::downgrade(&prepared.places),
+        }
+    }
+
+    pub fn get(&self) -> Option<Geometry> {
+        Some(Geometry {
+            shapes: self.shapes.upgrade()?,
+            places: self.places.upgrade()?,
+        })
+    }
 }
 
 /// Where the masks of a scene come. It is held by the scene, and by the thread that makes them: they

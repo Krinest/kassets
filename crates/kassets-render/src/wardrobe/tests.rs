@@ -44,9 +44,12 @@ impl Gate {
     }
 }
 
-/// Nine squares that do not touch, each folded back at its top, and a wardrobe of flat textures named by their colour.
+/// Nine squares that do not touch, each folded back at its top, and a wardrobe of flat textures named
+/// by their colour.
 struct Bench {
     renderer: Renderer,
+    /// What the scene was made from.
+    prepared: Option<Prepared>,
     scene: Scene,
     places: Places,
     request: Request,
@@ -118,6 +121,7 @@ impl Bench {
             },
         );
         Self {
+            prepared: Some(prepared),
             scene,
             places: Places::of(&model),
             request: Request::new(camera, 96, 96),
@@ -312,6 +316,27 @@ fn the_masks_of_a_model_are_computed_once() {
     assert!(bench.picture() == whole);
     assert!(Arc::ptr_eq(&slot, bench.scene.near.as_ref().unwrap()));
     assert_eq!(bench.scene.memory, memory);
+}
+
+#[test]
+fn a_scene_does_not_hold_its_model_for_its_masks() {
+    let mut bench = Bench::new(1 << 20);
+    let blue = (Mask::Everywhere, 0.5, tint([20, 40, 220]));
+    let worn = (Mask::Edges, 1.0, tint([250, 240, 230]));
+    assert!(bench.scene.geometry.get().is_some());
+    drop(bench.prepared.take());
+    assert!(bench.scene.geometry.get().is_none());
+
+    // The others are drawn, and nothing waits for what never comes.
+    bench.cover_whole(std::slice::from_ref(&blue));
+    let below = bench.picture();
+    let dressed = bench.cover(&[blue, worn]);
+    assert!(!dressed.is_waiting);
+    let [missing] = &dressed.missing[..] else {
+        panic!("{:?}", dressed.missing);
+    };
+    assert!(missing.contains("not there any more"), "{missing}");
+    assert!(bench.picture() == below);
 }
 
 #[test]

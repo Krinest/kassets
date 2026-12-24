@@ -222,7 +222,8 @@ impl Wardrobe {
     /// layers. Never waits, neither for a disk nor for the card: what is not there yet is read in the
     /// background, in place of what the scene dressed before was waiting for. So are the edges and
     /// the hollows of the model, looked for once, when a layer first needs them: until then the other
-    /// layers are drawn.
+    /// layers are drawn. The [`Prepared`](crate::Prepared) of the scene has to be there then, or these
+    /// layers are said to be missing.
     ///
     /// The files are those of this folder. Another one than the last time forgets them all.
     pub fn dress(&self, scene: &mut Scene, folder: &Folder, looks: &Looks) -> Dressed {
@@ -390,7 +391,9 @@ impl Wardrobe {
 
     fn look_for_edges(&self, scene: &Scene, slot: Arc<Slot>) {
         let shared = self.shared.clone();
-        let geometry = scene.geometry.clone();
+        let Some(geometry) = scene.geometry.get() else {
+            return slot.fail("the model it was made from is not there any more".to_owned());
+        };
         let pieces = near::places(&scene.pieces);
         let own = slot.clone();
         let look = move || {

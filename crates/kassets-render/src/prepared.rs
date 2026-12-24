@@ -41,7 +41,7 @@ const CHECKER: usize = 2;
 pub struct Prepared {
     /// Not the same for two of them, even of the same file.
     pub id: u64,
-    /// Shared with the scenes, whose edges are only looked for once a layer needs them.
+    /// Lent to the scenes, whose edges are only looked for once a layer needs them: see `near.rs`.
     pub(crate) shapes: Arc<Vec<Shape>>,
     /// Of each part.
     pub(crate) places: Arc<Vec<[f32; PLACE_FLOATS]>>,
