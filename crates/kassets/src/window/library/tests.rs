@@ -14,7 +14,9 @@ use std::time::{Instant, SystemTime};
 use gpui_design_system::Identity;
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{Modifiers, MouseButton, TestAppContext, VisualTestContext, size};
+use gpui_kit::{
+    Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, size,
+};
 use kassets_core::facts::Facts;
 use kassets_core::{Limits, ReadError, ReadErrorKind, read_model};
 use kassets_render::{Camera, Light, Prepared, Ready, View};
@@ -191,6 +193,19 @@ impl Bench {
     fn double_click(&mut self, id: &str) {
         let id = SharedString::from(id.to_owned());
         self.cx.update(|window, cx| window.double_click(id, cx));
+    }
+
+    /// On the name of a tab: the middle of a short one is its cross.
+    fn on_tab(&mut self, id: &str) -> Point<Pixels> {
+        let id = SharedString::from(id.to_owned());
+        let bounds = self.cx.update(|window, _| window.find(id).bounds());
+        point(bounds.left() + px(12.0), bounds.center().y)
+    }
+
+    fn click_tab(&mut self, id: &str) {
+        let at = self.on_tab(id);
+        self.cx.simulate_click(at, Modifiers::none());
+        self.settle();
     }
 
     /// The names of the tabs beside the library, and which one is shown: 0 for the library.
@@ -1041,7 +1056,7 @@ fn closing_a_tab_goes_back_to_the_one_before(cx: &mut TestAppContext) {
     assert_eq!(bench.tabs(), (names(&["a", "b", "c"]), 3));
 
     // Not to its neighbour.
-    reader.after(&mut bench, |bench| bench.click("tabs-1"));
+    reader.after(&mut bench, |bench| bench.click_tab("tabs-1"));
     assert_eq!(bench.shown().as_deref(), Some("a"));
     reader.press(&mut bench, "ctrl-w");
     assert_eq!(bench.tabs(), (names(&["b", "c"]), 2));
@@ -1050,8 +1065,7 @@ fn closing_a_tab_goes_back_to_the_one_before(cx: &mut TestAppContext) {
     assert_eq!(bench.named(), Some(View::Back));
 
     // One that is not shown leaves the others as they are.
-    let tab = bench.cx.update(|window, _| window.find("tabs-2").bounds());
-    let (at, button) = (tab.center(), MouseButton::Middle);
+    let (at, button) = (bench.on_tab("tabs-2"), MouseButton::Middle);
     bench.cx.simulate_mouse_down(at, button, Modifiers::none());
     bench.cx.simulate_mouse_up(at, button, Modifiers::none());
     bench.settle();
@@ -1090,11 +1104,11 @@ fn each_tab_keeps_its_own_camera_and_light(cx: &mut TestAppContext) {
     assert!(first != second && first.1 != second.1);
 
     for (tab, name, looks) in [("tabs-1", "a", first), ("tabs-2", "b", second)] {
-        reader.after(&mut bench, |bench| bench.click(tab));
+        reader.after(&mut bench, |bench| bench.click_tab(tab));
         assert_eq!(bench.shown().as_deref(), Some(name));
         assert_eq!(bench.looks(), looks);
     }
-    reader.after(&mut bench, |bench| bench.click("tabs-library"));
+    reader.after(&mut bench, |bench| bench.click_tab("tabs-library"));
     assert_eq!(bench.looks(), library);
 }
 
