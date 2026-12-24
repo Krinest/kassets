@@ -200,7 +200,7 @@ fn recursion_ends_with_an_error() {
     for script in [
         nested("(", ")"),
         nested("{", "}"),
-        nested("-", ""),
+        nested("- ", ""),
         nested("not ", ""),
         nested("function() return ", " end"),
         nested("1 .. ", ""),
