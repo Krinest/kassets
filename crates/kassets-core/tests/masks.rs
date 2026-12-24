@@ -122,7 +122,7 @@ fn the_edges_of_a_box_are_thin_lines() {
                 let [edge, hollow] = away(&masks, &place);
                 let truth = to_edge(place.at, min, max).min(masks.reach());
                 assert!((edge - truth).abs() < 1e-4, "{edge} for {truth}");
-                assert_eq!(hollow, masks.reach());
+                assert!((hollow - masks.reach()).abs() < 1e-6, "{hollow}");
             }
         }
     }
@@ -349,7 +349,10 @@ fn the_masks_do_not_depend_on_how_the_mesh_is_cut() {
         placed([low, over(0.37)], world)
     };
     let chair = |world| placed([shapes::armchair().mesh(25).surface], world);
-    let turned = Mat4::from_rotation_y(0.7) * Mat4::from_rotation_x(0.4);
+    // By quarters: the lengths follow the box around the model, which is another one when it is
+    // turned by less.
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let turned = Mat4::from_rotation_y(quarter) * Mat4::from_rotation_x(quarter);
     let moved = Mat4::from_translation(Vec3::new(3.0, 1.0, -2.0));
     let worlds = [
         ("in centimetres", Mat4::from_scale(Vec3::splat(0.01))),

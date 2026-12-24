@@ -132,6 +132,8 @@ it again.
   is not.
 - A piece that goes through itself, a sheet that is doubled and folded, and more than eight faces
   around one edge give no line there.
+- **A model that is turned in its file**, by less than a quarter: the box around it is another one, and
+  the lengths follow it. The same chair gets lines a little wider or thinner.
 - No model made by hand was measured.
 
 ## Time and memory
