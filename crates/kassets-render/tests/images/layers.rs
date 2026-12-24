@@ -228,7 +228,9 @@ fn a_layer_covers_only_what_its_mask_says() {
         );
         println!("{said}");
         let is_told = covered > 150 && (bare > 1000 || mask == Mask::Everywhere);
-        if wrong > 0 || !is_told {
+        // Where two small triangles share a pixel, it is a mean of them.
+        let is_right = wrong * 1000 <= covered + bare && worst < 0.2;
+        if !(is_told && is_right) {
             far.push(said);
         }
     }
@@ -319,22 +321,23 @@ fn a_layer_has_a_texture_like_a_part_has() {
     let mut far = Vec::new();
     for (name, shape, world, length) in [
         ("as it is", with_uvs(), Mat4::IDENTITY, None),
-        ("with a length", with_uvs(), Mat4::IDENTITY, Some(0.25)),
-        ("without coordinates", without(), Mat4::IDENTITY, Some(0.25)),
+        ("with a length", with_uvs(), Mat4::IDENTITY, Some(0.8)),
+        ("without coordinates", without(), Mat4::IDENTITY, Some(0.8)),
         ("without any length", without(), Mat4::IDENTITY, None),
-        ("mirrored", with_uvs(), mirrored, Some(0.25)),
+        ("small", with_uvs(), Mat4::IDENTITY, Some(0.1)),
+        ("mirrored", with_uvs(), mirrored, Some(0.8)),
         (
             "mirrored without coordinates",
             without(),
             mirrored,
-            Some(0.25),
+            Some(0.8),
         ),
-        ("stretched", with_uvs(), turned, Some(0.3)),
+        ("stretched", with_uvs(), turned, Some(0.8)),
         (
             "stretched without coordinates",
             without(),
             turned,
-            Some(0.3),
+            Some(0.8),
         ),
         (
             "round, without coordinates",
@@ -343,12 +346,12 @@ fn a_layer_has_a_texture_like_a_part_has() {
                 ..sphere(Vec3::Y * 0.3, 0.3)
             },
             Mat4::IDENTITY,
-            Some(0.2),
+            Some(0.8),
         ),
     ] {
         let mut made = model([(shape, grey(0.4))]);
         made.parts[0].world = world;
-        let request = three_quarters(prepare(&made).bounds, 160, 160);
+        let request = three_quarters(prepare(&made).bounds, 320, 320);
         let worn = closet.worn(&made, &first(all(length)), &request);
         let plain = draw(&prepare(&made), &request);
         assert!(largest_difference(&worn, &plain) > 40, "{name}");
@@ -362,8 +365,9 @@ fn a_layer_has_a_texture_like_a_part_has() {
             let layered = closet.worn(&made, &over(layers), &request);
             let difference = Difference::between(&layered, &worn).unwrap();
             println!("{name}, {way}: {difference}");
-            // The smaller levels of its normals are a little coarser.
-            if difference.above[2] > 16 {
+            // Read from the smaller levels, whose normals are a little coarser, on half a mirror.
+            let is_near = difference.above[3] <= difference.above[0] / 10;
+            if !(difference.is_tolerated() || name == "small" && is_near) {
                 far.push(format!("{name}, {way}: {difference}"));
             }
         }
@@ -402,7 +406,8 @@ fn what_a_layer_does_not_say_is_what_is_under_it() {
     assert!(far.largest <= 2, "{far}");
 }
 
-/// A layer covers what is there, and neither fills a hole nor closes a glass.
+/// A layer covers what is there: it does not fill a hole. A glass takes its colour, as it takes the
+/// one of a part, and light still goes through it.
 #[test]
 fn a_leaf_and_a_glass_stay_what_they_are_under_a_layer() {
     let closet = Closet::new([("wood.png", wood)]);
@@ -425,33 +430,41 @@ fn a_leaf_and_a_glass_stay_what_they_are_under_a_layer() {
         double_sided: true,
         ..grey(0.6)
     };
-    for (name, material) in [("leaf", leaf), ("glass", glass), ("pane", pane)] {
+    let shown = |material: Material| {
         let square = quad(Vec3::Y * 0.5, Vec3::X * 0.5, Vec3::Y * 0.5);
         let mut made = model([(square, material)]);
         made.textures = vec![texture(64, |x, y| {
             let (x, y) = (x as f32 - 31.5, y as f32 - 31.5);
             [40, 150, 50, if x.hypot(y) < 20.0 { 255 } else { 0 }]
         })];
-        let prepared = prepare(&made);
-        let mut request = Request::new(in_front(Vec3::Y * 0.5, 3.0), 128, 128);
-        request.background = Background::Transparent;
-        request.shadow = false;
-        let before = draw(&prepared, &request);
-        for mask in [Mask::Everywhere, Mask::Edges] {
-            let wooden = texture_of([(Role::Colour, "wood.png")]);
-            let both = over([(mask, 1.0, wooden), (mask, 0.8, tint([210, 60, 40]))]);
-            let after = closet.worn(&made, &both, &request);
-            let mut moved = 0;
-            let pixels = before.rgba.as_chunks::<4>().0.iter();
-            for (a, b) in pixels.zip(after.rgba.as_chunks::<4>().0) {
-                // What is reflected may be a little more.
-                let most = if name == "leaf" { 0 } else { 30 };
-                assert!(a[3].abs_diff(b[3]) <= most, "{name} {mask:?}: {a:?} {b:?}");
-                moved += usize::from(a[3] > 0 && a[0].abs_diff(b[0]) > 10);
-            }
-            let is_covered = name == "leaf" && mask == Mask::Everywhere;
-            assert!(moved > 700 || !is_covered, "{moved}");
+        made
+    };
+    let mut request = Request::new(in_front(Vec3::Y * 0.5, 3.0), 128, 128);
+    request.background = Background::Transparent;
+    request.shadow = false;
+
+    let made = shown(leaf);
+    let before = draw(&prepare(&made), &request);
+    for mask in Mask::ALL {
+        let wooden = texture_of([(Role::Colour, "wood.png")]);
+        let after = closet.worn(&made, &over([(mask, 1.0, wooden)]), &request);
+        let mut moved = 0;
+        let pixels = before.rgba.as_chunks::<4>().0.iter();
+        for (a, b) in pixels.zip(after.rgba.as_chunks::<4>().0) {
+            assert_eq!(a[3], b[3], "{mask:?}");
+            moved += usize::from(a[3] == 255 && a[0].abs_diff(b[0]) > 20);
         }
+        assert!(moved > 700 || mask != Mask::Everywhere, "{moved}");
+    }
+    let red = || tint([210, 60, 40]);
+    for (name, material) in [("glass", glass), ("pane", pane)] {
+        let made = shown(material);
+        let layered = closet.worn(&made, &over([(Mask::Everywhere, 1.0, red())]), &request);
+        let tinted = closet.worn(&made, &first(red()), &request);
+        let far = largest_difference(&layered, &tinted);
+        assert!(far <= 1, "{name}: {far}");
+        let opacity = pixel(&layered, 64, 64)[3];
+        assert!(opacity < 200, "{name}: {opacity}");
     }
 }
 

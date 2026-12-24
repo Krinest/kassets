@@ -64,6 +64,17 @@ A renderer takes seconds to make with lavapipe, so these tests share one, except
 | Its first picture, with its shadows | 6.5 s |
 | The next ones, with another camera | 1.4 s |
 
+`how_long_an_image_with_layers_takes` does the same for the layers, on every part of the chair at 1280 x 800:
+
+| Layers | An image, on CI | Until the first whole one |
+|---|---|---|
+| None | 0.65 s | |
+| One, a colour | 0.96 s | 0.34 s |
+| Five, with two pictures each and the five masks | 1.03 s | 4.1 s |
+
+What is waited for is made in the background: the pipelines, the pictures, and the edges and hollows
+of the chair, which take most of it here.
+
 ## Rules
 
 - The driver is chosen, never guessed. Without lavapipe the tests fail and say what was found; they
