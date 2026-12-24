@@ -1,5 +1,5 @@
 //! A mesh seen as a skin: its corners joined by their places, and what it costs to go from a face
-//! to the next.
+//! to the next. The zones and the masks both start from it.
 
 use std::collections::HashMap;
 
@@ -21,18 +21,18 @@ const SMOOTH: f64 = 0.7;
 
 /// Past this many faces around one edge or one corner, each is linked to the first one only: a file
 /// made to harm would ask for the square of them.
-const CROWD: usize = 8;
+pub(crate) const CROWD: usize = 8;
 
 /// No point, or no joint.
-const NONE: u32 = u32::MAX;
+pub(crate) const NONE: u32 = u32::MAX;
 
-/// The skin of some surfaces of a model, in its space: see the [module](super).
+/// The skin of some surfaces of a model, in its space: see the [zones](crate::zones).
 #[derive(Clone, Debug)]
 pub struct Shape {
-    points: Vec<Vec3>,
-    pub(super) faces: Vec<Face>,
+    pub(crate) points: Vec<Vec3>,
+    pub(crate) faces: Vec<Face>,
     /// Nothing for a face that is not whole.
-    pub(super) areas: Vec<f64>,
+    pub(crate) areas: Vec<f64>,
     /// Those of the first face, then those of the second…
     links: Vec<Link>,
     /// Where those of each face begin, and the end.
@@ -40,8 +40,8 @@ pub struct Shape {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Face {
-    points: [u32; 3],
+pub(crate) struct Face {
+    pub points: [u32; 3],
     /// Out of the solid, whatever the way the face is turned. Zero for a face that is not whole:
     /// one without area, or with a corner that is not a number.
     pub normal: Vec3,
@@ -56,7 +56,7 @@ impl Face {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Link {
+pub(crate) struct Link {
     pub to: u32,
     pub cost: f32,
 }
@@ -73,8 +73,17 @@ impl Shape {
     /// [`Part::world`](crate::model::Part::world). The surfaces are those a zone may cover, all the
     /// ones of a mesh or one of them.
     pub fn new<'a>(surfaces: impl IntoIterator<Item = &'a Surface>, world: Mat4) -> Self {
-        let surfaces: Vec<&Surface> = surfaces.into_iter().collect();
-        let (points, corners, tolerance) = joined(&surfaces, world);
+        let surfaces = surfaces.into_iter().map(|surface| (surface, world));
+        Self::of(&surfaces.collect::<Vec<_>>())
+    }
+
+    /// The same for surfaces that are not all in the same place.
+    pub(crate) fn of(surfaces: &[(&Surface, Mat4)]) -> Self {
+        let (points, corners, tolerance) = joined(surfaces);
+        let mirrored = surfaces.iter().flat_map(|(surface, world)| {
+            std::iter::repeat_n(world.determinant() < 0.0, surface.triangles.len())
+        });
+        let mirrored: Vec<bool> = mirrored.collect();
         let mut areas = Vec::with_capacity(corners.len());
         let mut faces = Vec::with_capacity(corners.len());
         for corners in corners {
@@ -93,22 +102,22 @@ impl Shape {
             links: Vec::new(),
             starts: Vec::new(),
         };
-        shape.link(world.determinant() < 0.0);
+        shape.link(&mirrored);
         shape
     }
 
     /// The places of the corners of a whole face.
-    pub(super) fn corners(&self, face: usize) -> Option<[DVec3; 3]> {
+    pub(crate) fn corners(&self, face: usize) -> Option<[DVec3; 3]> {
         let face = &self.faces[face];
         let place = |point: u32| self.points[point as usize].as_dvec3();
         face.is_whole().then(|| face.points.map(place))
     }
 
-    pub(super) fn links_of(&self, face: usize) -> &[Link] {
+    pub(crate) fn links_of(&self, face: usize) -> &[Link] {
         &self.links[self.starts[face] as usize..self.starts[face + 1] as usize]
     }
 
-    fn link(&mut self, mirrored: bool) {
+    fn link(&mut self, mirrored: &[bool]) {
         let count = self.faces.len();
         let edges = self.edges();
         let mut pairs = Vec::with_capacity(edges.len() / 2);
@@ -123,8 +132,10 @@ impl Shape {
                     plain,
                 });
                 if plain {
-                    // Two faces turned the same way go along their edge in opposite ways.
-                    sides.join(a.face, b.face, a.forward == b.forward);
+                    // Two faces turned the same way go along their edge in opposite ways, unless one
+                    // of them is seen in a mirror.
+                    let other = mirrored[a.face as usize] != mirrored[b.face as usize];
+                    sides.join(a.face, b.face, (a.forward == b.forward) != other);
                 }
                 fans.join(a.corners[0], b.corners[0], false);
                 fans.join(a.corners[1], b.corners[1], false);
@@ -151,7 +162,7 @@ impl Shape {
     }
 
     /// The three edges of each whole face, those of the same points together.
-    fn edges(&self) -> Vec<Edge> {
+    pub(crate) fn edges(&self) -> Vec<Edge> {
         let mut edges = Vec::with_capacity(self.faces.len() * 3);
         for (index, face) in (0..).zip(&self.faces) {
             if !face.is_whole() {
@@ -176,7 +187,7 @@ impl Shape {
 
     /// Turns the normals of the faces joined by their edges out of the solid. The ways the corners
     /// turn say where that is: most of the area wins, so a few faces turned over change nothing.
-    fn turn_out(&mut self, sides: &mut Groups, mirrored: bool) {
+    fn turn_out(&mut self, sides: &mut Groups, mirrored: &[bool]) {
         let mut votes = vec![0.0_f64; self.faces.len()];
         for (face, area) in (0..).zip(&self.areas) {
             let (root, other) = sides.root(face);
@@ -184,7 +195,7 @@ impl Shape {
         }
         for (index, face) in (0..).zip(&mut self.faces) {
             let (root, other) = sides.root(index);
-            if (votes[root as usize] < 0.0) != (other != mirrored) {
+            if (votes[root as usize] < 0.0) != (other != mirrored[index as usize]) {
                 face.normal = -face.normal;
             }
         }
@@ -289,12 +300,12 @@ impl Shape {
 }
 
 /// An edge of a face.
-struct Edge {
+pub(crate) struct Edge {
     /// The lowest first.
-    points: [u32; 2],
-    face: u32,
+    pub points: [u32; 2],
+    pub face: u32,
     /// The corners of the face at these points: three for each face, one face after the other.
-    corners: [u32; 2],
+    pub corners: [u32; 2],
     /// Whether the face goes along it from the first point to the second.
     forward: bool,
 }
@@ -330,15 +341,15 @@ fn plane(points: &[Vec3], corners: [u32; 3], tolerance: f64) -> Option<(Vec3, f6
 
 /// The points of some surfaces, each once whatever the number of vertices there, the corners of the
 /// triangles among them, and how near two places are the same one.
-fn joined(surfaces: &[&Surface], world: Mat4) -> (Vec<Vec3>, Vec<[u32; 3]>, f64) {
-    let placed = |surface: &Surface, vertex: u32| {
+fn joined(surfaces: &[(&Surface, Mat4)]) -> (Vec<Vec3>, Vec<[u32; 3]>, f64) {
+    let placed = |(surface, world): (&Surface, Mat4), vertex: u32| {
         let place = world.transform_point3(surface.positions[vertex as usize]);
         place.is_finite().then_some(place)
     };
     // By the triangles: a file may keep the vertices of several meshes in one list.
     let (mut min, mut max) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
     for &surface in surfaces {
-        for &vertex in surface.triangles.iter().flatten() {
+        for &vertex in surface.0.triangles.iter().flatten() {
             if let Some(place) = placed(surface, vertex) {
                 (min, max) = (min.min(place), max.max(place));
             }
@@ -348,13 +359,22 @@ fn joined(surfaces: &[&Surface], world: Mat4) -> (Vec<Vec3>, Vec<[u32; 3]>, f64)
     let mut places = Points::new(diagonal * TOLERANCE);
     let mut corners = Vec::new();
     for &surface in surfaces {
-        let mut known = vec![None; surface.positions.len()];
-        for triangle in &surface.triangles {
-            corners.push(triangle.map(|vertex| {
-                *known[vertex as usize].get_or_insert_with(|| {
-                    placed(surface, vertex).map_or(NONE, |place| places.point_at(place))
-                })
-            }));
+        let mut point = |vertex| placed(surface, vertex).map_or(NONE, |at| places.point_at(at));
+        let Surface {
+            positions,
+            triangles,
+            ..
+        } = surface.0;
+        // A few triangles of a long list, used many times, would ask for that list each time.
+        if positions.len() > triangles.len() * 3 {
+            corners.extend(triangles.iter().map(|triangle| triangle.map(&mut point)));
+            continue;
+        }
+        let mut known = vec![None; positions.len()];
+        for triangle in triangles {
+            corners.push(
+                triangle.map(|vertex| *known[vertex as usize].get_or_insert_with(|| point(vertex))),
+            );
         }
     }
     (places.points, corners, places.tolerance)
@@ -413,7 +433,7 @@ impl Points {
 }
 
 /// Things that are together, each turned the same way as the first of its group or the other way.
-struct Groups {
+pub(crate) struct Groups {
     /// One nearer to the first of the group. The first is its own.
     up: Vec<u32>,
     /// Whether each is turned the other way than that one.
@@ -421,7 +441,7 @@ struct Groups {
 }
 
 impl Groups {
-    fn new(count: usize) -> Self {
+    pub fn new(count: usize) -> Self {
         Self {
             up: (0..count as u32).collect(),
             other: vec![false; count],
@@ -429,7 +449,7 @@ impl Groups {
     }
 
     /// The first of a group, and whether this one is turned the other way.
-    fn root(&mut self, of: u32) -> (u32, bool) {
+    pub fn root(&mut self, of: u32) -> (u32, bool) {
         let mut at = of as usize;
         let mut other = false;
         while self.up[at] as usize != at {
@@ -444,7 +464,7 @@ impl Groups {
     }
 
     /// Does nothing when they already are together.
-    fn join(&mut self, a: u32, b: u32, opposite: bool) {
+    pub fn join(&mut self, a: u32, b: u32, opposite: bool) {
         let ((a, a_other), (b, b_other)) = (self.root(a), self.root(b));
         if a != b {
             let (first, second) = (a.min(b) as usize, a.max(b) as usize);

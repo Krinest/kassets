@@ -109,6 +109,9 @@ same one: see [`changes.md`](changes.md).
 A zone is chosen on the shape of a mesh, by a click or a brush, and is a weight for each corner of its
 triangles: see [`zones.md`](zones.md).
 
+Where a layer goes is told from the shape too: the distance of each place to the edges and to the
+hollows, computed once for a model, and two formulas. See [`masks.md`](masks.md).
+
 ## Stack
 
 - Rust 2024. Three crates: `kassets-core` (reading, model, variants, checks: no GPU, no window),
