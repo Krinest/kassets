@@ -4,6 +4,7 @@
 mod again;
 mod back;
 mod column;
+mod folder;
 mod following;
 mod grid;
 mod line;
