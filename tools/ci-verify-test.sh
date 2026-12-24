@@ -21,7 +21,7 @@ failed=0
 expect() { # <green|red> <scenario> [NAME=value]...
   local want=$1 scenario=$2 got=green job
   shift 2
-  local all=(CORE_NEEDED=true WINDOW_NEEDED=true)
+  local all=(BUILD_NEEDED=true)
   for job in "${jobs[@]}"; do all+=("${job^^}=success"); done
   env "${all[@]}" "$@" bash -e "$tmp/verify.sh" >"$tmp/log" 2>&1 || got=red
   if [ "$got" = "$want" ]; then echo "ok   $scenario"; else echo "FAIL $scenario: $got"; cat "$tmp/log"; failed=1; fi
@@ -36,9 +36,8 @@ for job in "${jobs[@]}"; do
 done
 
 # What a change does not build may be skipped, and only that.
-none=(WINDOW_NEEDED=false WINDOW=skipped SCENES=skipped PICTURES=skipped)
-expect green 'a change of the core builds no window' "${none[@]}"
-expect green 'a change of a document builds nothing' "${none[@]}" CORE_NEEDED=false CORE=skipped
+none=(BUILD_NEEDED=false CORE=skipped WINDOW=skipped SCENES=skipped PICTURES=skipped)
+expect green 'a change of a document builds nothing' "${none[@]}"
 expect red 'what is not built cannot fail unseen' "${none[@]}" SCENES=failure
-expect red 'nothing is skipped when what to build is not known' "${none[@]}" WINDOW_NEEDED=
+expect red 'nothing is skipped when what to build is not known' "${none[@]}" BUILD_NEEDED=
 exit $failed
