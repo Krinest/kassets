@@ -30,12 +30,12 @@ Once installed, `ka update` does the same: see [the command line](docs/cli.md#up
 `ka <folder>` opens the window on a folder of models, `ka` alone on the last one: it needs Wayland or
 X11, and a graphics card with a Vulkan driver. The command line needs no screen, and only
 `ka render` uses the card. Both are one file, which starts only where these libraries are, as on any
-desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype.
+desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype, and the C++ library of GCC 11 or later.
 
 | | |
 |---|---|
-| Arch | `libxkbcommon-x11 fontconfig freetype2 vulkan-icd-loader`, and the Vulkan driver of the card |
-| Ubuntu, from 22.04 | `tools/packages.sh run`, and `mesa-vulkan-drivers` or the driver of the card |
+| Arch | `libxkbcommon-x11 fontconfig freetype2 vulkan-icd-loader gcc-libs`, and the Vulkan driver of the card |
+| Ubuntu, from 22.04 | `tools/packages.sh run` (`libstdc++6` is one of them), and `mesa-vulkan-drivers` or the driver of the card |
 
 `tools/packages.sh build` installs what it takes to compile on Ubuntu.
 
