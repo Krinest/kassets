@@ -39,7 +39,7 @@ gpui_kit::assets::icon_assets!(
         CornerLeftUp,
         Star,
         StarFill,
-        History,
+        RotateCcwClock,
         Redo2,
         RotateCcw,
         Undo2

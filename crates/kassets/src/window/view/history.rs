@@ -135,7 +135,7 @@ impl ModelView {
         }
         let what = "As opened, while held (B)";
         let button = match self.folded().has_no_room() {
-            true => Button::icon("before", Icon::Lucide("history"), what),
+            true => Button::icon("before", Icon::Lucide("rotate-ccw-clock"), what),
             false => Button::secondary("before", "Before").tooltip(what),
         };
         let button = button
