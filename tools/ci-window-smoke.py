@@ -1602,14 +1602,16 @@ def exports(binary, folder, home, environment, mouse, theme=""):
     said("trust", opened)
     for more in [[], ["--detail", "light"], ["--to", opened / "textures/chair_for_the_shop.glb"]]:
         said("export", chair, *more)
-    names = [f"stool_{number:02}" for number in range(39)] + ["stool_" + "of_the_long_table_" * 5 + "end"]
+    names = [f"stand_{number:02}" for number in range(39)] + ["stand_" + "of_the_long_table_" * 5 + "end"]
     for name in names:
         said("export", stool, "--to", opened / f"{name}.glb")
     pill, over = WIDTH - 50, TABS + LINE // 2
     metal = HEIGHT - BAR - FOOT - 27
 
     with Kassets(binary, folder, environment, opened) as window:
-        window.key("Down")
+        # After an export in a folder that comes first, the caster and the first export of the chair.
+        for _ in range(3):
+            window.key("Down")
         window.model(f"export-none{theme}")
         window.is_idle()
         # Two are out of date, one of which is made again, and one is somebody else's from now on.
@@ -1618,6 +1620,8 @@ def exports(binary, folder, home, environment, mouse, theme=""):
         (opened / "chair-light.glb").write_bytes(b"by hand")
         time.sleep(5)
         window.shot(f"export-late{theme}")
+        window.key("Return")
+        window.shot(f"export-tab{theme}")
         click(mouse, pill, over)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         time.sleep(1)
@@ -1625,8 +1629,6 @@ def exports(binary, folder, home, environment, mouse, theme=""):
         window.key("Escape")
 
         # What is tried is kept first, under a name that is asked.
-        window.key("Return")
-        window.shot(f"export-tab{theme}")
         click(mouse, WIDTH // 2, 420)
         window.shot(f"export-part{theme}")
         click(mouse, WIDTH - PANEL + 160, metal)
