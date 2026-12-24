@@ -252,6 +252,16 @@ impl Variants {
         Ok(listed)
     }
 
+    /// The same for one model, by its real path. The files that are not understood are all there:
+    /// each may be one of it.
+    pub fn of_model(&self, model: &Path) -> Result<Listed, VariantError> {
+        let mut listed = self.list()?;
+        listed.variants.retain(|it| {
+            it.model == model || self.project.locate(&it.model).ok().as_deref() == Some(model)
+        });
+        Ok(listed)
+    }
+
     /// Whether a model, by its real path, has this variant. Only the first lines are read. One that
     /// is not understood is there: it is to be mended, and is not gone.
     pub(crate) fn has(&self, model: &Path, file: &str) -> bool {
@@ -607,7 +617,7 @@ impl Variants {
 
 /// The name as it is kept, without spaces around it and with each accent stored in one way. None
 /// when it is not one.
-fn name_of(text: &str) -> Option<String> {
+pub fn name_of(text: &str) -> Option<String> {
     let name: String = text.trim().nfc().collect();
     let ends_line = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
     let is_name = (1..=LONGEST_NAME).contains(&name.chars().count()) && !name.contains(ends_line);
