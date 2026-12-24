@@ -147,6 +147,7 @@ fn an_error_that_is_not_a_text_is_said() {
     ] {
         let error = error_of(script);
         println!("{error}");
+        assert_eq!(error.kind, ScriptErrorKind::Failed, "{script}: {error}");
         assert!(!error.what.is_empty(), "{script}");
         assert!(error.what.len() < 2000, "{script}");
         assert!(!error.what.contains("0x"), "{script}: {error}");
@@ -259,6 +260,7 @@ fn one_long_call_is_stopped_too() {
         let took = start.elapsed();
         let how = ended.map_err(|error| error.kind);
         println!("{took:?}, {:?} for: {script}", how.as_ref().err());
+        assert_ne!(how, Err(ScriptErrorKind::NotRun), "{script}");
         // Under the time after which its thread would have been left to itself.
         assert!(took < Duration::from_millis(3000), "{took:?}: {script}");
     }

@@ -154,7 +154,7 @@ pub fn machine(seed: u32) -> Result<(Lua, Table)> {
     start.call::<()>(i64::from(seed.cast_signed()))?;
     load(&lua, include_str!("prelude.luau"), PRELUDE, None)?.call::<()>(())?;
 
-    let is_library = |name| GIVEN.iter().any(|(library, _)| *library == name);
+    let is_library = |name: &str| GIVEN.iter().any(|(library, _)| *library == name);
     keep_only(&globals, |name| {
         is_library(name) || GIVEN[0].1.contains(&name)
     })?;
