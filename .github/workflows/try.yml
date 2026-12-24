@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: Run tests, build the binary, or read made-up models
+        description: Run tests, build the binary, or read made-up files
         type: choice
         options: [test, build, fuzz]
       package:
@@ -17,7 +17,7 @@ on:
       format:
         description: What the fuzzing reads
         type: choice
-        options: [all, fbx, glb, gltf]
+        options: [all, fbx, glb, gltf, script]
         default: all
       minutes:
         description: How long the fuzzing lasts for each format
