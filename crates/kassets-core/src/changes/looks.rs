@@ -455,6 +455,12 @@ pub struct Looks {
 }
 
 impl Looks {
+    /// Whether nothing is said of this piece: neither of its settings nor by a layer, even one that
+    /// does not show. The one answer for all that says what was changed.
+    pub fn is_as_opened(&self, piece: Piece) -> bool {
+        self.layers(piece).is_empty() && self.of(piece) == Look::default()
+    }
+
     pub fn of(&self, piece: Piece) -> Look {
         let layers = self.layers.get(&piece).map(|stack| stack.drawn.clone());
         Look::of(self.settings(piece), layers.unwrap_or_default())

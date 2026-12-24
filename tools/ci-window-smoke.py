@@ -9,8 +9,9 @@ Shows models of the same name and favourites, in a list, a grid and a narrow gri
 Chooses parts of a model by clicks, and one that is hidden by a search, then changes some and hides
 them, in both themes. Looks at a model glide beside the panel of the parts, and come back. Takes back
 what was tried, and shows the model as it was opened. Points at a texture of the folder, leaves it,
-then chooses it and measures its pattern, in both themes. Kills the window while something is tried on
-a model, finds it again, and closes its tab, in both themes.
+then chooses it and measures its pattern, in both themes. Puts layers over a part, names them, says
+where they are, carries one under the other and hides it, in both themes. Kills the window while
+something is tried on a model, finds it again, and closes its tab, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -818,7 +819,7 @@ def history(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"undo-chosen{theme}")
         click(mouse, line, tint)
         window.shot(f"undo-colour{theme}")
-        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 150))
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 114))
         window.key("Escape")
         window.shot(f"undo-folded{theme}")
         drawn_by("the roughness", lambda: click(mouse, line, roughness))
@@ -925,7 +926,7 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         click(mouse, line, tint)
         window.shot(f"change-colour{theme}")
         # On the square, which unfolds under the line of the tint: the list gives it its place.
-        drawn_by("the tint", lambda: click(mouse, WIDTH - 70, tint - 130))
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 70, tint - 94))
         window.shot(f"change-everywhere{theme}")
         window.key("Escape")
 
@@ -943,7 +944,7 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"change-pictures{theme}")
         click(mouse, line, tint)
         window.shot(f"change-pictures-colour{theme}")
-        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 150))
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 114))
         window.shot(f"change-tint{theme}")
         window.key("Escape")
         window.shot(f"change-folded{theme}")
@@ -1031,6 +1032,91 @@ def textures(binary, folder, home, environment, mouse, theme=""):
         window.key("t")
         time.sleep(5)
         window.glance(f"texture-1100-page{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+@scene
+def layers_dark(binary, folder, home, environment, mouse):
+    layers(binary, folder, home, environment, mouse)
+
+
+@scene
+def layers_light(binary, folder, home, environment, mouse):
+    with light(home):
+        layers(binary, folder, home, environment, mouse, "-light")
+
+
+def layers(binary, folder, home, environment, mouse, theme=""):
+    """Puts two layers over a part, with a name, a colour, a mask and a strength, and moves them."""
+    tint = HEIGHT - BAR - FOOT - 27 - 34 * 2
+    # Over the tint: the texture, the mask, the strength, the material, then the lowest layer.
+    mask, strength, lowest = tint - 90, tint - 124, tint - 193
+    line = WIDTH - PANEL + 160
+    with Kassets(binary, folder, environment, models_with_parts(home)) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        def add(name):
+            window.type("n", name, "Return")
+
+        def choose_mask(down):
+            click(mouse, WIDTH - PANEL + 150, mask)
+            window.shot(f"layer-masks-{down}{theme}")
+            for _ in range(down):
+                window.key("Down")
+            drawn_by("the mask", lambda: window.key("Return"))
+
+        window.model(f"layer-first{theme}")
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model(f"layer-closed{theme}")
+        window.key("Return")
+        window.shot(f"layer-tab{theme}")
+        drawn_by("the outline", lambda: click(mouse, WIDTH // 2, 420))
+        window.shot(f"layer-none{theme}")
+        add("Old paint")
+        window.shot(f"layer-named{theme}")
+        # The square unfolds under the line, which goes up as far as the list leaves it room.
+        click(mouse, line, tint)
+        window.shot(f"layer-colour{theme}")
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 60, tint + 10))
+        window.key("Escape")
+        window.shot(f"layer-tint{theme}")
+        choose_mask(1)
+        window.shot(f"layer-edges{theme}")
+        drawn_by("the strength", lambda: click(mouse, line, strength))
+        add("Frost")
+        window.shot(f"layer-second{theme}")
+        click(mouse, line, tint)
+        window.shot(f"layer-second-colour{theme}")
+        drawn_by("the second tint", lambda: click(mouse, WIDTH - 220, tint + 20))
+        window.key("Escape")
+        window.shot(f"layer-second-tint{theme}")
+        choose_mask(3)
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"layer-two{theme}")
+        # The highest one goes under the other, by the pointer.
+        mouse.move(WIDTH - PANEL + 90, lowest - 30)
+        mouse.left(1)
+        for down in (8, 20, 34):
+            mouse.move(WIDTH - PANEL + 90, lowest - 30 + down)
+            time.sleep(0.3)
+        window.glance(f"layer-carried{theme}")
+        drawn_by("the order", lambda: mouse.left(0))
+        window.shot(f"layer-dropped{theme}")
+        # Then it is back over it by the keys, and hidden.
+        drawn_by("the order again", lambda: window.key("Up", "alt"))
+        window.shot(f"layer-keys{theme}")
+        drawn_by("the hidden layer", lambda: click(mouse, WIDTH - 26, lowest - 30))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"layer-hidden{theme}")
+        window.is_idle()
+        screen(environment, 1100, 700, 1)
+        window.shot(f"layer-1100{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
@@ -1456,6 +1542,13 @@ class Kassets:
         words = ["wtype", "-s", "500", *press, "-k", name, *release, "-s", "500"]
         subprocess.check_call(words, env=self.environment)
 
+    def type(self, opens, words, ends):
+        """A field that comes with a key, what is typed in it, and the key that keeps it. In one go: a
+        field is done with once the keyboard is gone."""
+        command = ["wtype", "-s", "500", "-k", opens, "-s", "500", words]
+        command += ["-s", "500", "-k", ends, "-s", "500"]
+        subprocess.check_call(command, env=self.environment)
+
     def find(self, words):
         """Types in the field, in place of what it holds."""
         keys = ["-M", "ctrl", "-k", "f", "-m", "ctrl"]
@@ -1525,6 +1618,8 @@ GROUPS = {
         kept_dark,
         textures_dark,
         textures_light,
+        layers_dark,
+        layers_light,
     ],
     "parts": [
         parts_dark,

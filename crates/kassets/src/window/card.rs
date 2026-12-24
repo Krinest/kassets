@@ -14,7 +14,7 @@ use kassets_core::changes::Looks;
 use kassets_core::{Folder, Limits};
 use kassets_render::{
     Answer, Beside, Companion, Dressed, Error, Light, Outline, Prepared, Question, Renderer,
-    Request, Scene, Wardrobe, Wrong,
+    Request, Scene, Wardrobe,
 };
 
 use super::controls::Click;
@@ -52,7 +52,7 @@ pub struct Card {
     drawn: Option<(u64, Request, Outline)>,
     /// The last changes that were put on a model, and on which one.
     worn: Option<(u64, Arc<Looks>)>,
-    /// Some of their textures are still read.
+    /// Some of their textures are still read, or some of their masks computed.
     is_waiting: bool,
     /// What is under a click, on its way. One at a time.
     question: Option<(Question, Click)>,
@@ -289,16 +289,16 @@ impl Card {
 
     /// Puts the changes on a model that is there, unless it has them. Nothing of the model is sent.
     /// The textures are those of this folder, or from elsewhere: those that are not there yet are
-    /// read in the background, and the model stays as it was until then. Those that cannot be worn.
-    pub fn dress(&mut self, id: u64, folder: Option<&Folder>, looks: &Arc<Looks>) -> Vec<Wrong> {
+    /// read in the background, and the model stays as it was until then.
+    pub fn dress(&mut self, id: u64, folder: Option<&Folder>, looks: &Arc<Looks>) -> Dressed {
         let is_it = |(on, worn): &(u64, Arc<Looks>)| *on == id && Arc::ptr_eq(worn, looks);
         let is_same = self.worn.as_ref().is_some_and(is_it);
         if is_same && !self.is_waiting {
-            return Vec::new();
+            return Dressed::default();
         }
         let scene = self.scenes.iter_mut().find(|(there, _)| *there == id);
         let Some((_, scene)) = scene else {
-            return Vec::new();
+            return Dressed::default();
         };
         let dressed = match (&self.wardrobe, folder) {
             (Some(wardrobe), Some(folder)) => wardrobe.dress(scene, folder, looks),
@@ -318,10 +318,10 @@ impl Card {
                 self.counts[1] += 1;
             }
         }
-        dressed.wrong
+        dressed
     }
 
-    /// Whether some textures of the model are on their way.
+    /// Whether some textures of the model, or some masks, are on their way.
     pub fn is_waiting(&self) -> bool {
         self.is_waiting
     }
