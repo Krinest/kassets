@@ -1,5 +1,6 @@
 //! A long list whose chosen row the keys move, where only the rows in sight are built. It does what
-//! `KeyList` of the kit does, and gives way to it once that one is made for thousands of rows.
+//! `KeyList` of the kit does, and gives way to it once that one can be given the keyboard, as a
+//! folder that opens does, and takes the height it is left.
 
 use std::ops::Range;
 use std::time::{Duration, Instant};

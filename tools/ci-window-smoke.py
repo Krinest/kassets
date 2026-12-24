@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Opens the real window in a compositor without a screen, on a folder of models, chooses another one
-with a key, turns it with a false mouse, and closes it. Then opens it again on what it has to say
-without a folder. On CI only: it never runs on a machine with a screen.
+with a key, moves it with a false mouse and a false keyboard, and closes it. Then opens it again on
+what it has to say without a folder. On CI only: it never runs on a machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
 """
@@ -17,8 +17,9 @@ import tempfile
 import time
 
 WIDTH, HEIGHT = 1280, 800
-# The column of the models, at the left of the picture.
+# The column of the models, at the left of the picture, and the bar under it.
 COLUMN = 300
+BAR = 46
 MODELS = pathlib.Path(__file__).resolve().parent.parent / "assets"
 OS_RELEASE = "/etc/os-release"
 # A light theme of the desktop, which the window follows.
@@ -103,6 +104,20 @@ class Mouse:
         self.send(self.pointer, 2, struct.pack("=III", self.now(), 0x110, pressed))
         self.send(self.pointer, 4, b"")
         time.sleep(0.05)
+
+    def closer(self, notches):
+        for _ in range(notches):
+            # From a wheel, one notch up. The length is counted in 1/256.
+            self.send(self.pointer, 5, struct.pack("=I", 0))
+            self.send(self.pointer, 7, struct.pack("=IIii", self.now(), 0, -15 * 256, -1))
+            self.send(self.pointer, 4, b"")
+            time.sleep(0.05)
+
+
+def seat(pixels):
+    """The share of the window that is the seat: orange, on a grey background."""
+    warm = sum(pixels[at] > pixels[at + 2] + 30 for at in range(0, len(pixels), 3))
+    return warm / (WIDTH * HEIGHT)
 
 
 def main(binary, folder):
@@ -196,6 +211,25 @@ def turn(binary, folder, home, environment, sway):
         if window.shot("released") != turned:
             fail("the model still turns once the mouse is released")
 
+        # The keyboard is only there as long as this runs. The pause lets the window take it.
+        words = ["wtype", "-s", "500", "-k", "6", "-s", "60000"]
+        keyboard = subprocess.Popen(words, env=environment)
+        time.sleep(1)
+        above = window.shot("above")
+        keyboard.terminate()
+        keyboard.wait()
+        changed = difference(turned, above, COLUMN + 1)
+        print(f"from above: {changed:.1%} of the picture changed")
+        if changed < 0.05:
+            fail("the key does not show the model from above")
+        if above[1][COLUMN * 3] > 100:
+            fail("no line around the picture says that it has the keyboard")
+        mouse.closer(3)
+        far, near = seat(above[1]), seat(window.shot("closer")[1])
+        print(f"the seat: {far:.1%} of the window, then {near:.1%} from closer")
+        if near < 1.2 * far:
+            fail("the wheel does not come closer")
+
     # Twice the pixels for each length, as on a dense screen. Without a folder given, the last one
     # opens again.
     screen(environment, WIDTH * 2, HEIGHT * 2, 2)
@@ -203,9 +237,9 @@ def turn(binary, folder, home, environment, sway):
         window.model("scale-2", 2)
         # As many pixels as the screen has: with those of the interface, it would be blurred.
         drawn = window.drawn()
-        width = (WIDTH - COLUMN) * 2
-        if not drawn or f" {width} x " not in drawn[-1]:
-            fail(f"the model is not drawn in the {width} pixels of the screen: {drawn[-1:]}")
+        size = f" {(WIDTH - COLUMN) * 2} x {(HEIGHT - BAR) * 2} "
+        if not drawn or size not in drawn[-1]:
+            fail(f"the model is not drawn in the pixels of the screen,{size}: {drawn[-1:]}")
     screen(environment, WIDTH, HEIGHT, 1)
 
     # In the light theme of a desktop.
@@ -215,15 +249,18 @@ def turn(binary, folder, home, environment, sway):
     system = pathlib.Path(OS_RELEASE).read_bytes()
     write(b"ID=omarchy\n", "-a")
     try:
+        mouse.move(WIDTH - 1, HEIGHT - 1)
         with Kassets(binary, folder, environment) as window:
             window.model("library-light")
             screen(environment, 1100, 700, 1)
+            mouse.move(WIDTH - 1, HEIGHT - 1)
             window.model("library-1100")
     finally:
         screen(environment, WIDTH, HEIGHT, 1)
         write(system)
 
     state.write_text('last_folder = "/media/disk/workshop"\n')
+    mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment) as window:
         window.shot("gone")
 

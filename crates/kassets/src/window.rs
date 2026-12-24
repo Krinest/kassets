@@ -1,13 +1,15 @@
 //! The window. Nothing of it is touched by the commands: no device and no screen is opened for
 //! them.
 
+mod bar;
+mod controls;
 mod library;
 mod list;
+mod pose;
 mod rows;
 mod shared;
 #[cfg(test)]
 mod tests;
-mod turning;
 mod view;
 
 use std::cell::RefCell;
@@ -16,8 +18,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use gpui_design_system::Identity;
 use gpui_design_system::omarchy::Omarchy;
-use gpui_design_system::{Icons, Identity};
 use gpui_kit::{
     App, AppContext, AsyncApp, GraphicalEnvironment, TitlebarOptions, WindowBounds, WindowOptions,
     WindowingRequest, px, size,
@@ -26,6 +28,7 @@ use kassets_core::{Limits, state};
 use kassets_render::Loader;
 
 use crate::output::{Code, Failure, message_line};
+use bar::Assets;
 use library::Library;
 use view::ModelView;
 
@@ -55,7 +58,7 @@ pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
     let failure = Rc::new(RefCell::new(None));
     let failed = failure.clone();
     gpui_kit::application()
-        .with_assets(Icons)
+        .with_assets(Assets)
         // GPUI panics when it starts on a screen that does not answer. Asked later, it says it.
         .with_windowing(WindowingRequest::Headless)
         .run(move |cx| {

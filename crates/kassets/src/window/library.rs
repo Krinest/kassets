@@ -652,21 +652,18 @@ impl Render for Library {
         if let Some(blank) = self.blank(cx) {
             return whole.child(blank);
         }
-        // The tabs (#62) go above both, the bar of the view (#18) under the picture.
+        // The tabs (#62) go above both.
         whole.child(
             div()
                 .flex_1()
                 .min_h_0()
                 .flex()
+                // The keys of the picture, but for those that the list has already taken.
+                .on_key_down(cx.listener(|this, event, window, cx| {
+                    this.view.update(cx, |view, cx| view.key(event, window, cx));
+                }))
                 .child(self.column(window, cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(div().flex_1().min_h_0().child(self.view.clone())),
-                ),
+                .child(div().flex_1().min_w_0().child(self.view.clone())),
         )
     }
 }

@@ -14,6 +14,7 @@ use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{TestAppContext, VisualTestContext, size};
 use kassets_core::Limits;
+use kassets_render::View;
 use tempfile::TempDir;
 
 use super::super::tests::{Screen, demo};
@@ -344,6 +345,25 @@ fn a_model_that_fails_is_said_and_the_next_one_is_shown(cx: &mut TestAppContext)
     bench.press("down");
     bench.wait("the picture", |bench| bench.draws() > 0);
     assert_eq!(bench.told(), None);
+}
+
+#[gpui_kit::test]
+fn the_keys_of_the_picture_work_from_the_list(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let folder = bench.folder("opened", &["b.glb"]);
+    fs::copy(demo().join("chair_simple.glb"), folder.join("a.glb")).unwrap();
+    bench.open(&folder);
+    bench.wait("the picture", |bench| bench.draws() > 0);
+    let named = |bench: &Bench| {
+        let view = |library: &Library, cx: &App| library.view.read(cx).pose.named();
+        bench.library.read_with(&bench.cx, view)
+    };
+    bench.press("4");
+    assert_eq!(named(&bench), Some(View::Back));
+    // The list has this one, which would turn the model.
+    bench.press("down");
+    assert_eq!(bench.chosen(), Some(folder.join("b.glb")));
+    assert_eq!(named(&bench), Some(View::Back));
 }
 
 /// The answer to a model of the folder that was there before is for nobody.

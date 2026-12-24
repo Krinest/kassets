@@ -40,6 +40,7 @@ desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype.
 `tools/packages.sh build` installs what it takes to compile on Ubuntu.
 
 - [What Kassets is and the decisions behind it](docs/design.md)
+- [The window: the mouse and the keys](docs/window.md)
 - [The command line: commands, exit codes, JSON](docs/cli.md)
 - [How textures are found](docs/textures.md)
 - [Broken and hostile files: the limits, the fuzzing](docs/hostile-files.md)

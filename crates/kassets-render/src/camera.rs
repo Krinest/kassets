@@ -117,7 +117,7 @@ impl Camera {
     }
 
     /// The right and the top of the picture, and the way from the target to the camera.
-    pub(crate) fn axes(&self) -> [Vec3; 3] {
+    pub fn axes(&self) -> [Vec3; 3] {
         axes(self.yaw, self.pitch)
     }
 
