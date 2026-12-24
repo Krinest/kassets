@@ -126,14 +126,15 @@ half. The rim turns by 90°, and the bottom of the groove by 120°.
 
 | Radius, share of the diagonal | 8 pieces | 20 pieces | 100 pieces |
 |---|---|---|---|
-| Rim, 1 % | 0.89 (0.88 to 0.91) | 0.91 (0.89 to 0.92) | 0.92 (0.92 to 0.93) |
-| Rim, 1.5 % | 0.43 (0.38 to 0.45) | 0.44 (0.43 to 0.46) | 0.46 (0.46 to 0.46) |
-| Rim, 2 % | 0.14 (0.10 to 0.19) | 0.17 (0.15 to 0.18) | 0.19 (0.19 to 0.20) |
-| Groove, 2 % | 0.91 (0.89 to 0.93) | 0.96 (0.95 to 0.97) | 0.99 (0.99 to 0.99) |
-| Groove, 3 % | 0.74 (0.71 to 0.79) | 0.86 (0.85 to 0.87) | 0.90 (0.90 to 0.90) |
-| Groove, 4 % | 0.47 (0.40 to 0.53) | 0.52 (0.51 to 0.54) | 0.58 (0.58 to 0.59) |
+| Rim, 1 % | 0.95 (0.93 to 0.96) | 0.97 (0.97 to 0.98) | 0.98 (0.98 to 0.99) |
+| Rim, 1.5 % | 0.72 (0.68 to 0.75) | 0.76 (0.75 to 0.77) | 0.77 (0.77 to 0.77) |
+| Rim, 2 % | 0.40 (0.36 to 0.42) | 0.41 (0.40 to 0.42) | 0.43 (0.43 to 0.43) |
+| Rim, 3 % | 0.04 (0.01 to 0.08) | 0.05 (0.03 to 0.06) | 0.08 (0.07 to 0.08) |
+| Groove, 2 % | 0.91 (0.89 to 0.93) | 0.96 (0.96 to 0.97) | 0.99 (0.99 to 0.99) |
+| Groove, 3 % | 0.75 (0.74 to 0.80) | 0.87 (0.86 to 0.88) | 0.91 (0.91 to 0.91) |
+| Groove, 4 % | 0.50 (0.44 to 0.56) | 0.56 (0.54 to 0.57) | 0.61 (0.61 to 0.62) |
 
-From a radius to one larger by 0.1 % of the diagonal, no mean moves by more than 0.18. It was 0.57
+From a radius to one larger by 0.1 % of the diagonal, no mean moves by more than 0.14. It was 0.56
 when a bend counted in full or not at all.
 
 ## Where it fails
@@ -142,8 +143,8 @@ when a bend counted in full or not at all.
   judged one by one, and are too gentle: with 25 cells, the box on a box hardly has a hollow left.
 - **The lips of a narrow groove.** Where an edge and a hollow are nearer to each other than about 1 % of
   the diagonal, each takes from the other, and the wear of the lip still varies with the faces.
-- **A wide round edge** is none: past a radius of about 2 % of the diagonal, it is a curved surface.
-  The cushions of the armchair have no edge.
+- **A wide round edge** is weak from a radius of about 2 % of the diagonal, and none past 3 %: it is a
+  curved surface. The cushions of the armchair have no edge.
 - **A thin round bar is an edge all over**: a leg under about 4 % of the diagonal thick, more or
   less. Nothing near it tells it from a round edge.
 - **A few hundred lines on one face.** Past 256, the farthest are lost: hundreds of pebbles on a floor
