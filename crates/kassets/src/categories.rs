@@ -80,13 +80,11 @@ struct Changed {
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let path = options.folder.as_deref().unwrap_or(Path::new("."));
     let folder = listable(path)?;
-    let file = project::file_of(&folder);
-    let file = match (file.strip_prefix(folder.root()), &options.folder) {
-        (Ok(name), Some(folder)) => folder.join(name),
-        (Ok(name), None) => name.to_owned(),
-        // The project is around the folder.
-        (Err(_), _) => file,
-    };
+    let file = by_folder(
+        project::file_of(&folder),
+        &folder,
+        options.folder.as_deref(),
+    );
 
     let listed = folder.models();
     let below = listed
@@ -109,6 +107,15 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let kept = project::keep(&folder, &steps).map_err(|error| failed(&file, &error))?;
     let after = before.with(kept.rules);
     Ok(out.changed(change, &before, &after, &file, kept.done))
+}
+
+/// How a file of the project is said: by the folder given, or by its whole path when it is not in it.
+pub(crate) fn by_folder(file: PathBuf, folder: &Folder, given: Option<&Path>) -> PathBuf {
+    match (file.strip_prefix(folder.root()), given) {
+        (Ok(name), Some(folder)) => folder.join(name),
+        (Ok(name), None) => name.to_owned(),
+        (Err(_), _) => file,
+    }
 }
 
 impl Change {
@@ -180,13 +187,22 @@ fn rank_of(given: &Path, folder: &Folder, ranks: &HashMap<&Path, usize>) -> Resu
     ranks.get(inside).copied().ok_or_else(not_one)
 }
 
-fn failed(file: &Path, error: &ProjectError) -> Failure {
+pub(crate) fn failed(file: &Path, error: &ProjectError) -> Failure {
     let kind = match error {
         ProjectError::Unreadable(_) => "unreadable",
         ProjectError::NotUnderstood(_) => "not_understood",
         ProjectError::Unwritable(_) | ProjectError::Busy => "unwritable",
     };
     Failure::of_kind(Code::Unreadable, kind, Some(file), error.to_string())
+}
+
+/// The word of `action`, which never changes.
+pub(crate) fn action(done: Done) -> &'static str {
+    match done {
+        Done::Written => "written",
+        Done::Removed => "removed",
+        Done::Unchanged => "unchanged",
+    }
 }
 
 /// What the command says.
@@ -249,15 +265,10 @@ impl Out<'_> {
         self.warn();
         let other = |model: &usize| before.of(*model).name != after.of(*model).name;
         let changed: Vec<usize> = (0..self.models.len()).filter(other).collect();
-        let action = match done {
-            Done::Written => "written",
-            Done::Removed => "removed",
-            Done::Unchanged => "unchanged",
-        };
         let file = file.to_string_lossy().into_owned();
         if self.json {
             let body = Changed {
-                action,
+                action: action(done),
                 file,
                 changed: changed.iter().map(|model| self.name(*model)).collect(),
                 listing: self.listing(after),

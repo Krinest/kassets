@@ -50,6 +50,8 @@ pub enum FindingKind {
     TooSmall,
     /// The model is over a kilometre.
     TooBig,
+    /// The project corrects the size of the model, or may, and it could not be done.
+    NotCorrected,
     /// The file holds an animation and no mesh: nothing to show, and nothing wrong with it.
     AnimationOnly,
     /// No triangle is shown.
@@ -72,6 +74,7 @@ impl FindingKind {
             | Self::NoUvs
             | Self::TooSmall
             | Self::TooBig
+            | Self::NotCorrected
             | Self::AnimationOnly
             | Self::NothingShown => false,
         }

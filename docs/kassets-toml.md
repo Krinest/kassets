@@ -1,6 +1,6 @@
 # `kassets.toml`
 
-The categories of a project are in one file at its root. It appears with the first change and
+The categories of a project, and the sizes it corrects, are in one file at its root. It appears with the first change and
 goes away when the last one is taken back. It is yours: put it in Git with the models. Kassets
 writes it, but it can be read and corrected by hand.
 
@@ -10,13 +10,18 @@ writes it, but it can be read and corrected by hand.
 "garden/chairs/" = "Seats"
 "office/chairs/" = "Seats"
 "office/chairs/chair_03.glb" = "To mend"
+
+[scale]
+"garden/" = 100
+"garden/chairs/stool.fbx" = 2.54
 ```
 
 ## From any folder of the project
 
 The root is [the one of the variants](variants.md#the-root-of-the-project): the nearest folder, from
 the opened one up, that has something of Kassets, and else the opened folder. The file is read and
-written there whatever folder is opened, and the category of a model is the same from all of them.
+written there whatever folder is opened, and the category of a model is the same from all of them. So is
+its size.
 
 - **What the opened folder does not hold** is not shown, and its lines keep their bytes. To take back
   every change takes back those of the opened folder only.
@@ -59,6 +64,30 @@ When they differ only by the case, the accents, or by `_`, `-` and spaces: `Bét
 `beton-brut` and `BETON BRUT`. Nothing else is guessed: `Chair` and `Chairs` are two. The name shown
 is the one of a rule, or else of the first folder by path.
 
+## `[scale]`
+
+Many models say a wrong unit: a table of one metre that measures one centimetre. The file is read
+rightly, and it is the file that is wrong. A number says how many times larger the model really is.
+The model is never written, and nothing is guessed: without a line, a model has the size its file says.
+
+- **A folder**, with `/` at its end: all the models under it, those that are added later too. `"./"` is
+  the root.
+- **A model**, without `/` at its end: that one alone.
+
+The nearest one wins, and they are not multiplied: the model, then its folder, then each folder above up
+to the root of the project. `1` says that the file is right, for a model of a folder that is corrected.
+
+- The number goes from 0.000001 to 1000000. `100`, `0.01` and `2.54` are written so.
+- The whole model is that many times larger, around its origin. All that is in metres is in the corrected
+  ones: its size, the eye level, the length of a [pattern](changes.md#the-length-of-a-pattern).
+- The variants and the trials do not change: the lengths they say stay, on a model of another size.
+- A model reached through a link follows the place where it really is.
+- When the number would put a part farther than any file may, the model has the size its file says, and
+  it is said.
+- When the table is not understood, every model has the size its file says, and it is said.
+
+`ka size` [writes it](cli.md#size).
+
 ## How it is written
 
 - One line for each change, always in the same form, sorted by place. A rule that says the same as
@@ -70,10 +99,12 @@ is the one of a rule, or else of the first folder by path.
   replaced in one step, with the same rights. A read-only file is not replaced.
 - A link is followed only to a file of the project. One that leads to nothing is said.
 - A file of more than 8 MiB is not read, nor written over.
-- A file that is not understood is said, with the line, and never written over: it is not TOML,
-  `categories` is not a table under its `[categories]` header, a category is not a name, or more
+- A file that is not understood is said, with the line, and never written over: it is not TOML, or more
   than 200 values are inside each other.
-- A rule for a folder or a model that is not there is kept and says nothing: it may be on another
+- Each table is read without the other: one is not understood when it is not under its header, when a
+  category is not a name, or when a number of `[scale]` is out of its limits. Nothing is then written in
+  that table, and the other one still counts.
+- A line for a folder or a model that is not there is kept and says nothing: it may be on another
   branch, or on a disk that is not plugged in. A model renamed or moved on the disk leaves its rule
   behind.
 - A place is compared as it is written on the disk, to the letter. A name that is not UTF-8 cannot

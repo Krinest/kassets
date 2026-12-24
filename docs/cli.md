@@ -11,6 +11,9 @@ ka categories [--folder <path>] [--json]
 ka categories move <model>... --to <category>
 ka categories rename <category> <new name>
 ka categories reset <category> | --all
+ka size [--folder <path>] [--json]
+ka size set <model or folder>... --factor <n> | --width | --depth | --height <length>
+ka size reset <model or folder>...
 ka render <model> [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>] [--trial]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
 ka --version
@@ -55,6 +58,10 @@ than where the model says is it said; one held by the model goes by its name. `d
 when the materials of the model differ.
 A list stops after 40 rows and says how many more there are.
 
+When the project [corrects the size](kassets-toml.md#scale) of the model, the size is the corrected one,
+and the factor is said with the line of `kassets.toml` it comes from. The project is found from the opened
+folder up. So do `validate` and `render`.
+
 ## `validate`
 
 Says whether a model, or every model of a folder, can be used: the errors (it cannot be shown) and
@@ -67,7 +74,9 @@ one is not entered, and a link that leads out of the folder is left out.
 A model that fails never stops the others. In a folder, one that cannot be opened is an error of
 that model: the code is 1. The code is 3 when the path given cannot be read, a model given alone
 included, with the same error as `inspect`. A folder without a model is not an error: it is said,
-and the code is 0. A folder under the one given that cannot be read, or a folder too large or too
+and the code is 0. The size that is judged is the
+[corrected](kassets-toml.md#scale) one. When `kassets.toml` is not understood, it is said once on the error
+output, and each model is judged in the size its file says. A folder under the one given that cannot be read, or a folder too large or too
 deep, is said too, without changing the code.
 
 In text, a model that is right has no line. Those with errors come first, as they are found, then
@@ -118,6 +127,30 @@ The changes move no file. They are kept in `kassets.toml`, at the root of
 A change says how many models it concerns and the file written. Nothing is asked: all of it can be
 taken back. When nothing had to change, it says so and the code is 0. A category that does not
 exist, or a model that is not in the folder, is a wrong command.
+
+## `size`
+
+Corrects the size of the models whose files say a wrong unit: a table of one metre that measures one
+centimetre. No model is written. What is kept, in `kassets.toml`, and which line wins, is in
+[`kassets-toml.md`](kassets-toml.md#scale). Alone, it lists the corrections of the project.
+
+| Command | |
+|---|---|
+| `set <model or folder>... --factor <n>` | They are so many times larger than their files say: `100`, `0.01`. For a folder, all that it holds |
+| `set <model>... --height <length>` | The real length of a side gives the factor. `--width` and `--depth` too, one of the three. With several models, each has that length, and its own factor. A folder has none |
+| `reset <model or folder>...` | Takes back their own correction. The one of a folder above then counts, and is said. What is not there any more can be given too |
+
+A factor is always from what the file says, never from the size already corrected: the same command twice
+changes nothing. A length has its unit: `77cm`, `1.2m` or `770mm`. The factor it gives has only the digits
+it needs to be right to a hundred thousandth.
+
+The project is the one that the models are in, [from their folder up](kassets-toml.md#from-any-folder-of-the-project),
+or else the current folder. `--folder` says another one. Those of two projects are not changed in one
+command.
+
+A model is read before it is written about, and its new size is said. A factor that makes no sense is a
+wrong command: 0 or below, not a number, out of the limits, or one that leaves the model without a size. If
+one of those given is wrong, nothing is written.
 
 ## `render`
 
@@ -213,7 +246,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `message` | A sentence |
@@ -226,7 +259,8 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | Field | |
 |---|---|
 | `model` | The model, from the opened folder |
-| `size_m` | `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
+| `correction` | What corrected the size: `factor`, and `place`, the line of `kassets.toml` it comes from. `null` when nothing did |
+| `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown |
 | `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `materials` (keys) |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
@@ -236,8 +270,9 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 
 `inspect` and `validate` also say, as findings: `no_uvs` (a material has a picture, and a surface no
 texture coordinates to put it with), `too_small` (the longest side is under 1 cm), `too_big` (over
-1 km), `animation_only` (the file holds an animation and no mesh) and `nothing_shown` (no triangle,
-for another reason).
+1 km), `not_corrected` (the size is the one the file says: `kassets.toml` is not understood, or its factor
+is too large for the model), `animation_only` (the file holds an animation and no mesh) and
+`nothing_shown` (no triangle, for another reason).
 
 ### `validate`
 
@@ -246,6 +281,7 @@ for another reason).
 | `models` | By path: `model` (from the opened folder), `error` (as the `error` above, or `null`), `findings` (as for `inspect`, empty with an error) |
 | `counts` | `models`, then `errors`, `warnings` and `right`: each model counts once, under the worst it has |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
+| `not_corrected` | Why the sizes corrected by the project are not known, or `null`: every model is then judged as its file says. No model has a finding for it |
 
 With a model that has errors, the `error` of the document is still `null`: the command did what was
 asked.
@@ -271,6 +307,20 @@ After a change, they are what they became, with:
 | `action` | `written`, `removed` (the file had nothing left to keep) or `unchanged` |
 | `file` | `kassets.toml`, by the folder given, or its whole path when it is above that folder |
 | `changed` | The models whose category is another, or has another name |
+
+### `size`
+
+| Field | |
+|---|---|
+| `corrections` | As they are written, by place: `factor`, `place` (from the root of the project, with `/` at the end of a folder) |
+| `file` | `kassets.toml`, by the folder given, or its whole path when it is not in that folder. It may not be there |
+
+After a change, they are what they became, with:
+
+| Field | |
+|---|---|
+| `action` | `written`, `removed` (the file had nothing left to keep) or `unchanged` |
+| `changed` | The places whose own factor is another one, or is gone |
 
 ### `render`
 

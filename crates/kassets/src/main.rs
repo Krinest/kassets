@@ -3,6 +3,7 @@ mod inspect;
 mod output;
 mod render;
 mod search;
+mod size;
 mod update;
 mod validate;
 mod window;
@@ -67,6 +68,8 @@ enum Command {
     },
     /// List the categories of the models of a folder, or change them
     Categories(categories::Options),
+    /// List the sizes that are corrected, or correct the one of a model whose file says a wrong unit
+    Size(size::Options),
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
     /// Install the latest version of the channel in use (needs `curl`)
@@ -116,6 +119,7 @@ fn main() -> ExitCode {
         }
         Some(Command::Search { words, folder }) => search::run(&words, folder.as_deref(), cli.json),
         Some(Command::Categories(options)) => categories::run(&options, cli.json),
+        Some(Command::Size(options)) => size::run(&options, cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),
         Some(Command::Update {
             channel,

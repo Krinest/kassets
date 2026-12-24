@@ -5,7 +5,9 @@ use std::path::Path;
 
 use kassets_core::facts::{self, Facts, MaterialFacts, PartFacts, TextureFacts};
 use kassets_core::folder::FolderError;
-use kassets_core::{Finding, Folder, Limits, read_model};
+use kassets_core::project;
+use kassets_core::sizes::Correction;
+use kassets_core::{Finding, Folder, Limits, Reading, read_model};
 use serde::Serialize;
 
 use crate::output::{self, Code, Failure, length, shown};
@@ -14,6 +16,8 @@ use crate::output::{self, Code, Failure, length, shown};
 struct Inspection {
     /// From the opened folder.
     model: String,
+    /// What corrected its size.
+    correction: Option<Correction>,
     #[serde(flatten)]
     facts: Facts,
 }
@@ -39,11 +43,23 @@ pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Fail
 
 fn inspect(model: &Path, folder: Option<&Path>) -> Result<Inspection, Failure> {
     let (folder, real) = open(model, folder)?;
-    let reading = read_model(&folder, model, &Limits::default())?;
+    let (reading, correction) = read(&folder, model, &real, &Limits::default())?;
     Ok(Inspection {
         model: facts::relative(&folder, &real),
+        correction,
         facts: Facts::of(model, &reading, &folder)?,
     })
+}
+
+/// Reads one model in the size the project says, and what corrected it. `real` is its real path.
+pub(crate) fn read(
+    folder: &Folder,
+    model: &Path,
+    real: &Path,
+    limits: &Limits,
+) -> Result<(Reading, Option<Correction>), Failure> {
+    let reading = read_model(folder, model, limits)?;
+    Ok(reading.corrected(project::size_of(folder, real)))
 }
 
 /// What the command says.
@@ -93,6 +109,13 @@ fn text(inspection: &Inspection) -> String {
         None => "nothing is shown".into(),
     };
     lines.push(format!("size       {size}"));
+    if let Some(Correction { factor, place }) = &inspection.correction {
+        let by = shown(place);
+        lines.push(format!(
+            "corrected  × {factor}, by {by} in {}",
+            project::FILE
+        ));
+    }
     lines.push(format!("triangles  {}", facts.triangles));
 
     // What is wrong comes before the lists, which may be long.
