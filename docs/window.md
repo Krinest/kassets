@@ -1,6 +1,18 @@
 # The window
 
-What is done on the picture of a model. The keys work once the picture or its bar has the focus.
+## The models
+
+| | Mouse | Keys |
+|---|---|---|
+| Open a folder | The name of the folder | Ctrl O |
+| Another model | Click | ↑ ↓, Page Up, Page Down, Home, End |
+
+The list has the keyboard when a folder opens, and Tab goes from it to the picture.
+
+## The picture
+
+What is done on the picture of a model. The keys work from the picture, its bar and the list, which
+keeps those above for itself.
 
 | | Mouse | Keys |
 |---|---|---|

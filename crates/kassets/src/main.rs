@@ -26,6 +26,8 @@ struct Cli {
     /// Print the version
     #[arg(long)]
     version: bool,
+    /// Open the window on this folder. Without it, on the one opened last
+    folder: Option<PathBuf>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -88,6 +90,9 @@ fn main() -> ExitCode {
         return output::print(&format!("{line}\n"), Code::Done).into();
     }
     let done = match cli.command {
+        Some(_) if cli.folder.is_some() => {
+            Err(Failure::usage("a folder to open goes without a command"))
+        }
         Some(Command::Inspect { model, folder }) => {
             inspect::run(&model, folder.as_deref(), cli.json)
         }
@@ -110,7 +115,7 @@ fn main() -> ExitCode {
             cli.json,
         ),
         None if cli.json => Err(Failure::usage("`--json` goes with a command")),
-        None => window::run(),
+        None => window::run(cli.folder.as_deref()),
     };
     match done {
         Ok(code) => code.into(),

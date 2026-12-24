@@ -49,6 +49,7 @@ fn words(view: View) -> (&'static str, &'static str) {
 pub fn bar(
     view: &Entity<ModelView>,
     named: Option<View>,
+    has_model: bool,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -60,11 +61,11 @@ pub fn bar(
     let views = {
         let view = view.clone();
         let chosen = named.and_then(|named| View::ALL.iter().position(|view| *view == named));
-        Segmented::optional("view", "Views", View::ALL.map(words), chosen).on_choose(
-            move |index, _, cx| {
+        Segmented::optional("view", "Views", View::ALL.map(words), chosen)
+            .disabled(!has_model)
+            .on_choose(move |index, _, cx| {
                 view.update(cx, |view, cx| view.act(Act::Look(View::ALL[index]), cx));
-            },
-        )
+            })
     };
     let views = tipped(
         div().id("views").min_w_0().child(views),
@@ -76,7 +77,9 @@ pub fn bar(
     .into_any_element();
     let button = |id: &'static str, icon: &'static str, control: &Control| {
         let act = act(control.keys[0].1);
-        Button::icon(id, Icon::Lucide(icon), control.tooltip()).on_click(move |_, _, cx| act(cx))
+        Button::icon(id, Icon::Lucide(icon), control.tooltip())
+            .disabled(!has_model)
+            .on_click(move |_, _, cx| act(cx))
     };
     div()
         .flex_none()

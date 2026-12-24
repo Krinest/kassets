@@ -4,12 +4,12 @@ use std::env;
 use std::time::Instant;
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{Type, fade, keys_held, palette};
+use gpui_design_system::{Type, fade, keys_held, palette, space};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     App, Bounds, Context, DispatchPhase, Entity, FocusHandle, InteractiveElement, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
-    Render, ScrollEvent, Styled, Subscription, Window, black, canvas, div,
+    Render, ScrollEvent, Styled, Subscription, Window, black, canvas, div, px,
 };
 use kassets_render::{Prepared, Renderer, Request, Scene};
 
@@ -20,18 +20,19 @@ use super::shared::{Shared, Shown};
 use crate::output::message_line;
 
 /// Gives the device that draws the windows now.
-type Current = Box<dyn Fn() -> Option<Box<dyn Shared>>>;
+pub type Current = Box<dyn Fn() -> Option<Box<dyn Shared>>>;
 
 pub struct ModelView {
     current: Current,
-    prepared: Prepared,
+    /// What is shown: nothing before the first model, and none when it cannot be.
+    model: Option<Box<dyn AsRef<Prepared>>>,
     pub pose: Pose,
     hand: Hand,
     /// The keys act on the picture while it, or the bar, has the focus.
     pub focus: FocusHandle,
     /// All that is on the device: dropped together when it is lost.
     on_device: Option<OnDevice>,
-    /// Why there is no picture.
+    /// The sentence shown in place of the picture.
     failure: Option<String>,
     /// The pictures drawn since the start.
     #[cfg(test)]
@@ -41,26 +42,24 @@ pub struct ModelView {
 
 struct OnDevice {
     shared: Box<dyn Shared>,
-    model: Option<(Renderer, Scene)>,
+    renderer: Option<Renderer>,
+    scene: Option<Scene>,
     texture: Option<((u32, u32), Box<dyn Shown>)>,
     /// What was last asked for: the same is not drawn again, nor tried again when it failed.
     asked: Option<Request>,
 }
 
 impl ModelView {
-    pub fn new(current: Current, prepared: Prepared, cx: &mut Context<Self>) -> Self {
-        let bounds = prepared.bounds.expect("the object has a size");
+    pub fn new(current: Current, cx: &mut Context<Self>) -> Self {
         let view = cx.entity().downgrade();
         let wake = cx.on_system_wake(move |cx| {
             // The view may be closed.
             let _ = view.update(cx, Self::start_again);
         });
-        let mut pose = Pose::default();
-        pose.show(bounds);
         Self {
             current,
-            prepared,
-            pose,
+            model: None,
+            pose: Pose::default(),
             hand: Hand::default(),
             focus: cx.focus_handle().tab_stop(true),
             on_device: None,
@@ -69,6 +68,44 @@ impl ModelView {
             draws: 0,
             _wake: wake,
         }
+    }
+
+    /// Shows another model in place of the one that is there, framed from the same side.
+    pub fn show(&mut self, model: impl AsRef<Prepared> + 'static, cx: &mut Context<Self>) {
+        let Some(bounds) = model.as_ref().bounds else {
+            return self.tell("This model shows nothing.".into(), cx);
+        };
+        self.pose.show(bounds);
+        self.replace(Some(Box::new(model)), None, cx);
+    }
+
+    /// Says a sentence in place of the picture.
+    pub fn tell(&mut self, sentence: String, cx: &mut Context<Self>) {
+        self.replace(None, Some(sentence), cx);
+    }
+
+    pub fn clear(&mut self, cx: &mut Context<Self>) {
+        self.replace(None, None, cx);
+    }
+
+    fn replace(
+        &mut self,
+        model: Option<Box<dyn AsRef<Prepared>>>,
+        failure: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.model = model;
+        self.failure = failure;
+        if let Some(on_device) = &mut self.on_device {
+            on_device.scene = None;
+            on_device.asked = None;
+        }
+        cx.notify();
+    }
+
+    #[cfg(test)]
+    pub fn told(&self) -> Option<&str> {
+        self.failure.as_deref()
     }
 
     /// Sends everything to the device again. Some drivers lose what a card holds while the machine
@@ -85,7 +122,7 @@ impl ModelView {
 
     /// A key that is not one of the picture goes on to who wants it.
     pub fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if keys_held(cx) {
+        if keys_held(cx) || self.model.is_none() {
             return;
         }
         if let Some(act) = controls::of_key(&event.keystroke) {
@@ -117,6 +154,7 @@ impl ModelView {
     /// Shows the picture, drawn first if it is not the one that is there.
     fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.hand.picture = bounds;
+        let Some(model) = &self.model else { return };
         let current = (self.current)().filter(|shared| !shared.is_lost());
         let is_current = |on: &OnDevice| {
             let now = current.as_ref();
@@ -130,7 +168,8 @@ impl ModelView {
         let Some(shared) = current else { return };
         let on_device = self.on_device.get_or_insert_with(|| OnDevice {
             shared,
-            model: None,
+            renderer: None,
+            scene: None,
             texture: None,
             asked: None,
         });
@@ -151,7 +190,8 @@ impl ModelView {
         request.light = self.pose.light(now);
         let mut failure = self.failure.clone();
         if on_device.asked != Some(request) {
-            failure = on_device.draw(&self.prepared, &request, window).err();
+            let drawn = on_device.draw((**model).as_ref(), &request, window);
+            failure = drawn.err().map(not_drawn);
             #[cfg(test)]
             {
                 self.draws += 1;
@@ -160,7 +200,7 @@ impl ModelView {
         if failure.is_none()
             && let Some((_, texture)) = &on_device.texture
         {
-            failure = texture.paint(window, bounds).err();
+            failure = texture.paint(window, bounds).err().map(not_drawn);
         }
         if failure != self.failure {
             self.failure = failure;
@@ -179,16 +219,19 @@ impl OnDevice {
         window: &mut Window,
     ) -> Result<(), String> {
         self.asked = Some(*request);
-        let (renderer, scene) = match &mut self.model {
-            Some(model) => model,
-            model => {
+        let renderer = match &mut self.renderer {
+            Some(renderer) => renderer,
+            none => {
                 let (device, queue) = (self.shared.device(), self.shared.queue());
-                let mut renderer = Renderer::new(device, queue, self.shared.format())
-                    .map_err(|error| error.to_string())?;
-                let scene = renderer
-                    .upload(prepared)
-                    .map_err(|error| error.to_string())?;
-                model.insert((renderer, scene))
+                let renderer = Renderer::new(device, queue, self.shared.format());
+                none.insert(renderer.map_err(|error| error.to_string())?)
+            }
+        };
+        let scene = match &mut self.scene {
+            Some(scene) => scene,
+            none => {
+                let scene = renderer.upload(prepared);
+                none.insert(scene.map_err(|error| error.to_string())?)
             }
         };
         let size = (request.width, request.height);
@@ -253,9 +296,10 @@ impl Render for ModelView {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .p(space::XXL)
                     .ui_text()
                     .text_color(colors.text)
-                    .child(format!("The model cannot be drawn: {reason}"))
+                    .child(div().max_w(px(440.0)).text_center().child(reason.clone()))
             }))
             .children((ring > 0.0).then(|| {
                 div()
@@ -273,7 +317,13 @@ impl Render for ModelView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .child(picture)
-            .child(bar(&view, self.pose.named(), window, cx))
+            .child(bar(
+                &view,
+                self.pose.named(),
+                self.model.is_some(),
+                window,
+                cx,
+            ))
     }
 }
 
@@ -292,6 +342,10 @@ fn follow_everywhere(view: Entity<ModelView>, window: &mut Window) {
             view.update(cx, |this, cx| this.release(event, cx));
         }
     });
+}
+
+fn not_drawn(reason: String) -> String {
+    format!("The model cannot be drawn: {reason}")
 }
 
 fn moment(cx: &App) -> Moment {
