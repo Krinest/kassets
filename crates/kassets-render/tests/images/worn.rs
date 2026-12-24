@@ -366,13 +366,14 @@ fn what_a_texture_does_not_say_is_the_one_of_the_model() {
     let color = texture_of([(Role::Colour, "wood.png")]);
     let worn = closet.worn(&made, &first(color), &request);
     let wanted = draw(&prepare(&own(wood, false, Channel::Green)), &request);
-    // The flat of a normal map is not quite flat, along the tangents that only one of them has.
-    assert!(largest_difference(&worn, &wanted) <= 2);
+    let far = Difference::between(&worn, &wanted).unwrap();
+    assert!(far.largest <= 2, "{far}");
     // A picture of the roughness alone is read in its red.
     let both = texture_of([(Role::Colour, "wood.png"), (Role::Roughness, "rough.png")]);
     let worn = closet.worn(&made, &first(both), &request);
     let wanted = draw(&prepare(&own(wood, false, Channel::Red)), &request);
-    assert!(largest_difference(&worn, &wanted) <= 2);
+    let far = Difference::between(&worn, &wanted).unwrap();
+    assert!(far.largest <= 2, "{far}");
 }
 
 #[test]
@@ -543,7 +544,8 @@ fn a_tint_goes_over_the_texture() {
         ..tint
     };
     let worn = closet.worn(&dark, &first(both), &request);
-    assert!(largest_difference(&worn, &wanted) <= 1);
+    let far = Difference::between(&worn, &wanted).unwrap();
+    assert!(far.largest <= 1, "{far}");
     assert!(largest_difference(&worn, &draw(&prepare(&wooden), &request)) > 20);
 }
 

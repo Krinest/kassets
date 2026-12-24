@@ -273,6 +273,8 @@ impl Look {
             values.maps[role] = MapValues::NONE;
         }
         values.occlusion = 0.0;
+        // The flat of a picture is not quite flat along the tangents of the model.
+        values.normal_scale = 0.0;
         let own = self.own_coordinates();
         for map in maps {
             values.maps[map.role] = MapValues {

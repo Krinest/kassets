@@ -222,64 +222,77 @@ const LIES: f32 = 0.3;
 // Another axis than the one a surface faces is seen from this share of it on: 37 degrees from it.
 const NEARLY: f32 = 0.75;
 
+// The texture that is worn, seen from one side of the part: its right and its top along the axes of
+// the part, and those axes in the space of the model.
+fn from_side(
+    along: Along,
+    right: vec3<f32>,
+    up: vec3<f32>,
+    axes: mat3x3<f32>,
+    corners: vec3<f32>,
+    pattern: f32,
+) -> Side {
+    let to_right = axes * right;
+    let to_up = axes * up;
+    return Side(
+        vec2(dot(along.at, right), -dot(along.at, up)) / pattern,
+        vec2(dot(along.dx, right), -dot(along.dx, up)) / pattern,
+        vec2(dot(along.dy, right), -dot(along.dy, up)) / pattern,
+        // Only what lies on the surface leans it.
+        to_right - corners * dot(to_right, corners),
+        to_up - corners * dot(to_up, corners),
+    );
+}
+
+// Where a point is along the axes of its part, and how that changes from a pixel to the next.
+struct Along {
+    at: vec3<f32>,
+    dx: vec3<f32>,
+    dy: vec3<f32>,
+}
+
 // How the texture that is worn is laid. `out` is the side of the triangle that is its front.
 fn lay(in: Point, uvs: Uvs, corners: vec3<f32>, out: vec3<f32>) -> Laid {
     let across = dpdx(in.position);
     let down = dpdy(in.position);
-    let along_dx = dpdx(in.along);
-    let along_dy = dpdy(in.along);
-    var laid: Laid;
-    if look.worn == 0u {
-        return laid;
-    }
+    let along = Along(in.along, dpdx(in.along), dpdy(in.along));
     let change = changes[in.piece];
-    if change.projected <= 0.0 {
-        let map = look.worn - 1u;
+    if look.worn == 0u || change.projected <= 0.0 {
+        let map = max(look.worn, 1u) - 1u;
         let dx = turned(map, uvs.dx) * change.scale;
         let dy = turned(map, uvs.dy) * change.scale;
-        laid.at[0] = (turned(map, uvs.at) + look.maps[map].shift) * change.scale;
-        laid.dx[0] = dx;
-        laid.dy[0] = dy;
-        laid.share = vec3(1.0, 0.0, 0.0);
         // Where the coordinates grow on the surface (Mikkelsen, 2010). The model has tangents only
         // when it has a normal map, and they are those of its own.
         let first = cross(down, corners);
         let second = cross(corners, across);
         let turn = select(-1.0, 1.0, dot(across, first) >= 0.0);
-        let right = (first * dx.x + second * dy.x) * turn;
-        // V goes down.
-        let up = (first * dx.y + second * dy.y) * -turn;
-        let longest = max(max(length(right), length(up)), 1e-30);
-        laid.right[0] = right / longest;
-        laid.up[0] = up / longest;
-        return laid;
+        let side = Side(
+            (turned(map, uvs.at) + look.maps[map].shift) * change.scale,
+            dx,
+            dy,
+            unit((first * dx.x + second * dy.x) * turn, vec3(0.0)),
+            // V goes down.
+            unit((first * dx.y + second * dy.y) * -turn, vec3(0.0)),
+        );
+        return Laid(side, side, side, vec3(1.0, 0.0, 0.0));
     }
     // The normals of leaves are bent: they do not say what a surface faces.
     let facing = select(out, corners, dot(out, corners) >= BENT);
-    let axis_z = cross(in.axis_x, in.axis_y);
-    let faces = vec3(dot(facing, in.axis_x), dot(facing, in.axis_y), dot(facing, axis_z));
-    let side = select(vec3(-1.0), vec3(1.0), faces >= vec3(0.0));
+    let axes = mat3x3(in.axis_x, in.axis_y, cross(in.axis_x, in.axis_y));
+    let faces = facing * axes;
     let much = abs(faces);
     let most = max(much.x, max(much.y, much.z));
     let share = max(much - most * NEARLY, vec3(0.0));
-    laid.share = share / (share.x + share.y + share.z);
-    // The right and the top of the picture for who looks at each side of a box, along the axes.
-    var rights = array(vec3(0.0, 0.0, -side.x), vec3(1.0, 0.0, 0.0), vec3(side.z, 0.0, 0.0));
-    var ups = array(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -side.y), vec3(0.0, 1.0, 0.0));
-    let axes = mat3x3(in.axis_x, in.axis_y, axis_z);
-    for (var axis = 0u; axis < 3u; axis++) {
-        let right = rights[axis];
-        let up = ups[axis];
-        laid.at[axis] = vec2(dot(in.along, right), -dot(in.along, up)) / change.projected;
-        laid.dx[axis] = vec2(dot(along_dx, right), -dot(along_dx, up)) / change.projected;
-        laid.dy[axis] = vec2(dot(along_dy, right), -dot(along_dy, up)) / change.projected;
-        // Only what lies on the surface leans it.
-        let to_right = axes * right;
-        let to_up = axes * up;
-        laid.right[axis] = to_right - corners * dot(to_right, corners);
-        laid.up[axis] = to_up - corners * dot(to_up, corners);
-    }
-    return laid;
+    // The right and the top of the picture for who looks at each side of a box.
+    let side = select(vec3(-1.0), vec3(1.0), faces >= vec3(0.0));
+    let height = vec3(0.0, 1.0, 0.0);
+    let pattern = change.projected;
+    return Laid(
+        from_side(along, vec3(0.0, 0.0, -side.x), height, axes, corners, pattern),
+        from_side(along, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -side.y), axes, corners, pattern),
+        from_side(along, vec3(side.z, 0.0, 0.0), height, axes, corners, pattern),
+        share / (share.x + share.y + share.z),
+    );
 }
 
 fn surface(in: Point, front: bool) -> Surface {

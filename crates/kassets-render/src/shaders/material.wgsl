@@ -151,39 +151,47 @@ fn texel(map: u32, picture: texture_2d<f32>, filtering: sampler, uvs: Uvs) -> ve
     return sampled(picture, filtering, at, dx, dy, look.maps[map].wrap, uvs.sharp);
 }
 
-// How the texture that is worn is laid on a point. With the coordinates of the model, it is read
-// once. Without them it comes along the axes of the part: the one the surface faces, and up to
-// three where it faces none more than another.
+// A texture that is worn, as it is laid on a point from one direction.
+struct Side {
+    at: vec2<f32>,
+    dx: vec2<f32>,
+    dy: vec2<f32>,
+    // Where the right and the top of the picture go on the surface.
+    right: vec3<f32>,
+    up: vec3<f32>,
+}
+
+// With the coordinates of the model, it is laid once. Without them it comes along the axes of the
+// part: the one the surface faces, and up to three where it faces none more than another.
+//
+// Not in an array: on the pixels beside a triangle, that only serve to tell the size of what is read,
+// lavapipe leaves nothing in one that is read by its index.
 struct Laid {
-    at: array<vec2<f32>, 3>,
-    dx: array<vec2<f32>, 3>,
-    dy: array<vec2<f32>, 3>,
+    x: Side,
+    y: Side,
+    z: Side,
     // How much of each there is. They make 1.
     share: vec3<f32>,
-    // Where the right and the top of the picture go on the surface.
-    right: array<vec3<f32>, 3>,
-    up: array<vec3<f32>, 3>,
+}
+
+fn side_texel(
+    picture: texture_2d<f32>,
+    filtering: sampler,
+    side: Side,
+    share: f32,
+    sharp: bool,
+) -> vec4<f32> {
+    if share <= 0.0 {
+        return vec4(0.0);
+    }
+    return share * sampled(picture, filtering, side.at, side.dx, side.dy, vec2(0u), sharp);
 }
 
 // A map of the texture that is worn.
 fn worn_texel(picture: texture_2d<f32>, filtering: sampler, laid: Laid, sharp: bool) -> vec4<f32> {
-    var laid_here = laid;
-    var sum = vec4(0.0);
-    for (var axis = 0u; axis < 3u; axis++) {
-        let share = laid_here.share[axis];
-        if share > 0.0 {
-            sum += share * sampled(
-                picture,
-                filtering,
-                laid_here.at[axis],
-                laid_here.dx[axis],
-                laid_here.dy[axis],
-                vec2(0u),
-                sharp,
-            );
-        }
-    }
-    return sum;
+    return side_texel(picture, filtering, laid.x, laid.share.x, sharp)
+        + side_texel(picture, filtering, laid.y, laid.share.y, sharp)
+        + side_texel(picture, filtering, laid.z, laid.share.z, sharp);
 }
 
 // A map that a texture may replace.
@@ -241,27 +249,21 @@ struct Leaning {
     long: f32,
 }
 
-fn worn_bump(laid: Laid, sharp: bool) -> Leaning {
-    var laid_here = laid;
-    var sum = Leaning(vec3(0.0), 0.0, 0.0);
-    for (var axis = 0u; axis < 3u; axis++) {
-        let share = laid_here.share[axis];
-        if share > 0.0 {
-            let bump = sampled(
-                normal_map,
-                normal_sampler,
-                laid_here.at[axis],
-                laid_here.dx[axis],
-                laid_here.dy[axis],
-                vec2(0u),
-                sharp,
-            ).xyz * 2.0 - 1.0;
-            sum.slope += share * (laid_here.right[axis] * bump.x + laid_here.up[axis] * bump.y);
-            sum.out += share * bump.z;
-            sum.long += share * length(bump);
-        }
+fn side_bump(side: Side, share: f32, sharp: bool) -> Leaning {
+    if share <= 0.0 {
+        return Leaning(vec3(0.0), 0.0, 0.0);
     }
-    return sum;
+    let seen = sampled(normal_map, normal_sampler, side.at, side.dx, side.dy, vec2(0u), sharp);
+    let bump = seen.xyz * 2.0 - 1.0;
+    let slope = side.right * bump.x + side.up * bump.y;
+    return Leaning(share * slope, share * bump.z, share * length(bump));
+}
+
+fn worn_bump(laid: Laid, sharp: bool) -> Leaning {
+    let x = side_bump(laid.x, laid.share.x, sharp);
+    let y = side_bump(laid.y, laid.share.y, sharp);
+    let z = side_bump(laid.z, laid.share.z, sharp);
+    return Leaning(x.slope + y.slope + z.slope, x.out + y.out + z.out, x.long + y.long + z.long);
 }
 
 // The material of a piece, with its changes.
