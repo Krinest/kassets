@@ -499,7 +499,11 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
             };
             view.pose = Pose::default();
             view.pose.show(bounds);
-            for act in [Act::Turn(50.0, 10.0), Act::Move(0.1, 0.1)] {
+            let closer = Act::Closer {
+                steps: 0.5,
+                toward: [0.0, 0.0],
+            };
+            for act in [Act::Turn(50.0, 10.0), Act::Move(0.1, 0.1), closer] {
                 view.pose.act(act, Duration::ZERO, at);
             }
             cx.notify();
