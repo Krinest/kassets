@@ -1,7 +1,8 @@
 # Models made by a script
 
-This is a design. Of it, the [writing of a GLB](#export) and [the list of the trusted projects](#the-list-of-the-trusted-projects) are built. The window is in [its mockup](mockups/scripts/README.md),
-which runs the scripts of this page.
+This is a design. Of it, the [writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes)
+and [the list of the trusted projects](#the-list-of-the-trusted-projects) are built. The window is in
+[its mockup](mockups/scripts/README.md), which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
 is what it gives. A GLB or an FBX is what it exports: a consequence, linked to it, never the subject. A
@@ -440,19 +441,50 @@ read back by Kassets: an export that is read again must be the same model. FBX i
 best, so it does not wait for the rest.
 
 **The writing of a GLB is there**: `kassets_core::glb::write` takes any model, says what the file does not hold
-as the model does, and does not replace a file that Kassets did not write. What is missing is the changes of a
-variant put on the model before it is written, the command, the record and the button.
+as the model does, and does not replace a file that Kassets did not write. `kassets_core::export::as_seen` puts
+the changes of a variant or a trial on the model before: see [below](#a-model-with-its-changes). What is missing
+is the command, the record and the button.
 
 | | GLB | FBX |
 |---|---|---|
 | Units | Metres, Y up | Centimetres, Y up, said in `GlobalSettings` |
 | Pictures | Inside, or in `<name>_textures/` beside it | In `<name>_textures/`, the same way |
 | Roughness, metal | As they are, in one picture for both | [No place of their own](#what-an-fbx-asks) |
-| A tint over a picture | A new picture | A new picture |
+| A tint over a picture | [A new picture](#a-model-with-its-changes) | A new picture |
 | Layers | Not at first, and it is said before the export | The same |
 
 An export is made from what is saved and kept. When something is not, the button says `Save and export` or
 `Keep and export`: a file whose script exists nowhere could never be made again.
+
+### A model with its changes
+
+What is written is what is seen, for the model of a script as for that of a file. The sources are only read.
+
+- **A texture** takes the place of the pictures it [replaces](changes.md#a-texture). If one of its files cannot
+  be read, the part is as it was opened, and the file is said.
+- **A tint over a picture is a new picture**, by [the formula of the changes](changes.md#a-tint), made once for
+  all that wear it.
+- **`pattern` is in the texture coordinates of the surface**, and not in the transform that a material may make
+  of them: every tool reads the first, and the parts of one wood keep one material. A surface that is
+  shared by two parts with two patterns is written twice. Coordinates that no picture reads any more give their
+  place.
+- **A material worn in two ways is two materials.** The one that nothing precise was said of keeps its name; one
+  that stands out is `Wood - seat`, after the first part that wears it, then `Wood - seat 2`. A colour that
+  changes does not change a name.
+- **A hidden part is not there**, nor is what held only that. One whose materials are hidden, and which holds
+  parts that are seen, is an empty node.
+- **A part that shows nothing and holds nothing is a point**, and is written. Kassets reads it again from a file
+  of its own only: elsewhere it may be a bone or a camera.
+
+What a file cannot hold is said, each in a sentence:
+
+| What is seen | What is written |
+|---|---|
+| Layers | Nothing |
+| The soft seam of a texture laid along the three axes, where a surface faces two of them | An edge |
+| The metal set on a glass | The metal of the model |
+| A texture with a length of its own on a material with holes | It is laid as the holes: the two are one picture |
+| A roughness that is worn over a metal laid another way, or the contrary | The mean of the one of the model, unless it is the same everywhere |
 
 ### What an FBX asks
 
