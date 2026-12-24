@@ -32,6 +32,7 @@ jobs:
     outputs:
       core: ${{ steps.scope.outputs.core }}
       window: ${{ steps.scope.outputs.window }}
+      tree: ${{ steps.scope.outputs.tree }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,14 +43,30 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # A pull request is checked out merged into its base, which is the first parent.
           if [ "$EVENT" = pull_request ]; then base=HEAD^1; else base=$BEFORE; fi
           scope=$(tools/ci-scope.sh "$base" HEAD)
           # Once merged, a change of the core is also tried with the crates that use it.
           if [ "$scope" = core ] && [ "$EVENT" = push ]; then scope=all; fi
+          tree=$(git rev-parse 'HEAD^{tree}')
+          # The very same files were green in the pull request that brings them: `verify` wrote it on
+          # its last commit. New dependencies are built again, for the cache that `main` keeps.
+          if [ "$scope" = all ] && [ "$EVENT" = push ] \
+            && git diff --quiet "$BEFORE" HEAD -- Cargo.lock Cargo.toml rust-toolchain.toml; then
+            tested=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[].head.sha' \
+              | xargs -rI{} gh api "repos/$GITHUB_REPOSITORY/commits/{}/statuses" --jq '
+                .[] | select(.context == "tested files" and .state == "success"
+                  and .creator.login == "github-actions[bot]") | .description') || tested=
+            if grep -qxF "$tree" <<<"$tested"; then
+              echo 'tested in the pull request'
+              scope=none
+            fi
+          fi
           echo "to build: $scope"
           {
+            echo "tree=$tree"
             [ "$scope" = none ] && echo core=false || echo core=true
             [ "$scope" = all ] && echo window=true || echo window=false
           } >>"$GITHUB_OUTPUT"
@@ -166,6 +183,7 @@ jobs:
     permissions:
       actions: read
       contents: read
+      statuses: write
     outputs:
       tip: ${{ steps.tip.outputs.tip }}
     steps:
@@ -207,6 +225,18 @@ jobs:
           check core "$CORE" "$CORE_NEEDED"
           check window "$WINDOW" "$WINDOW_NEEDED"
           exit $status
+      # Once merged, the same files are not tested a second time: see `quick`.
+      - name: Files that were tested
+        if: github.event_name == 'pull_request' && needs.quick.outputs.window == 'true'
+        # From a fork nothing can be written: the merge is then tested again.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          TREE: ${{ needs.quick.outputs.tree }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD" --silent \
+            -f state=success -f context='tested files' -f description="$TREE"
       # A commit that is no longer the last of its branch is not published: the last one is.
       - name: Last commit of its branch
         id: tip

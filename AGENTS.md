@@ -36,6 +36,8 @@ there. CI builds and tests; the binary to try is downloaded from it.
   time of each job and the step that failed.
 - `tools/ci-scope.sh` decides what is built: nothing for documents, the core alone for
   `crates/kassets-core/`, everything for any other path.
+- A merge that gives the very files its pull request tested is not tested again: the status `tested
+  files` of the pull request says which. So merge the base in before the last run.
 - A title corrected after a red run: `gh run rerun <id> --failed`. A title changed after a green one
   is judged by the check `title`.
 - One test, or one binary, from a branch:
