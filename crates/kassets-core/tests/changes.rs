@@ -1299,7 +1299,7 @@ fn a_piece_is_as_opened_when_nothing_is_said_of_it() {
     };
     let mut trial = Trial::default();
     assert!(is_as_opened(&trial, LEG, METAL));
-    trial.set(&places, &[material("Metal")], &tint([10, 20, 30]));
+    trial.set(&places, &[material("Metal")], tint([10, 20, 30]));
     assert!(!is_as_opened(&trial, LEG, METAL));
     assert!(is_as_opened(&trial, CHAIR, WOOD));
     assert!(trial.undo());
