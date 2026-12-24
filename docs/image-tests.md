@@ -51,7 +51,8 @@ keeps `changed.png`, the chair with two tints, a metal and a hidden armrest. `wo
 chair with a wood on its legs and bumps on its seat. `layers.rs` measures each mask against what the
 core says of the same points, and keeps `layered.png`, the chair with dust, dirt, patches and worn
 edges. `specks.rs` compares a picture that repeats with a box whose tiles are true squares, each of one
-colour. The other tests measure what
+colour. `solids.rs` draws the shapes of a [script](scripts.md#the-shapes), and keeps `solids.png`, `seat.png` and
+`star.png`. The other tests measure what
 they are about in the picture: a height, a colour, the share of flat pixels.
 
 A renderer takes seconds to make with lavapipe, so these tests share one, except those about devices.
