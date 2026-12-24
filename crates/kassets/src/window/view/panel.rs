@@ -6,14 +6,15 @@ use std::rc::Rc;
 
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
-    Button, CutText, Icon, KeyList, ListKeys, SearchField, TreeNode, TreeRow, Type, fade,
-    follow_theme, palette, presence,
+    Button, CutText, Icon, KeyList, ListKeys, SearchField, TreeNode, TreeRow, Type, enter, fade,
+    follow_theme, palette, presence, quoted_title,
 };
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, Entity, FocusHandle, Focusable, FontWeight,
-    InteractiveElement, IntoElement, Keystroke, Modifiers, ParentElement, ScrollHandle, Styled,
-    Subscription, TestSupportExt, Window, div, point, px,
+    InteractiveElement, IntoElement, Keystroke, Modifiers, ParentElement, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, div,
+    point, px,
 };
 
 use super::ModelView;
@@ -188,7 +189,8 @@ impl ModelView {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(div().size_full().px(px(6.0)).child(self.parts_list(cx))),
+                    .child(div().size_full().p(px(6.0)).child(self.parts_list(cx)))
+                    .children(self.no_part_found(cx)),
             )
             .child(presence("part-chosen", is_chosen, self.chosen_part(cx)))
             .test_support();
@@ -210,6 +212,8 @@ impl ModelView {
         let close = Button::icon("parts-close", Icon::Close, "Close (P)");
         let close = close.on_click(cx.listener(|view, _, window, cx| {
             view.turn_panel(false, window, cx);
+            // The cross goes away with the keyboard, if it has it.
+            window.focus(&view.focus, cx);
         }));
         div()
             .flex_none()
@@ -234,6 +238,33 @@ impl ModelView {
             )
             .children(search)
             .child(close)
+    }
+
+    fn no_part_found(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.parts.found().filter(|found| *found == 0)?;
+        let model = self.shown.as_ref()?.name.as_ref();
+        let words = quoted_title(self.parts.words());
+        let title = format!("“{words}” is not in {}", quoted_title(model));
+        let title = SharedString::from(title);
+        let said = div()
+            .w_full()
+            .ui_text()
+            .text_size(px(13.0))
+            .line_height(px(19.0))
+            .text_color(palette(cx).mute)
+            .child(title.clone());
+        let nothing = div()
+            .id("no-part-found")
+            .role(Role::Status)
+            .aria_label(title)
+            .absolute()
+            .inset_0()
+            .overflow_hidden()
+            .pt(px(40.0))
+            .px(px(16.0))
+            .text_center()
+            .child(enter("no-part-said", 0, said));
+        Some(nothing.test_support().into_any_element())
     }
 
     /// The tree of the parts, or those that are found, without what holds them.

@@ -482,9 +482,11 @@ def parts(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment, opened) as window:
         # The bookcase comes first, then the chair.
-        for name, words in [("many", "ledger"), ("part", "gas")]:
+        for name, words in [("many", "ledger"), ("part", "gas lift")]:
             if name == "part":
-                window.key("Down")
+                # On its row, under the one of the bookcase.
+                click(mouse, COLUMN - 150, 182)
+                mouse.move(WIDTH - 1, HEIGHT - 1)
             window.model(f"{name}-closed{theme}")
             window.key("Return")
             before = window.shot(f"{name}-tab{theme}")
@@ -500,6 +502,7 @@ def parts(binary, folder, home, environment, mouse, theme=""):
             window.is_idle()
             # One keyboard for all: a window whose keyboard goes away leaves the field.
             typed = ["wtype", "-s", "3000", words, "-s", "9000", "-k", "Down", "-s", "12000"]
+            typed += ["zz", "-s", "9000"]
             keyboard = subprocess.Popen(typed, env=environment)
             time.sleep(1)
             click(mouse, WIDTH - PANEL + 200, TABS + LINE + HEAD // 2)
@@ -507,16 +510,29 @@ def parts(binary, folder, home, environment, mouse, theme=""):
             window.glance(f"{name}-search{theme}")
             time.sleep(10)
             window.glance(f"{name}-hidden{theme}")
+            time.sleep(10)
+            window.glance(f"{name}-nothing{theme}")
             keyboard.wait()
             # The cross of the panel.
             click(mouse, WIDTH - 22, TABS + LINE + HEAD // 2)
             mouse.move(WIDTH - 1, HEIGHT - 1)
+            # A key is lost while a picture is still drawn.
+            window.shot(f"{name}-away{theme}")
+            # The keys are those of the picture again.
+            window.key("p")
+            window.shot(f"{name}-open{theme}")
+            window.key("p")
+            window.shot(f"{name}-away{theme}")
             window.key("w", "ctrl")
+            window.shot(f"{name}-back{theme}")
         # Beside the list, then in the smallest window.
         click(mouse, COLUMN + (WIDTH - COLUMN) // 2, 420)
         window.shot(f"part-library{theme}")
         screen(environment, 1100, 700, 1)
         window.shot(f"part-1100{theme}")
+        # As on a dense screen: the outline is as thick for the eye.
+        screen(environment, WIDTH * 2, HEIGHT * 2, 2)
+        window.shot(f"part-scale-2{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
     mouse.move(WIDTH - 1, HEIGHT - 1)
 

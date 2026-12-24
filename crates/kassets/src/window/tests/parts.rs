@@ -224,3 +224,28 @@ fn the_parts_are_chosen_with_the_keys_alone(cx: &mut TestAppContext) {
     press("4", &mut cx);
     assert_ne!(state(&view, &cx).0, camera);
 }
+
+#[gpui_kit::test]
+fn the_cross_gives_the_keys_back_to_the_picture(cx: &mut TestAppContext) {
+    let (_, view, mut cx) = open_boxes(cx);
+    let camera = state(&view, &cx).0;
+    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    cx.update(|window, cx| window.click("parts-close", cx));
+    settle(&mut cx);
+    assert!(!has("parts-panel", &mut cx));
+    press("4", &mut cx);
+    assert_ne!(state(&view, &cx).0, camera);
+}
+
+#[gpui_kit::test]
+fn a_search_that_finds_no_part_says_it(cx: &mut TestAppContext) {
+    let (_, view, mut cx) = open_boxes(cx);
+    press("p", &mut cx);
+    assert!(!has("no-part-found", &mut cx));
+    view.update(&mut cx, |view, cx| {
+        view.parts.search("velvet");
+        cx.notify();
+    });
+    settle(&mut cx);
+    assert!(has("no-part-found", &mut cx));
+}
