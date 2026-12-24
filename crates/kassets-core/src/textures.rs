@@ -14,7 +14,7 @@ use crate::model::{
     Channel, Found, Map, Material, Model, Texture, TextureSource, Transparency, Wrap,
 };
 use crate::report::{FindingKind, Findings, quoted};
-use crate::{Reading, lfs};
+use crate::{Reading, Sources, lfs};
 
 /// What a reader gives, before the search.
 pub(crate) struct Draft {
@@ -47,7 +47,12 @@ pub(crate) fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-pub(crate) fn complete(draft: Draft, folder: &Folder, file: &Path) -> Reading {
+pub(crate) fn complete(
+    draft: Draft,
+    folder: &Folder,
+    file: &Path,
+    sources: &mut Sources,
+) -> Reading {
     let Draft {
         mut model,
         findings: of_reader,
@@ -75,12 +80,40 @@ pub(crate) fn complete(draft: Draft, folder: &Folder, file: &Path) -> Reading {
         );
         findings.add(FindingKind::SearchStopped, "", what);
     }
+    // Before those that Git LFS did not download are left out: they change when they come.
+    let files = model.textures.iter().filter_map(|t| match &t.source {
+        TextureSource::File(path) => Some(path.clone()),
+        TextureSource::Embedded(_) | TextureSource::Missing(_) => None,
+    });
+    sources.files.extend(files);
+    sources.files.sort();
+    sources.files.dedup();
+    sources.names = search.asked;
+    sources.names.sort();
+    sources.names.dedup();
     lfs::report_textures(&mut model, folder, &mut findings);
     findings.append(of_reader);
     Reading {
         model,
         findings: findings.into_vec(),
     }
+}
+
+/// The pictures of the folder that a reading may have chosen among, for the names it looked for
+/// ([`Sources::names`]), sorted. As for a reading, the disk is only asked the first time: open the
+/// folder again to see what was added since.
+pub fn pictures_named(folder: &Folder, names: &[String]) -> Vec<PathBuf> {
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let index = folder.index(folder.root(), true);
+    let stems = names.iter().filter_map(|name| index.stems.get(name));
+    let roles = names.iter().filter_map(|name| index.roles.get(name));
+    let roles = roles.flatten().map(|(_, file)| file);
+    let mut files: Vec<_> = stems.flatten().chain(roles).cloned().collect();
+    files.sort();
+    files.dedup();
+    files
 }
 
 /// Where a file is looked for, the nearest first.
@@ -254,6 +287,8 @@ struct Search<'a> {
     most_looked: usize,
     /// Whether a limit of the search was reached.
     cut: bool,
+    /// The names pictures were looked for by.
+    asked: Vec<String>,
 }
 
 impl<'a> Search<'a> {
@@ -266,6 +301,7 @@ impl<'a> Search<'a> {
             looked: 0,
             most_looked: folder.search_limits().0.saturating_mul(10),
             cut: false,
+            asked: Vec::new(),
         }
     }
 
@@ -321,6 +357,7 @@ impl<'a> Search<'a> {
             Some((stem, extension)) => (stem, Some(extension)),
             None => (name.as_str(), None),
         };
+        self.asked.push(stem.to_owned());
         // What is not named as a picture is not searched for: a model must not get hold of any
         // file of the folder by its name. A source format, or no extension at all, says which
         // picture is wanted, not which file.
@@ -392,6 +429,7 @@ impl<'a> Search<'a> {
             names.extend(of_model.iter().cloned());
             names.sort();
             names.dedup();
+            self.asked.extend_from_slice(&names);
             let pictures = self.pictures_of(findings, bare, &material.name, &names);
             let material = &mut model.materials[bare.material];
             for (role, files) in by_role_of(pictures) {

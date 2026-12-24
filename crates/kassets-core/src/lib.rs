@@ -10,6 +10,7 @@ mod memory;
 pub mod model;
 pub mod report;
 pub mod settings;
+mod sources;
 mod textures;
 
 use std::path::Path;
@@ -20,6 +21,8 @@ pub use folder::Folder;
 pub use glam;
 pub use model::Model;
 pub use report::{Finding, FindingKind, ReadError, ReadErrorKind};
+pub use sources::Sources;
+pub use textures::pictures_named;
 
 use report::Problem;
 
@@ -75,7 +78,17 @@ pub struct Reading {
 
 /// Reads a model of the opened folder. Nothing outside that folder is read, the model included.
 pub fn read_model(folder: &Folder, path: &Path, limits: &Limits) -> Result<Reading, ReadError> {
-    let read = || {
+    read_with_sources(folder, path, limits, &mut Sources::default())
+}
+
+/// The same, and says what the model is made of.
+pub fn read_with_sources(
+    folder: &Folder,
+    path: &Path,
+    limits: &Limits,
+    sources: &mut Sources,
+) -> Result<Reading, ReadError> {
+    let mut read = || {
         if !is_model(path) {
             let what = "this kind of file is not read";
             return Err(Problem::new(ReadErrorKind::NotRead, "", what));
@@ -91,9 +104,9 @@ pub fn read_model(folder: &Folder, path: &Path, limits: &Limits) -> Result<Readi
         let draft = if is_fbx(path) {
             fbx::read(folder, &real, bytes, limits)
         } else {
-            gltf::read(folder, &real, &bytes, limits)
+            gltf::read(folder, &real, &bytes, limits, sources)
         }?;
-        Ok(textures::complete(draft, folder, &real))
+        Ok(textures::complete(draft, folder, &real, sources))
     };
     read().map_err(|problem| ReadError {
         file: path.to_owned(),

@@ -81,7 +81,9 @@ gh api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/<job>/logs | c
 ```
 
 When the change is wanted, the picture obtained replaces the kept one in the same pull request,
-after a look at both.
+after a look at both. When it is `chair.png` or `materials.png`, the thumbnails that users have kept are
+wrong too: `VERSION` in `thumbnails.rs` goes up, and a test fails until it does. A change that shows in
+neither has nothing to remind of it: raise it then too.
 
 ## On a card
 

@@ -1,0 +1,246 @@
+use std::time::Instant;
+
+use kassets_core::{Limits, read_with_sources};
+
+use super::*;
+
+struct Bench {
+    home: tempfile::TempDir,
+    cache: Cache,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir(home.path().join("models")).unwrap();
+        let cache = Cache::new(home.path().join("cache"), 1 << 40, SystemTime::now);
+        Self { home, cache }
+    }
+
+    fn write(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.folder().root().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    /// Opened again: what was listed before is forgotten.
+    fn folder(&self) -> Folder {
+        Folder::open(&self.home.path().join("models")).unwrap()
+    }
+}
+
+fn picture(grey: u8) -> Thumbnail {
+    Thumbnail::Picture(Arc::new(Picture {
+        width: WIDTH,
+        height: HEIGHT,
+        rgba: vec![grey; (WIDTH * HEIGHT * 4) as usize],
+    }))
+}
+
+/// Later than the last change of any file of these tests, so that all of them are known well.
+fn later() -> SystemTime {
+    SystemTime::now() + DAY
+}
+
+/// The version of a model that is read for real.
+fn version(folder: &Folder, path: &Path) -> Version {
+    let model = Stamp::of(path);
+    let mut sources = Sources::default();
+    let _ = read_with_sources(folder, path, &Limits::default(), &mut sources);
+    Version::new(folder, path, model, sources, later())
+}
+
+#[test]
+fn a_file_that_was_missing_and_has_come_is_a_change() {
+    let bench = Bench::new();
+    let model = r#"{ "asset": { "version": "2.0" }, "buffers": [{ "uri": "chair.bin", "byteLength": 4 }],
+        "images": [{ "uri": "wood.png" }], "textures": [{ "source": 0 }], "materials": [
+        { "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } }, { "name": "seat" }] }"#;
+    let path = bench.write("chairs/chair.gltf", model.as_bytes());
+
+    // Its geometry, then a picture that its name says, then one that the name of a material says.
+    for file in ["chairs/chair.bin", "far/Wood.png", "far/seat_normal.png"] {
+        let folder = bench.folder();
+        let version = version(&folder, &path);
+        assert!(version.is_current(&folder, &path), "before {file}");
+        bench.write("far/lamp.png", file.as_bytes());
+        assert!(version.is_current(&bench.folder(), &path), "before {file}");
+        bench.write(file, b"four");
+        assert!(!version.is_current(&bench.folder(), &path), "{file}");
+    }
+    let folder = bench.folder();
+    let version = version(&folder, &path);
+    assert_eq!(version.files.len(), 3);
+    fs::remove_file(folder.root().join("far/Wood.png")).unwrap();
+    assert!(!version.is_current(&bench.folder(), &path));
+}
+
+#[test]
+fn what_is_kept_is_read_back() {
+    let bench = Bench::new();
+    let folder = bench.folder();
+    let path = bench.write("chair.glb", b"not a model");
+    let shown = |thumbnail: &Thumbnail| {
+        assert!(
+            bench
+                .cache
+                .keep(&folder, &path, &version(&folder, &path), thumbnail)
+        );
+        bench.cache.find(&folder, &path, true).unwrap().1.unwrap()
+    };
+    let Thumbnail::Picture(read) = shown(&picture(90)) else {
+        panic!("it is not a picture");
+    };
+    assert!(read.rgba[0].abs_diff(90) <= 2 && read.rgba[3] == 255);
+    for reason in [
+        Reason::AnimationOnly,
+        Reason::NothingShown,
+        Reason::Unreadable,
+    ] {
+        let unshown = Thumbnail::unshown(reason, "a sentence, été");
+        assert_eq!(shown(&unshown), unshown);
+    }
+
+    // Another program may read more than this one: what it could not show is tried again.
+    let mut other = Cache::new(bench.home.path().join("cache"), 1 << 40, SystemTime::now);
+    other.program = Stamp { size: 1, date: 1 };
+    assert!(other.find(&folder, &path, true).is_none());
+    shown(&picture(90));
+    assert!(other.find(&folder, &path, true).is_some());
+}
+
+/// Whatever the file holds, it is refused or right, and nothing panics.
+#[test]
+fn a_file_that_is_not_what_was_written_is_not_there() {
+    let bench = Bench::new();
+    let folder = bench.folder();
+    let path = bench.write("chair.glb", b"not a model");
+    let other = bench.write("table.glb", b"not a model");
+    let version = version(&folder, &path);
+    let write = |bytes: &[u8]| fs::write(bench.cache.file(&folder, &path), bytes).unwrap();
+    let is_there = || bench.cache.find(&folder, &path, true).is_some();
+    let of = |path: &Path, version: &Version, thumbnail: &Thumbnail| {
+        let written = bench.cache.written(&folder, path, version, thumbnail);
+        written.unwrap()
+    };
+    let unshown = Thumbnail::unshown(Reason::NothingShown, "nothing is shown");
+    assert!(bench.cache.keep(&folder, &path, &version, &unshown));
+    let whole = of(&path, &version, &unshown);
+    write(&whole);
+    assert!(is_there());
+
+    for length in 0..whole.len() {
+        write(&whole[..length]);
+        assert!(!is_there(), "cut at {length}");
+    }
+    for at in 0..whole.len() {
+        let mut bytes = whole.clone();
+        bytes[at] ^= 0x10;
+        write(&bytes);
+        assert!(!is_there(), "damaged at {at}");
+        // The same, by someone who knows how damages are seen.
+        write(&signed(&bytes));
+        is_there();
+        for (at, byte) in bytes[at..].iter_mut().take(4).enumerate() {
+            *byte = if at == 3 { 0x7f } else { 0xff };
+        }
+        write(&signed(&bytes));
+        is_there();
+    }
+
+    // The file of another model, a picture of another size, and one that is no picture.
+    write(&of(&other, &version, &unshown));
+    assert!(!is_there());
+    let small = Picture {
+        width: 8,
+        height: 8,
+        rgba: vec![9; 256],
+    };
+    write(&of(&path, &version, &Thumbnail::Picture(Arc::new(small))));
+    assert!(!is_there());
+    let mut bytes = of(&path, &version, &picture(9));
+    let end = bytes.len();
+    bytes[end - 400..].fill(0xff);
+    write(&signed(&bytes));
+    is_there();
+
+    // It says to look outside the folder.
+    for outside in ["../models/table.glb", "/dev/null"] {
+        let version = Version {
+            model: version.model,
+            files: vec![(outside.into(), Stamp::of(&other))],
+            missing: Vec::new(),
+            names: Vec::new(),
+            pictures: version.pictures,
+        };
+        write(&of(&path, &version, &unshown));
+        assert!(!is_there(), "{outside}");
+    }
+
+    // Something that would never answer, and a file without end.
+    let file = bench.cache.file(&folder, &path);
+    fs::remove_file(&file).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", &file).unwrap();
+    assert!(!is_there());
+    fs::remove_file(&file).unwrap();
+    File::create(&file).unwrap().set_len(LARGEST + 1).unwrap();
+    assert!(!is_there());
+}
+
+/// The same bytes, with the number that says they are whole.
+fn signed(bytes: &[u8]) -> Vec<u8> {
+    let start = MAGIC.len() + 16;
+    let Some(rest) = bytes.get(start..) else {
+        return bytes.to_vec();
+    };
+    [&MAGIC[..], &Fnv::of(rest).to_le_bytes(), rest].concat()
+}
+
+#[test]
+fn the_folder_is_in_the_cache_of_the_user() {
+    let os = OsStr::new;
+    let folder = |folder: &str| Some(Path::new(folder).join("kassets/thumbnails"));
+    assert_eq!(Cache::folder(Some(os("/c")), Some(os("/h"))), folder("/c"));
+    assert_eq!(Cache::folder(None, Some(os("/h"))), folder("/h/.cache"));
+    assert_eq!(
+        Cache::folder(Some(os("rel")), Some(os("/h"))),
+        folder("/h/.cache")
+    );
+    assert_eq!(Cache::folder(None, None), None);
+}
+
+/// Prints what finding the pictures again costs at the start of a window. It fails for no time.
+#[test]
+fn how_long_the_pictures_of_a_large_folder_take_to_find_again() {
+    const MODELS: usize = 2_000;
+    let bench = Bench::new();
+    let folder = bench.folder();
+    let files: Vec<_> = (0..4)
+        .map(|index| bench.write(&format!("wood_{index}.png"), b"wood"))
+        .collect();
+    let thumbnail = picture(120);
+    let models: Vec<_> = (0..MODELS)
+        .map(|index| bench.write(&format!("{index}/chair.glb"), b"not a model"))
+        .collect();
+    let start = Instant::now();
+    for path in &models {
+        let sources = Sources {
+            files: files.clone(),
+            missing: Vec::new(),
+            names: vec!["wood".to_owned()],
+        };
+        let version = Version::new(&folder, path, Stamp::of(path), sources, later());
+        assert!(bench.cache.keep(&folder, path, &version, &thumbnail));
+    }
+    println!("{MODELS} pictures of a grey kept in {:?}", start.elapsed());
+    let folder = bench.folder();
+    for shown in [false, true] {
+        let start = Instant::now();
+        for path in &models {
+            assert!(bench.cache.find(&folder, path, shown).is_some());
+        }
+        let what = if shown { "and decoded" } else { "alone" };
+        println!("{MODELS} found again {what} in {:?}", start.elapsed());
+    }
+}

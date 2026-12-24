@@ -7,7 +7,7 @@ use kassets_core::glam::Vec3;
 use wgpu::util::DeviceExt;
 
 use crate::camera::axes;
-use crate::gpu::with_memory;
+use crate::gpu::{self, with_memory};
 use crate::offscreen::{check_size, extent};
 use crate::pipelines::{
     Cull, GROUND_FORMAT, LIGHT_FORMAT, Layouts, MAP_FORMAT, Pipelines, STUDIO_FORMAT,
@@ -31,6 +31,8 @@ const GROUND_REACH: f32 = 6.0;
 const REFLECTION_LEVELS: u32 = 6;
 /// Maps drawn in one go. The card is shared: it must not be held for a whole large model.
 const MAPS_AT_ONCE: usize = 16;
+/// The same for what is drawn behind the back of a window.
+const MAPS_AT_ONCE_BEHIND: usize = 4;
 /// Where each ray starts in the buffer of the depth maps: what every device takes.
 const RAY_STRIDE: usize = 256;
 
@@ -59,6 +61,8 @@ pub struct Renderer {
     /// What the depth maps and the ground are those of: a scene and its light.
     lit: Option<(u64, Light)>,
     scenes: u64,
+    /// Whether each piece of work is waited for before the next one is given.
+    behind: bool,
 }
 
 /// Where the light of a picture is drawn, before it is a picture.
@@ -229,9 +233,25 @@ impl Renderer {
             target: None,
             lit: None,
             scenes: 0,
+            behind: false,
             layouts,
             pipelines,
         }
+    }
+
+    /// Draws in small pieces, each waited for before the next one is given: an image of a window that
+    /// shares the device has at most one of them before it. For a thread that has time.
+    pub(crate) fn behind(mut self) -> Self {
+        self.behind = true;
+        self
+    }
+
+    fn submit(&self, encoder: wgpu::CommandEncoder) -> Result<(), Error> {
+        self.queue.submit([encoder.finish()]);
+        if self.behind {
+            gpu::done(&self.device, &self.queue)?;
+        }
+        Ok(())
     }
 
     /// Sends a model to the device. The scene is only for this renderer.
@@ -266,7 +286,7 @@ impl Renderer {
             self.target = None;
             self.target = Some(with_memory(&self.device, || self.target(size))?);
         }
-        self.light(scene, request.light);
+        self.light(scene, request.light)?;
 
         let transparent = u32::from(request.background == Background::Transparent);
         let camera = &request.camera;
@@ -381,8 +401,7 @@ impl Renderer {
         pass.set_bind_group(0, &target.group, &[]);
         pass.draw(0..3, 0..1);
         drop(pass);
-        self.queue.submit([encoder.finish()]);
-        Ok(())
+        self.submit(encoder)
     }
 
     /// Draws without a window, and reads the picture.
@@ -441,9 +460,9 @@ impl Renderer {
     }
 
     /// Finds what each direction of the light reaches, unless it is already known.
-    fn light(&mut self, scene: &Scene, light: Light) {
+    fn light(&mut self, scene: &Scene, light: Light) -> Result<(), Error> {
         if self.lit == Some((scene.id, light)) {
-            return;
+            return Ok(());
         }
         // What comes from around the model does not move with the main light.
         let first = match self.lit {
@@ -475,7 +494,7 @@ impl Renderer {
         }
         self.queue.write_buffer(&self.lights, 0, bytes_of(&lights));
         self.queue.write_buffer(&self.rays, 0, &maps);
-        self.draw_maps(scene, first..RAYS);
+        self.draw_maps(scene, first..RAYS)?;
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut pass = whole_pass(&mut encoder, "hidden", &self.hidden);
@@ -489,13 +508,19 @@ impl Renderer {
         pass.set_bind_group(1, &self.hidden_group, &[]);
         pass.draw(0..3, 0..1);
         drop(pass);
-        self.queue.submit([encoder.finish()]);
+        self.submit(encoder)?;
         self.lit = Some((scene.id, light));
+        Ok(())
     }
 
-    fn draw_maps(&self, scene: &Scene, maps: Range<usize>) {
+    fn draw_maps(&self, scene: &Scene, maps: Range<usize>) -> Result<(), Error> {
         let maps: Vec<usize> = maps.collect();
-        for some in maps.chunks(MAPS_AT_ONCE) {
+        let at_once = if self.behind {
+            MAPS_AT_ONCE_BEHIND
+        } else {
+            MAPS_AT_ONCE
+        };
+        for some in maps.chunks(at_once) {
             let mut encoder = self.device.create_command_encoder(&Default::default());
             for &map in some {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -518,8 +543,9 @@ impl Renderer {
                     put(&mut pass, scene, piece);
                 }
             }
-            self.queue.submit([encoder.finish()]);
+            self.submit(encoder)?;
         }
+        Ok(())
     }
 }
 

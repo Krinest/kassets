@@ -14,7 +14,6 @@ use percent_encoding::percent_decode_str;
 
 use self::data::{Data, Fail, data_uri};
 use self::json::{Root, TextureInfo};
-use crate::Limits;
 use crate::folder::{Folder, FolderError};
 use crate::lfs;
 use crate::memory::Memory;
@@ -24,6 +23,7 @@ use crate::model::{
 };
 use crate::report::{FindingKind, Findings, Problem, ReadErrorKind, quoted, shortened};
 use crate::textures::{Bare, Draft, Lost, file_name};
+use crate::{Limits, Sources};
 
 /// The extensions that are read.
 const READ: [&str; 5] = [
@@ -53,6 +53,7 @@ pub(crate) fn read(
     file: &Path,
     bytes: &[u8],
     limits: &Limits,
+    sources: &mut Sources,
 ) -> Result<Draft, Problem> {
     let (text, binary) = if bytes.starts_with(b"glTF") {
         chunks(bytes)?
@@ -67,7 +68,7 @@ pub(crate) fn read(
     let mut memory = Memory {
         left: limits.memory,
     };
-    let buffers = buffers(&root, binary, folder, from, limits, &mut memory)?;
+    let buffers = buffers(&root, binary, folder, from, limits, &mut memory, sources)?;
     let data = Data {
         root: &root,
         buffers,
@@ -202,6 +203,7 @@ fn buffers<'a>(
     from: &Path,
     limits: &Limits,
     memory: &mut Memory,
+    sources: &mut Sources,
 ) -> Result<Vec<Option<Cow<'a, [u8]>>>, Problem> {
     let mut buffers = Vec::with_capacity(root.buffers.len());
     for (index, buffer) in root.buffers.iter().enumerate() {
@@ -218,7 +220,12 @@ fn buffers<'a>(
                         problem.what = format!("{}: {}", quoted(uri), problem.what);
                         problem
                     };
-                    let path = folder.find_uri(from, uri).map_err(error)?;
+                    let found = folder.find_uri(from, uri);
+                    match &found {
+                        Ok(path) => sources.files.push(path.clone()),
+                        Err(_) => sources.missing.push(uri.clone()),
+                    }
+                    let path = found.map_err(error)?;
                     let most = limits.file.min(memory.left);
                     let bytes = folder.read(&path, most).map_err(error)?;
                     memory.take(&place, bytes.len(), 1)?;

@@ -195,7 +195,7 @@ impl Drop for Loader {
     }
 }
 
-fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<()> {
+pub(crate) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> io::Result<()> {
     let thread = thread::Builder::new().name(name.into()).stack_size(STACK);
     thread.spawn(work).map(drop)
 }
@@ -390,7 +390,7 @@ impl Key {
 }
 
 /// A reader that panics is a mistake of Kassets, told as an error of the file it was reading.
-fn panicked(file: &Path, cause: &(dyn Any + Send)) -> ReadError {
+pub(crate) fn panicked(file: &Path, cause: &(dyn Any + Send)) -> ReadError {
     let text = cause.downcast_ref::<String>().map(String::as_str);
     let text = text.or_else(|| cause.downcast_ref::<&str>().copied());
     // It may hold text of the file.
