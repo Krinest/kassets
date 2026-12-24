@@ -99,6 +99,8 @@ impl Listing {
         let read = Variants::of(folder).and_then(|variants| variants.list());
         let listed = match read {
             Ok(listed) => listed,
+            // Nothing can be kept there: it is said to who tries.
+            Err(VariantError::NotUtf8) => return Some(Self::default()),
             Err(error) => {
                 let what = format!("the variants are not listed: {error}");
                 message_line("warning", None, None, &what);
