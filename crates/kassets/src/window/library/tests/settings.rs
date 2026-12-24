@@ -41,16 +41,16 @@ fn stool(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
 }
 
 impl Bench {
-    fn at(&mut self, id: &str, share: f32) -> Point<Pixels> {
+    fn along(&mut self, id: &str, share: f32) -> Point<Pixels> {
         let id = SharedString::from(id.to_owned());
         let bounds = self.cx.update(|window, _| window.find(id).bounds());
-        let along = bounds.size.width * share;
-        gpui_kit::point(bounds.left() + along, bounds.center().y)
+        let across = bounds.size.width * share;
+        gpui_kit::point(bounds.left() + across, bounds.center().y)
     }
 
     /// A hand takes a slider at a share of its line. It is not let go.
     fn takes(&mut self, setting: &str, share: f32) {
-        let at = self.at(&format!("setting-{setting}-track"), share);
+        let at = self.along(&format!("setting-{setting}-track"), share);
         self.cx.simulate_mouse_move(at, None, Modifiers::none());
         self.cx
             .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
@@ -58,14 +58,14 @@ impl Bench {
     }
 
     fn moves(&mut self, setting: &str, share: f32) {
-        let at = self.at(&format!("setting-{setting}-track"), share);
+        let at = self.along(&format!("setting-{setting}-track"), share);
         self.cx
             .simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
         self.cx.run_until_parked();
     }
 
     fn lets_go(&mut self, setting: &str, share: f32) {
-        let at = self.at(&format!("setting-{setting}-track"), share);
+        let at = self.along(&format!("setting-{setting}-track"), share);
         self.cx
             .simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
         self.cx.run_until_parked();

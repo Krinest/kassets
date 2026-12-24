@@ -181,6 +181,7 @@ fn named(prepared: Prepared) -> Model {
         ready: Arc::new(prepared),
         parts: Arc::default(),
         opened: OPENED.clone(),
+        settings: Arc::default(),
         notice: None,
     }
 }

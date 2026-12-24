@@ -829,8 +829,9 @@ impl Trials {
         if let Some(worn) = self.worn() {
             self.changed.insert(worn);
         }
-        self.finish();
-        let _ = is_done;
+        if is_done {
+            self.finish();
+        }
     }
 
     /// Every setting is as the script says, in one step.

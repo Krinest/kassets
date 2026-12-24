@@ -155,6 +155,9 @@ impl Library {
         self.follow_changes(changes, cx);
         // What a script that is running gives is of before.
         let has_script = moved_or_saved(changes).any(|path| is_script(path));
+        if has_script {
+            self.making.saved();
+        }
         self.look(has_script, cx);
     }
 
@@ -194,9 +197,6 @@ impl Library {
         };
         let path = row.place.path.clone();
         let is_script = is_script(&path);
-        if has_script {
-            self.making.saved();
-        }
         // It is asked for soon, with what was tried on it.
         if self.making.is_due() {
             return;
