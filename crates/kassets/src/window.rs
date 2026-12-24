@@ -12,6 +12,7 @@ mod rows;
 mod said;
 mod shared;
 mod sizes;
+mod tabs;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -136,11 +137,11 @@ async fn open(
             })
         })
     });
-    let (_, library) = window
+    let (window, library) = window
         .await
         .map_err(|error| format!("the window does not open: {error:#}"))?;
     cx.update(|cx| {
-        library::bind_keys(&library, cx);
+        library::bind_keys(&library, window, cx);
         library.update(cx, |_, cx| {
             cx.spawn(async move |library, cx| {
                 // Until the window is closed.

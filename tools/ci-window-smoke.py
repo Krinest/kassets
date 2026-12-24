@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Opens the real window in a compositor without a screen, on a folder of models, chooses another one
-with a key, moves it with a false mouse and a false keyboard, shows its sizes and what it looks like
-from eye level, and closes it. Then opens it again on what it has to say without a folder. On CI
-only: it never runs on a machine with a screen.
+"""Opens the real window in a compositor without a screen, on a folder of models, chooses another
+one with a key, moves it with a false mouse and a false keyboard, shows its sizes and what it looks
+like from eye level, and closes it. Opens a model in a tab, goes back to the library and closes the
+tab. Then opens the window again on what it has to say without a folder. On CI only: it never runs
+on a machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
 """
@@ -19,9 +20,11 @@ import tempfile
 import time
 
 WIDTH, HEIGHT = 1280, 800
-# The column of the models, at the left of the picture, and the bar under it.
+# The column of the models, at the left of the picture, the bar under it, and the row of the tabs
+# over both, with its line.
 COLUMN = 300
 BAR = 46
+TABS = 35
 MODELS = pathlib.Path(__file__).resolve().parent.parent / "assets"
 OS_RELEASE = "/etc/os-release"
 # A light theme of the desktop, which the window follows.
@@ -225,7 +228,7 @@ def turn(binary, folder, home, environment, sway):
         print(f"from above: {changed:.1%} of the picture changed")
         if changed < 0.05:
             fail("the key does not show the model from above")
-        if above[1][COLUMN * 3] > 100:
+        if above[1][(TABS * WIDTH + COLUMN) * 3] > 100:
             fail("no line around the picture says that it has the keyboard")
         mouse.closer(3)
         far, near = seat(above[1]), seat(window.shot("closer")[1])
@@ -245,7 +248,7 @@ def turn(binary, folder, home, environment, sway):
         window.key("e")
         window.shot("eye-level")
         # The three fields take the height of a bar from the picture.
-        size = f" {WIDTH - COLUMN} x {HEIGHT - 2 * BAR} "
+        size = f" {WIDTH - COLUMN} x {HEIGHT - TABS - 2 * BAR} "
         if size not in window.drawn()[-1]:
             fail(f"the fields of the eye level are not there: {window.drawn()[-1]}")
 
@@ -255,6 +258,33 @@ def turn(binary, folder, home, environment, sway):
         window.glance("search")
         window.find("chair velvet")
         window.glance("nothing-found")
+
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, MODELS) as window:
+        library = window.model("tab-before")
+        window.key("Return")
+        alone = window.shot("tab")
+        # The list has left its place to the picture.
+        size = f" {WIDTH} x {HEIGHT - TABS - BAR} "
+        if size not in window.drawn()[-1]:
+            fail(f"the model is not alone in its tab: {window.drawn()[-1]}")
+        window.is_idle()
+        window.key("Tab", "ctrl")
+        back = window.shot("tab-behind")
+        window.key("Tab", "ctrl")
+        again = window.shot("tab-again")
+        window.key("w", "ctrl")
+        closed = window.shot("tab-closed")
+        # The row of the tabs is not the same, but is little of it.
+        for name, one, other, left, most in [
+            ("the library behind the tab", library, back, COLUMN + 1, 0.02),
+            ("the tab shown again", alone, again, 0, 0.02),
+            ("the library once it is closed", library, closed, COLUMN + 1, 0),
+        ]:
+            changed = difference(one, other, left)
+            print(f"{name}: {changed:.1%} of the picture changed")
+            if changed > most:
+                fail(f"{name} is not as it was")
 
     # A box under 50 cm, which stands beside a can.
     small = pathlib.Path(home, "small")
@@ -271,7 +301,7 @@ def turn(binary, folder, home, environment, sway):
         window.model("scale-2", 2)
         # As many pixels as the screen has: with those of the interface, it would be blurred.
         drawn = window.drawn()
-        size = f" {(WIDTH - COLUMN) * 2} x {(HEIGHT - BAR) * 2} "
+        size = f" {(WIDTH - COLUMN) * 2} x {(HEIGHT - TABS - BAR) * 2} "
         if not drawn or size not in drawn[-1]:
             fail(f"the model is not drawn in the pixels of the screen,{size}: {drawn[-1:]}")
     screen(environment, WIDTH, HEIGHT, 1)
@@ -308,7 +338,7 @@ def turn(binary, folder, home, environment, sway):
         window.is_idle()
         window.key("Up")
         # The notice, which unfolds.
-        mouse.move(COLUMN + 60, 28)
+        mouse.move(COLUMN + 60, TABS + 28)
         mouse.left(1)
         mouse.left(0)
         mouse.move(WIDTH - 1, HEIGHT - 1)
@@ -496,9 +526,10 @@ class Kassets:
         if idle > 0.01:
             fail("the processor works while nothing moves")
 
-    def key(self, name):
+    def key(self, name, held=None):
         # The pauses let the window take the keyboard, which is only there for that key.
-        words = ["wtype", "-s", "500", "-k", name, "-s", "500"]
+        press, release = (["-M", held], ["-m", held]) if held else ([], [])
+        words = ["wtype", "-s", "500", *press, "-k", name, *release, "-s", "500"]
         subprocess.check_call(words, env=self.environment)
 
     def find(self, words):
