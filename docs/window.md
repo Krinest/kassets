@@ -29,7 +29,7 @@ Enter. The others stay chosen meanwhile.
 
 Each model has a small picture, in a row while the list is narrow, in a tile once it is 400 px wide.
 The line between the list and the picture goes from the one to the other, and so does G; each keeps
-the width it was given until the window is closed. The chosen model stays in sight. The picture keeps
+the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line.
 
@@ -157,12 +157,34 @@ starts with those of the library.
 
 Two models of the same name are followed by their folder, as long as both have a tab.
 
-Opening another folder closes the tabs, once a folder is chosen. No file is changed by it: only the
-cameras are lost.
+Opening another folder closes the tabs, once a folder is chosen. They are there again when that folder
+is opened again.
 
 A tab that is not shown holds no model. Those seen last are kept ready, within one limit for all the
 tabs together, and come back at once; another is read again, and the picture before stays meanwhile,
 as in the library.
+
+## What comes back
+
+A folder that is opened again is as it was left, at the next start of the window or in the same one:
+
+- its tabs in their order, the one that was shown, and the camera, the light, the sizes and the eye
+  level of each;
+- the model that was chosen, the words that were looked for, the place in the list, and the widths of
+  the list and of the grid.
+
+The window has the size it had. Its place on the screen is for the desktop to say.
+
+Nothing moves at the start, and nothing is asked. The list is there first, and of the models only the
+one that is shown is read. A tab whose file is gone stays, and says it. The list goes back to its
+place once the whole folder is read, by the model that was at its top, for others may have come before
+it; what is typed, chosen or scrolled meanwhile wins.
+
+It is written one second after things settle, and when the window closes, never in the folder itself:
+see [where things are kept](design.md#where-things-are-kept). A hundred folders are kept, the one left
+the longest ago goes first. A value that means nothing is as the first time. A file that cannot be
+read is renamed beside, with `.damaged` after its name, and the folder opens as the first time. A path
+that is not UTF-8 is not kept.
 
 ## The picture
 

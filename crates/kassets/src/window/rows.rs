@@ -186,7 +186,7 @@ impl Rows {
     /// Takes models out of the list, and says the numbers of those that left it. They are not chosen
     /// any more, but for one that is chosen alone: it stays, and is said to be lost.
     pub fn remove(&mut self, paths: &[PathBuf]) -> HashSet<usize> {
-        let places = paths.iter().filter_map(|path| self.find(path));
+        let places = paths.iter().filter_map(|path| self.at_path(path));
         let mut out: HashSet<usize> = places.map(|at| self.list[at].number).collect();
         if self.choice.count() > 1 {
             let sight = self.order.iter().copied();
@@ -216,7 +216,7 @@ impl Rows {
 
     /// A model begins to leave. Not one that did already, nor the one that is chosen alone.
     pub fn fade(&mut self, path: &Path, now: Instant) -> bool {
-        let Some(at) = self.find(path) else {
+        let Some(at) = self.at_path(path) else {
             return false;
         };
         let is_alone = self.choice.count() < 2;
@@ -228,7 +228,7 @@ impl Rows {
         true
     }
 
-    fn find(&self, path: &Path) -> Option<usize> {
+    fn at_path(&self, path: &Path) -> Option<usize> {
         self.at(&Place::of(path.to_owned()))
     }
 
@@ -353,6 +353,15 @@ impl Rows {
         self.list.binary_search_by(order).ok()
     }
 
+    pub fn number_of(&self, place: &Place) -> Option<usize> {
+        self.at(place).map(|at| self.list[at].number)
+    }
+
+    /// A model of the folder, found or not.
+    pub fn find(&self, path: &Path) -> Option<&Row> {
+        self.at_path(path).map(|at| &self.list[at])
+    }
+
     /// Every model of the folder, by its number.
     pub fn paths(&self) -> Vec<(usize, PathBuf)> {
         let rows = self.list.iter().filter(|row| !row.is_lost);
@@ -411,6 +420,15 @@ impl Rows {
             return false;
         };
         self.change(|rows, choice| choice.choose(number, how, || rows.order.to_vec()))
+    }
+
+    /// Chooses a model alone, also when it is not found. Whether there is one.
+    pub fn choose_path(&mut self, path: &Path) -> bool {
+        let Some(number) = self.find(path).map(|row| row.number) else {
+            return false;
+        };
+        self.change(|_, choice| choice.choose(number, How::Alone, Vec::new));
+        true
     }
 
     /// Chooses all that is in the list. Whether the keys are on another one.

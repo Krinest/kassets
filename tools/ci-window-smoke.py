@@ -2,9 +2,10 @@
 """Opens the real window in a compositor without a screen, on a folder of models, chooses another
 one with a key, moves it with a false mouse and a false keyboard, shows its sizes and what it looks
 like from eye level, and closes it. Opens a model in a tab, goes back to the library and closes the
-tab. Saves a texture again while its model is looked at. Puts a model in the folder and takes it
-away. Shows the pictures of a list and of a grid. Then opens the window again on what it has to say
-without a folder. On CI only: it never runs on a machine with a screen.
+tab. Closes the window on a turned camera, and starts it again on the same picture. Saves a texture
+again while its model is looked at. Puts a model in the folder and takes it away. Shows the pictures
+of a list and of a grid. Then opens the window again on what it has to say without a folder. On CI
+only: it never runs on a machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
 """
@@ -13,6 +14,7 @@ import base64
 import json
 import os
 import pathlib
+import shutil
 import socket
 import struct
 import subprocess
@@ -301,6 +303,7 @@ def turn(binary, folder, home, environment, sway):
             if changed > most:
                 fail(f"{name} is not as it was")
 
+    comes_back(binary, folder, environment)
     saved_again(binary, folder, home, environment)
     followed(binary, folder, home, environment)
 
@@ -388,6 +391,35 @@ def turn(binary, folder, home, environment, sway):
     mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment) as window:
         window.shot("gone")
+
+
+def comes_back(binary, folder, environment):
+    """The window is closed on a tab and its camera, and is there again at the next start."""
+    with Kassets(binary, folder, environment, MODELS) as window:
+        window.model("back-library")
+        window.key("Return")
+        opened = window.shot("back-tab")
+        window.key("l")
+        window.key("Right")
+        before = window.shot("back-before")
+        window.key("Right")
+        after = window.shot("back-turned")
+        # Closed at once: it is written on the way out.
+        window.key("Left")
+    for name, one in [("the tab", opened), ("the next step", after)]:
+        changed = difference(one, before, 0)
+        print(f"turned from {name}: {changed:.1%} of the picture changed")
+        if changed < 0.05:
+            fail("the camera did not turn before the window was closed")
+    with Kassets(binary, folder, environment, is_again=True) as window:
+        until("the model of the tab", 60, window.drawn)
+        again = window.shot("back-again")
+        window.is_idle()
+        changed = difference(before, again, 0)
+        print(f"started again: {changed:.1%} of the picture changed")
+        if changed > 0.01:
+            fail("the window does not come back as it was")
+        print(f"drawn {len(window.drawn())} times")
 
 
 def saved_again(binary, folder, home, environment):
@@ -607,7 +639,10 @@ def screen(environment, width, height, scale):
 class Kassets:
     """The window, from its start to the end of its process."""
 
-    def __init__(self, binary, folder, environment, *arguments):
+    def __init__(self, binary, folder, environment, *arguments, is_again=False):
+        # Each part starts as the first time, but for the last folder.
+        if not is_again:
+            shutil.rmtree(pathlib.Path(environment["HOME"], "kassets/folders"), ignore_errors=True)
         self.folder = folder
         self.environment = environment
         self.command = [binary, *arguments]

@@ -19,7 +19,6 @@ use kassets_core::{Folder, is_model};
 
 use super::again::PATIENCE;
 use super::{Library, Page};
-use crate::window::choice::How;
 use crate::window::rows::Row;
 
 /// More than this at once come and go without being animated.
@@ -283,9 +282,7 @@ impl Library {
             return;
         }
         self.say_count(cx);
-        if self.rows.chosen().is_none() {
-            self.show(0, How::Alone, cx);
-        }
+        self.choose_first(true, cx);
         self.models_changed();
     }
 
