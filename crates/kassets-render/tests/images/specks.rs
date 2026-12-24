@@ -6,7 +6,7 @@ use kassets_core::model::{Channel, Material, Surface};
 use kassets_core::{Model, Role};
 use kassets_render::{Filter, Picture, Request};
 
-use crate::layers::over;
+use crate::layers::{Hit, over, seen};
 use crate::model::{draw, grey, pixel, three_quarters};
 use crate::shapes::{block, map, model, prepare, quad, texture};
 use crate::worn::{Closet, corners, first, texture_of};
@@ -59,25 +59,29 @@ fn tiled() -> Model {
     model(tiles)
 }
 
-/// The pixels that have not the colour of a tile near them, nor a mix of several.
-fn specks(tiles: &Picture, seen: &Picture) -> Vec<(u32, u32)> {
-    // A picture seen from its side is mixed over two pixels around.
+/// The pixels that have not the colour of a tile near them, nor a mix of several. Those beside
+/// another side of the box, or beside the background, are left out: they are mixed with it.
+fn specks(sides: &[Option<Hit>], tiles: &Picture, picture: &Picture) -> Vec<(u32, u32)> {
     const NEAR: u32 = 2;
-    // Of 255: the colour of a tile is not the same to the last bit.
-    const MARGIN: u8 = 6;
+    // Of 255: from afar, a pixel seen from its side is mixed with a little of what is beyond.
+    const MARGIN: u8 = 10;
+    let side = |x: u32, y: u32| sides[(y * tiles.width + x) as usize].as_ref();
     let is_wrong = |&(x, y): &(u32, u32)| {
-        let own = pixel(seen, x, y);
-        let around = |channel: usize| {
-            (y - NEAR..=y + NEAR)
-                .flat_map(move |y| (x - NEAR..=x + NEAR).map(move |x| (x, y)))
-                .map(move |(x, y)| pixel(tiles, x, y)[channel])
-        };
-        (0..3).any(|channel| {
-            own[channel] > around(channel).max().unwrap().saturating_add(MARGIN)
-                || own[channel] < around(channel).min().unwrap().saturating_sub(MARGIN)
-        })
+        let around =
+            || (y - NEAR..=y + NEAR).flat_map(move |y| (x - NEAR..=x + NEAR).map(move |x| (x, y)));
+        let own = side(x, y).map(|hit| hit.normal);
+        let is_whole = own.is_some_and(|own| {
+            around().all(|(x, y)| side(x, y).is_some_and(|hit| hit.normal.dot(own) > 0.99))
+        });
+        is_whole
+            && (0..3).any(|channel| {
+                let value = pixel(picture, x, y)[channel];
+                let near = || around().map(|(x, y)| pixel(tiles, x, y)[channel]);
+                value > near().max().unwrap().saturating_add(MARGIN)
+                    || value < near().min().unwrap().saturating_sub(MARGIN)
+            })
     };
-    let inside = |side: u32| NEAR..side - NEAR;
+    let inside = |length: u32| NEAR..length - NEAR;
     inside(tiles.height)
         .flat_map(|y| inside(tiles.width).map(move |x| (x, y)))
         .filter(is_wrong)
@@ -132,12 +136,13 @@ fn a_repeated_picture_has_no_speck() {
     let mut far = Vec::new();
     for request in requests(&plain) {
         let wanted = draw(&prepared_tiles, &request);
+        let sides = seen(&plain, &request.camera, request.width);
         for (what, picture) in [
             ("of the model", draw(&prepared, &request)),
             ("worn", closet.worn(&plain, &worn, &request)),
             ("of a layer", closet.worn(&plain, &layer, &request)),
         ] {
-            let wrong = specks(&wanted, &picture);
+            let wrong = specks(&sides, &wanted, &picture);
             if !wrong.is_empty() {
                 let some = &wrong[..wrong.len().min(12)];
                 let name = named(&request);

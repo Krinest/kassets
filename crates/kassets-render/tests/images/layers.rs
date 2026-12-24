@@ -56,17 +56,17 @@ pub fn over(said: impl IntoIterator<Item = (Mask, f32, Settings)>) -> Changes {
 }
 
 /// What is seen in the middle of a pixel.
-struct Hit {
+pub struct Hit {
     /// The part, and the rank of the triangle among its own.
     face: (usize, usize),
     depth: f32,
     place: Vec3,
-    normal: Vec3,
+    pub normal: Vec3,
     weights: [f32; 3],
 }
 
 /// What each pixel of a square picture shows, without the card.
-fn seen(made: &Model, camera: &Camera, side: u32) -> Vec<Option<Hit>> {
+pub fn seen(made: &Model, camera: &Camera, side: u32) -> Vec<Option<Hit>> {
     let mut hits: Vec<Option<Hit>> = (0..side * side).map(|_| None).collect();
     let (eye, [right, up, back]) = (camera.eye(), camera.axes());
     let high = (camera.field_of_view.to_radians() / 2.0).tan();
