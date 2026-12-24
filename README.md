@@ -13,11 +13,11 @@ network but to update, nothing to write by hand, and the models are never modifi
 ## Install or update
 
 Each change of the product merged into `main` publishes a beta, for Linux x86_64. This installs the
-latest one in `~/.local/bin`, and updates it when it is there already. The repository is private:
-`gh` has to be signed in with an account that can read it.
+latest one in `~/.local/bin`, and updates it when it is there already. It needs `curl`, and no
+account.
 
 ```sh
-gh api repos/Krinest/kassets/contents/tools/install.sh -H 'Accept: application/vnd.github.raw' | sh
+curl -fsSL https://raw.githubusercontent.com/Krinest/kassets/main/tools/install.sh | sh
 ```
 
 `… | sh -s -- 0.1.0-beta.11` installs that version, `… | sh -s -- --channel next` the latest of

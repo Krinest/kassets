@@ -158,10 +158,14 @@ be installed.
 `--check` only says what would be installed. `--version <X>` goes to that version. Going to a lower
 version is asked for in a terminal; elsewhere, and under `--json`, it needs `--yes`.
 
-It is the only command that uses the network, through [`gh`](https://cli.github.com), signed in
-while the repository is private. The file that runs is replaced, by one rename, once the sum of the
-archive is right and the new binary started and said its version. `ka` stays a link to it. A build
-that was not published, or one in a folder that cannot be written, is not replaced.
+It is the only command that uses the network. It asks GitHub through `curl`, without an account and
+over https only; it sends no token, even when there is one. The proxy and the other settings of
+`curl` (`~/.curlrc`, `https_proxy`) hold. GitHub answers 60 questions an hour to one address: an
+update takes one, two past a hundred releases, and when they are used up it says how long to wait.
+
+The file that runs is replaced, by one rename, once the sum of the archive is right and the new
+binary started and said its version. `ka` stays a link to it. A build that was not published, or one
+in a folder that cannot be written, is not replaced.
 
 ## Exit codes
 
@@ -207,7 +211,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings`; of `categories`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `message` | A sentence |

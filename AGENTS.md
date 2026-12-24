@@ -7,7 +7,7 @@ file is how to work.
 ## Privacy (non-negotiable)
 
 **No private data in a commit, an issue, a pull request, a comment, a branch name, a CI log or an
-artifact.** Work as if this repository were public.
+artifact.** This repository is public: what is pushed or written is read at once, and stays.
 
 - Never name a project Kassets is used on, its files, its figures or its paths. Say "a large
   model", "a real folder"; give a number only when it was measured on a file of this repository.
@@ -90,11 +90,11 @@ No window is ever opened on the maintainer's screens by an agent.
 - Scopes: `core`, `import`, `render`, `cli`, `gui`, `repo`.
 - No `Co-Authored-By`, no mention of a tool.
 - One issue is one behaviour, one pull request closes it.
-- **A pull request is merged only when CI is green.** GitHub does not enforce it here: it is on you.
+- **A pull request is merged only when CI is green.** GitHub refuses the merge until `verify` is.
 - A change to file reading, to what is written on disk, to the CI or to privacy has a second,
   independent review before the merge.
-- CI minutes are counted: check with `cargo fmt` and a careful reading before a push, and group
-  the pushes.
+- CI is free here, but a full run is long: check with `cargo fmt` and a careful reading before a
+  push.
 
 ## Issues
 
