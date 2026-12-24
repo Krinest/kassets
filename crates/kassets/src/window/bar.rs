@@ -22,7 +22,7 @@ use super::view::ModelView;
 /// Of each of its two lines. The one of the eye level comes and goes.
 pub const HEIGHT: f32 = 46.0;
 
-gpui_kit::assets::icon_assets!(Lucide, [Sun, Focus, LayoutList, Box]);
+gpui_kit::assets::icon_assets!(Lucide, [Sun, Focus]);
 
 /// The icons of the kit, and those it does not have.
 pub struct Assets;

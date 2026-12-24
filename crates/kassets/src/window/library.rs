@@ -662,14 +662,9 @@ impl Library {
         let ids = self.tabs.ids();
         let shown = self.tabs.shown();
         let at = ids.iter().position(|id| *id == shown).unwrap_or(0);
-        let mut tabs = Tabs::new("tabs", "Open models", at)
-            .tab("library", "Library")
-            .icon(Icon::Lucide("layout-list"));
+        let mut tabs = Tabs::new("tabs", "Open models", at).tab("library", "Library");
         for (id, name) in ids[1..].iter().zip(self.tabs.names()) {
-            tabs = tabs
-                .tab(id.0.to_string(), name)
-                .icon(Icon::Lucide("box"))
-                .closable();
+            tabs = tabs.tab(id.0.to_string(), name).closable();
         }
         let on = |act: fn(&mut Self, Id, &mut Window, &mut Context<Self>)| {
             let (library, ids) = (cx.weak_entity(), ids.clone());
