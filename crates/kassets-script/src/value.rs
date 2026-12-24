@@ -35,6 +35,13 @@ pub struct Taking<'a> {
     values: usize,
     /// The tables this one is in, by their address.
     around: Vec<*const c_void>,
+    /// Where it is in what is given back, put into words for an error only.
+    way: Vec<Step>,
+}
+
+enum Step {
+    At(i64),
+    Named(String),
 }
 
 impl<'a> Taking<'a> {
@@ -44,11 +51,11 @@ impl<'a> Taking<'a> {
             is_over,
             values: 0,
             around: Vec::new(),
+            way: Vec::new(),
         }
     }
 
-    /// `at` is where the value is in what is given back: `legs[2].width`.
-    pub fn take(&mut self, value: &mlua::Value, at: &str) -> Result<Value, Said> {
+    pub fn take(&mut self, value: &mlua::Value) -> Result<Value, Said> {
         self.values += 1;
         if self.values > MOST_VALUES {
             return Err(Said::failed(format!(
@@ -65,16 +72,16 @@ impl<'a> Taking<'a> {
             mlua::Value::Integer(number) => Value::Number(*number as f64),
             mlua::Value::Number(number) => Value::Number(*number),
             mlua::Value::Vector(vector) => Value::Vector([vector.x(), vector.y(), vector.z()]),
-            mlua::Value::String(text) => Value::Text(self.text(text, at)?),
-            mlua::Value::Table(table) => self.table(table, at)?,
+            mlua::Value::String(text) => Value::Text(self.text(text)?),
+            mlua::Value::Table(table) => self.table(table)?,
             other => {
                 let kind = other.type_name();
-                return Err(refused(at, &format!("a {kind} cannot be given back")));
+                return Err(self.refused(&format!("a {kind} cannot be given back")));
             }
         })
     }
 
-    fn text(&mut self, text: &mlua::LuaString, at: &str) -> Result<String, Said> {
+    fn text(&mut self, text: &mlua::LuaString) -> Result<String, Said> {
         let bytes = text.as_bytes();
         let left = self.texts.checked_sub(bytes.len());
         self.texts = left.ok_or_else(|| Said {
@@ -82,15 +89,15 @@ impl<'a> Taking<'a> {
             at: None,
             what: "the texts it gives back need more memory than allowed".into(),
         })?;
-        let text = str::from_utf8(&bytes).map_err(|_| refused(at, "a text is not UTF-8"))?;
+        let text = str::from_utf8(&bytes).map_err(|_| self.refused("a text is not UTF-8"))?;
         Ok(text.to_owned())
     }
 
     /// Its metatable is not looked at: nothing of the script runs here.
-    fn table(&mut self, table: &Table, at: &str) -> Result<Value, Said> {
+    fn table(&mut self, table: &Table) -> Result<Value, Said> {
         let address = table.to_pointer();
         if self.around.contains(&address) {
-            return Err(refused(at, "a table holds itself"));
+            return Err(self.refused("a table holds itself"));
         }
         if self.around.len() == DEEPEST {
             let what = format!("it gives back more than {DEEPEST} tables inside each other");
@@ -103,21 +110,21 @@ impl<'a> Taking<'a> {
             let (key, value) = pair.map_err(|error| Said::of(&error))?;
             match key {
                 mlua::Value::Integer(key) if key >= 1 => {
-                    list.insert(key, self.take(&value, &format!("{at}[{key}]"))?);
+                    list.insert(key, self.inside(Step::At(key), &value)?);
                 }
                 mlua::Value::String(key) => {
-                    let key = self.text(&key, at)?;
-                    let inside = format!("{at}.{}", key.chars().take(40).collect::<String>());
-                    let value = self.take(&value, &inside)?;
+                    let key = self.text(&key)?;
+                    let step = Step::Named(key.chars().take(40).collect());
+                    let value = self.inside(step, &value)?;
                     named.insert(key, value);
                 }
-                _ => return Err(neither(at)),
+                _ => return Err(self.neither()),
             }
         }
         self.around.pop();
         let is_whole = list.keys().copied().eq(1..=list.len() as i64);
         if !is_whole || !list.is_empty() && !named.is_empty() {
-            return Err(neither(at));
+            return Err(self.neither());
         }
         Ok(if named.is_empty() {
             Value::List(list.into_values().collect())
@@ -125,21 +132,32 @@ impl<'a> Taking<'a> {
             Value::Table(named)
         })
     }
-}
 
-fn neither(at: &str) -> Said {
-    refused(
-        at,
-        "a table is neither a list, from 1 and without a hole, nor values under names",
-    )
-}
+    fn inside(&mut self, step: Step, value: &mlua::Value) -> Result<Value, Said> {
+        self.way.push(step);
+        let value = self.take(value)?;
+        self.way.pop();
+        Ok(value)
+    }
 
-fn refused(at: &str, what: &str) -> Said {
-    // Under the first name rather than under a dot.
-    let at = at.strip_prefix('.').unwrap_or(at);
-    Said::failed(if at.is_empty() {
-        what.to_owned()
-    } else {
-        format!("{what}, at {at}")
-    })
+    fn neither(&self) -> Said {
+        self.refused("a table is neither a list, from 1 and without a hole, nor values under names")
+    }
+
+    /// Says where it is: `legs[2].width`.
+    fn refused(&self, what: &str) -> Said {
+        let mut at = String::new();
+        for step in &self.way {
+            match step {
+                Step::At(key) => at += &format!("[{key}]"),
+                Step::Named(name) if at.is_empty() => at += name,
+                Step::Named(name) => at += &format!(".{name}"),
+            }
+        }
+        Said::failed(if at.is_empty() {
+            what.to_owned()
+        } else {
+            format!("{what}, at {at}")
+        })
+    }
 }

@@ -228,8 +228,7 @@ impl Work {
 
         let value = scripts.run(&lua, &self.path);
         let value = value.map_err(|error| Said::of(&error));
-        let value =
-            value.and_then(|value| Taking::new(self.memory, &self.is_over).take(&value, ""));
+        let value = value.and_then(|value| Taking::new(self.memory, &self.is_over).take(&value));
         value.map_err(|said| scripts.named(said, &self.path))
     }
 }

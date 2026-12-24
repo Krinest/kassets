@@ -69,7 +69,13 @@ fn a_value_made_to_hurt_is_refused() {
     assert_error(&itself, ScriptErrorKind::Failed, None, "holds itself");
     let deep = error_of("local t = {}; for _ = 1, 1e5 do t = { t } end; return t");
     assert_error(&deep, ScriptErrorKind::Failed, None, "inside each other");
-    let many = error_of("local t = {}; for _ = 1, 60 do t = { t, t } end; return t");
+    // Two million are counted: a slow machine has the time to.
+    let script = "local t = {}; for _ = 1, 60 do t = { t, t } end; return t";
+    let mut project = Project::new(&[("main.luau", script)]);
+    project.limits.time = Duration::from_secs(60);
+    let start = Instant::now();
+    let many = project.run("main.luau").unwrap_err();
+    println!("{:?} to count the values", start.elapsed());
     assert_error(&many, ScriptErrorKind::Failed, None, "more than");
     let long =
         "local s = string.rep('a', 5e7); local t = {}; for i = 1, 1e4 do t[i] = s end; return t";
