@@ -646,12 +646,24 @@ fn what_is_beside_a_model_does_not_change_it() {
             with(0.5, true),
             with(1.0, true),
             bare,
+            with(0.5, false),
             with(1.0, false),
             shape,
             alone,
         ];
         let pictures = draw_each(&prepared, requests);
-        let [alone, gone, half, there, bare, no_shadow, shape, after] = &pictures[..] else {
+        let [
+            alone,
+            gone,
+            half,
+            there,
+            bare,
+            half_figure,
+            no_shadow,
+            shape,
+            after,
+        ] = &pictures[..]
+        else {
             unreachable!()
         };
         assert_eq!(largest_difference(alone, gone), 0);
@@ -676,15 +688,21 @@ fn what_is_beside_a_model_does_not_change_it() {
         let on_model = whole.zip(&all).filter(|(whole, all)| *whole && **all);
         assert_eq!(on_model.count(), 0, "{reference:?}");
 
-        // Half there, it is between the two pictures.
-        let (from, to) = (pixels(alone), pixels(there));
-        for ((from, to), half) in from.iter().zip(&to).zip(pixels(half)) {
-            for channel in 0..3 {
-                let (from, to) = (from[channel], to[channel]);
-                let within = from.min(to).saturating_sub(3)..=from.max(to).saturating_add(3);
-                assert!(within.contains(&half[channel]), "{reference:?}");
-            }
-        }
+        // Half there, it is between the two pictures. Its shadow is looked at where it is not
+        // behind it: half of both can be darker than each.
+        let is_between = |from: &Picture, to: &Picture, half: &Picture, apart: &[bool]| {
+            let (from, to, half) = (pixels(from), pixels(to), pixels(half));
+            (0..half.len()).filter(|at| !apart[*at]).all(|at| {
+                (0..3).all(|channel| {
+                    let [from, to, half] = [&from, &to, &half].map(|all| all[at][channel]);
+                    (from.min(to).saturating_sub(3)..=from.max(to).saturating_add(3))
+                        .contains(&half)
+                })
+            })
+        };
+        let nowhere = vec![false; figure.len()];
+        assert!(is_between(bare, no_shadow, half_figure, &nowhere));
+        assert!(is_between(alone, there, half, &figure));
         assert!(largest_difference(alone, half) > 10);
         assert!(largest_difference(there, half) > 10);
     }
