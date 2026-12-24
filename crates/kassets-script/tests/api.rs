@@ -161,6 +161,8 @@ fn the_types_find_what_is_said_that_they_find() {
         "local _ = ka.material('a', { texture = { colour = './a.png' } })".to_owned(),
         "local _ = ka.box(1, 1, 1):paint('#8a5a3c')".to_owned(),
         "local _ = ka.box(1, 1, 1):named('a')".to_owned(),
+        "local _ = ka.part('a', ka.box(1, 1, 1))".to_owned(),
+        "local _ = ka.part('a', { ka.box(1, 1, 1), 'b' })".to_owned(),
         "local _ = ka.box(1, 1, 1):turn('up', 90)".to_owned(),
         "local _ = ka.box(1, 1, 1).move(0, 1, 0)".to_owned(),
         "local _ = ka.box(1, 1, 1):warp(function(x, y, z) return x, y end)".to_owned(),
@@ -170,6 +172,9 @@ fn the_types_find_what_is_said_that_they_find() {
         make(typed, "local _ = s.arms * 2"),
     ];
     let not_found = [
+        "local _ = ka.part('a', { ka.box(1, 1, 1), ka.point('b') })".to_owned(),
+        "local all = { ka.point('b') }\nlocal _ = ka.part('a', all)".to_owned(),
+        "local all = { ka.box(1, 1, 1) }\nlocal _ = ka.part('a', all)".to_owned(),
         make("s", "local _ = s.widht"),
         make(typed, "local _ = s.width * 2"),
         "local _ = ka.turned({ { 1 } })".to_owned(),

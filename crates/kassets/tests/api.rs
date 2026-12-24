@@ -1,5 +1,6 @@
 //! `ka api`, through the real binary.
 
+#[allow(dead_code)]
 mod common;
 
 use std::collections::BTreeSet;

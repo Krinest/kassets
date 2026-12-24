@@ -585,7 +585,7 @@ luau-lsp analyze --platform=standard --definitions=ka.d.luau chair.luau
 the setting `luau-lsp.types.definitionFiles`, and `luau-lsp.platform.type` is `standard`. The file is written
 again after an update of Kassets. A script needs none of it, and Kassets reads neither.
 
-What a value may be has a name, for the functions one writes: `Shape`, `Part`, `Thing` (one or the other),
+What a value may be has a name, for the functions one writes: `Shape`, `Part`, `Thing` (one or the other), `Things`,
 `Material`, `Setting`, `Model`, `Colour`, `Path`, `Point`, `Way`, `Ring`, `Axis`, `Detail`, `Settings` (what
 `make` is given) and `Values` (what `:make` is given).
 
