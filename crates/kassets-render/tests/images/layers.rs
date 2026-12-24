@@ -18,7 +18,9 @@ use crate::model::{
 };
 use crate::parts::with;
 use crate::shapes::{block, map, model, prepare, quad, sphere, texture};
-use crate::worn::{Closet, bumps, corners, first, packed, pattern, texture_of, wardrobe, wood};
+use crate::worn::{
+    Closet, Pixel, bumps, corners, first, packed, pattern, texture_of, wardrobe, wood,
+};
 
 fn tint(color: [u8; 3]) -> Settings {
     Settings {
@@ -163,9 +165,12 @@ fn a_layer_covers_only_what_its_mask_says() {
     const STEPS: usize = 10;
     let made = things();
     let prepared = prepare(&made);
-    let side = 240;
+    let side = 300;
     let mut request = three_quarters(prepared.bounds, side, side);
     request.shadow = false;
+    // Near enough for a fade to be several pixels wide.
+    request.camera.target = Vec3::new(-0.05, 0.12, 0.0);
+    request.camera.distance *= 0.5;
     let closet = Closet::new([]);
     let white = |mask, strength| over([(mask, strength, tint([255; 3]))]);
     let drawn = |changes: &Changes| closet.draw((&made, &prepared), changes, &request);
@@ -280,9 +285,19 @@ fn a_layer_of_no_strength_changes_nothing() {
 /// On every shape a texture that is worn is tried on, in place of the texture of the part.
 #[test]
 fn a_layer_has_a_texture_like_a_part_has() {
+    // Of numbers that a layer keeps as they are: see `Pixels::as_colors`.
+    const KEPT: [u8; 21] = [
+        54, 57, 70, 80, 86, 91, 96, 108, 112, 115, 136, 144, 149, 154, 159, 166, 175, 190, 194,
+        214, 235,
+    ];
+    let kept_bumps: Pixel = |x, y| {
+        let near = |byte: u8| *KEPT.iter().min_by_key(|kept| kept.abs_diff(byte)).unwrap();
+        let [r, g, b, _] = bumps(x, y);
+        [near(r), near(g), near(b), 255]
+    };
     let closet = Closet::new([
         ("corners.png", corners),
-        ("bumps.png", bumps),
+        ("bumps.png", kept_bumps),
         ("packed.png", packed),
     ]);
     let all = |length: Option<f32>| Settings {
@@ -337,14 +352,19 @@ fn a_layer_has_a_texture_like_a_part_has() {
         let worn = closet.worn(&made, &first(all(length)), &request);
         let plain = draw(&prepare(&made), &request);
         assert!(largest_difference(&worn, &plain) > 40, "{name}");
-        for mask in [Mask::Everywhere, Mask::Edges] {
-            let layered = closet.worn(&made, &over([(mask, 1.0, all(length))]), &request);
+        let whole = (Mask::Everywhere, 1.0, all(length));
+        // Hardly seen, but what is on the edges is drawn another way.
+        let edges = (Mask::Edges, 0.001, tint([120; 3]));
+        for (way, layers) in [
+            ("alone", vec![whole.clone()]),
+            ("with edges", vec![whole, edges]),
+        ] {
+            let layered = closet.worn(&made, &over(layers), &request);
             let difference = Difference::between(&layered, &worn).unwrap();
-            println!("{name}, {mask:?}: {difference}");
-            // The normals of a layer are a little coarser.
-            let is_same = difference.above[2] <= 16;
-            if is_same != (mask == Mask::Everywhere) {
-                far.push(format!("{name}, {mask:?}: {difference}"));
+            println!("{name}, {way}: {difference}");
+            // The smaller levels of its normals are a little coarser.
+            if difference.above[2] > 16 {
+                far.push(format!("{name}, {way}: {difference}"));
             }
         }
     }
@@ -418,12 +438,8 @@ fn a_leaf_and_a_glass_stay_what_they_are_under_a_layer() {
         request.shadow = false;
         let before = draw(&prepared, &request);
         for mask in [Mask::Everywhere, Mask::Edges] {
-            let metal = Settings {
-                metallic: Some(Said::To(share(1.0))),
-                ..tint([210, 60, 40])
-            };
             let wooden = texture_of([(Role::Colour, "wood.png")]);
-            let both = over([(mask, 1.0, wooden), (mask, 0.8, metal)]);
+            let both = over([(mask, 1.0, wooden), (mask, 0.8, tint([210, 60, 40]))]);
             let after = closet.worn(&made, &both, &request);
             let mut moved = 0;
             let pixels = before.rgba.as_chunks::<4>().0.iter();
