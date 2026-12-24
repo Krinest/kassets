@@ -152,6 +152,7 @@ fn a_part_wears_a_texture_and_nothing_else_does() {
         (Role::Normal, "bumps.png"),
     ]));
     let after = closet.worn(&made, &changes, &request);
+    shown("square", &after);
     // The edges of the square, which is as high as it is wide.
     let half = 0.4 / (4.0 * 15_f32.to_radians().tan()) * 100.0;
     let (mut inside, mut moved) = (0, 0);
@@ -328,6 +329,11 @@ fn a_worn_texture_is_seen_as_the_one_of_a_model() {
             let mut settings = all.clone();
             settings.pattern = pattern(0.25);
             let worn = closet.worn(&plain, &first(settings), &request);
+            if name == "made with Z up" {
+                let yaw = yaw as i32;
+                shown(&format!("box-worn-{yaw}"), &worn);
+                shown(&format!("box-wanted-{yaw}"), &wanted);
+            }
             near(&worn, &wanted, name);
         }
     }
@@ -429,6 +435,7 @@ fn a_leaf_keeps_its_shape_under_a_texture() {
         let mut settings = texture_of([(Role::Colour, "wood.png")]);
         settings.pattern = length;
         let after = closet.worn(&made, &first(settings), &request);
+        shown(&format!("leaf-{}", length.is_some()), &after);
         let pairs = before.rgba.as_chunks::<4>().0.iter();
         let pairs = pairs.zip(after.rgba.as_chunks::<4>().0);
         let mut moved = 0;
@@ -556,5 +563,25 @@ fn the_dressed_chair_looks_like_the_kept_picture() {
     let request = three_quarters(prepared.bounds, 384, 384);
     let (picture, dressed) = closet.draw((&chair, &prepared), &changes, &request);
     assert_eq!(dressed.wrong, []);
+    shown("dressed", &picture);
     compare::assert_looks_like_the_kept("dressed", &picture);
+}
+
+/// For one run only: the picture in the log.
+fn shown(name: &str, picture: &Picture) {
+    use std::io::Write;
+    let hex: String = picture
+        .png()
+        .unwrap()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let mut text = String::new();
+    for (index, line) in hex.as_bytes().chunks(8000).enumerate() {
+        text += &format!(
+            "PICTURE {name} {index} {}\n",
+            std::str::from_utf8(line).unwrap()
+        );
+    }
+    std::io::stderr().lock().write_all(text.as_bytes()).unwrap();
 }
