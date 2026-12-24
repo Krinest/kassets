@@ -69,7 +69,7 @@ struct Listed {
 struct Changed {
     /// `written`, `removed` or `unchanged`.
     action: &'static str,
-    /// `kassets.toml`, by the folder given.
+    /// `kassets.toml`, by the folder given, or its whole path when it is above that folder.
     file: String,
     /// The models whose category is another, or has another name.
     changed: Vec<String>,
@@ -80,9 +80,12 @@ struct Changed {
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let path = options.folder.as_deref().unwrap_or(Path::new("."));
     let folder = listable(path)?;
-    let file = match &options.folder {
-        Some(folder) => folder.join(project::FILE),
-        None => PathBuf::from(project::FILE),
+    let file = project::file_of(&folder);
+    let file = match (file.strip_prefix(folder.root()), &options.folder) {
+        (Ok(name), Some(folder)) => folder.join(name),
+        (Ok(name), None) => name.to_owned(),
+        // The project is around the folder.
+        (Err(_), _) => file,
     };
 
     let listed = folder.models();

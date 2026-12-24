@@ -129,6 +129,9 @@ impl Library {
         if changes.list_again || has_begun {
             self.following.look_at_all();
         }
+        if changes.rules || changes.list_again || has_begun {
+            self.models_changed();
+        }
         self.follow_changes(changes, cx);
         self.look_again();
     }

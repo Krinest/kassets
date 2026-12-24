@@ -105,14 +105,15 @@ of models in each. The folder is listed as `validate` lists it, and no model is 
 without a mesh counts too. How a category is named, and when two names are the same one, is in
 [`kassets-toml.md`](kassets-toml.md).
 
-The changes move no file. They are kept in `kassets.toml`, at the root of the folder.
+The changes move no file. They are kept in `kassets.toml`, at the root of
+[the project](kassets-toml.md#from-any-folder-of-the-project): the folder, or one above it.
 
 | Command | |
 |---|---|
 | `move <model>... --to <category>` | Puts models in a category, a new one if there is none of that name. The models are given as files, as for `inspect`. One put back in the category of its folder follows it again |
 | `rename <category> <new name>` | Renames a category: its folders are called so, and what is added to them follows. A name already taken merges the two, under the name of the one that was there |
 | `reset <category>` | Takes back what was changed about it: what was put in it leaves, and the folders of that name have it again |
-| `reset --all` | Takes back every change |
+| `reset --all` | Takes back every change made to what the folder holds |
 
 A change says how many models it concerns and the file written. Nothing is asked: all of it can be
 taken back. When nothing had to change, it says so and the code is 0. A category that does not
@@ -264,7 +265,7 @@ After a change, they are what they became, with:
 | Field | |
 |---|---|
 | `action` | `written`, `removed` (the file had nothing left to keep) or `unchanged` |
-| `file` | `kassets.toml`, by the folder given |
+| `file` | `kassets.toml`, by the folder given, or its whole path when it is above that folder |
 | `changed` | The models whose category is another, or has another name |
 
 ### `render`

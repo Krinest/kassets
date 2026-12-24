@@ -207,6 +207,49 @@ fn an_opened_folder_that_is_moved_is_told() {
 }
 
 #[test]
+fn a_file_of_the_root_that_changes_is_seen_from_below() {
+    let mut it = watching(&["seats/chair.fbx", "lamps/lamp.fbx", "kassets.toml"]);
+    let file = it.path(FILE);
+    let lamps = it.path("lamps");
+    // From the root, its own file is told in the same way.
+    write(&file, "# mine");
+    assert!(it.settle().rules);
+
+    it.root = it.path("seats");
+    let folder = Folder::open(&it.root).unwrap();
+    let never = AtomicBool::new(false);
+    it.tree = Tree::start(folder, Settings::default(), it.clock, &never).unwrap();
+    assert!(it.tell(Duration::ZERO).unwrap().began);
+    let rules = || Changes {
+        rules: true,
+        ..Changes::default()
+    };
+    write(&file, "# again");
+    it.read(Duration::ZERO);
+    assert_eq!(it.tell(QUIET / 2), None);
+    assert_eq!(it.tell(QUIET / 2), Some(rules()));
+    // As Kassets writes it.
+    write(&file.with_extension("new"), "# more");
+    fs::rename(file.with_extension("new"), &file).unwrap();
+    assert_eq!(it.settle(), rules());
+
+    // Nothing else is told of the folders around.
+    write(&lamps.join("other.fbx"), "model");
+    write(&file.with_file_name("loose.fbx"), "model");
+    write(&lamps.join(FILE), "");
+    assert_eq!(it.settle(), Changes::default());
+
+    // It goes, and comes back.
+    fs::remove_file(&file).unwrap();
+    assert_eq!(it.settle(), rules());
+    write(&file, "# back");
+    assert_eq!(it.settle(), rules());
+    // One of its own.
+    write(&it.path(FILE), "");
+    assert_eq!(it.settle(), rules());
+}
+
+#[test]
 fn what_the_listing_does_not_see_is_not_told() {
     let mut it = watching(&[".git/a.png", "a/b/c/seen.fbx"]);
     write(&it.beside("outside.fbx"), "model");

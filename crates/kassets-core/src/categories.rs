@@ -46,6 +46,12 @@ impl Name {
         (!shown.is_empty()).then(|| Self::new(shown))
     }
 
+    /// What the models are called that no folder under `root` names.
+    fn of_root(root: &Path) -> Self {
+        let name = root.file_name().unwrap_or(root.as_os_str());
+        Self::of_folder(&name.to_string_lossy())
+    }
+
     /// `office_chairs` is shown as `Office chairs`.
     fn of_folder(folder: &str) -> Self {
         let spaced = spaced(folder);
@@ -77,6 +83,9 @@ fn spaced(name: &str) -> String {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rules {
     by_place: BTreeMap<String, Name>,
+    /// What the opened folder is called by those above it in the project, when its own name says
+    /// nothing.
+    above: Option<Name>,
 }
 
 impl Rules {
@@ -97,6 +106,34 @@ impl Rules {
     pub(crate) fn set(&mut self, place: &str, category: &str) {
         let name = Name::new(category.to_owned());
         self.by_place.insert(place.to_owned(), name);
+    }
+
+    /// Those of the project at `root`, as they are from the folder that is `inside` it.
+    pub(crate) fn below(self, root: &Path, inside: &Path) -> Self {
+        let Some(own) = inside.file_name() else {
+            return self;
+        };
+        let own = Name::of_folder(&own.to_string_lossy());
+        let above = own
+            .says_nothing()
+            .then(|| given(&Name::of_root(root), parent(inside), &self).name);
+        let mut by_place = BTreeMap::new();
+        if let Some(folder) = place_of_folder(inside) {
+            for (place, name) in self.by_place {
+                match place.strip_prefix(&folder) {
+                    None => {}
+                    Some("") => {
+                        by_place.insert(ROOT.to_owned(), name);
+                    }
+                    // Written by hand (`seats/./`), it is no place from the root either.
+                    Some(ROOT) => {}
+                    Some(place) => {
+                        by_place.insert(place.to_owned(), name);
+                    }
+                }
+            }
+        }
+        Self { by_place, above }
     }
 }
 
@@ -129,6 +166,25 @@ impl Change {
                 .map(|(place, (was, is))| (place.clone(), (is.clone(), was.clone())))
                 .collect(),
         }
+    }
+
+    /// The same change by the paths from the root of the project, made from the folder that is
+    /// `inside` it. None when the path of that folder cannot be written.
+    pub(crate) fn at_root(&self, inside: &Path) -> Option<Self> {
+        let folder = place_of_folder(inside)?;
+        if folder == ROOT {
+            return Some(self.clone());
+        }
+        let places = self.places.iter().map(|(place, names)| {
+            let place = match place.as_str() {
+                ROOT => folder.clone(),
+                place => format!("{folder}{place}"),
+            };
+            (place, names.clone())
+        });
+        Some(Self {
+            places: places.collect(),
+        })
     }
 
     /// The rules once changed. A place whose rule is not the one this change knew was changed
@@ -199,7 +255,9 @@ pub fn key(name: &str) -> Option<String> {
 /// The categories of the models of a folder.
 #[derive(Clone, Debug)]
 pub struct Categories {
-    /// What the opened folder itself is called.
+    /// What the name of the opened folder says.
+    folder: Name,
+    /// What it is called without a rule: its name, or the one of a folder above in the project.
     root: Name,
     models: Arc<[PathBuf]>,
     rules: Rules,
@@ -221,17 +279,16 @@ struct Given {
 impl Categories {
     /// `models` are paths from `root`, the opened folder, sorted.
     pub fn new(root: &Path, models: Vec<PathBuf>, rules: Rules) -> Self {
-        let root = root.file_name().unwrap_or(root.as_os_str());
-        let root = Name::of_folder(&root.to_string_lossy());
-        Self::build(root, models.into(), rules)
+        Self::build(Name::of_root(root), models.into(), rules)
     }
 
     /// The same models under other rules.
     pub fn with(&self, rules: Rules) -> Self {
-        Self::build(self.root.clone(), self.models.clone(), rules)
+        Self::build(self.folder.clone(), self.models.clone(), rules)
     }
 
-    fn build(root: Name, models: Arc<[PathBuf]>, rules: Rules) -> Self {
+    fn build(folder: Name, models: Arc<[PathBuf]>, rules: Rules) -> Self {
+        let root = rules.above.as_ref().unwrap_or(&folder).clone();
         // Each folder is looked at once, however many models it holds.
         let mut folders: HashMap<&Path, Given> = HashMap::new();
         let mut drafts: HashMap<&str, (bool, Category)> = HashMap::new();
@@ -276,6 +333,7 @@ impl Categories {
         }
         drop(folders);
         Self {
+            folder,
             root,
             models,
             rules,
