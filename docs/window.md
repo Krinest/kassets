@@ -27,8 +27,9 @@ Enter. The others stay chosen meanwhile.
 
 ## The categories
 
-They are a column at the left of the list, each with how many models it has. `All` is over them, and
-its list is cut by category. What is chosen in the column is what the list is about.
+They are a column at the left of the list, each with how many models it has. `All` is over them, then
+the [favourites](#the-favourites) when there are some, and the lists of both are cut by category. What
+is chosen in the column is what the list is about.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -60,6 +61,24 @@ pictures do in the background; from then on it is known at once. Nothing is put 
 The categories are there once the whole folder is read. The column is 168 px wide, 200 in a window
 of 1400 or more.
 
+## The favourites
+
+| | Mouse | Keys |
+|---|---|---|
+| A favourite, or no longer one | The star of the line over the picture | F |
+| Add models to the favourites | Drag them on `Favourites` | F |
+| The favourites alone | `Favourites`, over the categories | In the column: ↑ ↓ |
+
+With several chosen, all become favourites, unless they all are: then none is any more. The star is
+filled when they all are. The same gesture takes it back, also for those that have just left the list
+of the favourites by it: they stay chosen. A favourite has a star in the list and in the grid.
+`Favourites` is only there when there is one.
+
+They are personal: nothing is written in the opened folder. Each change is written at once, alone, in
+the [state of the folder](design.md#where-things-are-kept). So two windows on one folder do not undo
+what the other did, but each only sees it once it opens the folder again. A favourite whose model is
+not in the folder is neither shown nor counted, and is one again when the model is back.
+
 ## The list and the grid
 
 Each model has a small picture, in a row while the list is narrow, in a tile once it is 400 px wide.
@@ -78,6 +97,12 @@ With several chosen, the frame of the one the keys are on stands out in the grid
 A name without room is cut in its middle in a row. In a tile it goes to a second line after a `_`, a
 `-`, a `.` or a space. It is whole in its tooltip. So is the folder under a name in a row: cut in its
 middle, for two folders that differ at their end to be told apart.
+
+In the grid, models of the same name, whatever the case, say under it what tells them apart: the
+folder, or the format for those of one folder, or both when neither is enough. The folder is said by
+as much of its end as it takes, as in [the tabs](#the-tabs), and the name then has one line. It is
+about the whole opened folder: it stays the same while something is looked for, and follows the
+models that come and go.
 
 Only what is in sight is built, and 64 pictures more at most stay on the card.
 
@@ -111,6 +136,7 @@ is there in the library and in the tab of a model.
 |---|---|---|
 | Copy the path of the folder | Click on it | |
 | Change the category | The list at the right: one that is there, or a new name | C opens it, then ↑ ↓, Enter, Escape |
+| Favourite | The star | F |
 | Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
 What is chosen changes together, in one step to undo. Models of several categories say how many
@@ -225,9 +251,9 @@ it; what is typed, chosen or scrolled meanwhile wins.
 
 It is written one second after things settle, and when the window closes, never in the folder itself:
 see [where things are kept](design.md#where-things-are-kept). A hundred folders are kept, the one left
-the longest ago goes first. A value that means nothing is as the first time. A file that cannot be
-read is renamed beside, with `.damaged` after its name, and the folder opens as the first time. A path
-that is not UTF-8 is not kept.
+the longest ago goes first, but none that has favourites. A value that means nothing is as the first
+time. A file that cannot be read is renamed beside, with `.damaged` after its name, and the folder
+opens as the first time. A path that is not UTF-8 is not kept.
 
 ## The picture
 
