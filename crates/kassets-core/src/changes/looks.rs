@@ -1,15 +1,20 @@
 //! The changes put on a model as it was read.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::mem;
+use std::sync::Arc;
 
-use super::{Changes, Length, Said, Setting, Settings, Share, Target, Tint, Worn};
+use super::layers::{Stack, Stacks};
+use super::{
+    Changes, Layer, LayerId, LayerLook, Layers, Length, Said, Setting, Settings, Share, Target,
+    Tint, Worn,
+};
 use crate::Model;
 use crate::model::Material;
 
 /// The material of one object: the smallest thing that is changed. By their indexes in the model,
 /// so for as long as it is not read again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Piece {
     pub part: usize,
     /// None for the surfaces without a material.
@@ -25,10 +30,27 @@ pub struct Look {
     pub roughness: Option<Share>,
     pub metallic: Option<Share>,
     pub hidden: bool,
+    /// Those that change something, from the lowest to the highest: at most
+    /// [`MOST_LAYERS`](super::MOST_LAYERS).
+    pub layers: Arc<[LayerLook]>,
+}
+
+impl Look {
+    pub(super) fn of(settings: Settings, layers: Arc<[LayerLook]>) -> Self {
+        Self {
+            texture: settings.texture.and_then(Said::value),
+            pattern: settings.pattern.and_then(Said::value),
+            tint: settings.tint.and_then(Said::value),
+            roughness: settings.roughness.and_then(Said::value),
+            metallic: settings.metallic.and_then(Said::value),
+            hidden: settings.hidden,
+            layers,
+        }
+    }
 }
 
 /// A target, once it is found.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Place {
     Model,
     Material(Option<usize>),
@@ -118,11 +140,53 @@ impl Places {
 
     /// Puts the changes on the model. It goes through them and through the parts once.
     pub fn looks(&self, changes: &Changes) -> Looks {
+        let mut looks = self.looks_under_layers(changes);
+        let said = self.layers(changes);
+        if said.is_empty() {
+            return looks;
+        }
+        let mut stacks = Stacks::new(self, said);
+        for piece in self.pieces() {
+            let all = stacks.of(piece);
+            if !all.is_empty() {
+                looks.layers.insert(piece, Stack::of(all));
+            }
+        }
+        looks
+    }
+
+    /// The layers that every piece of some places has, from the lowest to the highest: those a hand
+    /// can change when it holds these places. Their order is that of the first piece.
+    pub fn shared_layers(&self, looks: &Looks, targets: &[Target]) -> Vec<LayerId> {
+        let found: Vec<Place> = targets.iter().filter_map(|it| self.find(it)).collect();
+        let cover = self.cover(&found);
+        let pieces = self.pieces();
+        let mut pieces = pieces.filter(|&it| self.is_in(&cover, Place::MaterialOf(it)));
+        let first = pieces.next().map(|piece| looks.layers(piece));
+        let first = first.unwrap_or_default();
+        let mut shared: Vec<LayerId> = first.iter().map(|layer| layer.id).collect();
+        for piece in pieces {
+            let has = looks.layers(piece);
+            shared.retain(|id| has.iter().any(|layer| layer.id == *id));
+        }
+        shared
+    }
+
+    /// What the places of this model say of the layers.
+    pub(super) fn layers(&self, changes: &Changes) -> HashMap<Place, Layers> {
+        let said = changes.layered();
+        let found = said.filter_map(|(target, it)| Some((self.find(target)?, it.clone())));
+        found.collect()
+    }
+
+    /// The changes without the layers, which nothing else depends on.
+    pub(super) fn looks_under_layers(&self, changes: &Changes) -> Looks {
         let mut looks = Looks {
             model: Settings::default(),
             materials: vec![Settings::default(); self.own.len()],
             objects: vec![Settings::default(); self.parents.len()],
             pieces: HashMap::new(),
+            layers: HashMap::new(),
             waiting: Vec::new(),
         };
         for (target, settings) in changes.iter() {
@@ -207,6 +271,35 @@ impl Places {
             object: steps.join("/"),
             material: material.unwrap_or_default(),
         }
+    }
+
+    pub(super) fn parents(&self) -> &[Option<usize>] {
+        &self.parents
+    }
+
+    /// The materials of the pieces of a place, as places: enough of them to see it under all that
+    /// is wider. There is none when the place has no piece.
+    pub(super) fn materials_in(&self, place: Place) -> Vec<Place> {
+        let mut found: BTreeSet<Option<usize>> = BTreeSet::new();
+        match place {
+            // Nothing wider depends on a material: one stands for all.
+            Place::Model => found.extend(self.pieces().next().map(|it| it.material)),
+            Place::Material(material) => {
+                let is_worn = self.pieces().any(|it| it.material == material);
+                found.extend(is_worn.then_some(material));
+            }
+            Place::Object(part) => {
+                let mut next = vec![part];
+                while let Some(part) = next.pop() {
+                    found.extend(self.worn(part));
+                    next.extend(self.steps[part + 1].values());
+                }
+            }
+            Place::MaterialOf(piece) => {
+                found.insert(piece.material);
+            }
+        }
+        found.into_iter().map(Place::Material).collect()
     }
 
     /// The materials of a part.
@@ -298,6 +391,20 @@ impl Places {
         cover
     }
 
+    /// Whether a place is inside one of those of the cover that is not itself.
+    pub(super) fn is_in_a_wider(&self, cover: &Cover, place: Place) -> bool {
+        let is_covered = |part: usize| cover.objects[part];
+        match place {
+            Place::Model => false,
+            Place::Material(_) => cover.model,
+            Place::Object(part) => cover.model || self.parents[part].is_some_and(is_covered),
+            Place::MaterialOf(piece) => {
+                let of_material = cover.materials[self.rank(piece.material)];
+                cover.model || of_material || is_covered(piece.part)
+            }
+        }
+    }
+
     pub(super) fn is_in(&self, cover: &Cover, place: Place) -> bool {
         cover.model
             || match place {
@@ -337,20 +444,29 @@ pub struct Looks {
     /// What each object says, or the nearest one that holds it.
     objects: Vec<Settings>,
     pieces: HashMap<Piece, Settings>,
+    /// None has none.
+    layers: HashMap<Piece, Stack>,
     waiting: Vec<Target>,
 }
 
 impl Looks {
     pub fn of(&self, piece: Piece) -> Look {
-        let settings = self.settings(piece);
-        Look {
-            texture: settings.texture.and_then(Said::value),
-            pattern: settings.pattern.and_then(Said::value),
-            tint: settings.tint.and_then(Said::value),
-            roughness: settings.roughness.and_then(Said::value),
-            metallic: settings.metallic.and_then(Said::value),
-            hidden: settings.hidden,
-        }
+        let layers = self.layers.get(&piece).map(|stack| stack.drawn.clone());
+        Look::of(self.settings(piece), layers.unwrap_or_default())
+    }
+
+    /// All the layers of a piece, from the lowest to the highest, with those that change nothing.
+    pub fn layers(&self, piece: Piece) -> &[Layer] {
+        self.layers.get(&piece).map_or(&[], |stack| &stack.all)
+    }
+
+    /// The pieces where more than [`MOST_LAYERS`](super::MOST_LAYERS) change something, and how
+    /// many of the lowest are not drawn. It is to be said.
+    pub fn too_many_layers(&self) -> Vec<(Piece, usize)> {
+        let all = self.layers.iter().map(|(piece, it)| (*piece, it.too_many));
+        let mut over: Vec<(Piece, usize)> = all.filter(|(_, too_many)| *too_many > 0).collect();
+        over.sort_unstable();
+        over
     }
 
     /// The changes whose place the model does not have. They are kept, and are to be said.

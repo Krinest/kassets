@@ -4,14 +4,17 @@
 //! Which file holds it is not known here. Who keeps one may add keys of its own beside those of
 //! the changes: like all that is not known here, they are kept as they are.
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::{fmt, thread};
 
-use toml_edit::{ArrayOfTables, Decor, DocumentMut, InlineTable, Item, Table, Value};
+use toml_edit::{Array, ArrayOfTables, Decor, DocumentMut, InlineTable, Item, Table, Value};
 
-use super::{Changes, Length, Said, Setting, Settings, Share, Target, TextureFile, Tint, Worn};
+use super::{
+    Changes, Layer, LayerId, Layers, Length, Mask, Said, Setting, Settings, Share, Target,
+    TextureFile, Tint, Worn,
+};
 use crate::Role;
 
 /// The version written. It is raised when what is known here changes its meaning, and only then:
@@ -27,8 +30,23 @@ const TINT: &str = "tint";
 const ROUGHNESS: &str = "roughness";
 const METALLIC: &str = "metallic";
 const HIDDEN: &str = "hidden";
+const WITHOUT: &str = "without";
+const LAYER: &str = "layer";
 /// In the order they are written.
-const KNOWN: [&str; 7] = [ON, TEXTURE, PATTERN, TINT, ROUGHNESS, METALLIC, HIDDEN];
+const KNOWN: [&str; 9] = [
+    ON, TEXTURE, PATTERN, TINT, ROUGHNESS, METALLIC, HIDDEN, WITHOUT, LAYER,
+];
+
+const ID: &str = "id";
+const NAME: &str = "name";
+const STRENGTH: &str = "strength";
+const MASK: &str = "mask";
+/// What a layer says, in the order it is written.
+const OF_LAYER: [&str; 10] = [
+    ID, NAME, STRENGTH, MASK, TEXTURE, PATTERN, TINT, ROUGHNESS, METALLIC, HIDDEN,
+];
+/// What is written for a mask that is not known, when what was read is not there any more.
+const NOT_KNOWN: &str = "not known";
 
 const ON_MODEL: &str = "model";
 const OBJECT: &str = "object";
@@ -103,8 +121,10 @@ impl fmt::Display for Wrong {
 pub struct Unknown {
     /// Without the changes.
     document: DocumentMut,
-    /// The changes that hold something of it.
+    /// The changes that hold something of it, without their layers.
     by_target: BTreeMap<Target, Table>,
+    /// The layers that hold something of it, by their place.
+    layers: BTreeMap<(Target, LayerId), Table>,
     /// Those whose place is not understood, in their order.
     others: Vec<Table>,
 }
@@ -158,6 +178,11 @@ pub fn read(text: &str) -> Result<Read, TextError> {
                 table.remove(key);
             }
         }
+        if let Some(item) = table.remove(LAYER)
+            && let Some(layers) = checked_layers(item, &mut say)
+        {
+            table.insert(LAYER, Item::ArrayOfTables(layers));
+        }
         match by_target.entry(target) {
             Entry::Vacant(place) => {
                 place.insert(table);
@@ -174,11 +199,36 @@ pub fn read(text: &str) -> Result<Read, TextError> {
             }
         }
     }
+    let used: BTreeSet<LayerId> = by_target.values().flat_map(ids_in).collect();
+    let mut free = (1..)
+        .map_while(LayerId::new)
+        .filter(|id| !used.contains(id));
     for (target, mut table) in by_target {
         read.changes.put(target.clone(), settings(&table));
+        let mut layers = Layers {
+            list: Vec::new(),
+            without: table.get(WITHOUT).and_then(ids).unwrap_or_default(),
+        };
+        let mut here = BTreeSet::new();
+        for mut table in layer_tables(table.remove(LAYER)) {
+            // A layer copied by hand with its number is another one.
+            let own = table.get(ID).and_then(id).filter(|id| !here.contains(id));
+            let Some(id) = own.or_else(|| free.next()) else {
+                continue;
+            };
+            here.insert(id);
+            let layer = layer(id, &table);
+            tidy_texture(&mut table);
+            let commented = keep_comments_only(&mut table);
+            if commented || layer.mask == Mask::NotKnown || has_unknown(&table, &OF_LAYER) {
+                read.unknown.layers.insert((target.clone(), id), table);
+            }
+            layers.list.push(layer);
+        }
+        read.changes.put_layers(target.clone(), layers);
         tidy_texture(&mut table);
         let commented = keep_comments_only(&mut table);
-        if commented || has_unknown(&table) {
+        if commented || has_unknown(&table, &KNOWN) {
             read.unknown.by_target.insert(target, table);
         }
     }
@@ -244,31 +294,19 @@ fn compose(changes: &Changes, unknown: &Unknown) -> DocumentMut {
     for (target, mut table) in tables {
         let settings = changes.get(target);
         put(&mut table, ON, Some(on(target)));
-        // What is not known of a texture is kept as long as it is the one that is worn.
-        let is_same = |item: &Item| {
-            holds_more(item) && worn(item).is_ok_and(|(texture, _)| texture == settings.texture)
-        };
-        if !table.get(TEXTURE).is_some_and(is_same) {
-            let texture = settings.texture.clone();
-            put(&mut table, TEXTURE, texture.map(|it| said(it, files)));
+        put_settings(&mut table, &settings);
+        let layers = changes.layers(target);
+        let without = layers.without.iter().map(|id| number(*id));
+        let without = (!layers.without.is_empty()).then(|| without.collect::<Array>().into());
+        put(&mut table, WITHOUT, without);
+        let own = layers.list.iter().map(|layer| {
+            let read = unknown.layers.get(&(target.clone(), layer.id));
+            layer_table(layer, read.cloned().unwrap_or_default())
+        });
+        let own: ArrayOfTables = own.collect();
+        if !own.is_empty() {
+            table.insert(LAYER, Item::ArrayOfTables(own));
         }
-        put(
-            &mut table,
-            PATTERN,
-            settings.pattern.map(|it| said(it, |it| it.exact().into())),
-        );
-        put(&mut table, TINT, settings.tint.map(|it| said(it, tint)));
-        put(
-            &mut table,
-            ROUGHNESS,
-            settings.roughness.map(|it| said(it, share)),
-        );
-        put(
-            &mut table,
-            METALLIC,
-            settings.metallic.map(|it| said(it, share)),
-        );
-        put(&mut table, HIDDEN, settings.hidden.then(|| true.into()));
         first(&mut table, &KNOWN);
         // A comment goes away with what it is about.
         if table.iter().any(|(key, _)| key != ON) {
@@ -286,6 +324,50 @@ fn compose(changes: &Changes, unknown: &Unknown) -> DocumentMut {
         document.insert(CHANGE, Item::ArrayOfTables(list));
     }
     document
+}
+
+/// What a place and a layer say the same way.
+fn put_settings(table: &mut Table, settings: &Settings) {
+    // What is not known of a texture is kept as long as it is the one that is worn.
+    let is_same = |item: &Item| {
+        holds_more(item) && worn(item).is_ok_and(|(texture, _)| texture == settings.texture)
+    };
+    if !table.get(TEXTURE).is_some_and(is_same) {
+        let texture = settings.texture.clone();
+        put(table, TEXTURE, texture.map(|it| said(it, files)));
+    }
+    put(
+        table,
+        PATTERN,
+        settings.pattern.map(|it| said(it, |it| it.exact().into())),
+    );
+    put(table, TINT, settings.tint.map(|it| said(it, tint)));
+    put(
+        table,
+        ROUGHNESS,
+        settings.roughness.map(|it| said(it, share)),
+    );
+    put(table, METALLIC, settings.metallic.map(|it| said(it, share)));
+    put(table, HIDDEN, settings.hidden.then(|| true.into()));
+}
+
+/// A layer, on what was read of it.
+fn layer_table(layer: &Layer, mut table: Table) -> Table {
+    put(&mut table, ID, Some(number(layer.id)));
+    put(&mut table, NAME, Some(Value::from(&*layer.name)));
+    put(&mut table, STRENGTH, Some(share(layer.strength)));
+    let was = table.get(MASK).map(mask);
+    if layer.mask != Mask::NotKnown || was != Some(Mask::NotKnown) {
+        put(&mut table, MASK, Some(mask_word(layer.mask).into()));
+    }
+    put_settings(&mut table, &layer.settings);
+    first(&mut table, &OF_LAYER);
+    table
+}
+
+fn number(id: LayerId) -> Value {
+    // One that a text cannot hold is not made.
+    i64::try_from(id.get()).unwrap_or(i64::MAX).into()
 }
 
 /// The parser takes eighty lists inside each other, and eighty names for each key in them: enough
@@ -393,6 +475,14 @@ fn check(key: &str, item: &Item, target: &Target) -> Result<(), &'static str> {
             Some(true) if *target == Target::Model => Err("the whole model is not hidden"),
             Some(_) => Ok(()),
         },
+        WITHOUT if ids(item).is_none() => Err("`without` does not give the `id` of layers"),
+        _ => check_setting(key, item),
+    }
+}
+
+/// The same for what a layer has too.
+fn check_setting(key: &str, item: &Item) -> Result<(), &'static str> {
+    match key {
         TEXTURE => worn(item).map(|_| ()),
         PATTERN if setting(key, item).is_none() => Err("`pattern` is not from 0.001 to 1000"),
         TINT if setting(key, item).is_none() => Err("`tint` is not a colour like \"#8a5a3c\""),
@@ -400,6 +490,108 @@ fn check(key: &str, item: &Item, target: &Target) -> Result<(), &'static str> {
         METALLIC if setting(key, item).is_none() => Err("`metallic` is not from 0 to 1"),
         _ => Ok(()),
     }
+}
+
+/// The layers of one change, without what is wrong in them. None when there is none.
+fn checked_layers(item: Item, say: &mut impl FnMut(&'static str)) -> Option<ArrayOfTables> {
+    if item.as_array().is_some_and(Array::is_empty) {
+        return None;
+    }
+    let Ok(mut layers) = item.into_array_of_tables() else {
+        say("`layer` is not a list of layers");
+        return None;
+    };
+    for table in layers.iter_mut() {
+        for key in OF_LAYER {
+            if let Some(Err(what)) = table.get(key).map(|item| check_layer(key, item)) {
+                say(what);
+                table.remove(key);
+            }
+        }
+        if table.get(MASK).map(mask) == Some(Mask::NotKnown) {
+            say("the mask of a layer is not known, so the layer is kept and changes nothing");
+        }
+    }
+    Some(layers)
+}
+
+/// What is wrong in the value of a known key of a layer.
+fn check_layer(key: &str, item: &Item) -> Result<(), &'static str> {
+    match key {
+        ID if id(item).is_none() => Err("the `id` of a layer is not a whole number from 1"),
+        NAME if item.as_str().is_none() => Err("the `name` of a layer is not a text"),
+        STRENGTH if share_of(item).is_none() => Err("`strength` is not from 0 to 1"),
+        ID | NAME | STRENGTH | MASK => Ok(()),
+        _ if item.as_str() == Some(AS_OPENED) => {
+            Err("a layer leaves out what it does not change: it has nothing \"as opened\"")
+        }
+        HIDDEN if item.as_bool().is_none() => Err("`hidden` is neither true nor false"),
+        HIDDEN => Ok(()),
+        _ => check_setting(key, item),
+    }
+}
+
+/// Of a layer that was checked.
+fn layer(id: LayerId, table: &Table) -> Layer {
+    let strength = table.get(STRENGTH).and_then(share_of);
+    Layer {
+        id,
+        name: table.get(NAME).and_then(Item::as_str).unwrap_or("").into(),
+        strength: strength.unwrap_or(Share(1000)),
+        mask: table.get(MASK).map_or(Mask::Everywhere, mask),
+        settings: settings(table),
+    }
+}
+
+fn layer_tables(item: Option<Item>) -> ArrayOfTables {
+    let layers = item.and_then(|item| item.into_array_of_tables().ok());
+    layers.unwrap_or_default()
+}
+
+fn id(item: &Item) -> Option<LayerId> {
+    LayerId::new(u64::try_from(item.as_integer()?).ok()?)
+}
+
+fn ids(item: &Item) -> Option<BTreeSet<LayerId>> {
+    let ids = item.as_array()?.iter();
+    let ids = ids.map(|value| LayerId::new(u64::try_from(value.as_integer()?).ok()?));
+    ids.collect()
+}
+
+/// The numbers of layers that a change that was checked gives.
+fn ids_in(table: &Table) -> BTreeSet<LayerId> {
+    let mut all = table.get(WITHOUT).and_then(ids).unwrap_or_default();
+    let layers = table.get(LAYER).and_then(Item::as_array_of_tables);
+    let layers = layers.into_iter().flat_map(ArrayOfTables::iter);
+    all.extend(layers.filter_map(|layer| id(layer.get(ID)?)));
+    all
+}
+
+/// One given another way, with a number for instance, is not known here.
+fn mask(item: &Item) -> Mask {
+    let known = Mask::ALL.into_iter();
+    let mut known = known.filter(|mask| item.as_str() == Some(mask_word(*mask)));
+    known.next().unwrap_or(Mask::NotKnown)
+}
+
+fn mask_word(mask: Mask) -> &'static str {
+    match mask {
+        Mask::Everywhere => "everywhere",
+        Mask::Edges => "edges",
+        Mask::Hollows => "hollows",
+        Mask::FromAbove => "from above",
+        Mask::Patches => "patches",
+        Mask::NotKnown => NOT_KNOWN,
+    }
+}
+
+fn decimal(item: &Item) -> Option<f32> {
+    let whole = || item.as_integer().map(|whole| whole as f64);
+    Some(item.as_float().or_else(whole)? as f32)
+}
+
+fn share_of(item: &Item) -> Option<Share> {
+    Share::new(decimal(item)?)
 }
 
 /// None when the value is wrong.
@@ -410,17 +602,12 @@ fn setting(key: &str, item: &Item) -> Option<Setting> {
         }
         to(item).map(Said::To)
     }
-    let number = |item: &Item| {
-        let whole = || item.as_integer().map(|whole| whole as f64);
-        Some(item.as_float().or_else(whole)? as f32)
-    };
-    let share = |item: &Item| Share::new(number(item)?);
     Some(match key {
         TEXTURE => Setting::Texture(worn(item).ok()?.0?),
-        PATTERN => Setting::Pattern(read(item, |item| Length::new(number(item)?))?),
+        PATTERN => Setting::Pattern(read(item, |item| Length::new(decimal(item)?))?),
         TINT => Setting::Tint(read(item, |item| Tint::parse(item.as_str()?))?),
-        ROUGHNESS => Setting::Roughness(read(item, share)?),
-        METALLIC => Setting::Metallic(read(item, share)?),
+        ROUGHNESS => Setting::Roughness(read(item, share_of)?),
+        METALLIC => Setting::Metallic(read(item, share_of)?),
         _ => return None,
     })
 }
@@ -551,8 +738,8 @@ fn first(table: &mut Table, keys: &[&str]) {
     table.sort_values_by(|a, _, b, _| rank(a.get()).cmp(&rank(b.get())));
 }
 
-fn has_unknown(table: &Table) -> bool {
-    let is_unknown = |key: &str| !KNOWN.contains(&key);
+fn has_unknown(table: &Table, known: &[&str]) -> bool {
+    let is_unknown = |key: &str| !known.contains(&key);
     let mut items = table.iter();
     items.any(|(key, item)| is_unknown(key) || (key == TEXTURE && holds_more(item)))
 }

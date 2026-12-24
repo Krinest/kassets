@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use kassets_core::changes::text::{MOST_BYTES, TextError};
 use kassets_core::changes::{
-    Changes, Said, Setting, Settings, Share, Target, TextureFile, Tint, Worn,
+    Changes, Layer, LayerId, Layers, Mask, Said, Setting, Settings, Share, Target, TextureFile,
+    Tint, Worn,
 };
 use kassets_core::trials::{Opened, TrialError, Trials, TriedModel};
 use kassets_core::{Folder, Role};
@@ -346,6 +347,30 @@ fn a_texture_is_still_the_same_from_another_folder() {
     fs::remove_file(home.path("project/wood/oak.png")).unwrap();
     let above = home.open_from("", CHAIR).changes;
     assert_eq!(color(&above, "Seat"), inside("project/wood/oak.png"));
+}
+
+#[test]
+fn the_texture_of_a_layer_is_still_the_same_from_another_folder() {
+    let home = Home::new();
+    let of = |file: &str| {
+        let layer = Layer {
+            id: LayerId::new(1).unwrap(),
+            name: "Dust".into(),
+            strength: Share::new(0.5).unwrap(),
+            mask: Mask::Edges,
+            settings: Settings::default().with(textured(inside(file))),
+        };
+        let mut changes = Changes::default();
+        let layers = Layers {
+            list: vec![layer],
+            ..Layers::default()
+        };
+        changes.put_layers(material("Seat"), layers);
+        changes
+    };
+    home.keep(CHAIR, &of("wood/oak.png"));
+    let above = home.open_from("", CHAIR).changes;
+    assert_eq!(above, of("project/wood/oak.png"));
 }
 
 #[cfg(unix)]
