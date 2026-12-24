@@ -94,6 +94,10 @@ pub struct ModelView {
     /// What the labels over the picture say.
     #[cfg(test)]
     pub said: Vec<String>,
+    /// The pixels of the screen, along a side, for one of the picture: a test that looks at no
+    /// picture does not wait for a whole one.
+    #[cfg(test)]
+    pub coarse: u32,
     _wake: Subscription,
 }
 
@@ -140,6 +144,8 @@ impl ModelView {
             draws: 0,
             #[cfg(test)]
             said: Vec::new(),
+            #[cfg(test)]
+            coarse: 1,
             _wake: wake,
         }
     }
@@ -584,6 +590,8 @@ impl ModelView {
         if width == 0 || height == 0 {
             return;
         }
+        #[cfg(test)]
+        let (width, height) = (width.div_ceil(self.coarse), height.div_ceil(self.coarse));
         let mut request = Request::new(self.pose.camera(self.now), width, height);
         request.light = self.pose.light(self.now);
         request.beside = self.pose.beside(self.now).filter(|it| card.has_beside(it));

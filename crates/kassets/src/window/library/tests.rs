@@ -25,12 +25,14 @@ use gpui_kit::{
     size,
 };
 use kassets_core::facts::Facts;
-use kassets_core::{Limits, ReadErrorKind, Sources, read_model, state};
+use kassets_core::glam::{Mat4, Vec3};
+use kassets_core::model::{Mesh, Part, Surface};
+use kassets_core::{Limits, Model as Geometry, ReadErrorKind, Reading, Sources, state};
 use kassets_render::{Camera, Light, Prepared, Ready, Thumbnails, View};
 use tempfile::TempDir;
 
 use super::super::card::SEEN;
-use super::super::tests::{Screen, demo};
+use super::super::tests::{COARSE, Screen, demo};
 use super::*;
 
 struct Bench {
@@ -41,7 +43,8 @@ struct Bench {
     keeper: Arc<Keeper>,
 }
 
-/// A window of 1000 x 600 without a folder.
+/// A window of 1000 x 600 without a folder. Its picture is a coarse one: see
+/// [`Bench::draw_whole`].
 fn bench(cx: &mut TestAppContext) -> Bench {
     let loader = Loader::new(Limits::default(), 1 << 30, || {}).unwrap();
     bench_with(loader, cx)
@@ -72,7 +75,11 @@ fn bench_at(
     let pictures = thumbnails.map(|thumbnails| Pictures::new(thumbnails, screen.current()));
     let mut built = None;
     let window = cx.open_window(size(px(1000.0), px(600.0)), |window, cx| {
-        let view = cx.new(|cx| ModelView::new(current, cx));
+        let view = cx.new(|cx| {
+            let mut view = ModelView::new(current, cx);
+            view.coarse = COARSE;
+            view
+        });
         let library = cx.new(|cx| Library::new(view, loader, pictures, Some(keeps), window, cx));
         bind_keys(&library, window.window_handle(), cx);
         built = Some(library.clone());
@@ -255,6 +262,18 @@ impl Bench {
     fn sees(&mut self, id: &str) -> bool {
         let id = SharedString::from(id.to_owned());
         self.cx.update(|window, _| window.try_find(id).is_some())
+    }
+
+    /// For a test that looks at the picture: it has all the pixels of the screen from now on.
+    fn draw_whole(&mut self) {
+        let whole = |library: &mut Library, cx: &mut Context<Library>| {
+            library.view.update(cx, |view, cx| {
+                view.coarse = 1;
+                cx.notify();
+            });
+        };
+        self.library.update(&mut self.cx, whole);
+        self.cx.run_until_parked();
     }
 
     /// Nothing is animated: one picture for a move and not twenty, which are slow without a card.
@@ -497,7 +516,7 @@ fn opening_another_folder_stops_the_reading_of_the_first(cx: &mut TestAppContext
 /// What the reader does with a model, once the test has said it.
 #[derive(Clone, Copy)]
 enum End {
-    /// Gives a chair.
+    /// Gives a box.
     Give,
     Fail(ReadErrorKind),
 }
@@ -524,7 +543,7 @@ fn reader() -> (Loader, Reader) {
     let (begin, begun) = mpsc::channel();
     let (wake, woken) = mpsc::channel();
     let doors = gates.clone();
-    let read = move |_: &Folder, path: &Path, _: &mut Sources, _: &dyn Fn() -> bool| {
+    let read = move |folder: &Folder, path: &Path, _: &mut Sources, _: &dyn Fn() -> bool| {
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         // The test may be over.
         let _ = begin.send(name.clone());
@@ -536,7 +555,7 @@ fn reader() -> (Loader, Reader) {
         let end = ends.get(&name).copied();
         drop(ends);
         Some(match end? {
-            End::Give => Ok(chair()),
+            End::Give => Ok(a_box(folder)),
             End::Fail(kind) => Err(ReadError {
                 file: path.to_owned(),
                 kind,
@@ -557,13 +576,54 @@ fn reader() -> (Loader, Reader) {
     (loader, reader)
 }
 
-fn chair() -> Ready {
-    let (folder, limits) = (Folder::open(demo()).unwrap(), Limits::default());
-    let path = demo().join("chair_simple.glb");
-    let reading = read_model(&folder, &path, &limits).unwrap();
+/// A box of the size of a chair: the pictures of a real one take long to decode, each time.
+fn a_box(folder: &Folder) -> Ready {
+    let corner =
+        |index: u32| Vec3::from_array([0_u32, 1, 2].map(|axis| ((index >> axis) & 1) as f32));
+    let corners = || (0..8).map(corner);
+    let half = Vec3::new(0.5, 0.0, 0.5);
+    let surface = Surface {
+        positions: corners()
+            .map(|corner| (corner - half) * Vec3::new(0.5, 0.9, 0.6))
+            .collect(),
+        normals: corners()
+            .map(|corner| (corner - Vec3::splat(0.5)).normalize())
+            .collect(),
+        triangles: [
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+        ]
+        .into_iter()
+        .flat_map(|[a, b, c, d]| [[a, b, c], [a, c, d]])
+        .collect(),
+        ..Surface::default()
+    };
+    let model = Geometry {
+        parts: vec![Part {
+            name: "box".into(),
+            rank: 1,
+            parent: None,
+            local: Mat4::IDENTITY,
+            world: Mat4::IDENTITY,
+            mesh: Some(0),
+        }],
+        meshes: vec![Mesh {
+            name: "box".into(),
+            surfaces: vec![surface],
+        }],
+        ..Geometry::default()
+    };
+    let reading = Reading {
+        model,
+        findings: Vec::new(),
+    };
     Ready {
-        prepared: Prepared::new(&folder, &reading.model, &limits),
-        facts: Facts::of(&path, &reading, &folder).unwrap(),
+        prepared: Prepared::new(folder, &reading.model, &Limits::default()),
+        facts: Facts::of(Path::new("box.glb"), &reading, folder).unwrap(),
     }
 }
 
@@ -1286,7 +1346,7 @@ fn a_long_list_is_searched_without_being_built(cx: &mut TestAppContext) {
     assert!(bench.sees(&format!("model-{}", last.display())));
 }
 
-/// A folder of chairs, the first of which is shown.
+/// A folder of boxes, the first of which is shown.
 fn chairs(names: &[&str], cx: &mut TestAppContext) -> (Bench, Reader, PathBuf) {
     let (loader, reader) = reader();
     let mut bench = bench_with(loader, cx);
