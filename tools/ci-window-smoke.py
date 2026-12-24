@@ -13,7 +13,8 @@ then chooses it and measures its pattern, in both themes. Puts layers over a par
 where they are, carries one under the other and hides it, in both themes. Kills the window while
 something is tried on a model, finds it again, and closes its tab, in both themes. Keeps what is
 tried under a name, over it and as a new one, points at a variant in the list, and takes one back, in
-both themes.
+both themes. Lets the scripts of a folder run, looks at the model of one, saves it wrong then right,
+stops one that has no end, and reads why another gives no model, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -51,7 +52,9 @@ TABS = 35
 PANEL = 300
 HEAD = 46
 FOOT = 47
-MODELS = pathlib.Path(__file__).resolve().parent.parent / "assets"
+ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
+# The same without its scripts, which come first in a list and ask before they run: `scripts` has them.
+MODELS = pathlib.Path(tempfile.mkdtemp()) / "assets"
 OS_RELEASE = "/etc/os-release"
 # A light theme of the desktop, which the window follows.
 LIGHT = """\
@@ -162,6 +165,7 @@ def main(binary, folder, chosen):
     if os.environ.get("CI") != "true":
         fail("this opens a window: on CI only")
     folder.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(ASSETS, MODELS, ignore=shutil.ignore_patterns("*.luau"))
     home = tempfile.mkdtemp()
     environment = {"PATH": os.environ["PATH"], "HOME": home, "XDG_RUNTIME_DIR": home}
     for name in ["CONFIG", "CACHE", "STATE", "DATA"]:
@@ -407,6 +411,17 @@ def variants_dark(binary, folder, home, environment, mouse):
 @scene
 def textures_dark(binary, folder, home, environment, mouse):
     textures(binary, folder, home, environment, mouse)
+
+
+@scene
+def scripts_dark(binary, folder, home, environment, mouse):
+    scripts(binary, folder, home, environment, mouse)
+
+
+@scene
+def scripts_light(binary, folder, home, environment, mouse):
+    with light(home):
+        scripts(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1360,6 +1375,70 @@ def followed(binary, folder, home, environment):
         window.is_idle()
 
 
+def scripts(binary, folder, home, environment, mouse, theme=""):
+    """The first model that a script makes, then what is wrong with some."""
+    opened = pathlib.Path(home, "workshop")
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    for name in ["chair.luau", "caster.luau"]:
+        shutil.copy(ASSETS / "demo" / name, opened / name)
+    (opened / "endless.luau").write_text("while true do end\nreturn ka.model({})\n")
+    (opened / "stool.luau").write_text("local seat = nil\nlocal high = seat.high\nreturn ka.model({})\n")
+    chair = opened / "chair.luau"
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    middle = COLUMN + (WIDTH - COLUMN) // 2
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.key("Down")
+        window.shot(f"script-asks{theme}")
+        window.is_idle()
+        if window.drawn() or trusted.exists():
+            fail("a script runs before it is asked")
+        # The button is under the words, whose height is that of their lines.
+        for y in range(440, 600, 12):
+            click(mouse, middle, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("the chair", 60, window.drawn)
+        first = window.model(f"script-model{theme}")
+        window.is_idle()
+
+        # Written beside and renamed, as many editors do.
+        def save(text):
+            beside = opened / ".chair.tmp"
+            beside.write_text(text)
+            beside.rename(chair)
+
+        text = chair.read_text()
+        lines = text.splitlines(keepends=True)
+        save("".join([*lines[:9], "local wide = = 2\n", *lines[9:]]))
+        time.sleep(3)
+        stale = window.shot(f"script-stale{theme}")
+        window.is_idle()
+        changed = difference(first, stale, COLUMN + 1)
+        print(f"a script saved wrong: {changed:.1%} of the picture changed")
+        if not 0 < changed < 0.2:
+            fail("the last model does not stay under what is wrong")
+        save(text)
+        until(
+            "the chair as it was",
+            60,
+            lambda: difference(first, window.shot(f"script-right{theme}"), COLUMN + 1) < 0.005,
+        )
+
+        # It is stopped after five seconds: it is looked at before.
+        window.key("Down")
+        time.sleep(1)
+        window.glance(f"script-runs{theme}")
+        window.key("End")
+        time.sleep(2)
+        window.shot(f"script-wrong{theme}")
+        window.is_idle()
+
+
 def blue():
     """A picture of one colour."""
 
@@ -1744,6 +1823,8 @@ GROUPS = {
         textures_light,
         layers_dark,
         layers_light,
+        scripts_dark,
+        scripts_light,
     ],
     "parts": [
         parts_dark,

@@ -16,7 +16,8 @@
 //! A window draws with [`Renderer::follow`], which also takes an [`Outline`], and asks what is under
 //! its pointer with [`Renderer::ask`].
 //!
-//! A [`Loader`] does the first step in the background, from the file on. [`Thumbnails`] do all of
+//! A [`Loader`] does the first step in the background, from the file on, or from the script that gives
+//! the model, which [`Scripts`] runs when its project is trusted. [`Thumbnails`] do all of
 //! them, for a small picture of each model of a folder, and keep it. A [`Portrait`] is one of a model
 //! with its changes.
 //!
@@ -39,6 +40,7 @@ mod reference;
 mod renderer;
 mod request;
 mod scene;
+mod script;
 mod sending;
 mod shot;
 mod studio;
@@ -62,6 +64,7 @@ pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Renderer, Uploader};
 pub use request::{Background, Filter, Light, Request};
 pub use scene::Scene;
+pub use script::{Scripts, Unread, Untrusted};
 pub use shot::{LONGEST_SIDE, SIDE, Viewpoint};
 pub use thumbnails::{Thumbnail, Thumbnails};
 pub use wardrobe::{Dressed, Wardrobe, Wrong};

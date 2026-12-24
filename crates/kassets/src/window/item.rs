@@ -95,6 +95,7 @@ fn words(reason: Reason) -> Option<&'static str> {
     match reason {
         Reason::AnimationOnly => Some("Animation only"),
         Reason::NothingShown => Some("No shape"),
+        Reason::NotRun => Some("Not run"),
         // Its mark says it.
         Reason::Unreadable => None,
     }
@@ -402,6 +403,7 @@ impl Item<'_> {
         let (glyph, color) = match reason {
             _ if is_unreadable => (Icon::Warning, colors.fail),
             Some(Reason::AnimationOnly) => (Icon::Lucide("clapperboard"), colors.faint),
+            _ if self.row.format == "LUAU" => (Icon::Lucide("code"), colors.faint),
             _ => (Icon::Lucide("box"), colors.faint),
         };
         let side = if is_tile { 22.0 } else { 15.0 };

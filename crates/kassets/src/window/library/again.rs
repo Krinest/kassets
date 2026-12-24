@@ -11,8 +11,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::{AppContext, Context, Task};
+use kassets_core::scripts::is_script;
 use kassets_core::watch::{Changes, Watcher};
-use kassets_core::{Folder, ReadError, is_model, is_texture};
+use kassets_core::{Folder, is_model, is_texture};
+use kassets_render::Unread;
 
 use super::{Library, Page};
 use crate::output::message_line;
@@ -37,7 +39,7 @@ pub struct Again {
     is_due: bool,
     pub(super) held: Option<Held>,
     /// The last error that was said, until the model is read.
-    said: Option<ReadError>,
+    said: Option<Unread>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +51,7 @@ pub enum Asked {
 
 /// An error that is not said yet.
 pub struct Held {
-    error: ReadError,
+    error: Unread,
     /// It waited enough, but the model was being read again.
     is_over: bool,
     _timer: Task<()>,
@@ -150,7 +152,9 @@ impl Library {
             self.variants_again(cx);
         }
         self.follow_changes(changes, cx);
-        self.look_again();
+        // What a script that is running gives is of before.
+        let has_script = moved_or_saved(changes).any(|path| is_script(path));
+        self.look(has_script, cx);
     }
 
     /// The window has the focus again.
@@ -160,7 +164,7 @@ impl Library {
             self.variants_again(cx);
         }
         // Also when it is watched: a texture in a hidden folder is not.
-        self.look_again();
+        self.look_again(cx);
     }
 
     /// Pictures that came since the folder was listed are found from now on.
@@ -178,25 +182,35 @@ impl Library {
     }
 
     /// Has the model that is shown read again if it changed. Nothing is said of it meanwhile.
-    pub(super) fn look_again(&mut self) {
+    pub(super) fn look_again(&mut self, cx: &mut Context<Self>) {
+        self.look(false, cx);
+    }
+
+    /// The same. When a script was saved, one that runs is stopped, and begins again.
+    fn look(&mut self, has_script: bool, cx: &mut Context<Self>) {
         let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
             return;
         };
-        if self.again.asked.is_some() {
+        let path = row.place.path.clone();
+        let is_script = is_script(&path);
+        if self.again.asked.is_some() && !(is_script && has_script) {
             // What is being read may be from before the change, or from after.
             self.again.is_due = true;
             return;
         }
-        self.loader.ask_again(folder, &row.place.path);
+        self.loader.ask_again(folder, &path);
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
         }
-        self.again.asked = Some(Asked::Changed);
+        self.again.asked.get_or_insert(Asked::Changed);
         self.again.is_due = false;
+        if is_script {
+            self.tell_run(&path, cx);
+        }
     }
 
     /// The loader has answered. Whether this is an error that is not said yet.
-    pub(super) fn holds(&mut self, error: Option<&ReadError>, cx: &mut Context<Self>) -> bool {
+    pub(super) fn holds(&mut self, error: Option<&Unread>, cx: &mut Context<Self>) -> bool {
         let is_provoked = self.again.asked.take() == Some(Asked::Changed) || self.again.is_due;
         let Some(error) = error else {
             return false;
@@ -207,6 +221,11 @@ impl Library {
         if self.again.said.as_ref() == Some(error) {
             self.again.held = None;
             return true;
+        }
+        // A script is written by hand: who saved it waits for what is wrong with it.
+        if !matches!(error, Unread::File(_)) {
+            self.again.held = None;
+            return false;
         }
         match &mut self.again.held {
             Some(held) if held.is_over => return false,
@@ -238,15 +257,15 @@ impl Library {
         }
     }
 
-    pub(super) fn refused(&mut self, error: &ReadError) {
+    pub(super) fn refused(&mut self, error: &Unread) {
         self.again.held = None;
         self.again.said = Some(error.clone());
     }
 
     /// Looks at what changed while the loader was busy.
-    pub(super) fn look_if_due(&mut self) {
+    pub(super) fn look_if_due(&mut self, cx: &mut Context<Self>) {
         if self.again.is_due {
-            self.look_again();
+            self.look_again(cx);
         }
     }
 }
