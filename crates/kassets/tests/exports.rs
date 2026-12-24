@@ -183,7 +183,7 @@ fn blue(width: f64) -> Changes {
         tint: Some(Said::To(Tint([0, 0, 220]))),
         ..Settings::default()
     };
-    changes.put(Target::Object("seat".into()), tint);
+    changes.put(Target::Object("stool/seat".into()), tint);
     changes
 }
 
@@ -227,12 +227,18 @@ fn an_export_has_its_record() {
     let args = ["export", "furniture/stool.luau", "--variant"];
     let output = workshop.run(&[&args[..], &["Meeting room", "--json"]].concat());
     ended(&output, 0);
+    assert_eq!(text(&output.stderr), "");
     let said = document(&output);
     let file = "furniture/stool-meeting-room.glb";
     assert_eq!(said["file"], file);
     assert_eq!(said["variant"]["name"], "Meeting room");
     assert_eq!(said["written"], true);
     assert_eq!(workshop.width(file), 0.5);
+    // Its changes are in the file: the picture under the tint is another one.
+    let glb = |file| fs::read(workshop.at(file)).unwrap();
+    let oak = glb("furniture/textures/oak.png");
+    let holds = |file| glb(file).windows(oak.len()).any(|it| it == oak);
+    assert!(holds(FILE) && !holds(file));
     fs::create_dir(workshop.at("out")).unwrap();
     let more = [
         "Meeting room",
