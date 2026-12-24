@@ -1209,10 +1209,10 @@ fn the_list_can_be_searched_with_the_keys_alone(cx: &mut TestAppContext) {
     assert_eq!(bench.typed(), "");
     assert!(bench.is_in_list());
 
-    // What is offered is reached too.
+    // What is offered is reached too: an empty list is not on the way.
     bench.press("/");
     bench.write("m2 oak");
-    for key in ["tab", "tab", "enter"] {
+    for key in ["tab", "enter"] {
         bench.press(key);
     }
     assert_eq!(bench.typed(), "m2");

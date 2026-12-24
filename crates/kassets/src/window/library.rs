@@ -630,7 +630,7 @@ impl Library {
             .pr(px(8.0))
             .child(self.folder_button(window, cx))
             .children(self.turn_button(cx));
-        let find = self.find_line(cx);
+        let find = self.find_line();
         let nothing = self.nothing_found(cx);
         let list = if self.rows.total() == 0 {
             let line = |id: &'static str, index: usize, width, height| {

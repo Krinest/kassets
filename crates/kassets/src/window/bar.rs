@@ -34,6 +34,8 @@ gpui_kit::assets::icon_assets!(
 /// be on one line. Under the least that the list leaves to it, nothing more is done.
 const VIEWS: f32 = 510.0;
 const NUMBERS: f32 = 660.0;
+/// The width of the menu.
+const MENU: f32 = 76.0;
 
 /// What a bar changes when it has no room.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -189,7 +191,7 @@ pub fn bar(
             });
             let chosen = there.iter().position(|view| pose.named() == Some(*view));
             let menu = Select::new("view", options, chosen.unwrap_or(0));
-            let menu = menu.compact().width(px(80.0)).disabled(!has_model);
+            let menu = menu.compact().width(px(MENU)).disabled(!has_model);
             menu.when(chosen.is_none(), |menu| menu.mixed("Views"))
                 .on_choose(move |index, _, cx| look_from(there[index], cx))
                 .into_any_element()
@@ -207,7 +209,10 @@ pub fn bar(
     };
     let views = tipped(
         // Room for one of them at least: without any width, the kit asks for images without end.
-        div().id("views").min_w(px(80.0)).child(views),
+        div()
+            .id("views")
+            .min_w(px(if folded.views { MENU } else { 80.0 }))
+            .child(views),
         VIEWS_CONTROL.tooltip(),
         f32::from(look().sizes.segmented),
         window,
@@ -230,10 +235,10 @@ pub fn bar(
     let line = div()
         .flex()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(if folded.views { 4.0 } else { 8.0 }))
         // The border of the bar is the last pixel.
         .h(px(HEIGHT - 1.0))
-        .px(px(10.0))
+        .px(px(if folded.views { 8.0 } else { 10.0 }))
         .child(views)
         .child(choice("eye-level", &EYE_CONTROL, is_at_eye_level))
         .child(div().flex_1())

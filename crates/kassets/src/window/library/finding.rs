@@ -186,7 +186,7 @@ impl Library {
     }
 
     /// The field, and the count of what is in the list.
-    pub(super) fn find_line(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn find_line(&self) -> Div {
         let field = SearchField::new("search", &self.finding.input, "Search the models");
         let field = field.placeholder("Search").moves(&self.list.keys);
         div()
