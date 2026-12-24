@@ -13,6 +13,7 @@ mod pictures;
 mod pose;
 mod rows;
 mod said;
+mod settings;
 mod shared;
 mod sizes;
 mod tabs;

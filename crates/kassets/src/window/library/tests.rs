@@ -14,6 +14,7 @@ mod kept;
 mod line;
 mod script_side;
 mod scripts;
+mod settings;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
@@ -37,7 +38,7 @@ use kassets_core::facts::Facts;
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::model::{Mesh, Part, Surface};
 use kassets_core::{Limits, Model as Geometry, ReadError, ReadErrorKind, Reading, Sources, state};
-use kassets_render::{Camera, Light, Prepared, Ready, Thumbnails, View};
+use kassets_render::{Camera, Light, Prepared, Ready, Scripted, Thumbnails, View};
 use tempfile::TempDir;
 
 use super::super::card::SEEN;
@@ -634,6 +635,7 @@ fn a_box(folder: &Folder) -> Ready {
         prepared: Prepared::new(folder, &reading.model, &Limits::default()),
         facts: Facts::of(Path::new("box.glb"), &reading, folder).unwrap(),
         places: Arc::new(Places::of(&reading.model)),
+        script: Scripted::default(),
     }
 }
 

@@ -185,6 +185,40 @@ pictures.
 - A script that does not call `ka.model` any more leaves the list once another model is looked at and it is
   saved again, or the folder opened again.
 
+### Its settings
+
+They are over the list of the parts, in the panel (`P`), each with the control that its limits allow:
+
+| In the script | In the panel |
+|---|---|
+| `ka.length`, `ka.angle`, `ka.number` | A slider with a mark at the value of the script, and the number, which can be typed. A field, when the limits are so far apart that the slider would jump over what is wanted |
+| `ka.whole` | A field with `−` and `+` |
+| `ka.switch` | A switch |
+| `ka.choice` | The words side by side when there are few and they are short, else a menu; from nine words on, it is searched |
+
+- **The model follows the hand.** The script runs away from the window, once at a time: while a slider moves,
+  each model that is finished is shown, then the one of the last value. The eyes stay where they are as long as
+  the hand is on the control. They step back at the end, only if the model left the picture.
+- **It is a trial, as a change of a part is**: the tab has its dot, the foot of the panel counts it under
+  `Not kept`, one gesture is one step of the history, and only `Keep` writes it, in a variant. The script is
+  never written. A variant is seen with its own settings, also when it is only pointed at, in the small
+  pictures of the list, and in the question of a tab that is closed.
+- The arrow at the end of a line gives the setting back as written, and so does Delete on that line. `As
+  written`, in the menu of the title, does it for all of them in one step. The title says how many are changed.
+- **A setting that did nothing is grey**, and still works: the height of armrests that are not there. Pointing
+  at a name reads all of it, and the note of the script.
+- **Either the settings or a part.** Choosing a part folds them to their title, and unfolding them lets go of
+  the part. They leave some rows to the parts and scroll in what is left; only the lines in sight are drawn.
+- **`Detail`**, under the others, is for the eye: `Light` makes a coarser model, faster. It is of no trial, has no
+  dot, and is `Fine` again with the next model.
+- What is chosen and what is tried on the parts stay from one shape to the next, by their names. A part that a
+  setting takes away keeps its changes in silence. It is only said to be gone when
+  [the script does not give it any more](scripts.md#a-part-that-sleeps).
+- **At a value that the script refuses**, the last good model stays, with what is wrong over it, and the control
+  keeps the value, to go back from. A model that is opened with such a value is shown as written.
+- What a variant says of a setting and that the script does not take is said over the picture, and stays in its
+  file.
+
 ### The script beside its model
 
 The panel at the right has two sides: `Parts | Script`. Only a model that comes from a script has the switch.
@@ -525,7 +559,7 @@ why in its tooltip. One that is put on the model and cannot be read is said once
 | | Mouse | Keys |
 |---|---|---|
 | Undo, redo | The two arrows at the bottom of the panel | Ctrl Z; Ctrl Shift Z or Ctrl Y |
-| One setting as the model says | The arrow at the end of its line | Delete, on its line |
+| One setting as the model says, or as its script does | The arrow at the end of its line | Delete, on its line |
 | All as opened, or as [the variant](#keeping-it-as-a-variant) was kept | The third button at the bottom of the panel | |
 | See the model as it was opened | `Before`, in the bar, held | B, held; Space or Enter held on `Before` |
 
@@ -579,8 +613,8 @@ or when something was said of the object itself. An object that holds a changed 
 it fainter, as in what a search finds. A material that is changed everywhere marks each of its parts.
 All that `Keep` writes counts, so a part that was hidden and a layer do.
 
-**At the foot of the panel**, `Not kept` says it, with how many parts are changed; pointing at it
-lists them, and the round arrow beside gives all back. What waits for a part that is not in the file
+**At the foot of the panel**, `Not kept` says it, with how many parts are changed and how many settings
+of the script; pointing at it lists them, and the round arrow beside gives all back. What waits for a part that is not in the file
 is not kept either, and is counted on none. What is only pointed at, a texture or a variant, is not
 said.
 

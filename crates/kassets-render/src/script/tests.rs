@@ -5,6 +5,7 @@ use std::fs;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
+use kassets_core::changes::Given as Value;
 use kassets_core::glam::Vec3;
 use tempfile::TempDir;
 
@@ -87,13 +88,15 @@ impl Bench {
     }
 
     fn ask(&self, name: &str) -> Result<Loaded, Unread> {
-        self.loader.ask(&self.folder, &self.path(name));
+        self.loader
+            .ask(&self.folder, &self.path(name), &With::default());
         self.answer()
     }
 
     /// Once something changed.
     fn ask_again(&self, name: &str) -> Result<Loaded, Unread> {
-        self.loader.ask_again(&self.folder, &self.path(name));
+        self.loader
+            .ask_again(&self.folder, &self.path(name), &With::default());
         self.answer()
     }
 
@@ -103,7 +106,8 @@ impl Bench {
 
     /// Asks for a script that never ends, until it runs.
     fn begin(&self, name: &str) {
-        self.loader.ask(&self.folder, &self.path(name));
+        self.loader
+            .ask(&self.folder, &self.path(name), &With::default());
         self.until_run_for(Who::Looked);
     }
 
@@ -158,7 +162,7 @@ fn nothing_runs_without_a_list_of_the_trusted_projects() {
     let bench = Bench::new(&[("a.luau", &a_box("1"))]);
     let how = How {
         who: Who::Looked,
-        detail: Detail::Fine,
+        with: &With::default(),
     };
     let (path, mut sources) = (bench.path("a.luau"), Sources::default());
     let read = Scripts::default().read(
@@ -222,7 +226,7 @@ fn a_script_above_the_opened_folder_is_followed_too() {
     fs::write(&path, a_box("require('../wide')")).unwrap();
     let folder = Folder::open(&below).unwrap();
     let ask = || {
-        bench.loader.ask_again(&folder, &path);
+        bench.loader.ask_again(&folder, &path, &With::default());
         bench.answer()
     };
     let Some(Unread::Untrusted(project)) = ask().err() else {
@@ -267,10 +271,6 @@ fn a_script_stopped_by_hand_stays_so() {
 #[test]
 fn a_small_picture_lets_the_model_that_is_looked_at_go_first() {
     let bench = Bench::trusted(&[("a.luau", ENDLESS), ("b.luau", &a_box("2"))]);
-    let small = How {
-        who: Who::Small,
-        detail: Detail::Light,
-    };
     let (scripts, folder) = (bench.scripts.clone(), bench.folder.clone());
     let path = bench.path("a.luau");
     // As a thumbnail asks: it is held as long as a model is read.
@@ -283,6 +283,10 @@ fn a_small_picture_lets_the_model_that_is_looked_at_go_first() {
             true
         };
         let limits = Limits::default();
+        let small = How {
+            who: Who::Small,
+            with: &With::default(),
+        };
         let read = scripts.read(&folder, &path, &limits, small, &mut sources, &go_on);
         read.is_none()
     });
@@ -291,6 +295,82 @@ fn a_small_picture_lets_the_model_that_is_looked_at_go_first() {
     assert_eq!(width(bench.ask("b.luau")), 2.0);
     drop(held);
     assert!(thread.join().unwrap(), "it was not given up");
+}
+
+/// What a trial says of the setting `width`.
+fn wide(width: f64) -> With {
+    let mut with = With::default();
+    (with.kept).put("width", Some(Value::Number(width)), &["width"]);
+    with
+}
+
+#[test]
+fn a_hand_sees_what_is_being_made_then_the_last_value() {
+    // Long enough for the hand to go on meanwhile.
+    let slow = "return ka.model({ version = 1, settings = { ka.length('width', 1, { min = 0.5, max = 9 }) },\n\
+                make = function(s)\n\
+                local sum = 0\n\
+                for i = 1, 20000000 do sum += i end\n\
+                return ka.part('top', { ka.box(s.width, 0.1, 1) })\n\
+                end })";
+    let bench = Bench::trusted(&[("a.luau", slow)]);
+    let path = bench.path("a.luau");
+    bench.begin("a.luau");
+    for width in [2.0, 3.0, 4.0] {
+        bench.loader.follow(&bench.folder, &path, &wide(width));
+        assert!(bench.loader.is_awaited());
+    }
+    assert_eq!(width(bench.answer()), 1.0);
+    let last = bench.answer();
+    let settings = |read: &Result<Loaded, Unread>| read.as_ref().unwrap().script.settings.clone();
+    assert_eq!(settings(&last)[0].value, Value::Number(4.0));
+    assert_eq!(width(last), 4.0);
+    assert!(!bench.loader.is_awaited());
+
+    // One that was seen comes back as it is.
+    let first = bench
+        .ask("a.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    bench.loader.follow(&bench.folder, &path, &wide(4.0));
+    assert_eq!(width(bench.answer()), 4.0);
+    let same = bench
+        .ask("a.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(same.prepared.id, first.prepared.id);
+}
+
+/// Where the time goes from a value to its model, of the chair of the project.
+#[test]
+fn the_chair_is_made_with_another_width() {
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/demo");
+    let texts = ["chair.luau", "caster.luau"].map(|name| {
+        let text = fs::read_to_string(demo.join(name)).unwrap();
+        (name, text)
+    });
+    let bench = Bench::trusted(&texts.each_ref().map(|(name, text)| (*name, &**text)));
+    fs::create_dir(bench.path("textures")).unwrap();
+    for texture in fs::read_dir(demo.join("textures")).unwrap() {
+        let texture = texture.unwrap();
+        let to = bench.path("textures").join(texture.file_name());
+        fs::copy(texture.path(), to).unwrap();
+    }
+    let path = bench.path("chair.luau");
+    for detail in [Detail::Fine, Detail::Light] {
+        for width in [0.52, 0.56, 0.6] {
+            let mut with = wide(width);
+            with.detail = detail;
+            let start = Instant::now();
+            bench.loader.follow(&bench.folder, &path, &with);
+            let loaded = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+            let whole = start.elapsed();
+            assert_eq!(loaded.script.with, with);
+            let took = loaded.script.took;
+            let rest = whole.saturating_sub(took.script + took.shapes);
+            println!(
+                "a width of the chair, {detail:?}: {whole:?}, of which {took:?}, and {rest:?} to prepare"
+            );
+        }
+    }
 }
 
 #[test]

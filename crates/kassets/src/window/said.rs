@@ -21,6 +21,7 @@ use kassets_script::{ScriptError, ScriptErrorKind};
 
 use super::card::Ready;
 use super::parts::Tree;
+use super::settings::Settings;
 use super::trials::Opened;
 use super::view::{ModelView, Retry, RunScripts};
 use crate::output::shown;
@@ -51,6 +52,8 @@ pub struct Model {
     pub ready: Ready,
     pub parts: Arc<Tree>,
     pub opened: Arc<Opened>,
+    /// Those of its script. None of them for a file.
+    pub settings: Arc<Settings>,
     pub notice: Option<Arc<Notice>>,
 }
 
@@ -91,6 +94,7 @@ impl Model {
             name,
             file,
             notice: notice.map(Arc::new),
+            settings: Arc::new(Settings::of(&loaded.script)),
             ready: Arc::new(loaded),
             parts: Arc::new(parts),
             opened: Arc::new(opened),
