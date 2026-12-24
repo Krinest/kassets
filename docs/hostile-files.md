@@ -30,7 +30,7 @@ means a file that is broken, or made to do harm.
 | Files of the [variants](variants.md) that are listed | 100,000 entries of their folder, 64 KiB of each | The search for textures sees as many. The name and the model are in the first lines |
 | A [variant](variants.md) that is opened | 8 MiB | The one of the changes |
 | A model that is numbered, a texture that is copied | None: they are read 64 KiB at a time | They are the user's own files, chosen by them |
-| What is read of a file of a [trial](changes.md#where-a-trial-is-kept) to list its model | 64 KiB | Far more than the longest path. A kibibyte is enough for most |
+| What is read of a file of a [trial](changes.md#where-a-trial-is-kept) to list its model and its variant | 64 KiB | Far more than the longest path. A kibibyte is enough for most |
 
 `Limits` holds those that a caller can change.
 

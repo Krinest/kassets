@@ -16,6 +16,7 @@ use super::{
     TextureFile, Tint, Worn,
 };
 use crate::Role;
+use crate::content::Number;
 use crate::toml_text::{self, Refused};
 
 /// The version written. It is raised when what is known here changes its meaning, and only then:
@@ -129,6 +130,13 @@ impl Unknown {
     /// The text under a key that whoever keeps the file put beside the changes.
     pub(crate) fn own(&self, key: &str) -> Option<&str> {
         self.document.get(key)?.as_str()
+    }
+
+    /// Whether nothing else than these keys would be written with it, without a change.
+    pub(crate) fn holds_only(&self, own: &[(&str, &str)]) -> bool {
+        let is_own = |key: &str| key == VERSION_KEY || own.iter().any(|(it, _)| *it == key);
+        let document = compose(&Changes::default(), self);
+        document.iter().all(|(key, _)| is_own(key))
     }
 }
 
@@ -252,31 +260,23 @@ pub fn write(changes: &Changes, unknown: &Unknown) -> Result<String, TextError> 
     in_limits(&compose(changes, unknown))
 }
 
-/// The same, with keys and texts of whoever keeps the file, each on one line and before all but the
-/// version. None when they would be alone: there is no change, nor anything that is not known.
-pub(crate) fn write_with(
-    changes: &Changes,
-    unknown: &Unknown,
-    own: [(&str, &str); 2],
-) -> Result<Option<String>, TextError> {
-    let document = compose(changes, unknown);
-    let keys = [VERSION_KEY, own[0].0, own[1].0];
-    if document.iter().all(|(key, _)| keys.contains(&key)) {
-        return Ok(None);
-    }
-    with_own(document, &own).map(Some)
+/// A number made from the changes alone: neither from how they were written, nor from what is not
+/// known beside them.
+pub(crate) fn number_of(changes: &Changes) -> String {
+    let mut number = Number::default();
+    let text = compose(changes, &Unknown::default()).to_string();
+    number.add(text.as_bytes());
+    number.digits()
 }
 
-/// The same, for a file that is there without a change too.
+/// The same as [`write`], with keys and texts of whoever keeps the file, each on one line and
+/// before all but the version.
 pub(crate) fn write_whole(
     changes: &Changes,
     unknown: &Unknown,
     own: &[(&str, &str)],
 ) -> Result<String, TextError> {
-    with_own(compose(changes, unknown), own)
-}
-
-fn with_own(mut document: DocumentMut, own: &[(&str, &str)]) -> Result<String, TextError> {
+    let mut document = compose(changes, unknown);
     let mut keys = vec![VERSION_KEY];
     for (key, text) in own {
         put(&mut document, key, Some(on_one_line(text)));
