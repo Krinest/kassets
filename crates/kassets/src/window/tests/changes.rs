@@ -70,13 +70,13 @@ fn click_row(row: usize, cx: &mut VisualTestContext) {
         found.is_some_and(|row| row.visible())
     });
     if !is_seen {
-        cx.simulate_resize(around(1200.0, 700.0));
+        cx.simulate_resize(around(1500.0, 700.0));
         settle(cx);
     }
     cx.update(|window, cx| window.click(("part", row), cx));
     settle(cx);
     if !is_seen {
-        cx.simulate_resize(around(1200.0, 400.0));
+        cx.simulate_resize(around(1500.0, 400.0));
         settle(cx);
     }
 }
@@ -311,6 +311,8 @@ fn the_colour_that_is_picked_is_the_one_that_is_drawn(cx: &mut TestAppContext) {
     click("part-tint", &mut window);
     type_in("part-tint-picker-hex-input", "#8a5a3c", &mut window);
     press("enter", &mut window);
+    // The model goes back to the middle.
+    click("parts-close", &mut window);
     let tint = Settings {
         tint: Some(Said::To(picked)),
         ..Settings::default()
@@ -356,7 +358,6 @@ fn the_changes_come_back_with_the_model(cx: &mut TestAppContext) {
         view.show(boxes(), cx);
     });
     settle(&mut cx);
-    press("2", &mut cx);
     assert_eq!(changes(&view, &cx), changed.0);
     assert_eq!(difference(&changed.1, &screen.picture()), 0.0);
 
@@ -688,7 +689,6 @@ fn before_shows_the_model_as_it_was_opened(cx: &mut TestAppContext) {
         view.show(boxes(), cx);
     });
     settle(&mut cx);
-    press("2", &mut cx);
     assert!(!is_opened(&screen));
     assert_eq!(changes(&view, &cx), tried);
 }
@@ -722,7 +722,7 @@ fn what_a_step_changes_is_chosen(cx: &mut TestAppContext) {
     click_at(ON_LEFT, Modifiers::none(), &mut cx);
     click("part-metal-track", &mut cx);
     // High enough for the whole list: no picture is looked at here.
-    cx.simulate_resize(around(1200.0, 700.0));
+    cx.simulate_resize(around(1500.0, 700.0));
     settle(&mut cx);
     click_row(RIGHT, &mut cx);
     click_id("part-undo", &mut cx);
