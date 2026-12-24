@@ -294,6 +294,11 @@ impl ModelView {
     }
 
     #[cfg(test)]
+    pub fn is_unfolded(&self) -> bool {
+        self.is_unfolded
+    }
+
+    #[cfg(test)]
     pub fn card(&self) -> Option<&Card> {
         self.card.as_ref()
     }

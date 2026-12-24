@@ -119,8 +119,8 @@ fn a_model_no_longer_wanted_is_given_up_half_way() {
     assert_eq!(asked.get(), 3);
 }
 
-/// The longest time a small work of the same device takes while `send` runs in another thread: what
-/// the window feels.
+/// The longest time the window stops while `send` runs in another thread. As it does for each image,
+/// it gives some work to the card, then takes for itself the lock of all that is on the device.
 fn longest_stop(gpu: &Gpu, send: impl FnOnce() + Send) -> Duration {
     let is_over = AtomicBool::new(false);
     thread::scope(|threads| {
@@ -130,9 +130,11 @@ fn longest_stop(gpu: &Gpu, send: impl FnOnce() + Send) -> Duration {
         });
         let mut longest = Duration::ZERO;
         while !is_over.load(Ordering::Relaxed) {
+            let shown = texture(gpu, 1, 1);
             let start = Instant::now();
             let encoder = gpu.device.create_command_encoder(&Default::default());
             gpu.queue.submit([encoder.finish()]);
+            shown.destroy();
             longest = longest.max(start.elapsed());
             thread::sleep(Duration::from_millis(1));
         }
@@ -144,24 +146,29 @@ fn longest_stop(gpu: &Gpu, send: impl FnOnce() + Send) -> Duration {
 #[test]
 fn the_window_does_not_wait_behind_a_large_picture() {
     let gpu = gpu();
-    let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
-    let prepared = prepared(4096);
-    let uploader = renderer.uploader();
-    let steps = longest_stop(&gpu, || {
-        let sent = uploader.upload(&prepared, Light::default(), &|| true);
-        assert!(sent.is_some_and(|sent| sent.is_ok()));
-    });
-    let texture = texture(&gpu, 4096, 4096);
-    let pixels = &prepared.pictures.last().unwrap().levels[0];
-    let whole = longest_stop(&gpu, || {
-        let layout = wgpu::TexelCopyBufferLayout {
+    let (side, layout) = (
+        4096,
+        wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(4096 * 4),
             rows_per_image: None,
-        };
-        let size = extent(4096, 4096);
-        (gpu.queue).write_texture(texture.as_image_copy(), pixels, layout, size);
-        gpu.queue.submit([]);
+        },
+    );
+    let pixels = noise(4096 * 4096 * 4);
+    let texture = texture(&gpu, side, side);
+    let steps = longest_stop(&gpu, || {
+        let mut steps = Steps::new(&gpu.device, &gpu.queue, &|| true).unwrap();
+        assert!(steps.level(&texture, 0, (side, side), &pixels).is_ok());
+        assert!(steps.go().is_ok());
+    });
+    let whole = longest_stop(&gpu, || {
+        let size = extent(side, side);
+        (gpu.queue).write_texture(texture.as_image_copy(), &pixels, layout, size);
+        let step = gpu.queue.submit([]);
+        let _ = gpu.device.poll(wgpu::PollType::Wait {
+            submission_index: step,
+            timeout: None,
+        });
     });
     // Not `eprintln!`, which a test that passes keeps for itself.
     let _ = writeln!(

@@ -508,6 +508,8 @@ fn only_the_last_choice_is_shown(cx: &mut TestAppContext) {
 fn a_slow_model_blocks_nothing(cx: &mut TestAppContext) {
     let (loader, reader) = reader();
     let mut bench = bench_with(loader, cx);
+    // One picture for a move and not twenty: they are slow without a card.
+    bench.cx.update(|_, cx| cx.set_reduce_motion(true));
     let folder = bench.folder("opened", &["a.glb", "b.glb", "c.glb"]);
     bench.open(&folder);
     reader.begins("a");
@@ -633,6 +635,8 @@ fn the_memory_of_the_models_seen_is_bounded(cx: &mut TestAppContext) {
 fn a_model_chosen_again_does_not_blink(cx: &mut TestAppContext) {
     let (loader, reader) = reader();
     let mut bench = bench_with(loader, cx);
+    // One picture for a move and not twenty: they are slow without a card.
+    bench.cx.update(|_, cx| cx.set_reduce_motion(true));
     let folder = bench.folder("opened", &["a.glb", "b.glb"]);
     reader.open("a", End::Give);
     bench.open(&folder);
@@ -727,7 +731,8 @@ fn a_model_without_its_textures_is_shown_and_says_so(cx: &mut TestAppContext) {
     // What is done on it is not done on the picture.
     let draws = bench.draws();
     bench.click("notice");
-    assert!(bench.sees("notice-lines"));
+    let is_unfolded = |library: &Library, cx: &App| library.view.read(cx).is_unfolded();
+    assert!(bench.library.read_with(&bench.cx, is_unfolded));
     assert_eq!(bench.draws(), draws);
 }
 

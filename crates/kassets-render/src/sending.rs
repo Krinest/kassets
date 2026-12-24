@@ -5,7 +5,8 @@
 //! in memory of our own, without any lock. Then the card is waited for between two steps, so that it
 //! never has more than one of them to do before a picture of the window.
 
-use std::mem;
+use std::time::Duration;
+use std::{mem, thread};
 
 use crate::Error;
 use crate::gpu::with_memory;
@@ -13,6 +14,9 @@ use crate::offscreen::extent;
 
 /// What a step sends: about a millisecond of the card.
 pub(crate) const STEP: usize = 8 << 20;
+
+/// Between two questions to the card.
+const PAUSE: Duration = Duration::from_micros(300);
 
 /// Where the rows of a texture start in a buffer. A multiple of what every other copy needs.
 const ROW: usize = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as usize;
@@ -160,12 +164,22 @@ impl<'a> Steps<'a> {
     }
 }
 
-/// Waits until the card has done something. A lost device has nothing more to do.
+/// Waits until the card has done a step. A lost device has nothing more to do.
+///
+/// The step is asked for again and again rather than waited for: `Device::poll` holds a lock as long
+/// as it waits, and the window needs that lock to put its image on the screen.
 pub(crate) fn wait(device: &wgpu::Device, step: Option<wgpu::SubmissionIndex>) {
-    let _ = device.poll(wgpu::PollType::Wait {
-        submission_index: step,
-        timeout: None,
-    });
+    let Some(step) = step else { return };
+    let is_done = || {
+        let answer = device.poll(wgpu::PollType::Wait {
+            submission_index: Some(step.clone()),
+            timeout: Some(Duration::ZERO),
+        });
+        !matches!(answer, Err(wgpu::PollError::Timeout))
+    };
+    while !is_done() {
+        thread::sleep(PAUSE);
+    }
 }
 
 #[cfg(test)]

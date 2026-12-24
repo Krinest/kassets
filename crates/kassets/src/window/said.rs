@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
-    Button, Disclosure, EmptyState, Icon, ProgressRing, Type, enter, icon, palette, space,
+    Button, EmptyState, Icon, ProgressRing, Type, Unfolding, enter, icon, palette, space,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    App, Context, InteractiveElement, IntoElement, ParentElement, SharedString,
+    App, Context, InteractiveElement, IntoElement, ParentElement, Pixels, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, div, px,
 };
 use kassets_core::facts::Facts;
@@ -22,6 +22,9 @@ use crate::output::shown;
 
 /// The lines of a notice. `ka inspect` lists everything.
 const MOST_LINES: usize = 40;
+
+/// The width of a notice: a path is rarely longer.
+const NOTICE: Pixels = px(320.0);
 
 /// A model that was read, and how it is named to the user.
 #[derive(Clone)]
@@ -272,26 +275,29 @@ pub fn notice(
         .max_h(px(240.0))
         .overflow_y_scroll()
         .children(paths)
-        .children(sentences)
-        .test_support();
-    let line = Disclosure::new("notice", notice.title.clone(), is_open)
-        .body(body)
-        .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| view.unfold(is_open, cx)));
-    let card = floating(cx)
-        .items_start()
-        .max_w(px(420.0))
-        .px(px(11.0))
-        .py(px(7.0))
-        // What is done on it is not done on the picture.
-        .occlude()
+        .children(sentences);
+    let title = div()
+        .flex()
+        .items_center()
+        .gap(space::SM)
         .child(
             icon(Icon::Warning)
                 .flex_none()
-                .mt(px(2.0))
                 .size(px(13.0))
                 .text_color(colors.wait),
         )
-        .child(div().min_w_0().child(line));
+        .child(notice.title.clone());
+    let lines = Unfolding::new("notice", is_open)
+        .label(notice.title.clone())
+        .line(title)
+        .body(body.pr(space::SM))
+        .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| view.unfold(is_open, cx)));
+    let card = floating(cx)
+        .w(NOTICE)
+        .p(px(3.0))
+        // What is done on it is not done on the picture.
+        .occlude()
+        .child(lines);
     div()
         .absolute()
         .top(space::MD)

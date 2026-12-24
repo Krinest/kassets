@@ -224,10 +224,13 @@ impl Card {
             return Ok(Duration::ZERO);
         }
         // The card is waited for only when it is measured.
-        let given = Instant::now();
+        let (given, held) = (Instant::now(), start.elapsed().as_secs_f64() * 1e3);
         let _ = (self.shared.device()).poll(wgpu::PollType::wait_indefinitely());
         let time = start.elapsed().as_secs_f64() * 1e3;
-        let what = format!("{} x {} in {time:.2} ms", size.0, size.1);
+        let what = format!(
+            "{} x {} in {time:.2} ms, {held:.2} of them in the interface",
+            size.0, size.1
+        );
         message_line("picture", None, None, &what);
         Ok(given.elapsed())
     }

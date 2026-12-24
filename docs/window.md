@@ -46,7 +46,8 @@ The digits of a French keyboard work without Shift, but for 6, whose key is the 
 
 With `KASSETS_TIMES=1` in the environment, the window writes on the error output:
 
-- `picture: 1960 x 1508 in 4.10 ms`: a picture of the model, once the card has drawn it;
+- `picture: 1960 x 1508 in 4.10 ms, 0.60 of them in the interface`: a picture of the model, once the
+  card has drawn it, and the part of that time that the thread of the window gave to it;
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.

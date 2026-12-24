@@ -30,6 +30,7 @@ pub struct Scene {
     pub(crate) ground: f32,
     pub(crate) lighting: Lighting,
     device: wgpu::Device,
+    queue: wgpu::Queue,
     /// The bytes it takes on the card.
     pub memory: u64,
     /// What this device could not take as it is.
@@ -214,6 +215,7 @@ impl Scene {
             ground,
             lighting,
             device: device.clone(),
+            queue: queue.clone(),
             memory,
             findings,
         })
@@ -222,7 +224,8 @@ impl Scene {
     /// Lets go of it once the card has no more use for it. It takes time, and then the card gets its
     /// memory back here: not a thing to do in the thread of a window.
     pub fn free(self) {
-        wait(&self.device, None);
+        // After all that was asked with it.
+        wait(&self.device, self.queue.submit([]));
     }
 }
 
