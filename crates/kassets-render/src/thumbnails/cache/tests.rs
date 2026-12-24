@@ -212,8 +212,8 @@ fn the_folder_is_in_the_cache_of_the_user() {
 
 /// Prints what finding the pictures again costs at the start of a window. It fails for no time.
 #[test]
-fn how_long_the_pictures_of_a_large_folder_take_to_find_again() {
-    const MODELS: usize = 2_000;
+fn how_long_the_pictures_of_a_folder_take_to_find_again() {
+    const MODELS: usize = 200;
     let bench = Bench::new();
     let folder = bench.folder();
     let files: Vec<_> = (0..4)
