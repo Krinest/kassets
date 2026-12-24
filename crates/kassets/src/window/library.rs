@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use async_channel::Receiver;
-use gpui_design_system::motion::{Motion, PANEL};
+use gpui_design_system::motion::{HOVER, Motion, PANEL};
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
     Button, EmptyState, Icon, ListRow, PulsingLabel, Skeleton, Type, icon, meta, palette, presence,
-    pressable, tipped,
+    pressable, tint, tipped,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -504,8 +504,8 @@ impl Library {
             div().children(ghosts).into_any_element()
         } else {
             self.animate_arrivals(window, cx);
-            let rows = cx.processor(|this, range: Range<usize>, _, cx| {
-                let rows = range.filter_map(|index| this.row(index, cx));
+            let rows = cx.processor(|this, range: Range<usize>, window, cx| {
+                let rows = range.filter_map(|index| this.row(index, window, cx));
                 rows.collect::<Vec<_>>()
             });
             let library = cx.weak_entity();
@@ -627,7 +627,12 @@ impl Library {
         }
     }
 
-    fn row(&mut self, index: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn row(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         #[cfg(test)]
         {
             self.built += 1;
@@ -639,11 +644,20 @@ impl Library {
             Mark::Unreadable => colors.fail,
             Mark::Incomplete => colors.wait,
         });
+        // The letters that are found stand out from the rest of the name.
+        let ink = match self.rows.query() {
+            Some(_) => colors.mute,
+            None => colors.text,
+        };
+        let ink = tint("name-ink", ink, HOVER, window, cx);
         let id = SharedString::from(format!("model-{}", place.path.to_string_lossy()));
         let element = ListRow::new(id, row.name.clone())
             // Without a mark, the name starts where the row does.
             .leading_wide(div())
-            .decorate(|element| element.h(px(ROW)).py(px(0.0)).pl(px(0.0)))
+            .decorate(move |element| {
+                let element = element.h(px(ROW)).py(px(0.0)).pl(px(0.0));
+                element.text_color(ink)
+            })
             .when_some(row.folder.clone(), ListRow::line)
             .when_some(self.rows.query(), |element, query| {
                 element.pieces(pieces(&row.name, &query.marks(&row.name)))
