@@ -177,7 +177,7 @@ fn the_chosen_row_stays_in_sight_when_the_list_gets_lower(cx: &mut TestAppContex
         })
     };
     // The whole list is there, and the last row is chosen.
-    cx.simulate_resize(around(1500.0, 560.0));
+    cx.simulate_resize(around(1500.0, 610.0));
     press("p", &mut cx);
     cx.update(|window, cx| window.click(("part", RIGHT), cx));
     settle(&mut cx);

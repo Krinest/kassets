@@ -75,6 +75,10 @@ impl Panel {
         }
     }
 
+    pub fn is_open(&self) -> bool {
+        self.is_open
+    }
+
     /// Whether the keyboard is on its search.
     pub fn is_typed(&self, window: &Window, cx: &App) -> bool {
         self.input.focus_handle(cx).contains_focused(window, cx)
@@ -240,7 +244,7 @@ impl ModelView {
         let on = self.parts.on();
         let row = on.and_then(|on| self.parts.rows().iter().position(|part| *part == on));
         self.panel.keep_in_sight(row);
-        let chosen = self.chosen_part(cx);
+        let chosen = self.chosen_part(window, cx);
         let panel = div()
             .id("parts-panel")
             .absolute()
@@ -265,6 +269,7 @@ impl ModelView {
                     .children(self.no_part_found(cx)),
             )
             .child(presence("part-chosen", is_chosen, chosen))
+            .child(self.panel_foot(cx))
             .test_support();
         Some(panel.into_any_element())
     }
@@ -426,7 +431,7 @@ impl ModelView {
     }
 
     /// What is chosen: its name, where it is and what it is made of, then what changes it.
-    fn chosen_part(&self, cx: &mut Context<Self>) -> Div {
+    fn chosen_part(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let said = self.panel.said.clone();
         let line = |text: Div| {
@@ -493,6 +498,6 @@ impl ModelView {
             .border_color(colors.line)
             .ui_text()
             .child(head)
-            .children(self.part_controls(cx))
+            .children(self.part_controls(window, cx))
     }
 }

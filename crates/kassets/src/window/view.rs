@@ -1,6 +1,7 @@
 //! The view of a model: its picture, the panel of its parts and the bar under it.
 
 mod changing;
+mod history;
 mod panel;
 
 use std::mem;
@@ -32,6 +33,7 @@ use super::tabs::{Id, LIBRARY};
 use super::trials::Trials;
 use crate::output::message_line;
 use changing::Changing;
+use history::Comparing;
 use panel::Panel;
 
 /// A model that comes sooner is not said to be coming: nothing blinks.
@@ -95,6 +97,8 @@ pub struct ModelView {
     pub trials: Trials,
     panel: Panel,
     changing: Changing,
+    /// The model is seen as it was opened, as long as something holds it.
+    comparing: Comparing,
     /// The last click, until the card is asked what is under it.
     click: Option<Click>,
     /// The one that was asked about: the camera of the user, then what the picture was drawn with.
@@ -142,6 +146,13 @@ impl ModelView {
             // The view may be closed.
             let _ = view.update(cx, Self::start_again);
         });
+        // A key that is let go once the window is not there is never heard of.
+        cx.observe_window_activation(window, |view, window, cx| {
+            if !window.is_window_active() {
+                view.let_go_of_b(cx);
+            }
+        })
+        .detach();
         Self {
             current,
             shown: None,
@@ -162,6 +173,7 @@ impl ModelView {
             trials: Trials::default(),
             panel: Panel::new(window, cx),
             changing: Changing::new(cx),
+            comparing: Comparing::new(cx),
             click: None,
             asked: None,
             outlined: (Vec::new(), 0.0),
@@ -347,6 +359,7 @@ impl ModelView {
         self.is_gone = false;
         self.parts = Parts::default();
         self.trials.leave();
+        self.comparing.release();
         self.outlined.0.clear();
         self.pointed.0.clear();
         self.click = None;
@@ -397,6 +410,7 @@ impl ModelView {
             }
             self.parts.show(model.parts.clone(), before.is_some());
             (self.trials).show(&model.file, &model.opened, &model.parts);
+            self.comparing.release();
             self.outlined.0 = self.parts.pieces();
             self.pointed.0.clear();
             self.changing.pointed = None;
@@ -554,6 +568,9 @@ impl ModelView {
         if self.is_typed(window, cx) {
             return;
         }
+        if self.before_key(event, window, cx) {
+            return cx.stop_propagation();
+        }
         if let Some(act) = controls::of_key(&event.keystroke) {
             cx.stop_propagation();
             self.act(act, cx);
@@ -671,7 +688,11 @@ impl ModelView {
         if !card.has(id) {
             return;
         }
-        if let Some(looks) = self.trials.looks() {
+        let looks = match self.comparing.is_on() {
+            true => self.trials.as_opened(),
+            false => self.trials.looks(),
+        };
+        if let Some(looks) = looks {
             card.wear(id, looks);
         }
 
@@ -765,8 +786,14 @@ impl Render for ModelView {
         self.outlined.1 = fade("outlined", is_outlined, HOVER, window, cx);
         let is_pointed = self.point(window);
         self.pointed.1 = fade("pointed", is_pointed, HOVER, window, cx);
+        self.compare(window, cx);
+        // Nothing is around what is compared.
+        if self.comparing.is_on() {
+            (self.outlined.1, self.pointed.1) = (0.0, 0.0);
+        }
         let hidden = self.all_hidden(window, cx);
         let panel = self.panel(window, cx);
+        let before = self.before_button(window, cx);
         let prepare = {
             let view = view.clone();
             move |bounds, window: &mut Window, cx: &mut App| {
@@ -855,12 +882,13 @@ impl Render for ModelView {
             .bg(colors.bg)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
+            .on_key_up(cx.listener(Self::key_up))
             .child(picture)
             .child(bar(
                 &view,
                 (self.tab, &self.pose),
                 &self.fields,
-                self.shown.is_some(),
+                (self.shown.is_some(), before),
                 self.folded(),
                 window,
                 cx,

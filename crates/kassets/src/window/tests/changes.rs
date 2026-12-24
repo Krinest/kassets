@@ -2,12 +2,14 @@
 
 use std::fs;
 
+use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
+
 use kassets_core::changes::{Changes, Said, Setting, Settings, Share, Target, Tint};
 use kassets_core::model::Material;
 use tempfile::TempDir;
 
 use super::super::parts::Tree;
-use super::super::trials::{Change, Trials, Values};
+use super::super::trials::{Change, Trials, Values, Way};
 use super::parts::*;
 use super::*;
 
@@ -60,9 +62,23 @@ fn moved(one: &Picture, other: &Picture) -> Vec<usize> {
     moved.map(|(at, _)| at).collect()
 }
 
+/// The list of a picture as low as these keeps few rows: one that is out of it is clicked in a
+/// higher window, which then takes its size back.
 fn click_row(row: usize, cx: &mut VisualTestContext) {
+    let is_seen = cx.update(|window, _| {
+        let found = window.try_find(("part", row));
+        found.is_some_and(|row| row.visible())
+    });
+    if !is_seen {
+        cx.simulate_resize(around(1500.0, 700.0));
+        settle(cx);
+    }
     cx.update(|window, cx| window.click(("part", row), cx));
     settle(cx);
+    if !is_seen {
+        cx.simulate_resize(around(1500.0, 400.0));
+        settle(cx);
+    }
 }
 
 fn ctrl() -> Modifiers {
@@ -195,7 +211,7 @@ fn a_hidden_part_is_found_again(cx: &mut TestAppContext) {
     // One step brings them both back, and the same key shows what is chosen.
     let is_undone = view.update(&mut cx, |view, cx| {
         cx.notify();
-        view.trials.undo()
+        view.trials.travel(Way::Undo).is_some()
     });
     settle(&mut cx);
     assert!(is_undone);
@@ -252,9 +268,9 @@ fn a_change_is_seen_at_the_next_image(cx: &mut TestAppContext) {
     // All of it is one step.
     let undone = view.update(&mut cx, |view, _| {
         (
-            view.trials.undo(),
+            view.trials.travel(Way::Undo).is_some(),
             view.trials.changes(),
-            view.trials.undo(),
+            view.trials.travel(Way::Undo).is_some(),
         )
     });
     assert_eq!(undone, (true, Changes::default(), false));
@@ -480,7 +496,7 @@ fn a_gesture_that_is_given_up_leaves_nothing() {
     assert!(!trials.changes().is_empty());
     trials.change(Change::GivenUp, targets);
     assert!(trials.changes().is_empty());
-    assert!(!trials.undo());
+    assert!(trials.travel(Way::Undo).is_none());
 
     // What was chosen since is not changed by what began before, and another control is another
     // step.
@@ -490,5 +506,255 @@ fn a_gesture_that_is_given_up_leaves_nothing() {
     let changes = trials.changes();
     assert!(changes.get(&wood_of("frame/left")).tint.is_some());
     assert_eq!(changes.get(&wood_of("frame/right")).tint, None);
-    assert!(trials.undo() && trials.undo() && !trials.undo());
+    let mut undo = || trials.travel(Way::Undo).is_some();
+    assert!(undo() && undo() && !undo());
+}
+
+fn click_id(id: &'static str, cx: &mut VisualTestContext) {
+    assert!(has(id, cx), "no {id}");
+    click(id, cx);
+}
+
+fn line_of(id: &'static str, cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    let found = cx.update(|window, _| window.try_find(id));
+    found.expect("it is there").bounds()
+}
+
+#[gpui_kit::test]
+fn one_gesture_is_one_step(cx: &mut TestAppContext) {
+    let (_, view, mut cx) = open_boxes(cx);
+    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    let line = line_of("part-metal-track", &mut cx);
+    let none = Modifiers::none();
+    cx.simulate_mouse_move(line.center(), None, none);
+    cx.simulate_mouse_down(line.center(), MouseButton::Left, none);
+    settle(&mut cx);
+    // Several images while it is held: it is one gesture all the same.
+    for step in 1..=5 {
+        let to = line.center() + point(px(4.0 * step as f32), px(0.0));
+        cx.simulate_mouse_move(to, MouseButton::Left, none);
+        settle(&mut cx);
+    }
+    let end = line.center() + point(px(20.0), px(0.0));
+    cx.simulate_mouse_up(end, MouseButton::Left, none);
+    settle(&mut cx);
+    assert!(!changes(&view, &cx).is_empty());
+
+    click_id("part-undo", &mut cx);
+    assert!(changes(&view, &cx).is_empty());
+    let history = view.read_with(&cx, |view, _| view.trials.history());
+    assert!(!history.can_undo && history.can_redo);
+}
+
+#[gpui_kit::test]
+fn an_undone_change_is_done_again(cx: &mut TestAppContext) {
+    let (screen, view, mut cx) = open_boxes(cx);
+    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click("part-metal-track", &mut cx);
+    let changed = (changes(&view, &cx), screen.picture());
+    click_id("part-undo", &mut cx);
+    assert!(changes(&view, &cx).is_empty());
+    click_id("part-redo", &mut cx);
+    assert_eq!(changes(&view, &cx), changed.0);
+    assert_eq!(difference(&changed.1, &screen.picture()), 0.0);
+
+    // Until something else is changed.
+    click_id("part-undo", &mut cx);
+    click("part-roughness-track", &mut cx);
+    let other = changes(&view, &cx);
+    let history = view.read_with(&cx, |view, _| view.trials.history());
+    assert!(!history.can_redo);
+    let redone = view.update(&mut cx, |view, _| view.trials.travel(Way::Redo));
+    assert_eq!(redone, None);
+    assert_eq!(changes(&view, &cx), other);
+}
+
+#[gpui_kit::test]
+fn one_setting_goes_back_alone(cx: &mut TestAppContext) {
+    let (_, view, mut cx) = open_boxes(cx);
+    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    assert!(!has("part-metal-back", &mut cx));
+    let line = line_of("part-metal-track", &mut cx);
+    click("part-roughness-track", &mut cx);
+    click("part-metal-track", &mut cx);
+    // The arrows came, and nothing moved for them.
+    assert_eq!(line_of("part-metal-track", &mut cx), line);
+    assert!(!has("part-tint-back", &mut cx));
+
+    click_id("part-roughness-back", &mut cx);
+    assert!(!has("part-roughness-back", &mut cx));
+    let expected = of([(wood_of("frame/left"), is_metal())]);
+    assert_eq!(changes(&view, &cx), expected);
+    // It is a step like the others.
+    click_id("part-undo", &mut cx);
+    assert!(has("part-roughness-back", &mut cx));
+
+    // Of a material taken everywhere, it puts all of them back.
+    press("m", &mut cx);
+    click("part-metal-track", &mut cx);
+    click_id("part-metal-back", &mut cx);
+    let said = changes(&view, &cx);
+    assert!(said.iter().all(|(_, settings)| settings.metallic.is_none()));
+
+    // One part of it is as the model says, whatever is said of its material.
+    click("part-metal-track", &mut cx);
+    click_row(LEFT_WOOD, &mut cx);
+    click_id("part-metal-back", &mut cx);
+    assert!(!has("part-metal-back", &mut cx));
+    let said = changes(&view, &cx);
+    let as_opened = Some(Said::AsOpened);
+    assert_eq!(said.get(&wood_of("frame/left")).metallic, as_opened);
+    assert_eq!(
+        said.get(&Target::Material("Wood".into())).metallic,
+        Some(half())
+    );
+
+    // Delete on its line does what the arrow does.
+    click_row(RIGHT, &mut cx);
+    assert!(values(&view, &cx).metallic.is_changed);
+    click("part-metal-track", &mut cx);
+    press("delete", &mut cx);
+    assert!(!values(&view, &cx).metallic.is_changed);
+}
+
+fn key_b(is_down: bool, cx: &mut VisualTestContext) {
+    let keystroke = Keystroke::parse("b").unwrap();
+    match is_down {
+        true => cx.simulate_event(KeyDownEvent {
+            keystroke,
+            is_held: false,
+            prefer_character_input: false,
+        }),
+        false => cx.simulate_event(KeyUpEvent { keystroke }),
+    }
+    settle(cx);
+}
+
+#[gpui_kit::test]
+fn before_shows_the_model_as_it_was_opened(cx: &mut TestAppContext) {
+    let (screen, view, mut cx) = open_boxes(cx);
+    let opened = screen.picture();
+    let is_opened = |screen: &Screen| difference(&opened, &screen.picture()) == 0.0;
+    assert!(!has("before", &mut cx));
+    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click("part-metal-track", &mut cx);
+    press("h", &mut cx);
+    click_at(ON_RIGHT, Modifiers::none(), &mut cx);
+    let changed = screen.picture();
+    let tried = changes(&view, &cx);
+    let history = view.read_with(&cx, |view, _| view.trials.history());
+    let counts = |cx: &VisualTestContext| view.read_with(cx, |view, _| view.card().unwrap().counts);
+    let [sent, worn] = counts(&cx);
+
+    // The hidden part is there again, and nothing is around what is chosen.
+    key_b(true, &mut cx);
+    assert!(is_opened(&screen));
+    assert_eq!(counts(&cx), [sent, worn + 1]);
+    key_b(false, &mut cx);
+    assert_eq!(difference(&changed, &screen.picture()), 0.0);
+    assert_eq!(changes(&view, &cx), tried);
+    assert_eq!(
+        view.read_with(&cx, |view, _| view.trials.history()),
+        history
+    );
+
+    // The button, by the pointer, let go beside it.
+    let button = line_of("before", &mut cx).center();
+    let none = Modifiers::none();
+    cx.simulate_mouse_move(button, None, none);
+    cx.simulate_mouse_down(button, MouseButton::Left, none);
+    settle(&mut cx);
+    assert!(is_opened(&screen));
+    cx.simulate_mouse_up(at(10.0, 10.0), MouseButton::Left, none);
+    settle(&mut cx);
+    assert!(!is_opened(&screen));
+
+    // The window loses the focus: the release is not heard.
+    cx.update(|window, _| window.activate_window());
+    settle(&mut cx);
+    key_b(true, &mut cx);
+    assert!(is_opened(&screen));
+    cx.deactivate_window();
+    settle(&mut cx);
+    assert!(!is_opened(&screen));
+
+    // Another model is shown, then this one again.
+    cx.update(|window, _| window.activate_window());
+    settle(&mut cx);
+    key_b(true, &mut cx);
+    view.update(&mut cx, |view, cx| view.show(named(chair()), cx));
+    settle(&mut cx);
+    view.update(&mut cx, |view, cx| {
+        view.expect_another();
+        view.show(boxes(), cx);
+    });
+    settle(&mut cx);
+    assert!(!is_opened(&screen));
+    assert_eq!(changes(&view, &cx), tried);
+}
+
+#[gpui_kit::test]
+fn all_as_opened_can_be_undone(cx: &mut TestAppContext) {
+    let (screen, view, mut cx) = open_boxes(cx);
+    let opened = screen.picture();
+    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click("part-metal-track", &mut cx);
+    press("h", &mut cx);
+    click_at(ON_RIGHT, Modifiers::none(), &mut cx);
+    click("part-roughness-track", &mut cx);
+    let tried = changes(&view, &cx);
+
+    click_id("part-all", &mut cx);
+    assert!(changes(&view, &cx).is_empty());
+    assert_eq!(hidden_count(&view, &cx), 0);
+    // Beside the model: nothing is chosen, and nothing is outlined.
+    click_at((20.0, 20.0), Modifiers::none(), &mut cx);
+    assert_eq!(difference(&opened, &screen.picture()), 0.0);
+
+    click_id("part-undo", &mut cx);
+    assert_eq!(changes(&view, &cx), tried);
+    assert_eq!(hidden_count(&view, &cx), 1);
+}
+
+#[gpui_kit::test]
+fn what_a_step_changes_is_chosen(cx: &mut TestAppContext) {
+    let (_, view, mut cx) = open_boxes(cx);
+    click_at(ON_LEFT, Modifiers::none(), &mut cx);
+    click("part-metal-track", &mut cx);
+    // High enough for the whole list: no picture is looked at here.
+    cx.simulate_resize(around(1500.0, 700.0));
+    settle(&mut cx);
+    click_row(RIGHT, &mut cx);
+    click_id("part-undo", &mut cx);
+    assert_eq!(chosen(&view, &cx), [LEFT_WOOD]);
+
+    // What shows it already stays as it is.
+    click_row(0, &mut cx);
+    click_id("part-redo", &mut cx);
+    assert_eq!(chosen(&view, &cx), [0]);
+
+    // A material everywhere.
+    click_row(RIGHT, &mut cx);
+    press("m", &mut cx);
+    click("part-roughness-track", &mut cx);
+    click_row(CORE, &mut cx);
+    click_id("part-undo", &mut cx);
+    assert_eq!(chosen(&view, &cx).len(), 2);
+    assert!(!has("part-everywhere", &mut cx));
+}
+
+#[test]
+fn undoing_ends_the_gesture_under_way() {
+    let (mut trials, _) = tried(false);
+    let targets = || vec![wood_of("frame/left")];
+    trials.change(Change::Going(Setting::Metallic(half())), targets);
+    assert!(trials.history().can_undo);
+    assert!(trials.travel(Way::Undo).is_some());
+    assert!(trials.changes().is_empty());
+
+    // What the hand says next is another gesture, and one step.
+    trials.change(Change::Done(Setting::Metallic(half())), targets);
+    assert_eq!(trials.changes(), of([(wood_of("frame/left"), is_metal())]));
+    assert!(trials.travel(Way::Undo).is_some());
+    assert!(trials.travel(Way::Undo).is_none());
 }

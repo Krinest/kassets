@@ -374,6 +374,32 @@ hidden.
 judged with a white line around it. It comes back with the pointer in the picture, or with another
 choice.
 
+## Taking it back
+
+| | Mouse | Keys |
+|---|---|---|
+| Undo, redo | The two arrows at the bottom of the panel | Ctrl Z; Ctrl Shift Z or Ctrl Y |
+| One setting as the model says | The arrow at the end of its line | Delete, on its line |
+| All as opened | The third button at the bottom of the panel | |
+| See the model as it was opened | `Before`, in the bar, held | B, held; Space or Enter held on `Before` |
+
+**One gesture is one step**, from the press to the release, whatever it says on the way. Each model has
+its history, which stays as long as the folder is open. A step that is taken back while the hand is
+still on a control ends the gesture first. What is done again stays so until something else is
+changed. All as opened is one step like another, and asks nothing.
+
+The keys are for the history while the panel is open, or in the tab of a model, once something was
+tried on it; else they are for [the categories](#the-categories). In a field they are for its text.
+What a step changes is chosen, when the panel is open and the choice does not show all of it.
+
+**The arrow of a setting** is there once it is not as the model says, for what is chosen: with several
+parts, or a material everywhere, it puts all of them back. One part of a material that was changed
+everywhere goes back alone. Its place is kept without it, so nothing moves when it comes.
+
+**`Before`** is there once the model is not as it was opened. Nothing is changed by it: what is hidden
+is seen again as long as it is held, without the outline, and with no fade between the two. It lets go
+when the window loses the focus or another model is shown.
+
 What is changed stays with its model as long as the folder is open: another model can be looked at
 meanwhile. When the file is saved by another tool, each change finds its part by its names.
 
