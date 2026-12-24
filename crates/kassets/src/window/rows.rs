@@ -18,6 +18,7 @@ pub struct Place {
     pub path: PathBuf,
 }
 
+#[derive(Clone)]
 pub struct Row {
     pub place: Place,
     /// The file without its extension.
@@ -113,14 +114,11 @@ impl Rows {
         self.marks.get(&place.path).copied()
     }
 
-    /// Marks the chosen one, or takes its mark away. Whether something changed.
-    pub fn set_mark(&mut self, mark: Option<Mark>) -> bool {
-        let Some(place) = &self.chosen else {
-            return false;
-        };
+    /// Marks a model, or takes its mark away. Whether something changed.
+    pub fn set_mark(&mut self, path: PathBuf, mark: Option<Mark>) -> bool {
         let before = match mark {
-            Some(mark) => self.marks.insert(place.path.clone(), mark),
-            None => self.marks.remove(&place.path),
+            Some(mark) => self.marks.insert(path, mark),
+            None => self.marks.remove(&path),
         };
         before != mark
     }

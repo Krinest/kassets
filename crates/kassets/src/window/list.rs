@@ -36,7 +36,15 @@ struct Glide {
     at: f32,
 }
 
-type OnChoose = Box<dyn Fn(usize, &mut Window, &mut App)>;
+/// What the keys ask for.
+pub enum Asked {
+    /// Another row is chosen.
+    Choose(usize),
+    /// The chosen one is opened.
+    Open,
+}
+
+type OnAsk = Box<dyn Fn(Asked, &mut Window, &mut App)>;
 
 impl LongList {
     pub fn new(id: &'static str, label: &'static str, cx: &App) -> Self {
@@ -133,7 +141,7 @@ impl LongList {
         count: usize,
         chosen: Option<usize>,
         rows: impl Fn(Range<usize>, &mut Window, &mut App) -> Vec<AnyElement> + 'static,
-        on_choose: OnChoose,
+        on_ask: OnAsk,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
@@ -185,12 +193,16 @@ impl LongList {
             if count == 0 || event.keystroke.modifiers.modified() {
                 return;
             }
+            if event.keystroke.key == "enter" && chosen.is_some() {
+                cx.stop_propagation();
+                return on_ask(Asked::Open, window, cx);
+            }
             let Some(to) = asked(&event.keystroke.key, chosen, count, page) else {
                 return;
             };
             cx.stop_propagation();
             if chosen != Some(to) {
-                on_choose(to, window, cx);
+                on_ask(Asked::Choose(to), window, cx);
             }
         };
         div()
