@@ -1,11 +1,12 @@
-//! The column at the left of the list: every model, the categories with their counts, and what has
-//! no shape. One of them is chosen, and the list is about it. The categories are changed here: they
-//! take the models that are dropped on them, go one into another, and are renamed in place. What
-//! they are is said by [`Shelf`](super::shelf::Shelf), and every change goes through `filing`.
+//! The column at the left of the list: every model, the favourites, the categories with their counts,
+//! and what has no shape. One of them is chosen, and the list is about it. The categories are changed
+//! here: they take the models that are dropped on them, go one into another, and are renamed in
+//! place. What they are is said by [`Shelf`](super::shelf::Shelf), and every change goes through
+//! `filing`.
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use gpui_design_system::motion::{HOVER, PANEL};
@@ -35,6 +36,7 @@ const GAP: f32 = 12.0;
 const PLACE: f32 = 36.0;
 
 const NEW: &str = "New category";
+const FAVOURITES: &str = "Favourites";
 const ANIMATIONS: &str = "Animations";
 
 /// What can be chosen in the column. Those that are no categories have their own.
@@ -42,6 +44,7 @@ const ANIMATIONS: &str = "Animations";
 pub enum Entry {
     #[default]
     All,
+    Favourites,
     /// By its id, which it keeps under another name.
     Category(usize),
     /// The files without a shape. Nothing is dropped there.
@@ -132,7 +135,7 @@ impl Library {
     pub fn chosen_category(&self) -> Option<&str> {
         match self.column.chosen {
             Entry::Category(id) => self.filing.shelf.get(id).map(|kind| kind.name.as_str()),
-            Entry::All | Entry::Animations => self.column.awaited.as_deref(),
+            Entry::All | Entry::Favourites | Entry::Animations => self.column.awaited.as_deref(),
         }
     }
 
@@ -150,6 +153,7 @@ impl Library {
     /// What the list is about, but for every model.
     pub(super) fn chosen_name(&self) -> Option<&str> {
         match self.column.chosen {
+            Entry::Favourites => Some(FAVOURITES),
             Entry::Animations => Some(ANIMATIONS),
             _ => self.chosen_category(),
         }
@@ -184,6 +188,7 @@ impl Library {
     fn part(&self) -> Part {
         match self.column.chosen {
             Entry::All => Part::Models,
+            Entry::Favourites => Part::Favourites,
             Entry::Animations => Part::Shapeless,
             Entry::Category(id) => match self.filing.shelf.index_of(id) {
                 Some(at) => Part::Category(at),
@@ -240,6 +245,38 @@ impl Library {
             if self.column.chosen == Entry::Animations && self.rows.counts().shapeless == 0 {
                 self.look_in(Entry::All, cx);
             }
+        }
+    }
+
+    /// These models, by their numbers, become favourites or no longer are, but for those that left the
+    /// folder. It is shown and written at once.
+    pub(super) fn favour(
+        &mut self,
+        models: Vec<usize>,
+        are_favourites: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let models = self.rows.there(models);
+        if models.is_empty() {
+            return;
+        }
+        let rows = models
+            .iter()
+            .filter_map(|model| self.rows.of_number(*model));
+        let paths: Vec<PathBuf> = rows.map(|row| row.place.path.clone()).collect();
+        self.keep_favourites(&paths, are_favourites, cx);
+        self.relist(cx, |rows| rows.favour(&models, are_favourites));
+        if self.column.chosen == Entry::Favourites {
+            // Those that leave the list do not take it with them.
+            self.list.stay();
+        }
+        self.leave_no_favourite(cx);
+    }
+
+    /// The list is about every model once there is no favourite any more.
+    pub(super) fn leave_no_favourite(&mut self, cx: &mut Context<Self>) {
+        if self.column.chosen == Entry::Favourites && !self.rows.has_favourite() {
+            self.look_in(Entry::All, cx);
         }
     }
 
@@ -402,6 +439,10 @@ impl Library {
         };
         // Other entries that are no categories come here.
         let mut lines = vec![("all".to_owned(), line(Entry::All, "All", counts.models))];
+        if counts.favourites > 0 || self.column.chosen == Entry::Favourites {
+            let favourites = line(Entry::Favourites, FAVOURITES, counts.favourites);
+            lines.push(("favourites".to_owned(), favourites));
+        }
         let kinds = self.filing.shelf.list().iter().enumerate();
         let kinds = kinds.filter_map(|(at, kind)| {
             let entry = Entry::Category(kind.id);
@@ -542,6 +583,7 @@ impl Library {
         };
         let (id, glyph) = match entry {
             Entry::All => ("column-all".to_owned(), Some("layout-grid")),
+            Entry::Favourites => ("column-favourites".to_owned(), Some("star")),
             Entry::Category(id) => (format!("column-{id}"), None),
             Entry::Animations => ("column-animations".to_owned(), Some("clapperboard")),
         };
@@ -555,8 +597,25 @@ impl Library {
             Some(glyph) => row.leading(mark(Icon::Lucide(glyph), cx)),
             None => row,
         };
-        let Entry::Category(kind) = entry else {
-            return row.into_any_element();
+        let kind = match entry {
+            Entry::All | Entry::Animations => return row.into_any_element(),
+            Entry::Favourites => {
+                let [asked, dropped] = [(); 2].map(|()| cx.weak_entity());
+                let place = CarryPlace::new(format!("{id}-place")).takes(
+                    move |models: &Models, cx| {
+                        let library = asked.upgrade();
+                        library.is_some_and(|it| !it.read(cx).rows.are_favourites(&models.0))
+                    },
+                    move |models: &Models, _, cx| {
+                        // The window may be closed.
+                        let _ = dropped.update(cx, |this, cx| {
+                            this.favour(models.0.to_vec(), true, cx);
+                        });
+                    },
+                );
+                return place.child(row).into_any_element();
+            }
+            Entry::Category(kind) => kind,
         };
 
         let is_named = matches!(self.column.naming, Some(Naming::Category(id)) if id == kind);
