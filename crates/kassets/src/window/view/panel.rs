@@ -1,6 +1,6 @@
-//! The panel at the right of the view: the parts of the model, then what is chosen of them. It comes
-//! over the picture, where only a model that it would cut moves: a second click lands where the
-//! first one did.
+//! The panel at the right of the view: the parts of the model, then what is chosen of them. On its
+//! other side is the script that the model comes from. It comes over the picture, where only a model
+//! that it would cut moves: a second click lands where the first one did.
 
 use std::collections::HashSet;
 use std::mem;
@@ -8,10 +8,11 @@ use std::rc::Rc;
 
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
-    Button, CutText, Icon, KeyList, ListKeys, SearchField, Tooltip, TreeNode, TreeRow, Type, enter,
-    fade, follow_theme, palette, presence, quoted_title,
+    Button, CutText, Icon, KeyList, ListKeys, SearchField, Segmented, Tooltip, TreeNode, TreeRow,
+    Type, enter, fade, follow_theme, palette, presence, quoted_title,
 };
 use gpui_kit::base::input::{InputEvent, InputState};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, Entity, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, Keystroke, Modifiers, ParentElement, Pixels, Role,
@@ -20,10 +21,12 @@ use gpui_kit::{
 };
 
 use super::changing::eye;
+use super::script::NeedsRoom;
 use super::{ModelView, moment};
 use crate::window::choice::How;
 use crate::window::parts::{Said, WHOLE};
 
+/// With the parts. The script takes more.
 const WIDTH: f32 = 300.0;
 pub const HEAD: f32 = 46.0;
 /// The height of a row, which is the one of the kit.
@@ -44,6 +47,8 @@ pub struct Panel {
     _typed: Subscription,
     /// Stays while the block that says it folds away.
     said: Said,
+    /// The side that the last image had: that of the script.
+    was_script: bool,
 }
 
 impl Panel {
@@ -74,6 +79,7 @@ impl Panel {
             input,
             _typed: typed,
             said: Said::default(),
+            was_script: false,
         }
     }
 
@@ -126,10 +132,67 @@ impl Panel {
 
 impl ModelView {
     /// How much of the right of the picture the panel covers, once it is there.
-    pub(super) fn taken(&self) -> f32 {
-        match self.panel.is_open && self.shown.is_some() {
-            true => WIDTH,
-            false => 0.0,
+    pub(super) fn taken(&self, window: &Window) -> f32 {
+        match (self.has_panel(), self.is_script_side()) {
+            (false, _) => 0.0,
+            (true, false) => WIDTH,
+            (true, true) => Self::script_width(window),
+        }
+    }
+
+    /// Whether the panel is there. Without a model there is only its script to show.
+    pub(super) fn has_panel(&self) -> bool {
+        self.panel.is_open && (self.shown.is_some() || self.is_script_side())
+    }
+
+    /// Whether it shows its other side since the last image.
+    pub(super) fn has_turned(&mut self) -> bool {
+        let is_script = self.is_script_side();
+        mem::replace(&mut self.panel.was_script, is_script) != is_script
+    }
+
+    /// From the parts to the script, or back.
+    pub fn turn_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.scripting.has_script() {
+            let is_there = self.has_panel() && self.is_script_side();
+            self.turn_side(!is_there, true, window, cx);
+        }
+    }
+
+    /// Shows the script, or the parts. Nothing of the other side is lost, nor moves in the picture.
+    /// The keyboard follows when it `takes_keys`, or when it was on the side that goes.
+    pub(super) fn turn_side(
+        &mut self,
+        to_script: bool,
+        takes_keys: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.notify();
+        self.scripting.is_on = to_script;
+        if !to_script {
+            let takes_keys = takes_keys || self.scripting.has_keys(window, cx);
+            self.scripting.wants_keys = false;
+            if self.shown.is_none() {
+                self.turn_panel(false, window, cx);
+            } else if takes_keys {
+                self.panel.focus(window, cx);
+            }
+            return;
+        }
+        let was_there = self.texturing.has_keys(window, cx)
+            || self.deciding.has_keys(window, cx)
+            || self.panel.has_keys(window, cx)
+            || self.changing.has_keys(window, cx);
+        self.shut_textures(cx);
+        self.changing.pointed = None;
+        self.panel.is_open = true;
+        if was_there {
+            window.focus(&self.focus, cx);
+        }
+        self.scripting.wants_keys = takes_keys || was_there;
+        if !self.is_script_side() {
+            cx.emit(NeedsRoom);
         }
     }
 
@@ -159,11 +222,15 @@ impl ModelView {
     ) {
         self.panel.is_open = is_open;
         if is_open {
-            window.focus(&self.panel.focus, cx);
+            // The text would keep the key that closes it again.
+            if !self.is_script_side() {
+                window.focus(&self.panel.focus, cx);
+            }
         } else {
             self.parts.clear();
-            let is_on_page =
-                self.texturing.has_keys(window, cx) || self.deciding.has_keys(window, cx);
+            let is_on_page = self.texturing.has_keys(window, cx)
+                || self.scripting.has_keys(window, cx)
+                || self.deciding.has_keys(window, cx);
             self.shut_textures(cx);
             if is_on_page || self.panel.has_keys(window, cx) || self.changing.has_keys(window, cx) {
                 window.focus(&self.focus, cx);
@@ -205,6 +272,11 @@ impl ModelView {
                 self.show_all(cx);
             }
             return is_all;
+        }
+        // What these do is on the side of the parts.
+        let is_of_parts = matches!(pressed.key.as_str(), "n" | "t" | "f2");
+        if is_of_parts && self.is_script_side() && self.parts.on().is_some() {
+            self.turn_side(false, false, window, cx);
         }
         match pressed.key.as_str() {
             "enter" if self.texturing.is_in_list(window) => self.take_hot(window, cx),
@@ -250,7 +322,8 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let is_there = self.panel.is_open && self.shown.is_some();
+        self.settle_script(window, cx);
+        let is_there = self.has_panel();
         // The page may be about a layer that is not there any more.
         let is_lost = self.hold_stack(cx);
         if self.texturing.is_open() && (is_lost || !(is_there && self.parts.on().is_some())) {
@@ -278,7 +351,56 @@ impl ModelView {
             let words = self.parts.words().to_owned();
             input.update(cx, |input, cx| input.set_value(words, window, cx));
         }
+        let is_script = self.is_script_side();
+        // A panel that comes has its width from the start.
+        let script = fade("script-side", is_script, PANEL, window, cx);
+        let wide = Self::script_width(window);
+        let width = WIDTH + (wide - WIDTH) * script;
         let colors = palette(cx);
+        let parts = (script < 1.0).then(|| {
+            let parts = self.parts_side(window, cx);
+            let place = div().absolute().top_0().bottom_0().right_0().w(px(WIDTH));
+            place.opacity(1.0 - script).child(parts)
+        });
+        if parts.is_none() {
+            self.end_pictures(window);
+        }
+        let text = (script > 0.0).then(|| {
+            let place = div().absolute().top_0().bottom_0().left_0().w(px(wide));
+            // The other one is under it, and goes away.
+            let place = place.when(is_script, InteractiveElement::occlude);
+            place.opacity(script).child(self.script_side(cx))
+        });
+        let panel = div()
+            .id("parts-panel")
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(px((share - 1.0) * width))
+            .w(px(width))
+            // What is done on it is not done on the picture.
+            .occlude()
+            .flex()
+            .flex_col()
+            .bg(colors.side)
+            .border_l_1()
+            .border_color(colors.line)
+            .child(self.panel_head(script, cx))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .children(parts)
+                    .children(text),
+            )
+            .test_support();
+        Some(panel.into_any_element())
+    }
+
+    /// The parts, what is chosen of them, and what can be done of it all.
+    fn parts_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let said = self.parts.said();
         let is_chosen = said.is_some();
         if let Some(said) = said {
@@ -309,21 +431,10 @@ impl ModelView {
                 )
                 .child(presence("part-chosen", is_chosen, chosen))
         });
-        let panel = div()
-            .id("parts-panel")
-            .absolute()
-            .top_0()
-            .bottom_0()
-            .right(px((share - 1.0) * WIDTH))
-            .w(px(WIDTH))
-            // What is done on it is not done on the picture.
-            .occlude()
+        div()
+            .size_full()
             .flex()
             .flex_col()
-            .bg(colors.side)
-            .border_l_1()
-            .border_color(colors.line)
-            .child(self.panel_head(cx))
             .child(
                 div()
                     .relative()
@@ -335,21 +446,26 @@ impl ModelView {
             )
             .child(self.panel_foot(window, cx))
             .child(self.pictures_end(cx))
-            .test_support();
-        Some(panel.into_any_element())
     }
 
-    fn panel_head(&self, cx: &mut Context<Self>) -> Div {
+    /// `script` is how much of the script is there, in the place of the parts.
+    fn panel_head(&self, script: f32, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let count = match (self.parts.found(), self.parts.tree().count()) {
             (Some(found), _) => format!("{found} found"),
             (None, 1) => "1 part".to_owned(),
             (None, many) => format!("{many} parts"),
         };
-        let search = self.parts.is_many().then(|| {
+        let has_script = self.scripting.has_script();
+        let search = (self.parts.is_many() && script < 1.0).then(|| {
             let field = SearchField::new("parts-search", &self.panel.input, "Search the parts");
             let field = field.placeholder("Search").moves(&self.panel.keys);
-            div().flex_none().w(px(150.0)).child(field)
+            // What says the side is never cut.
+            let place = match has_script {
+                true => div().flex_1().min_w_0().max_w(px(150.0)),
+                false => div().flex_none().w(px(150.0)),
+            };
+            place.opacity(1.0 - script).child(field)
         });
         let close = Button::icon("parts-close", Icon::Close, "Close (P)");
         let close = close.on_click(cx.listener(|view, _, window, cx| {
@@ -357,29 +473,53 @@ impl ModelView {
             // The cross goes away with the keyboard, if it has it.
             window.focus(&view.focus, cx);
         }));
+        // The room of the count is for the two sides.
+        let title = match has_script {
+            true => div().flex_1().flex().child(self.sides(cx)),
+            false => div()
+                .flex_1()
+                .min_w_0()
+                .whitespace_nowrap()
+                .ui_text()
+                .text_size(px(13.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.text)
+                .child(count),
+        };
         div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(6.0))
             .h(px(HEAD))
-            .pl(px(14.0))
+            .pl(px(if has_script { 9.0 } else { 14.0 }))
             .pr(px(9.0))
             .border_b_1()
             .border_color(colors.line)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .whitespace_nowrap()
-                    .ui_text()
-                    .text_size(px(13.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(colors.text)
-                    .child(count),
-            )
+            .child(title)
             .children(search)
             .child(close)
+    }
+
+    /// `Parts | Script`.
+    fn sides(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let view = cx.weak_entity();
+        let at = usize::from(self.is_script_side());
+        let options = [("parts", "Parts"), ("script", "Script")];
+        let sides = Segmented::new("panel-side", "Side of the panel", options, at);
+        let sides = match self.shown {
+            Some(_) => sides,
+            None => sides.unavailable(0),
+        };
+        let sides = sides.on_choose(move |at, window, cx| {
+            // It is what is drawn: it is there.
+            let _ = view.update(cx, |view, cx| view.turn_side(at == 1, false, window, cx));
+        });
+        div()
+            .id("panel-sides")
+            .flex_none()
+            .tooltip(|_, cx| Tooltip::view("Parts or script (Ctrl E)".into(), cx))
+            .child(sides)
     }
 
     fn no_part_found(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

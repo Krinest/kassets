@@ -126,6 +126,12 @@ impl Pose {
         self.glide(over, at);
     }
 
+    /// The same, when what covers it slides to another width: the model glides with it.
+    pub fn slide_room(&mut self, taken: f32, at: Moment) {
+        self.cover(taken, true);
+        self.glide(PANEL, at);
+    }
+
     /// Another part is chosen: a model that the hand put under the panel comes out of it.
     pub fn look_again(&mut self, at: Moment) {
         if self.cover(self.aside.taken, true) {
@@ -452,6 +458,33 @@ mod tests {
             }
             assert_eq!(pose.camera(at.now), held.0);
         }
+    }
+
+    #[test]
+    fn a_panel_that_gets_wider_pushes_the_model_and_gives_it_back() {
+        let at = at();
+        // The script leaves less than the model takes in the middle.
+        let wide = 0.9;
+        let mut pose = pose(1.9, at);
+        pose.leave_room(PANEL_WIDTH, at);
+        let at = after(at, PANEL);
+        let (beside, camera) = (pose.seen(at.now), pose.camera(at.now));
+        pose.slide_room(wide, at);
+        // Without a jump, and at the pace of the panel.
+        assert!(pose.is_moving(at.now));
+        assert!((pose.across(at.now) - beside.1).abs() < 1e-5);
+        let end = after(at, PANEL);
+        assert!(!pose.is_moving(end.now));
+        assert_ne!(pose.seen(end.now), beside);
+        assert_eq!(pose.camera(end.now), camera);
+        // A window that changes its size does not slide.
+        pose.leave_room(wide - 0.05, end);
+        assert!(!pose.is_moving(end.now));
+
+        pose.slide_room(PANEL_WIDTH, end);
+        let back = after(end, PANEL);
+        assert_eq!(pose.seen(back.now), beside);
+        assert_eq!(pose.camera(back.now), camera);
     }
 
     #[test]

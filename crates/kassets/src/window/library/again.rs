@@ -158,6 +158,9 @@ impl Library {
         if has_script {
             self.making.saved();
         }
+        if has_script || changes.list_again || has_begun {
+            self.view.update(cx, |view, cx| view.scripts_changed(cx));
+        }
         self.look(has_script, cx);
     }
 
@@ -166,6 +169,7 @@ impl Library {
         if self.again.is_blind {
             self.compare_soon(cx);
             self.variants_again(cx);
+            self.view.update(cx, |view, cx| view.scripts_changed(cx));
         }
         // Also when it is watched: a texture in a hidden folder is not.
         self.look_again(cx);

@@ -3,15 +3,42 @@
 
 use std::path::Path;
 
-use gpui_design_system::Toast;
-use gpui_kit::{AppContext, Context, SharedString};
+use gpui_design_system::{Toast, keys_held};
+use gpui_kit::{AppContext, Context, SharedString, Window};
 use kassets_core::scripts::is_script;
-use kassets_render::{Unread, Untrusted};
+use kassets_render::{Loaded, Unread, Untrusted};
 
 use super::{Library, text};
 use crate::window::said::{Model, Wrong};
+use crate::window::view::Answer;
 
 impl Library {
+    /// From the parts of the model to its script, or back.
+    pub(super) fn turn_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !keys_held(cx) {
+            self.view.update(cx, |view, cx| view.turn_over(window, cx));
+        }
+    }
+
+    /// Says to the view which script the model comes from, and what its run says of the text.
+    pub(super) fn tell_script(
+        &self,
+        path: &Path,
+        answer: &Result<Loaded, Unread>,
+        cx: &mut Context<Self>,
+    ) {
+        let said = is_script(path).then(|| Answer {
+            path: path.to_owned(),
+            used: answer.as_ref().ok().map(Loaded::scripts),
+            wrong: match answer {
+                Err(Unread::Script(error)) => error.line.map(|line| (error.file.clone(), line)),
+                _ => None,
+            },
+        });
+        self.view
+            .update(cx, |view, cx| view.script_answers(said, cx));
+    }
+
     /// The model that is looked at was asked for: whether it is a script is said to the view, which
     /// says that it runs when it takes some time.
     pub(super) fn tell_run(&self, path: &Path, cx: &mut Context<Self>) {

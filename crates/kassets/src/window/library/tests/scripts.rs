@@ -12,7 +12,7 @@ use crate::window::view::RUN_LATE;
 const ENDLESS: &str = "while true do end\nreturn ka.model({})";
 
 /// A script that gives a box so many metres wide, beside another part.
-fn a_box(width: &str) -> String {
+pub(super) fn a_box(width: &str) -> String {
     format!(
         "return ka.model({{ version = 1, make = function()\n\
          return ka.part('stool', {{\n\
@@ -23,7 +23,7 @@ fn a_box(width: &str) -> String {
 }
 
 /// A folder with these scripts, whose project is not trusted.
-fn scripts(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn scripts(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
     cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
     let home = tempfile::tempdir().unwrap();
     let trust = Trust::of(
@@ -36,7 +36,9 @@ fn scripts(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) 
     bench.calm(true);
     let folder = bench.folder("opened", &[]);
     for (name, text) in files {
-        fs::write(folder.join(name), text).unwrap();
+        let file = folder.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
     }
     // As the list gives its paths.
     let folder = fs::canonicalize(folder).unwrap();
@@ -81,7 +83,7 @@ pub(super) fn workshop(cx: &mut TestAppContext) -> Bench {
 }
 
 impl Bench {
-    fn is_asked_to_run(&self) -> bool {
+    pub(super) fn is_asked_to_run(&self) -> bool {
         let title = self.told().unwrap_or_default();
         title.starts_with("Run ")
     }

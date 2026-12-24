@@ -4,8 +4,10 @@ mod changing;
 mod history;
 mod keeping;
 mod kept;
+mod luau;
 mod panel;
 mod running;
+mod script;
 mod setting;
 mod stacking;
 mod texturing;
@@ -21,7 +23,7 @@ use gpui_kit::{
     App, Bounds, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     ParentElement, Pixels, Render, ScrollEvent, SharedString, Styled, Subscription, Task, Window,
-    black, canvas, div, rgb,
+    black, canvas, div, px, rgb,
 };
 use kassets_core::Folder;
 use kassets_core::model::Bounds as Bounds3;
@@ -51,6 +53,8 @@ use panel::Panel;
 pub use running::RUN_LATE;
 pub use running::{RunScripts, StopRun};
 use running::{Running, Stale};
+use script::Scripting;
+pub use script::{Answer, NeedsRoom};
 use setting::Deciding;
 use stacking::Stacking;
 use texturing::Texturing;
@@ -126,6 +130,7 @@ pub struct ModelView {
     pub trials: Trials,
     panel: Panel,
     deciding: Deciding,
+    scripting: Scripting,
     changing: Changing,
     stacking: Stacking,
     waits: Waits,
@@ -215,6 +220,7 @@ impl ModelView {
             trials: Trials::default(),
             panel: Panel::new(window, cx),
             deciding: Deciding::new(cx),
+            scripting: Scripting::default(),
             changing: Changing::new(cx),
             stacking: Stacking::new(cx),
             waits: Waits::default(),
@@ -422,6 +428,7 @@ impl ModelView {
         self.run_ends(cx);
         self.empty(cx);
         self.trials.forget();
+        self.scripting.leave();
         self.leave_folder();
         self.beat = None;
     }
@@ -622,6 +629,12 @@ impl ModelView {
         self.is_gone
     }
 
+    /// Where the picture is in the window.
+    #[cfg(test)]
+    pub fn picture(&self) -> Bounds<Pixels> {
+        self.hand.picture
+    }
+
     #[cfg(test)]
     pub fn is_unfolded(&self) -> bool {
         self.is_unfolded
@@ -656,13 +669,24 @@ impl ModelView {
         self.fields.contains_focused(window, cx)
             || self.panel.is_typed(window, cx)
             || self.deciding.is_typed(window, cx)
+            || self.scripting.has_keys(window, cx)
             || self.changing.is_typed(window, cx)
             || self.texturing.is_typed(window, cx)
     }
 
     /// A key that is not one of the picture goes on to who wants it.
     pub fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if keys_held(cx) || self.shown.is_none() {
+        if keys_held(cx) {
+            return;
+        }
+        if self.shown.is_none() {
+            // The script of a model that is not there closes as the parts do.
+            let is_out = matches!(event.keystroke.key.as_str(), "escape" | "p");
+            let is_plain = !event.keystroke.modifiers.modified();
+            if is_out && is_plain && self.has_panel() && !self.is_typed(window, cx) {
+                cx.stop_propagation();
+                self.turn_panel(false, window, cx);
+            }
             return;
         }
         if self.panel_key(&event.keystroke, window, cx) {
@@ -757,8 +781,11 @@ impl ModelView {
             // As `ka render` does for a picture of that size.
             self.pose.shape(width as f32 / height as f32);
             let was_moving = self.pose.is_moving(self.now);
-            let taken = self.taken() / f32::from(bounds.size.height);
-            self.pose.leave_room(taken, moment(cx));
+            let taken = self.taken(window) / f32::from(bounds.size.height);
+            match self.has_turned() {
+                true => self.pose.slide_room(taken, moment(cx)),
+                false => self.pose.leave_room(taken, moment(cx)),
+            }
             if !was_moving && self.pose.is_moving(self.now) {
                 window.request_animation_frame();
             }
@@ -768,7 +795,7 @@ impl ModelView {
             .is_some_and(|(model, card)| card.has(model.id()));
         let beside = self.pose.beside(self.now).filter(|_| is_there);
         let overlay = beside.map(|beside| {
-            let framing = Framing::new(self.pose.seen(self.now), bounds.size, self.taken());
+            let framing = Framing::new(self.pose.seen(self.now), bounds.size, self.taken(window));
             Overlay::new(&framing, self.pose.bounds(), &beside, bounds, window, cx)
         });
         overlay.unwrap_or_default()
@@ -934,6 +961,11 @@ impl Render for ModelView {
         let is_late = self.is_late();
         let running = self.running_card(window, cx);
         let wrong = self.wrong_card(window, cx);
+        // The script leaves the words over the picture beside it, as it does the model.
+        let is_beside = self.has_panel() && self.is_script_side();
+        let covered = fade("script-there", is_beside, PANEL, window, cx);
+        let covered = covered * Self::script_width(window);
+        let can_read = self.scripting.has_script() && !is_beside;
         let shown = self.shown.as_ref();
         // Of this model: the one that takes its place is not dimmed, not even for a moment.
         let id = shown.map(Model::id);
@@ -994,15 +1026,21 @@ impl Render for ModelView {
                     .opacity(1.0 - (1.0 - DIMMED) * late)
                     .child(picture.size_full()),
             )
-            .children(self.page.as_ref().map(|page| said::page(page, cx)))
-            .children(notices.map(|notices| div().opacity(1.0 - late).child(notices)))
-            .children(gone)
-            .children(hidden)
-            .children((said > 0.0).then(|| {
-                let coming = said::coming(&self.name, id.is_some(), cx);
-                div().absolute().inset_0().opacity(said).child(coming)
-            }))
-            .children(running)
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .right(px(covered))
+                    .children((self.page.as_ref()).map(|page| said::page(page, can_read, cx)))
+                    .children(notices.map(|notices| div().opacity(1.0 - late).child(notices)))
+                    .children(gone)
+                    .children(hidden)
+                    .children((said > 0.0).then(|| {
+                        let coming = said::coming(&self.name, id.is_some(), cx);
+                        div().absolute().inset_0().opacity(said).child(coming)
+                    }))
+                    .children(running),
+            )
             .children((ring > 0.0).then(|| {
                 div()
                     .absolute()
