@@ -129,7 +129,7 @@ impl ModelView {
         With {
             kept,
             detail: self.deciding.detail,
-            typed: Default::default(),
+            typed: self.typed(),
         }
     }
 
