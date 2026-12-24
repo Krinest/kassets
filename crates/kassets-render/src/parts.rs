@@ -345,7 +345,9 @@ fn around_pixel(at: [f32; 2], [width, height]: [f32; 2]) -> Mat4 {
 fn is_away(corners: &[Vec3; 8], view: &Mat4) -> bool {
     let corners = corners.map(|corner| *view * corner.extend(1.0));
     let all = |is_out: fn(&Vec4) -> bool| corners.iter().all(is_out);
-    all(|at| at.x > at.w * 2.0)
+    // Behind the eye.
+    all(|at| at.w <= 0.0)
+        || all(|at| at.x > at.w * 2.0)
         || all(|at| at.x < at.w * -2.0)
         || all(|at| at.y > at.w * 2.0)
         || all(|at| at.y < at.w * -2.0)
