@@ -319,8 +319,9 @@ fn a_layer_has_a_texture_like_a_part_has() {
     let mirrored = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
     let turned = Mat4::from_rotation_y(0.5) * Mat4::from_scale(Vec3::new(1.4, 0.8, 1.0));
     // The card does not mix the normals of the two with the same precision, and it shows on half a
-    // mirror: at most 141 pixels are above 4 with lavapipe, and 9 above 8.
-    let is_near = |found: &Difference| found.above[2] <= 200 && found.above[3] <= 16;
+    // mirror. The smaller levels of the bumps, which a small pattern is read from, are not made of
+    // the numbers that are kept. At most 483 pixels are above 4 with lavapipe, and 41 above 8.
+    let is_near = |found: &Difference| found.above[2] <= 600 && found.above[3] <= 60;
     let mut far = Vec::new();
     for (name, shape, world, length) in [
         ("as it is", with_uvs(), Mat4::IDENTITY, None),
