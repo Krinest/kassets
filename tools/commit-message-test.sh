@@ -26,6 +26,10 @@ message "$(long 65)"
 expect accepted 'a title that holds with its number' "$check" --title "$tmp/message" 123
 message "$(long 66)"
 expect refused 'a title that its number makes too long' "$check" --title "$tmp/message" 123
+message 'fix(core): read a file.'
+expect refused 'a title with a final period' "$check" --title "$tmp/message" 123
+message 'fix(core):'
+expect refused 'a title without a subject' "$check" --title "$tmp/message" 123
 
 repository=$tmp/repository
 git init -q -b work "$repository"
@@ -34,10 +38,12 @@ commit() { git -c user.name=test -c user.email=test@users.noreply.github.com -c 
 commit 'fix(core): begin'
 commit "$(long 80)"
 expect refused 'a commit that is too long, in a range' "$check" --range HEAD^..HEAD
-git update-ref refs/remotes/origin/next/9.9 HEAD
 commit 'fix(core): go on'
-expect accepted 'one that a base branch already has' "$check" --range HEAD^^..HEAD
-git update-ref -d refs/remotes/origin/next/9.9
+for base in main next/9.9; do
+  git update-ref "refs/remotes/origin/$base" HEAD^
+  expect accepted "one that $base already has" "$check" --range HEAD^^..HEAD
+  git update-ref -d "refs/remotes/origin/$base"
+done
 git update-ref refs/remotes/origin/fix/other HEAD^
 expect refused 'one that another branch has' "$check" --range HEAD^^..HEAD
 exit $failed

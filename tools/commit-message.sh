@@ -15,29 +15,30 @@ SCOPES=$(awk '/^- Scopes:/ {on=1; print; next} on && /^  / {print; next} {on=0}'
 [ -n "$SCOPES" ] || { echo "no scopes found in $AGENTS (its \"- Scopes:\" line)" >&2; exit 1; }
 PATTERN="^($TYPES)\(($SCOPES)\)!?: ([^A-Z.]|[^A-Z].*[^.])$"
 
-check() { # <subject> <where>
-  local subject=$1 where=$2
+check() { # <subject> <where> [what the merge adds to it]
+  local subject=$1 where=$2 whole=$1${3:-}
   case "$subject" in Merge\ *|Revert\ *|fixup!*|squash!*) return 0 ;; esac
   if ! [[ $subject =~ $PATTERN ]]; then
     echo "$where: \"$subject\" is not <type>(<scope>): <subject> (types: ${TYPES//|/, }; scopes: ${SCOPES//|/, }; scope required; lowercase start; no final period)" >&2
     return 1
   fi
-  if [ "${#subject}" -gt 72 ]; then
-    echo "$where: subject is ${#subject} characters, 72 at most" >&2
+  if [ "${#whole}" -gt 72 ]; then
+    echo "$where: subject is ${#whole} characters, 72 at most" >&2
     return 1
   fi
 }
 
 if [ "${1:-}" = "--range" ]; then
   status=0
+  # `main` has a wildcard: without one, git would look for a folder of branches of that name.
   while read -r sha; do
     check "$(git log -1 --format=%s "$sha")" "${sha:0:8}" || status=1
-  done < <(git rev-list "$2" --not --remotes=origin/main --remotes='origin/next/*')
+  done < <(git rev-list "$2" --not --glob='refs/remotes/origin/mai[n]' --glob='refs/remotes/origin/next/*')
   exit $status
 fi
 
 if [ "${1:-}" = "--title" ]; then
-  check "$(head -1 "$2") (#$3)" "title, with its number"
+  check "$(head -1 "$2")" "title, with its number" " (#$3)"
   exit
 fi
 
