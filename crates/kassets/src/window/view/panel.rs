@@ -6,10 +6,10 @@ use std::collections::HashSet;
 use std::mem;
 use std::rc::Rc;
 
-use gpui_design_system::motion::PANEL;
+use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
-    Button, CutText, Icon, KeyList, ListKeys, SearchField, TreeNode, TreeRow, Type, enter, fade,
-    follow_theme, palette, presence, quoted_title,
+    Button, CutText, Icon, KeyList, ListKeys, SearchField, Tooltip, TreeNode, TreeRow, Type, enter,
+    fade, follow_theme, palette, presence, quoted_title,
 };
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::{
@@ -28,6 +28,8 @@ const WIDTH: f32 = 300.0;
 pub const HEAD: f32 = 46.0;
 /// The height of a row, which is the one of the kit.
 pub const ROW: f32 = 28.0;
+/// What is left of the dot of a row that only holds a changed part.
+const HELD_DOT: f32 = 0.45;
 
 pub struct Panel {
     is_open: bool,
@@ -419,6 +421,13 @@ impl ModelView {
         let rows: Rc<[(usize, TreeNode)]> = rows.map(|part| (part, node(part))).collect();
         let chosen: Rc<HashSet<usize>> = Rc::new(self.parts.chosen().iter().copied().collect());
         let hidden = self.trials.hidden();
+        let unkept = self.trials.unkept();
+        // What holds a changed part says so once the part is not seen under it.
+        let holding = rows.iter().map(|(part, _)| *part).filter(|part| {
+            let is_under = is_found || self.parts.unfolded(*part) == Some(false);
+            is_under && unkept.holding.contains(part)
+        });
+        let holding: HashSet<usize> = holding.collect();
         let faint = palette(cx).faint;
         let on = self.parts.on();
         let on = on.and_then(|on| rows.iter().position(|(part, _)| *part == on));
@@ -434,7 +443,7 @@ impl ModelView {
             }
         };
         let (view, there) = (cx.weak_entity(), rows.clone());
-        let row = move |at: usize, _: &mut Window, _: &mut App| {
+        let row = move |at: usize, window: &mut Window, cx: &mut App| {
             let (part, _) = there[at];
             let name = tree.get(part).map(|it| it.name.clone());
             let is_hidden = hidden.contains(&part);
@@ -455,17 +464,21 @@ impl ModelView {
                         let _ = view.update(cx, |view, cx| view.choose_part(part, how, cx));
                     }
                 });
-            if let Some(of) = of {
-                row = row.trailing(
-                    div()
-                        .max_w(px(150.0))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_size(px(12.0))
-                        .text_color(faint)
-                        .child(of),
-                );
+            let is_changed = unkept.rows.contains(&part);
+            let dot = dot(part, is_changed, holding.contains(&part), window, cx);
+            let of = of.map(|of| {
+                div()
+                    .max_w(px(150.0))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(12.0))
+                    .text_color(faint)
+                    .child(of)
+            });
+            if of.is_some() || dot.is_some() {
+                let trailing = div().flex().items_center().gap(px(6.0));
+                row = row.trailing(trailing.children(of).children(dot));
             }
             // The whole model is never hidden.
             if part > 0 {
@@ -570,4 +583,37 @@ impl ModelView {
             .child(head)
             .children(self.part_controls(window, cx))
     }
+}
+
+/// The dot of a row that is not kept, as the tab has it, or fainter for one that only holds such a
+/// part. Each comes and goes by itself.
+fn dot(
+    part: usize,
+    is_changed: bool,
+    is_holding: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let changed = fade(("part-dot-changed", part), is_changed, HOVER, window, cx);
+    let holding = fade(("part-dot-holding", part), is_holding, HOVER, window, cx);
+    let shown = changed.max(holding * HELD_DOT);
+    if shown <= 0.0 {
+        return None;
+    }
+    let what = match is_holding {
+        true => "Holds a changed part",
+        false => "Changed, not kept",
+    };
+    let dot = div()
+        .id(("part-dot", part))
+        .role(Role::Image)
+        .aria_label(what)
+        .tooltip(move |_, cx| Tooltip::view(what.into(), cx))
+        .flex_none()
+        .size(px(6.0))
+        .rounded_full()
+        .bg(palette(cx).text)
+        .opacity(shown)
+        .test_support();
+    Some(dot.into_any_element())
 }

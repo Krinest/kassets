@@ -19,7 +19,7 @@ use kassets_core::variants::Variant;
 use kassets_core::{Folder, Role};
 use kassets_render::PieceKey;
 
-use super::parts::Tree;
+use super::parts::{Tree, Unkept};
 use super::variants::{Of, Variants};
 use crate::output::shown;
 
@@ -481,6 +481,10 @@ struct Now {
     hidden: Arc<HashSet<usize>>,
     /// How many pieces are hidden.
     hidden_count: usize,
+    /// What is not as it was kept. It is found when something changes, not when it is drawn.
+    unkept: Arc<Unkept>,
+    /// What was kept of what is worn, and what that looks like: made once for each.
+    kept: Option<(Changes, Arc<Looks>)>,
 }
 
 /// What one piece has of what is chosen: before anything is said, then what is said.
@@ -505,6 +509,32 @@ impl Now {
         };
         let look = said_by(&self.layer(piece, id)?.settings);
         Some(Held { own, look })
+    }
+
+    /// Finds what is not as it was kept: `tried` is what is tried, if anything, over `kept`, or
+    /// over the model as opened.
+    fn compare(&mut self, tried: Option<&Changes>, kept: Option<&Changes>) {
+        let none = Changes::default();
+        let kept = kept.unwrap_or(&none);
+        let Some(tried) = tried.filter(|tried| *tried != kept) else {
+            self.unkept = Arc::default();
+            return;
+        };
+        if self.kept.as_ref().is_none_or(|(of, _)| of != kept) {
+            let looks = self.opened.places.looks(kept);
+            self.kept = Some((kept.clone(), Arc::new(looks)));
+        }
+        let Some((_, before)) = &self.kept else {
+            return;
+        };
+        let now = &self.looks;
+        let unkept = self.tree.unkept(
+            |piece| before.of(piece) != now.of(piece) || before.layers(piece) != now.layers(piece),
+            |place| {
+                kept.get(place) != tried.get(place) || kept.layers(place) != tried.layers(place)
+            },
+        );
+        self.unkept = Arc::new(unkept);
     }
 
     fn layer(&self, piece: PieceKey, id: LayerId) -> Option<&Layer> {
@@ -543,6 +573,8 @@ impl Trials {
             as_opened,
             hidden: Arc::default(),
             hidden_count: 0,
+            unkept: Arc::default(),
+            kept: None,
         });
         self.see();
     }
@@ -800,6 +832,12 @@ impl Trials {
     /// How many pieces are hidden.
     pub fn hidden_count(&self) -> usize {
         self.now.as_ref().map_or(0, |now| now.hidden_count)
+    }
+
+    /// What of the model that is shown is not kept. What is only looked at is not.
+    pub fn unkept(&self) -> Arc<Unkept> {
+        let now = self.now.as_ref();
+        now.map(|now| now.unkept.clone()).unwrap_or_default()
     }
 
     /// The changes of what the model that is shown wears.
@@ -1156,22 +1194,31 @@ impl Trials {
 
     /// Finds what the model looks like from its changes.
     fn see(&mut self) {
+        // What is only looked at changes nothing of what is kept.
+        let is_worn_seen = self.pointed.is_none() && !self.is_trying();
         let Some(now) = &mut self.now else { return };
-        let worn = || self.variants.worn(&now.file);
-        let of = self.pointed.clone().unwrap_or_else(worn);
+        let worn = self.variants.worn(&now.file);
+        let of = self.pointed.clone().unwrap_or_else(|| worn.clone());
         let tried = self.by_worn.get(&of).map(Trial::changes);
         let changes = tried.or_else(|| self.variants.kept(&of));
-        let Some(changes) = changes.filter(|changes| !changes.is_empty()) else {
-            now.looks = now.as_opened.clone();
-            now.hidden = Arc::default();
-            now.hidden_count = 0;
-            return;
-        };
-        let looks = now.opened.places.looks(changes);
-        let (rows, count) = now.tree.hidden(|piece| looks.of(piece).hidden);
-        now.looks = Arc::new(looks);
-        now.hidden = Arc::new(rows);
-        now.hidden_count = count;
+        match changes.filter(|changes| !changes.is_empty()) {
+            Some(changes) => {
+                let looks = now.opened.places.looks(changes);
+                let (rows, count) = now.tree.hidden(|piece| looks.of(piece).hidden);
+                now.looks = Arc::new(looks);
+                now.hidden = Arc::new(rows);
+                now.hidden_count = count;
+            }
+            None => {
+                now.looks = now.as_opened.clone();
+                now.hidden = Arc::default();
+                now.hidden_count = 0;
+            }
+        }
+        if is_worn_seen {
+            let tried = self.by_worn.get(&worn).map(Trial::changes);
+            now.compare(tried, self.variants.kept(&worn));
+        }
     }
 }
 

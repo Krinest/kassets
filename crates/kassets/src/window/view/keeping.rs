@@ -2,17 +2,22 @@
 //! tried on, or under a name that is asked there. The view asks; the window writes.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{AskedName, Button, fade};
+use gpui_design_system::{AskedName, Button, Type, fade, palette};
 use gpui_kit::{
-    App, Context, Div, EventEmitter, IntoElement, ParentElement, SharedString, Styled, Window, div,
-    px,
+    AnyElement, App, Context, Div, EventEmitter, InteractiveElement, IntoElement, ParentElement,
+    Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
 use kassets_core::variants::{LONGEST_NAME, folded, name_of};
 
 use super::ModelView;
+use super::history::FOOT;
 use crate::output::shown;
+use crate::window::parts::Unkept;
+use crate::window::said::floating;
+use crate::window::variants::NOT_KEPT;
 
 /// What is seen of the model has to be written in the project.
 pub struct Keep {
@@ -34,6 +39,10 @@ pub struct Keeping {
     is_asked: bool,
     /// The one that could not be used: it is not to be typed again.
     proposed: SharedString,
+    /// The pointer is on what says that something is not kept: the changed parts are listed.
+    is_listed: bool,
+    /// What that says. It stays while it goes away.
+    said: Arc<Unkept>,
 }
 
 impl ModelView {
@@ -111,6 +120,95 @@ impl ModelView {
             .children(keep)
     }
 
+    /// Beside the arrow that gives all back: that something is not kept, and of how many parts.
+    pub(super) fn unkept_said(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let is_unkept = self.trials.history().is_unkept;
+        if is_unkept {
+            self.keeping.said = self.trials.unkept();
+        } else {
+            self.keeping.is_listed = false;
+        }
+        let there = fade("unkept-there", is_unkept, HOVER, window, cx);
+        if there <= 0.0 {
+            return None;
+        }
+        let unkept = &self.keeping.said;
+        // What waits for a part that is not there is changed on none.
+        let count = match unkept.count {
+            0 => None,
+            1 => Some("1 part".to_owned()),
+            many => Some(format!("{many} parts")),
+        };
+        let said = match &count {
+            Some(count) => format!("{NOT_KEPT}, {count} changed: {}", listed(unkept).join(", ")),
+            None => NOT_KEPT.to_owned(),
+        };
+        let line = || div().whitespace_nowrap().overflow_hidden().text_ellipsis();
+        let label = div()
+            .id("part-unkept")
+            .role(Role::Status)
+            .aria_label(SharedString::from(said))
+            .on_hover(cx.listener(|view, is_there, _, cx| {
+                view.keeping.is_listed = *is_there;
+                cx.notify();
+            }))
+            .flex_1()
+            .min_w_0()
+            .ml(px(4.0))
+            .flex()
+            .flex_col()
+            .ui_text()
+            .line_height(px(14.0))
+            .opacity(there)
+            .child(line().text_size(px(12.0)).child(NOT_KEPT))
+            .children(count.map(|count| {
+                line()
+                    .text_size(px(11.0))
+                    .text_color(palette(cx).mute)
+                    .child(count)
+            }))
+            .test_support();
+        Some(label.into_any_element())
+    }
+
+    /// The changed parts, over the foot, as long as the pointer is on what counts them.
+    pub(super) fn unkept_list(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let is_there = self.keeping.is_listed && self.keeping.said.count > 0;
+        let shown = fade("unkept-list-there", is_there, HOVER, window, cx);
+        if shown <= 0.0 {
+            return None;
+        }
+        let names = listed(&self.keeping.said).into_iter().map(|name| {
+            div()
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(name)
+        });
+        let list = floating(cx)
+            .id("part-unkept-list")
+            .absolute()
+            .left(px(9.0))
+            .right(px(9.0))
+            .bottom(px(FOOT + 4.0))
+            .flex_col()
+            .gap(px(3.0))
+            .px(px(10.0))
+            .py(px(8.0))
+            .opacity(shown)
+            .children(names)
+            .test_support();
+        Some(list.into_any_element())
+    }
+
     /// The foot, and the field that takes its place while a name is asked.
     pub(super) fn asked_name(&self, foot: Div, cx: &mut Context<Self>) -> AskedName {
         let worn = self.trials.worn();
@@ -149,4 +247,14 @@ impl ModelView {
         .proposed(self.keeping.proposed.clone())
         .child(foot.into_any_element())
     }
+}
+
+/// The names of the changed parts, and how many more there are.
+fn listed(unkept: &Unkept) -> Vec<SharedString> {
+    let mut names = unkept.names.clone();
+    let more = unkept.count.saturating_sub(names.len());
+    if more > 0 {
+        names.push(format!("and {more} more").into());
+    }
+    names
 }

@@ -176,7 +176,7 @@ impl ModelView {
     }
 
     /// At the bottom of the panel: the history, all of it at once, and what keeps it.
-    pub(super) fn panel_foot(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn panel_foot(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let history = self.trials.history();
         let undo = Button::icon("part-undo", Icon::Lucide("undo-2"), "Undo (Ctrl Z)")
@@ -209,8 +209,10 @@ impl ModelView {
             .child(undo)
             .child(redo)
             .child(all)
+            .children(self.unkept_said(window, cx))
             .child(self.keep_buttons(window, cx));
         div()
+            .relative()
             .flex_none()
             .mt_auto()
             .flex()
@@ -223,5 +225,6 @@ impl ModelView {
             // The field of the name has none of its own.
             .text_color(colors.text)
             .child(self.asked_name(row, cx))
+            .children(self.unkept_list(window, cx))
     }
 }
