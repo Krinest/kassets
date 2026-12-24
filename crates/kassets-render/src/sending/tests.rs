@@ -83,7 +83,7 @@ fn what_is_sent_in_steps_arrives_whole() {
     encoder.copy_buffer_to_buffer(&buffer, 0, &back, 0, bytes.len() as u64);
     let step = gpu.queue.submit([encoder.finish()]);
     back.map_async(wgpu::MapMode::Read, .., |mapped| mapped.unwrap());
-    wait(&gpu.device, Some(step));
+    wait(&gpu.device, step);
     let there = back.get_mapped_range(..).unwrap();
     assert!(there[..] == bytes[..], "a buffer is not the same");
 }
