@@ -1,9 +1,12 @@
-//! A project file made to harm: thousands of levels, in every way the parser lets through.
+//! A project file made to harm: thousands of levels, or too many bytes.
 
 use std::fs;
+use std::path::PathBuf;
 use std::thread;
 
 use kassets_core::Folder;
+use kassets_core::categories::{Categories, Rules};
+use kassets_core::folder::FolderError;
 use kassets_core::project::{self, FILE, ProjectError};
 
 /// The most the parser takes of names in a key, and of values inside each other.
@@ -20,7 +23,7 @@ fn inline_tables(count: usize) -> String {
     format!("{open}1{}", "}".repeat(count))
 }
 
-/// Each way to nest. The last three hold some six thousand levels.
+/// Each way to nest within what the parser takes. The last three hold some six thousand levels.
 fn files() -> [(&'static str, String); 5] {
     let arrays = format!(
         "{}{}{}",
@@ -46,21 +49,77 @@ fn as_the_window<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -
     thread.spawn(work).unwrap().join().unwrap()
 }
 
+/// Each way to nest, far past what the parser takes.
+fn refused_files() -> [(&'static str, String); 4] {
+    let deep = 100_000;
+    let names = vec!["a"; deep].join(".");
+    [
+        ("a header", format!("[{names}]\n")),
+        ("a key", format!("{names} = 1\n")),
+        ("arrays", format!("a = {}\n", "[".repeat(deep))),
+        ("inline tables", format!("a = {}\n", "{b = ".repeat(deep))),
+    ]
+}
+
 #[test]
 fn a_project_file_of_thousands_of_levels_is_refused() {
-    let mut taken = Vec::new();
-    for (way, text) in files() {
+    for (way, text) in refused_files() {
         let home = tempfile::tempdir().unwrap();
         fs::write(home.path().join(FILE), text).unwrap();
         let folder = Folder::open(home.path()).unwrap();
         // Kept in the log: an overflow ends the program without saying which.
         eprintln!("{way}");
-        match as_the_window(move || project::read(&folder)) {
-            Err(ProjectError::NotUnderstood(what)) => {
-                assert!(what.starts_with("line "), "{way}: {what}");
-            }
-            read => taken.push(format!("{way}: {read:?}")),
-        }
+        let read = as_the_window(move || project::read(&folder));
+        let Err(ProjectError::NotUnderstood(what)) = read else {
+            panic!("{way}: {read:?}");
+        };
+        assert!(what.starts_with("line 1: "), "{way}: {what}");
     }
-    assert!(taken.is_empty(), "not refused: {taken:#?}");
+}
+
+#[test]
+fn a_project_file_as_deep_as_the_parser_takes_is_read() {
+    for (way, text) in files() {
+        let home = tempfile::tempdir().unwrap();
+        fs::write(home.path().join(FILE), text).unwrap();
+        let folder = Folder::open(home.path()).unwrap();
+        eprintln!("{way}");
+        let read = as_the_window(move || project::read(&folder));
+        assert_eq!(read.expect(way), Rules::default(), "{way}");
+    }
+}
+
+#[test]
+fn a_project_file_of_more_than_8_mib_is_not_read() {
+    let home = tempfile::tempdir().unwrap();
+    let text = format!("#{}", " ".repeat(8 << 20));
+    fs::write(home.path().join(FILE), text).unwrap();
+    let read = project::read(&Folder::open(home.path()).unwrap());
+    let large = matches!(
+        read,
+        Err(ProjectError::Unreadable(FolderError::TooLarge { .. }))
+    );
+    assert!(large, "{read:?}");
+}
+
+#[test]
+fn a_refused_project_file_is_left_as_it_is() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join(FILE);
+    let folder = Folder::open(home.path()).unwrap();
+    let models = vec![PathBuf::from("chairs/a.glb")];
+    let categories = Categories::new(folder.root(), models, Rules::default());
+    let change = categories.rename("Chairs", "Seats").unwrap();
+    for (way, text) in refused_files() {
+        fs::write(&file, &text).unwrap();
+        let folder = Folder::open(home.path()).unwrap();
+        let change = change.clone();
+        eprintln!("{way}");
+        let kept = as_the_window(move || project::keep(&folder, &change));
+        let Err(ProjectError::NotUnderstood(_)) = kept else {
+            panic!("{way}: {kept:?}");
+        };
+        assert!(fs::read_to_string(&file).unwrap() == text, "{way}");
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 1, "{way}");
+    }
 }
