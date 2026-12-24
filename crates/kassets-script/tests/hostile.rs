@@ -64,8 +64,7 @@ fn a_part_that_doubles_ends_with_an_error() {
 fn a_list_that_is_too_long_is_an_error() {
     let start = Instant::now();
     for make in [
-        "return ka.part('a', table.create(1e8, ka.box(1, 1, 1)))",
-        "return ka.turned(table.create(1e8, { 1, 1 }))",
+        "return ka.part('a', table.create(6e7, ka.box(1, 1, 1)))",
         "return ka.turned(table.create(1e7, { 1, 1 }))",
         "return ka.skin(table.create(1e7, {}))",
         // One ring, a hundred thousand times.
@@ -74,6 +73,12 @@ fn a_list_that_is_too_long_is_an_error() {
     ] {
         over(made(make), "");
     }
+    // More than Luau itself puts in a table.
+    failed(
+        made("return ka.part('a', table.create(1e8, ka.box(1, 1, 1)))"),
+        2,
+        "table overflow",
+    );
     failed(
         made("return ka.part('a', table.create(1e6, ka.box(1, 1, 1)))"),
         2,

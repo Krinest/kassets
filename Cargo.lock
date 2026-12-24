@@ -4070,6 +4070,7 @@ dependencies = [
  "glam",
  "image",
  "kassets-core",
+ "kassets-script",
  "png",
  "pollster 1.0.3",
  "tempfile",

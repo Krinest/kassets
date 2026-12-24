@@ -16,5 +16,6 @@ wgpu = { version = "=31.0.1", default-features = false, features = ["std", "vulk
 
 [dev-dependencies]
 glam = "=0.34.4"
+kassets-script = { path = "../kassets-script" }
 png = "=0.18.1"
 tempfile = "=3.27.0"
