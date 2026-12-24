@@ -46,6 +46,18 @@ impl Bench {
 }
 
 impl Bench {
+    fn types_a_file(&mut self) -> bool {
+        let input = self.read(|library| library.exporting.input.clone());
+        self.cx
+            .update(|window, cx| input.focus_handle(cx).is_focused(window))
+    }
+
+    fn typed_file(&self) -> String {
+        self.library.read_with(&self.cx, |library, cx| {
+            library.exporting.input.read(cx).value().to_string()
+        })
+    }
+
     /// The desktop gives this folder for the export.
     fn goes_in(&mut self, folder: PathBuf) {
         self.click("export-folder");
@@ -248,8 +260,10 @@ fn an_export_goes_where_it_is_told(cx: &mut TestAppContext) {
     assert_eq!(bench.label("export-place"), "In out");
     // A name is typed, and Enter exports.
     bench.click("export-file");
+    assert!(bench.types_a_file(), "the field has not the keyboard");
     bench.press("ctrl-a");
     bench.write("seat.fbx");
+    assert_eq!(bench.typed_file(), "seat.fbx");
     let why = bench.label("export-place");
     assert!(why.starts_with("FBX is not written yet"), "{why}");
     bench.press("enter");
@@ -343,13 +357,21 @@ fn only_a_script_that_runs_has_the_button(cx: &mut TestAppContext) {
     assert_eq!(bench.shown().as_deref(), Some("chair"));
     assert!(!bench.sees("export-pill"));
     bench.press("down");
+    bench.wait("the question", |bench| {
+        bench.told().is_some_and(|title| title.starts_with("Run "))
+    });
     bench.settle();
-    assert!(bench.sees("run-scripts"));
     assert!(!bench.sees("export-pill"));
     bench.click("run-scripts");
+    bench.wait("the stool", |bench| {
+        bench.shown().as_deref() == Some("stool")
+    });
     bench.settle();
     assert_eq!(bench.exporting(), "Export");
     bench.press("up");
+    bench.wait("the chair", |bench| {
+        bench.shown().as_deref() == Some("chair")
+    });
     bench.settle();
     assert!(!bench.sees("export-pill"));
 }

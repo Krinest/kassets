@@ -117,7 +117,7 @@ pub struct Exporting {
     /// The scripts of the project run: one has given its model.
     is_trusted: bool,
     popover: Entity<Popover>,
-    input: Entity<InputState>,
+    pub(super) input: Entity<InputState>,
     _typed: Subscription,
     scroll: ScrollHandle,
     /// The keyboard on the button that exports.
