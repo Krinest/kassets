@@ -1,6 +1,7 @@
 mod inspect;
 mod output;
 mod render;
+mod search;
 mod update;
 mod validate;
 mod window;
@@ -52,6 +53,15 @@ enum Command {
         #[arg(long)]
         folder: Option<PathBuf>,
     },
+    /// Find the models of a folder by their name and their folders, whatever the accents and case
+    Search {
+        /// What to find: each word, in any order
+        #[arg(required = true)]
+        words: Vec<String>,
+        /// The folder to search [default: the current one]
+        #[arg(long)]
+        folder: Option<PathBuf>,
+    },
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
     /// Install the latest version of the channel in use (needs `gh`, signed in)
@@ -99,6 +109,7 @@ fn main() -> ExitCode {
         Some(Command::Validate { path, folder }) => {
             validate::run(&path, folder.as_deref(), cli.json)
         }
+        Some(Command::Search { words, folder }) => search::run(&words, folder.as_deref(), cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),
         Some(Command::Update {
             channel,

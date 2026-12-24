@@ -10,6 +10,7 @@ mod memory;
 pub mod model;
 mod own_file;
 pub mod report;
+pub mod search;
 pub mod settings;
 pub mod state;
 mod textures;

@@ -6,6 +6,7 @@
 ka [<folder>]
 ka inspect <model> [--folder <path>] [--json]
 ka validate <model or folder> [--folder <path>] [--json]
+ka search <words>... [--folder <path>] [--json]
 ka render <model> [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
 ka --version
@@ -68,6 +69,29 @@ In text, a model that is right has no line. Those with errors come first, as the
 those with warnings, then the count of the three. A folder of game assets holds many files that are
 an animation without a mesh: they have one line together, with their number. They count as warnings,
 and `--json` lists each.
+
+## `search`
+
+Lists the models of a folder, the current one or `--folder <path>`, that have every word, in any
+order, in their name or in the folders they are in. No model is opened and nothing is written. The
+folder is listed as `validate` lists it.
+
+Accents and case do not matter. `ß`, `œ`, `ø` and the other Latin letters that hold no accent are
+typed as `ss`, `oe`, `o`, or as they are. What separates words in a name (a space, `_`, `-`, `.` and
+the other ASCII punctuation) does not have to be typed. A word of the command is split at spaces and
+`/`. Words mistyped are not found.
+
+The best come first: the whole name (with its extension or without), then its start, then the start
+of a word in it (after a separator, a capital or between letters and digits), then inside it, then
+the folders. With several words, the worst found counts first. Ties go by path.
+
+In text, the standard output holds one path a line, from the folder searched, and nothing else:
+`ka inspect "$(ka search chair | head -1)"` works in the current folder. A name is written as it is
+on disk; in a terminal its control characters are escaped. A name with a line break is left out of
+the text, with a warning.
+
+Finding nothing is not an error: it is said on the error output, and the code is 0. A search without
+a letter or a digit is a wrong command.
 
 ## `render`
 
@@ -194,6 +218,13 @@ for another reason).
 
 With a model that has errors, the `error` of the document is still `null`: the command did what was
 asked.
+
+### `search`
+
+| Field | |
+|---|---|
+| `models` | The paths found, from the folder searched, the best first |
+| `complete` | `false` when a folder could not be looked into: the error output says which |
 
 ### `render`
 
