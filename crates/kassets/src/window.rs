@@ -121,11 +121,12 @@ async fn open(
     connected
         .await
         .map_err(|error| format!("the screen does not answer: {error:#}"))?;
-    // One word waiting is enough: the last answer is the only one that is given.
+    // One word waiting is enough: all that is there is taken at once.
     let (tell, answers) = async_channel::bounded(1);
     let wake = move || {
         let _ = tell.try_send(());
     };
+    let changed = wake.clone();
     let loader = Loader::new(Limits::default(), SEEN, wake.clone())
         .map_err(|error| format!("models cannot be read in the background: {error}"))?;
     let pictures = pictures(wake);
@@ -136,6 +137,7 @@ async fn open(
             let view = cx.new(|cx| ModelView::new(Box::new(shared::current), cx));
             cx.new(|cx| {
                 let mut library = Library::new(view, loader, pictures, state, window, cx);
+                library.watch(changed);
                 if let Some(folder) = folder {
                     library.open(folder, cx);
                 }

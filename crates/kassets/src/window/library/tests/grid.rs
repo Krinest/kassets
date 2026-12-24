@@ -2,7 +2,6 @@
 //! test says how many are made.
 
 use gpui_kit::Bounds;
-use kassets_core::Sources;
 use kassets_render::Picture;
 use kassets_render::thumbnails::{Cache, HEIGHT, Made, Maker, Thumbnail, WIDTH};
 

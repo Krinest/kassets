@@ -150,6 +150,17 @@ impl Folder {
         }
     }
 
+    /// The same folder, which asks the disk again for what it holds. The disk is not asked here.
+    pub fn listed_again(&self) -> Self {
+        self.clone()
+            .searching_at_most(self.most_entries, self.deepest)
+    }
+
+    /// Whether they give the same lists, read from the disk once for both.
+    pub(crate) fn has_lists_of(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.listed, &other.listed)
+    }
+
     pub(crate) fn search_limits(&self) -> (usize, usize) {
         (self.most_entries, self.deepest)
     }

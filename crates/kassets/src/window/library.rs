@@ -1,6 +1,7 @@
 //! The opened folder: its models in a column at the left, and the chosen one beside it. Then the
 //! models that were opened from it, each alone in its tab.
 
+mod again;
 mod filing;
 mod finding;
 mod line;
@@ -26,9 +27,10 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement, Styled, Subscription, Window, actions, div, px,
 };
 use kassets_core::folder::Models;
-use kassets_core::{Folder, state};
-use kassets_render::Loader;
+use kassets_core::{Folder, ReadError, state};
+use kassets_render::{Loaded, Loader};
 
+use self::again::Again;
 use self::filing::Filing;
 use self::finding::{Find, Finding};
 use self::listing::List;
@@ -56,6 +58,7 @@ const NO_CHOOSER: &str = "No window to choose a folder opens on this desktop: st
 pub struct Library {
     view: Entity<ModelView>,
     loader: Loader,
+    again: Again,
     /// The file that keeps the last folder.
     state: Option<PathBuf>,
     page: Page,
@@ -84,6 +87,7 @@ pub struct Library {
     takes_focus: bool,
     _again: Subscription,
     _left: Subscription,
+    _active: Subscription,
     /// The rows built since the start.
     #[cfg(test)]
     built: usize,
@@ -191,9 +195,15 @@ impl Library {
         let left = cx.subscribe(&view, |this, _, left: &Left, _| {
             this.tabs.keep(left.tab, &left.pose);
         });
+        let active = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                this.came_back(cx);
+            }
+        });
         Self {
             view,
             loader,
+            again: Again::default(),
             state,
             page: Page::NoFolder,
             tabs: OpenTabs::default(),
@@ -214,6 +224,7 @@ impl Library {
             takes_focus: false,
             _again: again,
             _left: left,
+            _active: active,
             #[cfg(test)]
             built: 0,
         }
@@ -288,6 +299,7 @@ impl Library {
         self.is_cut = false;
         self.notice = None;
         self.takes_focus = true;
+        self.again.leave();
         self.tabs.close_all();
         let pose = self.tabs.pose(LIBRARY);
         self.view.update(cx, |view, cx| view.clear(pose, cx));
@@ -320,6 +332,7 @@ impl Library {
                     if let Some(pictures) = &mut self.pictures {
                         pictures.open(&folder);
                     }
+                    self.again.follow(&folder);
                     open.folder = Some(folder);
                 }
                 News::Refused(error) => {
@@ -410,6 +423,7 @@ impl Library {
             pictures.wait();
         }
         self.view.update(cx, |view, cx| view.expect(name, cx));
+        self.again.choose();
     }
 
     fn folder(&self) -> Option<&Folder> {
@@ -493,14 +507,6 @@ impl Library {
         window.focus(&focus, cx);
     }
 
-    /// The loader has an answer, or a picture of the list changes.
-    pub fn woken(&mut self, cx: &mut Context<Self>) {
-        self.answered(cx);
-        if self.pictures.is_some() && self.tabs.is_library() {
-            cx.notify();
-        }
-    }
-
     /// The loader has an answer.
     pub fn answered(&mut self, cx: &mut Context<Self>) {
         // Nothing when another one was asked for meanwhile.
@@ -510,6 +516,14 @@ impl Library {
         if let Some(pictures) = &mut self.pictures {
             pictures.go_on();
         }
+        if !self.holds(answer.as_ref().err(), cx) {
+            self.say(answer, cx);
+        }
+        self.look_if_due();
+    }
+
+    /// Shows the model that was asked for, or says why it cannot be.
+    fn say(&mut self, answer: Result<Loaded, ReadError>, cx: &mut Context<Self>) {
         // It may be of the folder that was there before.
         let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
             return;
@@ -519,6 +533,7 @@ impl Library {
         let (path, name) = (path.clone(), row.name.clone());
         let mark = match answer {
             Ok(loaded) => {
+                self.again.read();
                 let is_whole = said::missing(&loaded.facts).next().is_none();
                 let model = Model::of(name, file, loaded);
                 self.view.update(cx, |view, cx| view.show(model, cx));
@@ -526,7 +541,14 @@ impl Library {
             }
             Err(error) => {
                 let page = Said::unreadable(&name, file, &error);
-                self.view.update(cx, |view, cx| view.tell(page, cx));
+                let is_gone = error.is_not_there();
+                self.view.update(cx, |view, cx| {
+                    // Its picture stays, if there is one.
+                    if !(is_gone && view.say_gone(cx)) {
+                        view.tell(page, cx);
+                    }
+                });
+                self.refused(&error);
                 Some(Mark::Unreadable)
             }
         };

@@ -12,6 +12,7 @@ use gpui_kit::{
     ParentElement, Pixels, Render, ScrollEvent, SharedString, Styled, Subscription, Task, Window,
     black, canvas, div, rgb,
 };
+use kassets_core::model::Bounds as Bounds3;
 use kassets_render::{Beside, Error, Request};
 
 use super::bar::{Folded, bar};
@@ -64,8 +65,12 @@ pub struct ModelView {
     name: SharedString,
     /// What is in place of the picture.
     page: Option<Page>,
+    /// The file of the model that is shown is not there any more.
+    is_gone: bool,
     /// The notice of the model is unfolded.
     is_unfolded: bool,
+    /// Of what is over the picture. It stays when the same file is read again: nothing blinks.
+    over: u64,
     /// All that is on the device: dropped together when it is lost.
     card: Option<Card>,
     /// The tab the picture is of. Another one may be shown already, whose model is not there yet.
@@ -118,7 +123,9 @@ impl ModelView {
             waiting: None,
             name: SharedString::default(),
             page: None,
+            is_gone: false,
             is_unfolded: false,
+            over: 0,
             card: None,
             tab: LIBRARY,
             pose: Pose::default(),
@@ -190,6 +197,7 @@ impl ModelView {
         }
         self.measure(&name, cx);
         self.name = name;
+        self.is_gone = false;
         match &self.waiting {
             Some(waiting) if waiting.is_late => cx.notify(),
             Some(_) => {}
@@ -215,7 +223,8 @@ impl ModelView {
         }
     }
 
-    /// Shows a model that was read, once the card has it.
+    /// Shows a model that was read, once the card has it. One that was not [expected](Self::expect)
+    /// is the one of the picture, whose file changed: it takes its place, and nothing is said.
     pub fn show(&mut self, model: Model, cx: &mut Context<Self>) {
         let Some(bounds) = (*model.ready).as_ref().bounds else {
             return self.tell(Page::nothing(&model), cx);
@@ -225,18 +234,40 @@ impl ModelView {
             self.coming = None;
             self.waiting = None;
             self.is_new = false;
+            self.is_gone = false;
             self.arrive(true, cx);
-            if *self.pose.bounds() != bounds {
-                self.pose.show(bounds);
-            }
+            self.frame(bounds, &model.file);
             cx.notify();
         } else {
+            self.measure(&model.name, cx);
             self.coming = Some(Coming {
                 model,
                 is_last: true,
             });
         }
         self.advance(cx);
+    }
+
+    /// Frames the model that is there from now on, if it is not the one the pose is of.
+    fn frame(&mut self, bounds: Bounds3, file: &SharedString) {
+        if self.is_new {
+            self.pose.show(bounds);
+        } else if *self.pose.bounds() != bounds {
+            match self.pose.file == *file {
+                true => self.pose.reshape(bounds),
+                false => self.pose.show(bounds),
+            }
+        }
+        self.pose.file = file.clone();
+    }
+
+    /// Says over the picture that its file is not there any more. Whether there is a picture of it.
+    pub fn say_gone(&mut self, cx: &mut Context<Self>) -> bool {
+        // While another one is waited for, the picture is not the one of this file.
+        let is_there = self.shown.is_some() && self.waiting.is_none();
+        self.is_gone |= is_there;
+        cx.notify();
+        is_there
     }
 
     /// Shows a page in place of the picture.
@@ -263,6 +294,7 @@ impl ModelView {
         self.coming = None;
         self.waiting = None;
         self.page = None;
+        self.is_gone = false;
         self.advance(cx);
         cx.notify();
     }
@@ -297,17 +329,22 @@ impl ModelView {
             card.send(model.ready.clone(), light, beside, Vec::new(), cx);
         } else if let Some(Coming { model, is_last }) = self.coming.take() {
             card.show(model.id(), cx);
+            let before = self.shown.take().filter(|shown| shown.file == model.file);
+            if let Some(before) = &before {
+                card.forget(before.id(), cx);
+            } else {
+                self.is_unfolded = false;
+                self.over = model.id();
+            }
             self.arrive(false, cx);
-            if let Some(bounds) = bounds
-                && (self.is_new || *self.pose.bounds() != bounds)
-            {
-                self.pose.show(bounds);
+            if let Some(bounds) = bounds {
+                self.frame(bounds, &model.file);
             }
             // Another one was chosen since: it is framed too.
             self.is_new &= !is_last;
             self.shown = Some(model);
             self.page = None;
-            self.is_unfolded = false;
+            self.is_gone = false;
             // Another one was chosen since: it has its own time before it is late.
             let is_waiting = self.waiting.is_some() && !is_last;
             self.waiting = is_waiting.then(|| Self::wait(cx));
@@ -402,6 +439,11 @@ impl ModelView {
     #[cfg(test)]
     pub fn shown(&self) -> Option<&Model> {
         self.shown.as_ref()
+    }
+
+    #[cfg(test)]
+    pub fn is_gone(&self) -> bool {
+        self.is_gone
     }
 
     #[cfg(test)]
@@ -505,6 +547,7 @@ impl ModelView {
     /// Shows the picture, drawn first if it is not the one that is there.
     fn paint(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if self.waiting.is_none()
+            && self.coming.is_none()
             && let Some(beat) = &mut self.beat
         {
             beat.is_over = true;
@@ -593,6 +636,11 @@ impl Render for ModelView {
         // The same as long as something is in the picture: the words then go away by themselves.
         let place = ("coming", u64::from(id.is_some()));
         let said = fade(place, is_late, HOVER, window, cx);
+        let gone = fade("gone-said", self.is_gone, HOVER, window, cx);
+        let gone = shown.filter(|_| gone > 0.0).map(|model| {
+            let gone_card = said::gone(&model.name, cx);
+            div().absolute().inset_0().opacity(gone).child(gone_card)
+        });
         let notice = shown.and_then(|model| model.notice.clone());
         let picture = div()
             .relative()
@@ -616,10 +664,11 @@ impl Render for ModelView {
                     .child(picture.size_full()),
             )
             .children(self.page.as_ref().map(|page| said::page(page, cx)))
-            .children(id.zip(notice).map(|(id, notice)| {
-                let notice = said::notice(id, &notice, self.is_unfolded, cx);
+            .children(notice.map(|notice| {
+                let notice = said::notice(self.over, &notice, self.is_unfolded, cx);
                 div().opacity(1.0 - late).child(notice)
             }))
+            .children(gone)
             .children((said > 0.0).then(|| {
                 let coming = said::coming(&self.name, id.is_some(), cx);
                 div().absolute().inset_0().opacity(said).child(coming)

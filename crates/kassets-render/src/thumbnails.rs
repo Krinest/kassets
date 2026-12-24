@@ -25,7 +25,7 @@ mod cache;
 mod drawing;
 
 pub use cache::Cache;
-use cache::{Stamp, Version};
+pub(crate) use cache::{Stamp, Version};
 use drawing::{Device, Drawing};
 
 /// The size of a thumbnail in pixels: the largest tile of a grid, 185 x 139, on a screen of scale 2.

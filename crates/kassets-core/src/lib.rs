@@ -31,7 +31,7 @@ pub use model::Model;
 pub use own_file::folder as user_folder;
 pub use report::{Finding, FindingKind, ReadError, ReadErrorKind};
 pub use sources::Sources;
-pub use textures::pictures_named;
+pub use textures::{pictures_named, same_pictures};
 
 use report::Problem;
 
