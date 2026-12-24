@@ -10,6 +10,7 @@ mod following;
 mod kept;
 mod line;
 mod listing;
+mod scripts;
 mod shelf;
 #[cfg(test)]
 mod tests;
@@ -35,6 +36,7 @@ use gpui_kit::{
 };
 use kassets_core::Folder;
 use kassets_core::folder::Models;
+use kassets_core::scripts::is_script;
 use kassets_core::state::FolderState;
 use kassets_core::trials::Listed;
 use kassets_render::{Loaded, Loader, Unread};
@@ -55,7 +57,7 @@ use super::rows::{Mark, Row, Rows};
 use super::said::{self, Model, Page as Said};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
-use super::view::{Keep, Left, ModelView, Retry, TakeBack, Trouble};
+use super::view::{Keep, Left, ModelView, Retry, RunScripts, StopRun, TakeBack, Trouble};
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
 
@@ -122,6 +124,8 @@ pub struct Library {
     _left: Subscription,
     _keep: Subscription,
     _take_back: Subscription,
+    _run: Subscription,
+    _stop: Subscription,
     _active: Subscription,
     _changed: Subscription,
     _sized: Subscription,
@@ -291,6 +295,12 @@ impl Library {
         });
         let keep = cx.subscribe(&view, |this, _, asked: &Keep, cx| this.keep(asked, cx));
         let take_back = cx.subscribe(&view, |this, _, _: &TakeBack, cx| this.undo(cx));
+        let run = cx.subscribe(&view, |this, _, asked: &RunScripts, cx| {
+            this.trust(&asked.0, cx);
+        });
+        let stop = cx.subscribe(&view, |this, _, _: &StopRun, _| {
+            this.loader.scripts().stop()
+        });
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.came_back(cx);
@@ -337,6 +347,8 @@ impl Library {
             _left: left,
             _keep: keep,
             _take_back: take_back,
+            _run: run,
+            _stop: stop,
             _active: active,
             _changed: changed,
             _sized: sized,
@@ -351,6 +363,7 @@ impl Library {
         let (say, news) = async_channel::unbounded();
         self.give_trials(cx);
         self.set_down(cx);
+        self.loader.scripts().stop();
         let (from, back) = (path.clone(), self.back.reader());
         let disk = self.back.disk();
         let reading = async move {
@@ -381,7 +394,7 @@ impl Library {
                 return;
             }
             back.opened(folder.root());
-            for Models { files, unread, cut } in folder.models_as_read() {
+            for Models { files, unread, cut } in folder.models_and_scripts_as_read() {
                 let rows = files.into_iter().map(|file| Row::of(folder.root(), file));
                 let found = News::Found {
                     rows: rows.collect(),
@@ -575,11 +588,13 @@ impl Library {
             return;
         };
         self.loader.ask(folder, &row.place.path);
-        let name = row.name.clone();
+        let (path, name) = (row.place.path.clone(), row.name.clone());
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
         }
-        self.view.update(cx, |view, cx| view.expect(name, cx));
+        let is_script = is_script(&path);
+        (self.view).update(cx, |view, cx| view.expect(name, is_script, cx));
+        self.tell_run(&path, cx);
         self.again.choose();
         self.ask_trial(cx);
     }
@@ -683,10 +698,11 @@ impl Library {
         if let Some(pictures) = &mut self.pictures {
             pictures.go_on();
         }
+        self.view.update(cx, |view, cx| view.run_ends(cx));
         if !self.holds(answer.as_ref().err(), cx) {
             self.say(answer, cx);
         }
-        self.look_if_due();
+        self.look_if_due(cx);
     }
 
     /// Shows the model that was asked for, or says why it cannot be.
@@ -703,20 +719,26 @@ impl Library {
                 self.again.read();
                 let is_whole = said::missing(&loaded.facts).next().is_none();
                 let model = Model::of(name, file, loaded);
-                self.view.update(cx, |view, cx| view.show(model, cx));
+                self.view.update(cx, |view, cx| {
+                    view.say_wrong(None, cx);
+                    view.show(model, cx);
+                });
                 (!is_whole).then_some(Mark::Incomplete)
             }
             Err(error) => {
-                let page = Said::of_error(&name, file, &error);
-                let is_gone = error.is_not_there();
-                self.view.update(cx, |view, cx| {
-                    // Its picture stays, if there is one.
-                    if !(is_gone && view.say_gone(cx)) {
-                        view.tell(page, cx);
-                    }
-                });
+                if !self.say_stale(&path, (&name, &file), &error, cx) {
+                    let page = Said::of_error(&name, &path, file, &error);
+                    let is_gone = error.is_not_there();
+                    self.view.update(cx, |view, cx| {
+                        // Its picture stays, if there is one.
+                        if !(is_gone && view.say_gone(cx)) {
+                            view.tell(page, cx);
+                        }
+                    });
+                }
                 self.refused(&error);
-                Some(Mark::Unreadable)
+                // One that waits for a yes has nothing wrong.
+                (!matches!(error, Unread::Untrusted(_))).then_some(Mark::Unreadable)
             }
         };
         if self.rows.set_mark(path, mark) {
@@ -806,7 +828,8 @@ impl Library {
             Page::Open(open_folder) if open_folder.is_whole && self.rows.total() == 0 => {
                 let page = EmptyState::new("no-model", Icon::Folder, "No model in this folder");
                 let expected = self.missing();
-                let expected = expected.unwrap_or("Kassets opens FBX, GLB and glTF files.".into());
+                let expected = expected
+                    .unwrap_or("Kassets opens FBX, GLB and glTF files, and scripts.".into());
                 notice(page.line(text(&open_folder.path)), Some(expected)).action(open(
                     "open-another",
                     "Open another folder",

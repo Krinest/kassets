@@ -19,6 +19,7 @@ gpui-renderer-wgpu = { package = "gpui-fast-wgpu", version = "=0.1.24", default-
 image = { version = "=0.25.10", default-features = false }
 kassets-core = { path = "../kassets-core" }
 kassets-render = { path = "../kassets-render" }
+kassets-script = { path = "../kassets-script" }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 # A picture is written beside its file, then renamed.

@@ -12,7 +12,6 @@ mod parts;
 mod pictures;
 mod pose;
 mod rows;
-mod running;
 mod said;
 mod shared;
 mod sizes;

@@ -6,7 +6,7 @@ use kassets_render::Scripts;
 
 use super::again::{came, saved};
 use super::*;
-use crate::window::running::RUN_LATE;
+use crate::window::view::RUN_LATE;
 
 /// It goes on until it is stopped, or for all the time that a script has: five seconds.
 const ENDLESS: &str = "while true do end\nreturn ka.model({})";
@@ -47,14 +47,14 @@ fn scripts(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) 
 fn trusted(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let (mut bench, folder) = scripts(files, cx);
     bench.open(&folder);
-    bench.wait("the question", Bench::is_asked);
+    bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
     bench.click("run-scripts");
     (bench, folder)
 }
 
 impl Bench {
-    fn is_asked(&self) -> bool {
+    fn is_asked_to_run(&self) -> bool {
         let title = self.told().unwrap_or_default();
         title.starts_with("Run ")
     }
@@ -137,7 +137,7 @@ fn a_script_asks_before_it_runs(cx: &mut TestAppContext) {
     let model = a_box("1");
     let (mut bench, folder) = scripts(&[("a.luau", &model), ("b.luau", &model)], cx);
     bench.open(&folder);
-    bench.wait("the question", Bench::is_asked);
+    bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
     let said = bench.told().unwrap();
     assert!(said.starts_with("Run a.luau?\na.luau\n"), "{said}");
@@ -159,7 +159,7 @@ fn a_script_asks_before_it_runs(cx: &mut TestAppContext) {
     // Asked once for the whole project.
     bench.press("down");
     bench.wait("the other", |bench| {
-        assert!(!bench.is_asked());
+        assert!(!bench.is_asked_to_run());
         bench.shown().as_deref() == Some("b")
     });
 }
@@ -195,7 +195,7 @@ fn a_script_shows_its_model(cx: &mut TestAppContext) {
     bench.open(&folder);
     // The caster is a model too, and the first one.
     assert_eq!(bench.names(), ["caster", "chair"]);
-    bench.wait("the question", Bench::is_asked);
+    bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
     bench.click("run-scripts");
     bench.wait("the caster", |bench| bench.shown().is_some());
@@ -246,7 +246,7 @@ fn a_script_saved_elsewhere_is_seen_at_once(cx: &mut TestAppContext) {
         .library
         .update(&mut bench.cx, |library, _| library.watch(|| {}));
     bench.open(&folder);
-    bench.wait("the question", Bench::is_asked);
+    bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
     bench.click("run-scripts");
     bench.wait("the model", |bench| bench.draws() > 0);

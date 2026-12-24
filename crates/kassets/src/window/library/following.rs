@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::PANEL;
 use gpui_kit::{Context, SharedString, Task};
+use kassets_core::scripts::{gives_model, is_script};
 use kassets_core::watch::{Changes, Unwatched};
 use kassets_core::{Folder, is_model};
 
@@ -54,13 +55,15 @@ pub struct Following {
 struct Due {
     added: BTreeSet<PathBuf>,
     removed: BTreeSet<PathBuf>,
+    /// Scripts that were saved: one may give a model from now on, or not any more.
+    saved: BTreeSet<PathBuf>,
     /// All of them have to be looked for.
     is_whole: bool,
 }
 
 impl Due {
     fn is_empty(&self) -> bool {
-        !self.is_whole && self.added.is_empty() && self.removed.is_empty()
+        !self.is_whole && self.added.is_empty() && self.removed.is_empty() && self.saved.is_empty()
     }
 }
 
@@ -81,13 +84,27 @@ struct Found {
 }
 
 impl Found {
-    /// `known` are the models of the list, when all is looked for.
+    /// `known` are the models of the list: all of them when all is looked for, else the scripts that
+    /// were saved.
     fn of(folder: &Folder, due: Due, known: &HashSet<PathBuf>) -> Self {
         let row = |path: PathBuf| Row::of(folder.root(), path);
         if !due.is_whole {
+            let added = due.added.into_iter();
+            let mut came: Vec<Row> = added
+                .filter(|path| is_model(path) || gives_model(folder, path))
+                .map(row)
+                .collect();
+            let mut gone: Vec<PathBuf> = due.removed.into_iter().collect();
+            for path in due.saved {
+                match (known.contains(&path), gives_model(folder, &path)) {
+                    (false, true) => came.push(row(path)),
+                    (true, false) => gone.push(path),
+                    _ => {}
+                }
+            }
             return Self {
-                came: due.added.into_iter().map(row).collect(),
-                gone: due.removed.into_iter().collect(),
+                came,
+                gone,
                 whole: None,
             };
         }
@@ -99,7 +116,7 @@ impl Found {
                 whole: Some(None),
             };
         }
-        let models = folder.models();
+        let models = folder.models_and_scripts();
         let is_sure = models.unread.is_empty() && !models.cut;
         let listed: HashSet<&PathBuf> = models.files.iter().collect();
         let gone = known.iter().filter(|path| {
@@ -136,14 +153,18 @@ impl Library {
             pictures.look_again(&changed);
         }
         let due = &mut self.following.due;
-        for path in changes.added.iter().filter(|path| is_model(path)) {
+        let is_listed = |path: &&PathBuf| is_model(path) || is_script(path);
+        for path in changes.added.iter().filter(is_listed) {
             due.removed.remove(path);
             due.added.insert(path.clone());
         }
-        for path in changes.removed.iter().filter(|path| is_model(path)) {
+        for path in changes.removed.iter().filter(is_listed) {
             due.added.remove(path);
+            due.saved.remove(path);
             due.removed.insert(path.clone());
         }
+        let saved = changes.changed.iter().filter(|path| is_script(path));
+        due.saved.extend(saved.cloned());
         self.catch_up(cx);
     }
 
@@ -161,7 +182,7 @@ impl Library {
                     let _ = library.update(cx, |library, cx| {
                         library.following.comparing = None;
                         library.compare_soon(cx);
-                        library.look_again();
+                        library.look_again(cx);
                     });
                 })
             });
@@ -204,7 +225,16 @@ impl Library {
                 .into_iter()
                 .map(|(_, path)| path)
                 .collect(),
-            false => Vec::new(),
+            false => {
+                let is_there = |path: &&PathBuf| {
+                    // One that is looked at stays: what is wrong with it is said in its place.
+                    let is_looked_at = self.tabs.of(path).is_some()
+                        || self.rows.chosen().is_some_and(|it| it.path == **path);
+                    let row = self.rows.find(path);
+                    row.is_some_and(|row| !row.is_lost) && !is_looked_at
+                };
+                due.saved.iter().filter(is_there).cloned().collect()
+            }
         };
         // One that is there again is said to have come.
         let absent = self.following.absent.keys().cloned().collect::<Vec<_>>();

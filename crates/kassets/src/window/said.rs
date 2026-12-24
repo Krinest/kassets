@@ -1,12 +1,14 @@
 //! What is said of a model over its picture, or in its place: that it comes, what is missing from
 //! it, and why it cannot be shown.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
-    Button, EmptyState, Icon, ProgressRing, Type, Unfolding, icon, palette, space,
+    Button, EmptyState, Icon, ProgressRing, Type, Unfolding, icon, palette, space, text_region,
 };
+use gpui_kit::base::SelectableText;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     App, Context, InteractiveElement, IntoElement, ParentElement, Pixels, SharedString,
@@ -14,12 +16,13 @@ use gpui_kit::{
 };
 use kassets_core::facts::Facts;
 use kassets_core::{Finding, FindingKind, ReadError, ReadErrorKind};
-use kassets_render::{Error, Loaded, Unread};
+use kassets_render::{Error, Loaded, Unread, Untrusted};
+use kassets_script::{ScriptError, ScriptErrorKind};
 
 use super::card::Ready;
 use super::parts::Tree;
 use super::trials::Opened;
-use super::view::{ModelView, Retry};
+use super::view::{ModelView, Retry, RunScripts};
 use crate::output::shown;
 
 /// The lines of a notice. `ka inspect` lists everything.
@@ -27,6 +30,17 @@ pub const MOST_LINES: usize = 40;
 
 /// The width of a notice: a path is rarely longer.
 const NOTICE: Pixels = px(320.0);
+
+/// The width of what is wrong in a script, whose sentences are longer.
+const WRONG: Pixels = px(420.0);
+
+/// The letters of the name of a folder that a button holds.
+const LONGEST_NAME: usize = 40;
+
+const OF_A_SCRIPT: &str = "A script makes its model by running. It reads the files of this folder and \
+                           nothing else, writes none, and has no network.";
+
+const BY_HAND: &str = "It was stopped by hand.";
 
 /// A model that was read, and how it is named to the user.
 #[derive(Clone)]
@@ -56,6 +70,16 @@ pub struct Page {
     pub title: SharedString,
     pub file: SharedString,
     pub why: SharedString,
+    pub act: Act,
+}
+
+/// What can be done about it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    /// To read the model again.
+    Again,
+    /// To say that the scripts of the project may run.
+    Trust(Untrusted),
 }
 
 impl Model {
@@ -132,18 +156,87 @@ impl Notice {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wrong {
     pub title: SharedString,
+    /// The script and its line.
+    pub place: SharedString,
     pub what: SharedString,
 }
 
+impl Wrong {
+    /// `path` is the script that was run: the mistake may be in another one, which it asked for.
+    pub fn of(path: &Path, error: &ScriptError) -> Self {
+        let file = shown(&error.file.to_string_lossy());
+        let own = path.ends_with(&error.file);
+        let stops = match (error.kind, error.line) {
+            (ScriptErrorKind::Stopped, _) => "Stopped".to_owned(),
+            (_, Some(line)) if own => format!("Line {line} stops the script"),
+            (_, Some(line)) => {
+                let name = error.file.file_name().unwrap_or_default();
+                let name = shown(&name.to_string_lossy());
+                format!("Line {line} of {name} stops the script")
+            }
+            (_, None) => "The script does not give its model".to_owned(),
+        };
+        Self {
+            title: format!("{stops}: this is the last model it gave").into(),
+            place: match error.line {
+                Some(line) => format!("{file}:{line}").into(),
+                None => file.into(),
+            },
+            what: match error.kind {
+                ScriptErrorKind::Stopped => BY_HAND.into(),
+                _ => sentence(&error.what).into(),
+            },
+        }
+    }
+}
+
 impl Page {
-    pub fn of_error(name: &str, file: SharedString, error: &Unread) -> Self {
+    /// Why there is no model of a file, `file` from the opened folder.
+    pub fn of_error(name: &str, path: &Path, file: SharedString, error: &Unread) -> Self {
         match error {
             Unread::File(error) => Self::unreadable(name, file, error),
-            other => Self {
-                title: format!("{name} cannot be read").into(),
-                file,
-                why: sentence(&other.to_string()).into(),
+            Unread::Script(error) => Self::of_script(name, path, file, error),
+            Unread::Untrusted(project) => Self::untrusted(path, file, project),
+        }
+    }
+
+    fn of_script(name: &str, path: &Path, file: SharedString, error: &ScriptError) -> Self {
+        let what = sentence(&error.what);
+        Self {
+            title: format!("{name} cannot be read").into(),
+            file: match path.ends_with(&error.file) {
+                true => file,
+                false => shown(&error.file.to_string_lossy()).into(),
             },
+            why: match (error.kind, error.line) {
+                (ScriptErrorKind::Stopped, _) => BY_HAND.into(),
+                (_, Some(line)) => format!("Line {line}: {what}").into(),
+                (_, None) => what.into(),
+            },
+            act: Act::Again,
+        }
+    }
+
+    /// Asks before a script runs, or says why it cannot be asked.
+    fn untrusted(path: &Path, file: SharedString, project: &Untrusted) -> Self {
+        let name = shown(&path.file_name().unwrap_or_default().to_string_lossy());
+        let why = project.why.as_deref().map(sentence);
+        if !project.can_be_trusted() {
+            return Self {
+                title: format!("{name} is not run").into(),
+                file,
+                why: why.unwrap_or_default().into(),
+                act: Act::Again,
+            };
+        }
+        Self {
+            title: format!("Run {name}?").into(),
+            file,
+            why: match why {
+                None => OF_A_SCRIPT.into(),
+                Some(why) => format!("{OF_A_SCRIPT} {why} A yes begins a new one.").into(),
+            },
+            act: Act::Trust(project.clone()),
         }
     }
 
@@ -170,6 +263,7 @@ impl Page {
             title: format!("{name} cannot be read").into(),
             file,
             why: format!("{what} {advice}").into(),
+            act: Act::Again,
         }
     }
 
@@ -179,6 +273,7 @@ impl Page {
             title: format!("{} shows nothing", model.name).into(),
             file: model.file.clone(),
             why: "There is no surface in this file. Export it again with its meshes.".into(),
+            act: Act::Again,
         }
     }
 
@@ -192,6 +287,7 @@ impl Page {
             title: format!("{} cannot be drawn", model.name).into(),
             file: model.file.clone(),
             why: format!("{}{advice}", sentence(reason)).into(),
+            act: Act::Again,
         }
     }
 
@@ -213,14 +309,35 @@ pub fn sentence(what: &str) -> String {
     whole
 }
 
-/// The page, over the whole of the picture.
+/// The page, over the whole of the picture. Its words are selected to be copied.
 pub fn page(page: &Page, cx: &mut Context<ModelView>) -> impl IntoElement {
-    let again = Button::secondary("read-again", "Try again");
+    let (glyph, button) = match &page.act {
+        Act::Again => {
+            let again = Button::secondary("read-again", "Try again");
+            let again = again.on_click(cx.listener(|_, _, _, cx| cx.emit(Retry)));
+            (Icon::Warning, again)
+        }
+        Act::Trust(project) => {
+            let root = shown(&project.root.to_string_lossy());
+            let name = project.root.file_name().unwrap_or_default();
+            let mut name = shown(&name.to_string_lossy());
+            if let Some((at, _)) = name.char_indices().nth(LONGEST_NAME) {
+                name.truncate(at);
+                name.push('…');
+            }
+            let project = project.clone();
+            let run = Button::primary("run-scripts", format!("Run the scripts of {name}"))
+                .tooltip(format!("And all those of {root}"))
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(RunScripts(project.clone()))));
+            (Icon::Lucide("code"), run)
+        }
+    };
     div().absolute().inset_0().bg(palette(cx).bg).child(
-        EmptyState::new("not-shown", Icon::Warning, page.title.clone())
+        EmptyState::new("not-shown", glyph, page.title.clone())
             .line(page.file.clone())
             .line(page.why.clone())
-            .action(again.on_click(cx.listener(|_, _, _, cx| cx.emit(Retry)))),
+            .selectable()
+            .action(button),
     )
 }
 
@@ -355,6 +472,50 @@ pub fn notice(
         .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| on_unfold(view, is_open, cx)));
     floating(cx)
         .w(NOTICE)
+        .p(px(3.0))
+        // What is done on it is not done on the picture.
+        .occlude()
+        .child(lines)
+}
+
+/// Why a script gives no model any more, over the last one: its line, then what is wrong there, to be
+/// copied.
+pub fn wrong(
+    wrong: &Wrong,
+    is_open: bool,
+    on_unfold: fn(&mut ModelView, bool, &mut Context<ModelView>),
+    cx: &mut Context<ModelView>,
+) -> impl IntoElement + use<> {
+    let colors = palette(cx);
+    let view = cx.entity();
+    let text = SelectableText::new("wrong-text", wrong.what.clone()).selection_color(colors.sel);
+    let body = div()
+        .flex()
+        .flex_col()
+        .gap(space::XS)
+        .pr(space::SM)
+        .child(div().mono(11.5).child(wrong.place.clone()))
+        .child(
+            text_region("wrong-what")
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(colors.mute)
+                .child(text),
+        );
+    let mark = icon(Icon::Warning).flex_none().size(px(13.0));
+    let title = div()
+        .flex()
+        .items_center()
+        .gap(space::SM)
+        .child(mark.text_color(colors.wait))
+        .child(div().min_w_0().child(wrong.title.clone()));
+    let lines = Unfolding::new("wrong", is_open)
+        .label(wrong.title.clone())
+        .line(title)
+        .body(body)
+        .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| on_unfold(view, is_open, cx)));
+    floating(cx)
+        .w(WRONG)
         .p(px(3.0))
         // What is done on it is not done on the picture.
         .occlude()

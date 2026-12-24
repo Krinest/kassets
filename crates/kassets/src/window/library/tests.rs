@@ -35,7 +35,7 @@ use kassets_core::changes::Places;
 use kassets_core::facts::Facts;
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::model::{Mesh, Part, Surface};
-use kassets_core::{Limits, Model as Geometry, ReadErrorKind, Reading, Sources, state};
+use kassets_core::{Limits, Model as Geometry, ReadError, ReadErrorKind, Reading, Sources, state};
 use kassets_render::{Camera, Light, Prepared, Ready, Thumbnails, View};
 use tempfile::TempDir;
 
