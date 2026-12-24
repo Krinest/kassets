@@ -14,6 +14,8 @@ pub mod search;
 pub mod settings;
 pub mod state;
 mod textures;
+#[cfg(target_os = "linux")]
+pub mod watch;
 
 use std::path::Path;
 use std::time::Duration;
