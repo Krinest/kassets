@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Checks the Angular commit convention (see AGENTS.md, Git and pull requests).
-#   tools/commit-message.sh <file>             one message (the commit-msg hook, a PR title)
-#   tools/commit-message.sh --range <a..b|sha> every commit of a range
+#   tools/commit-message.sh <file>             one message (the commit-msg hook)
+#   tools/commit-message.sh --title <file> <n> the title of the pull request n, with the " (#n)" that
+#                                              the merge adds to it
+#   tools/commit-message.sh --range <a..b|sha> every commit of a range, but those that are already in
+#                                              a base branch: nothing can change them any more
 set -euo pipefail
 
 TYPES='feat|fix|refactor|test|docs|chore|build|ci|perf'
@@ -29,8 +32,13 @@ if [ "${1:-}" = "--range" ]; then
   status=0
   while read -r sha; do
     check "$(git log -1 --format=%s "$sha")" "${sha:0:8}" || status=1
-  done < <(git rev-list "$2")
+  done < <(git rev-list "$2" --not --remotes=origin/main --remotes='origin/next/*')
   exit $status
+fi
+
+if [ "${1:-}" = "--title" ]; then
+  check "$(head -1 "$2") (#$3)" "title, with its number"
+  exit
 fi
 
 check "$(grep -v '^#' "$1" | head -1)" "${1##*/}"

@@ -85,7 +85,7 @@ No window is ever opened on the maintainer's screens by an agent.
   commit. Once the version is accepted, `next/X.Y` becomes `main` and is deleted.
 - Nobody commits or pushes to `main` or `next/X.Y` directly.
 - Commits and pull request titles: `<type>(<scope>): <subject>`, in lowercase, 72 characters at
-  most, no final period.
+  most, no final period. The ` (#123)` that the merge adds to a title counts.
 - Types: feat, fix, refactor, test, docs, chore, build, ci, perf.
 - Scopes: `core`, `import`, `render`, `cli`, `gui`, `repo`.
 - No `Co-Authored-By`, no mention of a tool.
