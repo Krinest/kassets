@@ -38,8 +38,8 @@ pub const HEIGHT: u32 = 288;
 /// this does not.
 pub const VERSION: u32 = 1;
 
-/// The bytes that may be kept on the disk. A picture takes 10 to 30 KB: this is more than 20,000 of
-/// them.
+/// The bytes that may be kept on the disk. The one of the demo chair takes 12 KB: this is some
+/// 20,000 pictures even at twice that.
 const ON_DISK: u64 = 512 << 20;
 /// The bytes of the pictures held in memory: some 200, several screens of tiles.
 const IN_MEMORY: u64 = 96 << 20;

@@ -55,7 +55,23 @@ A file that changed while the model was read has its model made once more.
 To know it costs, for each model: a file of the cache to open and read, then one question about the
 model and one about each file it is made of. No model is read. The folder is listed once, for all the
 models together. For ten thousand models with four textures each, that is ten thousand small files
-read and some sixty thousand questions, away from the interface and those in sight first.
+read and some fifty thousand questions, away from the interface and those in sight first.
+
+## What was measured
+
+On CI, in a build of development, with a driver that draws with the processor:
+
+| What | |
+|---|---|
+| The thumbnail of the demo chair, against the usual picture of that size | The same, to the pixel |
+| Its file | 11,586 bytes |
+| What JPEG changes in it | 0.45 out of 255 for a channel, on average |
+| Knowing that a kept one is still right, for a model with four textures | 0.07 ms, so 0.7 s for ten thousand |
+| The same, and its picture decoded | 10 ms |
+| The first one made, with the renderer | 17 s, nearly all of it drawing without a card |
+
+The files had just been written: a disk that has to look for them takes longer. The time on a graphics
+card, and that no image of the window is late, were not measured: there is no card on CI.
 
 ## A model without a picture
 
