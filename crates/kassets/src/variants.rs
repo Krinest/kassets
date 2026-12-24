@@ -6,7 +6,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use kassets_core::changes::{Changes, Lost, Places, Target, lost};
+use kassets_core::changes::{Changes, Known, Lost, Places, Target, lost_but};
 use kassets_core::folder::FolderError;
 use kassets_core::trials::Trials;
 use kassets_core::variants::{Summary, VARIANTS, Variant, VariantError, Variants};
@@ -37,6 +37,8 @@ pub struct Entry {
     pub name: String,
     /// The name of its file, as `--variant` takes it.
     pub file: String,
+    /// How many settings of a script it gives.
+    pub settings: usize,
     /// How many places it changes.
     pub changes: usize,
     /// The parts it says and that the model does not have.
@@ -96,18 +98,25 @@ impl Part {
     }
 }
 
-/// The parts that some changes say and that the model does not have.
-pub fn gone(places: &Places, changes: &Changes) -> Vec<Gone> {
+/// The parts that some changes say and that the model does not have. For the model of a script, those
+/// that are `known` to come back with other settings are not gone.
+pub fn gone(places: &Places, known: &Known, changes: &Changes) -> Vec<Gone> {
     let gone = |lost: Lost| Gone {
         part: Part::from(&lost.part),
         likely: lost.likely.first().map(|it| Part::from(&it.part)),
     };
-    lost(places, &[changes]).into_iter().map(gone).collect()
+    let lost = lost_but(places, known, &[changes]);
+    lost.into_iter().map(gone).collect()
 }
 
 /// The variants of a model, by its real path, in the project of the opened folder. Nothing that
-/// cannot be read stops the rest: it is said.
-pub fn of_model(folder: &Folder, real: &Path, places: &Places) -> OfModel {
+/// cannot be read stops the rest: it is said. `known` says what only sleeps, in the model of a script.
+pub fn of_model(
+    folder: &Folder,
+    real: &Path,
+    places: &Places,
+    mut known: impl FnMut(&Changes) -> Known,
+) -> OfModel {
     let mut of_model = OfModel::default();
     let listed = Variants::of(folder).and_then(|variants| {
         let listed = variants.of_model(real)?;
@@ -165,13 +174,23 @@ pub fn of_model(folder: &Folder, real: &Path, places: &Places) -> OfModel {
         });
         of_model.variants.push(Entry {
             file: format!("{}{ENDING}", variant.file),
+            settings: changes.choices().len(),
             changes: said.len(),
-            lost: gone(places, changes),
+            lost: gone(places, &known(changes), changes),
             name: variant.name,
             has_trial,
         });
     }
     of_model
+}
+
+/// The name of a variant in a sentence. Two of the same name are told apart by their files.
+pub fn called(summary: &Summary, variant: &Variant) -> String {
+    let mut name = format!("`{}`", shown(&variant.name));
+    if summary.has_twin {
+        name.push_str(&format!(" ({}{ENDING})", shown(&summary.file)));
+    }
+    name
 }
 
 /// A variant whose model is not there any more.
@@ -352,10 +371,17 @@ fn not_understood(model: &Path, what: String) -> Failure {
 /// The lines of the text of `inspect`: none for a model without a variant.
 pub fn lines(variants: &[Entry]) -> Vec<Vec<String>> {
     let rows = variants.iter().map(|variant| {
-        let mut has = vec![match variant.changes {
-            1 => "1 change".to_owned(),
-            count => format!("{count} changes"),
-        }];
+        let mut has = Vec::new();
+        match variant.settings {
+            0 => {}
+            1 => has.push("1 setting".to_owned()),
+            count => has.push(format!("{count} settings")),
+        }
+        match variant.changes {
+            0 if !has.is_empty() => {}
+            1 => has.push("1 change".to_owned()),
+            count => has.push(format!("{count} changes")),
+        }
         match variant.lost.len() {
             0 => {}
             1 => has.push("1 part gone".to_owned()),

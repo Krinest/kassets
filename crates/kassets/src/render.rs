@@ -10,16 +10,16 @@ use kassets_core::changes::{Looks, MOST_LAYERS, Places, TextureFile};
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
-use kassets_core::variants::Variant;
 use kassets_core::views::{Views, taken};
-use kassets_core::{Finding, FindingKind, Folder, Limits, Model};
+use kassets_core::{Finding, FindingKind, Folder, Limits};
 use kassets_render::{
     Background, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, LONGEST_SIDE, Light, Prepared,
     Renderer, Request, SIDE, View, Viewpoint, Wardrobe,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::inspect::{counted, open, read};
+use crate::asked::{Asked, Making, Opened};
+use crate::inspect::counted;
 use crate::named::{ENDING, Named};
 use crate::output::{self, Code, Failure, shown};
 use crate::variants;
@@ -30,7 +30,7 @@ const LARGEST_CAMERA: u64 = 64 * 1024;
 
 #[derive(Args)]
 pub struct Options {
-    /// The model: FBX, GLB or glTF
+    /// The model: FBX, GLB or glTF, or the script that makes it, which is run
     model: PathBuf,
     /// The folder files may be read from, when the textures are not beside the model
     /// [default: the folder of the model]
@@ -60,6 +60,8 @@ pub struct Options {
     /// The exact camera: the `camera` that `--json` gives, or a file that holds it
     #[arg(long, value_name = "JSON OR FILE")]
     camera: Option<String>,
+    #[command(flatten)]
+    making: Making,
     /// With a variant of the model, by its name or by its file
     #[arg(long, value_name = "NAME OR FILE", allow_hyphen_values = true)]
     variant: Option<String>,
@@ -194,19 +196,24 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let destination = destination(options, json)?;
 
     let model = &options.model;
-    let (folder, real) = open(model, options.folder.as_deref())?;
-    let (viewpoint, view) = sight.viewpoint(&folder)?;
+    let asked = Asked {
+        model,
+        folder: options.folder.as_deref(),
+        making: &options.making,
+        variant: options.variant.as_deref(),
+        trial: options.trial,
+    };
     let limits = Limits::default();
-    let (reading, _) = read(&folder, model, &real, &limits)?;
-    let findings = Facts::of(model, &reading, &folder)?.findings;
-    let variant = options.variant.as_deref();
-    let variant = variant
-        .map(|given| variants::named(&folder, model, &real, given))
-        .transpose()?;
+    let opened = asked.open(&limits)?;
+    let Opened {
+        folder, reading, ..
+    } = &opened;
+    let (viewpoint, view) = sight.viewpoint(folder)?;
+    let findings = Facts::of(model, reading, folder)?.findings;
     if let Destination::File(path) = &destination {
-        never_a_source(path, &real, &reading.model)?;
+        never_a_source(path, &opened)?;
     }
-    let prepared = Prepared::new(&folder, &reading.model, &limits);
+    let prepared = Prepared::new(folder, &reading.model, &limits);
     let Some(bounds) = prepared.bounds else {
         let what = "the model shows nothing: there is no picture to make";
         return Err(Failure::of_kind(
@@ -229,17 +236,8 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     }
     request.grid = options.grid;
 
-    let changed = (options.trial || variant.is_some())
-        .then(|| {
-            let asked = Asked {
-                folder: &folder,
-                given: model,
-                real: &real,
-                variant: variant.as_ref(),
-                trial: options.trial,
-            };
-            changed(&asked, &reading.model, &destination)
-        })
+    let changed = (options.trial || opened.variant.is_some())
+        .then(|| changed(&asked, &opened, &destination))
         .transpose()?;
     let (gpu, driver) = device(options.driver)?;
     let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).map_err(not_drawn)?;
@@ -253,7 +251,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             let what = format!("the textures cannot be read: {error}");
             Failure::of_kind(Code::NoPicture, "graphics", None, what)
         })?;
-        let dressed = wardrobe.dress_whole(&mut scene, &folder, looks);
+        let dressed = wardrobe.dress_whole(&mut scene, folder, looks);
         drawing_findings.extend(dressed.wrong.into_iter().map(|wrong| Finding {
             kind: FindingKind::Damaged,
             place: format!("texture {:?}", wrong.file.path()),
@@ -287,7 +285,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         height,
         camera: camera.into(),
         view,
-        variant: variant.map(|variant| Named {
+        variant: opened.variant.map(|variant| Named {
             file: format!("{}{ENDING}", variant.file),
             name: variant.name,
         }),
@@ -307,68 +305,16 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     })
 }
 
-/// What is asked to be seen on the model.
-struct Asked<'a> {
-    folder: &'a Folder,
-    /// The model, as it was given.
-    given: &'a Path,
-    real: &'a Path,
-    variant: Option<&'a Variant>,
-    trial: bool,
-}
-
-/// The model with a variant, a trial, or the trial of a variant, and the parts of a variant that
-/// it does not have. What is not right in them is said, and the rest is drawn.
+/// The model with its changes, and the parts of a variant that it does not have. What is not right in
+/// them is said, and the rest is drawn.
 fn changed(
     asked: &Asked,
-    model: &Model,
+    opened: &Opened,
     destination: &Destination,
 ) -> Result<(Looks, Vec<Finding>), Failure> {
-    let Asked {
-        folder,
-        given,
-        real,
-        variant,
-        trial,
-    } = *asked;
-    let file = given.to_string_lossy();
-    let place = if trial { "trial" } else { "variant" };
-    let warn = |what: &str| output::message_line("warning", Some(&file), Some(place), what);
-    for wrong in variant.iter().flat_map(|variant| &variant.wrong) {
-        output::message_line("warning", Some(&file), Some("variant"), &wrong.to_string());
-    }
-    let changes = if trial {
-        let trials = variants::trials()
-            .ok_or_else(|| Failure::usage("--trial: neither XDG_STATE_HOME nor HOME"))?;
-        let opened = match variant {
-            Some(variant) => trials.open_on(folder, variant),
-            None => trials.open(folder, real),
-        };
-        let opened = opened.map_err(|error| Failure::unreadable(given, error.to_string()))?;
-        if let Some(aside) = &opened.set_aside {
-            let to = aside.file.display();
-            warn(&format!("{}. It is set aside: {to}", aside.why));
-        } else if let Some(variant) = variant {
-            if opened.changes == variant.changes {
-                warn("nothing is tried on this variant");
-            }
-        } else if opened.changes.is_empty() {
-            warn("nothing is changed on this model");
-        }
-        if opened.has_moved {
-            warn("the variant was changed by something else since its trial began");
-        }
-        for wrong in &opened.wrong {
-            warn(&wrong.to_string());
-        }
-        opened.changes
-    } else {
-        variant
-            .map(|variant| variant.changes.clone())
-            .unwrap_or_default()
-    };
-    let places = Places::of(model);
-    let looks = places.looks(&changes);
+    let Opened { changes, known, .. } = opened;
+    let places = Places::of(&opened.reading.model);
+    let looks = places.looks(changes);
     if let Destination::File(path) = destination {
         let worn = places.pieces().flat_map(|piece| {
             let look = looks.of(piece);
@@ -376,21 +322,23 @@ fn changed(
             look.texture.into_iter().chain(layers).collect::<Vec<_>>()
         });
         let files = worn.flat_map(|worn| worn.files().values().cloned().collect::<Vec<_>>());
-        never_worn(path, folder, files)?;
+        never_worn(path, &opened.folder, files)?;
     }
     // Those of a variant are said one by one, with what they may be.
     let mut gone = Vec::new();
-    if variant.is_some() {
-        gone.extend(variants::gone(&places, &changes).into_iter().map(part_gone));
-    } else if !looks.waiting().is_empty() {
-        let count = looks.waiting().len();
-        warn(&format!(
-            "{count} of its changes are for places the model does not have"
+    let waiting = looks.waiting().iter().filter(|place| !known.has(place));
+    let waiting = waiting.count();
+    if opened.variant.is_some() {
+        let lost = variants::gone(&places, known, changes);
+        gone.extend(lost.into_iter().map(part_gone));
+    } else if waiting > 0 {
+        asked.warn(&format!(
+            "{waiting} of its changes are for places the model does not have"
         ));
     }
     if !looks.too_many_layers().is_empty() {
         let count = looks.too_many_layers().len();
-        warn(&format!(
+        asked.warn(&format!(
             "{count} of its parts have more than {MOST_LAYERS} layers: the lowest ones are not drawn"
         ));
     }
@@ -513,16 +461,17 @@ fn exists(path: &Path) -> Failure {
 }
 
 /// The sources are read only, whatever is asked.
-fn never_a_source(output: &Path, real: &Path, model: &Model) -> Result<(), Failure> {
+fn never_a_source(output: &Path, opened: &Opened) -> Result<(), Failure> {
     let Ok(target) = fs::canonicalize(output) else {
         return Ok(());
     };
-    let textures = model.textures.iter();
+    let textures = opened.reading.model.textures.iter();
     let mut sources = textures.filter_map(|texture| match &texture.source {
         TextureSource::File(path) => fs::canonicalize(path).ok(),
         TextureSource::Embedded(_) | TextureSource::Missing(_) => None,
     });
-    if target == real || sources.any(|source| source == target) {
+    let is_used = target == opened.real || opened.used.contains(&target);
+    if is_used || sources.any(|source| source == target) {
         let what = "this file is part of the model: it is never written over";
         return Err(Failure::usage_of(output, what));
     }

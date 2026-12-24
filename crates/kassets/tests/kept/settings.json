@@ -1,0 +1,90 @@
+[
+  {
+    "name": "width",
+    "kind": "length",
+    "value": 1.2,
+    "min": 0.6,
+    "max": 2.0,
+    "unit": "m",
+    "choices": null,
+    "group": "Seat",
+    "note": "From arm to arm",
+    "is_read": true
+  },
+  {
+    "name": "lean",
+    "kind": "angle",
+    "value": 5.0,
+    "min": 0.0,
+    "max": 20.0,
+    "unit": "degrees",
+    "choices": null,
+    "group": "Seat",
+    "note": null,
+    "is_read": true
+  },
+  {
+    "name": "share",
+    "kind": "number",
+    "value": 0.5,
+    "min": 0.1,
+    "max": 1.0,
+    "unit": null,
+    "choices": null,
+    "group": null,
+    "note": null,
+    "is_read": true
+  },
+  {
+    "name": "boards",
+    "kind": "whole",
+    "value": 4,
+    "min": 2,
+    "max": null,
+    "unit": null,
+    "choices": null,
+    "group": null,
+    "note": null,
+    "is_read": true
+  },
+  {
+    "name": "arms",
+    "kind": "switch",
+    "value": false,
+    "min": null,
+    "max": null,
+    "unit": null,
+    "choices": null,
+    "group": null,
+    "note": null,
+    "is_read": true
+  },
+  {
+    "name": "arm_height",
+    "kind": "length",
+    "value": 0.2,
+    "min": 0.1,
+    "max": 0.3,
+    "unit": "m",
+    "choices": null,
+    "group": null,
+    "note": null,
+    "is_read": false
+  },
+  {
+    "name": "base",
+    "kind": "choice",
+    "value": "2",
+    "min": null,
+    "max": null,
+    "unit": null,
+    "choices": [
+      "2",
+      "true",
+      "block"
+    ],
+    "group": null,
+    "note": null,
+    "is_read": true
+  }
+]

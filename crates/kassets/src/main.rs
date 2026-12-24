@@ -1,10 +1,14 @@
+mod asked;
 mod categories;
 mod inspect;
 mod named;
 mod output;
 mod render;
+mod script;
 mod search;
 mod size;
+mod tries;
+mod trust;
 mod update;
 mod validate;
 mod variants;
@@ -42,9 +46,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Say what a model contains: size, parts, materials, textures, triangles
+    /// Say what a model contains: size, parts, materials, textures, triangles, settings
     Inspect {
-        /// The model: FBX, GLB or glTF
+        /// The model: FBX, GLB or glTF, or the script that makes it, which is run
         model: PathBuf,
         /// The folder files may be read from, when the textures are not beside the model
         /// [default: the folder of the model]
@@ -53,12 +57,16 @@ enum Command {
     },
     /// Say whether a model, or every model of a folder, can be used
     Validate {
-        /// A model (FBX, GLB or glTF), or a folder of models
+        /// A model (FBX, GLB or glTF), a script, which is run with each setting at its limits, or a
+        /// folder of models
         #[arg(value_name = "MODEL OR FOLDER")]
         path: PathBuf,
         /// With a model, the folder files may be read from [default: the folder of the model]
         #[arg(long)]
         folder: Option<PathBuf>,
+        /// With a folder, run its scripts this time, whether its project is trusted or not
+        #[arg(long)]
+        trust: bool,
     },
     /// Find the models of a folder by their name and their folders, whatever the accents and case
     Search {
@@ -77,6 +85,8 @@ enum Command {
     Views(views::Options),
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
+    /// Let the scripts of a project run from now on, or no more
+    Trust(trust::Options),
     /// Install the latest version of the channel in use (needs `curl`)
     Update {
         /// Change the channel, and keep it: stable, beta or next
@@ -119,14 +129,17 @@ fn main() -> ExitCode {
         Some(Command::Inspect { model, folder }) => {
             inspect::run(&model, folder.as_deref(), cli.json)
         }
-        Some(Command::Validate { path, folder }) => {
-            validate::run(&path, folder.as_deref(), cli.json)
-        }
+        Some(Command::Validate {
+            path,
+            folder,
+            trust,
+        }) => validate::run(&path, folder.as_deref(), trust, cli.json),
         Some(Command::Search { words, folder }) => search::run(&words, folder.as_deref(), cli.json),
         Some(Command::Categories(options)) => categories::run(&options, cli.json),
         Some(Command::Size(options)) => size::run(&options, cli.json),
         Some(Command::Views(options)) => views::run(&options, cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),
+        Some(Command::Trust(options)) => trust::run(&options, cli.json),
         Some(Command::Update {
             channel,
             check,

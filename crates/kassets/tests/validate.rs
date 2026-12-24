@@ -135,8 +135,12 @@ fn warnings_alone_exit_0() {
     let output = run(&demo(), &["validate", "."]);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let report = text(&output.stdout);
+    // Nobody trusted the demo: its scripts are said, and are no warning.
+    let (not_run, counts) = report.split_once("\n\n").unwrap();
+    assert!(not_run.starts_with("not run: 2 scripts, "), "{report}");
+    assert_eq!(not_run.lines().count(), 1, "{report}");
     assert_eq!(
-        report,
+        counts,
         "4 models: 0 with errors, 0 with warnings, 4 right\n"
     );
 }
@@ -418,7 +422,7 @@ fn validate_says_the_parts_a_variant_lost() {
         .filter(|l| l.contains("the model does not have it"));
     assert_eq!(lines.count(), 40, "{report}");
     assert!(
-        report.contains("  … 61 more parts gone, all listed with --json\n"),
+        report.contains("  … 61 more warnings of parts, all listed with --json\n"),
         "{report}"
     );
     let found = document(&run(&root, &["validate", ".", "--json"]));

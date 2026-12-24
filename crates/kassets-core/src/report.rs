@@ -58,6 +58,12 @@ pub enum FindingKind {
     NothingShown,
     /// What is kept of the model is for a part it does not have.
     PartGone,
+    /// Parts that a script gives one name in one place.
+    SameName,
+    /// A variant says something of the settings that the script does not take as it is.
+    SettingUnmet,
+    /// Not all the settings of a script were tried.
+    NotTried,
 }
 
 impl FindingKind {
@@ -79,7 +85,10 @@ impl FindingKind {
             | Self::NotCorrected
             | Self::AnimationOnly
             | Self::NothingShown
-            | Self::PartGone => false,
+            | Self::PartGone
+            | Self::SameName
+            | Self::SettingUnmet
+            | Self::NotTried => false,
         }
     }
 }
