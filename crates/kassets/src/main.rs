@@ -1,5 +1,6 @@
 mod asked;
 mod categories;
+mod export;
 mod inspect;
 mod named;
 mod output;
@@ -28,7 +29,7 @@ use crate::output::{Code, Failure};
 #[derive(Parser)]
 #[command(name = "kassets")]
 #[command(after_help = "\
-Exit codes: 0 done, 1 the model has errors, 2 the command is wrong, 3 a file cannot be read or written,\n4 no picture can be drawn, or no window opened.")]
+Exit codes: 0 done, 1 the model has errors, or an export is out of date, 2 the command is wrong, 3 a file cannot be read or written,\n4 no picture can be drawn, or no window opened.")]
 struct Cli {
     /// Write one JSON document on the standard output, and nothing else
     #[arg(long, global = true)]
@@ -85,6 +86,8 @@ enum Command {
     Views(views::Options),
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
+    /// Write the model of a script in a GLB, and say which exports of a project are out of date
+    Export(Box<export::Options>),
     /// Let the scripts of a project run from now on, or no more
     Trust(trust::Options),
     /// Install the latest version of the channel in use (needs `curl`)
@@ -139,6 +142,7 @@ fn main() -> ExitCode {
         Some(Command::Size(options)) => size::run(&options, cli.json),
         Some(Command::Views(options)) => views::run(&options, cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),
+        Some(Command::Export(options)) => export::run(&options, cli.json),
         Some(Command::Trust(options)) => trust::run(&options, cli.json),
         Some(Command::Update {
             channel,
