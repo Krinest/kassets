@@ -1,5 +1,6 @@
 //! Pictures drawn without a window and compared (see docs/image-tests.md).
 
+mod changes;
 mod compare;
 mod model;
 mod parts;

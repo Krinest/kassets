@@ -371,8 +371,7 @@ impl Renderer {
         let mut encoder = common.device.create_command_encoder(&Default::default());
         let by_kind = |kind| {
             scene
-                .pieces
-                .iter()
+                .pieces_shown()
                 .filter(move |piece| scene.materials[piece.material].kind == kind)
         };
         let cull = |piece| scene.cull(piece);

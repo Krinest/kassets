@@ -9,8 +9,8 @@ use kassets_core::changes::{
     Changes, Layer, LayerChange, LayerId, Layers, Length, Look, Looks, MOST_LAYERS, Mask, Piece,
     Places, Said, Setting, Settings, Share, Target, TextureFile, Tint, Trial, Worn,
 };
-use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::model::{Channel, Material, Mesh, Part, Surface};
+use kassets_core::glam::{Affine2, Mat4, Vec3};
+use kassets_core::model::{Channel, Map, Material, Mesh, Part, Surface, Wrap};
 use kassets_core::{Folder, Model, Role};
 
 // ---------------------------------------------------------------- a model made by hand
@@ -194,6 +194,38 @@ fn the_most_precise_change_wins() {
     let looks = places.looks(&changes(list));
     assert_eq!(roughness(&looks, FRAME, WOOD), None);
     assert_eq!(roughness(&looks, CHAIR, WOOD), Some(0.1));
+}
+
+/// The number of the material multiplies its picture, and the one that is set takes the place of both.
+#[test]
+fn a_number_set_over_a_picture_is_a_change() {
+    let map = |channel| Map {
+        texture: 0,
+        channel,
+        uv_set: 0,
+        uv_transform: Affine2::IDENTITY,
+        wrap: [Wrap::Repeat; 2],
+    };
+    let mut model = chair();
+    model.materials[0] = Material {
+        roughness: 1.0,
+        roughness_map: Some(map(Channel::Green)),
+        // Its picture changes nothing.
+        metallic: 0.0,
+        metallic_map: Some(map(Channel::Blue)),
+        ..model.materials[0].clone()
+    };
+    let places = Places::of(&model);
+    let mut trial = Trial::default();
+    trial.set(&places, &[object("chair")], rough(1.0));
+    trial.set(&places, &[object("chair")], metal(0.0));
+    let look = places.looks(trial.changes()).of(piece(CHAIR, WOOD));
+    assert_eq!(look.roughness, Some(share(1.0)));
+    let own = Places::of(&chair());
+    let mut plain = Trial::default();
+    plain.set(&own, &[object("lamp")], rough(0.7));
+    plain.set(&own, &[object("lamp")], metal(0.0));
+    assert!(plain.changes().is_empty());
 }
 
 #[test]

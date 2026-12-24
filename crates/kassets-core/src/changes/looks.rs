@@ -10,7 +10,7 @@ use super::{
     Tint, Worn,
 };
 use crate::Model;
-use crate::model::Material;
+use crate::model::{Map, Material};
 
 /// The material of one object: the smallest thing that is changed. By their indexes in the model,
 /// so for as long as it is not read again.
@@ -62,6 +62,7 @@ pub(super) enum Place {
 struct Own {
     /// None when it has a picture, which no single colour is the same as.
     tint: Option<Tint>,
+    /// None too when it has a picture, unless that one changes nothing.
     roughness: Option<Share>,
     metallic: Option<Share>,
 }
@@ -70,10 +71,14 @@ impl Own {
     fn of(material: &Material) -> Self {
         let plain = material.base_color_map.is_none();
         let color = plain.then_some(material.base_color);
+        let number = |value: f32, map: &Option<Map>| {
+            let plain = map.is_none() || value == 0.0;
+            plain.then_some(value).and_then(Share::new)
+        };
         Self {
             tint: color.and_then(Tint::of_linear),
-            roughness: Share::new(material.roughness),
-            metallic: Share::new(material.metallic),
+            roughness: number(material.roughness, &material.roughness_map),
+            metallic: number(material.metallic, &material.metallic_map),
         }
     }
 }
