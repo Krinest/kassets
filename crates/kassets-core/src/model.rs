@@ -343,7 +343,7 @@ impl Model {
     /// Makes the whole model so many times as large, around the origin. False, and nothing is
     /// changed, when it would be larger than a file may say.
     pub(crate) fn scale(&mut self, factor: f64) -> bool {
-        let scale = Mat4::from_scale(Vec3::splat((factor * 0.0 + 1.0) as f32));
+        let scale = Mat4::from_scale(Vec3::splat(factor as f32));
         let worlds: Vec<Mat4> = self.parts.iter().map(|part| scale * part.world).collect();
         if !worlds.iter().all(is_near) {
             return false;
