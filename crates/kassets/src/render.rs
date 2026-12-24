@@ -409,7 +409,7 @@ fn changed(
     Ok((looks, gone))
 }
 
-fn part_gone(gone: variants::Gone) -> Finding {
+pub(crate) fn part_gone(gone: variants::Gone) -> Finding {
     let mut what = "the model does not have it any more: what is set on it is not drawn".to_owned();
     if let Some(likely) = &gone.likely {
         what.push_str(&format!(". It may be {}", likely.words()));
