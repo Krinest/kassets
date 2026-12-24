@@ -4,31 +4,33 @@ use std::slice;
 
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
-    Button, ColourChange, ColourRow, FollowFocus, Icon, NumberChange, ScrollArea, Slider, fade,
-    look, palette, presence, space,
+    Button, ColourChange, ColourRow, FollowFocus, Icon, NumberChange, ScrollArea, Select,
+    SelectOption, Slider, fade, look, palette, presence, space,
 };
 use gpui_kit::{
     AnyElement, App, Context, Div, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
     KeyDownEvent, ParentElement, Rgba, ScrollHandle, Stateful, StatefulInteractiveElement, Styled,
     Window, div, px, rgb,
 };
-use kassets_core::changes::{Length, Said, Setting, Share, Target, Tint};
+use kassets_core::changes::{LayerChange, Length, Mask, Said, Setting, Share, Target, Tint};
 
 use super::ModelView;
 use super::history::FOOT;
 use super::panel::{HEAD, ROW};
 use crate::window::said::floating;
-use crate::window::trials::{Change, Shown, Values, hundredths, of_hundredths};
+use crate::window::trials::{Change, LayerValues, Shown, Values, hundredths, of_hundredths};
 
 /// The rows that the list of the parts keeps when the controls take all they can, and its edges.
 const LIST: f32 = 4.0 * ROW + 12.0;
 /// The lines that say what is chosen.
-const SAID: f32 = 88.0;
-/// The least the controls take: they are all there when none is unfolded.
-const LEAST: f32 = 126.0 + super::texturing::ROW;
+const SAID: f32 = 60.0;
+/// The least the controls take: those of a material are all there when none is unfolded.
+const LEAST: f32 = 126.0 + super::texturing::ROW + super::stacking::LEAST;
 /// The height of a control, and the width of its name.
 const LINE: f32 = 34.0;
 const LABEL: f32 = 68.0;
+/// The width of the menu of the masks.
+const MASK: f32 = 128.0;
 
 /// The lengths of a pattern that the line goes over, in metres, and its step: an arrow makes it
 /// longer by 6 %. Its decimals keep the three digits of a length that is typed.
@@ -46,6 +48,10 @@ pub struct Changing {
     held: Option<(Values, bool)>,
     /// How long the pattern is, said while its line goes away.
     pattern: Option<Shown<Length>>,
+    /// What only a layer has, said while its lines go away.
+    layer: Option<LayerValues>,
+    /// Of the menu of the masks.
+    mask: FocusHandle,
     /// The line of the pattern is dragged, or a key is held on it.
     is_measuring: bool,
     /// A hand is on a control: nothing is drawn around what it changes.
@@ -64,11 +70,18 @@ impl Changing {
             is_picking: false,
             held: None,
             pattern: None,
+            layer: None,
+            mask: cx.focus_handle().tab_stop(true),
             is_measuring: false,
             is_judged: false,
             pointed: None,
             hidden: 0,
         }
+    }
+
+    /// What is unfolded folds: the controls are of something else.
+    pub fn fold(&mut self) {
+        self.is_picking = false;
     }
 
     pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
@@ -94,7 +107,7 @@ pub fn eye(id: impl Into<ElementId>, is_hidden: bool, key: &str) -> Button {
 }
 
 /// Both are colours as they are seen.
-fn colour_of(tint: Tint) -> Hsla {
+pub fn colour_of(tint: Tint) -> Hsla {
     let [red, green, blue] = tint.0;
     rgb(u32::from_be_bytes([0, red, green, blue])).into()
 }
@@ -108,10 +121,13 @@ impl ModelView {
     /// Reads what the controls have to show, as long as something is chosen.
     pub(super) fn hold_values(&mut self) {
         if self.parts.on().is_some() {
-            let values = self.trials.values(&self.parts.pieces());
+            let on = self.stacking.on();
+            let values = self.trials.values(&self.parts.pieces(), on);
             self.changing.held = values.map(|values| (values, self.can_hide()));
             let pattern = values.and_then(|values| values.pattern);
             self.changing.pattern = pattern.or(self.changing.pattern);
+            let layer = values.and_then(|values| values.layer);
+            self.changing.layer = layer.or(self.changing.layer);
             self.hold_texture();
         }
     }
@@ -120,7 +136,8 @@ impl ModelView {
     pub(super) fn tell_change(&mut self, change: Change, cx: &mut Context<Self>) {
         self.changing.is_judged = true;
         let parts = &self.parts;
-        self.trials.change(change, || parts.targets());
+        let on = self.stacking.on();
+        self.trials.change(change, on, || parts.targets());
         cx.notify();
     }
 
@@ -239,6 +256,14 @@ impl ModelView {
             window,
             cx,
         );
+        let said = self.panel.said();
+        let everywhere = said.everywhere.map(|count| {
+            Button::quiet("part-everywhere", format!("×{count}"))
+                .tooltip(format!("All {count} that have this material (M)"))
+                .on_click(cx.listener(|view, _, _, cx| view.choose_material(cx)))
+        });
+        let stack = self.stack(said.what, everywhere, window, cx);
+        let layer = self.layer_lines(cx);
         let texture = self.texture_row(window, cx);
         let pattern = self.pattern_line(window, cx);
         let is_laid = values.pattern.is_some();
@@ -270,6 +295,8 @@ impl ModelView {
             .px(px(6.0))
             .pt(px(4.0))
             .pb(px(10.0))
+            .child(stack)
+            .child(presence("part-layer-there", values.layer.is_some(), layer))
             .child(
                 self.put_back_by_key("part-texture-line", Setting::Texture(Said::AsOpened), cx)
                     .flex()
@@ -310,7 +337,7 @@ impl ModelView {
                         "part-roughness",
                         "Roughness",
                         values.roughness,
-                        Setting::Roughness,
+                        |share| LayerChange::Setting(Setting::Roughness(Said::To(share))),
                         cx,
                     )
                     .child(roughness_back),
@@ -323,7 +350,7 @@ impl ModelView {
                             "part-metal",
                             "Metal",
                             values.metallic,
-                            Setting::Metallic,
+                            |share| LayerChange::Setting(Setting::Metallic(Said::To(share))),
                             cx,
                         )
                         .child(metal_back),
@@ -343,6 +370,46 @@ impl ModelView {
             }))
             .child(area);
         Some(around.into_any_element())
+    }
+
+    /// What only a layer has: its strength, and where it is on the shape.
+    fn layer_lines(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(LayerValues { strength, mask }) = self.changing.layer else {
+            return div().into_any_element();
+        };
+        // The place of the arrows of the lines under them.
+        let end = || div().flex_none().size(look().sizes.icon_button);
+        let strength = share_row(
+            "part-strength",
+            "Strength",
+            strength,
+            LayerChange::Strength,
+            cx,
+        );
+        let options = Mask::ALL.map(|mask| {
+            let (key, title) = mask_words(mask);
+            SelectOption::new(key, title)
+        });
+        let at = mask.and_then(|mask| Mask::ALL.iter().position(|it| *it == mask));
+        let view = cx.weak_entity();
+        let mut menu = Select::new("part-mask", options, at.unwrap_or_default())
+            .compact()
+            .width(px(MASK))
+            .track_focus(&self.changing.mask)
+            .on_choose(move |at, _, cx| {
+                let mask = LayerChange::Mask(Mask::ALL[at]);
+                // The view may be closed.
+                let _ = view.update(cx, |view, cx| view.tell_change(Change::Done(mask), cx));
+            });
+        if at.is_none() {
+            menu = menu.mixed(mask.map_or("mixed", |mask| mask_words(mask).1));
+        }
+        div()
+            .flex()
+            .flex_col()
+            .child(strength.child(end()))
+            .child(control_line("Mask", false, menu, cx).child(end()))
+            .into_any_element()
     }
 
     /// How long the pattern of the texture is, in metres. Its line goes by ratios: a pattern is made
@@ -394,6 +461,7 @@ impl ModelView {
         let was_dragged = std::mem::replace(&mut self.changing.is_measuring, is_dragged);
         let digits = if is_dragged || was_dragged { 2 } else { 3 };
         let said = Setting::Pattern(Said::To(length_at(change.value(), digits)));
+        let said = LayerChange::Setting(said);
         let change = match is_dragged {
             true => Change::Going(said),
             false => Change::Done(said),
@@ -401,10 +469,12 @@ impl ModelView {
         self.tell_change(change, cx);
     }
 
-    /// Puts a setting of what is chosen back as the model says it, in one step.
+    /// Puts a setting of what is chosen back as the model says it, in one step. The one of a layer
+    /// is left to what is under it.
     fn put_back(&mut self, setting: Setting, cx: &mut Context<Self>) {
         self.changing.is_judged = true;
-        self.trials.put_back(&self.parts.targets(), setting);
+        let on = self.stacking.on();
+        self.trials.put_back(&self.parts.targets(), on, setting);
         cx.notify();
     }
 
@@ -443,7 +513,10 @@ impl ModelView {
         let there = ElementId::Name(format!("{id}-there").into());
         let shown = fade(there, is_changed, PANEL, window, cx);
         let button = (shown > 0.0).then(|| {
-            let what = format!("{name} as opened (Delete)");
+            // The picture of a layer is laid as the one of the model.
+            let is_below = self.stacking.on().is_some() && !matches!(setting, Setting::Pattern(_));
+            let before = if is_below { "below" } else { "opened" };
+            let what = format!("{name} as {before} (Delete)");
             let button = Button::icon(id, Icon::Lucide("rotate-ccw"), what)
                 .disabled(!is_changed)
                 .on_click(cx.listener(move |view, _, _, cx| view.put_back(setting.clone(), cx)));
@@ -467,7 +540,7 @@ impl ModelView {
                 });
             })
             .on_change(move |change, _, cx| {
-                let said = |colour| Setting::Tint(Said::To(tint_of(colour)));
+                let said = |colour| LayerChange::Setting(Setting::Tint(Said::To(tint_of(colour))));
                 let change = match change {
                     ColourChange::Changing(colour) => Change::Going(said(colour)),
                     ColourChange::Done(colour) => Change::Done(said(colour)),
@@ -490,12 +563,24 @@ fn ink(is_changed: bool, cx: &App) -> Hsla {
     }
 }
 
-/// A number of a material, from 0 to 100 %, with a notch where the model was.
+/// What tells a mask from the others, and its name.
+fn mask_words(mask: Mask) -> (&'static str, &'static str) {
+    match mask {
+        Mask::Everywhere => ("everywhere", "Everywhere"),
+        Mask::Edges => ("edges", "Edges"),
+        Mask::Hollows => ("hollows", "Hollows"),
+        Mask::FromAbove => ("from-above", "From above"),
+        Mask::Patches => ("patches", "Patches"),
+        Mask::NotKnown => ("not-known", "Not known"),
+    }
+}
+
+/// A number of a material or of a layer, from 0 to 100 %, with a notch where the model was.
 fn share_row(
     id: &'static str,
     label: &'static str,
     share: Shown<Share>,
-    setting: fn(Said<Share>) -> Setting,
+    said: fn(Share) -> LayerChange,
     cx: &mut Context<ModelView>,
 ) -> Div {
     let view = cx.weak_entity();
@@ -505,7 +590,7 @@ fn share_row(
             |text| text.trim().trim_end_matches('%').trim().parse().ok(),
         )
         .on_change(move |change, _, cx| {
-            let said = setting(Said::To(of_hundredths(change.value())));
+            let said = said(of_hundredths(change.value()));
             let change = match change {
                 NumberChange::Changing(_) => Change::Going(said),
                 NumberChange::Done(_) => Change::Done(said),
@@ -523,7 +608,7 @@ fn share_row(
 }
 
 /// The name of a setting, then what changes it.
-fn control_line(label: &'static str, is_changed: bool, slider: Slider, cx: &App) -> Div {
+fn control_line(label: &'static str, is_changed: bool, control: impl IntoElement, cx: &App) -> Div {
     div()
         .flex()
         .items_center()
@@ -539,7 +624,7 @@ fn control_line(label: &'static str, is_changed: bool, slider: Slider, cx: &App)
                 .text_color(ink(is_changed, cx))
                 .child(label),
         )
-        .child(div().flex_1().min_w_0().child(slider))
+        .child(div().flex_1().min_w_0().child(control))
 }
 
 fn metres(length: Length) -> f64 {

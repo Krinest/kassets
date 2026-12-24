@@ -2,7 +2,9 @@
 //! its file is saved again, when a part is gone, and when the disk refuses.
 
 use gpui_kit::{MouseDownEvent, MouseUpEvent, PlatformInput};
-use kassets_core::changes::{Changes, Said, Setting, Settings, Share, Target};
+use kassets_core::changes::{
+    Changes, LayerChange, Mask, Said, Setting, Settings, Share, Target, Tint,
+};
 use kassets_core::trials::Trials;
 
 use super::again::{came, paint, saved};
@@ -50,7 +52,10 @@ impl Bench {
         let target = Target::Object(part.to_owned());
         let change = |library: &mut Library, cx: &mut Context<Library>| {
             library.view.update(cx, |view, cx| {
-                view.trials.change(Change::Done(setting), || vec![target]);
+                view.trials
+                    .change(Change::Done(LayerChange::Setting(setting)), None, || {
+                        vec![target]
+                    });
                 cx.notify();
             });
         };
@@ -183,6 +188,57 @@ fn a_trial_is_there_after_a_crash(cx: &mut TestAppContext) {
     bench.pass(250);
     assert!(!bench.is_dotted(&file));
     assert_eq!(files(&bench.home), 0);
+}
+
+#[gpui_kit::test]
+fn the_layers_of_a_trial_are_there_at_the_next_start(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    for key in ["p", "down", "down"] {
+        bench.press(key);
+    }
+    let lay = |library: &mut Library, cx: &mut Context<Library>| {
+        library.view.update(cx, |view, cx| {
+            let (targets, pieces) = (view.parts.targets(), view.parts.pieces());
+            let trials = &mut view.trials;
+            let low = trials.add_layer(&targets, &pieces).unwrap();
+            let high = trials.add_layer(&targets, &pieces).unwrap();
+            trials.rename_layer(low, "Under \"all\"");
+            let tint = Setting::Tint(Said::To(Tint([200, 180, 150])));
+            for change in [
+                LayerChange::Setting(tint),
+                LayerChange::Strength(Share::new(0.42).unwrap()),
+                LayerChange::Mask(Mask::Edges),
+            ] {
+                trials.change(Change::Done(change), Some(low), || targets.clone());
+            }
+            trials.hide_layer(&targets, high, true);
+            // The first one is over the other now.
+            trials.move_layer(&targets, high, Some(low));
+            trials.move_layer(&targets, low, Some(high));
+            cx.notify();
+        });
+    };
+    bench.library.update(&mut bench.cx, lay);
+    bench.pass(250);
+    let tried = bench.tried();
+    assert_eq!(on_disk(&bench.home, &file), tried);
+
+    let home = bench.close();
+    let bench = Bench::starts(home, file.parent().unwrap(), cx);
+    assert_eq!(bench.tried(), tried);
+    let (_, layers) = tried.layered().next().unwrap();
+    let [low, high] = &layers.list[..] else {
+        panic!("{layers:?}");
+    };
+    assert_eq!((&*low.name, low.settings.hidden), ("Layer 2", true));
+    assert_eq!(
+        (&*high.name, high.settings.hidden),
+        ("Under \"all\"", false)
+    );
+    let strength = Share::new(0.42).unwrap();
+    assert_eq!((high.strength, high.mask), (strength, Mask::Edges));
+    let tint = Some(Said::To(Tint([200, 180, 150])));
+    assert_eq!(high.settings.tint, tint);
 }
 
 #[gpui_kit::test]

@@ -186,7 +186,7 @@ fn the_chosen_row_stays_in_sight_when_the_list_gets_lower(cx: &mut TestAppContex
     click("part-tint", &mut cx);
     assert!(is_in_sight(&mut cx), "the colour is unfolded");
     click("part-tint", &mut cx);
-    cx.simulate_resize(around(1500.0, HIGH));
+    cx.simulate_resize(around(1500.0, 440.0));
     settle(&mut cx);
     assert!(is_in_sight(&mut cx), "the window is lower");
 }

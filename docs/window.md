@@ -362,6 +362,9 @@ Tab goes from the list to the controls and from one to the next, and Escape back
 keys of the picture still work there, but those that a control has a use for, and but in a field:
 what is typed is for the field alone.
 
+What is changed is what is chosen in [the stack](#putting-layers-over-a-part), over these lines: the
+material of the part, as long as no layer is.
+
 The change is in the picture during the gesture, and nothing else is touched. It is a trial: the
 file is never written, and `ka inspect` says of it what it said. The words are those of
 [`changes.md`](changes.md): a tint takes the place of the colour and keeps the pattern of its
@@ -385,6 +388,48 @@ hidden.
 **The outline goes away while the pointer is on a control**, or once one was used: a colour is not
 judged with a white line around it. It comes back with the pointer in the picture, or with another
 choice.
+
+## Putting layers over a part
+
+A layer is a texture, a colour or both over the material of a part. The stack is under the name of the
+part: the layers from the highest to the lowest, and the material under them. What is chosen in it is
+what the controls change. A layer has those of a material, with its strength and its mask before them.
+
+| | Mouse | Keys |
+|---|---|---|
+| Add one | `+ Layer` | N |
+| Choose one, or the material | Click on its row | ↑ ↓ in the stack; Escape goes back to the material |
+| Name it | Two clicks on its row | F2; Enter keeps the name, Escape gives it up |
+| Move it | Drag its row | Alt ↑, Alt ↓ in the stack |
+| Hide it, or show it again | The eye of its row | H in the stack |
+| Remove it | The cross of its row, once it is chosen or under the pointer | Delete in the stack |
+| Strength, from 0 to 100 % | As for the roughness | As for the roughness |
+| Mask | The menu | Enter on it, then ↑ ↓ |
+
+The masks are where the layer is on the shape: `Everywhere`, `Edges`, `Hollows`, `From above` and
+`Patches`. See [`masks.md`](masks.md).
+
+A new layer is over the others, at half its strength, and changes nothing until it is given a texture
+or a colour. Its name is asked for as it comes. Without one it is called `Layer 1`, or the first number
+that is free. A name that is emptied stays what it was.
+
+**What a layer does not say is what is under it**: `below` stands in place of the value, and the
+arrow at the end of a line leaves the setting to what is under it again. The first texture of the
+page, `No texture`, does the same.
+
+**Each of these gestures is one step to undo**, and removing asks nothing. `Before` shows the model
+without its layers.
+
+**The edges and the hollows** are computed from the shape in the background, once for a model. Until
+they are there the model is drawn without the layers that need them, and a small ring turns on their
+rows once it lasts. What keeps a layer from being drawn is said once.
+
+**Five layers at most** can be put on a part, hidden ones included. When a file or a wider place gives
+it more, only the highest are drawn, which is said beside `+ Layer`.
+
+**Several parts** show the layers that all of them have, and a change goes to all of them. The number
+of those that only some of the parts have is said beside `+ Layer`: they stay where they are, and are
+found by choosing their part alone.
 
 ## Choosing a texture
 
