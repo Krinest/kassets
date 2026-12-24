@@ -52,6 +52,8 @@ jobs:
           save-if: false
       - if: env.PACKAGE != 'kassets-core'
         run: tools/packages.sh build run driver
+      - if: env.PACKAGE == 'kassets-core' && env.ACTION == 'test'
+        run: tools/gltf-validator.sh
       - run: tools/try.sh "$ACTION" "$PACKAGE" "$TEST"
         env:
           KASSETS_CHANNEL: ${{ inputs.action == 'build' && 'try' || '' }}
@@ -75,6 +77,8 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      # The tests run first, the one of the written GLB among them.
+      - run: tools/gltf-validator.sh
       - run: tools/fuzz.sh "$FORMAT" "$MINUTES"
         env:
           FORMAT: ${{ inputs.format }}

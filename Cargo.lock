@@ -4045,8 +4045,10 @@ name = "kassets-core"
 version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
+ "bevy_mikktspace",
  "deunicode",
  "glam",
+ "image",
  "inotify",
  "percent-encoding",
  "rustix",
@@ -4063,7 +4065,6 @@ dependencies = [
 name = "kassets-render"
 version = "0.0.0"
 dependencies = [
- "bevy_mikktspace",
  "bytemuck",
  "glam",
  "image",

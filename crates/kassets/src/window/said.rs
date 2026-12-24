@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
-    Button, EmptyState, Icon, ProgressRing, Type, Unfolding, enter, icon, palette, space,
+    Button, EmptyState, Icon, ProgressRing, Type, Unfolding, icon, palette, space,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -23,7 +23,7 @@ use super::view::{ModelView, Retry};
 use crate::output::shown;
 
 /// The lines of a notice. `ka inspect` lists everything.
-const MOST_LINES: usize = 40;
+pub const MOST_LINES: usize = 40;
 
 /// The width of a notice: a path is rarely longer.
 const NOTICE: Pixels = px(320.0);
@@ -184,7 +184,7 @@ impl Page {
 }
 
 /// A message, with its capital and its full stop.
-fn sentence(what: &str) -> String {
+pub fn sentence(what: &str) -> String {
     let what = shown(what);
     let mut letters = what.chars();
     let first = letters.next().into_iter().flat_map(char::to_uppercase);
@@ -289,13 +289,14 @@ pub fn gone(name: &SharedString, cx: &App) -> impl IntoElement {
         .test_support()
 }
 
-/// The notice of a model, folded or not, in a corner of its picture.
+/// A notice, folded or not. `id` names it, and its lines are `<id>-lines`.
 pub fn notice(
-    id: u64,
+    id: &'static str,
     notice: &Notice,
     is_open: bool,
+    on_unfold: fn(&mut ModelView, bool, &mut Context<ModelView>),
     cx: &mut Context<ModelView>,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     let colors = palette(cx);
     let view = cx.entity();
     let paths = notice
@@ -310,7 +311,7 @@ pub fn notice(
             .child(what.clone())
     });
     let body = div()
-        .id("notice-lines")
+        .id(SharedString::from(format!("{id}-lines")))
         .flex()
         .flex_col()
         .gap(space::XS)
@@ -329,22 +330,17 @@ pub fn notice(
                 .text_color(colors.wait),
         )
         .child(notice.title.clone());
-    let lines = Unfolding::new("notice", is_open)
+    let lines = Unfolding::new(id, is_open)
         .label(notice.title.clone())
         .line(title)
         .body(body.pr(space::SM))
-        .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| view.unfold(is_open, cx)));
-    let card = floating(cx)
+        .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| on_unfold(view, is_open, cx)));
+    floating(cx)
         .w(NOTICE)
         .p(px(3.0))
         // What is done on it is not done on the picture.
         .occlude()
-        .child(lines);
-    div()
-        .absolute()
-        .top(space::MD)
-        .left(space::MD)
-        .child(enter(("notice-of", id), 0, card))
+        .child(lines)
 }
 
 #[cfg(test)]

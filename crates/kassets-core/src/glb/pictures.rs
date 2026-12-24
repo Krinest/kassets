@@ -1,0 +1,275 @@
+//! The pictures of a written model. One that glTF takes as it is keeps its bytes. Another is
+//! decoded, and written as a PNG: the values are those Kassets draws with.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::Cursor;
+
+use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba};
+
+use super::WriteError;
+use crate::Model;
+use crate::model::{Channel, TextureSource};
+use crate::report::quoted;
+
+type Rgba16Image = ImageBuffer<Rgba<u16>, Vec<u16>>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Format {
+    Png,
+    Jpeg,
+    Webp,
+}
+
+impl Format {
+    pub fn mime(self) -> &'static str {
+        match self {
+            Self::Png => "image/png",
+            Self::Jpeg => "image/jpeg",
+            Self::Webp => "image/webp",
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Webp => "webp",
+        }
+    }
+}
+
+/// A picture of the file that is written.
+pub(super) struct Image {
+    pub name: String,
+    pub format: Format,
+    pub bytes: Vec<u8>,
+}
+
+/// Where one channel of a composed picture comes from: a channel of a texture of the model, or
+/// nothing, which is the whole value.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Source {
+    Whole,
+    Of { texture: usize, channel: usize },
+}
+
+impl Source {
+    /// The one channel a map reads. For three, see [`Self::colour`].
+    pub fn one(texture: usize, channel: Channel) -> Self {
+        let channel = match channel {
+            Channel::Rgb | Channel::Red => 0,
+            Channel::Green => 1,
+            Channel::Blue => 2,
+            Channel::Alpha => 3,
+        };
+        Self::Of { texture, channel }
+    }
+
+    /// Red, green and blue of a map of a colour or a direction.
+    pub fn colour(texture: usize, channel: Channel) -> [Self; 3] {
+        match channel {
+            Channel::Rgb => [0, 1, 2].map(|channel| Self::Of { texture, channel }),
+            one => [Self::one(texture, one); 3],
+        }
+    }
+}
+
+/// What a picture holds, as far as it matters to copy it.
+#[derive(Clone, Copy)]
+pub(super) struct Kind {
+    /// Red, green and blue are the same.
+    pub grey: bool,
+    pub alpha: bool,
+}
+
+pub(super) struct Images<'a> {
+    model: &'a Model,
+    pub list: Vec<Image>,
+    /// By texture of the model: its place in the list, None when it cannot be written.
+    copied: HashMap<usize, Option<usize>>,
+    composed: HashMap<[Source; 4], usize>,
+    /// The bytes of each texture, read once, as glTF takes them.
+    loaded: HashMap<usize, Option<(Format, Vec<u8>)>>,
+    pub lost: Vec<String>,
+}
+
+impl<'a> Images<'a> {
+    pub fn new(model: &'a Model) -> Self {
+        Self {
+            model,
+            list: Vec::new(),
+            copied: HashMap::new(),
+            composed: HashMap::new(),
+            loaded: HashMap::new(),
+            lost: Vec::new(),
+        }
+    }
+
+    fn name(&self, texture: usize) -> &str {
+        &self.model.textures[texture].name
+    }
+
+    /// Whether the texture can be written. Why not is said once.
+    pub fn load(&mut self, texture: usize) -> Result<bool, WriteError> {
+        if let Some(known) = self.loaded.get(&texture) {
+            return Ok(known.is_some());
+        }
+        let Some(found) = self.model.textures.get(texture) else {
+            let what = format!("a material uses texture {texture}, which does not exist");
+            return Err(WriteError::Model(what));
+        };
+        let bytes = match &found.source {
+            TextureSource::Embedded(bytes) => Some(bytes.clone()),
+            TextureSource::File(path) => {
+                Some(fs::read(path).map_err(|error| WriteError::Io(path.clone(), error))?)
+            }
+            TextureSource::Missing(written) => {
+                let name = if written.is_empty() {
+                    &found.name
+                } else {
+                    written
+                };
+                let what = format!("the picture {} is missing", quoted(name));
+                self.lost.push(what);
+                None
+            }
+        };
+        let picture = bytes.and_then(|bytes| {
+            let picture = as_gltf_takes_it(bytes);
+            if picture.is_none() {
+                let name = quoted(&found.name);
+                let what = format!("the picture {name} is of a kind that cannot be written");
+                self.lost.push(what);
+            }
+            picture
+        });
+        let is_there = picture.is_some();
+        self.loaded.insert(texture, picture);
+        Ok(is_there)
+    }
+
+    /// Of a texture that was loaded.
+    pub fn kind(&self, texture: usize) -> Kind {
+        let unknown = Kind {
+            grey: false,
+            alpha: true,
+        };
+        let Some(Some((_, bytes))) = self.loaded.get(&texture) else {
+            return unknown;
+        };
+        let decoder = image::ImageReader::new(Cursor::new(bytes))
+            .with_guessed_format()
+            .ok()
+            .and_then(|reader| reader.into_decoder().ok());
+        decoder.map_or(unknown, |decoder| {
+            let color = image::ImageDecoder::color_type(&decoder);
+            Kind {
+                grey: !color.has_color(),
+                alpha: color.has_alpha(),
+            }
+        })
+    }
+
+    /// The picture of a loaded texture, with its bytes.
+    pub fn copy(&mut self, texture: usize) -> usize {
+        if let Some(&Some(at)) = self.copied.get(&texture) {
+            return at;
+        }
+        let (format, bytes) = self.loaded[&texture].clone().expect("loaded");
+        let at = self.list.len();
+        self.list.push(Image {
+            name: self.name(texture).to_owned(),
+            format,
+            bytes,
+        });
+        self.copied.insert(texture, Some(at));
+        at
+    }
+
+    /// A picture made of channels of loaded textures, of the size of the largest of them. None when
+    /// one of them cannot be decoded, which is said.
+    pub fn compose(&mut self, channels: [Source; 4]) -> Result<Option<usize>, WriteError> {
+        if let Some(&at) = self.composed.get(&channels) {
+            return Ok(Some(at));
+        }
+        let mut sources: HashMap<usize, Rgba16Image> = HashMap::new();
+        let mut deep = false;
+        let mut first = None;
+        for from in channels {
+            let Source::Of { texture, .. } = from else {
+                continue;
+            };
+            first.get_or_insert(texture);
+            if sources.contains_key(&texture) {
+                continue;
+            }
+            let (_, bytes) = self.loaded[&texture].as_ref().expect("loaded");
+            let Ok(decoded) = image::load_from_memory(bytes) else {
+                let name = quoted(self.name(texture));
+                let what = format!("the picture {name} cannot be decoded");
+                self.lost.push(what);
+                return Ok(None);
+            };
+            let color = decoded.color();
+            deep |= color.bytes_per_pixel() / color.channel_count() > 1;
+            sources.insert(texture, decoded.into_rgba16());
+        }
+        let width = sources.values().map(|s| s.width()).max().unwrap_or(1);
+        let height = sources.values().map(|s| s.height()).max().unwrap_or(1);
+        let pixels: Rgba16Image = ImageBuffer::from_fn(width, height, |x, y| {
+            Rgba(channels.map(|from| match from {
+                Source::Whole => u16::MAX,
+                Source::Of { texture, channel } => {
+                    let source = &sources[&texture];
+                    // The nearest pixel: no value is made up.
+                    let near = |at: u32, here: u32, there: u32| {
+                        (u64::from(at) * u64::from(there) / u64::from(here)) as u32
+                    };
+                    let x = near(x, width, source.width());
+                    let y = near(y, height, source.height());
+                    source.get_pixel(x, y).0[channel]
+                }
+            }))
+        });
+        let picture = DynamicImage::ImageRgba16(pixels);
+        let picture = match (deep, channels[3] == Source::Whole) {
+            (false, false) => DynamicImage::ImageRgba8(picture.to_rgba8()),
+            (false, true) => DynamicImage::ImageRgb8(picture.to_rgb8()),
+            (true, false) => picture,
+            (true, true) => DynamicImage::ImageRgb16(picture.to_rgb16()),
+        };
+        let Some(bytes) = png(&picture) else {
+            let what = "a picture could not be made".to_owned();
+            return Err(WriteError::Model(what));
+        };
+        let at = self.list.len();
+        self.list.push(Image {
+            name: first.map_or_else(String::new, |texture| self.name(texture).to_owned()),
+            format: Format::Png,
+            bytes,
+        });
+        self.composed.insert(channels, at);
+        Ok(Some(at))
+    }
+}
+
+fn png(picture: &DynamicImage) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let written = picture.write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png);
+    written.ok().map(|()| bytes)
+}
+
+/// PNG, JPEG and WebP as they are. A TGA, which has nothing to be told by, as a PNG.
+fn as_gltf_takes_it(bytes: Vec<u8>) -> Option<(Format, Vec<u8>)> {
+    match image::guess_format(&bytes) {
+        Ok(ImageFormat::Png) => Some((Format::Png, bytes)),
+        Ok(ImageFormat::Jpeg) => Some((Format::Jpeg, bytes)),
+        Ok(ImageFormat::WebP) => Some((Format::Webp, bytes)),
+        Ok(_) => None,
+        Err(_) => {
+            let picture = image::load_from_memory_with_format(&bytes, ImageFormat::Tga).ok()?;
+            Some((Format::Png, png(&picture)?))
+        }
+    }
+}
