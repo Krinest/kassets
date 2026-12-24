@@ -50,6 +50,7 @@ is the one of a rule, or else of the first folder by path.
 - The file is read again just before it is written, so that a change made elsewhere is kept, then
   replaced in one step, with the same rights. A read-only file is not replaced.
 - A link is followed only to a file of the opened folder.
+- A file of more than 8 MiB is not read, nor written over.
 - A file that is not understood is said, with the line, and never written over: it is not TOML,
   `categories` is not a table under its `[categories]` header, or a category is not a name.
 - A rule for a folder or a model that is not there is kept and says nothing: it may be on another
