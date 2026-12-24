@@ -253,7 +253,7 @@ fn melted() -> Surface {
     let (x, z) = ([-0.5, -HALF, 0.0, HALF, 0.5], [-0.4, -HALF, 0.0, HALF, 0.4]);
     let y = [0.0, 0.4, 0.8];
     let made = shapes::blocks([&x, &y, &z], false, |x, y, z| {
-        let inside = |at| at == 1 || at == 2;
+        let inside = |at: usize| at == 1 || at == 2;
         (y == 0 || (inside(x) && inside(z))).then_some(y)
     });
     made.surface

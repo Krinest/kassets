@@ -74,7 +74,7 @@ impl Triangle {
         let [before, after] = segment.map(|end| (end - self.corners[0]).dot(self.normal));
         if before * after < 0.0 {
             let through = from.lerp(to, before / (before - after));
-            let inside = |side| (through - self.corners[side]).dot(self.inward(side)) >= 0.0;
+            let inside = |side: usize| (through - self.corners[side]).dot(self.inward(side)) >= 0.0;
             if (0..3).all(inside) {
                 return 0.0;
             }

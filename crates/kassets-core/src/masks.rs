@@ -436,7 +436,7 @@ mod tests {
             "{}",
             masks.of_faces().len()
         );
-        let of_kind = |kind| {
+        let of_kind = |kind: Kind| {
             masks
                 .lines()
                 .iter()
