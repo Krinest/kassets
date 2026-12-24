@@ -924,8 +924,8 @@ def variants(binary, folder, home, environment, mouse, theme=""):
     metal, roughness, tint = (HEIGHT - BAR - FOOT - 27 - 34 * row for row in range(3))
     line, foot = WIDTH - PANEL + 160, HEIGHT - BAR - FOOT // 2
     # The name over the view, at the left of the category, and the rows of its list.
-    pill, over = WIDTH - 180, TABS + LINE // 2
-    rows = [TABS + LINE + 28 + 46 * row for row in range(3)]
+    pill, over = WIDTH - 250, TABS + LINE // 2
+    rows = [TABS + LINE + 22 + 46 * row for row in range(3)]
     until_kept = lambda count: until(
         f"{count} variants", 20, lambda: len(list(files.glob("*.toml"))) == count
     )
@@ -968,12 +968,15 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         until_kept(1)
         time.sleep(1)
         window.glance(f"variant-kept{theme}")
+        # The message is over the sliders, for four seconds.
+        time.sleep(5)
 
         drawn_by("the metal", lambda: click(mouse, line, metal))
         mouse.move(WIDTH // 2, 120)
         window.shot(f"variant-changed{theme}")
         types(["ctrl", "shift"], "Metal seat", "-s", "500", "-k", "Return", "-s", "500").wait()
         until_kept(2)
+        time.sleep(5)
         drawn_by("the roughness", lambda: click(mouse, line, roughness))
         mouse.move(WIDTH // 2, 120)
         worn = window.shot(f"variant-second{theme}")
@@ -982,7 +985,7 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         # The small pictures are made meanwhile.
         time.sleep(8)
         window.glance(f"variant-list{theme}")
-        drawn_by("the variant pointed at", lambda: mouse.move(pill, rows[1]))
+        drawn_by("the variant pointed at", lambda: mouse.move(pill - 100, rows[1]))
         time.sleep(2)
         window.glance(f"variant-pointed{theme}")
         drawn_by("the variant that is left", lambda: window.key("Escape"))
@@ -998,6 +1001,7 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         now = lambda: {path: path.read_bytes() for path in files.glob("*.toml")}
         click(mouse, WIDTH - 35, foot)
         until("the variant that is written over", 20, lambda: now() != before)
+        time.sleep(1)
         window.key("z", "ctrl")
         until("the variant as it was", 20, lambda: now() == before)
         window.is_idle()

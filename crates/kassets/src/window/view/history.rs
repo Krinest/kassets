@@ -220,6 +220,8 @@ impl ModelView {
             .bg(colors.rail)
             .border_t_1()
             .border_color(colors.line)
+            // The field of the name has none of its own.
+            .text_color(colors.text)
             .child(self.asked_name(row, cx))
     }
 }

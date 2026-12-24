@@ -289,8 +289,8 @@ fn a_texture_from_elsewhere_is_copied_when_it_is_kept(cx: &mut TestAppContext) {
     assert!(bench.toasts().iter().any(|said| said.starts_with(copies)));
     assert_eq!(bench.tried(), kept.changes);
 
-    // The copy goes with what brought it.
-    bench.press("ctrl-z");
+    // The copy goes with what brought it. The keys are for the search of the textures.
+    bench.click("part-undo");
     assert!(!project.exists());
     assert_eq!(bench.tried(), tried);
 }
