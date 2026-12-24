@@ -523,9 +523,7 @@ fn compose(changes: &Changes, unknown: &Unknown) -> DocumentMut {
     let mut document = unknown.document.clone();
     put(&mut document, VERSION_KEY, Some(VERSION.into()));
     first(&mut document, &[VERSION_KEY]);
-    if changes.is_empty() {
-        put_choices(&mut document, &changes.choices);
-    }
+    put_choices(&mut document, &changes.choices);
     if !list.is_empty() {
         document.insert(CHANGE, Item::ArrayOfTables(list));
     }

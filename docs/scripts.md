@@ -434,7 +434,7 @@ texture = { color = "leather/leather_tan_02.png" }
 - **Only what differs from the script is written.** A setting that is not there is the one of the script, also
   when the script changes it later.
 - **What was written stays, also when the script comes to say the same.** With `width = 0.62` kept, a script
-  that goes from 0.56 to 0.62 changes nothing, and one that then goes to 0.70 leaves this variant at 0.62.
+  that goes from 0.50 to 0.62 changes nothing, and one that then goes to 0.70 leaves this variant at 0.62.
   The line goes away when the setting is given the value of the script by hand. A setting that was at the value
   of the script when the variant was kept has no line: it follows the script.
 - **A number is written as a person does**: `0.45`, not `0.449999988`, and `4` for a whole one. What a file
