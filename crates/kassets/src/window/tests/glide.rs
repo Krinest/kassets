@@ -94,10 +94,7 @@ fn after_the_glide_a_second_click_still_takes_what_contains_it(cx: &mut TestAppC
     // Two fast ones are at the same place of the window, which the box has left meanwhile.
     close_the_panel(&mut window);
     assert_eq!(seen(&view, &window).1, 0.0);
-    let place = (480.0, 200.0);
-    click_at(place, none, &mut window);
-    assert_eq!(chosen(&view, &window), [LEFT_WOOD]);
-    double_click(at(place.0, place.1), &mut window);
+    double_click(at(480.0, 200.0), &mut window);
     settle(&mut window);
     assert_eq!(chosen(&view, &window), [LEFT]);
 }

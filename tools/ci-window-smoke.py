@@ -748,6 +748,9 @@ def glides(binary, folder, home, environment, mouse, theme=""):
         turn("library", WIDTH, HEIGHT, COLUMN)
         screen(environment, 1100, 700, 1)
         turn("library-1100", 1100, 700, COLUMN)
+        # The cross gave the keys to the picture: the list has them again.
+        click(mouse, (COLUMN - 150) * WIDTH // 1100, 182 * HEIGHT // 700)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
         window.key("Return")
         turn("tab-1100", 1100, 700, 0)
         screen(environment, WIDTH, HEIGHT, 1)
