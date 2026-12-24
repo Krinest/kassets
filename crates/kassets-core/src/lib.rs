@@ -1,5 +1,6 @@
 //! Reading, model, variants and checks: no GPU, no window.
 
+pub mod categories;
 mod checks;
 pub mod facts;
 mod fbx;
@@ -8,6 +9,7 @@ mod gltf;
 mod lfs;
 mod memory;
 pub mod model;
+pub mod project;
 pub mod report;
 pub mod settings;
 mod textures;
