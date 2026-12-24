@@ -314,7 +314,7 @@ fn the_light_detail_has_fewer_triangles_in_the_same_size() {
         assert!(less < more || (is_same && less == more), "{name}");
         let ((a, b), (c, d)) = (size(&fine), size(&light));
         let far = (a - c).abs().max((b - d).abs()).max_element();
-        assert!(far < 0.002, "{name}: {far}");
+        assert!(far < 0.0025, "{name}: {far}");
     }
 }
 

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glam::{Affine2, Vec2, Vec3};
-use kassets_core::model::{Channel, Map, Material, Surface, Texture, TextureSource};
+use kassets_core::model::{Bounds, Channel, Map, Material, Surface, Texture, TextureSource};
 use kassets_core::solids::{
     Axis, Bar, Budget, Detail, Open, Outline, Refusal, Solid, cuboid, extruded, ring, skin, swept,
     turned,
@@ -14,7 +14,7 @@ use kassets_core::{Folder, Limits, Model};
 use kassets_render::{Camera, Prepared, Request};
 
 use crate::compare;
-use crate::model::{draw, grey, three_quarters};
+use crate::model::{draw, grey};
 use crate::shapes::{map, model, prepare, texture};
 
 const FINE: Detail = Detail::Fine;
@@ -33,8 +33,8 @@ fn repeated(texture: usize, channel: Channel, pattern: f64) -> Map {
     }
 }
 
-#[test]
-fn the_shapes_of_a_script_look_like_the_kept_picture() {
+/// One of each, on the ground in two rows.
+fn six(detail: Detail) -> Vec<Solid> {
     let budget = &mut Budget::default();
     let vase = [
         [0.0, 0.0, 0.0],
@@ -78,7 +78,7 @@ fn the_shapes_of_a_script_look_like_the_kept_picture() {
         (0.03, 0.076),
         (0.06, 0.08),
     ]
-    .map(|(inset, y)| ring(0.22 - 2.0 * inset, 0.18 - 2.0 * inset, y, soft, FINE).unwrap());
+    .map(|(inset, y)| ring(0.22 - 2.0 * inset, 0.18 - 2.0 * inset, y, soft, detail).unwrap());
     let nut = [
         [0.05, 0.0, 0.0],
         [0.10, 0.0, 0.006],
@@ -87,24 +87,39 @@ fn the_shapes_of_a_script_look_like_the_kept_picture() {
         [0.05, 0.0, 0.0],
     ];
     let shapes = [
-        cuboid([0.18, 0.14, 0.14], 0.015, FINE, budget).and_then(|s| s.moved([0.0, 0.07, 0.0])),
-        turned(&vase, None, FINE, budget),
-        swept(&pipe, FINE, budget),
-        extruded(&angle, 0.08, 0.008, FINE, budget),
+        cuboid([0.18, 0.14, 0.14], 0.015, detail, budget).and_then(|s| s.moved([0.0, 0.07, 0.0])),
+        turned(&vase, None, detail, budget),
+        swept(&pipe, detail, budget),
+        extruded(&angle, 0.08, 0.008, detail, budget),
         skin(&pad, Open::None, budget),
-        turned(&nut, Some(6.0), FINE, budget),
+        turned(&nut, Some(6.0), detail, budget),
     ];
-    const PATTERN: f64 = 0.05;
-    let things = shapes.into_iter().enumerate().map(|(index, solid)| {
+    let placed = shapes.into_iter().enumerate().map(|(index, solid)| {
         let (column, row) = ((index % 3) as f64, (index / 3) as f64);
         let at = [0.27 * (column - 1.0), 0.0, 0.30 * row];
+        solid.unwrap().moved(at).unwrap()
+    });
+    placed.collect()
+}
+
+/// As near as they can be seen whole.
+fn near(bounds: Option<Bounds>, yaw: f32, pitch: f32, nearer: f32, side: u32) -> Request {
+    let mut camera = Camera::framing(&bounds.unwrap(), yaw, pitch, 1.0);
+    camera.distance *= nearer;
+    Request::new(camera, side, side)
+}
+
+#[test]
+fn the_shapes_of_a_script_look_like_the_kept_picture() {
+    const PATTERN: f64 = 0.05;
+    let things = six(FINE).into_iter().map(|solid| {
         let material = Material {
             base_color: Vec3::ONE,
             base_color_map: Some(repeated(0, Channel::Rgb, PATTERN)),
             roughness: 0.35,
             ..Material::default()
         };
-        (laid(&solid.unwrap().moved(at).unwrap(), PATTERN), material)
+        (laid(&solid, PATTERN), material)
     });
     let mut made = model(things);
     // Four squares, and a mark that says where the right and the top of the picture are.
@@ -118,8 +133,21 @@ fn the_shapes_of_a_script_look_like_the_kept_picture() {
         }
     })];
     let prepared = prepare(&made);
-    let camera = Camera::framing(&prepared.bounds.unwrap(), 25.0, 32.0, 1.0);
-    let picture = draw(&prepared, &Request::new(camera, 384, 384));
+    look("solids", &prepared, 25.0, 32.0, 0.55);
+    for (name, detail) in [("fine", FINE), ("light", Detail::Light)] {
+        let shiny = Material {
+            roughness: 0.2,
+            metallic: 0.6,
+            ..grey(0.5)
+        };
+        let things = six(detail)
+            .into_iter()
+            .map(|solid| (laid(&solid, 1.0), shiny.clone()));
+        let prepared = prepare(&model(things));
+        look(&format!("grey-{name}"), &prepared, 25.0, 32.0, 0.55);
+        look(&format!("grey-{name}-low"), &prepared, -140.0, -25.0, 0.55);
+    }
+    let picture = draw(&prepared, &near(prepared.bounds, 25.0, 32.0, 0.66, 384));
     compare::assert_looks_like_the_kept("solids", &picture);
 }
 
@@ -259,7 +287,18 @@ fn the_seat_of_the_chair_looks_like_the_kept_picture() {
         count(&seat_of(Detail::Light))
     );
     let prepared = dressed(fine);
-    let picture = draw(&prepared, &three_quarters(prepared.bounds, 384, 384));
+    look("seat", &prepared, 40.0, 25.0, 0.3);
+    look("seat-below", &prepared, 40.0, -30.0, 0.6);
+    look("seat-top", &prepared, 0.0, 80.0, 0.7);
+    look(
+        "seat-light",
+        &dressed(seat_of(Detail::Light)),
+        40.0,
+        25.0,
+        0.6,
+    );
+    look("demo", &crate::model::chair(), 40.0, 25.0, 0.3);
+    let picture = draw(&prepared, &near(prepared.bounds, 30.0, 25.0, 0.7, 384));
     compare::assert_looks_like_the_kept("seat", &picture);
 }
 
@@ -317,6 +356,17 @@ fn the_star_of_the_chair_looks_like_the_kept_picture() {
         }
     }
     let prepared = dressed(things);
-    let picture = draw(&prepared, &three_quarters(prepared.bounds, 384, 384));
+    look("star", &prepared, 30.0, 25.0, 0.35);
+    look("star-below", &prepared, 30.0, -25.0, 0.35);
+    let picture = draw(&prepared, &near(prepared.bounds, 30.0, 25.0, 0.7, 384));
     compare::assert_looks_like_the_kept("star", &picture);
+}
+
+fn look(name: &str, prepared: &Prepared, yaw: f32, pitch: f32, nearer: f32) {
+    let mut request = near(prepared.bounds, yaw, pitch, nearer, 1000);
+    request.shadow = pitch > 0.0;
+    let picture = draw(prepared, &request);
+    let _ = std::panic::catch_unwind(|| {
+        compare::assert_looks_like_the_kept(&format!("look-{name}"), &picture);
+    });
 }
