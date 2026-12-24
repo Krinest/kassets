@@ -392,6 +392,10 @@ fn a_root_that_moves_is_asked_again() {
     assert!(is_trusted(&desk.trust(), &workshop));
     fs::remove_file(&below).unwrap();
 
+    // So is a repository that was cloned there.
+    fs::create_dir(seats.join(".git")).unwrap();
+    assert_eq!(question(&desk.trust(), &seats).root(), seats);
+
     // Above, once the folder has nothing of Kassets itself.
     fs::remove_file(workshop.join(project::FILE)).unwrap();
     assert!(is_trusted(&desk.trust(), &workshop));

@@ -35,6 +35,7 @@ means a file that is broken, or made to do harm.
 | Models read to find [one that moved](variants.md#a-model-that-is-not-there-any-more) | Those of the same size. 1 GiB in all for a variant that does not say it | A large project is not read whole for one model |
 | The names of [a part that is gone](changes.md#a-part-that-is-gone) | 1,000 steps of a path, 16 words of a name, 4 likely parts | They are found in sorted names, never by comparing each with each |
 | A model that is numbered, a texture that is copied | None: they are read 64 KiB at a time | They are the user's own files, chosen by them |
+| The list of the [trusted projects](scripts.md#the-list-of-the-trusted-projects) | 1 MiB | Some ten thousand projects. Past it, nobody is trusted |
 | What is read of a file of a [trial](changes.md#where-a-trial-is-kept) to list its model and its variant | 64 KiB | Far more than the longest path. A kibibyte is enough for most |
 
 `Limits` holds those that a caller can change.
