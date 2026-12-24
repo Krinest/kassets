@@ -106,6 +106,19 @@ pub struct Reading {
     pub findings: Vec<Finding>,
 }
 
+impl Reading {
+    /// A model that a script made, whose textures are files of the folder: one that was not
+    /// downloaded is said, as for any other model.
+    pub fn made(mut model: Model, folder: &Folder) -> Self {
+        let mut findings = report::Findings::default();
+        lfs::report_textures(&mut model, folder, &mut findings);
+        Self {
+            model,
+            findings: findings.into_vec(),
+        }
+    }
+}
+
 /// Reads a model of the opened folder. Nothing outside that folder is read, the model included.
 ///
 /// It has the size its file says: [`Reading::corrected`] gives it the one the project says.

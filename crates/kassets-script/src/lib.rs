@@ -1,14 +1,24 @@
-//! Runs a script in Luau, closed in, and takes the plain values it gives back. What closes it in is
-//! in `docs/closed-scripts.md`.
+//! Runs a script in Luau, closed in, and takes the model it gives back: the same as the one of a file.
+//! What a script may write is in `docs/scripts.md`, and what closes it in is in
+//! `docs/closed-scripts.md`.
 
+pub mod api;
+mod assemble;
+mod check;
 mod error;
+mod files;
 mod given;
+mod library;
 mod maths;
 mod scripts;
+mod settings;
+mod things;
 mod value;
+mod words;
 
 use std::cell::OnceCell;
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -16,15 +26,25 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use kassets_core::Folder;
-use mlua::InterruptHandle;
+use kassets_core::solids::{Budget, Detail};
+use kassets_core::trust::Runnable;
+use kassets_core::{Folder, Reading};
+use mlua::{InterruptHandle, Lua};
 
 pub use error::{ScriptError, ScriptErrorKind};
+pub use files::Files;
+pub use settings::{Chosen, Given, Setting, SettingKind};
 pub use value::Value;
 
+use check::Bench;
 use error::Said;
+use files::Used;
 use scripts::Scripts;
 use value::Taking;
+
+/// Where the random numbers of a script start. It is always there: the same script gives the same
+/// model.
+const SEED: u32 = 7;
 
 /// The reader of Luau, and its machine when a call goes through one of ours, take a real stack.
 const STACK: usize = 64 << 20;
@@ -43,17 +63,21 @@ static LEFT: AtomicUsize = AtomicUsize::new(0);
 /// What a script may ask for before it is stopped.
 #[derive(Clone, Debug)]
 pub struct Limits {
-    /// Bytes of the values of the script, and of the texts it gives back.
+    /// Bytes of the values that Luau holds for the script.
     pub memory: usize,
     /// How long it may run, the scripts it asks for included.
     pub time: Duration,
+    /// What the shapes may take, and what the parts and the materials hold. Its triangles are also
+    /// the most that a model may show.
+    pub shapes: Budget,
 }
 
 impl Default for Limits {
     fn default() -> Self {
         Self {
             memory: 256 << 20,
-            time: Duration::from_secs(10),
+            time: Duration::from_secs(5),
+            shapes: Budget::default(),
         }
     }
 }
@@ -72,22 +96,93 @@ impl Stop {
     }
 }
 
-/// Runs a script of the folder, and waits for what it gives back. It may ask for the others of the
-/// folder, and for nothing else. `seed` is where its random numbers start: the same script with the
-/// same seed gives the same value.
+/// What a model is asked with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+    /// The values of the settings that are not as the script says, by their names.
+    pub settings: BTreeMap<String, Given>,
+    pub detail: Detail,
+}
+
+impl Default for Asked {
+    /// As written.
+    fn default() -> Self {
+        Self {
+            settings: BTreeMap::new(),
+            detail: Detail::Fine,
+        }
+    }
+}
+
+/// A model, and what a file does not say of it.
+#[derive(Clone, Debug)]
+pub struct Made {
+    /// As a reader gives it.
+    pub reading: Reading,
+    /// All the settings of the script, in its order.
+    pub settings: Vec<Chosen>,
+    pub took: Took,
+}
+
+/// How long a model took to make.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Took {
+    /// The scripts, without the shapes.
+    pub script: Duration,
+    /// The shapes, with the functions that `:warp` calls, and what the model holds of them.
+    pub shapes: Duration,
+}
+
+/// Runs a script that may run, and waits for its model. It may ask for the others of the project, and
+/// name its textures: nothing else is read. `files` is replaced by what it used, whatever happens.
 ///
 /// The answer comes in the time of the limits, and two seconds at most: see
 /// `docs/closed-scripts.md` for what becomes of a script that no stop reaches.
-pub fn run(
-    folder: &Folder,
-    path: &Path,
-    seed: u32,
+pub fn model(
+    script: &Runnable,
+    asked: &Asked,
     limits: &Limits,
     stop: &Stop,
-) -> Result<Value, ScriptError> {
+    files: &mut Files,
+) -> Result<Made, ScriptError> {
+    if !script.path().as_os_str().is_empty() {
+        return Err(ScriptError {
+            kind: ScriptErrorKind::NotRun,
+            file: script.path().to_owned(),
+            line: None,
+            what: "no script gives a model yet".into(),
+        });
+    }
+    let used = Used::default();
+    let work = Work::new(script, limits, asked.detail, used.clone());
+    let asked = asked.settings.clone();
+    let made = watched(work, limits, stop, move |ran| ran.model(asked));
+    *files = used.so_far();
+    if files.scripts.is_empty() {
+        // Not even started.
+        files.scripts.push(script.path().to_owned());
+    }
+    made
+}
+
+/// The same for a script that gives back plain values.
+pub fn run(script: &Runnable, limits: &Limits, stop: &Stop) -> Result<Value, ScriptError> {
+    let work = Work::new(script, limits, Detail::Fine, Used::default());
+    watched(work, limits, stop, |ran| ran.value())
+}
+
+/// Runs in a thread of its own what is done of a script, and looks at the time and at the stop.
+fn watched<T: Send + 'static>(
+    work: Work,
+    limits: &Limits,
+    stop: &Stop,
+    take: impl FnOnce(Ran) -> Result<T, Said> + Send + 'static,
+) -> Result<T, ScriptError> {
+    let file = work.path.strip_prefix(work.folder.root());
+    let file = file.unwrap_or(&work.path).to_owned();
     let error = |kind, what: &str| ScriptError {
         kind,
-        file: path.strip_prefix(folder.root()).unwrap_or(path).to_owned(),
+        file: file.clone(),
         line: None,
         what: what.to_owned(),
     };
@@ -97,22 +192,15 @@ pub fn run(
     }
     let start = Instant::now();
     let (sender, receiver) = mpsc::channel();
-    let is_over = Arc::new(AtomicBool::new(false));
+    let is_over = Arc::clone(&work.is_over);
     let place = Arc::new(AtomicBool::new(false));
-    let work = Work {
-        folder: folder.clone(),
-        path: path.to_owned(),
-        seed,
-        memory: limits.memory,
-        is_over: Arc::clone(&is_over),
-    };
     let end = End(Arc::clone(&place));
     let thread = thread::Builder::new()
         .name("script".into())
         .stack_size(STACK);
     let thread = thread.spawn(move || {
         let _end = end;
-        let value = work.run(&sender);
+        let value = work.run(&sender, take);
         let _ = sender.send(Sent::Done(value));
     });
     if let Err(refused) = thread {
@@ -169,10 +257,10 @@ pub fn run(
 }
 
 /// What the thread of a script says.
-enum Sent {
+enum Sent<T> {
     /// The script can be stopped through this.
     Ready(InterruptHandle),
-    Done(Result<Value, ScriptError>),
+    Done(Result<T, ScriptError>),
 }
 
 /// Taken by the thread as it ends, or by whoever leaves it: the second to come knows of the other.
@@ -197,22 +285,60 @@ impl Drop for End {
 struct Work {
     folder: Folder,
     path: PathBuf,
-    seed: u32,
     memory: usize,
+    shapes: Budget,
+    detail: Detail,
+    used: Used,
     is_over: Arc<AtomicBool>,
 }
 
+/// A script that ended, before what it gave is taken.
+struct Ran<'a> {
+    lua: &'a Lua,
+    value: mlua::Value,
+    bench: &'a Bench,
+    folder: &'a Folder,
+    memory: usize,
+    start: Instant,
+}
+
 impl Work {
+    fn new(script: &Runnable, limits: &Limits, detail: Detail, used: Used) -> Self {
+        Self {
+            folder: script.folder().clone(),
+            path: script.path().to_owned(),
+            memory: limits.memory,
+            shapes: limits.shapes.clone(),
+            detail,
+            used,
+            is_over: Arc::default(),
+        }
+    }
+
     /// The memory of the script is given back when this ends.
-    fn run(self, sender: &Sender<Sent>) -> Result<Value, ScriptError> {
+    fn run<T>(
+        self,
+        sender: &Sender<Sent<T>>,
+        take: impl FnOnce(Ran) -> Result<T, Said>,
+    ) -> Result<T, ScriptError> {
+        let start = Instant::now();
         let not_run = |error: mlua::Error| ScriptError {
             kind: ScriptErrorKind::NotRun,
             file: self.path.clone(),
             line: None,
             what: format!("Luau does not start: {error}"),
         };
-        let (lua, given) = given::machine(self.seed).map_err(not_run)?;
-        let scripts = Scripts::new(&lua, self.folder, given).map_err(not_run)?;
+        let (lua, given) = given::machine(SEED).map_err(not_run)?;
+        let bench = Bench::new(self.shapes, self.detail, self.is_over);
+        let bench = Rc::new(bench);
+        let scripts = Scripts::new(
+            &lua,
+            self.folder.clone(),
+            given,
+            Rc::clone(&bench),
+            self.used,
+        );
+        let scripts = scripts.map_err(not_run)?;
         // It is seen once, and a script can catch the error it gives: so it asks for the next one.
         let again = Rc::new(OnceCell::<InterruptHandle>::new());
         let own = Rc::clone(&again);
@@ -227,8 +353,57 @@ impl Work {
         lua.set_memory_limit(self.memory).map_err(not_run)?;
 
         let value = scripts.run(&lua, &self.path);
-        let value = value.map_err(|error| Said::of(&error));
-        let value = value.and_then(|value| Taking::new(self.memory, &self.is_over).take(&value));
+        let value = value.map_err(|error| Said::of(&error)).and_then(|value| {
+            take(Ran {
+                lua: &lua,
+                value,
+                bench: &bench,
+                folder: &self.folder,
+                memory: self.memory,
+                start,
+            })
+        });
         value.map_err(|said| scripts.named(said, &self.path))
+    }
+}
+
+impl Ran<'_> {
+    fn value(self) -> Result<Value, Said> {
+        Taking::new(self.memory, &self.bench.is_over).take(&self.value)
+    }
+
+    fn model(self, asked: BTreeMap<String, Given>) -> Result<Made, Said> {
+        let Some(things::Model(making)) = things::held(&self.value) else {
+            let is = words::kind_of(&self.value);
+            return Err(Said::failed(format!(
+                "the script gives back {is}, and no model: it ends with return ka.model({{ … }})"
+            )));
+        };
+        let mut given = Vec::with_capacity(asked.len());
+        for (name, value) in asked {
+            let at = making.settings.iter().position(|it| it.name == name);
+            let at = at.ok_or_else(|| things::no_setting(&making.settings, &name))?;
+            given.push((at, value));
+        }
+        let detail = self.bench.detail.get();
+        let (part, values) = library::part_of_model(self.lua, self.bench, &making, given, detail)?;
+        let assembling = Instant::now();
+        let model = assemble::model(&part, self.bench)?;
+        let shapes = self.bench.shaping.get();
+        let took = Took {
+            script: (assembling - self.start).saturating_sub(shapes),
+            shapes: shapes + assembling.elapsed(),
+        };
+        let settings = making.settings.iter().zip(values.iter());
+        let settings = settings.map(|(setting, valued)| Chosen {
+            setting: Setting::clone(setting),
+            value: valued.value.clone(),
+            is_read: valued.is_read.get(),
+        });
+        Ok(Made {
+            reading: Reading::made(model, self.folder),
+            settings: settings.collect(),
+            took,
+        })
     }
 }

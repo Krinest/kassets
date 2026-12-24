@@ -1,0 +1,765 @@
+//! What the functions of `api.rs` do.
+
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use kassets_core::changes::Tint;
+use kassets_core::folder::FolderError;
+use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
+use kassets_core::{Folder, Role, is_texture};
+use mlua::{Lua, Result, Table, Value};
+
+use crate::api::{DETAILS, FUNCTIONS, Function, On, TEXTURES, VERSION};
+use crate::check::{Bench, Call, each_of, number_of, text_of};
+use crate::error::{Said, ScriptErrorKind, place_in};
+use crate::files::Used;
+use crate::settings::{Given, Setting, SettingKind};
+use crate::things::{
+    Content, DETAIL, Held, Look, LookSaid, METHODS, Making, Model, Paint, Part, Set, Settings,
+    Shape, Valued, held, no_setting,
+};
+use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
+
+/// What one function does with what it was given, once that was checked.
+pub type Does = fn(&Lua, &Desk, Call) -> std::result::Result<Value, Said>;
+
+/// The name of all this in a script.
+pub const NAME: &str = "ka";
+
+/// More than any function takes, by one.
+type Six = (Value, Value, Value, Value, Value, Value);
+
+const MOST_THINGS: usize = 100_000;
+const MOST_PARTS: u64 = 100_000;
+/// Parts inside each other.
+const DEEPEST: usize = 100;
+const MOST_SETTINGS: usize = 1_000;
+const MOST_CHOICES: usize = 1_000;
+/// Luau keeps their functions in a place that is not large.
+const MOST_MODELS: usize = 1_000;
+
+/// What a value kept out of Luau weighs, its names included, by excess.
+const ONE: usize = 1_024;
+
+/// What the functions of a script work with.
+pub struct Desk {
+    pub bench: Rc<Bench>,
+    pub folder: Folder,
+    pub used: Used,
+    /// The folder of the script, from which it writes its paths.
+    pub from: Rc<Path>,
+    /// The models of all the scripts.
+    pub models: Rc<Cell<usize>>,
+}
+
+impl Desk {
+    fn function(self: &Rc<Self>, lua: &Lua, of: &'static Function) -> Result<mlua::Function> {
+        let desk = Rc::clone(self);
+        lua.create_function(move |lua, given: Six| {
+            let given = [given.0, given.1, given.2, given.3, given.4, given.5];
+            let (this, given) = match of.on {
+                On::Ka => (Value::Nil, &given[..]),
+                _ => (this_of(of, &given[0])?, &given[1..]),
+            };
+            let call = Call::new(of, this, given, &desk.bench)?;
+            Ok((of.does)(lua, &desk, call)?)
+        })
+    }
+
+    /// The functions on what a script holds, which are the same for all the scripts.
+    pub fn give_methods(self: &Rc<Self>, lua: &Lua) -> Result<()> {
+        let methods = lua.create_table()?;
+        for on in [On::Shape, On::Part, On::Model] {
+            let own = lua.create_table()?;
+            for of in FUNCTIONS.iter().filter(|it| it.is_on(on)) {
+                own.raw_set(of.name, self.function(lua, of)?)?;
+            }
+            methods.raw_set(on as usize + 1, own)?;
+        }
+        lua.set_named_registry_value(METHODS, methods)
+    }
+
+    /// `ka`, for the script of this folder.
+    pub fn library(self: &Rc<Self>, lua: &Lua) -> Result<Table> {
+        let library = lua.create_table()?;
+        for of in FUNCTIONS.iter().filter(|it| it.on == On::Ka) {
+            library.raw_set(of.name, self.function(lua, of)?)?;
+        }
+        let behind = lua.create_table()?;
+        let unknown = |_: &Lua, (_, name): (Value, Value)| -> Result<()> {
+            let written = match &name {
+                Value::String(name) => name.to_string_lossy(),
+                _ => String::new(),
+            };
+            let names = FUNCTIONS.iter().filter(|it| it.on == On::Ka);
+            let which = or_which(&written, names.map(|it| it.name));
+            let name = key(&name);
+            Err(Said::failed(format!("{NAME} has no {name}{which}")).into())
+        };
+        behind.raw_set("__index", lua.create_function(unknown)?)?;
+        behind.raw_set("__metatable", false)?;
+        behind.set_readonly(true);
+        library.set_metatable(Some(behind))?;
+        library.set_readonly(true);
+        Ok(library)
+    }
+}
+
+/// What a method is called on.
+fn this_of(of: &Function, this: &Value) -> std::result::Result<Value, Said> {
+    let kinds: &[&str] = match of.on {
+        On::Ka => &[],
+        On::Shape => &["a shape"],
+        On::Part => &["a part"],
+        On::Both => &["a shape", "a part"],
+        On::Model => &["a model"],
+    };
+    if kinds.contains(&kind_of(this)) {
+        return Ok(this.clone());
+    }
+    let (name, kinds) = (of.name, kinds.join(" or "));
+    Err(Said::failed(format!(
+        "{name} is called on {kinds}, with \":\", as thing:{name}(…)"
+    )))
+}
+
+type Answer = std::result::Result<Value, Said>;
+
+fn give<T: mlua::UserData + 'static>(lua: &Lua, value: T) -> Answer {
+    let value = lua.create_userdata(value);
+    value.map(Value::UserData).map_err(|error| Said::of(&error))
+}
+
+// The shapes.
+
+fn shape(
+    lua: &Lua,
+    desk: &Desk,
+    call: &Call,
+    make: impl FnOnce(
+        &mut solids::Budget,
+        Detail,
+    ) -> std::result::Result<solids::Solid, solids::Refusal>,
+) -> Answer {
+    let solid = desk.bench.shape(|budget, detail| Ok(make(budget, detail)?));
+    let solid = solid.map_err(|said| call.failed(said))?;
+    give(lua, Shape { solid, paint: None })
+}
+
+pub fn cuboid(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let size = ["width", "height", "depth"].map(|name| call.number(name));
+    let round = call.number("round");
+    shape(lua, desk, &call, |budget, detail| {
+        solids::cuboid(size, round, detail, budget)
+    })
+}
+
+pub fn turned(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let line = call.points("points").iter();
+    let line: Vec<_> = line
+        .map(|&[radius, y, round, _]| [radius, y, round])
+        .collect();
+    shape(lua, desk, &call, |budget, detail| {
+        solids::turned(&line, call.maybe("sides"), detail, budget)
+    })
+}
+
+pub fn swept(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let side = call.numbers("side");
+    let bar = Bar {
+        line: call.points("points"),
+        side: [side[0], side[1], side[2]],
+        widths: call.numbers("width"),
+        heights: call.numbers("height"),
+        round: call.number("round"),
+        ends: call.number("ends"),
+    };
+    shape(lua, desk, &call, |budget, detail| {
+        solids::swept(&bar, detail, budget)
+    })
+}
+
+pub fn extruded(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let ring = call.points("ring").iter();
+    let ring: Vec<_> = ring.map(|&[x, y, z, _]| [x, y, z]).collect();
+    let (height, round) = (call.number("height"), call.number("round"));
+    shape(lua, desk, &call, |budget, detail| {
+        solids::extruded(&ring, height, round, detail, budget)
+    })
+}
+
+pub fn skin(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let open = match call.text("open") {
+        Some("start") => Open::Start,
+        Some("end") => Open::End,
+        Some("both") => Open::Both,
+        _ => Open::None,
+    };
+    shape(lua, desk, &call, |budget, _| {
+        solids::skin(call.rings("rings"), open, budget)
+    })
+}
+
+pub fn ring(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let [width, depth, y] = ["width", "depth", "y"].map(|name| call.number(name));
+    let round = Outline::default();
+    let outline = Outline {
+        soft: call.maybe("soft").unwrap_or(round.soft),
+        taper: call.maybe("taper").unwrap_or(round.taper),
+        sides: call.maybe("sides"),
+    };
+    let points = solids::ring(width, depth, y, outline, desk.bench.detail.get());
+    let points = points.map_err(|refusal| call.failed(refusal.into()))?;
+    let points = points
+        .into_iter()
+        .map(|point| lua.create_sequence_from(point));
+    let points = points.collect::<Result<Vec<_>>>();
+    let points = points.and_then(|points| lua.create_sequence_from(points));
+    points.map(Value::Table).map_err(|error| Said::of(&error))
+}
+
+pub fn paint(lua: &Lua, _: &Desk, call: Call) -> Answer {
+    let (Some(shape), Some(paint)) = (
+        held::<Shape>(&call.this),
+        held::<Paint>(&call.value("material")),
+    ) else {
+        return Err(lost());
+    };
+    let paint = Some(paint.0);
+    give(lua, Shape { paint, ..shape })
+}
+
+pub fn warp(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let Some(shape) = held::<Shape>(&call.this) else {
+        return Err(lost());
+    };
+    let Value::Function(function) = call.value("function") else {
+        return Err(lost());
+    };
+    let solid = desk.bench.shape(|budget, _| {
+        shape.solid.warped(budget, |[x, y, z]| {
+            desk.bench.go_on()?;
+            let given: (Value, Value, Value) =
+                function.call((x, y, z)).map_err(|error| Said::of(&error))?;
+            let given = [given.0, given.1, given.2];
+            let numbers = given.each_ref().map(number_of);
+            let [Some(x), Some(y), Some(z)] = numbers else {
+                let kinds = given.each_ref().map(kind_of).join(", ");
+                return Err(call.failed(Said::failed(format!(
+                    "the function gives back {kinds}: three numbers are asked for, x, y and z"
+                ))));
+            };
+            Ok([x, y, z])
+        })
+    })?;
+    give(lua, Shape { solid, ..shape })
+}
+
+// Where a shape or a part is.
+
+fn placed(
+    lua: &Lua,
+    call: &Call,
+    of_shape: impl FnOnce(&solids::Solid) -> std::result::Result<solids::Solid, solids::Refusal>,
+    of_part: impl FnOnce(&Place) -> std::result::Result<Place, solids::Refusal>,
+) -> Answer {
+    let failed = |refusal: solids::Refusal| call.failed(refusal.into());
+    if let Some(shape) = held::<Shape>(&call.this) {
+        let solid = of_shape(&shape.solid).map_err(failed)?;
+        return give(lua, Shape { solid, ..shape });
+    }
+    let part = held::<Part>(&call.this).ok_or_else(lost)?;
+    let place = of_part(&part.place).map_err(failed)?;
+    give(lua, Part { place, ..part })
+}
+
+pub fn moved(lua: &Lua, _: &Desk, call: Call) -> Answer {
+    let by = ["x", "y", "z"].map(|name| call.number(name));
+    placed(lua, &call, |solid| solid.moved(by), |place| place.moved(by))
+}
+
+fn axis_of(call: &Call) -> Axis {
+    match call.text("axis") {
+        Some("x") => Axis::X,
+        Some("y") => Axis::Y,
+        _ => Axis::Z,
+    }
+}
+
+pub fn turn(lua: &Lua, _: &Desk, call: Call) -> Answer {
+    let (axis, degrees) = (axis_of(&call), call.number("degrees"));
+    placed(
+        lua,
+        &call,
+        |solid| solid.turned(axis, degrees),
+        |place| place.turned(axis, degrees),
+    )
+}
+
+pub fn mirror(lua: &Lua, _: &Desk, call: Call) -> Answer {
+    let axis = axis_of(&call);
+    placed(
+        lua,
+        &call,
+        |solid| Ok(solid.mirrored(axis)),
+        |place| Ok(place.mirrored(axis)),
+    )
+}
+
+// The parts.
+
+pub fn part(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let name = call.text("name").unwrap_or_default();
+    let Value::Table(things) = call.value("things") else {
+        return Err(lost());
+    };
+    let what = format!("the part {}", quoted(name));
+    let things = each_of(&things, &what, MOST_THINGS, &desk.bench, |at, thing| {
+        if let Some(shape) = held::<Shape>(&thing) {
+            return Ok(Held::Shape(shape));
+        }
+        held::<Part>(&thing).map(Held::Part).ok_or_else(|| {
+            let is = kind_of(&thing);
+            Said::failed(format!(
+                "thing {at} of {what} is {is}: a shape or a part is asked for"
+            ))
+        })
+    })?;
+    part_of(lua, desk, name, things)
+}
+
+pub fn point(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    part_of(lua, desk, call.text("name").unwrap_or_default(), Vec::new())
+}
+
+/// Counted as they are made: a few parts that hold each other twice would be more than any memory
+/// holds.
+fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
+    desk.bench.keep(ONE)?;
+    let (mut parts, mut triangles, mut deep) = (1_u64, 0_u64, 0);
+    for thing in &things {
+        match thing {
+            Held::Shape(shape) => {
+                triangles = triangles.saturating_add(shape.solid.triangle_count() as u64);
+            }
+            Held::Part(part) => {
+                parts = parts.saturating_add(part.content.parts);
+                triangles = triangles.saturating_add(part.content.triangles);
+                deep = deep.max(part.content.deep);
+            }
+        }
+    }
+    let deep = deep + 1;
+    let name_said = quoted(name);
+    if deep > DEEPEST {
+        let what = format!("in the part {name_said}, more than {DEEPEST} are inside each other");
+        return Err(Said::failed(what));
+    }
+    let most = desk.bench.most_triangles;
+    let over = if parts > MOST_PARTS {
+        format!("the part {name_said} holds {parts} parts: {MOST_PARTS} at most")
+    } else if triangles > most {
+        format!("the part {name_said} shows {triangles} triangles: {most} at most")
+    } else {
+        let name: Rc<str> = name.into();
+        let content = Content {
+            name: Rc::clone(&name),
+            things,
+            parts,
+            triangles,
+            deep,
+        };
+        return give(
+            lua,
+            Part {
+                name,
+                place: Place::HERE,
+                content: Rc::new(content),
+            },
+        );
+    };
+    Err(Said {
+        kind: ScriptErrorKind::TooMuchMemory,
+        ..Said::failed(over)
+    })
+}
+
+pub fn named(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let part = held::<Part>(&call.this).ok_or_else(lost)?;
+    desk.bench.keep(ONE)?;
+    let name = call.text("name").unwrap_or_default().into();
+    give(lua, Part { name, ..part })
+}
+
+// The materials.
+
+pub fn material(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let name = call.text("name").unwrap_or_default();
+    desk.bench.keep(ONE)?;
+    let mut said = LookSaid {
+        pattern: call.maybe("pattern"),
+        roughness: call.maybe("roughness"),
+        metallic: call.maybe("metallic"),
+        ..LookSaid::default()
+    };
+    if let Some(tint) = call.text("tint") {
+        said.tint = Some(Tint::parse(tint).ok_or_else(|| {
+            let tint = quoted(tint);
+            Said::failed(format!(
+                "\"tint\" of ka.material is {tint}: a colour is written \"#8a5a3c\""
+            ))
+        })?);
+    }
+    if let Value::Table(textures) = call.value("texture") {
+        for pair in textures.pairs::<Value, Value>() {
+            let (role, file) = pair.map_err(|error| Said::of(&error))?;
+            let written = match &role {
+                Value::String(role) => role.to_string_lossy(),
+                _ => String::new(),
+            };
+            let known = TEXTURES.contains(&written.as_str());
+            let known = known.then(|| Role::ALL.into_iter().find(|it| it.key() == written));
+            let Some(role) = known.flatten() else {
+                let which = or_which(&written, TEXTURES.iter().copied());
+                let role = key(&role);
+                let what = format!("\"texture\" of ka.material has no {role}{which}");
+                return Err(Said::failed(what));
+            };
+            let what = format!("the texture {written:?} of the material {}", quoted(name));
+            let file = text_of(&file, &what)?.ok_or_else(|| {
+                let is = kind_of(&file);
+                Said::failed(format!("{what} is {is}: the path of a file is asked for"))
+            })?;
+            said.textures.insert(role, texture(desk, &file, &what)?);
+        }
+    }
+    said_twice(name, &said)?;
+
+    let at = place_in(lua);
+    let mut looks = desk.bench.looks.borrow_mut();
+    if let Some(known) = looks.get(name) {
+        let Some(other) = known.said.differs(&said) else {
+            let known = Paint(Rc::clone(known));
+            return give(lua, known);
+        };
+        let place = known
+            .at
+            .map(|(script, line)| format!(" at @{script}:{line}: "));
+        let place = place.unwrap_or_else(|| ": ".to_owned());
+        let name = quoted(name);
+        return Err(Said::failed(format!(
+            "there is another material {name}{place}{other:?} is not the same. One of them needs another name"
+        )));
+    }
+    let look = Rc::new(Look {
+        name: name.to_owned(),
+        said,
+        at,
+    });
+    looks.insert(name.to_owned(), Rc::clone(&look));
+    give(lua, Paint(look))
+}
+
+/// A number and a picture of the same thing: one of them would be lost.
+fn said_twice(name: &str, said: &LookSaid) -> std::result::Result<(), Said> {
+    let has = |role| said.textures.contains_key(&role);
+    let twice = [
+        ("tint", said.tint.is_some() && has(Role::Colour)),
+        (
+            "roughness",
+            said.roughness.is_some() && (has(Role::Roughness) || has(Role::Packed)),
+        ),
+        (
+            "metallic",
+            said.metallic.is_some() && (has(Role::Metallic) || has(Role::Packed)),
+        ),
+    ];
+    match twice.into_iter().find(|(_, is_twice)| *is_twice) {
+        Some((what, _)) => Err(Said::failed(format!(
+            "the material {} has a picture that says its {what:?} already: keep one of them",
+            quoted(name)
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// The real path of a picture, by the one a script writes.
+fn texture(desk: &Desk, written: &str, what: &str) -> std::result::Result<PathBuf, Said> {
+    let error = |why: String| Said {
+        kind: ScriptErrorKind::Unreadable,
+        ..Said::failed(format!("{what}, {}: {why}", quoted(written)))
+    };
+    if !is_texture(Path::new(written)) {
+        let why = "a picture is a .png, .jpg, .jpeg or .tga file";
+        return Err(error(why.to_owned()));
+    }
+    match desk.folder.find(&desk.from, written) {
+        Ok(file) => {
+            desk.used.texture(&file);
+            Ok(file)
+        }
+        Err(refused) => Err(error(why_not(
+            &desk.folder,
+            &desk.used,
+            &desk.from,
+            written,
+            &refused,
+        ))),
+    }
+}
+
+/// Why a file is not read, with the one that may be meant. One that is not there is noted: the script
+/// is right once it comes.
+pub fn why_not(
+    folder: &Folder,
+    used: &Used,
+    from: &Path,
+    written: &str,
+    refused: &FolderError,
+) -> String {
+    let why = refused.to_string();
+    if !matches!(refused, FolderError::NotFound) {
+        return why;
+    }
+    let Some(whole) = folder.whole(from, written) else {
+        return why;
+    };
+    used.missing(&whole);
+    let names = folder.names_beside(&whole);
+    let name = whole.file_name().and_then(|name| name.to_str());
+    let near = name.and_then(|name| nearest(name, names.iter().map(String::as_str)));
+    match near {
+        Some(near) => format!("{why}: {near:?}?"),
+        None => why,
+    }
+}
+
+// The settings.
+
+fn setting(lua: &Lua, desk: &Desk, call: &Call, kind: SettingKind, written: Given) -> Answer {
+    let name = call.text("name").unwrap_or_default();
+    if name == DETAIL {
+        let what = format!("no setting is called {DETAIL:?}: s.{DETAIL} is always there");
+        return Err(Said::failed(what));
+    }
+    let limits = match &kind {
+        SettingKind::Length { min, max }
+        | SettingKind::Angle { min, max }
+        | SettingKind::Number { min, max } => Some((*min, *max)),
+        SettingKind::Whole { min, max } => min.zip(*max),
+        SettingKind::Switch | SettingKind::Choice(_) => None,
+    };
+    if let Some((min, max)) = limits.filter(|(min, max)| min > max) {
+        let (name, min, max) = (quoted(name), plain(min), plain(max));
+        let what = format!("the setting {name} goes from {min} to {max}: \"min\" is the smallest");
+        return Err(Said::failed(what));
+    }
+    let text = |name| call.text(name).map(str::to_owned);
+    let setting = Setting {
+        name: name.to_owned(),
+        kind,
+        written,
+        group: text("group"),
+        note: text("note"),
+    };
+    if let Some(why) = setting.refuses(&setting.written) {
+        return Err(Said::failed(format!("{why}, by its own limits")));
+    }
+    desk.bench.keep(2 * ONE)?;
+    give(lua, Set(Rc::new(setting)))
+}
+
+fn limits(call: &Call) -> (f64, f64) {
+    (call.number("min"), call.number("max"))
+}
+
+pub fn length(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let (min, max) = limits(&call);
+    let value = Given::Number(call.number("value"));
+    setting(lua, desk, &call, SettingKind::Length { min, max }, value)
+}
+
+pub fn angle(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let (min, max) = limits(&call);
+    let value = Given::Number(call.number("value"));
+    setting(lua, desk, &call, SettingKind::Angle { min, max }, value)
+}
+
+pub fn number(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let (min, max) = limits(&call);
+    let value = Given::Number(call.number("value"));
+    setting(lua, desk, &call, SettingKind::Number { min, max }, value)
+}
+
+pub fn whole(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let (min, max) = (call.maybe("min"), call.maybe("max"));
+    let value = Given::Number(call.number("value"));
+    setting(lua, desk, &call, SettingKind::Whole { min, max }, value)
+}
+
+pub fn switch(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let value = Given::Switch(call.value("value").as_boolean().unwrap_or_default());
+    setting(lua, desk, &call, SettingKind::Switch, value)
+}
+
+pub fn choice(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let Value::Table(choices) = call.value("choices") else {
+        return Err(lost());
+    };
+    let name = quoted(call.text("name").unwrap_or_default());
+    let what = format!("the list of the choices of {name}");
+    let mut all: Vec<String> = Vec::new();
+    each_of(&choices, &what, MOST_CHOICES, &desk.bench, |at, word| {
+        let what = format!("choice {at} of {name}");
+        let word = text_of(&word, &what)?
+            .filter(|word| !word.is_empty() && word.len() <= 100)
+            .filter(|word| !word.contains(char::is_control));
+        let word = word.ok_or_else(|| Said::failed(format!("{what} is not a word")))?;
+        if all.contains(&word) {
+            let word = quoted(&word);
+            return Err(Said::failed(format!("{what} is there twice: {word}")));
+        }
+        desk.bench.keep(200)?;
+        all.push(word);
+        Ok(())
+    })?;
+    let value = call.text("value").unwrap_or_default().to_owned();
+    let kind = SettingKind::Choice(all);
+    setting(lua, desk, &call, kind, Given::Word(value))
+}
+
+// The models.
+
+pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let version = call.number("version");
+    if version != VERSION {
+        let (version, known) = (plain(version), plain(VERSION));
+        return Err(Said::failed(format!(
+            "the script is written for the version {version} of the functions, and this Kassets has the version {known}"
+        )));
+    }
+    let made = desk.models.get() + 1;
+    desk.models.set(made);
+    if made > MOST_MODELS {
+        let what = format!("more than {MOST_MODELS} models are made");
+        return Err(Said::failed(what));
+    }
+    let mut settings: Vec<Rc<Setting>> = Vec::new();
+    if let Value::Table(list) = call.value("settings") {
+        let what = "\"settings\" of ka.model";
+        each_of(&list, what, MOST_SETTINGS, &desk.bench, |at, value| {
+            let Some(Set(setting)) = held::<Set>(&value) else {
+                let is = kind_of(&value);
+                return Err(Said::failed(format!(
+                    "thing {at} of {what} is {is}: a setting is asked for, as ka.length gives"
+                )));
+            };
+            if settings.iter().any(|it| it.name == setting.name) {
+                let name = quoted(&setting.name);
+                return Err(Said::failed(format!("two settings are called {name}")));
+            }
+            settings.push(setting);
+            Ok(())
+        })?;
+    }
+    let Value::Function(make) = call.value("make") else {
+        return Err(lost());
+    };
+    let at = place_in(lua);
+    let making = Making { settings, make, at };
+    give(lua, Model(Rc::new(making)))
+}
+
+pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let Model(making) = held::<Model>(&call.this).ok_or_else(lost)?;
+    let mut given = Vec::new();
+    let mut detail = desk.bench.detail.get();
+    if let Value::Table(values) = call.value("settings") {
+        for pair in values.pairs::<Value, Value>() {
+            let (name, value) = pair.map_err(|error| Said::of(&error))?;
+            let Some(written) = text_of(&name, "the name of a setting")? else {
+                return Err(no_setting(&making.settings, &key(&name)));
+            };
+            if written == DETAIL {
+                let word = text_of(&value, "the detail")?;
+                detail = match word.as_deref() {
+                    Some("fine") => Detail::Fine,
+                    Some("light") => Detail::Light,
+                    _ => {
+                        let [fine, light] = DETAILS;
+                        let what = format!("{DETAIL:?} is {fine:?} or {light:?}");
+                        return Err(Said::failed(what));
+                    }
+                };
+                continue;
+            }
+            let Some(at) = making.settings.iter().position(|it| it.name == written) else {
+                return Err(no_setting(&making.settings, &written));
+            };
+            let value = match &value {
+                Value::Boolean(value) => Given::Switch(*value),
+                Value::String(_) => {
+                    let name = format!("the setting {}", quoted(&written));
+                    Given::Word(text_of(&value, &name)?.unwrap_or_default())
+                }
+                other => Given::Number(number_of(other).ok_or_else(|| {
+                    let (name, is) = (quoted(&written), kind_of(other));
+                    Said::failed(format!("the setting {name} is {is}"))
+                })?),
+            };
+            given.push((at, value));
+        }
+    }
+    let (part, _) = part_of_model(lua, &desk.bench, &making, given, detail)?;
+    give(lua, part)
+}
+
+/// Runs `make`, and says the values it was given. `given` are those that are not as written, by the
+/// place of their settings.
+pub fn part_of_model(
+    lua: &Lua,
+    bench: &Bench,
+    making: &Rc<Making>,
+    given: Vec<(usize, Given)>,
+    detail: Detail,
+) -> std::result::Result<(Part, Rc<Vec<Valued>>), Said> {
+    bench.keep(ONE + making.settings.len() * 256)?;
+    let settings = making.settings.iter();
+    let mut values: Vec<Given> = settings.map(|it| it.written.clone()).collect();
+    for (at, value) in given {
+        if let Some(why) = making.settings[at].refuses(&value) {
+            return Err(Said::failed(why));
+        }
+        values[at] = value;
+    }
+    let values = values.into_iter().map(|value| Valued {
+        value,
+        is_read: Cell::new(false),
+    });
+    let values = Rc::new(values.collect::<Vec<_>>());
+    let settings = Settings {
+        of: Rc::clone(making),
+        values: Rc::clone(&values),
+        detail,
+    };
+    let around = bench.detail.replace(detail);
+    let made = making.make.call::<Value>(settings);
+    bench.detail.set(around);
+    let made = made.map_err(|error| Said::of(&error))?;
+    let part = held::<Part>(&made).ok_or_else(|| {
+        let is = kind_of(&made);
+        Said {
+            at: making.at,
+            ..Said::failed(format!(
+                "\"make\" gives back {is}: one part is asked for, as ka.part(\"chair\", {{ … }})"
+            ))
+        }
+    })?;
+    Ok((part, values))
+}
+
+/// What cannot be: the call was checked.
+fn lost() -> Said {
+    Said::failed("Kassets does not find what it was given")
+}

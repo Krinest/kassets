@@ -405,9 +405,10 @@ fn key(name: &str, rank: usize) -> String {
 
 /// Counts the things of the same name under the same parent.
 #[derive(Default)]
-pub(crate) struct Ranks(HashMap<(Option<usize>, String), usize>);
+pub struct Ranks(HashMap<(Option<usize>, String), usize>);
 
 impl Ranks {
+    /// The [`Part::rank`] of the next one of that name under that parent.
     pub fn next(&mut self, parent: Option<usize>, name: &str) -> usize {
         let rank = self.0.entry((parent, name.to_owned())).or_default();
         *rank += 1;

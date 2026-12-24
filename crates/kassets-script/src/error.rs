@@ -21,8 +21,10 @@ pub enum ScriptErrorKind {
     Unreadable,
     /// It is not written in Luau.
     NotUnderstood,
-    /// It ran into an error, or gave back something that is not a plain value.
+    /// It ran into an error, was given a wrong value, or gave back something else than what is asked
+    /// for.
     Failed,
+    /// Or more triangles than allowed.
     TooMuchMemory,
     TooLong,
     /// Someone asked for it.
@@ -84,15 +86,8 @@ impl Said {
 
     /// What a script gets where it is told to stop.
     pub fn stopped(lua: &Lua) -> Self {
-        let mut calls = (0..DEEPEST_LOOK).map_while(|level| {
-            lua.inspect_stack(level, |call| {
-                let script = call.source().short_src?;
-                let line = call.current_line()?;
-                place_of(&format!("{script}:{line}"))
-            })
-        });
         Self {
-            at: calls.find_map(|place| place),
+            at: place_in(lua),
             ..Self::failed("it is stopped")
         }
     }
@@ -158,6 +153,18 @@ impl Said {
             what: shortened(&what),
         }
     }
+}
+
+/// The line of a script that is running, or that called what is: its rank, and the line.
+pub fn place_in(lua: &Lua) -> Option<(usize, u32)> {
+    let mut calls = (0..DEEPEST_LOOK).map_while(|level| {
+        lua.inspect_stack(level, |call| {
+            let script = call.source().short_src?;
+            let line = call.current_line()?;
+            place_of(&format!("{script}:{line}"))
+        })
+    });
+    calls.find_map(|place| place)
 }
 
 /// The place an error of Luau starts with, `@0:12: `, and the rest. Each coroutine it goes through

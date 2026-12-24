@@ -339,15 +339,33 @@ impl Folder {
     }
 
     fn find_path(&self, from: &Path, written: &str) -> Result<PathBuf, FolderError> {
-        // Many tools write the separators of Windows, wherever they run.
-        let written = written.replace('\\', "/");
         // What leaves the folder by its name alone is refused before the disk is asked: a path can
         // be enough to wake a network drive.
-        let path = without_dots(&from.join(written)).ok_or(FolderError::Outside)?;
-        if !path.starts_with(&self.root) {
-            return Err(FolderError::Outside);
-        }
+        let path = self.whole(from, written).ok_or(FolderError::Outside)?;
         self.locate(&path)
+    }
+
+    /// The whole path of what is named from a real folder, whether it is there or not. None when it
+    /// leaves the opened folder by its name alone.
+    pub fn whole(&self, from: &Path, written: &str) -> Option<PathBuf> {
+        // Many tools write the separators of Windows, wherever they run.
+        let written = written.replace('\\', "/");
+        let path = without_dots(&from.join(written))?;
+        path.starts_with(&self.root).then_some(path)
+    }
+
+    /// The names of the files in the folder of a path, to propose one when that path is wrong. None
+    /// for a folder that is not in the opened one, once links are followed.
+    pub fn names_beside(&self, path: &Path) -> Vec<String> {
+        let folder = path.parent().and_then(|it| fs::canonicalize(it).ok());
+        let Some(folder) = folder.filter(|it| it.starts_with(&self.root)) else {
+            return Vec::new();
+        };
+        let listing = self.list(&folder);
+        let names = listing.files.iter().filter_map(|file| file.file_name());
+        names
+            .filter_map(|name| Some(name.to_str()?.to_owned()))
+            .collect()
     }
 
     /// The bytes of a file of the folder, if it has no more than `most`.
