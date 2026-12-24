@@ -14,7 +14,9 @@ where they are, carries one under the other and hides it, in both themes. Kills 
 something is tried on a model, finds it again, and closes its tab, in both themes. Keeps what is
 tried under a name, over it and as a new one, points at a variant in the list, and takes one back, in
 both themes. Lets the scripts of a folder run, looks at the model of one, saves it wrong then right,
-stops one that has no end, and reads why another gives no model, in both themes.
+stops one that has no end, and reads why another gives no model, in both themes. Reads a script that
+may not run, then looks at it beside its model, at one that it uses, at a line that is wrong, and in a
+narrow window, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -50,6 +52,8 @@ LINE = 46
 TABS = 35
 # The panel of the parts, over the right of the picture, and its first line.
 PANEL = 300
+# The same with the script: its share of the window.
+SCRIPT = round(WIDTH * 0.42)
 HEAD = 46
 FOOT = 47
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
@@ -422,6 +426,17 @@ def scripts_dark(binary, folder, home, environment, mouse):
 def scripts_light(binary, folder, home, environment, mouse):
     with light(home):
         scripts(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def script_side_dark(binary, folder, home, environment, mouse):
+    script_side(binary, folder, home, environment, mouse)
+
+
+@scene
+def script_side_light(binary, folder, home, environment, mouse):
+    with light(home):
+        script_side(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1448,6 +1463,72 @@ def scripts(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
 
 
+def script_side(binary, folder, home, environment, mouse, theme=""):
+    """The text of a script, in the place of the parts of its model."""
+    opened = pathlib.Path(home, "drawings")
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    for name in ["chair.luau", "caster.luau"]:
+        shutil.copy(ASSETS / "demo" / name, opened / name)
+    chair = opened / "chair.luau"
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    beside = WIDTH - SCRIPT
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.key("Down")
+        # The model has its tab: there is no room for the three beside each other.
+        window.key("e", "ctrl")
+        window.glance(f"script-read{theme}")
+        window.is_idle()
+        if window.drawn() or trusted.exists():
+            fail("a script runs when it is only read")
+        for y in range(420, 600, 12):
+            click(mouse, beside // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run beside the text")
+        mouse.move(beside // 2, HEIGHT - 1)
+        until("the chair", 60, window.drawn)
+        first = window.shot(f"script-beside{theme}")
+        window.is_idle()
+
+        # The second tab.
+        click(mouse, beside + 150, TABS + LINE + HEAD + 17)
+        mouse.move(beside // 2, HEIGHT - 1)
+        other = window.shot(f"script-used{theme}")
+        changed = difference(first, other, beside)
+        print(f"the script it uses: {changed:.1%} of the window changed")
+        if changed < 0.02:
+            fail("the script that is used is not shown")
+        click(mouse, beside + 50, TABS + LINE + HEAD + 17)
+        mouse.move(beside // 2, HEIGHT - 1)
+
+        text = chair.read_text()
+        lines = text.splitlines(keepends=True)
+        chair.write_text("".join([*lines[:9], "\t-- Lit a moment.\n", *lines[9:]]))
+        time.sleep(1)
+        window.glance(f"script-lit{theme}")
+        chair.write_text("".join([*lines[:9], "local wide = = 2\n", *lines[9:]]))
+        time.sleep(3)
+        window.shot(f"script-line{theme}")
+        chair.write_text(text)
+        time.sleep(3)
+
+        screen(environment, 1100, HEIGHT, 1)
+        window.shot(f"script-1100{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        back = window.shot(f"script-back{theme}")
+        window.key("e", "ctrl")
+        parts = window.shot(f"script-parts{theme}")
+        window.is_idle()
+        # Only what the panel leaves is not the same.
+        changed = difference(back, parts, beside)
+        print(f"from the script to the parts: {changed:.1%} of the window changed")
+        if changed < 0.05:
+            fail("the parts do not take the place of the script")
+
+
 def blue():
     """A picture of one colour."""
 
@@ -1844,6 +1925,7 @@ GROUPS = {
         long_folders_dark,
         list_and_grid,
         same_name_dark,
+        script_side_dark,
     ],
     "light": [
         library_light,
@@ -1856,6 +1938,7 @@ GROUPS = {
         kept_light,
         variants_light,
         long_folders_light,
+        script_side_light,
     ],
 }
 

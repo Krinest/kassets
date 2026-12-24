@@ -148,7 +148,7 @@ impl Scripting {
     }
 
     fn is_shown(&self) -> bool {
-        false
+        self.is_on && self.has_room && self.has_script()
     }
 
     /// Whether the keyboard is on the text.
