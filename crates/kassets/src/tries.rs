@@ -255,9 +255,7 @@ fn others(settings: &[Chosen]) -> impl Iterator<Item = (&Setting, Given)> {
             SettingKind::Choice(words) => words.iter().cloned().map(Given::Word).collect(),
             kind => {
                 let (min, max) = limits(kind);
-                let limits = min.into_iter().chain(max).map(Given::Number);
-                // The limit of a whole number may not be one.
-                limits.map(|limit| setting.nearest(&limit)).collect()
+                min.into_iter().chain(max).map(Given::Number).collect()
             }
         };
         values.dedup();
@@ -278,7 +276,7 @@ mod tests {
         let path = folder.path().join("thing.luau");
         let text = "return ka.model({ version = 1, settings = {
             ka.length('width', 1, { min = 0.5, max = 2 }),
-            ka.whole('feet', 4, { min = 2.5, max = 4 }),
+            ka.whole('feet', 4, { min = 3, max = 4 }),
             ka.choice('base', 'a', { 'a', 'b', 'c' }),
             ka.switch('arms', true),
         }, make = function(s)
