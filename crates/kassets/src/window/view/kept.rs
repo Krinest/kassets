@@ -44,14 +44,19 @@ impl ModelView {
         })
     }
 
+    /// The file that is in the picture, and which reading of it.
+    pub fn in_picture(&self) -> Option<(SharedString, u64)> {
+        let shown = self.shown.as_ref()?;
+        Some((shown.file.clone(), shown.id()))
+    }
+
     /// The changes whose part is not in the model any more, in the corner of the picture.
     pub(super) fn waits(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let shown = self.shown.as_ref();
-        let changes = shown.and_then(|shown| self.trials.of(&shown.file));
+        let changes = self.trials.seen();
         let waiting = self.trials.waiting();
         let is_there = !waiting.is_empty();
         if let Some(changes) = changes.filter(|_| is_there) {
@@ -74,26 +79,13 @@ impl ModelView {
     }
 }
 
-/// A control that is let go before the next image does not hear it: what was done would wait for the
-/// next move of the pointer to be kept. Heard from the whole window, whatever is under the pointer:
-/// a layer that is carried is let go there too.
+/// A layer that is carried is let go wherever the pointer is: heard from the whole window.
 pub fn end_gestures(view: Entity<ModelView>, window: &mut Window) {
     window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
         if phase != DispatchPhase::Capture || event.button != MouseButton::Left {
             return;
         }
         view.update(cx, |view, cx| view.let_go_of_layer(window, cx));
-        let view = view.downgrade();
-        // After the control, which says where it was let go when it does hear it.
-        cx.defer(move |cx| {
-            // The view may be closed.
-            let _ = view.update(cx, |view, cx| {
-                if view.trials.is_held() {
-                    view.trials.finish();
-                    cx.notify();
-                }
-            });
-        });
     });
 }
 

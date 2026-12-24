@@ -180,7 +180,7 @@ fn a_trial_is_there_after_a_crash(cx: &mut TestAppContext) {
     // As it was opened, there is nothing to keep.
     let all = |library: &mut Library, cx: &mut Context<Library>| {
         library.view.update(cx, |view, cx| {
-            view.trials.all_as_opened();
+            view.trials.all_as_kept();
             cx.notify();
         });
     };

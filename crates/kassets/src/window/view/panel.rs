@@ -322,7 +322,7 @@ impl ModelView {
                     .children(parts)
                     .children(page),
             )
-            .child(self.panel_foot(cx))
+            .child(self.panel_foot(window, cx))
             .child(self.pictures_end(cx))
             .test_support();
         Some(panel.into_any_element())

@@ -15,10 +15,12 @@ use kassets_core::facts::{Facts, MaterialFacts};
 use kassets_core::glam::Vec3;
 use kassets_core::model::Material;
 use kassets_core::sisters::name_of;
+use kassets_core::variants::Variant;
 use kassets_core::{Folder, Role};
 use kassets_render::PieceKey;
 
 use super::parts::Tree;
+use super::variants::{Of, Variants};
 use crate::output::shown;
 
 /// What several pieces that are not alike say of a setting.
@@ -238,6 +240,37 @@ pub struct History {
     pub can_redo: bool,
     /// The model is not as it was opened.
     pub is_changed: bool,
+    /// It is not as it was kept, or opened when it wears no variant.
+    pub is_unkept: bool,
+}
+
+/// What changed on a model or on one of its variants.
+pub struct Changed {
+    pub of: Of,
+    /// None on the model as it was opened.
+    pub variant: Option<Arc<Variant>>,
+    /// All that is seen.
+    pub changes: Changes,
+    pub is_unkept: bool,
+}
+
+/// What it takes to go back to before a variant was kept.
+pub struct Step {
+    /// What it was tried on.
+    pub from: Of,
+    trial: Trial,
+    pub kept: Arc<Variant>,
+    /// What the variant was, when it was there.
+    pub before: Option<Arc<Variant>>,
+    /// What was tried on it, when it was not what was kept.
+    covered: Option<Trial>,
+}
+
+impl Step {
+    /// What was kept, which is worn since.
+    pub fn to(&self) -> Of {
+        Of::on(&self.from.file, &self.kept)
+    }
 }
 
 /// A setting over all that is chosen.
@@ -480,15 +513,21 @@ impl Now {
     }
 }
 
-/// One trial for each model of the folder, by its file. They last as long as it is open: what is on
-/// the disk is for the library.
+/// One trial for each model of the folder, and for each of its variants. They last as long as it is
+/// open: what is on the disk is for the library.
 #[derive(Default)]
 pub struct Trials {
-    by_file: HashMap<SharedString, Trial>,
+    /// None is as it was kept.
+    by_worn: HashMap<Of, Trial>,
+    pub variants: Variants,
+    /// What is shown for as long as it is pointed at, in place of what the model wears.
+    pointed: Option<Of>,
     now: Option<Now>,
     gesture: Option<Gesture>,
     /// Those that changed and were not [taken](Self::take_changed) since.
-    changed: HashSet<SharedString>,
+    changed: HashSet<Of>,
+    /// What was kept last, if that is what is to be undone next.
+    pub just_kept: Option<Of>,
 }
 
 impl Trials {
@@ -511,6 +550,7 @@ impl Trials {
     /// No model is shown any more. What was done to it stays.
     pub fn leave(&mut self) {
         self.finish();
+        self.pointed = None;
         self.now = None;
     }
 
@@ -521,18 +561,20 @@ impl Trials {
 
     /// What changed since the last time, whatever did it. A gesture that is under way is for later:
     /// it is one change, once it ends.
-    pub fn take_changed(&mut self) -> Vec<(SharedString, Changes)> {
-        let on = self.gesture.as_ref().and(self.now.as_ref());
-        let on = on.map(|now| now.file.clone());
-        let files = self
-            .changed
-            .iter()
-            .filter(|file| Some(*file) != on.as_ref());
-        let files: Vec<SharedString> = files.cloned().collect();
-        let taken = files.into_iter().map(|file| {
-            self.changed.remove(&file);
-            let changes = self.of(&file).cloned().unwrap_or_default();
-            (file, changes)
+    pub fn take_changed(&mut self) -> Vec<Changed> {
+        let on = self.gesture.as_ref().and_then(|_| self.worn());
+        let all = self.changed.iter().filter(|of| Some(*of) != on.as_ref());
+        let all: Vec<Of> = all.cloned().collect();
+        let taken = all.into_iter().filter_map(|of| {
+            self.changed.remove(&of);
+            let variant = self.variants.get(&of).cloned();
+            // One that is not there any more is for who took it away.
+            (variant.is_some() || of.variant.is_none()).then(|| Changed {
+                changes: self.of(&of).cloned().unwrap_or_default(),
+                is_unkept: self.is_unkept(&of),
+                variant,
+                of,
+            })
         });
         taken.collect()
     }
@@ -546,33 +588,189 @@ impl Trials {
         !self.changed.is_empty()
     }
 
-    /// What was tried on a model, as far as it is known here.
-    pub fn of(&self, file: &SharedString) -> Option<&Changes> {
-        self.by_file.get(file).map(Trial::changes)
+    /// What the model that is shown wears.
+    pub fn worn(&self) -> Option<Of> {
+        let now = self.now.as_ref()?;
+        Some(self.variants.worn(&now.file))
     }
 
-    /// Whether something was done here on a model: what the disk says of it does not replace that.
-    pub fn is_used(&self, file: &SharedString) -> bool {
-        let trial = self.by_file.get(file);
-        let is_now = self.now.as_ref().is_some_and(|now| now.file == *file);
-        let is_held = is_now && self.is_held();
+    /// What is seen of a model or of one of its variants, as far as it is known here. None when
+    /// nothing is changed.
+    pub fn of(&self, of: &Of) -> Option<&Changes> {
+        let tried = self.by_worn.get(of).map(Trial::changes);
+        tried.or_else(|| self.variants.kept(of))
+    }
+
+    /// Whether something is tried there that is not kept. What is only looked at is not.
+    pub fn is_unkept(&self, of: &Of) -> bool {
+        match self.gesture.as_ref().filter(|it| it.is_tried) {
+            Some(gesture) if self.worn().as_ref() == Some(of) => gesture.before.is_unkept,
+            _ => self.is_other(of),
+        }
+    }
+
+    /// Whether the trial is not what is kept, whatever made it so.
+    fn is_other(&self, of: &Of) -> bool {
+        let Some(trial) = self.by_worn.get(of) else {
+            return false;
+        };
+        match self.variants.kept(of) {
+            Some(kept) => trial.changes() != kept,
+            None => !trial.changes().is_empty(),
+        }
+    }
+
+    /// Whether something was done here on a model or on a variant: what the disk says of it does not
+    /// replace that.
+    pub fn is_used(&self, of: &Of) -> bool {
+        let trial = self.by_worn.get(of);
+        let is_held = self.is_held() && self.worn().as_ref() == Some(of);
         is_held
-            || self.changed.contains(file)
+            || self.changed.contains(of)
             || trial.is_some_and(|it| it.can_undo() || it.can_redo())
     }
 
-    /// What was tried on a model is this, in place of all that was done here. Without a history.
-    pub fn put(&mut self, file: &SharedString, changes: Changes) {
-        if self.now.as_ref().is_some_and(|now| now.file == *file) {
+    /// All that is seen on one of the models that were looked at, whichever it is.
+    pub fn every(&self) -> impl Iterator<Item = &Changes> {
+        self.by_worn.values().map(Trial::changes)
+    }
+
+    /// What was tried is this, in place of all that was done here. Without a history.
+    pub fn put(&mut self, of: &Of, changes: Changes) {
+        if self.worn().as_ref() == Some(of) {
             self.gesture = None;
         }
-        self.changed.remove(file);
-        if changes.is_empty() {
-            self.by_file.remove(file);
-        } else {
-            self.by_file.insert(file.clone(), Trial::new(changes));
+        self.changed.remove(of);
+        self.by_worn.insert(of.clone(), Trial::new(changes));
+        if !self.is_other(of) {
+            self.by_worn.remove(of);
         }
         self.see();
+    }
+
+    /// The model wears another variant, or none. What was tried on the one before waits there.
+    pub fn wear(&mut self, of: &Of) {
+        self.finish();
+        self.pointed = None;
+        self.variants.wear(of);
+        self.see();
+    }
+
+    /// The model is shown with this, as long as it is pointed at: nothing changes, and it goes back
+    /// to what it wears.
+    pub fn point_at(&mut self, of: Option<Of>) {
+        // The list of the model before may still speak.
+        let now = self.now.as_ref();
+        let of = of.filter(|of| now.is_some_and(|now| now.file == of.file));
+        if self.pointed != of {
+            self.finish();
+            self.pointed = of;
+            self.see();
+        }
+    }
+
+    /// These are the variants of a model now. One on which something is tried stays as it was read:
+    /// what is tried is on that. Of the others, what they were is forgotten.
+    pub fn read_again(&mut self, file: &SharedString, mut all: Vec<Arc<Variant>>) {
+        for before in self.variants.list(file).to_vec() {
+            let of = Of::on(file, &before);
+            let now = all.iter().position(|it| it.file == before.file);
+            let is_same = now.is_some_and(|now| all[now].is_as(&before));
+            let is_held = self.is_held() && self.worn().as_ref() == Some(&of);
+            if is_same || is_held || self.is_other(&of) {
+                match now {
+                    Some(now) => all[now] = before,
+                    None => all.push(before),
+                }
+            } else {
+                self.by_worn.remove(&of);
+                self.changed.remove(&of);
+            }
+        }
+        self.variants.set(file, all);
+        self.see();
+    }
+
+    /// What is seen on `from` was written in a variant, which is worn from now on. What was tried
+    /// goes with it, and leaves `from` as it was. `changes` are those that were written: what was
+    /// done since is on the variant.
+    pub fn keep(
+        &mut self,
+        from: &Of,
+        changes: &Changes,
+        kept: Arc<Variant>,
+        before: Option<Arc<Variant>>,
+    ) -> Step {
+        if self.worn().as_ref() == Some(from) {
+            self.finish();
+        }
+        let to = Of::on(&from.file, &kept);
+        let trial = self.by_worn.remove(from);
+        let trial = trial.unwrap_or_else(|| Trial::new(changes.clone()));
+        let covered = self.by_worn.remove(&to);
+        if trial.changes() != changes {
+            self.by_worn.insert(to.clone(), trial.clone());
+        }
+        let is_worn = self.variants.worn(&from.file) == *from;
+        self.variants.put(&from.file, kept.clone());
+        if is_worn {
+            self.pointed = None;
+            self.variants.wear(&to);
+        }
+        self.changed.extend([from.clone(), to]);
+        self.see();
+        Step {
+            from: from.clone(),
+            trial,
+            kept,
+            before,
+            covered,
+        }
+    }
+
+    /// Whether what was kept can be taken back: something else may be tried since where it would go.
+    pub fn can_take_back(&self, step: &Step) -> bool {
+        step.from == step.to() || !self.is_unkept(&step.from)
+    }
+
+    /// What was kept is not any more: it is tried again where it was, with what was done since.
+    pub fn take_back(&mut self, step: Step) {
+        let to = step.to();
+        if self.worn().is_some_and(|worn| worn.file == to.file) {
+            self.finish();
+        }
+        let is_since = self.is_unkept(&to);
+        let since = self.by_worn.remove(&to).filter(|_| is_since);
+        let is_worn = self.variants.worn(&to.file) == to;
+        match step.before {
+            Some(before) => self.variants.put(&to.file, before),
+            None => self.variants.remove(&to),
+        }
+        if let Some(covered) = step.covered {
+            self.by_worn.insert(to.clone(), covered);
+        }
+        let trial = since.unwrap_or(step.trial);
+        self.by_worn.insert(step.from.clone(), trial);
+        if is_worn {
+            self.pointed = None;
+            self.variants.wear(&step.from);
+        }
+        self.changed.extend([step.from, to]);
+        self.see();
+    }
+
+    /// What is seen of the model that is shown.
+    pub fn seen(&self) -> Option<&Changes> {
+        let now = self.now.as_ref()?;
+        let worn = || self.variants.worn(&now.file);
+        self.of(&self.pointed.clone().unwrap_or_else(worn))
+    }
+
+    /// What a model looks like with some changes, if it is the one that is shown.
+    pub fn looks_with(&self, file: &SharedString, changes: Option<&Changes>) -> Option<Looks> {
+        let now = self.now.as_ref().filter(|now| now.file == *file)?;
+        let places = &now.opened.places;
+        Some(places.looks(changes.unwrap_or(&Changes::default())))
     }
 
     /// The changes whose part the model that is shown does not have.
@@ -602,30 +800,29 @@ impl Trials {
         self.now.as_ref().map_or(0, |now| now.hidden_count)
     }
 
-    /// The changes of the model that is shown.
+    /// The changes of what the model that is shown wears.
     #[cfg(test)]
     pub fn changes(&self) -> Changes {
-        let trial = self
-            .now
-            .as_ref()
-            .and_then(|now| self.by_file.get(&now.file));
-        trial.map(|it| it.changes().clone()).unwrap_or_default()
+        let worn = self.worn();
+        let changes = worn.and_then(|worn| self.of(&worn).cloned());
+        changes.unwrap_or_default()
     }
 
     pub fn history(&self) -> History {
-        let now = self.now.as_ref();
-        let Some(trial) = now.and_then(|now| self.by_file.get(&now.file)) else {
+        let Some(worn) = self.worn() else {
             return History::default();
         };
         // What is tried is no change yet.
         if let Some(gesture) = self.gesture.as_ref().filter(|it| it.is_tried) {
             return gesture.before;
         }
+        let trial = self.by_worn.get(&worn);
         History {
             // A gesture that is under way is a step once it ends, which undoing does first.
-            can_undo: trial.can_undo() || self.gesture.is_some(),
-            can_redo: trial.can_redo(),
-            is_changed: !trial.changes().is_empty(),
+            can_undo: trial.is_some_and(Trial::can_undo) || self.gesture.is_some(),
+            can_redo: trial.is_some_and(Trial::can_redo),
+            is_changed: self.of(&worn).is_some_and(|changes| !changes.is_empty()),
+            is_unkept: self.is_unkept(&worn),
         }
     }
 
@@ -704,9 +901,11 @@ impl Trials {
         });
     }
 
-    /// Takes back every change, in one step.
-    pub fn all_as_opened(&mut self) {
-        self.in_one_step(|trial, _| trial.all_as_opened());
+    /// Takes back all that is not kept, in one step.
+    pub fn all_as_kept(&mut self) {
+        let kept = self.worn().and_then(|worn| self.variants.kept(&worn));
+        let kept = kept.cloned().unwrap_or_default();
+        self.in_one_step(|trial, _| trial.all_as(&kept));
     }
 
     fn in_one_step(&mut self, change: impl FnOnce(&mut Trial, &Now)) {
@@ -934,18 +1133,21 @@ impl Trials {
         }
     }
 
-    /// The trial of the model that is shown.
+    /// The trial of what the model that is shown wears.
     fn trial(&mut self) -> Option<(&mut Trial, &Now)> {
         let now = self.now.as_ref()?;
-        let trial = self.by_file.entry(now.file.clone()).or_default();
+        let worn = self.variants.worn(&now.file);
+        let kept = self.variants.kept(&worn);
+        let trial = self.by_worn.entry(worn);
+        let trial = trial.or_insert_with(|| Trial::new(kept.cloned().unwrap_or_default()));
         Some((trial, now))
     }
 
     /// The model that is shown was changed. What is only tried is no change.
     fn look(&mut self) {
         let is_trying = self.is_trying();
-        if let Some(now) = self.now.as_ref().filter(|_| !is_trying) {
-            self.changed.insert(now.file.clone());
+        if let Some(worn) = self.worn().filter(|_| !is_trying) {
+            self.changed.insert(worn);
         }
         self.see();
     }
@@ -953,14 +1155,17 @@ impl Trials {
     /// Finds what the model looks like from its changes.
     fn see(&mut self) {
         let Some(now) = &mut self.now else { return };
-        let trial = self.by_file.get(&now.file);
-        let Some(trial) = trial.filter(|trial| !trial.changes().is_empty()) else {
+        let worn = || self.variants.worn(&now.file);
+        let of = self.pointed.clone().unwrap_or_else(worn);
+        let tried = self.by_worn.get(&of).map(Trial::changes);
+        let changes = tried.or_else(|| self.variants.kept(&of));
+        let Some(changes) = changes.filter(|changes| !changes.is_empty()) else {
             now.looks = now.as_opened.clone();
             now.hidden = Arc::default();
             now.hidden_count = 0;
             return;
         };
-        let looks = now.opened.places.looks(trial.changes());
+        let looks = now.opened.places.looks(changes);
         let (rows, count) = now.tree.hidden(|piece| looks.of(piece).hidden);
         now.looks = Arc::new(looks);
         now.hidden = Arc::new(rows);

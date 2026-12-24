@@ -13,6 +13,7 @@ mod listing;
 mod shelf;
 #[cfg(test)]
 mod tests;
+mod variants;
 mod written;
 
 use std::io;
@@ -24,7 +25,7 @@ use async_channel::Receiver;
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
     Button, EmptyState, Icon, PulsingLabel, Skeleton, Split, Tabs, Toast, ToastStack, Type, fade,
-    forget_overlays, icon, look, palette, presence,
+    forget_overlays, icon, keys_held, look, palette, presence,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -46,6 +47,7 @@ use self::finding::{Find, Finding};
 use self::following::Following;
 use self::kept::{Kept, NOT_KEPT};
 use self::listing::List;
+use self::variants::{Listing, Varying};
 use super::choice::How;
 use super::item::ROW;
 use super::pictures::Pictures;
@@ -53,7 +55,7 @@ use super::rows::{Mark, Row, Rows};
 use super::said::{self, Model, Page as Said};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
-use super::view::{Left, ModelView, Retry, Trouble};
+use super::view::{Keep, Left, ModelView, Retry, TakeBack, Trouble};
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
 
@@ -65,7 +67,9 @@ actions!(
         PreviousTab,
         CloseTab,
         UndoChange,
-        RedoChange
+        RedoChange,
+        KeepChanges,
+        KeepAsNew
     ]
 );
 
@@ -97,6 +101,8 @@ pub struct Library {
     filing: Filing,
     /// What is tried on the models, for the disk and for the tabs.
     kept: Kept,
+    /// The variants of the models, and what can be taken back.
+    varying: Varying,
     /// The categories, at the left of the list.
     column: Column,
     toasts: Entity<ToastStack>,
@@ -114,6 +120,8 @@ pub struct Library {
     _again: Subscription,
     _trouble: Subscription,
     _left: Subscription,
+    _keep: Subscription,
+    _take_back: Subscription,
     _active: Subscription,
     _changed: Subscription,
     _sized: Subscription,
@@ -147,6 +155,8 @@ enum News {
     Refused(io::Error),
     /// The models something is tried on.
     Tried(Listed),
+    /// Their variants.
+    Varied(Listing),
     Found {
         rows: Vec<Row>,
         unread: Vec<PathBuf>,
@@ -154,7 +164,7 @@ enum News {
     },
 }
 
-/// Ctrl O, Ctrl F, Ctrl Z, what does again and the keys of the tabs, wherever the keyboard is.
+/// Ctrl O, Ctrl F, Ctrl S, Ctrl Z, what does again and the keys of the tabs, wherever the keyboard is.
 pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-o", OpenFolder, None),
@@ -167,6 +177,8 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         KeyBinding::new("ctrl-z", UndoChange, None),
         KeyBinding::new("ctrl-shift-z", RedoChange, None),
         KeyBinding::new("ctrl-y", RedoChange, None),
+        KeyBinding::new("ctrl-s", KeepChanges, None),
+        KeyBinding::new("ctrl-shift-s", KeepAsNew, None),
     ]);
     let library = library.downgrade();
     let act = move |act: fn(&mut Library, &mut Window, &mut Context<Library>), cx: &mut App| {
@@ -187,6 +199,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
     let [open, find, undo] = [act.clone(), act.clone(), act.clone()];
     let redo = act.clone();
     let [next, previous] = [act.clone(), act.clone()];
+    let [keep, keep_as_new] = [act.clone(), act.clone()];
     cx.on_action(move |_: &OpenFolder, cx| {
         open(|library, _, cx| library.choose_folder(cx), cx);
     });
@@ -195,7 +208,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         undo(
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
-                // A change of a model that is in reach comes before one of the categories.
+                // A change of a model that is in reach comes before the rest.
                 if !library.is_writing(window, cx) && !library.travel(Way::Undo, cx) {
                     library.undo(cx);
                 }
@@ -210,6 +223,18 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
                     library.travel(Way::Redo, cx);
                 }
             },
+            cx,
+        );
+    });
+    cx.on_action(move |_: &KeepChanges, cx| {
+        keep(
+            |library, window, cx| library.ask_to_keep(false, window, cx),
+            cx,
+        );
+    });
+    cx.on_action(move |_: &KeepAsNew, cx| {
+        keep_as_new(
+            |library, window, cx| library.ask_to_keep(true, window, cx),
             cx,
         );
     });
@@ -239,6 +264,14 @@ impl Library {
         self.view.update(cx, |view, cx| view.travel(way, cx))
     }
 
+    fn ask_to_keep(&mut self, is_new: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // A name that is being typed is not for this.
+        if !keys_held(cx) {
+            self.view
+                .update(cx, |view, cx| view.ask_to_keep(is_new, window, cx));
+        }
+    }
+
     /// The loader tells of each answer by [`Self::answered`].
     pub fn new(
         view: Entity<ModelView>,
@@ -256,6 +289,8 @@ impl Library {
         let left = cx.subscribe(&view, |this, _, left: &Left, _| {
             this.tabs.keep(left.tab, &left.pose);
         });
+        let keep = cx.subscribe(&view, |this, _, asked: &Keep, cx| this.keep(asked, cx));
+        let take_back = cx.subscribe(&view, |this, _, _: &TakeBack, cx| this.undo(cx));
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.came_back(cx);
@@ -287,6 +322,7 @@ impl Library {
             finding: Finding::new(window, cx),
             filing: Filing::default(),
             kept: Kept::default(),
+            varying: Varying::default(),
             column: Column::new(cx),
             toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
@@ -299,6 +335,8 @@ impl Library {
             _again: again,
             _trouble: trouble,
             _left: left,
+            _keep: keep,
+            _take_back: take_back,
             _active: active,
             _changed: changed,
             _sized: sized,
@@ -334,6 +372,11 @@ impl Library {
             }
             if let Some(disk) = &disk
                 && say.send(News::Tried(disk.list(&folder))).await.is_err()
+            {
+                return;
+            }
+            if let Some(listing) = Listing::read(&folder)
+                && say.send(News::Varied(listing)).await.is_err()
             {
                 return;
             }
@@ -383,6 +426,7 @@ impl Library {
         self.finding.leave();
         self.filing.leave();
         self.kept.leave();
+        self.varying.leave();
         self.column.leave();
         self.back.leave();
         self.list.back_to_the_top();
@@ -421,6 +465,7 @@ impl Library {
         let mut found = Vec::new();
         let mut before = None;
         let mut tried = Listed::default();
+        let mut varied = None;
         for news in news {
             match news {
                 News::Opened(folder, kept) => {
@@ -433,6 +478,7 @@ impl Library {
                     open.folder = Some(folder);
                 }
                 News::Tried(listed) => tried = listed,
+                News::Varied(listing) => varied = Some(listing),
                 News::Refused(error) => {
                     // It is the last news: what follows them stops by itself.
                     self.page = Page::Refused(open.path.clone(), error);
@@ -452,6 +498,9 @@ impl Library {
             }
         }
         self.trials_listed(tried);
+        if let Some(listing) = varied {
+            self.variants_listed(listing, cx);
+        }
         if let Some(before) = before {
             self.restore(*before, cx);
         }
