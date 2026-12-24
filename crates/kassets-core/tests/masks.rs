@@ -378,9 +378,9 @@ fn worn(runs: &[Run], run: u8, kind: Kind, pieces: u16, uneven: f32) -> Vec<f32>
 }
 
 /// A rim that goes down, or a groove between two flat sides, and where it is looked at. The radius
-/// is a share of the diagonal, more or less.
+/// is a share of the diagonal, right to a few hundredths of it.
 fn round(kind: Kind, share: f32) -> (Vec<Run>, u8) {
-    let radius = share * 1.4;
+    let radius = share * [1.15, 1.38][kind as usize];
     let turned = |turn| Run::Round { radius, turn };
     let flat = Run::Straight(0.45);
     match kind {
@@ -778,23 +778,23 @@ fn the_masks_do_not_depend_on_how_the_mesh_is_cut() {
 /// The shape, the cells along its longest side, the share of its area that is more than half an
 /// edge, the same for a hollow, in hundredths, and the lines of a face, in the mean.
 const MEASURED: [(&str, u32, [f64; 3]); 18] = [
-    ("armchair", 70, [2.8, 4.0, 3.2]),
-    ("armchair", 40, [2.4, 3.0, 2.8]),
-    ("armchair", 25, [2.4, 2.0, 3.3]),
-    ("box on box", 70, [2.7, 1.4, 2.5]),
-    ("box on box", 40, [3.1, 1.6, 1.9]),
+    ("armchair", 70, [2.1, 4.3, 2.8]),
+    ("armchair", 40, [2.3, 2.8, 2.7]),
+    ("armchair", 25, [2.3, 2.1, 3.3]),
+    ("box on box", 70, [1.6, 2.1, 2.5]),
+    ("box on box", 40, [3.1, 1.8, 2.0]),
     ("box on box", 25, [2.2, 0.1, 1.8]),
-    ("grooved cylinder", 70, [2.5, 0.4, 1.6]),
+    ("grooved cylinder", 70, [2.3, 0.6, 1.5]),
     ("grooved cylinder", 40, [0.2, 0.0, 0.8]),
     ("grooved cylinder", 25, [1.2, 0.0, 2.2]),
-    ("cushion on frame", 70, [4.2, 7.8, 4.4]),
-    ("cushion on frame", 40, [2.3, 5.2, 3.0]),
+    ("cushion on frame", 70, [2.3, 7.7, 4.0]),
+    ("cushion on frame", 40, [2.2, 4.7, 3.1]),
     ("cushion on frame", 25, [0.9, 0.5, 2.0]),
-    ("mug", 70, [1.9, 2.8, 2.6]),
-    ("mug", 40, [4.6, 3.9, 4.1]),
-    ("mug", 25, [14.5, 1.3, 6.5]),
-    ("lamp", 70, [3.3, 1.2, 2.5]),
-    ("lamp", 40, [7.9, 0.2, 2.4]),
+    ("mug", 70, [1.7, 2.8, 2.5]),
+    ("mug", 40, [4.5, 3.7, 4.1]),
+    ("mug", 25, [14.4, 1.5, 6.4]),
+    ("lamp", 70, [5.2, 1.3, 2.4]),
+    ("lamp", 40, [7.7, 0.3, 2.4]),
     ("lamp", 25, [5.7, 0.1, 2.7]),
 ];
 
