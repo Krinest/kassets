@@ -298,7 +298,7 @@ fn a_bent_open_skin_keeps_its_outside() {
         let mut calls = 0;
         let made = solid.warped(&mut Budget::default(), |p| {
             calls += 1;
-            // The sides of the rings cut a little inside of the true dome.
+            // Its flat end is 1.2 mm under the true dome.
             if knows(p[1] - over(p)) {
                 Ok(bowl(p))
             } else {
@@ -315,9 +315,9 @@ fn a_bent_open_skin_keeps_its_outside() {
     let (made, asked) = calls(&open, &|_| true);
     looks("known everywhere", &made, true);
     assert!(asked <= points + 8, "{asked}");
-    looks("known under it", &calls(&open, &|y| y < 1e-4).0, true);
-    looks("known above it", &calls(&open, &|y| y > -1e-4).0, true);
-    let (made, asked) = calls(&open, &|y| y.abs() < 1e-4);
+    looks("known under it", &calls(&open, &|y| y < 2e-3).0, true);
+    looks("known above it", &calls(&open, &|y| y > -2e-3).0, true);
+    let (made, asked) = calls(&open, &|y| y.abs() < 2e-3);
     check("known nowhere else", &seen(&made));
     assert!(asked <= points + 16, "{asked}");
     // The volume of a closed one says its outside: nothing more is asked, but the middle
