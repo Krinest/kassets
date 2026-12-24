@@ -34,8 +34,8 @@ there. CI builds and tests; the binary to try is downloaded from it.
 
 - `verify` is the check to read: green when everything that had to run is. Its summary gives the
   time of each job and the step that failed.
-- `tools/ci-scope.sh` decides what is built: nothing for documents, the core alone for
-  `crates/kassets-core/`, everything for any other path.
+- `tools/ci-scope.sh` decides what is built: nothing for documents, everything for any other path,
+  `crates/kassets-core/` included.
 - A merge that gives the very files its pull request tested is not tested again
   (`tools/ci-tested.sh`): merge the base in before the last run.
 - A title corrected after a red run: `gh run rerun <id> --failed`. A title changed after a green one

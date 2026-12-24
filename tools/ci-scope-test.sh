@@ -14,7 +14,7 @@ git add -A; git commit -q -m start
 start=$(git rev-parse HEAD)
 
 failed=0
-expect() { # <none|core|all> <scenario> [base]
+expect() { # <none|all> <scenario> [base]
   local got
   got=$("$here/ci-scope.sh" "${3:-$start}" HEAD)
   if [ "$got" = "$1" ]; then echo "ok   $2"; else echo "FAIL $2: $got"; failed=1; fi
@@ -27,12 +27,9 @@ change() { # <path>...
 
 expect none 'no change'
 change docs/design.md README.md LICENSE;           expect none 'only documents'
-change crates/kassets-core/src/lib.rs;             expect core 'only the core'
-change crates/kassets-core/README.md;              expect core 'a document inside the core, which a test may read'
-change docs/design.md crates/kassets-core/a.rs;    expect core 'the core and a document'
-change crates/kassets-core/a.rs crates/kassets/a.rs; expect all 'the core and the window'
-change crates/kassets-render/README.md;            expect all  'a document inside another crate'
-change crates/kassets-core-extra/a.rs;             expect all  'a crate whose name starts like the core'
+change crates/kassets-core/src/lib.rs;             expect all  'a file of the core'
+change docs/design.md crates/kassets-core/a.rs;    expect all  'the core and a document'
+change crates/kassets-core/README.md;              expect all  'a document inside a crate, which a test may read'
 change Cargo.lock;                                 expect all  'the lock file'
 change rust-toolchain.toml;                        expect all  'the toolchain'
 change .github/workflows/ci.yml;                   expect all  'the workflow'
@@ -41,5 +38,5 @@ change 'crates/kassets/é.rs';                      expect all  'a name outside 
 expect all 'an unknown base' 0000000000000000000000000000000000000000
 git reset -q --hard "$start"; mkdir -p crates/kassets
 git mv crates/kassets-core/src/moved.rs docs.md; git commit -q -m move
-expect core 'a file that leaves the core'
+expect all 'a file that leaves the core'
 exit $failed
