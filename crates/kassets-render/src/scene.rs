@@ -299,7 +299,7 @@ impl Scene {
     }
 
     /// The material of a piece, under its texture when it wears one.
-    pub(crate) fn values(&self, piece: &Piece) -> &wgpu::BindGroup {
+    pub(crate) fn values<'a>(&'a self, piece: &'a Piece) -> &'a wgpu::BindGroup {
         let own = &self.materials[piece.material].values;
         piece.worn.as_ref().map_or(own, |outfit| &outfit.values)
     }
