@@ -2,7 +2,9 @@
 """Opens the real window in a compositor without a screen, on a folder of models, chooses another
 one with a key, moves it with a false mouse and a false keyboard, shows its sizes and what it looks
 like from eye level, and closes it. Opens a model in a tab, goes back to the library and closes the
-tab. Saves a texture again while its model is looked at. Shows the pictures of a list and of a grid.
+tab. Closes the window on a turned camera, and starts it again on the same picture. Saves a texture
+again while its model is looked at. Puts a model in the folder and takes it away. Shows the pictures
+of a list and of a grid. Carries a model over a category, and drops one where a new category is made.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -13,6 +15,7 @@ import base64
 import json
 import os
 import pathlib
+import shutil
 import socket
 import struct
 import subprocess
@@ -22,9 +25,11 @@ import time
 import zlib
 
 WIDTH, HEIGHT = 1280, 800
-# The column of the models with its line, at the left of the picture, the bar under it, the line over
-# it that says what is chosen, and the row of the tabs over all, with its line.
-COLUMN = 321
+# The column of the categories, then with it that of the models and its line, at the left of the
+# picture, the bar under it, the line over it that says what is chosen, and the row of the tabs over
+# all, with its line.
+CATEGORIES = 168
+COLUMN = CATEGORIES + 321
 BAR = 46
 LINE = 46
 TABS = 35
@@ -215,7 +220,7 @@ def turn(binary, folder, home, environment, sway):
         if changed < 0.05:
             fail("the mouse does not turn the model")
         # Away and back, for the arrow to be at the same place.
-        mouse.move(500, 200)
+        mouse.move(520, 200)
         mouse.move(900, 500)
         if window.shot("released") != turned:
             fail("the model still turns once the mouse is released")
@@ -301,7 +306,9 @@ def turn(binary, folder, home, environment, sway):
             if changed > most:
                 fail(f"{name} is not as it was")
 
+    comes_back(binary, folder, environment)
     saved_again(binary, folder, home, environment)
+    followed(binary, folder, home, environment)
 
     # A box under 50 cm, which stands beside a can.
     small = pathlib.Path(home, "small")
@@ -317,6 +324,15 @@ def turn(binary, folder, home, environment, sway):
     shelf(many)
     with Kassets(binary, folder, environment, many) as window:
         listed = window.shot("list-pictures")
+        # The first model, held over the second category, then let go where nothing takes it.
+        carry(mouse, (CATEGORIES + 100, 141), (80, 167))
+        window.shot("carried")
+        mouse.move(900, 500)
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot("carried-back")
+        if (many / "kassets.toml").exists():
+            fail("a model let go over the picture is in another category")
         window.key("g")
         grid = window.shot("grid")
         window.is_idle()
@@ -358,6 +374,7 @@ def turn(binary, folder, home, environment, sway):
         with Kassets(binary, folder, environment, many) as window:
             window.key("g")
             window.shot("grid-light-1100")
+            named(window, mouse, many)
     finally:
         screen(environment, WIDTH, HEIGHT, 1)
         write(system)
@@ -387,6 +404,72 @@ def turn(binary, folder, home, environment, sway):
     mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment) as window:
         window.shot("gone")
+
+
+def carry(mouse, start, end, wide=WIDTH, high=HEIGHT):
+    """Takes what is at a place of the screen, of this size, to another, and holds it there."""
+
+    def move(x, y):
+        mouse.move(round(x * WIDTH / wide), round(y * HEIGHT / high))
+
+    move(*start)
+    mouse.left(1)
+    steps = 12
+    for step in range(1, steps + 1):
+        there = zip(start, end)
+        move(*(at + (to - at) * step / steps for at, to in there))
+    # What is under the pointer moves while the place for a new category comes.
+    time.sleep(1)
+    move(end[0] + 2, end[1])
+
+
+def named(window, mouse, folder):
+    """Drops a model where a new category is made, and types its name, at the smallest size."""
+    # One keyboard for all: a window whose keyboard goes away leaves the field.
+    words = ["wtype", "-s", "4000", "Boxes", "-s", "4000", "-k", "Return", "-s", "3000"]
+    keyboard = subprocess.Popen(words, env=window.environment)
+    time.sleep(1)
+    carry(mouse, (CATEGORIES + 80, 170), (80, 243), 1100, 700)
+    mouse.left(0)
+    time.sleep(3.5)
+    window.glance("naming-light-1100")
+    file = folder / "kassets.toml"
+    until("the new category", 20, lambda: file.exists() and "Boxes" in file.read_text())
+    time.sleep(1)
+    window.glance("named-light-1100")
+    keyboard.wait()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def comes_back(binary, folder, environment):
+    """The window is closed on a tab and its camera, and is there again at the next start."""
+    with Kassets(binary, folder, environment, MODELS) as window:
+        window.model("back-library")
+        window.key("Return")
+        opened = window.shot("back-tab")
+        window.key("l")
+        # A key is lost while the picture before is still drawn.
+        lit = window.shot("back-lit")
+        window.key("Right")
+        before = window.shot("back-before")
+        window.key("Right")
+        after = window.shot("back-turned")
+        # Closed at once: it is written on the way out.
+        window.key("Left")
+    for name, one in [("the tab", opened), ("the light", lit), ("the next step", after)]:
+        changed = difference(one, before, 0)
+        print(f"turned from {name}: {changed:.1%} of the picture changed")
+        if changed < 0.05:
+            fail("the camera did not turn before the window was closed")
+    with Kassets(binary, folder, environment, is_again=True) as window:
+        until("the model of the tab", 60, window.drawn)
+        again = window.shot("back-again")
+        window.is_idle()
+        changed = difference(before, again, 0)
+        print(f"started again: {changed:.1%} of the picture changed")
+        if changed > 0.01:
+            fail("the window does not come back as it was")
+        print(f"drawn {len(window.drawn())} times")
 
 
 def saved_again(binary, folder, home, environment):
@@ -436,6 +519,41 @@ def saved_again(binary, folder, home, environment):
         # Said once it did not come back for a while.
         time.sleep(8)
         window.shot("saved-gone")
+        window.is_idle()
+
+
+def followed(binary, folder, home, environment):
+    """Another tool puts a model in the opened folder, then takes it away."""
+
+    def listed(picture):
+        wide, pixels = picture
+        rows = range(0, len(pixels), wide * 3)
+        return b"".join(pixels[row : row + COLUMN * 3] for row in rows)
+
+    opened = pathlib.Path(home, "followed")
+    opened.mkdir()
+    for at, name in enumerate(["bench", "crate", "table"]):
+        box(opened / f"{name}.gltf", 0.4 + at * 0.3, 0.5, 0.4)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model("follow-before")
+        # Its picture may have been the last thing to come.
+        before = window.shot("follow-before")
+        new = opened / "shelf.gltf"
+        box(new, 0.3, 1.2, 0.3)
+        # Seen as it comes, however long the machine takes to draw.
+        until(
+            "the model that comes in the list",
+            60,
+            lambda: listed(window.shot("follow-came")) != listed(before),
+        )
+        window.is_idle()
+        new.unlink()
+        # It leaves once it did not come back for a while.
+        until(
+            "the model that leaves the list",
+            60,
+            lambda: listed(window.shot("follow-left")) == listed(before),
+        )
         window.is_idle()
 
 
@@ -574,7 +692,10 @@ def screen(environment, width, height, scale):
 class Kassets:
     """The window, from its start to the end of its process."""
 
-    def __init__(self, binary, folder, environment, *arguments):
+    def __init__(self, binary, folder, environment, *arguments, is_again=False):
+        # Each part starts as the first time, but for the last folder.
+        if not is_again:
+            shutil.rmtree(pathlib.Path(environment["HOME"], "kassets/folders"), ignore_errors=True)
         self.folder = folder
         self.environment = environment
         self.command = [binary, *arguments]

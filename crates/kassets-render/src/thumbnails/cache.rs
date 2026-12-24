@@ -7,6 +7,7 @@
 //! What is found there may be damaged, or made by someone else: a file that is not exactly what
 //! would have been written is not there.
 
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -154,6 +155,12 @@ impl Version {
         }
     }
 
+    /// Whether the model is made of one of these files, from the opened folder.
+    pub fn uses(&self, files: &HashSet<&Path>) -> bool {
+        let mut own = self.files.iter();
+        own.any(|(file, _)| files.contains(file.as_path()))
+    }
+
     /// Whether nothing changed since. It costs one question to the disk for the model and one for
     /// each file it is made of; no file is opened.
     pub fn is_current(&self, folder: &Folder, path: &Path) -> bool {
@@ -270,10 +277,10 @@ impl Cache {
         if !version.is_current(folder, path) {
             return None;
         }
-        if !shown {
-            return Some((version, None));
-        }
         let thumbnail = match kept {
+            // It costs nothing to give, and says which files are no models.
+            Kept::Unshown(thumbnail) if !shown => return Some((version, Some(thumbnail))),
+            Kept::Picture(_) if !shown => return Some((version, None)),
             Kept::Unshown(thumbnail) => thumbnail,
             Kept::Picture(jpeg) => Thumbnail::Picture(Arc::new(decoded(jpeg)?)),
         };

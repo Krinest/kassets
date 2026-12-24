@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use toml_edit::DocumentMut;
 
+use crate::toml_text::{self, Refused};
+
 /// The folder of Kassets in one of those of the XDG specification: the one of the variable, or
 /// else `by_default` in the home. As it says, a folder that is not absolute does not count.
 pub fn folder(variable: Option<&OsStr>, home: Option<&OsStr>, by_default: &str) -> Option<PathBuf> {
@@ -26,8 +28,48 @@ pub fn read(path: &Path) -> io::Result<DocumentMut> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error),
     };
-    text.parse()
-        .map_err(|error| invalid(format!("not TOML: {error}")))
+    let document = toml_text::parse(&text).map_err(|refused| match refused {
+        // Not the fault of the file: it is not to be set aside.
+        Refused::NotRead(_) => io::Error::other(refused.to_string()),
+        _ => invalid(refused.to_string()),
+    })?;
+    Ok(document.into_mut())
+}
+
+/// The same for a file that nobody writes by hand: one that is not TOML is renamed beside, for the
+/// next one to take its place. It is an error that says where it went.
+pub fn read_or_set_aside(path: &Path) -> io::Result<DocumentMut> {
+    let error = match read(path) {
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => error,
+        read => return read,
+    };
+    match rename_aside(path) {
+        Ok(aside) => Err(invalid(format!("{error}. It is now {}", aside.display()))),
+        // Another window did it.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(DocumentMut::new()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Renames a damaged file beside itself, over none that was set aside before. Gives where it is.
+pub fn rename_aside(path: &Path) -> io::Result<PathBuf> {
+    let mut aside = path.with_added_extension("damaged");
+    let mut round = 1;
+    while fs::symlink_metadata(&aside).is_ok() {
+        round += 1;
+        aside = path.with_added_extension(format!("damaged-{round}"));
+    }
+    fs::rename(path, &aside)?;
+    Ok(aside)
+}
+
+/// The name of the file kept for a path, in a folder that has one for each. It is made with FNV-1a
+/// on 64 bits: the same on every machine and in every version.
+pub fn named_after(path: &str) -> String {
+    let number = path.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{number:016x}.toml")
 }
 
 /// In one step: the file is the old one or the new one, never a part of it. A link is followed, so

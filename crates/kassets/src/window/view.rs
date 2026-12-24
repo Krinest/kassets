@@ -94,6 +94,10 @@ pub struct ModelView {
     /// What the labels over the picture say.
     #[cfg(test)]
     pub said: Vec<String>,
+    /// The pixels of the screen, along a side, for one of the picture: a test that looks at no
+    /// picture does not wait for a whole one.
+    #[cfg(test)]
+    pub coarse: u32,
     _wake: Subscription,
 }
 
@@ -140,6 +144,8 @@ impl ModelView {
             draws: 0,
             #[cfg(test)]
             said: Vec::new(),
+            #[cfg(test)]
+            coarse: 1,
             _wake: wake,
         }
     }
@@ -147,6 +153,17 @@ impl ModelView {
     /// What is asked for from now on is another model of the same tab.
     pub fn expect_another(&mut self) {
         self.is_new = true;
+    }
+
+    /// A folder is opened again on this tab. Its model, asked for from now on, is looked at as it
+    /// was, and nothing moves.
+    pub fn begin(&mut self, tab: Id, mut pose: Pose, cx: &mut Context<Self>) {
+        pose.shape(self.pose.aspect());
+        self.tab = tab;
+        self.pose = pose;
+        self.next = None;
+        self.is_new = false;
+        cx.notify();
     }
 
     /// Another tab is shown. Its model, asked for from now on, comes back as it was looked at.
@@ -492,6 +509,10 @@ impl ModelView {
     }
 
     fn press(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // What is not there is not moved: it may come, and is then as it was left.
+        if self.shown.is_none() {
+            return;
+        }
         self.hand.press(event, &mut self.pose, moment(cx));
         cx.notify();
     }
@@ -507,6 +528,9 @@ impl ModelView {
     }
 
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.shown.is_none() {
+            return;
+        }
         self.hand.scroll(event, &mut self.pose, moment(cx));
         cx.notify();
     }
@@ -566,6 +590,8 @@ impl ModelView {
         if width == 0 || height == 0 {
             return;
         }
+        #[cfg(test)]
+        let (width, height) = (width.div_ceil(self.coarse), height.div_ceil(self.coarse));
         let mut request = Request::new(self.pose.camera(self.now), width, height);
         request.light = self.pose.light(self.now);
         request.beside = self.pose.beside(self.now).filter(|it| card.has_beside(it));

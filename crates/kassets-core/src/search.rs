@@ -1,6 +1,7 @@
 //! Models found by their name and by the folders they are in, whatever the accents and the case.
 //! It works on names already listed and reads nothing: a window can ask at each key.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -10,8 +11,15 @@ use unicode_normalization::char::decompose_compatible;
 /// The names of the models of a folder, prepared once.
 #[derive(Default)]
 pub struct Index {
-    /// By path: what is as good as another stays in this order. Each with its number.
-    entries: Vec<(usize, Entry)>,
+    /// By path: what is as good as another stays in this order.
+    entries: Vec<Numbered>,
+}
+
+struct Numbered {
+    number: usize,
+    entry: Entry,
+    /// It is not found. It keeps its place, so that no number is ever given to another model.
+    is_away: bool,
 }
 
 /// The name of a model, prepared. This is the long part of making an index, and needs none.
@@ -100,45 +108,70 @@ impl Index {
         index
     }
 
-    /// More models, while their folder is read. Each is numbered in the order it is given, from 0.
+    /// More models, while their folder is read or once it is. Each is numbered in the order it is
+    /// given, from 0.
     pub fn add(&mut self, entries: impl IntoIterator<Item = Entry>) {
         let next = self.entries.len();
         let numbered = entries.into_iter().enumerate();
-        self.entries
-            .extend(numbered.map(|(rank, entry)| (next + rank, entry)));
+        self.entries.extend(numbered.map(|(rank, entry)| Numbered {
+            number: next + rank,
+            entry,
+            is_away: false,
+        }));
         // Those that were there are one run, which is only merged with the new ones.
-        self.entries.sort_by(|(_, a), (_, b)| a.path.cmp(&b.path));
+        self.entries.sort_by(|a, b| a.entry.path.cmp(&b.entry.path));
+    }
+
+    /// These are not found any more. The others keep their numbers.
+    pub fn leave(&mut self, numbers: &HashSet<usize>) {
+        self.set_away(numbers, true);
+    }
+
+    /// These are found again, by the numbers they had.
+    pub fn come_back(&mut self, numbers: &HashSet<usize>) {
+        self.set_away(numbers, false);
+    }
+
+    fn set_away(&mut self, numbers: &HashSet<usize>, is_away: bool) {
+        for one in &mut self.entries {
+            if numbers.contains(&one.number) {
+                one.is_away = is_away;
+            }
+        }
     }
 
     /// The paths that hold every word, the best first.
     pub fn search(&self, query: &Query) -> Vec<&Path> {
         let found = self.ranked(query).into_iter();
-        found.map(|(_, entry)| entry.path.as_path()).collect()
+        found.map(|one| one.entry.path.as_path()).collect()
     }
 
     /// The same, by their numbers.
     pub fn numbers(&self, query: &Query) -> Vec<usize> {
         let found = self.ranked(query).into_iter();
-        found.map(|(number, _)| *number).collect()
+        found.map(|one| one.number).collect()
     }
 
     /// How many paths hold every word.
     pub fn count(&self, query: &Query) -> usize {
-        let entries = self.entries.iter();
+        let entries = self.there();
         entries
-            .filter(|(_, entry)| entry.rank(query).is_some())
+            .filter(|one| one.entry.rank(query).is_some())
             .count()
     }
 
-    fn ranked(&self, query: &Query) -> Vec<&(usize, Entry)> {
+    fn there(&self) -> impl Iterator<Item = &Numbered> {
+        self.entries.iter().filter(|one| !one.is_away)
+    }
+
+    fn ranked(&self, query: &Query) -> Vec<&Numbered> {
         let mut found: Vec<_> = self
-            .entries
-            .iter()
-            .filter_map(|entry| Some((entry.1.rank(query)?, entry)))
+            .there()
+            .filter_map(|one| Some((one.entry.rank(query)?, one)))
             .collect();
         // A stable sort: ties stay by path.
         found.sort_by_key(|(rank, _)| *rank);
-        found.into_iter().map(|(_, entry)| entry).collect()
+        found.into_iter().map(|(_, one)| one).collect()
     }
 }
 
@@ -301,5 +334,19 @@ mod tests {
         assert_eq!(work::FOLDED.get(), 2);
         // Each name is looked at once for each word, and no more.
         assert_eq!(work::LOOKED.get(), 20_000);
+    }
+
+    #[test]
+    fn one_model_more_or_less_prepares_no_other() {
+        let names = (0..10_000).map(|i| PathBuf::from(format!("Props/Office_{i}/Chair_{i}.glb")));
+        let mut index = Index::new(names);
+        work::FOLDED.set(0);
+        index.add([Entry::new(PathBuf::from("Props/Lamp.glb"))]);
+        // Its name, its extension and its folders.
+        assert_eq!(work::FOLDED.get(), 3);
+        let gone = HashSet::from([4_321]);
+        index.leave(&gone);
+        index.come_back(&gone);
+        assert_eq!(work::FOLDED.get(), 3);
     }
 }

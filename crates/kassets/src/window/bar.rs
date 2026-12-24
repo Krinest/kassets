@@ -74,7 +74,8 @@ impl AssetSource for Assets {
     }
 }
 
-fn words(view: View) -> (&'static str, &'static str) {
+/// The name of a view, then what its button says.
+pub fn words(view: View) -> (&'static str, &'static str) {
     match view {
         View::ThreeQuarters => ("three-quarters", "3/4"),
         View::Front => ("front", "Front"),

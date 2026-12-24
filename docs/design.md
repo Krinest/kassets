@@ -82,7 +82,8 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 |---|---|
 | Categories, variants, views, rules of the project | In the project, in files Kassets owns: [`kassets.toml`](kassets-toml.md) and the `kassets/` folder |
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
-| The last folder, favourites, tabs, window state | The user's state folder (XDG): `kassets/state.toml` |
+| The last folder, the size of the window | The user's state folder (XDG): `kassets/state.toml` |
+| How each folder was left: its tabs, their cameras, its search, its list | A file each beside it, in `kassets/folders/`, named by a hash of the path of the folder, which is written in it |
 | The trials that are not finished | A file for each model in the user's state folder (XDG): [`kassets/trials/`](changes.md#where-a-trial-is-kept) |
 | Index and thumbnails | The user's cache folder (XDG): can be deleted at any time |
 
