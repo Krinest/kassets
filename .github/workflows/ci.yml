@@ -67,7 +67,7 @@ jobs:
           # Read now rather than from the event, so that a corrected title passes on a re-run.
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .title >"$RUNNER_TEMP/title"
           tools/private-check.sh "$RUNNER_TEMP/title"
-          tools/commit-message.sh "$RUNNER_TEMP/title"
+          tools/commit-message.sh --title "$RUNNER_TEMP/title" "$PR"
       - name: Commit messages
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: tools/commit-message.sh --range HEAD^1..HEAD^2
