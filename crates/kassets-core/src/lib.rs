@@ -25,6 +25,7 @@ pub mod settings;
 mod shape;
 pub mod sisters;
 pub mod sizes;
+pub mod solids;
 mod sources;
 pub mod state;
 pub mod tangents;

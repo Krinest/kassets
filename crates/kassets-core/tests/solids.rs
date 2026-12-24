@@ -1,0 +1,804 @@
+//! The shapes of a script: closed, looking out, smooth where they have to be, and with a picture in
+//! metres. The numbers that make nothing are refused in words.
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use kassets_core::glam::{Mat4, Vec2, Vec3};
+use kassets_core::model::Surface;
+use kassets_core::solids::{
+    Axis, Bar, Budget, Detail, Open, Outline, Place, Refusal, Solid, cuboid, extruded, ring, skin,
+    swept, turned,
+};
+
+const DETAILS: [Detail; 2] = [Detail::Fine, Detail::Light];
+
+fn seen(solid: &Solid) -> Surface {
+    solid.surface(None, &mut Budget::default()).unwrap()
+}
+
+fn soft(width: f64, depth: f64, y: f64, detail: Detail) -> Vec<[f64; 3]> {
+    let outline = Outline {
+        soft: 4.6,
+        taper: 0.05,
+        ..Outline::default()
+    };
+    ring(width, depth, y, outline, detail).unwrap()
+}
+
+const BEND: Bar = Bar {
+    line: &[
+        [0.0, 0.0, 0.0, 0.0],
+        [0.2, 0.0, 0.0, 0.05],
+        [0.2, 0.3, 0.0, 0.0],
+    ],
+    side: [0.0, 0.0, 1.0],
+    widths: &[0.05, 0.04, 0.03],
+    heights: &[0.02],
+    round: 0.006,
+    ends: 0.004,
+};
+
+/// An outline that turns in on itself.
+const L: [[f64; 3]; 6] = [
+    [0.0, 0.0, 0.0],
+    [0.3, 0.0, 0.0],
+    [0.3, 0.0, 0.1],
+    [0.1, 0.0, 0.1],
+    [0.1, 0.0, 0.3],
+    [0.0, 0.0, 0.3],
+];
+
+/// One of each, and some that are harder.
+fn each(detail: Detail) -> Vec<(&'static str, Solid)> {
+    let budget = &mut Budget::default();
+    let pad = [(0.04, 0.0), (0.0, 0.03), (0.01, 0.05), (0.08, 0.06)];
+    let pad = pad.map(|(inset, y)| soft(0.4 - 2.0 * inset, 0.3 - 2.0 * inset, y, detail));
+    // Round a circle, back to where it starts.
+    let tube: Vec<_> = (0..=12)
+        .map(|step| {
+            let angle = (f64::from(step % 12) * 30.0).to_radians();
+            let (r, y) = (0.2 + 0.03 * angle.cos(), 0.03 * angle.sin());
+            soft(2.0 * r, 2.0 * r, y, detail)
+        })
+        .collect();
+    let plate = ring(0.2, 0.25, 0.1, Outline::default(), detail).unwrap();
+    let hub = [
+        [0.03, 0.07, 0.0],
+        [0.049, 0.07, 0.004],
+        [0.052, 0.118, 0.012],
+        [0.037, 0.141, 0.006],
+        [0.0265, 0.141, 0.0],
+    ];
+    let ball: Vec<_> = (0..=12)
+        .map(|step| {
+            let angle = (f64::from(step) * 15.0 - 90.0).to_radians();
+            let radius = if step % 12 == 0 { 0.0 } else { angle.cos() };
+            [0.1 * radius, 0.1 * angle.sin(), 0.0]
+        })
+        .collect();
+    let rod = Bar {
+        widths: &[0.02],
+        heights: &[0.02],
+        round: 0.01,
+        ends: 0.01,
+        ..BEND
+    };
+    let frame = Bar {
+        line: &[
+            [0.0, 0.0, 0.0, 0.0],
+            [0.3, 0.0, 0.0, 0.0],
+            [0.3, 0.3, 0.0, 0.0],
+        ],
+        round: 0.0,
+        ends: 0.0,
+        ..BEND
+    };
+    vec![
+        ("box", cuboid([0.4, 0.2, 0.3], 0.02, detail, budget)),
+        ("sharp box", cuboid([0.4, 0.2, 0.3], 0.0, detail, budget)),
+        ("round box", cuboid([0.2; 3], 0.1, detail, budget)),
+        ("turned", turned(&hub, None, detail, budget)),
+        ("ball", turned(&ball, None, detail, budget)),
+        ("nut", turned(&hub, Some(6.0), detail, budget)),
+        ("swept", swept(&BEND, detail, budget)),
+        ("rod", swept(&rod, detail, budget)),
+        ("frame", swept(&frame, detail, budget)),
+        ("extruded", extruded(&plate, 0.03, 0.004, detail, budget)),
+        ("L", extruded(&L, 0.05, 0.01, detail, budget)),
+        ("skin", skin(&pad, Open::None, budget)),
+        ("tube", skin(&tube, Open::None, budget)),
+    ]
+    .into_iter()
+    .map(|(name, made)| {
+        let made = made.unwrap_or_else(|refusal| panic!("{name}, {detail:?}: {refusal}"));
+        (name, made)
+    })
+    .collect()
+}
+
+fn corners(surface: &Surface) -> impl Iterator<Item = [usize; 3]> + '_ {
+    let triangles = surface.triangles.iter();
+    triangles.map(|triangle| triangle.map(|index| index as usize))
+}
+
+fn volume(surface: &Surface) -> f64 {
+    let of_one = |triangle: [usize; 3]| {
+        let [a, b, c] = triangle.map(|index| surface.positions[index].as_dvec3());
+        a.dot(b.cross(c)) / 6.0
+    };
+    corners(surface).map(of_one).sum()
+}
+
+/// The sides that no triangle goes along the other way.
+fn holes(surface: &Surface) -> usize {
+    let name = |index: usize| surface.positions[index].to_array().map(f32::to_bits);
+    let mut ways: HashMap<_, i32> = HashMap::new();
+    for triangle in corners(surface) {
+        for side in 0..3 {
+            let (p, q) = (name(triangle[side]), name(triangle[(side + 1) % 3]));
+            *ways.entry((p, q)).or_default() += 1;
+            *ways.entry((q, p)).or_default() -= 1;
+        }
+    }
+    ways.values().filter(|&&more| more > 0).count()
+}
+
+/// Every normal is on the side its triangles show, and nothing is missing.
+fn check(name: &str, surface: &Surface) {
+    let count = surface.positions.len();
+    assert_eq!(surface.normals.len(), count, "{name}");
+    assert_eq!(surface.uv_sets[0].len(), count, "{name}");
+    assert!(surface.positions.iter().all(|p| p.is_finite()), "{name}");
+    assert!(surface.uv_sets[0].iter().all(|uv| uv.is_finite()), "{name}");
+    for normal in &surface.normals {
+        assert!((normal.length() - 1.0).abs() < 1e-4, "{name}: {normal}");
+    }
+    for triangle in corners(surface) {
+        let [a, b, c] = triangle.map(|index| surface.positions[index]);
+        let out = (b - a).cross(c - a);
+        if out.length() < 1e-9 {
+            continue;
+        }
+        for index in triangle {
+            let normal = surface.normals[index];
+            assert!(out.normalize().dot(normal) > 0.0, "{name}: {a} {b} {c}");
+        }
+    }
+}
+
+#[test]
+fn each_shape_is_closed_and_looks_out() {
+    for detail in DETAILS {
+        for (name, solid) in each(detail) {
+            let mirrored = solid.mirrored(Axis::X);
+            let turned = solid.turned(Axis::Z, 30.0).unwrap().mirrored(Axis::Y);
+            let warped = solid
+                .warped(&mut Budget::default(), |[x, y, z]| {
+                    Ok::<_, Refusal>([-x, y + x * x, z])
+                })
+                .unwrap();
+            let true_volume = volume(&seen(&solid));
+            for (how, solid) in [
+                ("as made", &solid),
+                ("mirrored", &mirrored),
+                ("turned", &turned),
+                ("warped", &warped),
+            ] {
+                let name = format!("{name}, {detail:?}, {how}");
+                let surface = seen(solid);
+                assert_eq!(surface.triangles.len(), solid.triangle_count(), "{name}");
+                check(&name, &surface);
+                assert_eq!(holes(&surface), 0, "{name}");
+                // None of these changes how much it holds.
+                let volume = volume(&surface);
+                assert!(
+                    (volume - true_volume).abs() < 0.01 * true_volume,
+                    "{name}: {volume}, not {true_volume}"
+                );
+            }
+        }
+    }
+    let budget = &mut Budget::default();
+    let made = |solid: Solid| volume(&seen(&solid));
+    let sharp = made(cuboid([0.4, 0.2, 0.3], 0.0, Detail::Fine, budget).unwrap());
+    assert!((sharp - 0.024).abs() < 1e-6, "{sharp}");
+    let l = made(extruded(&L, 0.1, 0.0, Detail::Fine, budget).unwrap());
+    assert!((l - 0.005).abs() < 1e-6, "{l}");
+
+    // Whichever way a ring turns, and whichever ring is the first. An open end is a hole, and the
+    // outside is still the outside.
+    let low = soft(0.4, 0.3, 0.0, Detail::Fine);
+    let high = soft(0.4, 0.3, 0.1, Detail::Fine);
+    let back = |ring: &[[f64; 3]]| ring.iter().rev().copied().collect::<Vec<_>>();
+    for rings in [
+        [low.clone(), high.clone()],
+        [high.clone(), low.clone()],
+        [back(&low), back(&high)],
+    ] {
+        for (open, missing) in [
+            (Open::None, 0),
+            (Open::Start, 64),
+            (Open::End, 64),
+            (Open::Both, 128),
+        ] {
+            let surface = seen(&skin(&rings, open, budget).unwrap());
+            check("an open skin", &surface);
+            assert_eq!(holes(&surface), missing, "{open:?}");
+            for (place, normal) in surface.positions.iter().zip(&surface.normals) {
+                let out = Vec3::new(place.x, 0.0, place.z);
+                assert!(normal.y.abs() > 0.99 || normal.dot(out) > 0.0, "{open:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_radius_rounds_its_corner() {
+    let budget = &mut Budget::default();
+    let line = [
+        [0.0, 0.0, 0.0],
+        [0.05, 0.0, 0.01],
+        [0.05, 0.1, 0.0],
+        [0.0, 0.1, 0.0],
+    ];
+    let solid = seen(&turned(&line, None, Detail::Fine, budget).unwrap());
+    let place = |p: &Vec3| (p.x.hypot(p.z), p.y);
+    let in_corner = |&(r, y): &(f32, f32)| r > 0.0401 && y < 0.0099;
+    let around: Vec<_> = solid.positions.iter().map(place).collect();
+    assert!(around.iter().any(in_corner));
+    for (r, y) in around.iter().copied().filter(in_corner) {
+        let far = (r - 0.04).hypot(y - 0.01);
+        assert!((far - 0.01).abs() < 2e-6, "{r} {y}");
+    }
+    // The other corner has no radius.
+    assert!(around.iter().any(|(r, y)| *r > 0.049_99 && *y > 0.099_99));
+    // No face is farther from the true curve than it says.
+    for (detail, most) in [(Detail::Fine, 0.000_251), (Detail::Light, 0.001_001)] {
+        let ball = seen(&cuboid([0.2; 3], 0.1, detail, budget).unwrap());
+        for triangle in corners(&ball) {
+            let [a, b, c] = triangle.map(|index| ball.positions[index]);
+            for (p, q) in [(a, b), (b, c)] {
+                assert!((p.length() - 0.1).abs() < 2e-6, "{p}");
+                let is_across = p.y != q.y && (p.x * q.z - p.z * q.x).abs() > 1e-6;
+                let deep = 0.1 - ((p + q) / 2.0).length();
+                assert!(is_across || deep < most, "{detail:?}: {deep}");
+            }
+        }
+    }
+
+    // The middle of the line of a bar goes round its corner too.
+    let bar = seen(&swept(&BEND, Detail::Fine, budget).unwrap());
+    let outer = bar.positions.iter().map(|p| (p.x - 0.15, p.y - 0.05));
+    let outer = outer.filter(|(x, y)| *x > 0.002 && *y < -0.002);
+    let far = outer.map(|(x, y)| x.hypot(y)).fold(0.0, f32::max);
+    assert!((far - 0.06).abs() < 0.0003, "{far}");
+    // A corner without a radius keeps the thickness of the bar on both sides.
+    let frame = Bar {
+        line: &[
+            [0.0, 0.0, 0.0, 0.0],
+            [0.3, 0.0, 0.0, 0.0],
+            [0.3, 0.3, 0.0, 0.0],
+        ],
+        widths: &[0.02],
+        round: 0.0,
+        ends: 0.0,
+        ..BEND
+    };
+    let frame = volume(&seen(&swept(&frame, Detail::Fine, budget).unwrap()));
+    assert!((frame - 0.6 * 0.02 * 0.02).abs() < 1e-7, "{frame}");
+    // A size in the middle of a list is there on a straight bar.
+    let paddle = Bar {
+        line: &[[0.0, 0.0, 0.0, 0.0], [0.3, 0.0, 0.0, 0.0]],
+        widths: &[0.02, 0.06, 0.02],
+        ..BEND
+    };
+    let paddle = seen(&swept(&paddle, Detail::Fine, budget).unwrap());
+    let wide = paddle.positions.iter().map(|p| p.z).fold(0.0, f32::max);
+    assert!((wide - 0.03).abs() < 2e-6, "{wide}");
+}
+
+#[test]
+fn the_light_detail_has_fewer_triangles_in_the_same_size() {
+    let size = |surface: &Surface| {
+        let points = surface.positions.iter().copied();
+        let low = points.clone().reduce(Vec3::min).unwrap();
+        (low, points.reduce(Vec3::max).unwrap())
+    };
+    for ((name, fine), (_, light)) in each(Detail::Fine).into_iter().zip(each(Detail::Light)) {
+        let (fine, light) = (seen(&fine), seen(&light));
+        let (more, less) = (fine.triangles.len(), light.triangles.len());
+        println!("{name}: {more} triangles, {less} in light");
+        // Six sides were asked for, and a sharp box has nothing to leave out.
+        let is_same = matches!(name, "sharp box" | "frame");
+        assert!(less < more || (is_same && less == more), "{name}");
+        let ((a, b), (c, d)) = (size(&fine), size(&light));
+        let far = (a - c).abs().max((b - d).abs()).max_element();
+        assert!(far < 0.0011, "{name}: {far}");
+    }
+}
+
+#[test]
+fn an_edge_over_40_degrees_stays_sharp() {
+    // The angle between the normals and the faces, at most.
+    let bend = |sides: f64| {
+        let line = [[0.1, 0.0, 0.0], [0.1, 0.2, 0.0]];
+        let made = turned(&line, Some(sides), Detail::Fine, &mut Budget::default());
+        let surface = seen(&made.unwrap());
+        let mut most = 0.0_f32;
+        for triangle in corners(&surface) {
+            let [a, b, c] = triangle.map(|index| surface.positions[index]);
+            let out = (b - a).cross(c - a).normalize();
+            for index in triangle {
+                let normal = surface.normals[index];
+                most = most.max(out.dot(normal).min(1.0).acos().to_degrees());
+                // The ends are flat, however round it is.
+                assert!(normal.y.abs() < 0.01 || normal.y.abs() > 0.999, "{normal}");
+            }
+        }
+        most
+    };
+    // 45 degrees, then 36: half of it on each side.
+    assert!(bend(8.0) < 0.1, "{}", bend(8.0));
+    assert!((bend(10.0) - 18.0).abs() < 0.1, "{}", bend(10.0));
+
+    // What is made round is round, however few its faces: its normals turn with it.
+    let line = [[0.004, 0.0, 0.0], [0.004, 0.1, 0.0]];
+    let pin = seen(&turned(&line, None, Detail::Light, &mut Budget::default()).unwrap());
+    for (place, normal) in pin.positions.iter().zip(&pin.normals) {
+        let out = Vec3::new(place.x, 0.0, place.z).normalize();
+        assert!(
+            normal.y.abs() > 0.999 || normal.dot(out) > 0.999,
+            "{normal}"
+        );
+    }
+}
+
+/// How far the picture is from its true size: the lengths of the sides of the triangles, and
+/// whether it is seen as in a mirror.
+fn picture(surface: &Surface) -> (f32, bool) {
+    let mut worst = 0.0_f32;
+    let mut is_reversed = false;
+    for triangle in corners(surface) {
+        let [a, b, c] = triangle.map(|index| surface.positions[index]);
+        let [i, j, k] = triangle.map(|index| surface.uv_sets[0][index]);
+        for ((p, q), (s, t)) in [((a, b), (i, j)), ((b, c), (j, k)), ((c, a), (k, i))] {
+            let (true_length, on_picture) = (p.distance(q), s.distance(t));
+            if true_length > 1e-3 {
+                worst = worst.max((on_picture / true_length - 1.0).abs());
+            }
+        }
+        // Counter-clockwise is what is seen, and V goes down.
+        is_reversed |= (j - i).perp_dot(k - i) > 1e-9;
+    }
+    (worst, is_reversed)
+}
+
+/// How much of the picture is on the shape, for its area.
+fn share(surface: &Surface) -> f32 {
+    let (mut shape, mut laid) = (0.0, 0.0);
+    for triangle in corners(surface) {
+        let [a, b, c] = triangle.map(|index| surface.positions[index]);
+        let [i, j, k] = triangle.map(|index| surface.uv_sets[0][index]);
+        shape += (b - a).cross(c - a).length();
+        laid += (j - i).perp_dot(k - i).abs();
+    }
+    laid / shape
+}
+
+#[test]
+fn the_picture_is_in_metres_on_every_shape() {
+    let budget = &mut Budget::default();
+    // What can be unrolled is as long on the picture as it is, everywhere.
+    let line = [[0.1, 0.0, 0.0], [0.1, 0.2, 0.0]];
+    let straight = Bar {
+        line: &[[0.0, 0.0, 0.0, 0.0], [0.3, 0.1, 0.0, 0.0]],
+        widths: &[0.05],
+        ends: 0.0,
+        ..BEND
+    };
+    let rings = [0.0, 0.1].map(|y| soft(0.4, 0.3, y, Detail::Fine));
+    let flat = [
+        ("box", cuboid([0.4, 0.2, 0.3], 0.0, Detail::Fine, budget)),
+        ("turned", turned(&line, None, Detail::Fine, budget)),
+        ("swept", swept(&straight, Detail::Fine, budget)),
+        ("extruded", extruded(&L, 0.05, 0.0, Detail::Fine, budget)),
+        ("skin", skin(&rings, Open::None, budget)),
+    ];
+    for (name, solid) in flat {
+        let solid = solid.unwrap();
+        let far = solid.moved([1.0, 2.0, 3.0]).unwrap();
+        for solid in [&solid, &far, &solid.mirrored(Axis::Z)] {
+            let (worst, is_reversed) = picture(&seen(solid));
+            assert!(worst < 0.01, "{name}: {worst}");
+            assert!(!is_reversed, "{name}");
+        }
+        // Twice as large, it holds the picture twice as many times.
+        let double = |[x, y, z]: [f64; 3]| Ok::<_, Refusal>([2.0 * x, 2.0 * y, 2.0 * z]);
+        let (worst, is_reversed) = picture(&seen(&solid.warped(budget, double).unwrap()));
+        assert!(worst < 0.01 && !is_reversed, "{name}, warped: {worst}");
+    }
+    // The others are stretched a little here and there, and neither much nor seen in a mirror.
+    for detail in DETAILS {
+        for (name, solid) in each(detail) {
+            let surface = seen(&solid);
+            let share = share(&surface);
+            println!("{name}, {detail:?}: {share} of its area");
+            assert!((share - 1.0).abs() < 0.12, "{name}, {detail:?}: {share}");
+            assert!(!picture(&surface).1, "{name}, {detail:?}");
+        }
+    }
+
+    // Round the shape, a pattern meets itself.
+    let pipe = turned(&line, None, Detail::Fine, budget).unwrap();
+    let surface = pipe.surface(Some(0.06), budget).unwrap();
+    let mut us = Vec::new();
+    for (index, place) in surface.positions.iter().enumerate() {
+        let is_side = surface.normals[index].y.abs() < 0.5;
+        if is_side && place.x > 0.099_99 && place.z == 0.0 {
+            us.push(surface.uv_sets[0][index].x / 0.06);
+        }
+    }
+    us.sort_by(f32::total_cmp);
+    let whole = us[us.len() - 1] - us[0];
+    assert!((whole - 10.0).abs() < 0.001, "{whole}: {us:?}");
+}
+
+#[test]
+fn a_shape_that_cannot_be_says_why() {
+    const FINE: Detail = Detail::Fine;
+    let refused = |made: Result<Solid, Refusal>| made.err().map(|refusal| refusal.what);
+    let budget = Budget::default;
+    let a_box = |sides, round| refused(cuboid(sides, round, FINE, &mut budget()));
+    let a_turned = |line: &[[f64; 3]], sides| refused(turned(line, sides, FINE, &mut budget()));
+    let a_bar = |bar: Bar| refused(swept(&bar, FINE, &mut budget()));
+    let a_plate = |outline: &[[f64; 3]], height, round| {
+        refused(extruded(outline, height, round, FINE, &mut budget()))
+    };
+    let a_skin = |rings: &[Vec<[f64; 3]>]| refused(skin(rings, Open::None, &mut budget()));
+    let a_ring = |width, outline| {
+        let made = ring(width, 0.1, 0.0, outline, FINE);
+        made.err().map(|refusal| refusal.what)
+    };
+
+    let line = [[0.0, 0.0, 0.0], [0.05, 0.0, 0.0], [0.05, 0.1, 0.0]];
+    let with = |radius: f64| {
+        let mut line = line;
+        line[1][2] = radius;
+        line
+    };
+    let square = [0.0, 0.1].map(|y| soft(0.1, 0.1, y, FINE));
+    let mut odd = square.to_vec();
+    odd[1].pop();
+    let mut broken = square.to_vec();
+    broken[1][4][0] = f64::NAN;
+    let back = [
+        [0.0, 0.0, 0.0, 0.0],
+        [0.2, 0.0, 0.0, 0.0],
+        [0.1, 0.0, 0.0, 0.0],
+    ];
+    let tight = [
+        [0.0, 0.0, 0.0, 0.0],
+        [0.1, 0.0, 0.0, 0.08],
+        [0.1, 0.1, 0.0, 0.08],
+        [0.2, 0.1, 0.0, 0.0],
+    ];
+    let bow = [
+        [0.0, 0.0, 0.0],
+        [0.1, 0.0, 0.1],
+        [0.1, 0.0, 0.0],
+        [0.0, 0.0, 0.2],
+    ];
+    let mut slope = L;
+    slope[3][1] = 0.2;
+    let soft_of = |soft| Outline {
+        soft,
+        ..Outline::default()
+    };
+    let sides_of = |sides| Outline {
+        sides: Some(sides),
+        ..Outline::default()
+    };
+    let cases = [
+        (a_box([0.0, 1.0, 1.0], 0.0), "the width is 0"),
+        (a_box([1.0, -2.0, 1.0], 0.0), "the height is -2"),
+        (
+            a_box([1.0, 1.0, f64::NAN], 0.0),
+            "the depth is not a number",
+        ),
+        (
+            a_box([f64::INFINITY, 1.0, 1.0], 0.0),
+            "the width is infinite",
+        ),
+        (a_box([1e300, 1.0, 1.0], 0.0), "the width is 1e300"),
+        (a_box([1e-9, 1.0, 1.0], 0.0), "the width is 1e-9"),
+        (
+            a_box([1.0, 0.1, 1.0], 0.2),
+            "\"round\" is 0.2, and there is room for 0.05",
+        ),
+        (a_box([1.0, 1.0, 1.0], -0.1), "\"round\" is -0.1"),
+        (
+            a_turned(&[], None),
+            "at least 2 points are asked for, and here are 0",
+        ),
+        (a_turned(&line, Some(1e9)), "\"sides\" is 1e9"),
+        (a_turned(&line, Some(6.5)), "\"sides\" is 6.5"),
+        (a_turned(&line, Some(f64::NAN)), "\"sides\" is not a number"),
+        (a_turned(&line, Some(2.0)), "\"sides\" is 2"),
+        (
+            a_turned(&with(0.06), None),
+            "the radius of point 2 is 0.06, and there is room for 0.05",
+        ),
+        (
+            a_turned(&with(f64::NAN), None),
+            "the radius of point 2 is not a number",
+        ),
+        (
+            a_turned(&[[-1.0, 0.0, 0.0], [1.0, 1.0, 0.0]], None),
+            "axis of point 1 is -1",
+        ),
+        (
+            a_turned(&[[0.0, 0.0, 0.0], [0.0, 1.0, 0.0]], None),
+            "all on the axis",
+        ),
+        (a_turned(&[[0.1, 0.0, 0.0]; 3], None), "in one place"),
+        (
+            a_turned(&[[0.1, 0.0, 0.0], [0.2, 0.0, 0.0]], None),
+            "no thickness",
+        ),
+        (
+            a_bar(Bar {
+                line: &back,
+                ..BEND
+            }),
+            "goes back on itself at point 2",
+        ),
+        (
+            a_bar(Bar {
+                line: &tight,
+                ..BEND
+            }),
+            "the radii of points 2 and 3 need 0.16",
+        ),
+        (
+            a_bar(Bar {
+                line: &[[0.0; 4]; 2],
+                ..BEND
+            }),
+            "in one place",
+        ),
+        (
+            a_bar(Bar {
+                side: [0.0; 3],
+                ..BEND
+            }),
+            "the side goes nowhere",
+        ),
+        (
+            a_bar(Bar {
+                side: [1.0, 0.0, 0.0],
+                ..BEND
+            }),
+            "goes the way of its side",
+        ),
+        (
+            a_bar(Bar {
+                widths: &[],
+                ..BEND
+            }),
+            "the list of the widths is empty",
+        ),
+        (
+            a_bar(Bar {
+                heights: &[0.02, 0.0],
+                ..BEND
+            }),
+            "height 2 of the list is 0",
+        ),
+        (
+            a_bar(Bar {
+                round: 0.02,
+                ..BEND
+            }),
+            "\"round\" is 0.02, and there is room for 0.01",
+        ),
+        (
+            a_bar(Bar { ends: 0.02, ..BEND }),
+            "the rounding of the ends is 0.02",
+        ),
+        (a_plate(&L[..2], 0.1, 0.0), "at least 3 points"),
+        (a_plate(&L, 0.0, 0.0), "the height is 0"),
+        (a_plate(&L, 0.2, 0.09), "there is room for 0.05 at point 2"),
+        (
+            a_plate(&slope, 0.1, 0.0),
+            "not flat: point 1 is at the height 0 and point 4 at 0.2",
+        ),
+        (a_plate(&bow, 0.1, 0.0), "crosses itself"),
+        (a_plate(&[[0.1; 3]; 5], 0.1, 0.01), "no area"),
+        (a_skin(&[]), "at least 2 rings"),
+        (
+            a_skin(&[Vec::new(), Vec::new()]),
+            "at least 3 points in a ring",
+        ),
+        (a_skin(&odd), "the first has 64, and ring 2 has 63"),
+        (
+            a_skin(&broken),
+            "in ring 2, a number of point 5 is not a number",
+        ),
+        (
+            a_skin(&[square[0].clone(), square[0].clone()]),
+            "no thickness",
+        ),
+        (a_ring(-0.1, Outline::default()), "the width is -0.1"),
+        (a_ring(0.1, soft_of(0.0)), "\"soft\" is 0"),
+        (a_ring(0.1, soft_of(f64::NAN)), "\"soft\" is not a number"),
+        (
+            a_ring(
+                0.1,
+                Outline {
+                    taper: 1.0,
+                    ..Outline::default()
+                },
+            ),
+            "\"taper\" is 1",
+        ),
+        (a_ring(0.1, sides_of(1e9)), "\"sides\" is 1e9"),
+    ];
+    let wrong: Vec<_> = cases
+        .iter()
+        .filter(|(said, wanted)| !said.as_ref().is_some_and(|said| said.contains(wanted)))
+        .collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    // Placed or warped.
+    let cube = cuboid([0.1; 3], 0.0, FINE, &mut budget()).unwrap();
+    let says = |made: Result<Solid, Refusal>, wanted: &str| {
+        let said = refused(made).unwrap_or_default();
+        assert!(said.contains(wanted), "{said}, not {wanted}");
+    };
+    says(
+        cube.moved([0.0, f64::NAN, 0.0]),
+        "the second number is not a number",
+    );
+    says(cube.turned(Axis::X, f64::INFINITY), "the angle is infinite");
+    let warped = |to: [f64; 3]| cube.warped(&mut budget(), |_| Ok(to));
+    says(
+        warped([0.0, 0.0, f64::NAN]),
+        "the function gives back is not a number",
+    );
+    says(warped([0.0; 3]), "no thickness");
+    // What the script itself fails with comes back as it is.
+    #[derive(Debug)]
+    struct Stopped(#[allow(dead_code)] Option<Refusal>);
+    impl From<Refusal> for Stopped {
+        fn from(refusal: Refusal) -> Self {
+            Self(Some(refusal))
+        }
+    }
+    let stopped = cube.warped(&mut budget(), |_| Err(Stopped(None)));
+    assert!(matches!(stopped, Err(Stopped(None))));
+}
+
+#[test]
+fn too_many_triangles_are_refused_before_they_are_made() {
+    let small = || Budget {
+        triangles: 1_000,
+        ..Budget::default()
+    };
+    let line: Vec<_> = (0..500).map(|i| [0.1, f64::from(i) * 0.01, 0.0]).collect();
+    let start = Instant::now();
+    let mut budget = Budget::default();
+    let refusal = turned(&line, Some(10_000.0), Detail::Fine, &mut budget).unwrap_err();
+    assert!(refusal.over_budget);
+    let wanted = "it would take 10,000,000 triangles, and 2,000,000 are left";
+    assert_eq!(refusal.what, wanted);
+    // Nothing was taken for what was not made.
+    assert_eq!(budget, Budget::default());
+    assert!(start.elapsed().as_millis() < 100, "{:?}", start.elapsed());
+
+    let mut budget = Budget {
+        bytes: 10_000,
+        ..Budget::default()
+    };
+    let refusal = turned(&line, None, Detail::Fine, &mut budget).unwrap_err();
+    assert!(
+        refusal.over_budget && refusal.what.contains("memory"),
+        "{refusal}"
+    );
+
+    // Shape after shape, it is the same budget; and a warp makes a shape.
+    let mut budget = small();
+    let mut made = Vec::new();
+    let last = loop {
+        match cuboid([0.1; 3], 0.0, Detail::Fine, &mut budget) {
+            Ok(solid) => made.push(solid),
+            Err(refusal) => break refusal,
+        }
+        assert!(made.len() < 1_000, "it never ends");
+    };
+    assert!(last.over_budget);
+    let mut calls = 0;
+    let warped = made[0].warped(&mut budget, |place| {
+        calls += 1;
+        Ok::<_, Refusal>(place)
+    });
+    assert!(warped.unwrap_err().over_budget);
+    assert_eq!(calls, 0);
+    // Placing it costs nothing, and giving it out does.
+    assert!(made[0].moved([1.0, 0.0, 0.0]).is_ok());
+    budget.triangles = 11;
+    assert!(made[0].surface(None, &mut budget).unwrap_err().over_budget);
+}
+
+#[test]
+fn what_is_done_to_a_shape_is_done_in_order() {
+    let cube = cuboid([0.2, 0.4, 0.6], 0.0, Detail::Fine, &mut Budget::default()).unwrap();
+    let placed = cube
+        .moved([1.0, 0.0, 0.0])
+        .and_then(|solid| solid.turned(Axis::Y, 90.0))
+        .unwrap()
+        .mirrored(Axis::Z);
+    let middle = |solid: &Solid| {
+        let surface = seen(solid);
+        surface.positions.iter().sum::<Vec3>() / surface.positions.len() as f32
+    };
+    // +X goes to -Z, then to +Z in the mirror.
+    assert!(middle(&placed).distance(Vec3::Z) < 1e-6);
+    assert!(middle(&cube).length() < 1e-6, "the first one was moved");
+
+    // A part is placed by the same steps.
+    let step = Place::HERE.moved([1.0, 0.0, 0.0]).unwrap();
+    let step = step.turned(Axis::Y, 90.0).unwrap().mirrored(Axis::Z);
+    let holder = Place::HERE.moved([0.0, 3.0, 0.0]).unwrap();
+    let matrix = step.inside(&holder).matrix();
+    let at = matrix.transform_point3(Vec3::ZERO);
+    assert!(at.distance(Vec3::new(0.0, 3.0, 1.0)) < 1e-6, "{at}");
+    assert_eq!(Place::HERE.matrix(), Mat4::IDENTITY);
+}
+
+/// Every bit of every shape, as one number. Another one means that a machine, a compiler or a change
+/// gives other models from the same scripts.
+#[test]
+fn the_same_numbers_give_the_same_bits() {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    let mut add = |bits: u32| {
+        for byte in bits.to_le_bytes() {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    let budget = &mut Budget::default();
+    let line = [
+        [0.0, 0.0, 0.0],
+        [0.05, 0.0, 0.01],
+        [0.03, 0.1, 0.02],
+        [0.0, 0.12, 0.0],
+    ];
+    let outline = Outline {
+        soft: 4.6,
+        taper: 0.05,
+        sides: None,
+    };
+    let rings = [(0.4, 0.0), (0.38, 0.03), (0.2, 0.04)]
+        .map(|(width, y)| ring(width, 0.3, y, outline, Detail::Fine).unwrap());
+    for solid in [
+        cuboid([0.4, 0.2, 0.3], 0.02, Detail::Fine, budget),
+        turned(&line, None, Detail::Fine, budget),
+        swept(&BEND, Detail::Fine, budget),
+        extruded(&L, 0.05, 0.01, Detail::Fine, budget),
+        skin(&rings, Open::Start, budget),
+    ] {
+        let surface = seen(&solid.unwrap().turned(Axis::X, 33.0).unwrap());
+        let vectors = surface.positions.iter().chain(&surface.normals);
+        vectors
+            .flat_map(Vec3::to_array)
+            .for_each(|v| add(v.to_bits()));
+        let uvs = surface.uv_sets[0].iter();
+        uvs.flat_map(Vec2::to_array).for_each(|v| add(v.to_bits()));
+        surface
+            .triangles
+            .iter()
+            .flatten()
+            .for_each(|&index| add(index));
+    }
+    assert_eq!(hash, 0, "it is now {hash:#018x}");
+}

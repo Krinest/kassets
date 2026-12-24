@@ -1,0 +1,685 @@
+//! A skin over rings of as many points: its triangles, its outside, its normals, and its place on
+//! the picture.
+
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::f64::consts::TAU;
+
+use glam::{DVec2, DVec3};
+
+use super::caps::{self, End};
+use super::{NEAR, Open, Refusal};
+
+/// The cosine of 40 degrees: two faces that turn by less are smooth where they meet.
+const SMOOTH: f64 = 0.766_044_443_118_978;
+/// The sine of 50 degrees. Where a skin closes in by more, it is looked at from its end. At 45, the
+/// middle of a round edge would be on either side by chance.
+const FLAT: f64 = 0.766_044_443_118_978;
+
+/// The rings, and what is known of them that their points do not say.
+#[derive(Clone, Debug)]
+pub(super) struct Skin {
+    /// The points of the first ring, then those of the second…
+    grid: Vec<DVec3>,
+    /// Whether the skin is known to be round where it goes over each ring, and over the line of the
+    /// first points, of the second… Elsewhere the angle tells.
+    round_rings: Vec<bool>,
+    round_sides: Vec<bool>,
+    ends: [End; 2],
+}
+
+/// A shape as it is drawn, and the skin it comes from.
+#[derive(Debug)]
+pub(super) struct Geometry {
+    pub skin: Skin,
+    pub vertices: Vec<Vertex>,
+    pub triangles: Vec<[u32; 3]>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Vertex {
+    pub place: DVec3,
+    pub normal: DVec3,
+    /// In metres.
+    pub uv: DVec2,
+    /// How long the picture is until it meets itself. 0 when it does not go round.
+    pub around: f64,
+}
+
+struct Face {
+    points: [u32; 3],
+    spots: [u32; 3],
+    /// Whether each side, from its corner to the next, is known to be round.
+    round: [bool; 3],
+    /// Along its normal, as long as its area. That of the whole quad, for both its halves.
+    area: DVec3,
+    /// The second half of the quad of the face before.
+    is_half: bool,
+}
+
+/// A place on the picture, and the length of what goes round there.
+#[derive(Clone, Copy)]
+struct Spot {
+    uv: DVec2,
+    around: f64,
+}
+
+/// Rings that follow each other and are laid on the picture in one piece.
+struct Run {
+    first: usize,
+    last: usize,
+    /// None when the picture goes round. Otherwise it is laid flat, and this is whether the rings
+    /// grow.
+    grows: Option<bool>,
+    /// The spot of its first point.
+    base: usize,
+}
+
+/// Things that are found to be one, each named by the first of them.
+struct Sets(Vec<u32>);
+
+impl Sets {
+    fn new(count: usize) -> Self {
+        Self((0..count as u32).collect())
+    }
+
+    fn find(&mut self, mut at: u32) -> u32 {
+        while self.0[at as usize] != at {
+            let above = self.0[self.0[at as usize] as usize];
+            self.0[at as usize] = above;
+            at = above;
+        }
+        at
+    }
+
+    fn join(&mut self, a: u32, b: u32) {
+        let (a, b) = (self.find(a), self.find(b));
+        self.0[a.max(b) as usize] = a.min(b);
+    }
+}
+
+impl Skin {
+    /// `round_rings` has one for each ring and `round_sides` one for each point of a ring.
+    pub fn new(
+        grid: Vec<DVec3>,
+        round_rings: Vec<bool>,
+        round_sides: Vec<bool>,
+        open: Open,
+    ) -> Result<Self, Refusal> {
+        let mut skin = Self {
+            grid,
+            round_rings,
+            round_sides,
+            ends: [End::Open, End::Open],
+        };
+        let last = skin.rings() - 1;
+        let mut pairs = skin.ring(0).iter().zip(skin.ring(last));
+        // A tube that comes back to where it starts has no end.
+        let is_loop = last > 1 && pairs.all(|(a, b)| a.distance(*b) < NEAR);
+        if !is_loop {
+            if !matches!(open, Open::Start | Open::Both) {
+                skin.ends[0] = caps::close(skin.ring(0))?;
+            }
+            if !matches!(open, Open::End | Open::Both) {
+                skin.ends[1] = caps::close(skin.ring(last))?;
+            }
+        }
+        Ok(skin)
+    }
+
+    pub fn rings(&self) -> usize {
+        self.round_rings.len()
+    }
+
+    pub fn sides(&self) -> usize {
+        self.round_sides.len()
+    }
+
+    fn ring(&self, ring: usize) -> &[DVec3] {
+        let sides = self.sides();
+        &self.grid[ring * sides..][..sides]
+    }
+
+    /// The same with its points elsewhere. Those that are one are asked for once.
+    pub fn warped<E>(
+        &self,
+        mut function: impl FnMut(DVec3) -> Result<DVec3, E>,
+    ) -> Result<Self, E> {
+        let one = self.welded();
+        let mut grid = Vec::with_capacity(self.grid.len());
+        for (index, &at) in self.grid.iter().enumerate() {
+            let first = one[index] as usize;
+            // The first of them came before.
+            grid.push(if first < index {
+                grid[first]
+            } else {
+                function(at)?
+            });
+        }
+        let mut ends = self.ends.clone();
+        for end in &mut ends {
+            if let End::Fan(centre) = end {
+                *centre = function(*centre)?;
+            }
+        }
+        Ok(Self {
+            grid,
+            ends,
+            round_rings: self.round_rings.clone(),
+            round_sides: self.round_sides.clone(),
+        })
+    }
+
+    /// For each point, the first of those that are in the same place, around it or on the next ring.
+    fn welded(&self) -> Vec<u32> {
+        let (rings, sides) = (self.rings(), self.sides());
+        let mut sets = Sets::new(self.grid.len());
+        let mut join = |a: usize, b: usize| {
+            let (a, b) = (sets.find(a as u32), sets.find(b as u32));
+            // Between those that name them: a long row of near points is not one point.
+            if self.grid[a as usize].distance(self.grid[b as usize]) < NEAR {
+                sets.join(a, b);
+            }
+        };
+        for ring in 0..rings {
+            for side in 0..sides {
+                join(ring * sides + side, ring * sides + (side + 1) % sides);
+            }
+        }
+        for ring in 0..rings {
+            for side in 0..sides {
+                join(ring * sides + side, (ring + 1) % rings * sides + side);
+            }
+        }
+        (0..self.grid.len() as u32)
+            .map(|at| sets.find(at))
+            .collect()
+    }
+
+    /// 1 when the outside is where the rings turn anticlockwise seen from the last one, -1 when it
+    /// is the other side. An open end is closed for that.
+    fn outside(&self) -> Result<f64, Refusal> {
+        let (rings, sides) = (self.rings(), self.sides());
+        let centre = caps::middle(self.grid.iter().copied());
+        let (mut volume, mut area) = (0.0, 0.0);
+        let mut add = |a: DVec3, b: DVec3, c: DVec3| {
+            let (a, b, c) = (a - centre, b - centre, c - centre);
+            volume += a.dot(b.cross(c));
+            area += (b - a).cross(c - a).length();
+        };
+        for ring in 0..rings - 1 {
+            let (low, high) = (self.ring(ring), self.ring(ring + 1));
+            for side in 0..sides {
+                let next = (side + 1) % sides;
+                add(low[side], low[next], high[next]);
+                add(low[side], high[next], high[side]);
+            }
+        }
+        let (first, last) = (self.ring(0), self.ring(rings - 1));
+        let middles = [first, last].map(|ring| caps::middle(ring.iter().copied()));
+        for side in 0..sides {
+            let next = (side + 1) % sides;
+            add(first[next], first[side], middles[0]);
+            add(last[side], last[next], middles[1]);
+        }
+        let far = self.grid.iter().map(|p| p.distance(centre));
+        let far = far.fold(0.0, f64::max);
+        if volume.abs() <= 1e-9 * area * far {
+            return Err(Refusal::new(
+                "it has no thickness, so nothing says which side is its outside",
+            ));
+        }
+        Ok(volume.signum())
+    }
+
+    pub fn dress(self) -> Result<Geometry, Refusal> {
+        let outside = self.outside()?;
+        let one = self.welded();
+        let mut dressing = Dressing {
+            points: self.grid.clone(),
+            one,
+            outside,
+            spots: Vec::new(),
+            faces: Vec::with_capacity(self.grid.len() * 2),
+            skin: &self,
+        };
+        dressing.make_faces();
+        if dressing.faces.is_empty() {
+            return Err(Refusal::new("its points are too near to each other"));
+        }
+        let (vertices, triangles) = dressing.finish();
+        Ok(Geometry {
+            vertices,
+            triangles,
+            skin: self,
+        })
+    }
+}
+
+/// A plane that a picture is laid on.
+struct Plane {
+    right: DVec3,
+    down: DVec3,
+}
+
+impl Plane {
+    /// Seen from where `normal` points to. The right of the picture is as near as it can be to +X, or
+    /// to the right of who looks at that side.
+    fn facing(normal: DVec3) -> Self {
+        let normal = normal.normalize_or(DVec3::Y);
+        let wanted = if normal.x.abs() < 0.9 {
+            DVec3::X
+        } else {
+            DVec3::NEG_Z * normal.x.signum()
+        };
+        let right = (wanted - normal * wanted.dot(normal)).normalize();
+        Self {
+            right,
+            down: right.cross(normal),
+        }
+    }
+
+    fn lay(&self, step: DVec3) -> DVec2 {
+        DVec2::new(step.dot(self.right), step.dot(self.down))
+    }
+
+    /// The same, as long on the picture as it is on the shape.
+    fn unroll(&self, step: DVec3) -> DVec2 {
+        let (laid, length) = (self.lay(step), step.length());
+        if laid.length() > 0.3 * length {
+            laid * (length / laid.length())
+        } else {
+            laid
+        }
+    }
+}
+
+struct Dressing<'a> {
+    skin: &'a Skin,
+    /// Those of the rings, then the middles of the ends.
+    points: Vec<DVec3>,
+    one: Vec<u32>,
+    outside: f64,
+    spots: Vec<Spot>,
+    faces: Vec<Face>,
+}
+
+/// A corner of a face: its point and its spot.
+type Corner = (usize, usize);
+
+impl Dressing<'_> {
+    fn at(&self, ring: usize, side: usize) -> usize {
+        let sides = self.skin.sides();
+        ring * sides + side % sides
+    }
+
+    fn make_faces(&mut self) {
+        let (rings, sides) = (self.skin.rings(), self.skin.sides());
+        let mut ends_of_runs = [None, None];
+        for run in self.runs() {
+            let end = self.lay(&run);
+            if let Some(end) = end {
+                let ring = if end == 0 { run.first } else { run.last };
+                ends_of_runs[end] = Some(self.spot(&run, ring, 0));
+            }
+            for ring in run.first..run.last {
+                for side in 0..sides {
+                    let corner = |ring: usize, side: usize| {
+                        (self.at(ring, side), self.spot(&run, ring, side))
+                    };
+                    let quad = [
+                        corner(ring, side),
+                        corner(ring, side + 1),
+                        corner(ring + 1, side + 1),
+                        corner(ring + 1, side),
+                    ];
+                    let round = [
+                        self.skin.round_rings[ring],
+                        self.skin.round_sides[(side + 1) % sides],
+                        self.skin.round_rings[ring + 1],
+                        self.skin.round_sides[side],
+                    ];
+                    self.add_quad(quad, round);
+                }
+            }
+        }
+        for (end, ring) in [(0, 0), (1, rings - 1)] {
+            self.add_end(end, ring, ends_of_runs[end]);
+        }
+    }
+
+    /// The rings, cut where the picture has to be laid otherwise.
+    fn runs(&self) -> Vec<Run> {
+        let (rings, sides) = (self.skin.rings(), self.skin.sides());
+        let perimeter = |ring: usize| -> f64 {
+            let ring = self.skin.ring(ring);
+            let next = ring.iter().cycle().skip(1);
+            ring.iter().zip(next).map(|(p, q)| p.distance(*q)).sum()
+        };
+        let perimeters: Vec<f64> = (0..rings).map(perimeter).collect();
+        let mut runs: Vec<Run> = Vec::new();
+        let mut base = 0;
+        for ring in 0..rings - 1 {
+            // Around a circle that closes in by 1, the way round loses 2 pi.
+            let more = perimeters[ring + 1] - perimeters[ring];
+            let is_flat = more.abs() > TAU * FLAT * self.length(ring);
+            let grows = is_flat.then_some(more > 0.0);
+            match runs.last_mut() {
+                Some(run) if run.grows == grows => run.last = ring + 1,
+                _ => runs.push(Run {
+                    first: ring,
+                    last: ring + 1,
+                    grows,
+                    base: 0,
+                }),
+            }
+        }
+        for run in &mut runs {
+            run.base = base;
+            base += (run.last - run.first + 1) * (sides + 1);
+        }
+        runs
+    }
+
+    /// The mean way from a ring to the next.
+    fn length(&self, ring: usize) -> f64 {
+        let pairs = self.skin.ring(ring).iter().zip(self.skin.ring(ring + 1));
+        pairs.map(|(p, q)| p.distance(*q)).sum::<f64>() / self.skin.sides() as f64
+    }
+
+    fn spot(&self, run: &Run, ring: usize, side: usize) -> usize {
+        let sides = self.skin.sides();
+        // Laid flat, the last point is the first one. Round the shape, it is a whole turn further.
+        let side = if run.grows.is_some() {
+            side % sides
+        } else {
+            side
+        };
+        run.base + (ring - run.first) * (sides + 1) + side
+    }
+
+    /// Gives a run its place on the picture. The end that is laid with it, if any.
+    fn lay(&mut self, run: &Run) -> Option<usize> {
+        let Some(grows) = run.grows else {
+            self.wrap(run);
+            return None;
+        };
+        let (rings, sides) = (self.skin.rings(), self.skin.sides());
+        // From the smallest ring outwards.
+        let (inner, end) = if grows { (run.first, 0) } else { (run.last, 1) };
+        let is_closed = !matches!(self.skin.ends[end], End::Open);
+        let end = (inner == end * (rings - 1) && is_closed).then_some(end);
+
+        let mut normal = DVec3::ZERO;
+        for ring in run.first..run.last {
+            let (low, high) = (self.skin.ring(ring), self.skin.ring(ring + 1));
+            for side in 0..sides {
+                let next = (side + 1) % sides;
+                normal += (high[next] - low[side]).cross(high[side] - low[next]);
+            }
+        }
+        normal *= self.outside;
+        let seed = self.skin.ring(inner);
+        let mut middle = caps::middle(seed.iter().copied());
+        let mut is_fan = false;
+        if let Some(end) = end {
+            normal += self.area_of_end(end);
+            if let End::Fan(centre) = self.skin.ends[end] {
+                (middle, is_fan) = (centre, true);
+            }
+        }
+        let plane = Plane::facing(normal);
+        let from_middle = |&p: &DVec3| match is_fan {
+            true => plane.unroll(p - middle),
+            false => plane.lay(p - middle),
+        };
+        let mut laid: Vec<DVec2> = seed.iter().map(from_middle).collect();
+        let count = (run.last - run.first + 1) * (sides + 1);
+        let nowhere = Spot {
+            uv: DVec2::ZERO,
+            around: 0.0,
+        };
+        self.spots.resize(run.base + count, nowhere);
+        let mut before = inner;
+        for step in 0..=run.last - run.first {
+            let ring = if grows { inner + step } else { inner - step };
+            let ways = self.skin.ring(before).iter().zip(self.skin.ring(ring));
+            for (side, (uv, (from, to))) in laid.iter_mut().zip(ways).enumerate() {
+                *uv += plane.unroll(*to - *from);
+                let spot = self.spot(run, ring, side);
+                self.spots[spot].uv = *uv;
+            }
+            before = ring;
+        }
+        end
+    }
+
+    /// Lays the picture round the shape, up along it.
+    fn wrap(&mut self, run: &Run) {
+        let sides = self.skin.sides();
+        let lengths: Vec<f64> = (run.first..run.last).map(|r| self.length(r)).collect();
+        // One place for each side on all the rings, or the picture would lean: the mean one.
+        let mut ways = vec![0.0; sides];
+        let mut weights = 0.0;
+        for ring in run.first..=run.last {
+            let at = ring - run.first;
+            let before = at.checked_sub(1).map_or(0.0, |before| lengths[before]);
+            let weight = before + lengths.get(at).copied().unwrap_or(0.0) + 1e-12;
+            weights += weight;
+            let ring = self.skin.ring(ring);
+            let next = ring.iter().cycle().skip(1);
+            for (way, (p, q)) in ways.iter_mut().zip(ring.iter().zip(next)) {
+                *way += weight * p.distance(*q);
+            }
+        }
+        let around = ways.iter().sum::<f64>() / weights;
+        let mut v = 0.0;
+        for ring in run.first..=run.last {
+            let mut u = 0.0;
+            for side in 0..=sides {
+                let uv = DVec2::new(u * self.outside, v);
+                self.spots.push(Spot { uv, around });
+                u += ways.get(side).copied().unwrap_or(0.0) / weights;
+            }
+            // V goes down.
+            v -= lengths.get(ring - run.first).copied().unwrap_or(0.0);
+        }
+    }
+
+    /// Out of the shape, as long as twice the area.
+    fn area_of_end(&self, end: usize) -> DVec3 {
+        let (ring, way) = if end == 0 {
+            (0, -1.0)
+        } else {
+            (self.skin.rings() - 1, 1.0)
+        };
+        let ring = self.skin.ring(ring);
+        caps::area(ring, caps::middle(ring.iter().copied())) * way * self.outside
+    }
+
+    /// `laid` is the first spot of its ring when the rings beside it are laid with it.
+    fn add_end(&mut self, end: usize, ring: usize, laid: Option<usize>) {
+        let skin = self.skin;
+        let sides = skin.sides();
+        let closing = &skin.ends[end];
+        if matches!(closing, End::Open) {
+            return;
+        }
+        let points = skin.ring(ring);
+        let (middle, is_fan) = match closing {
+            End::Fan(centre) => (*centre, true),
+            _ => (caps::middle(points.iter().copied()), false),
+        };
+        let first = laid.unwrap_or_else(|| {
+            let plane = Plane::facing(self.area_of_end(end));
+            let first = self.spots.len();
+            for &p in points {
+                let step = p - middle;
+                let uv = if is_fan {
+                    plane.unroll(step)
+                } else {
+                    plane.lay(step)
+                };
+                self.spots.push(Spot { uv, around: 0.0 });
+            }
+            first
+        });
+        let corner = |side: usize| (self.at(ring, side), first + side % sides);
+        let round = skin.round_rings[ring];
+        // The first end is seen from the other side.
+        let turned = |[a, b, c]: [Corner; 3]| if end == 0 { [b, a, c] } else { [a, b, c] };
+        let mut made: Vec<([Corner; 3], [bool; 3])> = Vec::new();
+        match closing {
+            End::Open => {}
+            End::Fan(centre) => {
+                let point = self.points.len();
+                self.points.push(*centre);
+                self.one.push(point as u32);
+                let spot = self.spots.len();
+                self.spots.push(Spot {
+                    uv: DVec2::ZERO,
+                    around: 0.0,
+                });
+                let corner = |side: usize| (ring * sides + side % sides, first + side % sides);
+                for side in 0..sides {
+                    let triangle = [corner(side), corner(side + 1), (point, spot)];
+                    made.push((turned(triangle), [round, false, false]));
+                }
+            }
+            End::Cut(triangles) => {
+                for triangle in triangles {
+                    let triangle = triangle.map(|side| corner(side as usize));
+                    // A side between two points of the ring that are not beside each other is in the
+                    // end, which is flat.
+                    made.push((turned(triangle), [round; 3]));
+                }
+            }
+        }
+        for (corners, round) in made {
+            self.add(corners, round);
+        }
+    }
+
+    /// Its corners in order, and whether the side from each to the next is round.
+    fn add_quad(&mut self, [a, b, c, d]: [Corner; 4], [ab, bc, cd, da]: [bool; 4]) {
+        let [pa, pb, pc, pd] = [a, b, c, d].map(|(point, _)| self.points[point]);
+        // The shortest way across, and the same one when both are as long.
+        let is_other = pb.distance(pd) < pa.distance(pc) - 1e-9;
+        let first = self.faces.len();
+        if is_other {
+            self.add([a, b, d], [ab, false, da]);
+            self.add([b, c, d], [bc, cd, false]);
+        } else {
+            self.add([a, b, c], [ab, bc, false]);
+            self.add([a, c, d], [false, cd, da]);
+        }
+        if let [one, other] = &mut self.faces[first..]
+            && is_smooth(one.area, other.area)
+        {
+            // Whatever the way across, each corner weighs the same.
+            let whole = one.area + other.area;
+            (one.area, other.area) = (whole, whole);
+            other.is_half = true;
+        }
+    }
+
+    fn add(&mut self, corners: [Corner; 3], round: [bool; 3]) {
+        let points = corners.map(|(point, _)| self.one[point]);
+        if points[0] == points[1] || points[1] == points[2] || points[2] == points[0] {
+            return;
+        }
+        let [a, b, c] = points.map(|point| self.points[point as usize]);
+        let mut face = Face {
+            points,
+            spots: corners.map(|(_, spot)| spot as u32),
+            round,
+            area: (b - a).cross(c - a) * self.outside,
+            is_half: false,
+        };
+        if self.outside < 0.0 {
+            face.points.swap(1, 2);
+            face.spots.swap(1, 2);
+            face.round.swap(0, 2);
+        }
+        self.faces.push(face);
+    }
+
+    /// The normals, then one vertex for each point that differs by its normal or its spot.
+    fn finish(self) -> (Vec<Vertex>, Vec<[u32; 3]>) {
+        let groups = self.smooth_corners();
+        let mut normals = vec![DVec3::ZERO; groups.len()];
+        for (index, face) in self.faces.iter().enumerate() {
+            for corner in 0..3 {
+                let group = groups[index * 3 + corner];
+                // Both halves of a quad say the same.
+                let is_told =
+                    face.is_half && (0..3).any(|corner| groups[(index - 1) * 3 + corner] == group);
+                if !is_told {
+                    normals[group as usize] += face.area;
+                }
+            }
+        }
+        let mut vertices = Vec::new();
+        let mut known: HashMap<(u32, u32), u32> = HashMap::with_capacity(self.points.len());
+        let mut triangles = Vec::with_capacity(self.faces.len());
+        for (index, face) in self.faces.iter().enumerate() {
+            triangles.push([0, 1, 2].map(|corner| {
+                let (group, spot) = (groups[index * 3 + corner], face.spots[corner]);
+                match known.entry((group, spot)) {
+                    Entry::Occupied(known) => *known.get(),
+                    Entry::Vacant(new) => {
+                        let Spot { uv, around } = self.spots[spot as usize];
+                        vertices.push(Vertex {
+                            place: self.points[face.points[corner] as usize],
+                            normal: normals[group as usize].normalize_or(DVec3::Y),
+                            uv,
+                            around,
+                        });
+                        *new.insert(vertices.len() as u32 - 1)
+                    }
+                }
+            }));
+        }
+        (vertices, triangles)
+    }
+
+    /// For each corner of each face, the first of those that share its normal: they are around one
+    /// point, and one goes from a face to the next without an edge.
+    fn smooth_corners(&self) -> Vec<u32> {
+        let mut sides: Vec<(u32, u32, u32)> = Vec::with_capacity(self.faces.len() * 3);
+        for (index, face) in (0_u32..).zip(&self.faces) {
+            for side in 0..3 {
+                let (p, q) = (face.points[side], face.points[(side + 1) % 3]);
+                sides.push((p.min(q), p.max(q), index * 3 + side as u32));
+            }
+        }
+        sides.sort_unstable();
+        let mut sets = Sets::new(self.faces.len() * 3);
+        for pair in sides.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+            // Where more than two faces meet, nothing says which one goes on.
+            let &[(p, q, one), (_, _, other)] = pair else {
+                continue;
+            };
+            let [a, b] = [one, other].map(|side| &self.faces[side as usize / 3]);
+            let round = a.round[one as usize % 3] || b.round[other as usize % 3];
+            if !round && !is_smooth(a.area, b.area) {
+                continue;
+            }
+            for point in [p, q] {
+                let corner = |face: u32| {
+                    let points = &self.faces[face as usize].points;
+                    let corner = points.iter().position(|&other| other == point);
+                    face * 3 + corner.unwrap_or(0) as u32
+                };
+                sets.join(corner(one / 3), corner(other / 3));
+            }
+        }
+        let count = self.faces.len() as u32 * 3;
+        (0..count).map(|corner| sets.find(corner)).collect()
+    }
+}
+
+/// Whether two faces turn by less than 40 degrees. Not when one has no area: it has no direction.
+fn is_smooth(a: DVec3, b: DVec3) -> bool {
+    a.normalize_or_zero().dot(b.normalize_or_zero()) > SMOOTH
+}
