@@ -721,6 +721,9 @@ fn what_a_step_changes_is_chosen(cx: &mut TestAppContext) {
     let (_, view, mut cx) = open_boxes(cx);
     click_at(ON_LEFT, Modifiers::none(), &mut cx);
     click("part-metal-track", &mut cx);
+    // High enough for the whole list: no picture is looked at here.
+    cx.simulate_resize(around(1200.0, 700.0));
+    settle(&mut cx);
     click_row(RIGHT, &mut cx);
     click_id("part-undo", &mut cx);
     assert_eq!(chosen(&view, &cx), [LEFT_WOOD]);
