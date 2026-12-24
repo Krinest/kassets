@@ -59,11 +59,15 @@ pub fn some_of<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
 
 /// A file as it is typed in a shell, from its name without `.toml`.
 pub fn word(file: &str) -> String {
-    let file = format!("{file}{ENDING}");
-    let is_plain = |c: char| c.is_alphanumeric() || matches!(c, '.' | '_' | '-');
-    if file.chars().all(is_plain) {
-        file
+    typed(&format!("{file}{ENDING}"))
+}
+
+/// A text as it is typed in a shell.
+pub fn typed(text: &str) -> String {
+    let is_plain = |c: char| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '/');
+    if text.chars().all(is_plain) {
+        text.to_owned()
     } else {
-        format!("'{}'", file.replace('\'', r"'\''"))
+        format!("'{}'", text.replace('\'', r"'\''"))
     }
 }
