@@ -320,4 +320,21 @@ impl Changes {
             self.by_target.insert(target, whole);
         }
     }
+
+    /// The same, for whoever opens the folder `to`, when the paths of the pictures go from the
+    /// folder `from`. Both are whole.
+    pub(crate) fn rebased(&self, from: &str, to: &str) -> Self {
+        let mut changes = self.clone();
+        if from != to {
+            for whole in changes.by_target.values_mut() {
+                let of_layers = whole.layers.list.iter_mut().map(|it| &mut it.settings);
+                for settings in of_layers.chain([&mut whole.settings]) {
+                    if let Some(Said::To(worn)) = &mut settings.texture {
+                        *worn = worn.rebased(from, to);
+                    }
+                }
+            }
+        }
+        changes
+    }
 }

@@ -26,6 +26,7 @@ means a file that is broken, or made to do harm.
 | A picture kept in the cache | 4 MiB for its file, and the one size that is written, known before it is decoded | See [thumbnails](thumbnails.md) |
 | Paths of the parts, in what `inspect` gives | 16 MiB | A name counts for each part under it |
 | The text of the [changes](changes.md) of a model | 8 MiB, and 200 values inside each other | Some forty thousand changes. It may take a hundred times more once parsed, by estimate |
+| What is read of a file of a [trial](changes.md#where-a-trial-is-kept) to list its model | 64 KiB | Far more than the longest path. A kibibyte is enough for most |
 
 `Limits` holds those that a caller can change.
 

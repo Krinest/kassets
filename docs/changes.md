@@ -1,8 +1,8 @@
 # The changes of a model
 
 What is changed on a model is kept as the differences from the model as it was opened, and nothing
-else. This is their form as text, which a person can read and correct. Which file holds it is said
-where that file is.
+else. This is their form as text, which a person can read and correct. A trial has a
+file of its own: see [below](#where-a-trial-is-kept).
 
 ```toml
 version = 1
@@ -175,3 +175,31 @@ What changes nothing is not kept: a setting back at what the model says leaves n
 - `version` is raised when something known changes its meaning, and only then. A text of a later
   version is not read, so that it is not written over. Without a version, it is the first one.
 - More than 8 MiB is refused, when it is read and when it is written.
+
+## Where a trial is kept
+
+A trial that is not finished is in the state folder of the user, `kassets/trials/`, in a file for each
+model that has one. It is not in the project, and the model is not touched. The history of the
+gestures is not kept. Two lines are added to the form above:
+
+```toml
+version = 1
+model = "/srv/furniture/seats/chair.glb"
+folder = "/srv/furniture"
+```
+
+- **`model` is the real path of the model.** The name of the file is a number made from it (FNV-1a, 64
+  bits). A model that is moved or renamed does not find its trial again, but the file stays: a trial
+  is only removed by the one who takes its changes back.
+- **`folder` is the folder the paths of the textures go from**: the one that was opened at the first
+  change. It stays when the model is changed from another one, for the paths that are not known here.
+  Whatever folder is opened, the picture is the same: inside when it is under that folder, from
+  elsewhere when it is not.
+- **A model without a change has no file**, unless there is something not known in it.
+- **It is written in one step**: after a crash or on a full disk, the file is the one of before or the
+  new one.
+- **One that is not understood is set aside**, beside, as `….toml.damaged`, and it is said once. So is
+  one without `model` or `folder`. One of a later version, or of another model, is left as it is, and
+  the changes made meanwhile are not kept.
+- **Two windows on one model**: the second to write is told that the file is not the one it read. It
+  takes the other, or writes its own over it.

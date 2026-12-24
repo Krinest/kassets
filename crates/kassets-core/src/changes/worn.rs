@@ -81,6 +81,24 @@ impl TextureFile {
         }
         Ok(real)
     }
+
+    /// The same picture for whoever opens the folder `to`, when the path goes from the folder
+    /// `from`. Both are whole. The disk is only asked whether a link leads out of the folder.
+    fn rebased(&self, from: &str, to: &str) -> Self {
+        let whole = if self.is_elsewhere {
+            self.path.clone()
+        } else {
+            format!("{}/{}", from.trim_end_matches('/'), self.path)
+        };
+        // One that is not there any more is where its path says.
+        let leaves = || fs::canonicalize(&whole).is_ok_and(|real| !real.starts_with(to));
+        let inside = Path::new(&whole).strip_prefix(to).ok();
+        let inside = inside.and_then(Self::inside).filter(|_| !leaves());
+        inside.unwrap_or(Self {
+            path: whole,
+            is_elsewhere: true,
+        })
+    }
 }
 
 fn is_picture(path: &Path) -> bool {
@@ -113,6 +131,13 @@ impl Worn {
         let files = sisters::beside(file).into_iter();
         let files = files.map(|(role, file)| Some((role, TextureFile::chosen(folder, &file)?)));
         Self::new(files.collect::<Option<_>>()?)
+    }
+
+    /// See [`Changes::rebased`](super::Changes::rebased).
+    pub(super) fn rebased(&self, from: &str, to: &str) -> Self {
+        let files = self.0.iter();
+        let files = files.map(|(role, file)| (*role, file.rebased(from, to)));
+        Self(Arc::new(files.collect()))
     }
 
     pub fn files(&self) -> &BTreeMap<Role, TextureFile> {
