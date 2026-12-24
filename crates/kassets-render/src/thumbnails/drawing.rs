@@ -5,7 +5,7 @@
 //! an image of the interface from being late:
 //!
 //! - the card takes what it is given in order, so it is given small pieces, one at a time
-//!   ([`Renderer::behind`]);
+//!   ([`crate::Uploader`]);
 //! - wgpu may be used by several threads, but holds a lock while a thread waits for the card, and
 //!   showing an image needs that lock: nothing here waits in wgpu ([`crate::gpu::until`]).
 
@@ -32,7 +32,7 @@ pub(super) type Device = Arc<Mutex<Option<(wgpu::Device, wgpu::Queue)>>>;
 pub(super) struct Drawing {
     limits: Limits,
     device: Device,
-    /// It holds some 100 MB of the card: only while there is something to draw.
+    /// It holds memory of the card: only while there is something to draw.
     renderer: Option<(wgpu::Device, Renderer)>,
 }
 
@@ -76,7 +76,13 @@ impl Drawing {
         catch_unwind(AssertUnwindSafe(answers)).is_ok_and(|answer| answer.unwrap_or(false))
     }
 
-    fn draw(&mut self, prepared: &Prepared, request: &Request) -> Result<Picture, Error> {
+    /// None when `go_on` said no on the way.
+    fn draw(
+        &mut self,
+        prepared: &Prepared,
+        request: &Request,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Option<Picture>, Error> {
         let Some((device, queue)) = self.given() else {
             return Err(Error::Device("there is none now".to_owned()));
         };
@@ -87,12 +93,15 @@ impl Drawing {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let drawn = (|| {
             if self.renderer.is_none() {
-                let renderer = Renderer::new(&device, &queue, COLOR_FORMAT)?.behind();
+                let renderer = Renderer::new(&device, &queue, COLOR_FORMAT)?;
                 self.renderer = Some((device.clone(), renderer));
             }
             let (_, renderer) = self.renderer.as_mut().expect("it was just made");
-            let scene = renderer.upload(prepared)?;
-            renderer.picture(&scene, request)
+            let uploader = renderer.uploader();
+            let Some(scene) = uploader.upload(prepared, request.light, go_on) else {
+                return Ok(None);
+            };
+            renderer.picture(&scene?, request).map(Some)
         })();
         let wrong = pollster::block_on(scope.pop());
         // The model is no longer used: its memory is given back now, not with the next one.
@@ -154,9 +163,10 @@ impl Maker for Drawing {
         let camera = Camera::named(View::ThreeQuarters, &bounds, aspect);
         let request = Request::new(camera, WIDTH, HEIGHT);
         // wgpu panics when it asks a device that was just lost whether it is done.
-        let drawn = catch_unwind(AssertUnwindSafe(|| self.draw(&prepared, &request)));
+        let drawn = catch_unwind(AssertUnwindSafe(|| self.draw(&prepared, &request, go_on)));
         let what = match drawn {
-            Ok(Ok(picture)) => {
+            Ok(Ok(None)) => return Made::GivenUp,
+            Ok(Ok(Some(picture))) => {
                 return Made::Right(Thumbnail::Picture(Arc::new(picture)), sources);
             }
             Ok(Err(error)) => error.to_string(),

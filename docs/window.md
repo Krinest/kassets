@@ -9,6 +9,17 @@
 
 The list has the keyboard when a folder opens, and Tab goes from it to the picture.
 
+The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
+the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
+ready in time are seen on the way, and the others are given up.
+
+A model that cannot be read has a page in place of its picture: which file, where in it, why, and what
+to do about it. Its mark in the list stays while the folder is open, until it is read.
+
+A model without some of its textures is shown with a grey checker in their place, and marked in the
+list too. A notice over the picture unfolds to the paths that were looked for, and to what else there
+is to know of the model.
+
 ## The picture
 
 What is done on the picture of a model. The keys work from the picture, its bar and the list, which
@@ -22,6 +33,8 @@ keeps those above for itself.
 | Turn the light | Drag with Ctrl | L, Shift L |
 | Centre: the whole model, from the same side | Double click | 0 |
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
+| Eye level, or back to where the camera was | The bar | E |
+| Sizes, with something of a known size beside the model | The bar | S |
 
 A named view is the one of `ka render --view`, for the shape the picture has: it is framed again when
 the window changes size. Once the model is turned, moved or brought closer by hand, no view is chosen
@@ -29,4 +42,50 @@ and the camera keeps its distance.
 
 The camera never goes under the ground, which is at the lowest point of the model.
 
+## Eye level
+
+The model as someone sees it: from 1.6 m above its ground and 3 m away, with a field of view of 60°.
+The bar unfolds these three numbers. The mouse and the keys hold them too, around the model, whose
+middle is always looked at:
+
+| | Mouse | Keys |
+|---|---|---|
+| Around the model | Drag to the side | ← → |
+| Height of the eyes | Drag up and down | ↑ ↓ |
+| Distance on the ground | Wheel | + − |
+
+The numbers stay when the model changes: a small object looks small. Move, Centre and the view from
+the top have no meaning there and do nothing. Leaving comes back to where the camera was.
+
+`ka render --view eye-level`, given the three numbers of the bar as `--eye-height`, `--distance` and
+`--fov`, makes the same picture, from three quarters.
+
+What is typed in a field is for that field: the keys of the picture come back once the picture is
+clicked. A number out of its limits is brought back to them: 0.1 to 10 m, 0.3 to 100 m, 10 to 120°.
+
+## Sizes
+
+The width, the depth and the height of the model, those of `ka inspect`, on the sides that face the
+camera. A line too short to be read, or a side that is seen from its end, has none.
+
+Someone of 1.75 m stands beside the model, or a drink can of 11.5 cm when the model is under 50 cm.
+It is not a part of the model: it is not in its sizes nor in its triangles. The camera steps back
+for both to be seen, but not at eye level, where the numbers hold it.
+
+The figure is made in the background like the model, and comes with it when another one is chosen.
+
+The lines and the figure are of the window: `ka render` makes the picture of the model alone.
+
+## Keyboards
+
 The digits of a French keyboard work without Shift, but for 6, whose key is the minus.
+
+## The times
+
+With `KASSETS_TIMES=1` in the environment, the window writes on the error output:
+
+- `picture: 1960 x 1508 in 4.10 ms, 0.60 of them in the interface`: a picture of the model, once the
+  card has drawn it, and the part of that time that the thread of the window gave to it;
+- `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
+  first picture, the longest time during which the window could not have answered. What is only spent
+  to measure is left out.

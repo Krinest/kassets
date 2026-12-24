@@ -2,12 +2,16 @@
 //! them.
 
 mod bar;
+mod beat;
+mod card;
 mod controls;
 mod library;
 mod list;
 mod pose;
 mod rows;
+mod said;
 mod shared;
+mod sizes;
 #[cfg(test)]
 mod tests;
 mod view;

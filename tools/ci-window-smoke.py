@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Opens the real window in a compositor without a screen, on a folder of models, chooses another one
-with a key, moves it with a false mouse and a false keyboard, and closes it. Then opens it again on
-what it has to say without a folder. On CI only: it never runs on a machine with a screen.
+with a key, moves it with a false mouse and a false keyboard, shows its sizes and what it looks like
+from eye level, and closes it. Then opens it again on what it has to say without a folder. On CI
+only: it never runs on a machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
 """
 
+import base64
 import json
 import os
 import pathlib
@@ -187,6 +189,7 @@ def turn(binary, folder, home, environment, sway):
         drawn = len(window.drawn())
         window.key("Down")
         window.key("End")
+        subprocess.check_call(["grim", folder / "loading.png"], env=environment)
         until("another picture", 60, lambda: len(window.drawn()) > drawn)
         second = window.model("next")
         changed = difference(first, second, COLUMN + 1)
@@ -230,10 +233,34 @@ def turn(binary, folder, home, environment, sway):
         if near < 1.2 * far:
             fail("the wheel does not come closer")
 
-    # Twice the pixels for each length, as on a dense screen. Without a folder given, the last one
-    # opens again.
+        window.key("1")
+        alone = window.shot("three-quarters")
+        window.key("s")
+        sizes = window.shot("sizes")
+        window.is_idle()
+        changed = difference(alone, sizes, COLUMN + 1)
+        print(f"with the sizes: {changed:.1%} of the picture changed")
+        if changed < 0.05:
+            fail("the key does not show the sizes")
+        window.key("e")
+        window.shot("eye-level")
+        # The three fields take the height of a bar from the picture.
+        size = f" {WIDTH - COLUMN} x {HEIGHT - 2 * BAR} "
+        if size not in window.drawn()[-1]:
+            fail(f"the fields of the eye level are not there: {window.drawn()[-1]}")
+
+    # A box under 50 cm, which stands beside a can.
+    small = pathlib.Path(home, "small")
+    small.mkdir()
+    box(small / "box.gltf", 0.24, 0.16, 0.12)
+    with Kassets(binary, folder, environment, small) as window:
+        window.model("small")
+        window.key("s")
+        window.shot("sizes-can")
+
+    # Twice the pixels for each length, as on a dense screen.
     screen(environment, WIDTH * 2, HEIGHT * 2, 2)
-    with Kassets(binary, folder, environment) as window:
+    with Kassets(binary, folder, environment, MODELS) as window:
         window.model("scale-2", 2)
         # As many pixels as the screen has: with those of the interface, it would be blurred.
         drawn = window.drawn()
@@ -242,7 +269,7 @@ def turn(binary, folder, home, environment, sway):
             fail(f"the model is not drawn in the pixels of the screen,{size}: {drawn[-1:]}")
     screen(environment, WIDTH, HEIGHT, 1)
 
-    # In the light theme of a desktop.
+    # In the light theme of a desktop. Without a folder given, the last one opens again.
     colors = pathlib.Path(home, "omarchy/current/theme/colors.toml")
     colors.parent.mkdir(parents=True)
     colors.write_text(LIGHT)
@@ -259,10 +286,119 @@ def turn(binary, folder, home, environment, sway):
         screen(environment, WIDTH, HEIGHT, 1)
         write(system)
 
+    # What is said of a model that is not whole, then of one that cannot be read.
+    broken = pathlib.Path(home, "broken")
+    incomplete(broken)
+    whole = (MODELS / "demo/chair_simple.glb").read_bytes()
+    (broken / "seats").mkdir()
+    (broken / "seats/stool.glb").write_bytes(whole[: len(whole) // 2])
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, broken) as window:
+        until("the plate", 60, window.drawn)
+        window.shot("missing")
+        window.key("Down")
+        window.shot("unreadable")
+        window.is_idle()
+        window.key("Up")
+        # The notice, which unfolds.
+        mouse.move(COLUMN + 60, 28)
+        mouse.left(1)
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot("missing-unfolded")
+
     state.write_text('last_folder = "/media/disk/workshop"\n')
     mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment) as window:
         window.shot("gone")
+
+
+def incomplete(folder):
+    """Writes a model made for this: a plate whose two pictures are not there."""
+    folder.mkdir()
+    corners = [(-1, 0, 1), (1, 0, 1), (1, 1, -1), (-1, 1, -1)]
+    data = b"".join(struct.pack("<3f", *corner) for corner in corners)
+    data += struct.pack("<8f", 0, 1, 1, 1, 1, 0, 0, 0)
+    data += struct.pack("<6H", 0, 1, 2, 0, 2, 3)
+    (folder / "plate.bin").write_bytes(data)
+    surface = {"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 0}
+    material = {
+        "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
+        "normalTexture": {"index": 1},
+    }
+    document = {
+        "asset": {"version": "2.0"},
+        "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [surface]}],
+        "materials": [material],
+        "textures": [{"source": 0}, {"source": 1}],
+        "images": [{"uri": "maps/plate_color.png"}, {"uri": "maps/plate_normal.png"}],
+        "accessors": [
+            {
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": 4,
+                "type": "VEC3",
+                "min": [-1, 0, -1],
+                "max": [1, 1, 1],
+            },
+            {"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC2"},
+            {"bufferView": 2, "componentType": 5123, "count": 6, "type": "SCALAR"},
+        ],
+        "bufferViews": [
+            {"buffer": 0, "byteLength": 48},
+            {"buffer": 0, "byteOffset": 48, "byteLength": 32},
+            {"buffer": 0, "byteOffset": 80, "byteLength": 12},
+        ],
+        "buffers": [{"byteLength": len(data), "uri": "plate.bin"}],
+    }
+    (folder / "plate.gltf").write_text(json.dumps(document))
+
+
+def box(path, width, height, depth):
+    """Writes a blue box that stands on the ground."""
+    corners = [
+        (x * width / 2, y * height, z * depth / 2) for x in (-1, 1) for y in (0, 1) for z in (-1, 1)
+    ]
+    # Each side, its corners in turn as seen from outside.
+    sides = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    points = b"".join(struct.pack("<3f", *corners[at]) for side in sides for at in side)
+    faces = b"".join(
+        struct.pack("<3H", *(first + at for at in face))
+        for first in range(0, 24, 4)
+        for face in [(0, 1, 2), (0, 2, 3)]
+    )
+    content = base64.b64encode(points + faces).decode()
+    model = {
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0}]}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [0.05, 0.15, 0.4, 1]}}],
+        "accessors": [
+            {
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": 24,
+                "type": "VEC3",
+                "min": [-width / 2, 0, -depth / 2],
+                "max": [width / 2, height, depth / 2],
+            },
+            {"bufferView": 1, "componentType": 5123, "count": 36, "type": "SCALAR"},
+        ],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": len(points)},
+            {"buffer": 0, "byteOffset": len(points), "byteLength": len(faces)},
+        ],
+        "buffers": [
+            {
+                "byteLength": len(points) + len(faces),
+                "uri": f"data:application/octet-stream;base64,{content}",
+            }
+        ],
+    }
+    path.write_text(json.dumps(model))
 
 
 def write(system, *options):

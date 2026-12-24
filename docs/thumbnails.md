@@ -22,11 +22,13 @@ that is looked at is read. When a device is lost, what was asked for waits for t
 The thumbnails are drawn with the device of the window: a second one would cost its own memory for as
 long as the window is open. So that no image of the interface is late:
 
-- the card is given small pieces, four depth maps at most, each waited for before the next one;
+- the card is given small pieces, as for the model that is looked at, each waited for before the next
+  one;
 - nothing waits inside wgpu. It holds a lock while it waits, and showing an image needs that lock. The
   device is asked every millisecond instead.
 
-What drawing needs on the card, some 100 MB, is freed after ten seconds without a thumbnail to draw.
+A model leaves the card with its thumbnail. What all of them need there is freed after ten seconds
+without one to draw.
 
 ## Where they are kept
 
