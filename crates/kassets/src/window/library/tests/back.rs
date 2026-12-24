@@ -10,7 +10,7 @@ use crate::window::library::back::bounds;
 
 impl Bench {
     /// Closes the window at once, and does what the end of the process does.
-    fn close(self) -> TempDir {
+    pub(super) fn close(self) -> TempDir {
         let Self {
             library,
             mut cx,
@@ -54,7 +54,7 @@ impl Bench {
     }
 }
 
-fn kept(home: &TempDir, folder: &Path) -> Option<FolderState> {
+pub(super) fn kept(home: &TempDir, folder: &Path) -> Option<FolderState> {
     let root = fs::canonicalize(folder).unwrap();
     state::folder(&state_in(home), &root).unwrap()
 }

@@ -208,6 +208,9 @@ impl Library {
             cx.stop_propagation();
             return self.filing.opener.open(window, cx);
         }
+        if is_alone && pressed.key == "f" && self.turn_star(cx) {
+            return cx.stop_propagation();
+        }
         if self.column_key(event, window, cx) {
             return cx.stop_propagation();
         }

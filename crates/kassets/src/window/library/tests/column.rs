@@ -35,7 +35,7 @@ impl Bench {
     }
 
     /// Takes something with the mouse, and holds it.
-    fn lift(&mut self, id: &str) {
+    pub(super) fn lift(&mut self, id: &str) {
         let from = self.bounds(id).center();
         let (button, none) = (MouseButton::Left, Modifiers::none());
         self.cx.simulate_mouse_move(from, None, none);
@@ -55,7 +55,7 @@ impl Bench {
         at
     }
 
-    fn drop_on(&mut self, id: &str) {
+    pub(super) fn drop_on(&mut self, id: &str) {
         let at = self.hold_over(id);
         self.cx
             .simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
@@ -77,7 +77,7 @@ impl Bench {
     }
 }
 
-fn model(path: &Path) -> String {
+pub(super) fn model(path: &Path) -> String {
     format!("model-{}", path.display())
 }
 

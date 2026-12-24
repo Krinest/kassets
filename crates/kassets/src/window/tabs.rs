@@ -175,7 +175,7 @@ impl OpenTabs {
 }
 
 /// The last folders on the way to a file.
-fn end(file: &Path, length: usize) -> PathBuf {
+pub(super) fn end(file: &Path, length: usize) -> PathBuf {
     let folders: Vec<Component> = file
         .parent()
         .into_iter()

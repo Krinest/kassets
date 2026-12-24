@@ -210,7 +210,8 @@ impl Library {
         let picture =
             (self.pictures.as_mut()).map(|pictures| pictures.look(&row.place.path, width, now));
         // Those that are found come from everywhere.
-        let is_mixed = self.rows.query().is_some() && self.column_entry() == Entry::All;
+        let is_mixed = self.rows.query().is_some()
+            && matches!(self.column_entry(), Entry::All | Entry::Favourites);
         let shelf = &self.filing.shelf;
         let at = shelf.of().get(row.number).copied().flatten();
         let at = at.filter(|_| is_mixed);
