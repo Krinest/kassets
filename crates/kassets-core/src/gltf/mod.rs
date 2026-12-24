@@ -15,6 +15,7 @@ use percent_encoding::percent_decode_str;
 use self::data::{Data, Fail, data_uri};
 use self::json::{Root, TextureInfo};
 use crate::folder::{Folder, FolderError};
+use crate::glb::disk::GENERATOR;
 use crate::lfs;
 use crate::memory::Memory;
 use crate::model::{
@@ -548,7 +549,9 @@ impl Reader<'_> {
             let children = node.children.iter().rev();
             next.extend(children.map(|&child| (child, Some(part), depth + 1)));
         }
-        let parts = tree(raw).map_err(|part| {
+        // What shows nothing in a file of Kassets was a part when it was written.
+        let is_ours = root.asset.generator == GENERATOR;
+        let parts = tree(raw, is_ours).map_err(|part| {
             let what = "its place is not a number, or is far too large";
             Problem::damaged(format!("nodes[{}]", origin[part]), what)
         })?;
