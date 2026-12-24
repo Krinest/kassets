@@ -10,6 +10,7 @@ use tempfile::TempDir;
 
 use super::super::parts::Tree;
 use super::super::trials::{Change, Trials, Values, Way};
+use super::super::variants::Of;
 use super::parts::*;
 use super::*;
 
@@ -783,7 +784,7 @@ fn a_change_on_the_single_root_is_still_drawn(cx: &mut TestAppContext) {
     };
     view.update(&mut cx, |view, cx| {
         view.trials
-            .put(&"boxes.glb".into(), of([(root.clone(), tint)]));
+            .put(&Of::opened(&"boxes.glb".into()), of([(root.clone(), tint)]));
         cx.notify();
     });
     settle(&mut cx);
