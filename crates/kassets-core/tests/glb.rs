@@ -140,6 +140,10 @@ fn same_material(a: &Model, b: &Model, one: &Material, other: &Material) {
         ]
     };
     for (role, (x, y)) in maps(one).iter().zip(&maps(other)).enumerate() {
+        // What is multiplied by 0 says nothing, whatever it holds.
+        if role == 2 && one.metallic == 0.0 && x.is_none() {
+            continue;
+        }
         same_map(a, b, x, y, &format!("{name}, map {role}"));
     }
 }
@@ -460,13 +464,15 @@ fn the_validator_has_nothing_to_say() {
         assert!(env::var_os("CI").is_none(), "the validator is not there");
         return;
     };
-    // What it says of what a model holds and nothing uses, which is kept on purpose.
-    const KEPT: [&str; 5] = [
+    // Notes, not faults: what a model holds and nothing uses is kept on purpose, and pictures
+    // beside were asked for.
+    const KEPT: [&str; 6] = [
         "ACCESSOR_INDEX_TRIANGLE_DEGENERATE",
         "IMAGE_NPOT_DIMENSIONS",
         "MESH_PRIMITIVE_UNUSED_TEXCOORD",
         "UNUSED_MESH_TANGENT",
         "UNUSED_OBJECT",
+        "URI_GLB",
     ];
     for (name, model) in models() {
         for options in [INSIDE, BESIDE] {
