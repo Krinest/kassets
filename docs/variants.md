@@ -89,7 +89,8 @@ changes then say the copy.
 - Nothing removes them, as another branch may use them.
 
 A variant written by hand may name a picture from elsewhere. It is worn where it is, and copied the
-next time the variant is kept over.
+next time the variant is kept over. What is not known in a texture goes away when it is copied,
+as when another one is put in its place.
 
 ## How it is written
 
