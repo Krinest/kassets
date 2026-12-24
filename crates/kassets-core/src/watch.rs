@@ -44,6 +44,12 @@ pub struct Changes {
     pub removed: BTreeSet<PathBuf>,
     /// The `kassets.toml` of the project was written, or came, or went away: read the rules again.
     pub rules: bool,
+    /// A variant of the project was written, renamed or removed: list them again.
+    pub variants: bool,
+    /// The same for its views.
+    pub views: bool,
+    /// The pictures kept in the project for its variants came, changed or went away.
+    pub textures: bool,
     /// The watch has begun: what is listed from now on misses no change. Told once.
     pub began: bool,
     /// Some changes were lost: list the folder again.
@@ -87,6 +93,9 @@ impl Changes {
             }
         }
         self.rules |= later.rules;
+        self.variants |= later.variants;
+        self.views |= later.views;
+        self.textures |= later.textures;
         self.began |= later.began;
         self.list_again |= later.list_again;
         self.gone |= later.gone;

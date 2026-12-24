@@ -249,6 +249,200 @@ fn a_file_of_the_root_that_changes_is_seen_from_below() {
     assert_eq!(it.settle(), rules());
 }
 
+/// Watching a folder of a project that has these files: its root is over the opened folder.
+fn below(files: &[&str], opened: &str) -> (Watching, PathBuf) {
+    let mut it = Watching::over(files);
+    let root = it.root.clone();
+    it.root = root.join(opened);
+    fs::create_dir_all(&it.root).unwrap();
+    let folder = Folder::open(&it.root)
+        .unwrap()
+        .searching_at_most(100_000, 3);
+    let never = AtomicBool::new(false);
+    it.tree = Tree::start(folder, Settings::default(), it.clock, &never).unwrap();
+    assert!(it.tell(Duration::ZERO).unwrap().began);
+    (it, root)
+}
+
+/// As Kassets writes a file: beside, then renamed.
+fn save(path: &Path, what: &str) {
+    let beside = path.with_file_name(".being-written");
+    write(&beside, what);
+    fs::rename(beside, path).unwrap();
+}
+
+fn variants() -> Changes {
+    Changes {
+        variants: true,
+        ..Changes::default()
+    }
+}
+
+fn views() -> Changes {
+    Changes {
+        views: true,
+        ..Changes::default()
+    }
+}
+
+#[test]
+fn a_variant_written_by_another_is_told() {
+    let mut it = watching(&["kassets/variants/blue.toml", "chair.glb"]);
+    let folder = it.path("kassets/variants");
+    save(&folder.join("blue.toml"), "second");
+    assert_eq!(it.settle(), variants());
+    append(&folder.join("blue.toml"), "by hand");
+    assert_eq!(it.settle(), variants());
+    fs::rename(folder.join("blue.toml"), folder.join("teal.toml")).unwrap();
+    assert_eq!(it.settle(), variants());
+    fs::remove_file(folder.join("teal.toml")).unwrap();
+    assert_eq!(it.settle(), variants());
+
+    // What is no variant: another name, a hidden file, a folder inside, another project.
+    write(&folder.join("notes.txt"), "text");
+    write(&folder.join(".hidden.toml"), "hidden");
+    write(&folder.join("old/blue.toml"), "deeper");
+    write(&it.path("inner/kassets/variants/red.toml"), "theirs");
+    assert_eq!(it.settle(), Changes::default());
+    // Made and removed before it is quiet.
+    write(&folder.join("passing.toml"), "passing");
+    it.read(Duration::ZERO);
+    fs::remove_file(folder.join("passing.toml")).unwrap();
+    assert_eq!(it.settle(), Changes::default());
+
+    // A picture kept for a variant is told as any picture, and as one of the project.
+    write(&it.path("kassets/textures/wool/wool.png"), "picture");
+    let told = it.settle();
+    assert!(told.textures && !told.variants);
+    assert_eq!(it.names(&told.added), ["kassets/textures/wool/wool.png"]);
+}
+
+#[test]
+fn a_view_written_by_another_is_told() {
+    let mut it = watching(&["kassets/views/front.toml"]);
+    let folder = it.path("kassets/views");
+    save(&folder.join("front.toml"), "second");
+    assert_eq!(it.settle(), views());
+    write(&folder.join("back.toml"), "new");
+    assert_eq!(it.settle(), views());
+    fs::remove_file(folder.join("front.toml")).unwrap();
+    assert_eq!(it.settle(), views());
+    fs::remove_dir_all(folder).unwrap();
+    assert_eq!(it.settle(), views());
+}
+
+#[test]
+fn the_first_variant_of_a_project_is_told() {
+    // At the root, which has nothing of Kassets yet.
+    let mut it = watching(&["chair.glb"]);
+    write(&it.path("kassets/variants/blue.toml"), "first");
+    assert_eq!(it.settle(), variants());
+    fs::remove_dir_all(it.path("kassets")).unwrap();
+    assert_eq!(it.settle(), variants());
+
+    // Under it: `kassets/` comes after the watch began, a folder at a time.
+    let (mut it, root) = below(&["kassets.toml"], "seats");
+    for folder in ["kassets", "kassets/variants"] {
+        fs::create_dir(root.join(folder)).unwrap();
+        assert_eq!(it.settle(), Changes::default());
+    }
+    save(&root.join("kassets/variants/blue.toml"), "first");
+    assert_eq!(it.settle(), variants());
+    // And with what it holds already.
+    fs::remove_dir_all(root.join("kassets")).unwrap();
+    assert_eq!(it.settle(), variants());
+    write(&it.beside("kept/variants/red.toml"), "made elsewhere");
+    fs::rename(it.beside("kept"), root.join("kassets")).unwrap();
+    assert_eq!(it.settle(), variants());
+}
+
+#[test]
+fn those_of_a_root_above_are_told_alone() {
+    let files = [
+        "kassets.toml",
+        "kassets/variants/blue.toml",
+        "kassets/views/front.toml",
+        "kassets/textures/wool/wool.png",
+        "lamps/lamp.fbx",
+        "seats/chair.fbx",
+    ];
+    let (mut it, root) = below(&files, "seats");
+    // The opened folder, the root, and four folders of Kassets.
+    assert_eq!(it.tree.watched.len(), 1);
+    save(&root.join("kassets/variants/blue.toml"), "second");
+    assert_eq!(it.settle(), variants());
+    save(&root.join("kassets/views/front.toml"), "second");
+    assert_eq!(it.settle(), views());
+    let textures = || Changes {
+        textures: true,
+        ..Changes::default()
+    };
+    // As Kassets copies them: a hidden folder that gets its name once it is whole.
+    write(&root.join("kassets/textures/.copy-a/silk.png"), "picture");
+    assert_eq!(it.settle(), Changes::default());
+    let copy = root.join("kassets/textures/silk");
+    fs::rename(root.join("kassets/textures/.copy-a"), &copy).unwrap();
+    assert_eq!(it.settle(), textures());
+    fs::remove_dir_all(&copy).unwrap();
+    assert_eq!(it.settle(), textures());
+
+    // Nothing else of the root.
+    write(&root.join("loose.fbx"), "model");
+    write(&root.join("lamps/other.fbx"), "model");
+    write(&root.join("lamps/kassets/variants/red.toml"), "theirs");
+    write(&root.join("kassets/notes.toml"), "text");
+    write(&root.join("kassets/other/more.toml"), "text");
+    assert_eq!(it.settle(), Changes::default());
+
+    // A link is not followed.
+    write(&it.beside("elsewhere/red.toml"), "outside");
+    fs::remove_dir_all(root.join("kassets/variants")).unwrap();
+    assert_eq!(it.settle(), variants());
+    symlink(it.beside("elsewhere"), root.join("kassets/variants")).unwrap();
+    assert_eq!(it.settle(), Changes::default());
+    write(&it.beside("elsewhere/green.toml"), "outside");
+    assert_eq!(it.settle(), Changes::default());
+
+    // The opened folder gets its own: it is the root from now on.
+    write(&it.path("kassets/variants/mine.toml"), "first");
+    let told = it.settle();
+    assert!(told.rules && told.variants && told.views && told.textures);
+    assert!(told.added.is_empty());
+}
+
+#[test]
+fn a_switch_of_branch_is_told_once() {
+    let files = [
+        "kassets.toml",
+        "kassets/variants/blue.toml",
+        "kassets/views/front.toml",
+        "seats/chair.fbx",
+    ];
+    let (mut it, root) = below(&files, "seats");
+    // Git removes a folder that empties, and makes it again for the other branch.
+    fs::remove_dir_all(root.join("kassets")).unwrap();
+    it.read(Duration::ZERO);
+    assert_eq!(it.tell(QUIET / 2), None);
+    for n in 0..300 {
+        write(&root.join(format!("kassets/variants/{n}.toml")), "other");
+        if n % 100 == 0 {
+            it.read(QUIET / 2);
+            assert_eq!(it.tell(Duration::ZERO), None);
+        }
+    }
+    write(&root.join("kassets/views/back.toml"), "other");
+    write(&root.join("kassets/textures/wool/wool.png"), "picture");
+    let told = it.settle();
+    let kinds = Changes {
+        variants: true,
+        views: true,
+        textures: true,
+        ..Changes::default()
+    };
+    assert_eq!(told, kinds);
+    assert_eq!(it.tell(QUIET), None);
+}
+
 #[test]
 fn what_the_listing_does_not_see_is_not_told() {
     let mut it = watching(&[".git/a.png", "a/b/c/seen.fbx"]);
@@ -353,8 +547,15 @@ fn what_is_not_taken_yet_is_added_up() {
     assert!(changes.removed.is_empty());
     changes.then(Changes {
         removed: path("new"),
+        variants: true,
         ..Changes::default()
     });
+    changes.then(Changes {
+        views: true,
+        textures: true,
+        ..Changes::default()
+    });
+    assert!(changes.variants && changes.views && changes.textures);
     assert!(changes.added.is_empty() && changes.removed.is_empty());
 }
 
