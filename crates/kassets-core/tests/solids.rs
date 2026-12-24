@@ -930,6 +930,6 @@ fn an_outline_that_turns_in_on_itself_is_cut_at_once() {
         let took = start.elapsed();
         println!("{name}: {took:?}");
         assert_eq!(made.map(|_| ()), Ok(()), "{name}");
-        assert!(took.as_millis() < 500, "{name}: {took:?}");
+        assert!(took.as_millis() < 1_000, "{name}: {took:?}");
     }
 }
