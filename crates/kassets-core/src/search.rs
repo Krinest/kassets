@@ -15,6 +15,7 @@ pub struct Index {
 }
 
 /// The name of a model, prepared. This is the long part of making an index, and needs none.
+#[derive(Clone)]
 pub struct Entry {
     path: PathBuf,
     name: Folded,
@@ -24,6 +25,7 @@ pub struct Entry {
 }
 
 /// A text as it is compared: without accents, case or what separates its words.
+#[derive(Clone)]
 struct Folded {
     text: String,
     /// Where its words start, in bytes.
