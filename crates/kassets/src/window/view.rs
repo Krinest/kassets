@@ -5,6 +5,7 @@ mod history;
 mod keeping;
 mod kept;
 mod panel;
+mod running;
 mod stacking;
 mod texturing;
 
@@ -45,6 +46,10 @@ use keeping::Keeping;
 pub use keeping::{Keep, TakeBack};
 use kept::{Waits, end_gestures};
 use panel::Panel;
+#[cfg(test)]
+pub use running::RUN_LATE;
+pub use running::{RunScripts, StopRun};
+use running::{Running, Stale};
 use stacking::Stacking;
 use texturing::Texturing;
 pub use texturing::Trouble;
@@ -94,6 +99,9 @@ pub struct ModelView {
     page: Option<Page>,
     /// The file of the model that is shown is not there any more.
     is_gone: bool,
+    /// Its script gives no model any more: this is the last one.
+    stale: Stale,
+    running: Running,
     /// The notice of the model is unfolded.
     is_unfolded: bool,
     /// Of what is over the picture. It stays when the same file is read again: nothing blinks.
@@ -156,6 +164,8 @@ struct Coming {
 }
 
 struct Waiting {
+    /// How long it may take before it is said to be coming.
+    late: Duration,
     /// It is said to be coming.
     is_late: bool,
     _timer: Task<()>,
@@ -185,6 +195,8 @@ impl ModelView {
             name: SharedString::default(),
             page: None,
             is_gone: false,
+            stale: Stale::default(),
+            running: Running::default(),
             is_unfolded: false,
             over: 0,
             card: None,
@@ -289,7 +301,10 @@ impl ModelView {
 
     /// A model was chosen and is being read. The one that is there stays, and so does the one that
     /// was read before and is about to be there: with a key held down, some are seen on the way.
-    pub fn expect(&mut self, name: SharedString, cx: &mut Context<Self>) {
+    ///
+    /// One of a script is said to run, and only once it may be stopped.
+    pub fn expect(&mut self, name: SharedString, is_script: bool, cx: &mut Context<Self>) {
+        let late = if is_script { running::RUN_LATE } else { LATE };
         if let Some(coming) = &mut self.coming {
             coming.is_last = false;
         }
@@ -297,15 +312,18 @@ impl ModelView {
         self.name = name;
         self.is_gone = false;
         match &self.waiting {
-            Some(waiting) if waiting.is_late => cx.notify(),
-            Some(_) => {}
-            None => self.waiting = Some(Self::wait(cx)),
+            Some(waiting) if waiting.is_late => {
+                self.waiting.as_mut().expect("it is there").late = late;
+                cx.notify();
+            }
+            Some(waiting) if waiting.late == late => {}
+            _ => self.waiting = Some(Self::wait(late, cx)),
         }
     }
 
-    fn wait(cx: &mut Context<Self>) -> Waiting {
+    fn wait(late: Duration, cx: &mut Context<Self>) -> Waiting {
         let timer = cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(LATE).await;
+            cx.background_executor().timer(late).await;
             // The view may be closed.
             let _ = view.update(cx, |view, cx| {
                 if let Some(waiting) = &mut view.waiting {
@@ -316,6 +334,7 @@ impl ModelView {
             });
         });
         Waiting {
+            late,
             is_late: false,
             _timer: timer,
         }
@@ -383,6 +402,7 @@ impl ModelView {
             self.tab = LIBRARY;
             self.pose = library.clone();
         }
+        self.run_ends(cx);
         self.empty(cx);
         self.trials.forget();
         self.leave_folder();
@@ -441,7 +461,10 @@ impl ModelView {
             card.show(model.id(), cx);
             let before = self.shown.take().filter(|shown| shown.file == model.file);
             if let Some(before) = &before {
-                card.forget(before.id(), cx);
+                // The last model of a script is shown again when the next one is wrong.
+                if before.id() != model.id() {
+                    card.forget(before.id(), cx);
+                }
             } else {
                 self.is_unfolded = false;
                 self.over = model.id();
@@ -453,7 +476,9 @@ impl ModelView {
             self.parts.show(model.parts.clone(), before.is_some());
             (self.trials).show(&model.file, &model.opened, &model.parts);
             let is_same = before.is_some();
-            self.comparing.release();
+            if !is_same {
+                self.comparing.release();
+            }
             self.outlined.0 = self.parts.pieces();
             self.pointed.0.clear();
             self.changing.pointed = None;
@@ -464,8 +489,8 @@ impl ModelView {
             self.page = None;
             self.is_gone = false;
             // Another one was chosen since: it has its own time before it is late.
-            let is_waiting = self.waiting.is_some() && !is_last;
-            self.waiting = is_waiting.then(|| Self::wait(cx));
+            let waiting = self.waiting.take().filter(|_| !is_last);
+            self.waiting = waiting.map(|waiting| Self::wait(waiting.late, cx));
             // What was pointed at was given back with the model before.
             match is_same {
                 true => self.try_again(cx),
@@ -563,7 +588,6 @@ impl ModelView {
         self.page.as_ref()
     }
 
-    #[cfg(test)]
     pub fn shown(&self) -> Option<&Model> {
         self.shown.as_ref()
     }
@@ -877,14 +901,18 @@ impl Render for ModelView {
         });
         let has_keys = self.focus.is_focused(window) && window.last_input_was_keyboard();
         let ring = fade("picture-focus", has_keys, HOVER, window, cx);
-        let shown = self.shown.as_ref();
         let is_late = self.is_late();
+        let running = self.running_card(window, cx);
+        let wrong = self.wrong_card(window, cx);
+        let shown = self.shown.as_ref();
         // Of this model: the one that takes its place is not dimmed, not even for a moment.
         let id = shown.map(Model::id);
         let late = fade(("late", id.unwrap_or(u64::MAX)), is_late, PANEL, window, cx);
         // The same as long as something is in the picture: the words then go away by themselves.
         let place = ("coming", u64::from(id.is_some()));
-        let said = fade(place, is_late, HOVER, window, cx);
+        // A script has its own words.
+        let is_opened = (self.waiting.as_ref()).is_some_and(|waiting| waiting.late == LATE);
+        let said = fade(place, is_late && is_opened, HOVER, window, cx);
         let gone = fade("gone-said", self.is_gone, HOVER, window, cx);
         let gone = shown.filter(|_| gone > 0.0).map(|model| {
             let gone_card = said::gone(&model.name, cx);
@@ -895,7 +923,7 @@ impl Render for ModelView {
             let card = said::notice("notice", &notice, self.is_unfolded, Self::unfold, cx);
             enter(("notice-of", self.over), 0, card)
         });
-        let is_said = notice.is_some() || waits.is_some();
+        let is_said = notice.is_some() || waits.is_some() || wrong.is_some();
         let notices = is_said.then(|| {
             div()
                 .absolute()
@@ -904,6 +932,7 @@ impl Render for ModelView {
                 .flex()
                 .flex_col()
                 .gap(space::SM)
+                .children(wrong)
                 .children(notice)
                 .children(waits)
         });
@@ -942,6 +971,7 @@ impl Render for ModelView {
                 let coming = said::coming(&self.name, id.is_some(), cx);
                 div().absolute().inset_0().opacity(said).child(coming)
             }))
+            .children(running)
             .children((ring > 0.0).then(|| {
                 div()
                     .absolute()

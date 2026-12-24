@@ -29,6 +29,14 @@ fn demo() -> Project {
     project
 }
 
+#[test]
+fn the_scripts_of_the_demo_are_those_of_the_documents() {
+    for name in ["chair.luau", "caster.luau"] {
+        let read = |folder: &str| fs::read_to_string(root().join(folder).join(name)).unwrap();
+        assert!(read("assets/demo") == read("docs/scripts"), "{name}");
+    }
+}
+
 fn asked<const N: usize>(settings: [(&str, Given); N]) -> Asked {
     Asked {
         settings: settings

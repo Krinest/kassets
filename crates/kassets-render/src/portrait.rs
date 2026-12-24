@@ -5,10 +5,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use kassets_core::changes::{Changes, Looks, Places};
-use kassets_core::{Folder, Limits, Sources, read_with_sources};
+use kassets_core::solids::Detail;
+use kassets_core::{Folder, Limits, Sources};
 
+use crate::script::{How, Who};
 use crate::{
-    COLOR_FORMAT, Camera, Error, Picture, Prepared, Renderer, Request, Scene, View, Wardrobe,
+    COLOR_FORMAT, Camera, Error, Picture, Prepared, Renderer, Request, Scene, Scripts, View,
+    Wardrobe,
 };
 
 /// The size of a portrait.
@@ -29,11 +32,22 @@ pub struct Portrait<'a> {
 
 impl Portrait<'_> {
     /// Of a model that is not read yet.
-    pub fn read(&self, path: &Path, changes: &Changes) -> Result<Picture, String> {
-        let mut sources = Sources::default();
-        let reading = read_with_sources(self.folder, path, &self.limits, &mut sources);
-        let model = reading.map_err(|error| error.what)?.model;
-        let prepared = Prepared::small(self.folder, &model, &self.limits, LONGEST);
+    pub fn read(
+        &self,
+        path: &Path,
+        changes: &Changes,
+        scripts: &Scripts,
+    ) -> Result<Picture, String> {
+        let how = How {
+            who: Who::Small,
+            detail: Detail::Light,
+        };
+        let (limits, mut sources) = (&self.limits, Sources::default());
+        let read = scripts.read(self.folder, path, limits, how, &mut sources, &|| true);
+        let read = read.ok_or("another script has to run first")?;
+        let (reading, textures) = read.map_err(|error| error.to_string())?;
+        let model = reading.model;
+        let prepared = Prepared::small(&textures, &model, limits, LONGEST);
         self.draw(&prepared, &Places::of(&model).looks(changes))
     }
 

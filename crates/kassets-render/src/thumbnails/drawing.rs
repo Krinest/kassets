@@ -16,11 +16,16 @@ use std::sync::mpsc::{self, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use kassets_core::facts::Facts;
-use kassets_core::{FindingKind, Folder, Limits, ReadErrorKind, Sources, read_with_sources};
+use kassets_core::solids::Detail;
+use kassets_core::{FindingKind, Folder, Limits, ReadErrorKind, Sources};
+use kassets_script::ScriptErrorKind;
 
 use super::{HEIGHT, Made, Maker, Reason, Thumbnail, WIDTH};
 use crate::gpu::until;
-use crate::{COLOR_FORMAT, Camera, Error, Picture, Prepared, Renderer, Request, View};
+use crate::script::{How, Who};
+use crate::{
+    COLOR_FORMAT, Camera, Error, Picture, Prepared, Renderer, Request, Scripts, Unread, View,
+};
 
 /// The longest side a texture is kept at. A tile shows most of the model, and a part of a texture
 /// may cover it: this is more than twice the width of a thumbnail.
@@ -31,15 +36,17 @@ pub(super) type Device = Arc<Mutex<Option<(wgpu::Device, wgpu::Queue)>>>;
 
 pub(super) struct Drawing {
     limits: Limits,
+    scripts: Scripts,
     device: Device,
     /// It holds memory of the card: only while there is something to draw.
     renderer: Option<(wgpu::Device, Renderer)>,
 }
 
 impl Drawing {
-    pub fn new(limits: Limits, device: Device) -> Self {
+    pub fn new(limits: Limits, scripts: Scripts, device: Device) -> Self {
         Self {
             limits,
+            scripts,
             device,
             renderer: None,
         }
@@ -118,19 +125,44 @@ impl Maker for Drawing {
         let mut sources = Sources::default();
         // In the size its file says: the picture of a model that is corrected is the same, and is not
         // to be made again.
-        let reading = match read_with_sources(folder, path, &self.limits, &mut sources) {
-            Ok(reading) => reading,
+        let how = How {
+            who: Who::Small,
+            detail: Detail::Light,
+        };
+        let read = (self.scripts).read(folder, path, &self.limits, how, &mut sources, go_on);
+        let Some(read) = read else {
+            return Made::GivenUp;
+        };
+        let (reading, textures) = match read {
+            Ok(read) => read,
+            Err(Unread::Untrusted(_)) => {
+                return Made::NotRun("it is a script that was not run".to_owned());
+            }
             Err(error) => {
-                let what = if error.place.is_empty() {
-                    error.what
-                } else {
-                    format!("{}: {}", error.place, error.what)
+                let is_unreadable = match &error {
+                    Unread::File(error) => error.kind == ReadErrorKind::Unreadable,
+                    Unread::Script(error) => error.kind == ScriptErrorKind::Unreadable,
+                    Unread::Untrusted(_) => false,
+                };
+                let what = match error {
+                    Unread::File(error) if error.place.is_empty() => error.what,
+                    Unread::File(error) => format!("{}: {}", error.place, error.what),
+                    // The machine may have been busy.
+                    Unread::Script(error)
+                        if matches!(
+                            error.kind,
+                            ScriptErrorKind::TooLong | ScriptErrorKind::NotRun
+                        ) =>
+                    {
+                        return Made::Failed(error.to_string());
+                    }
+                    error => error.to_string(),
                 };
                 // A file that is not given now, for its rights or for a disk that is away, may be
                 // given later without any change that shows.
                 let opens = |file: &Path| file.is_file() && File::open(file).is_ok();
                 let all_open = opens(path) && sources.files.iter().all(|file| opens(file));
-                if error.kind == ReadErrorKind::Unreadable && !all_open {
+                if is_unreadable && !all_open {
                     return Made::Failed(what);
                 }
                 return Made::Right(Thumbnail::unshown(Reason::Unreadable, &what), sources);
@@ -153,7 +185,7 @@ impl Maker for Drawing {
             };
             return Made::Right(Thumbnail::unshown(reason, what), sources);
         }
-        let prepared = Prepared::small(folder, &reading.model, &self.limits, LONGEST);
+        let prepared = Prepared::small(&textures, &reading.model, &self.limits, LONGEST);
         drop(reading);
         let Some(bounds) = prepared.bounds else {
             return Made::Failed("nothing is shown".to_owned());

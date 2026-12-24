@@ -165,6 +165,26 @@ A model without some of its textures is shown with a grey checker in their place
 list too. A notice over the picture unfolds to the paths that were looked for, and to what else there
 is to know of the model.
 
+## A model made by a script
+
+A `.luau` file that calls `ka.model` is a model as any other: in the list, in its tab, with its parts, its
+variants and the eye level. One that gives none is what another script uses, and is not listed. That is known
+from its text: nothing is run for it.
+
+**No script runs before one says so.** The first that is chosen asks it in the place of its picture, for the
+whole project: see [when it runs](scripts.md#when-it-runs). Until then a sign holds the place of the small
+pictures.
+
+- One script runs at a time, in the background. After half a second it is said at the foot of the picture, with
+  its time and `Stop`. Another model that is chosen stops it too, and so does a script that is saved.
+- It runs again when its file, another script it uses or a texture is saved, by any editor. The camera, the
+  chosen part, what is compared and what is tried stay.
+- **An error takes nothing away.** The last model it gave stays, under the line of the script that is wrong and
+  why. With none to show, they are in the place of the picture. These words can be selected and copied.
+- An error of a script is said at once, without the five seconds a file is given.
+- A script that does not call `ka.model` any more leaves the list once another model is looked at and it is
+  saved again, or the folder opened again.
+
 ## What another tool saves
 
 The model that is looked at is read again when its file, a file beside it that it needs, or a texture

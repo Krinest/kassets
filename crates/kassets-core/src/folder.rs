@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use percent_encoding::percent_decode_str;
 
 use crate::textures::Index;
-use crate::{is_model, is_texture, variants};
+use crate::{is_model, is_texture, scripts, variants};
 
 /// How many files are looked at before those that are wanted are given: each may be a question to a
 /// network disk.
@@ -218,6 +218,11 @@ impl Folder {
         Files::all_of(self.models_as_read())
     }
 
+    /// The same, with the [scripts that give a model](scripts::gives_model).
+    pub fn models_and_scripts(&self) -> Models {
+        Files::all_of(self.models_and_scripts_as_read())
+    }
+
     /// Every texture under the folder, in the same way. No picture is opened.
     pub fn textures(&self) -> Files {
         Files::all_of(self.textures_as_read())
@@ -226,21 +231,27 @@ impl Folder {
     /// The same models, a few at a time while the folders are read, the nearest first. Something
     /// is given for each folder, a model or not: whoever asks can stop there.
     pub fn models_as_read(&self) -> impl Iterator<Item = Models> {
-        self.files_as_read(is_model)
+        self.files_as_read(|_, file| is_model(file))
+    }
+
+    /// The same models, and the [scripts that give one](scripts::gives_model): each script is read,
+    /// and none is run.
+    pub fn models_and_scripts_as_read(&self) -> impl Iterator<Item = Models> {
+        self.files_as_read(|folder, file| is_model(file) || scripts::gives_model(folder, file))
     }
 
     /// The textures, given as the models are. Both are listed from the disk once.
     pub fn textures_as_read(&self) -> impl Iterator<Item = Files> {
-        self.files_as_read(is_texture)
+        self.files_as_read(|_, file| is_texture(file))
     }
 
-    fn files_as_read(&self, is_wanted: fn(&Path) -> bool) -> impl Iterator<Item = Files> {
+    fn files_as_read(&self, is_wanted: fn(&Self, &Path) -> bool) -> impl Iterator<Item = Files> {
         self.steps(&self.root).flat_map(move |step| {
             let mut unread = Vec::from_iter(step.unread);
             let parts = step.listing.files.len().div_ceil(AT_ONCE).max(1);
             (0..parts).map(move |part| {
                 let files = step.listing.files.iter().skip(part * AT_ONCE);
-                let files = files.take(AT_ONCE).filter(|file| is_wanted(file));
+                let files = files.take(AT_ONCE).filter(|file| is_wanted(self, file));
                 let files = files.filter(|file| !self.leaves_out(file));
                 Files {
                     files: files.cloned().collect(),
@@ -509,6 +520,19 @@ mod tests {
             ]
         );
         assert!(models.unread.is_empty() && !models.cut);
+    }
+
+    #[test]
+    fn a_script_that_gives_a_model_is_given_with_the_models() {
+        let (_home, folder) = a_folder();
+        let write = |name: &str, text: &str| fs::write(folder.root().join(name), text).unwrap();
+        write("seats/stool.luau", "return ka.model({})");
+        write("seats/feet.luau", "return 5");
+        let all = folder.models_and_scripts().files;
+        let all = names(&folder, &all);
+        assert!(all.contains(&"seats/stool.luau".to_owned()), "{all:?}");
+        // The commands only know files of models.
+        assert_eq!(all.len(), folder.models().files.len() + 1);
     }
 
     #[test]

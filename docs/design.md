@@ -10,8 +10,8 @@ result at the distance it will be seen from, and find that configuration again l
 line gives the same results, so that a script or an agent can do it too.
 
 **A model is made by a script**, whose settings are changed in the window and which exports a GLB or an
-FBX: see [`scripts.md`](scripts.md). The functions are built; neither the window nor a command shows such a
-model yet. A file that has no script is read and changed as this page says.
+FBX: see [`scripts.md`](scripts.md). The window shows such a model; its settings, its text and the exports are
+not built yet. A file that has no script is read and changed as this page says.
 
 Kassets is generic. It knows models, parts, materials, textures and layers. It knows no game, no
 engine and no naming scheme of a given project. "Wear", "rust" or "snow" are names a user gives to

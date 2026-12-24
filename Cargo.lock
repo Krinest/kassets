@@ -2446,7 +2446,7 @@ dependencies = [
 [[package]]
 name = "gpui-design-system"
 version = "0.1.0"
-source = "git+https://github.com/KristenJestin/gpui-design-system?tag=v0.4.0-beta.77#051994caceaad75d54cc908aa6ce30fbc744fe87"
+source = "git+https://github.com/KristenJestin/gpui-design-system?tag=v0.4.0-beta.79#57fa81a408d35c41d98bd15057fad3cb80237ac0"
 dependencies = [
  "gpui-kit",
  "qrcodegen",
@@ -4033,6 +4033,7 @@ dependencies = [
  "image",
  "kassets-core",
  "kassets-render",
+ "kassets-script",
  "png",
  "serde",
  "serde_json",
