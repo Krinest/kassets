@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 use kassets_core::solids::{Budget, Detail};
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Reading};
-use mlua::{InterruptHandle, Lua};
+use mlua::InterruptHandle;
 
 pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
@@ -294,7 +294,6 @@ struct Work {
 
 /// A script that ended, before what it gave is taken.
 struct Ran<'a> {
-    lua: &'a Lua,
     value: mlua::Value,
     bench: &'a Bench,
     folder: &'a Folder,
@@ -355,7 +354,6 @@ impl Work {
         let value = scripts.run(&lua, &self.path);
         let value = value.map_err(|error| Said::of(&error)).and_then(|value| {
             take(Ran {
-                lua: &lua,
                 value,
                 bench: &bench,
                 folder: &self.folder,
@@ -386,7 +384,7 @@ impl Ran<'_> {
             given.push((at, value));
         }
         let detail = self.bench.detail.get();
-        let (part, values) = library::part_of_model(self.lua, self.bench, &making, given, detail)?;
+        let (part, values) = library::part_of_model(self.bench, &making, given, detail)?;
         let assembling = Instant::now();
         let model = assemble::model(&part, self.bench)?;
         let shapes = self.bench.shaping.get();

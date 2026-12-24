@@ -46,6 +46,16 @@ impl Project {
         keep_as_seed(bytes);
     }
 
+    /// The files of a folder, which are no scripts.
+    pub fn copy_folder(&self, from: &Path, name: &str) {
+        let to = self.around.path().join("project").join(name);
+        fs::create_dir_all(&to).unwrap();
+        for file in fs::read_dir(from).unwrap() {
+            let file = file.unwrap();
+            fs::copy(file.path(), to.join(file.file_name())).unwrap();
+        }
+    }
+
     pub fn folder(&self) -> Folder {
         Folder::open(&self.around.path().join("project")).unwrap()
     }

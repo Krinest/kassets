@@ -711,14 +711,13 @@ pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             given.push((at, value));
         }
     }
-    let (part, _) = part_of_model(lua, &desk.bench, &making, given, detail)?;
+    let (part, _) = part_of_model(&desk.bench, &making, given, detail)?;
     give(lua, part)
 }
 
 /// Runs `make`, and says the values it was given. `given` are those that are not as written, by the
 /// place of their settings.
 pub fn part_of_model(
-    lua: &Lua,
     bench: &Bench,
     making: &Rc<Making>,
     given: Vec<(usize, Given)>,
