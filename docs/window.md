@@ -40,6 +40,25 @@ A model without some of its textures is shown with a grey checker in their place
 list too. A notice over the picture unfolds to the paths that were looked for, and to what else there
 is to know of the model.
 
+## What another tool saves
+
+The model that is looked at is read again when its file, a file beside it that it needs, or a texture
+it uses is saved by another tool. The camera, the light and the sizes stay, and nothing is said: the
+picture before is there until the new one takes its place. A view that is chosen is framed again for
+the new shape, as when the window changes size. A texture that was missing is worn as soon as it is
+put where it is looked for.
+
+- A file is read once nothing was written in the folder for half a second. If it cannot be read then,
+  the picture stays for five seconds more, as the rest may be coming; then the page says why.
+- A file that disappears is told over its picture, which stays, after the same five seconds. It is
+  shown again when it comes back.
+- The model of another tab is not read in the background: its tab shows the new one when it is seen.
+- A folder that cannot be watched, as one on the network, is looked at each time the window gets the
+  focus back. So is a texture in a hidden folder, which is never watched.
+
+Nothing is asked of the disk while nothing changes. The list itself does not follow the folder: open
+it again to see the models that were added.
+
 ## The tabs
 
 The library is the first tab and is always there, alone too: the picture does not move down when a

@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::{COVER, HOVER, Motion, PANEL};
+use gpui_kit::SharedString;
 use kassets_core::glam::Vec3;
 use kassets_core::model::Bounds;
 use kassets_render::{Beside, Camera, EyeLevel, FIELD_OF_VIEW, Light, View};
@@ -129,6 +130,8 @@ struct Eyes {
 /// The camera and the light, still or on their way.
 #[derive(Clone, Debug)]
 pub struct Pose {
+    /// The file of the model that was last framed.
+    pub file: SharedString,
     bounds: Bounds,
     /// The width of the picture over its height.
     aspect: f32,
@@ -160,6 +163,7 @@ impl Default for Pose {
         let view = View::ThreeQuarters;
         let camera = Camera::named(view, &bounds, 1.0);
         Self {
+            file: SharedString::default(),
             bounds,
             aspect: 1.0,
             free: Free {
@@ -192,6 +196,18 @@ impl Pose {
         self.frame();
         self.goal = self.wanted();
         self.way = Motion::settled(1.0);
+    }
+
+    /// The same model has another shape. A view that is chosen is framed again, and a camera held by
+    /// the hand stays, but for the ground.
+    pub fn reshape(&mut self, bounds: Bounds) {
+        self.bounds = bounds;
+        if self.free.named.is_some() {
+            self.frame();
+        } else {
+            keep_above(self.lowest(), &mut self.free.camera);
+        }
+        self.goal = self.wanted();
     }
 
     /// The picture has this width over its height. A view that is chosen is framed again.
@@ -754,6 +770,35 @@ mod tests {
         assert!(!pose.is_moving(at.now));
         assert_eq!(pose.camera(at.now), Camera::named(View::Top, &chair(), 1.6));
         assert_eq!(pose.light(at.now).yaw, Light::default().yaw + 30.0);
+    }
+
+    #[test]
+    fn a_model_of_another_shape_leaves_the_hand_where_it_is() {
+        let taller = Bounds {
+            max: Vec3::new(0.5, 1.4, 0.5),
+            ..chair()
+        };
+        let (mut pose, at) = pose(chair());
+        pose.act(Act::Look(View::Left), Duration::ZERO, at);
+        pose.reshape(taller);
+        assert_eq!(pose.camera(at.now), Camera::named(View::Left, &taller, 1.6));
+
+        pose.act(Act::Turn(5.0, 10.0), Duration::ZERO, at);
+        pose.act(Act::Move(0.1, 0.1), Duration::ZERO, at);
+        let held = pose.camera(at.now);
+        pose.reshape(chair());
+        assert_eq!(pose.camera(at.now), held);
+        assert!(!pose.is_moving(at.now));
+
+        // The eyes keep their distance from its middle, and their height.
+        pose.act(Act::EyeLevel, Duration::ZERO, at);
+        pose.reshape(taller);
+        let eyes = pose.camera(at.now);
+        let middle = middle(&taller);
+        let away = eyes.eye() - middle;
+        assert!((away.x.hypot(away.z) - pose.eyes().distance).abs() < 1e-3);
+        pose.act(Act::EyeLevel, Duration::ZERO, at);
+        assert_eq!(pose.camera(at.now), held);
     }
 
     #[test]

@@ -84,7 +84,7 @@ impl Screen {
     }
 
     /// What is in the window now.
-    fn picture(&self) -> Picture {
+    pub fn picture(&self) -> Picture {
         let card = self.card();
         let shown = self.shown.borrow();
         let (texture, _) = shown.as_ref().expect("something is shown");
@@ -244,7 +244,7 @@ fn redraw(cx: &mut VisualTestContext) {
 }
 
 /// The share of the pixels that are not the same, a rounding apart.
-fn difference(one: &Picture, other: &Picture) -> f32 {
+pub fn difference(one: &Picture, other: &Picture) -> f32 {
     assert_eq!((one.width, one.height), (other.width, other.height));
     let pixels = one.rgba.as_chunks::<4>().0.iter();
     let pixels = pixels.zip(other.rgba.as_chunks::<4>().0);

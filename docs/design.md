@@ -37,7 +37,7 @@ a layer, never notions of the code.
 How rule 6 is kept: the `Loader` of `kassets-render` reads and prepares with a fixed number of
 threads. What is no longer wanted is given up as soon as it can be, and when all the threads are
 held only the last model asked for waits. The last models seen are kept within a limit in bytes, by
-their real path, date and size, and by the opened folder. Whoever draws never frees a model: that
+their real path, date and size, by those of the files they use, and by the opened folder. Whoever draws never frees a model: that
 takes time too.
 
 The card is shared with the window, which waits behind whatever is asked of it. So an `Uploader` of
@@ -51,6 +51,11 @@ The card keeps the model that is shown and, within 512 MB, the last ones before 
 they are in: there is one view for all the tabs, and one that is not shown holds neither a model nor
 anything of the card. When it has no memory left, those leave first, then the one that is shown; a
 model that does not fit alone is said not to.
+
+What a model was read from is kept with it: its file, those it uses, and what was looked for and not
+found. After any change in the opened folder, or when a tab is shown, a thread asks the disk whether
+all of it is as it was, and only then is a model given again without being read. So no change is
+matched with a model by its path, and one that nobody told of is seen the next time too.
 
 How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.md).
 

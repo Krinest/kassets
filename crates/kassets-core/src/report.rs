@@ -105,6 +105,13 @@ pub enum ReadErrorKind {
     TooLarge,
 }
 
+impl ReadError {
+    /// Whether the model itself is not there, and not a file it needs.
+    pub fn is_not_there(&self) -> bool {
+        self.place.is_empty() && self.what == FolderError::NotFound.to_string()
+    }
+}
+
 impl fmt::Display for ReadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: ", self.file.display())?;

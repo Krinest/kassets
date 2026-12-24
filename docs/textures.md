@@ -60,4 +60,4 @@ The folders past that of the model are only read when something was not beside i
 most 100,000 files and folders, 16 folders deep, follows no link to a folder, enters no hidden
 folder, and never reads outside the opened folder. Many materials of one name and many pictures of
 one name are looked at ten times that many times in all. A limit that is reached is reported. An opened
-folder is listed once: open it again to see files added since.
+folder is listed once. The window lists it again when a picture comes or goes.

@@ -29,6 +29,8 @@ enum End {
 #[derive(Default)]
 struct Gates {
     ends: Mutex<HashMap<String, End>>,
+    /// What the next readings say the model is made of.
+    made_of: Mutex<Sources>,
     opened: Condvar,
 }
 
@@ -67,8 +69,12 @@ impl Bench {
             let _ = wake.send(());
         };
         let doors = gates.clone();
-        let read = move |folder: &Folder, path: &Path, still_wanted: &dyn Fn() -> bool| {
+        let read = move |folder: &Folder,
+                         path: &Path,
+                         sources: &mut Sources,
+                         still_wanted: &dyn Fn() -> bool| {
             let name = name(path);
+            *sources = doors.made_of.lock().unwrap().clone();
             begin.send(name.clone()).unwrap();
             match doors.pass(&name) {
                 End::Give(bytes) => Some(Ok(ready(folder, &name, bytes))),
@@ -152,6 +158,22 @@ impl Bench {
             }
             Err(_) => false,
         }
+    }
+
+    /// Reads a model until what it is made of is known well: a file that changed just before a
+    /// reading may have changed just after.
+    fn read_until_known(&self, name: &str) {
+        let start = Instant::now();
+        while self.is_read(name, 0) {
+            assert!(start.elapsed() < TOO_LONG, "it is read each time");
+        }
+    }
+
+    /// Asks after a change. Whether the model was read, whatever that gave.
+    fn is_read_again(&self, folder: &Folder, name: &str) -> bool {
+        self.loader.ask_again(folder, &self.path(name));
+        let _ = self.answer();
+        self.begun.try_recv().is_ok()
     }
 
     /// Waits until this many readings are left.
@@ -297,6 +319,78 @@ fn a_model_seen_again_is_not_read_again() {
 }
 
 #[test]
+fn a_model_is_read_again_when_a_file_it_was_read_from_changes() {
+    let bench = Bench::new(LARGE);
+    let root = bench.folder.root().to_owned();
+    let picture = root.join("wood.png");
+    fs::write(&picture, "wood").unwrap();
+    *bench.gates.made_of.lock().unwrap() = Sources {
+        files: vec![picture.clone()],
+        missing: vec!["chair.bin".to_owned()],
+        names: vec!["seat".to_owned()],
+    };
+    bench.read_until_known("chair");
+    assert!(!bench.is_read_again(&bench.folder, "chair"));
+
+    // Saved again, gone, and back.
+    fs::write(&picture, "another wood").unwrap();
+    assert!(bench.is_read("chair", 0));
+    bench.read_until_known("chair");
+    fs::remove_file(&picture).unwrap();
+    assert!(bench.is_read_again(&bench.folder, "chair"));
+    assert!(!bench.is_read_again(&bench.folder, "chair"));
+    fs::write(&picture, "wood").unwrap();
+    assert!(bench.is_read_again(&bench.folder, "chair"));
+    bench.read_until_known("chair");
+
+    // A file of another model.
+    fs::write(root.join("lamp.png"), "lamp").unwrap();
+    assert!(!bench.is_read_again(&bench.folder.listed_again(), "chair"));
+    // A picture that one of its names was looked for by, once the folder is listed again.
+    fs::write(root.join("seat.png"), "seat").unwrap();
+    assert!(!bench.is_read_again(&bench.folder, "chair"));
+    let folder = bench.folder.listed_again();
+    assert!(bench.is_read_again(&folder, "chair"));
+    assert!(!bench.is_read_again(&folder, "chair"));
+    // Geometry that was not there.
+    fs::write(root.join("chair.bin"), "corners").unwrap();
+    assert!(bench.is_read_again(&folder, "chair"));
+}
+
+#[test]
+fn a_model_that_fails_is_only_read_again_once_it_changes() {
+    let bench = Bench::new(LARGE);
+    bench.gates.open("cut", End::Fail);
+    bench.ask("cut");
+    assert_eq!(bench.error().what, "it is cut");
+    assert_eq!(bench.next_begun(), "cut");
+
+    bench.loader.ask_again(&bench.folder, &bench.path("cut"));
+    assert_eq!(bench.error().what, "it is cut");
+    assert!(bench.nothing_begun());
+    // Whoever asks for it by hand has a reason to.
+    bench.ask("cut");
+    assert_eq!(bench.error().what, "it is cut");
+    assert_eq!(bench.next_begun(), "cut");
+
+    fs::write(bench.path("cut"), "whole again").unwrap();
+    bench.gates.open("cut", End::Give(0));
+    bench.loader.ask_again(&bench.folder, &bench.path("cut"));
+    assert_eq!(bench.given(), "cut");
+}
+
+#[test]
+fn a_reading_begun_before_a_change_is_not_waited_for() {
+    let bench = Bench::new(LARGE);
+    bench.begin("chair");
+    // A texture changed: the model itself is the same file.
+    bench.loader.ask_again(&bench.folder, &bench.path("chair"));
+    assert_eq!(bench.next_begun(), "chair");
+    bench.gates.open("chair", End::Give(0));
+    assert_eq!(bench.given(), "chair");
+}
+
+#[test]
 fn a_model_asked_for_again_while_it_is_read_is_not_begun_twice() {
     let bench = Bench::new(LARGE);
     bench.begin("chair");
@@ -391,8 +485,14 @@ fn a_model_that_nobody_holds_is_freed_by_another_thread() {
     let home = tempfile::tempdir().unwrap();
     let folder = Folder::open(home.path()).unwrap();
     let (freed, to_free) = mpsc::channel();
+    let (model, sources) = (Stamp::of(home.path()), Sources::default());
+    let made_of = MadeOf {
+        files: Files::new(&folder, home.path(), model, sources, SystemTime::now()),
+        names: Vec::new(),
+        folder: folder.clone(),
+    };
     let loaded = Loaded(Arc::new(Held {
-        ready: Some(ready(&folder, "chair", 0)),
+        ready: Some((ready(&folder, "chair", 0), made_of)),
         memory: 0,
         freed,
     }));
@@ -400,7 +500,7 @@ fn a_model_that_nobody_holds_is_freed_by_another_thread() {
     drop(loaded);
     assert!(matches!(to_free.try_recv(), Err(TryRecvError::Empty)));
     drop(other);
-    assert_eq!(to_free.recv().unwrap().facts.findings[0].place, "chair");
+    assert_eq!(to_free.recv().unwrap().0.facts.findings[0].place, "chair");
 }
 
 #[test]
