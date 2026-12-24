@@ -2,6 +2,7 @@
 //! are real ones too: a test asks for their answers itself, as they must not wake its scheduler.
 
 mod again;
+mod back;
 mod column;
 mod grid;
 mod line;
@@ -24,7 +25,7 @@ use gpui_kit::{
     size,
 };
 use kassets_core::facts::Facts;
-use kassets_core::{Limits, ReadErrorKind, Sources, read_model};
+use kassets_core::{Limits, ReadErrorKind, Sources, read_model, state};
 use kassets_render::{Camera, Light, Prepared, Ready, Thumbnails, View};
 use tempfile::TempDir;
 
@@ -37,6 +38,7 @@ struct Bench {
     cx: VisualTestContext,
     home: TempDir,
     screen: Screen,
+    keeper: Arc<Keeper>,
 }
 
 /// A window of 1000 x 600 without a folder.
@@ -51,17 +53,27 @@ fn bench_with(loader: Loader, cx: &mut TestAppContext) -> Bench {
 
 /// With pictures, when there is something to make them.
 fn bench_of(loader: Loader, thumbnails: Option<Thumbnails>, cx: &mut TestAppContext) -> Bench {
-    let home = tempfile::tempdir().unwrap();
-    let state = home.path().join("state/kassets/state.toml");
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    bench_at(tempfile::tempdir().unwrap(), loader, thumbnails, cx)
+}
+
+/// A window whose home may hold what another one left.
+fn bench_at(
+    home: TempDir,
+    loader: Loader,
+    thumbnails: Option<Thumbnails>,
+    cx: &mut TestAppContext,
+) -> Bench {
+    let keeper = Arc::new(Keeper::new(state_in(&home)));
+    let keeps = keeper.clone();
     let screen = Screen::default();
     screen.plug_a_card();
     let current = screen.current();
     let pictures = thumbnails.map(|thumbnails| Pictures::new(thumbnails, screen.current()));
-    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
     let mut built = None;
     let window = cx.open_window(size(px(1000.0), px(600.0)), |window, cx| {
         let view = cx.new(|cx| ModelView::new(current, cx));
-        let library = cx.new(|cx| Library::new(view, loader, pictures, Some(state), window, cx));
+        let library = cx.new(|cx| Library::new(view, loader, pictures, Some(keeps), window, cx));
         bind_keys(&library, window.window_handle(), cx);
         built = Some(library.clone());
         Root::new(library, window, cx)
@@ -73,7 +85,12 @@ fn bench_of(loader: Loader, thumbnails: Option<Thumbnails>, cx: &mut TestAppCont
         cx,
         home,
         screen,
+        keeper,
     }
+}
+
+fn state_in(home: &TempDir) -> PathBuf {
+    home.path().join("state/kassets/state.toml")
 }
 
 impl Bench {
@@ -292,7 +309,7 @@ impl Bench {
     fn slow_folder(&mut self) -> (async_channel::Sender<News>, PathBuf) {
         let folder = self.folder("slow", &[]);
         let (say, news) = async_channel::unbounded();
-        say.try_send(News::Opened(Folder::open(&folder).unwrap()))
+        say.try_send(News::Opened(Folder::open(&folder).unwrap(), None))
             .unwrap();
         let path = folder.clone();
         self.library
@@ -364,8 +381,7 @@ fn opening_a_folder_changes_nothing_in_it(cx: &mut TestAppContext) {
     bench.wait("the picture", |bench| bench.draws() > 0);
     assert_eq!(content(&folder), before);
     // It is kept elsewhere.
-    let state = bench.home.path().join("state/kassets/state.toml");
-    let last = state::last_folder(&state).unwrap();
+    let last = state::last_folder(&state_in(&bench.home)).unwrap();
     assert_eq!(last, Some(fs::canonicalize(folder).unwrap()));
 }
 
@@ -1512,11 +1528,12 @@ fn a_tab_may_be_opened_before_its_model_is_there(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn opening_another_folder_closes_the_tabs(cx: &mut TestAppContext) {
-    let (mut bench, reader, folder) = chairs(&["a"], cx);
+    let (mut bench, reader, _) = chairs(&["a"], cx);
     let library = bench.looks();
     bench.press("enter");
     bench.press("l");
-    bench.open(&folder);
+    let other = bench.folder("other", &["a.glb"]);
+    bench.open(&other);
     reader.answers_and_settles(&mut bench);
     assert_eq!(bench.tabs(), (Vec::new(), 0));
     assert_eq!(bench.shown().as_deref(), Some("a"));

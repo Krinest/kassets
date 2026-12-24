@@ -24,12 +24,12 @@ impl Bench {
     }
 
     /// The element of a category.
-    fn row(&self, category: &str) -> String {
+    pub(super) fn row(&self, category: &str) -> String {
         let id = self.read(|library| library.filing.shelf.named(category).map(|kind| kind.id));
         format!("column-{}", id.expect("the category is there"))
     }
 
-    fn chosen_category(&self) -> Option<String> {
+    pub(super) fn chosen_category(&self) -> Option<String> {
         self.read(|library| library.chosen_category().map(str::to_owned))
     }
 
@@ -151,7 +151,7 @@ fn models_dropped_on_a_category_go_there(cx: &mut TestAppContext) {
     assert!(!bench.sees("column-new"));
     bench.lift(&a);
     assert!(bench.sees("column-new"));
-    let (chairs, lamps) = (bench.row("Chairs"), bench.row("Lamps"));
+    let lamps = bench.row("Lamps");
     bench.hold_over(&lamps);
     assert_eq!(kept(&folder), None);
     bench.drop_on(&lamps);
@@ -168,6 +168,7 @@ fn models_dropped_on_a_category_go_there(cx: &mut TestAppContext) {
     assert_eq!(bench.categories(), all(&[("Chairs", 2), ("Lamps", 1)]));
 
     // Where they are already, nothing is done.
+    let chairs = bench.row("Chairs");
     bench.lift(&a);
     bench.drop_on(&chairs);
     assert_eq!(kept(&folder), None);

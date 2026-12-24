@@ -336,6 +336,15 @@ impl Rows {
         self.list.binary_search_by(order).ok()
     }
 
+    pub fn number_of(&self, place: &Place) -> Option<usize> {
+        self.at(place).map(|at| self.list[at].number)
+    }
+
+    /// A model of the folder, found or not.
+    pub fn find(&self, path: &Path) -> Option<&Row> {
+        self.list.iter().find(|row| row.place.path == path)
+    }
+
     /// Every model, by its number.
     pub fn paths(&self) -> Vec<(usize, PathBuf)> {
         let rows = self.list.iter();
@@ -390,6 +399,15 @@ impl Rows {
             return false;
         };
         self.change(|rows, choice| choice.choose(number, how, || rows.order.to_vec()))
+    }
+
+    /// Chooses a model alone, also when it is not found. Whether there is one.
+    pub fn choose_path(&mut self, path: &Path) -> bool {
+        let Some(number) = self.find(path).map(|row| row.number) else {
+            return false;
+        };
+        self.change(|_, choice| choice.choose(number, How::Alone, Vec::new));
+        true
     }
 
     /// Chooses all that is in the list. Whether the keys are on another one.

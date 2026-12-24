@@ -272,7 +272,7 @@ impl Library {
                 self.filing.known = Some(known);
                 self.shelve(cx);
                 // Nobody looks at anything yet: the first one of the list is the one to show.
-                let is_new = !self.is_used && self.list.scrolled() == 0.0;
+                let is_new = self.back.is_first_chosen && self.is_untouched();
                 if is_new && self.tabs.is_library() && self.rows.query().is_none() {
                     self.list.back_to_the_top();
                     if self.rows.chosen_index() != Some(0) {

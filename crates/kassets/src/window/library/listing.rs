@@ -14,13 +14,16 @@ use gpui_kit::{
     ParentElement, ScrollHandle, SharedString, Styled, Window, canvas, div, point, px,
 };
 
-use super::Library;
 use super::column::{Entry, Models};
+use super::{Library, Page};
 use crate::output::shown;
 use crate::window::choice::How;
 use crate::window::item::{GAP, Item, ROW, Tiles, picture_width, since};
+use crate::window::rows::Row;
 use crate::window::widths;
 
+/// Of the name of a category in the list, which stays over its models.
+const HEADING: f32 = 32.0;
 /// On each side of the list.
 const SIDE: f32 = 8.0;
 
@@ -38,6 +41,8 @@ pub struct List {
     has_chosen: bool,
     /// Those that are carried together: the chosen ones.
     together: Rc<[usize]>,
+    /// How many models a line had in the last image, and the height of one.
+    lines: (usize, f32),
     /// What was laid out for this image.
     seen: Rc<RefCell<Vec<Seen>>>,
 }
@@ -59,6 +64,7 @@ impl List {
             is_aside: false,
             has_chosen: false,
             together: Rc::default(),
+            lines: (1, ROW),
             seen: Rc::default(),
         }
     }
@@ -114,6 +120,19 @@ impl Library {
         self.list.seen.borrow_mut().clear();
         self.list.together = self.rows.chosen_numbers().into();
         let tiles = self.widths.is_grid().then(|| Tiles::of(width - 2.0 * SIDE));
+        self.list.lines = match tiles {
+            Some(tiles) => {
+                let width = f32::from(self.list.scroll.bounds().size.width);
+                let columns = (width + GAP) / (tiles.least + GAP);
+                ((columns as usize).max(1), tiles.height() + GAP)
+            }
+            None => (1, ROW),
+        };
+        // Its lines are those of the last image, which may be of another width.
+        let laid_out = f32::from(self.list.scroll.bounds().size.width);
+        if tiles.is_none() || (laid_out - (width - 2.0 * SIDE)).abs() < 2.0 {
+            self.go_back();
+        }
         let library = cx.weak_entity();
         let item = move |index, window: &mut Window, cx: &mut App| {
             // It is what is drawn: it is there.
@@ -244,6 +263,71 @@ impl Library {
         let around = div().relative().w_full().opacity(share);
         let look = look.absolute().size_full();
         Some(around.child(element).child(look).into_any_element())
+    }
+
+    /// Once every model is there, the list goes back to where it was left, unless someone was there
+    /// before. What it held may have changed: its place is the one of a model.
+    fn go_back(&mut self) {
+        let is_whole = matches!(&self.page, Page::Open(open) if open.is_whole);
+        // The categories say in which order they are.
+        if !is_whole || !(self.filing.is_known() || self.filing.refused.is_some()) {
+            return;
+        }
+        let is_untouched = self.is_untouched();
+        let Some(first) = self.back.first.take().filter(|_| is_untouched) else {
+            return;
+        };
+        let row = self.rows.find(&first);
+        match row.and_then(|row| self.rows.index_of(&row.place)) {
+            Some(index) => {
+                let down = self.down_to(index);
+                self.list.back_to_the_top();
+                self.list.scroll_to(down);
+            }
+            None => self.list.bring_chosen(),
+        }
+    }
+
+    /// The first model in sight. None when the list is at its top.
+    pub(super) fn first_in_sight(&self) -> Option<&Row> {
+        // A line that is there but for a pixel is whole.
+        let (columns, height) = self.list.lines;
+        let down = self.list.scrolled() + 1.0;
+        let blocks = self.blocks();
+        let (first, count, top) = blocks.into_iter().rfind(|(_, _, top)| *top <= down)?;
+        let line = ((down - top) / height) as usize;
+        let line = line.min(count.div_ceil(columns).saturating_sub(1));
+        let index = first + line * columns;
+        self.rows.get(index).filter(|_| index > 0)
+    }
+
+    /// How far the list is scrolled when this model is the first in sight.
+    pub(super) fn down_to(&self, index: usize) -> f32 {
+        let (columns, height) = self.list.lines;
+        let mut blocks = self.blocks().into_iter();
+        let block = blocks.rfind(|(first, ..)| *first <= index);
+        block.map_or(0.0, |(first, _, top)| {
+            top + ((index - first) / columns) as f32 * height
+        })
+    }
+
+    /// The groups of the list, or the whole of it: the index of the first model of each, how many
+    /// it has, and where it is.
+    fn blocks(&self) -> Vec<(usize, usize, f32)> {
+        let (columns, height) = self.list.lines;
+        let groups = self.rows.groups();
+        if groups.is_empty() {
+            return vec![(0, self.rows.len(), 0.0)];
+        }
+        let gap = if self.widths.is_grid() { GAP } else { 0.0 };
+        let (mut first, mut top) = (0, 0.0);
+        let blocks = groups.iter().map(|(_, count)| {
+            let block = (first, *count, top);
+            first += count;
+            top += HEADING + count.div_ceil(columns) as f32 * height - gap;
+            block
+        });
+        blocks.collect()
     }
 
     /// The keys ask for a model.

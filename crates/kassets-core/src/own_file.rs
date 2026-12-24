@@ -30,6 +30,27 @@ pub fn read(path: &Path) -> io::Result<DocumentMut> {
         .map_err(|error| invalid(format!("not TOML: {error}")))
 }
 
+/// The same for a file that nobody writes by hand: one that is not TOML is renamed beside, for the
+/// next one to take its place. It is an error that says where it went.
+pub fn read_or_set_aside(path: &Path) -> io::Result<DocumentMut> {
+    let error = match read(path) {
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => error,
+        read => return read,
+    };
+    let mut aside = path.with_added_extension("damaged");
+    let mut round = 1;
+    while fs::symlink_metadata(&aside).is_ok() {
+        round += 1;
+        aside = path.with_added_extension(format!("damaged-{round}"));
+    }
+    match fs::rename(path, &aside) {
+        Ok(()) => Err(invalid(format!("{error}. It is now {}", aside.display()))),
+        // Another window did it.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(DocumentMut::new()),
+        Err(error) => Err(error),
+    }
+}
+
 /// In one step: the file is the old one or the new one, never a part of it. A link is followed, so
 /// that it stays a link.
 pub fn write(document: &DocumentMut, path: &Path) -> io::Result<()> {

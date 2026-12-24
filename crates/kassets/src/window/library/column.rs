@@ -155,6 +155,8 @@ impl Library {
         if self.column.chosen == entry {
             return;
         }
+        // The list does not go back to where it was.
+        self.back.first = None;
         let was = self.column.chosen;
         self.column.chosen = entry;
         let is_searched = self.rows.query().is_some();
