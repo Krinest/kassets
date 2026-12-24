@@ -197,28 +197,48 @@ What changes nothing is not kept: a setting back at what the model says leaves n
 
 ## Where a trial is kept
 
-A trial that is not finished is in the state folder of the user, `kassets/trials/`, in a file for each
-model that has one. It is not in the project, and the model is not touched. The history of the
-gestures is not kept. Two lines are added to the form above:
+A trial that is not finished is in the state folder of the user, `kassets/trials/`. The model as
+opened and each of its [variants](variants.md) have their own, in a file each: going from one to
+another takes nothing away. It is not in the project, and the model is not touched. The history of the
+gestures is not kept. Lines are added to the form above:
 
 ```toml
 version = 1
 model = "/srv/furniture/seats/chair.glb"
 folder = "/srv/furniture"
+variant = "blue-seat-8s6p"
+base = "0f3a…"
 ```
 
 - **`model` is the real path of the model.** The name of the file is a number made from it (FNV-1a, 64
-  bits). A model that is moved or renamed does not find its trial again, but the file stays: a trial
-  is only removed by the one who takes its changes back.
+  bits), and from the variant when there is one. A model that is moved or renamed does not find its
+  trial again, but the file stays: a trial is only removed by the one who takes its changes back.
 - **`folder` is the folder the paths of the textures go from**: the one that was opened at the first
   change. It stays when the model is changed from another one, for the paths that are not known here.
   Whatever folder is opened, the picture is the same: inside when it is under that folder, from
   elsewhere when it is not.
-- **A model without a change has no file**, unless there is something not known in it.
+- **`variant` is the name of the file of the variant**, without `.toml`: another name given to the
+  variant changes nothing. Without this line, the trial is one of the model as opened. All those
+  written before the variants are.
+- **`base` is a number made from the changes of the variant when the trial began** (SHA-256 of their
+  text, without what is not known). When the variant says something else, somebody has changed it: it
+  is said, and it stays said until the trial is taken away. Another name, or a comment, is no change.
+- **The changes are all that is seen**, those of the variant with them, and not the difference from
+  it. So the trial is still what was judged when the variant is changed by somebody else, or is not
+  there any more.
+- **A trial that is the same as what it was made on has no file**, unless there is something not known
+  in it: a model without a change, a variant as it was kept. A variant with all put back as opened is
+  a trial, and is kept without a change in it.
+- **The trial of a variant that is not there any more is not lost**: it is given as one of the model,
+  beside the one the model may have, and it is said. Its file stays where it is, so a variant that
+  comes back finds its trial. A variant is there when the project of the opened folder has its file
+  for this model, even one that is not understood.
 - **It is written in one step**: after a crash or on a full disk, the file is the one of before or the
   new one.
 - **One that is not understood is set aside**, beside, as `….toml.damaged`, and it is said once. So is
-  one without `model` or `folder`. One of a later version, or of another model, is left as it is, and
-  the changes made meanwhile are not kept.
-- **Two windows on one model**: the second to write is told that the file is not the one it read. It
+  one without `model` or `folder`, or without `variant` where it has to be. One of a later version, of
+  another model or of another variant, is left as it is, and the changes made meanwhile are not kept.
+- **A Kassets from before the variants** never opens the trial of one, as its file has another name. It
+  counts it among the files it does not understand, and leaves it.
+- **Two windows on one trial**: the second to write is told that the file is not the one it read. It
   takes the other, or writes its own over it.

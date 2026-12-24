@@ -10,7 +10,8 @@ use kassets_core::changes::{
     Changes, Layer, LayerId, Layers, Mask, Said, Setting, Settings, Share, Target, TextureFile,
     Tint, Worn,
 };
-use kassets_core::trials::{Opened, TrialError, Trials, TriedModel};
+use kassets_core::trials::{Opened, TrialError, Trials, TriedModel, TriedVariant};
+use kassets_core::variants::{VARIANTS, Variant, Variants};
 use kassets_core::{Folder, Role};
 
 /// A state folder, and a project beside it with a chair, a lamp and some pictures.
@@ -72,6 +73,40 @@ impl Home {
         opened.file.write().unwrap();
     }
 
+    fn variants(&self) -> Variants {
+        Variants::of(&self.folder("project")).unwrap()
+    }
+
+    /// A variant of a model, kept in the project.
+    fn variant(&self, model: &str, name: &str, changes: &Changes) -> Variant {
+        let kept = self.variants().keep(&self.path(model), name, changes);
+        kept.unwrap()
+    }
+
+    fn open_on(&self, variant: &Variant) -> Opened {
+        let opened = self.trials().open_on(&self.folder("project"), variant);
+        opened.unwrap()
+    }
+
+    fn try_on(&self, variant: &Variant, changes: &Changes) {
+        write(&self.open_on(variant), changes);
+    }
+
+    fn open_left(&self, model: &str, variant: &Variant) -> Opened {
+        let (folder, model) = (self.folder("project"), self.path(model));
+        let opened = self.trials().open_left(&folder, &model, &variant.file);
+        opened.unwrap()
+    }
+
+    /// The trials of a model, by the file of their variant and whether it is there.
+    fn told(&self, model: &str) -> Vec<Option<(String, bool)>> {
+        let listed = self.trials().list(&self.folder("project")).unwrap();
+        assert!(listed.unread.is_empty(), "{listed:?}");
+        let of_model = listed.of(&self.path(model)).iter();
+        let told = of_model.map(|it| it.variant.clone().map(|it| (it.file, it.is_there)));
+        told.collect()
+    }
+
     /// All that is in the folder of the trials, sorted.
     fn all(&self) -> Vec<PathBuf> {
         let entries = match fs::read_dir(self.path("state/kassets/trials")) {
@@ -94,6 +129,11 @@ impl Home {
     fn text(&self) -> String {
         fs::read_to_string(self.file()).unwrap()
     }
+}
+
+fn write(opened: &Opened, changes: &Changes) {
+    opened.file.give(changes.clone());
+    opened.file.write().unwrap();
 }
 
 fn material(key: &str) -> Target {
@@ -517,6 +557,7 @@ fn the_models_with_a_trial_are_listed() {
     let tried = |path: &str, is_there| TriedModel {
         path: home.path(path),
         is_there,
+        variant: None,
     };
     fs::remove_file(home.path(LAMP)).unwrap();
     let all = [tried(LAMP, false), tried(odd, true), tried(CHAIR, true)];
@@ -564,4 +605,268 @@ fn a_model_whose_path_is_not_utf_8_is_said() {
     fs::write(&odd, "content").unwrap();
     let opened = home.trials().open(&home.folder("project"), &odd);
     assert!(matches!(opened, Err(TrialError::NotUtf8)), "{opened:?}");
+}
+
+#[test]
+fn each_variant_has_its_own_trial() {
+    let home = Home::new();
+    let blue = home.variant(CHAIR, "Blue", &rougher(0.1));
+    let red = home.variant(CHAIR, "Red", &rougher(0.2));
+    let lamp = home.variant(LAMP, "Blue", &rougher(0.3));
+    // Without a trial, it is as it was kept, and nothing is written.
+    let opened = home.open_on(&blue);
+    assert_eq!(opened.changes, rougher(0.1));
+    assert!(!opened.has_moved);
+    write(&opened, &rougher(0.1));
+    assert!(!home.path("state").exists());
+
+    home.keep(CHAIR, &rougher(0.5));
+    home.try_on(&blue, &rougher(0.6));
+    home.try_on(&red, &some());
+    home.try_on(&lamp, &rougher(0.8));
+    assert_eq!(home.all().len(), 4);
+    let all_are = |of_blue: Changes| {
+        assert_eq!(home.open(CHAIR).changes, rougher(0.5));
+        assert_eq!(home.open_on(&blue).changes, of_blue);
+        assert_eq!(home.open_on(&red).changes, some());
+        assert_eq!(home.open_on(&lamp).changes, rougher(0.8));
+        assert!(home.open(LAMP).changes.is_empty());
+    };
+    all_are(rougher(0.6));
+
+    // All put back as the model was opened: it is not as the variant is, so it is kept.
+    home.try_on(&blue, &Changes::default());
+    assert_eq!(home.all().len(), 4);
+    all_are(Changes::default());
+
+    // The same as the variant: there is no trial any more, and the others stay.
+    home.try_on(&blue, &rougher(0.1));
+    assert_eq!(home.all().len(), 3);
+    all_are(rougher(0.1));
+
+    // Another name is the same variant.
+    let green = home.variants().rename(&red, "Green").unwrap();
+    let opened = home.open_on(&green);
+    assert_eq!((opened.changes, opened.has_moved), (some(), false));
+}
+
+#[test]
+fn a_trial_kept_before_is_one_of_the_model() {
+    let home = Home::new();
+    let blue = home.variant(CHAIR, "Blue", &rougher(0.1));
+    // As the versions before the variants wrote it, name and text.
+    let model = home.path(CHAIR);
+    let model = model.to_str().unwrap();
+    let number = model.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let folder = home.path("project");
+    let text = format!(
+        "version = 1\nmodel = \"{model}\"\nfolder = \"{}\"\n\n\
+         [[change]]\non = {{ material = \"Metal\" }}\nroughness = 0.35\n",
+        folder.to_str().unwrap()
+    );
+    home.place(&format!("state/kassets/trials/{number:016x}.toml"), &text);
+
+    assert_eq!(home.told(CHAIR), [None]);
+    assert_eq!(home.open(CHAIR).changes, rougher(0.35));
+    assert_eq!(home.open_on(&blue).changes, rougher(0.1));
+    // It is written where it was, in the same way.
+    home.keep(CHAIR, &rougher(0.5));
+    assert_eq!(home.text(), text.replace("0.35", "0.5"));
+}
+
+#[test]
+fn the_trial_of_a_deleted_variant_is_not_lost() {
+    let home = Home::new();
+    let blue = home.variant(CHAIR, "Blue", &rougher(0.1));
+    home.try_on(&blue, &some());
+    let (file, text) = (home.file(), home.text());
+    let of_blue = |is_there| Some((blue.file.clone(), is_there));
+    let deleted = home.variants().delete(&blue).unwrap();
+
+    assert_eq!(home.told(CHAIR), [of_blue(false)]);
+    assert!(home.open(CHAIR).changes.is_empty());
+    let left = home.open_left(CHAIR, &blue);
+    assert_eq!((left.changes, left.has_moved), (some(), false));
+
+    // The model has its own: both are told, and none is written over.
+    home.keep(CHAIR, &rougher(0.5));
+    assert_eq!(home.told(CHAIR), [None, of_blue(false)]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), text);
+    assert_eq!(home.open(CHAIR).changes, rougher(0.5));
+
+    // Changed meanwhile, it is found by the variant that comes back.
+    write(&home.open_left(CHAIR, &blue), &rougher(0.7));
+    let blue = home.variants().put_back(&deleted).unwrap();
+    assert_eq!(home.told(CHAIR), [None, of_blue(true)]);
+    let opened = home.open_on(&blue);
+    assert_eq!((opened.changes, opened.has_moved), (rougher(0.7), false));
+
+    // Thrown away, as one of the model. The one of the model stays.
+    home.variants().delete(&blue).unwrap();
+    write(&home.open_left(CHAIR, &blue), &Changes::default());
+    assert_eq!(home.told(CHAIR), [None]);
+
+    // One that puts all back as opened is still there until it is thrown away.
+    let red = home.variant(CHAIR, "Red", &rougher(0.2));
+    home.try_on(&red, &Changes::default());
+    home.variants().delete(&red).unwrap();
+    let left = home.open_left(CHAIR, &red);
+    assert!(left.changes.is_empty());
+    assert_eq!(home.told(CHAIR).len(), 2);
+    write(&left, &Changes::default());
+    assert_eq!(home.told(CHAIR), [None]);
+}
+
+#[test]
+fn the_trials_of_a_model_are_all_told() {
+    let home = Home::new();
+    let kept = |model, name| home.variant(model, name, &rougher(0.1));
+    let (blue, red) = (kept(CHAIR, "Blue"), kept(CHAIR, "Red"));
+    let (green, lamp) = (kept(CHAIR, "Green"), kept(LAMP, "Lit"));
+    kept(CHAIR, "Never tried");
+    for variant in [&blue, &red, &green, &lamp] {
+        home.try_on(variant, &some());
+    }
+    home.keep(CHAIR, &some());
+    let file_of = |it: &Variant| home.path(&format!("project/{VARIANTS}/{}.toml", it.file));
+    fs::remove_file(file_of(&red)).unwrap();
+    // One that is damaged is not gone: its trial waits for it.
+    fs::write(file_of(&green), "<<<<<<<").unwrap();
+
+    let of = |it: &Variant, is_there| Some((it.file.clone(), is_there));
+    let of_chair = [None, of(&blue, true), of(&green, true), of(&red, false)];
+    assert_eq!(home.told(CHAIR), of_chair);
+    assert_eq!(home.told(LAMP), [of(&lamp, true)]);
+    assert!(home.told("project/none.glb").is_empty());
+
+    // From a folder of the project, and once the model is gone.
+    fs::remove_file(home.path(CHAIR)).unwrap();
+    let listed = home.trials().list(&home.folder("project/seats")).unwrap();
+    let told = |variant| TriedModel {
+        path: home.path(CHAIR),
+        is_there: false,
+        variant,
+    };
+    let of_chair =
+        of_chair.map(|it| told(it.map(|(file, is_there)| TriedVariant { file, is_there })));
+    assert_eq!(listed.models, of_chair);
+
+    // The file now says another model: this one does not have the variant.
+    let text = fs::read_to_string(file_of(&blue)).unwrap();
+    let text = text.replace("seats/chair.glb", "lamp.glb");
+    fs::write(file_of(&blue), text).unwrap();
+    assert_eq!(home.told(CHAIR)[1], of(&blue, false));
+}
+
+#[test]
+fn a_variant_changed_under_its_trial_is_said() {
+    let home = Home::new();
+    let first = home.variant(CHAIR, "Blue", &rougher(0.1));
+    home.try_on(&first, &rougher(0.6));
+    let second = home.variants().keep_over(&first, &rougher(0.2)).unwrap();
+    let opened = home.open_on(&second);
+    assert_eq!(opened.changes, rougher(0.6));
+    assert!(opened.has_moved);
+    // To go on is no answer.
+    write(&opened, &rougher(0.7));
+    let opened = home.open_on(&second);
+    assert!(opened.has_moved);
+
+    // Taken as it is now: what comes next begins there.
+    write(&opened, &second.changes);
+    assert!(home.all().is_empty());
+    write(&opened, &rougher(0.8));
+    assert!(!home.open_on(&second).has_moved);
+
+    // It came to say what was tried: there is no trial any more, and nothing to ask.
+    let third = home.variants().keep_over(&second, &rougher(0.8)).unwrap();
+    let opened = home.open_on(&third);
+    assert!(!opened.has_moved);
+    write(&opened, &rougher(0.9));
+    assert!(!home.open_on(&third).has_moved);
+    let last = home.variants().keep_over(&third, &rougher(0.9)).unwrap();
+    write(&home.open_on(&last), &rougher(0.9));
+    assert!(home.all().is_empty());
+
+    // Taken too when something that is not known keeps the file.
+    home.try_on(&last, &rougher(0.3));
+    fs::write(home.file(), format!("later = 1\n{}", home.text())).unwrap();
+    let new = home.variants().keep_over(&last, &rougher(0.4)).unwrap();
+    let opened = home.open_on(&new);
+    assert!(opened.has_moved);
+    write(&opened, &rougher(0.4));
+    write(&opened, &rougher(0.5));
+    let opened = home.open_on(&new);
+    assert_eq!((opened.changes, opened.has_moved), (rougher(0.5), false));
+    assert!(home.text().contains("later = 1"));
+}
+
+#[test]
+fn the_trial_of_another_variant_is_left_alone() {
+    let home = Home::new();
+    let blue = home.variant(CHAIR, "Blue", &rougher(0.1));
+    let red = home.variant(CHAIR, "Red", &rougher(0.2));
+    home.try_on(&blue, &some());
+    let (of_blue, text) = (home.file(), home.text());
+    home.try_on(&red, &some());
+    let files = home.all();
+    let of_red = files.iter().find(|file| **file != of_blue).unwrap();
+    fs::copy(&of_blue, of_red).unwrap();
+    let opened = home.trials().open_on(&home.folder("project"), &red);
+    assert!(
+        matches!(opened, Err(TrialError::OfAnother(_))),
+        "{opened:?}"
+    );
+
+    // The one of a variant is not the one of the model either.
+    home.keep(LAMP, &some());
+    let lamp = home.variant(LAMP, "Lit", &rougher(0.3));
+    let files = home.all();
+    let of_lamp = files.iter().find(|file| ![&of_blue, of_red].contains(file));
+    let of_lamp = of_lamp.unwrap();
+    let on_lit = fs::read_to_string(of_lamp).unwrap();
+    let on_lit = on_lit.replacen("\n\n[[", &format!("\nvariant = \"{}\"\n\n[[", lamp.file), 1);
+    assert!(on_lit.contains("variant"), "{on_lit}");
+    fs::write(of_lamp, on_lit).unwrap();
+    let opened = home.try_from("project", LAMP);
+    assert!(
+        matches!(opened, Err(TrialError::OfAnother(_))),
+        "{opened:?}"
+    );
+    let listed = home.trials().list(&home.folder("project")).unwrap();
+    assert_eq!(listed.unread.len(), 2);
+
+    // Without its variant, nobody can tell what it is of.
+    let lines = text.lines().filter(|line| !line.starts_with("variant"));
+    let lines: Vec<_> = lines.collect();
+    fs::write(&of_blue, lines.join("\n")).unwrap();
+    let opened = home.open_on(&blue);
+    assert!(opened.set_aside.is_some());
+    assert_eq!(opened.changes, rougher(0.1));
+}
+
+#[test]
+fn the_trial_of_a_variant_is_the_same_from_another_folder() {
+    let home = Home::new();
+    let oak = one(material("Seat"), textured(inside("wood/oak.png")));
+    let kept = home.variant(CHAIR, "Oak", &oak);
+    let mut tried = oak.clone();
+    tried.put(material("Metal"), Settings::default().with(rough(0.5)));
+    home.try_on(&kept, &tried);
+
+    let seats = home.folder("project/seats");
+    let below = Variants::of(&seats).unwrap().open(&kept.file).unwrap();
+    let opened = home.trials().open_on(&seats, &below).unwrap();
+    assert!(!opened.has_moved);
+    let whole = TextureFile::elsewhere(&home.path("project/wood/oak.png")).unwrap();
+    assert_eq!(color(&opened.changes, "Seat"), whole);
+    assert_eq!(
+        opened.changes.get(&material("Metal")),
+        tried.get(&material("Metal"))
+    );
+    // As it was kept, seen from there.
+    write(&opened, &below.changes);
+    assert!(home.all().is_empty());
 }

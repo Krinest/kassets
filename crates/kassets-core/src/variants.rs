@@ -79,6 +79,8 @@ pub struct Variant {
     pub changes: Changes,
     /// What is left out of the changes, and of the file once they are kept over.
     pub wrong: Vec<Wrong>,
+    /// Of its changes, as the file says them.
+    pub(crate) number: String,
     unknown: Unknown,
     bytes: Vec<u8>,
 }
@@ -227,6 +229,20 @@ impl Variants {
             }
         }
         Ok(listed)
+    }
+
+    /// Whether a model, by its real path, has this variant. Only the first lines are read. One that
+    /// is not understood is there: it is to be mended, and is not gone.
+    pub(crate) fn has(&self, model: &Path, file: &str) -> bool {
+        let read = || {
+            self.folder(VARIANTS)?.ok_or(VariantError::NotThere)?;
+            self.summary(&self.path_of(file)?)
+        };
+        match read() {
+            Ok(it) => self.project.locate(&it.model).unwrap_or(it.model) == model,
+            Err(VariantError::NotThere) => false,
+            Err(_) => true,
+        }
     }
 
     /// One of them, by the name of its file without `.toml`.
@@ -452,6 +468,7 @@ impl Variants {
             content,
             changes: read.changes.rebased(&self.root, &self.opened),
             wrong: read.wrong,
+            number: text::number(&read.changes),
             unknown: read.unknown,
             bytes,
         })
