@@ -8,6 +8,7 @@ mod list;
 mod pose;
 mod rows;
 mod shared;
+mod sizes;
 #[cfg(test)]
 mod tests;
 mod view;

@@ -16,11 +16,14 @@ use crate::prepared::LookKind;
 use crate::scene::{Piece, Samplers, bind};
 use crate::studio::{self, AROUND, RAYS, SIDE};
 use crate::{
-    Background, DEPTH_FORMAT, Error, Filter, Light, Picture, Prepared, Request, SAMPLES, Scene,
+    Background, DEPTH_FORMAT, Error, Filter, Light, Picture, Prepared, Reference, Request, SAMPLES,
+    Scene,
 };
 
 /// The pixels along a side of a depth map.
 const MAP_SIDE: u32 = 512;
+/// The same for what is beside the model, which is small and simple.
+const BESIDE_MAP_SIDE: u32 = 256;
 /// A map is a little wider than the model, so that nothing touches its edges.
 const MAP_AIR: f32 = 1.02;
 /// The pixels along a side of the picture of the ground, and how far it goes, in times the radius
@@ -43,6 +46,31 @@ pub struct Renderer {
     layouts: Layouts,
     pipelines: Pipelines,
     samplers: Samplers,
+    smooth: wgpu::Sampler,
+    nearer: wgpu::Sampler,
+    studio: wgpu::TextureView,
+    lighting: Lighting,
+    /// What was last beside a model. It has a light of its own, so that the one of the model does
+    /// not change.
+    beside: Option<Companion>,
+    frame: wgpu::Buffer,
+    frame_group: wgpu::BindGroup,
+    tone: wgpu::Buffer,
+    target: Option<Target>,
+    scenes: u64,
+}
+
+struct Companion {
+    /// None before the first one is sent.
+    scene: Option<(Reference, Vec3, Scene)>,
+    lighting: Lighting,
+    frame_group: wgpu::BindGroup,
+}
+
+/// How a scene is lit: what each direction of the light reaches of it, and of the ground around.
+struct Lighting {
+    /// The pixels along a side of a depth map.
+    side: u32,
     /// One view for each depth map.
     maps: Vec<wgpu::TextureView>,
     rays: wgpu::Buffer,
@@ -52,13 +80,8 @@ pub struct Renderer {
     hidden: wgpu::TextureView,
     hidden_group: wgpu::BindGroup,
     ground: wgpu::TextureView,
-    frame: wgpu::Buffer,
-    frame_group: wgpu::BindGroup,
-    tone: wgpu::Buffer,
-    target: Option<Target>,
     /// What the depth maps and the ground are those of: a scene and its light.
     lit: Option<(u64, Light)>,
-    scenes: u64,
 }
 
 /// Where the light of a picture is drawn, before it is a picture.
@@ -107,6 +130,7 @@ struct FrameValues {
     transparent: u32,
     size: [f32; 2],
     unused: [f32; 2],
+    beside: [f32; 4],
 }
 
 impl Renderer {
@@ -144,90 +168,38 @@ impl Renderer {
             compare: Some(wgpu::CompareFunction::LessEqual),
             ..Default::default()
         });
-        let drawn = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-        let texture = |label, side, layers, levels, format| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d {
-                    depth_or_array_layers: layers,
-                    ..extent(side, side)
-                },
-                mip_level_count: levels,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: drawn,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-        };
-        let maps = texture("depth maps", MAP_SIDE, RAYS as u32, 1, MAP_FORMAT);
-        let [hidden, ground] = [LIGHT_FORMAT, GROUND_FORMAT].map(|format| {
-            let ground = texture("ground", GROUND_SIDE, 1, 1, format);
-            ground.create_view(&Default::default())
-        });
-        let resources = vec![wgpu::BindingResource::TextureView(&hidden)];
-        let hidden_group = bind(device, "hidden", &layouts.hidden, resources);
-        let studio = texture("studio", SIDE as u32, 6, REFLECTION_LEVELS, STUDIO_FORMAT);
+        let studio = texture(
+            device,
+            "studio",
+            SIDE as u32,
+            (6, REFLECTION_LEVELS),
+            STUDIO_FORMAT,
+        );
         reflect(device, queue, &layouts, &pipelines, &smooth, &studio);
-
-        let buffer = |label, size: usize| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: size as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        let rays = buffer("rays", RAY_STRIDE * RAYS);
-        let one_ray = wgpu::BufferBinding {
-            buffer: &rays,
-            offset: 0,
-            size: wgpu::BufferSize::new(64),
-        };
-        let one_ray = wgpu::BindingResource::Buffer(one_ray);
-        let rays_group = bind(device, "ray", &layouts.toward, vec![one_ray]);
-        let lights = buffer("lights", size_of::<LightsValues>());
-        let all_maps = maps.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
         let studio = studio.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::Cube),
             ..Default::default()
         });
-        let resources = vec![
-            lights.as_entire_binding(),
-            wgpu::BindingResource::TextureView(&all_maps),
-            wgpu::BindingResource::Sampler(&nearer),
-            wgpu::BindingResource::TextureView(&studio),
-            wgpu::BindingResource::Sampler(&smooth),
-        ];
-        let lights_group = bind(device, "lights", &layouts.lights, resources);
-        let frame = buffer("frame", size_of::<FrameValues>());
-        let resources = vec![
-            frame.as_entire_binding(),
-            wgpu::BindingResource::TextureView(&ground),
-        ];
-        let frame_group = bind(device, "frame", &layouts.frame, resources);
+        let shared = [&nearer, &smooth];
+        let lighting = Lighting::new(device, &layouts, shared, &studio, MAP_SIDE);
+        let frame = buffer(device, "frame", size_of::<FrameValues>());
+        // Nothing is beside a model before it is asked for.
+        let grounds = [&lighting.ground, &lighting.ground];
+        let frame_group = frame_group(device, &layouts, &frame, grounds);
         Self {
             device: device.clone(),
             queue: queue.clone(),
             format,
             samplers: Samplers::new(device),
-            maps: (0..RAYS as u32).map(|layer| one(&maps, layer, 0)).collect(),
-            rays,
-            rays_group,
-            lights,
-            lights_group,
-            hidden,
-            hidden_group,
-            ground,
+            smooth,
+            nearer,
+            studio,
+            lighting,
+            beside: None,
             frame,
             frame_group,
-            tone: buffer("tone", 16),
+            tone: buffer(device, "tone", 16),
             target: None,
-            lit: None,
             scenes: 0,
             layouts,
             pipelines,
@@ -266,17 +238,34 @@ impl Renderer {
             self.target = None;
             self.target = Some(with_memory(&self.device, || self.target(size))?);
         }
-        self.light(scene, request.light);
+        (self.lighting).light(
+            &self.device,
+            &self.queue,
+            &self.pipelines,
+            scene,
+            request.light,
+        );
+        // At nothing, it is not there.
+        let beside = request.beside.filter(|beside| beside.shown > 0.0);
+        if let Some(beside) = beside {
+            self.put_beside(beside.reference, beside.place, request.light)?;
+        }
+        let companion = self.beside.as_ref().and_then(|companion| {
+            let (_, _, scene) = companion.scene.as_ref()?;
+            Some((beside?, companion, scene))
+        });
 
         let transparent = u32::from(request.background == Background::Transparent);
         let camera = &request.camera;
         let [right, up, back] = camera.axes();
         let high = (camera.field_of_view.to_radians() / 2.0).tan();
         let aspect = request.aspect();
+        let mut near = camera.near(scene.center, scene.radius);
+        if let Some((_, _, other)) = &companion {
+            near = near.min(camera.near(other.center, other.radius));
+        }
         let frame = FrameValues {
-            view_projection: camera
-                .view_projection(aspect, scene.center, scene.radius)
-                .to_cols_array(),
+            view_projection: camera.view_projection(aspect, near).to_cols_array(),
             eye: camera.eye().extend(1.0).to_array(),
             right: (right * high * aspect).extend(0.0).to_array(),
             up: (up * high).extend(0.0).to_array(),
@@ -287,6 +276,10 @@ impl Renderer {
             transparent,
             size: [request.width as f32, request.height as f32],
             unused: [0.0; 2],
+            beside: companion.map_or([0.0; 4], |(beside, _, other)| {
+                let reach = other.radius * GROUND_REACH;
+                [other.center.x, other.center.z, reach, beside.shown.min(1.0)]
+            }),
         };
         self.queue.write_buffer(&self.frame, 0, bytes_of(&frame));
         let tone = [transparent, 0, 0, 0];
@@ -352,6 +345,23 @@ impl Renderer {
         pass.set_pipeline(&self.pipelines.background);
         pass.set_bind_group(1, &scene.materials[0].values, &[]);
         pass.draw(0..3, 0..1);
+        if let Some((beside, companion, other)) = companion {
+            pass.set_bind_group(0, &companion.lighting.lights_group, &[]);
+            pass.set_bind_group(2, &companion.frame_group, &[]);
+            pass.set_blend_constant(wgpu::Color {
+                r: f64::from(beside.shown),
+                g: f64::from(beside.shown),
+                b: f64::from(beside.shown),
+                a: f64::from(beside.shown),
+            });
+            for pipeline in [&self.pipelines.beside_depth, &self.pipelines.beside] {
+                pass.set_pipeline(pipeline);
+                for piece in &other.pieces {
+                    put(&mut pass, other, piece);
+                }
+            }
+            self.bind_frame(&mut pass);
+        }
         for piece in by_kind(LookKind::Cutout) {
             pass.set_pipeline(self.pipelines.cutout.get(cull(piece)));
             put(&mut pass, scene, piece);
@@ -406,8 +416,44 @@ impl Renderer {
     }
 
     fn bind_frame(&self, pass: &mut wgpu::RenderPass) {
-        pass.set_bind_group(0, &self.lights_group, &[]);
+        pass.set_bind_group(0, &self.lighting.lights_group, &[]);
         pass.set_bind_group(2, &self.frame_group, &[]);
+    }
+
+    /// Makes ready what is beside the model, unless it is the one that is there.
+    fn put_beside(&mut self, reference: Reference, place: Vec3, light: Light) -> Result<(), Error> {
+        if self.beside.is_none() {
+            let shared = [&self.nearer, &self.smooth];
+            let (device, layouts) = (&self.device, &self.layouts);
+            let companion = with_memory(device, || {
+                let lighting =
+                    Lighting::new(device, layouts, shared, &self.studio, BESIDE_MAP_SIDE);
+                let grounds = [&lighting.ground, &self.lighting.ground];
+                Companion {
+                    scene: None,
+                    frame_group: frame_group(device, layouts, &self.frame, grounds),
+                    lighting,
+                }
+            })?;
+            let grounds = [&self.lighting.ground, &companion.lighting.ground];
+            self.frame_group = frame_group(device, layouts, &self.frame, grounds);
+            self.beside = Some(companion);
+        }
+        let known = self.beside.as_ref().and_then(|there| there.scene.as_ref());
+        let is_there = known.is_some_and(|(kind, at, _)| (*kind, *at) == (reference, place));
+        let made = match is_there {
+            true => None,
+            false => Some(self.upload(&reference.prepared(place))?),
+        };
+        let companion = self.beside.as_mut().expect("it was just made");
+        if let Some(scene) = made {
+            companion.scene = Some((reference, place, scene));
+        }
+        if let Some((_, _, scene)) = &companion.scene {
+            let (device, queue) = (&self.device, &self.queue);
+            (companion.lighting).light(device, queue, &self.pipelines, scene, light);
+        }
+        Ok(())
     }
 
     fn target(&self, (width, height): (u32, u32)) -> Target {
@@ -439,9 +485,68 @@ impl Renderer {
             depth,
         }
     }
+}
+
+impl Lighting {
+    /// `shared` are the samplers that compare depths and that mix pixels.
+    fn new(
+        device: &wgpu::Device,
+        layouts: &Layouts,
+        [nearer, smooth]: [&wgpu::Sampler; 2],
+        studio: &wgpu::TextureView,
+        side: u32,
+    ) -> Self {
+        let maps = texture(device, "depth maps", side, (RAYS as u32, 1), MAP_FORMAT);
+        let [hidden, ground] = [LIGHT_FORMAT, GROUND_FORMAT].map(|format| {
+            let ground = texture(device, "ground", GROUND_SIDE, (1, 1), format);
+            ground.create_view(&Default::default())
+        });
+        let resources = vec![wgpu::BindingResource::TextureView(&hidden)];
+        let hidden_group = bind(device, "hidden", &layouts.hidden, resources);
+        let rays = buffer(device, "rays", RAY_STRIDE * RAYS);
+        let one_ray = wgpu::BufferBinding {
+            buffer: &rays,
+            offset: 0,
+            size: wgpu::BufferSize::new(64),
+        };
+        let one_ray = wgpu::BindingResource::Buffer(one_ray);
+        let rays_group = bind(device, "ray", &layouts.toward, vec![one_ray]);
+        let lights = buffer(device, "lights", size_of::<LightsValues>());
+        let all_maps = maps.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let resources = vec![
+            lights.as_entire_binding(),
+            wgpu::BindingResource::TextureView(&all_maps),
+            wgpu::BindingResource::Sampler(nearer),
+            wgpu::BindingResource::TextureView(studio),
+            wgpu::BindingResource::Sampler(smooth),
+        ];
+        let lights_group = bind(device, "lights", &layouts.lights, resources);
+        Self {
+            side,
+            maps: (0..RAYS as u32).map(|layer| one(&maps, layer, 0)).collect(),
+            rays,
+            rays_group,
+            lights,
+            lights_group,
+            hidden,
+            hidden_group,
+            ground,
+            lit: None,
+        }
+    }
 
     /// Finds what each direction of the light reaches, unless it is already known.
-    fn light(&mut self, scene: &Scene, light: Light) {
+    fn light(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &Pipelines,
+        scene: &Scene,
+        light: Light,
+    ) {
         if self.lit == Some((scene.id, light)) {
             return;
         }
@@ -456,7 +561,7 @@ impl Renderer {
         lights.ground = scene.ground;
         lights.reach = scene.radius * GROUND_REACH;
         // A pixel and a half of a map: less, and a surface would be in its own shadow.
-        lights.lift = 1.5 * 2.0 * half / MAP_SIDE as f32;
+        lights.lift = 1.5 * 2.0 * half / self.side as f32;
         let (sin, cos) = light.yaw.to_radians().sin_cos();
         lights.turn = [cos, sin, 0.0, 0.0];
         lights.main = axes(light.yaw, light.pitch).map(|axis: Vec3| axis.extend(0.0).to_array());
@@ -473,30 +578,37 @@ impl Renderer {
             bytes[..16].copy_from_slice(bytes_of(&lights.center));
             bytes[16..64].copy_from_slice(bytes_of(&values));
         }
-        self.queue.write_buffer(&self.lights, 0, bytes_of(&lights));
-        self.queue.write_buffer(&self.rays, 0, &maps);
-        self.draw_maps(scene, first..RAYS);
+        queue.write_buffer(&self.lights, 0, bytes_of(&lights));
+        queue.write_buffer(&self.rays, 0, &maps);
+        self.draw_maps(device, queue, pipelines, scene, first..RAYS);
 
-        let mut encoder = self.device.create_command_encoder(&Default::default());
+        let mut encoder = device.create_command_encoder(&Default::default());
         let mut pass = whole_pass(&mut encoder, "hidden", &self.hidden);
-        pass.set_pipeline(&self.pipelines.hidden);
+        pass.set_pipeline(&pipelines.hidden);
         pass.set_bind_group(0, &self.lights_group, &[]);
         pass.draw(0..3, 0..1);
         drop(pass);
         let mut pass = whole_pass(&mut encoder, "ground", &self.ground);
-        pass.set_pipeline(&self.pipelines.ground);
+        pass.set_pipeline(&pipelines.ground);
         pass.set_bind_group(0, &self.lights_group, &[]);
         pass.set_bind_group(1, &self.hidden_group, &[]);
         pass.draw(0..3, 0..1);
         drop(pass);
-        self.queue.submit([encoder.finish()]);
+        queue.submit([encoder.finish()]);
         self.lit = Some((scene.id, light));
     }
 
-    fn draw_maps(&self, scene: &Scene, maps: Range<usize>) {
+    fn draw_maps(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pipelines: &Pipelines,
+        scene: &Scene,
+        maps: Range<usize>,
+    ) {
         let maps: Vec<usize> = maps.collect();
         for some in maps.chunks(MAPS_AT_ONCE) {
-            let mut encoder = self.device.create_command_encoder(&Default::default());
+            let mut encoder = device.create_command_encoder(&Default::default());
             for &map in some {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("depth map"),
@@ -511,16 +623,65 @@ impl Renderer {
                 for piece in &scene.pieces {
                     let solid = scene.materials[piece.material].kind == LookKind::Opaque;
                     pass.set_pipeline(if solid {
-                        &self.pipelines.map
+                        &pipelines.map
                     } else {
-                        &self.pipelines.map_with_holes
+                        &pipelines.map_with_holes
                     });
                     put(&mut pass, scene, piece);
                 }
             }
-            self.queue.submit([encoder.finish()]);
+            queue.submit([encoder.finish()]);
         }
     }
+}
+
+/// Values the shaders read, written again for each picture.
+fn buffer(device: &wgpu::Device, label: &str, size: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: size as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// A square texture that is drawn, then read, with its layers and its levels.
+fn texture(
+    device: &wgpu::Device,
+    label: &str,
+    side: u32,
+    (layers, levels): (u32, u32),
+    format: wgpu::TextureFormat,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            depth_or_array_layers: layers,
+            ..extent(side, side)
+        },
+        mip_level_count: levels,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+/// What a scene is drawn with: the camera, the light of its own ground, then of the other's.
+fn frame_group(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    frame: &wgpu::Buffer,
+    [own, other]: [&wgpu::TextureView; 2],
+) -> wgpu::BindGroup {
+    let resources = vec![
+        frame.as_entire_binding(),
+        wgpu::BindingResource::TextureView(own),
+        wgpu::BindingResource::TextureView(other),
+    ];
+    bind(device, "frame", &layouts.frame, resources)
 }
 
 /// What to leave out so that only the fronts of a piece are drawn, or only its backs.

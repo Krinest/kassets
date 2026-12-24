@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bevy_mikktspace::{Geometry as MikkGeometry, TangentSpace, generate_tangents};
-use kassets_core::glam::{Mat3, Vec2, Vec3};
+use kassets_core::glam::{Mat3, Mat4, Vec2, Vec3};
 use kassets_core::model::{
     Bounds, Channel, Map, Material, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
@@ -171,6 +171,51 @@ impl Prepared {
             findings,
         }
     }
+
+    /// One surface that no file holds, with a material without pictures.
+    pub(crate) fn of_surface(
+        surface: &Surface,
+        material: &Material,
+        world: Mat4,
+        bounds: Bounds,
+    ) -> Self {
+        let known = Known {
+            pictures: HashMap::new(),
+            with_opacity: HashSet::new(),
+        };
+        let shape = Shape::new(surface, None);
+        let part = Part {
+            name: String::new(),
+            rank: 1,
+            parent: None,
+            local: world,
+            world,
+            mesh: Some(0),
+        };
+        Self {
+            pieces: vec![Piece {
+                part: 0,
+                shape: 0,
+                material: 0,
+                center: world.transform_point3(middle(&shape)),
+            }],
+            shapes: vec![shape],
+            places: vec![place(&part)],
+            materials: vec![look(material, &known, &mut Vec::new())],
+            pictures: usual_pictures(),
+            bounds: Some(bounds),
+            findings: Vec::new(),
+        }
+    }
+}
+
+/// What a material has in place of the pictures it does not name.
+fn usual_pictures() -> Vec<Pixels> {
+    vec![
+        Pixels::flat([255; 4]),
+        Pixels::flat([128, 128, 255, 255]),
+        Pixels::checker(),
+    ]
 }
 
 fn place(part: &Part) -> [f32; PLACE_FLOATS] {
@@ -504,11 +549,7 @@ fn pictures(
         work();
     });
 
-    let mut pictures = vec![
-        Pixels::flat([255; 4]),
-        Pixels::flat([128, 128, 255, 255]),
-        Pixels::checker(),
-    ];
+    let mut pictures = usual_pictures();
     let mut known = HashMap::new();
     for (((texture, _), file), done) in wanted.iter().zip(&files).zip(done) {
         let reason = match (file, done.into_inner()) {
@@ -587,7 +628,7 @@ impl<'a> File<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kassets_core::glam::{Affine2, Mat4, Vec4};
+    use kassets_core::glam::{Affine2, Vec4};
     use kassets_core::model::Mesh;
 
     fn map(texture: usize) -> Map {

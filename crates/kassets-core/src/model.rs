@@ -250,7 +250,8 @@ impl Bounds {
         points.map(|p| Self { min: p, max: p }).reduce(Self::and)
     }
 
-    fn and(self, other: Self) -> Self {
+    /// The box around both.
+    pub fn and(self, other: Self) -> Self {
         Self {
             min: self.min.min(other.min),
             max: self.max.max(other.max),
