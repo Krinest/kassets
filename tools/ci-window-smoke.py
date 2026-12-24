@@ -595,7 +595,7 @@ def parts(binary, folder, home, environment, mouse, theme=""):
 def history(binary, folder, home, environment, mouse, theme=""):
     """Takes back what was tried: the arrows, the model as opened while B is held, undo, all of it."""
     _, roughness, tint = (HEIGHT - BAR - FOOT - 27 - 34 * row for row in range(3))
-    line = WIDTH - PANEL + 150
+    line = WIDTH - PANEL + 160
     foot = HEIGHT - BAR - FOOT // 2
     with Kassets(binary, folder, environment, pathlib.Path(home, "parts")) as window:
 
@@ -648,7 +648,7 @@ def changes(binary, folder, home, environment, mouse, theme=""):
     """Changes parts with the controls under the list, several at once, then hides them."""
     # From the bottom of the panel: the metal, the roughness, then the tint.
     metal, roughness, tint = (HEIGHT - BAR - FOOT - 27 - 34 * row for row in range(3))
-    line = WIDTH - PANEL + 150
+    line = WIDTH - PANEL + 160
     with Kassets(binary, folder, environment, pathlib.Path(home, "parts")) as window:
 
         def drawn_by(what, act):
