@@ -2,10 +2,12 @@
 
 mod changes;
 mod compare;
+mod layers;
 mod model;
 mod parts;
 mod scene;
 mod shapes;
+mod specks;
 mod thumbnail;
 mod worn;
 

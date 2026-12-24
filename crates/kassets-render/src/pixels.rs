@@ -39,8 +39,13 @@ pub struct Header {
 impl Header {
     /// The bytes of the picture once decoded, for one kind, its levels included.
     pub fn memory(&self) -> u64 {
-        (u64::from(self.width) * u64::from(self.height)).saturating_mul(6)
+        memory((self.width, self.height))
     }
+}
+
+/// The same for a picture of this size.
+pub fn memory((width, height): (u32, u32)) -> u64 {
+    (u64::from(width) * u64::from(height)).saturating_mul(6)
 }
 
 /// Reads the size of a PNG, a JPEG or a TGA. A TGA is only known by its name.
@@ -195,6 +200,19 @@ impl Pixels {
         })
     }
 
+    /// For numbers kept in a texture of colours: the card gives them back as they are here.
+    pub fn into_colors(mut self) -> Self {
+        let codes: [u8; 256] =
+            std::array::from_fn(|byte| (to_srgb(byte as f32 / 255.0) * 255.0).round() as u8);
+        for level in &mut self.levels {
+            for [numbers @ .., _] in level.as_chunks_mut::<4>().0 {
+                *numbers = numbers.map(|byte| codes[usize::from(byte)]);
+            }
+        }
+        self.kind = Kind::Color;
+        self
+    }
+
     /// A picture of one colour.
     pub fn flat(rgba: [u8; 4]) -> Self {
         Self::new(1, 1, rgba.to_vec(), Kind::Plain)
@@ -248,6 +266,46 @@ impl Pixels {
     pub fn size(&self, level: usize) -> (u32, u32) {
         ((self.width >> level).max(1), (self.height >> level).max(1))
     }
+}
+
+/// A picture with more pixels, mixed from those of a smaller one that goes on past its sides. None
+/// once it is not wanted any more.
+pub fn enlarged(
+    rgba: &[u8],
+    (width, height): (u32, u32),
+    (wide, high): (u32, u32),
+    still_wanted: &dyn Fn() -> bool,
+) -> Option<Vec<u8>> {
+    // For each new pixel of a line, the two that are mixed and how much of the second there is.
+    let places = |from: u32, to: u32| -> Vec<(usize, usize, f32)> {
+        let place = |at: u32| {
+            let at = (at as f32 + 0.5) * from as f32 / to as f32 - 0.5;
+            let low = at.floor();
+            let index = |at: f32| (at as i64).rem_euclid(i64::from(from)) as usize;
+            (index(low), index(low + 1.0), at - low)
+        };
+        (0..to).map(place).collect()
+    };
+    let columns = places(width, wide);
+    let mut large = Vec::with_capacity(wide as usize * high as usize * 4);
+    for (above, below, down) in places(height, high) {
+        if !still_wanted() {
+            return None;
+        }
+        let row = |y: usize| &rgba[y * width as usize * 4..][..width as usize * 4];
+        let (above, below) = (row(above), row(below));
+        for &(left, right, along) in &columns {
+            for channel in 0..4 {
+                let mix = |row: &[u8]| {
+                    let [a, b] = [left, right].map(|x| f32::from(row[x * 4 + channel]));
+                    a + (b - a) * along
+                };
+                let (a, b) = (mix(above), mix(below));
+                large.push((a + (b - a) * down).round() as u8);
+            }
+        }
+    }
+    Some(large)
 }
 
 /// The next level: each pixel is what it covers of the one before, whatever its size.
@@ -415,6 +473,31 @@ mod tests {
         assert_eq!((smaller.width, smaller.height), (8, 2));
         assert_eq!(smaller.levels, pixels.levels[3..]);
         assert_eq!(smaller.no_longer_than(64).levels, pixels.levels[3..]);
+    }
+
+    #[test]
+    fn a_picture_made_larger_goes_on_past_its_sides() {
+        let grey = |value: u8| [value, value, value, 255];
+        let small = [grey(0), grey(200)].concat();
+        let large = enlarged(&small, (2, 1), (4, 2), &|| true).unwrap();
+        // The first pixel is mixed with the last one.
+        let row = [grey(50), grey(50), grey(150), grey(150)].concat();
+        assert_eq!(large, [row.clone(), row].concat());
+        assert_eq!(enlarged(&small, (2, 1), (2, 1), &|| true).unwrap(), small);
+        assert!(enlarged(&small, (2, 1), (4, 2), &|| false).is_none());
+    }
+
+    #[test]
+    fn numbers_come_back_from_a_texture_of_colours() {
+        let numbers: Vec<u8> = (0..=255).flat_map(|n| [n, n, n, n]).collect();
+        let kept = Pixels::new(256, 1, numbers, Kind::Plain).into_colors();
+        let light = to_light();
+        for (number, pixel) in kept.levels[0].as_chunks::<4>().0.iter().enumerate() {
+            let read = light[usize::from(pixel[0])] * 255.0;
+            // A little coarser than a byte.
+            assert!((read - number as f32).abs() < 1.2, "{number}: {read}");
+            assert_eq!(usize::from(pixel[3]), number);
+        }
     }
 
     #[test]

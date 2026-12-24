@@ -208,8 +208,12 @@ fn what_is_chosen_is_said() {
         place: place.map(SharedString::from),
         what: what.into(),
         holder: holder.map(SharedString::from),
+        everywhere: None,
     };
-    let leg = expected("leg", Some("frame"), "Wood · 2 objects", Some("frame"));
+    let leg = Said {
+        everywhere: Some(2),
+        ..expected("leg", Some("frame"), "Wood", Some("frame"))
+    };
     assert_eq!(said(LEG), leg);
     let place = Some("frame / leg#2");
     let iron = expected("Iron", place, "Iron · 1 object", Some("leg#2"));

@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{AppContext, Bounds, Context, Pixels, Task, Window};
+use kassets_core::changes::Looks;
 use kassets_render::{
     Answer, Beside, Companion, Error, Light, Outline, Prepared, Question, Renderer, Request, Scene,
 };
@@ -37,8 +38,13 @@ pub struct Card {
     texture: Option<((u32, u32), Box<dyn Shown>)>,
     /// What was last drawn: the same is not drawn again. None while its light is not the exact one.
     drawn: Option<(u64, Request, Outline)>,
+    /// The last changes that were put on a model, and on which one.
+    worn: Option<(u64, Arc<Looks>)>,
     /// What is under a click, on its way. One at a time.
     question: Option<(Question, Click)>,
+    /// The models that were sent, and the times changes were put on one.
+    #[cfg(test)]
+    pub counts: [usize; 2],
 }
 
 /// A model on its way. Dropped, it is given up at its next step.
@@ -73,7 +79,10 @@ impl Card {
             not_beside: None,
             texture: None,
             drawn: None,
+            worn: None,
             question: None,
+            #[cfg(test)]
+            counts: [0; 2],
         }
     }
 
@@ -193,6 +202,12 @@ impl Card {
         }
         if let Some(scene) = sent.scene {
             self.scenes.push((id, scene?));
+            // It is as it was opened, even one that was there before.
+            self.worn = None;
+            #[cfg(test)]
+            {
+                self.counts[0] += 1;
+            }
         }
         Ok(())
     }
@@ -244,6 +259,24 @@ impl Card {
         let others = &self.scenes[..self.scenes.len().saturating_sub(1)];
         let memory = others.iter().map(|(_, scene)| scene.memory);
         (others.len(), memory.sum())
+    }
+
+    /// Puts the changes on a model that is there, unless it has them. Nothing of the model is sent.
+    pub fn wear(&mut self, id: u64, looks: &Arc<Looks>) {
+        let is_it = |(on, worn): &(u64, Arc<Looks>)| *on == id && Arc::ptr_eq(worn, looks);
+        if self.worn.as_ref().is_some_and(is_it) {
+            return;
+        }
+        let scene = self.scenes.iter_mut().find(|(there, _)| *there == id);
+        let Some((_, scene)) = scene else { return };
+        if scene.wear(looks) {
+            self.drawn = None;
+        }
+        self.worn = Some((id, looks.clone()));
+        #[cfg(test)]
+        {
+            self.counts[1] += 1;
+        }
     }
 
     /// Whether this picture has to be drawn: it is not the one that is there.

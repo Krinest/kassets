@@ -7,7 +7,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
-use kassets_core::changes::{Looks, Places, TextureFile};
+use kassets_core::changes::{Looks, MOST_LAYERS, Places, TextureFile};
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
@@ -248,6 +248,12 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             what: format!("it cannot be worn: {}", wrong.why),
             count: 1,
         }));
+        drawing_findings.extend(dressed.missing.into_iter().map(|what| Finding {
+            kind: FindingKind::NotRead,
+            place: "layers".to_owned(),
+            what,
+            count: 1,
+        }));
     }
     let picture = renderer.picture(&scene, &request).map_err(not_drawn)?;
     let png = picture.png().map_err(not_drawn)?;
@@ -313,7 +319,11 @@ fn tried(
     let places = Places::of(model);
     let looks = places.looks(&opened.changes);
     if let Destination::File(path) = destination {
-        let worn = places.pieces().filter_map(|it| looks.of(it).texture);
+        let worn = places.pieces().flat_map(|piece| {
+            let look = looks.of(piece);
+            let layers = look.layers.iter().filter_map(|it| it.look.texture.clone());
+            look.texture.into_iter().chain(layers).collect::<Vec<_>>()
+        });
         let files = worn.flat_map(|worn| worn.files().values().cloned().collect::<Vec<_>>());
         never_worn(path, folder, files)?;
     }
@@ -321,6 +331,12 @@ fn tried(
         let count = looks.waiting().len();
         warn(&format!(
             "{count} of its changes are for places the model does not have"
+        ));
+    }
+    if !looks.too_many_layers().is_empty() {
+        let count = looks.too_many_layers().len();
+        warn(&format!(
+            "{count} of its parts have more than {MOST_LAYERS} layers: the lowest ones are not drawn"
         ));
     }
     Ok(looks)

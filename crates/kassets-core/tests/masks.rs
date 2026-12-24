@@ -3,11 +3,14 @@
 #[allow(dead_code)]
 mod shapes;
 
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, PI};
 use std::fmt::Write as _;
+use std::path::Path;
 
 use kassets_core::glam::{Mat4, Vec2, Vec3, Vec3Swizzles};
 use kassets_core::masks::{Amounts, Kind, Masks, NoMasks, amounts, from_above, patches, reach_of};
 use kassets_core::model::{Mesh, Model, Part, Surface};
+use kassets_core::{Folder, Limits, read_model};
 
 /// A model of one part for each surface.
 fn model(surfaces: impl IntoIterator<Item = Surface>) -> Model {
@@ -237,6 +240,324 @@ fn a_round_edge_is_an_edge() {
     );
 }
 
+// ---------------------------------------------------------------- gentle rounds
+
+/// A length of an outline: straight, or a round of this radius. It turns by its angle, to the left
+/// when positive.
+#[derive(Clone, Copy)]
+enum Run {
+    Straight(f32),
+    Round { radius: f32, turn: f32 },
+}
+
+impl Run {
+    /// Where it is at this share of its length, and which way it goes there.
+    fn at(self, (from, way): (Vec2, f32), share: f32) -> (Vec2, f32) {
+        match self {
+            Self::Straight(long) => (from + Vec2::from_angle(way) * long * share, way),
+            Self::Round { radius, turn } => {
+                let out = Vec2::from_angle(way).perp() * radius * turn.signum();
+                let turned = Vec2::from_angle(turn * share).rotate(-out);
+                (from + out + turned, way + turn * share)
+            }
+        }
+    }
+}
+
+const ROWS: u16 = 16;
+
+/// A skin one metre long along Z over an outline that goes to the right. Its rounds are cut in some
+/// pieces, not of the same width: they get wider and narrower along the skin, by a share of
+/// `uneven`. Also gives, for each corner, the run it is in and where: 0.5 is its middle.
+fn skin(runs: &[Run], pieces: u16, uneven: f32) -> (Surface, Vec<f32>) {
+    let mut surface = Surface::default();
+    let mut along = Vec::new();
+    for row in 0..=ROWS {
+        let far = f32::from(row) / f32::from(ROWS);
+        let mut from = (Vec2::ZERO, 0.0);
+        for (rank, &run) in (0_u8..).zip(runs) {
+            let round = matches!(run, Run::Round { .. });
+            let cells = if round { pieces } else { 2 };
+            let last = u16::from(usize::from(rank) + 1 == runs.len());
+            for cell in 0..cells + last {
+                let mut share = f32::from(cell) / f32::from(cells);
+                if round {
+                    let wave = (share * 2.0 * PI).sin() * (far * 2.0 * PI).sin();
+                    share += uneven * wave / (2.0 * PI);
+                }
+                surface.positions.push(run.at(from, share).0.extend(far));
+                along.push(f32::from(rank) + share);
+            }
+            from = run.at(from, 1.0);
+        }
+    }
+    let columns = along.len() as u32 / (u32::from(ROWS) + 1);
+    for row in 0..u32::from(ROWS) {
+        for column in 0..columns - 1 {
+            let a = row * columns + column;
+            let [b, c, d] = [a + 1, a + columns, a + columns + 1];
+            surface.triangles.extend(if (row + column) % 2 == 1 {
+                [[a, c, d], [a, d, b]]
+            } else {
+                [[a, c, b], [b, c, d]]
+            });
+        }
+    }
+    (surface, along)
+}
+
+/// Places spread evenly over a triangle, by the weights of its corners.
+fn spread() -> impl Iterator<Item = [f32; 3]> {
+    (0_u8..6).flat_map(|a| {
+        (0..6 - a).map(move |b| {
+            let [a, b] = [a, b].map(|at| (f32::from(at) + 1.0 / 3.0) / 6.0);
+            [a, b, 1.0 - a - b]
+        })
+    })
+}
+
+fn mixed(weights: [f32; 3], corners: [Vec3; 3]) -> Vec3 {
+    corners[0] * weights[0] + corners[1] * weights[1] + corners[2] * weights[2]
+}
+
+/// The mean of some values, each with its weight.
+#[derive(Clone, Copy, Default)]
+struct Mean {
+    sum: f32,
+    weight: f32,
+}
+
+impl Mean {
+    fn add(&mut self, value: f32, weight: f32) {
+        self.sum += value * weight;
+        self.weight += weight;
+    }
+
+    fn value(self) -> f32 {
+        assert!(self.weight > 0.0, "nothing is there");
+        self.sum / self.weight
+    }
+}
+
+/// How much one run of such a skin is an edge, or a hollow, in each row but those near its ends.
+fn worn(runs: &[Run], run: u8, kind: Kind, pieces: u16, uneven: f32) -> Vec<f32> {
+    let (surface, along) = skin(runs, pieces, uneven);
+    let model = model([surface]);
+    let masks = masks(&model);
+    let surface = &model.meshes[0].surfaces[0];
+    let mut rows = vec![Mean::default(); usize::from(ROWS)];
+    for (face, triangle) in surface.triangles.iter().enumerate() {
+        let corners = triangle.map(|i| surface.positions[i as usize]);
+        let area = (corners[1] - corners[0])
+            .cross(corners[2] - corners[0])
+            .length();
+        // The corner between two runs is the start of the second one: only faces of one run.
+        let shares = triangle.map(|i| along[i as usize] - f32::from(run));
+        if !shares.iter().all(|share| (0.0..=1.0).contains(share)) {
+            continue;
+        }
+        for weights in spread() {
+            let share: f32 = shares.iter().zip(weights).map(|(a, b)| a * b).sum();
+            if (0.1..=0.9).contains(&share) {
+                let place = mixed(weights, corners);
+                let amounts = masks.at(face, place, weights, masks.length());
+                let amount = [amounts.edge, amounts.hollow][kind as usize];
+                rows[(place.z * f32::from(ROWS)) as usize].add(amount, area);
+            }
+        }
+    }
+    let inside = rows[2..usize::from(ROWS) - 2].iter();
+    inside.map(|row| row.value()).collect()
+}
+
+/// A rim that goes down, or a groove between two flat sides, and where it is looked at. The radius
+/// is a share of the diagonal, right to a few hundredths of it.
+fn round(kind: Kind, share: f32) -> (Vec<Run>, u8) {
+    let radius = share * [1.15, 1.38][kind as usize];
+    let turned = |turn| Run::Round { radius, turn };
+    let flat = Run::Straight(0.45);
+    match kind {
+        Kind::Edge => (vec![flat, turned(-FRAC_PI_2), flat], 1),
+        Kind::Hollow => {
+            let (side, bottom) = (turned(-FRAC_PI_3), turned(FRAC_PI_3 * 2.0));
+            (vec![flat, side, bottom, side, flat], 2)
+        }
+    }
+}
+
+#[test]
+fn a_gentle_round_is_worn_the_same_all_along() {
+    let mean = |rows: &[f32]| rows.iter().sum::<f32>() / rows.len() as f32;
+    let mut all = String::new();
+    let mut wrong = 0;
+    for kind in [Kind::Edge, Kind::Hollow] {
+        for percent in [0.6, 1.0, 1.5, 2.0, 3.0, 4.0] {
+            let (runs, run) = round(kind, percent / 100.0);
+            let mut means = Vec::new();
+            for pieces in [8, 12, 20, 40, 100] {
+                let rows = worn(&runs, run, kind, pieces, 0.6);
+                let least = rows.iter().copied().fold(f32::INFINITY, f32::min);
+                let most = rows.iter().copied().fold(0.0, f32::max);
+                means.push(mean(&rows));
+                wrong += usize::from(most - least > 0.15);
+                write!(all, "{:.2} [{least:.2} {most:.2}]  ", mean(&rows)).unwrap();
+            }
+            // Cut finer, it is nearly the same.
+            let least = means.iter().copied().fold(f32::INFINITY, f32::min);
+            let most = means.iter().copied().fold(0.0, f32::max);
+            wrong += usize::from(most - least > 0.2);
+            writeln!(all, "{kind:?}, radius {percent} %").unwrap();
+        }
+        // A little wider, it is nearly the same too.
+        for pieces in [8, 20] {
+            let radiuses = (4_u8..=50).map(|tenth| f32::from(tenth) / 1000.0);
+            let means = radiuses.map(|share| {
+                let (runs, run) = round(kind, share);
+                mean(&worn(&runs, run, kind, pieces, 0.0))
+            });
+            let means: Vec<f32> = means.collect();
+            let steps = means.windows(2).map(|two| (two[0] - two[1]).abs());
+            let largest = steps.fold(0.0, f32::max);
+            wrong += usize::from(largest > 0.22);
+            writeln!(all, "{kind:?} in {pieces}, largest step {largest:.2}").unwrap();
+            assert!(means[0] > 0.8, "{kind:?}: a small round is one in full");
+        }
+    }
+    println!("{all}");
+    assert!(wrong == 0, "{wrong} are not the same all along:\n{all}");
+}
+
+/// What hardly bends takes nothing from what is beside it.
+#[test]
+fn a_rough_flat_face_has_no_edge() {
+    let mut surface = block(Vec3::ZERO, Vec3::new(1.0, 0.3, 1.0), [120, 1, 120], false);
+    for (index, place) in (0_u32..).zip(&mut surface.positions) {
+        let inside = |at: f32| at > 0.001 && at < 0.999;
+        if place.y > 0.2 && inside(place.x) && inside(place.z) {
+            // Some bends of a degree or so.
+            place.y += (index * 37 % 101) as f32 / 101.0 * 1e-4;
+        }
+    }
+    let model = model([surface]);
+    let masks = masks(&model);
+    for line in masks.lines() {
+        let side = |at: Vec3| {
+            let on = |at: f32| at < 0.001 || at > 0.999;
+            u8::from(on(at.x)) + u8::from(at.y < 0.001 || at.y > 0.2999) + u8::from(on(at.z))
+        };
+        assert!(side(line.from) > 1 && side(line.to) > 1, "{line:?}");
+    }
+}
+
+/// A pad of the demo chair, as `assets/demo/build.py` makes it: half its sides, how square it is, and
+/// from a place of the model to one of its plane.
+struct Pad {
+    name: &'static str,
+    half: [f32; 2],
+    power: f32,
+    flat: fn(Vec3) -> Vec2,
+    /// Out of the pad, towards the person.
+    up: Vec3,
+}
+
+impl Pad {
+    /// How far inside its outline a place is.
+    fn inset(&self, place: Vec2) -> f32 {
+        let (mut low, mut high) = (0.0, 0.2);
+        for _ in 0..20 {
+            let middle = f32::midpoint(low, high);
+            let [a, b] = self.half.map(|half| half - middle);
+            let down = place.y / b;
+            let across = place.x / (a * (1.0 - 0.05 * down.clamp(-1.0, 1.0)));
+            let inside = across.abs().powf(self.power) + down.abs().powf(self.power) < 1.0;
+            *(if inside { &mut low } else { &mut high }) = middle;
+        }
+        low
+    }
+}
+
+const SECTORS: usize = 32;
+
+#[test]
+fn the_chair_has_no_broken_wear() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/demo");
+    let opened = Folder::open(&folder).unwrap();
+    let chair = read_model(&opened, &folder.join("chair.glb"), &Limits::default());
+    let chair = chair.unwrap().model;
+    let masks = masks(&chair);
+    let pads = [
+        Pad {
+            name: "back",
+            half: [0.220, 0.270],
+            power: 4.4,
+            flat: |at| {
+                let (sin, cos) = 9.0_f32.to_radians().sin_cos();
+                let up = (-at.z - 0.272) * sin + (at.y - 0.785) * cos;
+                Vec2::new(at.x, up)
+            },
+            up: Vec3::Z,
+        },
+        Pad {
+            name: "seat",
+            half: [0.248, 0.238],
+            power: 4.6,
+            flat: |at| Vec2::new(at.x, -at.z),
+            up: Vec3::Y,
+        },
+    ];
+    for pad in pads {
+        let part = chair
+            .parts
+            .iter()
+            .position(|part| part.name == pad.name && part.mesh.is_some());
+        let part = part.unwrap();
+        let world = chair.parts[part].world;
+        let surfaces = &chair.meshes[chair.parts[part].mesh.unwrap()].surfaces;
+        // Around the pad: the wear along the groove, inside it, and the dirt in the middle.
+        let mut lip = [Mean::default(); SECTORS];
+        let mut middle = [Mean::default(); SECTORS];
+        for (rank, surface) in surfaces.iter().enumerate() {
+            let name = surface
+                .material
+                .map(|material| &chair.materials[material].name);
+            if name.is_none_or(|name| name != "fabric") {
+                continue;
+            }
+            let first = masks.first_face(part, rank).unwrap();
+            for (face, triangle) in surface.triangles.iter().enumerate() {
+                let corners = triangle.map(|i| surface.positions[i as usize]);
+                let corners = corners.map(|corner| world.transform_point3(corner));
+                let across = (corners[1] - corners[0]).cross(corners[2] - corners[0]);
+                if across.normalize_or_zero().dot(pad.up) < 0.3 {
+                    continue;
+                }
+                for weights in spread() {
+                    let place = mixed(weights, corners);
+                    let amounts = masks.at(first + face, place, weights, masks.length());
+                    let flat = (pad.flat)(place);
+                    let turn = flat.y.atan2(flat.x) / (2.0 * PI) + 0.5;
+                    let sector = (turn * SECTORS as f32) as usize % SECTORS;
+                    // The groove is at 0.052.
+                    let inset = pad.inset(flat);
+                    if (0.054..0.078).contains(&inset) {
+                        lip[sector].add(amounts.edge, across.length());
+                    }
+                    if (0.062..0.1).contains(&inset) {
+                        middle[sector].add(amounts.hollow, across.length());
+                    }
+                }
+            }
+        }
+        let [lip, middle] = [lip, middle].map(|all| all.map(Mean::value));
+        println!("{}: wear {lip:.2?}\ndirt {middle:.2?}", pad.name);
+        for sector in 0..SECTORS {
+            let step = (lip[sector] - lip[(sector + 1) % SECTORS]).abs();
+            assert!(lip[sector] > 0.04 && step < 0.3, "{}: {lip:.2?}", pad.name);
+            assert!(middle[sector] < 0.02, "{}: {middle:.2?}", pad.name);
+        }
+    }
+}
+
 // ---------------------------------------------------------------- hollows
 
 const LOW: [Vec3; 2] = [Vec3::new(-0.5, 0.0, -0.4), Vec3::new(0.5, 0.4, 0.4)];
@@ -450,23 +771,23 @@ fn the_masks_do_not_depend_on_how_the_mesh_is_cut() {
 /// The shape, the cells along its longest side, the share of its area that is more than half an
 /// edge, the same for a hollow, in hundredths, and the lines of a face, in the mean.
 const MEASURED: [(&str, u32, [f64; 3]); 18] = [
-    ("armchair", 70, [2.8, 4.0, 3.2]),
-    ("armchair", 40, [2.4, 3.0, 2.8]),
-    ("armchair", 25, [2.4, 2.0, 3.3]),
-    ("box on box", 70, [2.7, 1.4, 2.5]),
-    ("box on box", 40, [3.1, 1.6, 1.9]),
+    ("armchair", 70, [2.1, 4.3, 2.8]),
+    ("armchair", 40, [2.3, 2.8, 2.7]),
+    ("armchair", 25, [2.3, 2.1, 3.3]),
+    ("box on box", 70, [1.6, 2.1, 2.5]),
+    ("box on box", 40, [3.1, 1.8, 2.0]),
     ("box on box", 25, [2.2, 0.1, 1.8]),
-    ("grooved cylinder", 70, [2.5, 0.4, 1.6]),
+    ("grooved cylinder", 70, [2.3, 0.6, 1.5]),
     ("grooved cylinder", 40, [0.2, 0.0, 0.8]),
     ("grooved cylinder", 25, [1.2, 0.0, 2.2]),
-    ("cushion on frame", 70, [4.2, 7.8, 4.4]),
-    ("cushion on frame", 40, [2.3, 5.2, 3.0]),
+    ("cushion on frame", 70, [2.3, 7.7, 4.0]),
+    ("cushion on frame", 40, [2.2, 4.7, 3.1]),
     ("cushion on frame", 25, [0.9, 0.5, 2.0]),
-    ("mug", 70, [1.9, 2.8, 2.6]),
-    ("mug", 40, [4.6, 3.9, 4.1]),
-    ("mug", 25, [14.5, 1.3, 6.5]),
-    ("lamp", 70, [3.3, 1.2, 2.5]),
-    ("lamp", 40, [7.9, 0.2, 2.4]),
+    ("mug", 70, [1.7, 2.8, 2.5]),
+    ("mug", 40, [4.5, 3.7, 4.1]),
+    ("mug", 25, [14.4, 1.5, 6.4]),
+    ("lamp", 70, [5.2, 1.3, 2.4]),
+    ("lamp", 40, [7.7, 0.3, 2.4]),
     ("lamp", 25, [5.7, 0.1, 2.7]),
 ];
 

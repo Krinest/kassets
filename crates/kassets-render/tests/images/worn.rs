@@ -20,7 +20,7 @@ use crate::model::{
 use crate::parts::with;
 use crate::shapes::{block, map, model, prepare, quad, texture};
 
-type Pixel = fn(u32, u32) -> [u8; 4];
+pub type Pixel = fn(u32, u32) -> [u8; 4];
 
 /// The bytes of a picture of 64 pixels.
 fn png(pixel: Pixel) -> Vec<u8> {
@@ -31,13 +31,13 @@ fn png(pixel: Pixel) -> Vec<u8> {
 }
 
 /// An opened folder of textures.
-struct Closet {
+pub struct Closet {
     home: TempDir,
-    folder: Folder,
+    pub folder: Folder,
 }
 
 impl Closet {
-    fn new<const N: usize>(files: [(&str, Pixel); N]) -> Self {
+    pub fn new<const N: usize>(files: [(&str, Pixel); N]) -> Self {
         let home = tempfile::tempdir().unwrap();
         for (name, pixel) in files {
             fs::write(home.path().join(name), png(pixel)).unwrap();
@@ -47,7 +47,7 @@ impl Closet {
     }
 
     /// The picture of a model with changes, once its textures are there.
-    fn draw(
+    pub fn draw(
         &self,
         (made, prepared): (&Model, &Prepared),
         changes: &Changes,
@@ -62,18 +62,18 @@ impl Closet {
     }
 
     /// The same, for a model whose textures all have to be there.
-    fn worn(&self, made: &Model, changes: &Changes, request: &Request) -> Picture {
+    pub fn worn(&self, made: &Model, changes: &Changes, request: &Request) -> Picture {
         let (picture, dressed) = self.draw((made, &prepare(made)), changes, request);
         assert_eq!(dressed.wrong, []);
         picture
     }
 }
 
-fn wardrobe(renderer: &kassets_render::Renderer, limits: Limits) -> Wardrobe {
+pub fn wardrobe(renderer: &kassets_render::Renderer, limits: Limits) -> Wardrobe {
     Wardrobe::new(&renderer.uploader(), limits, 0, || {}).unwrap()
 }
 
-fn texture_of<const N: usize>(files: [(Role, &str); N]) -> Settings {
+pub fn texture_of<const N: usize>(files: [(Role, &str); N]) -> Settings {
     let files = files.map(|(role, file)| (role, TextureFile::inside(Path::new(file)).unwrap()));
     Settings {
         texture: Some(Said::To(Worn::new(BTreeMap::from(files)).unwrap())),
@@ -81,12 +81,12 @@ fn texture_of<const N: usize>(files: [(Role, &str); N]) -> Settings {
     }
 }
 
-fn pattern(metres: f32) -> Option<Said<Length>> {
+pub fn pattern(metres: f32) -> Option<Said<Length>> {
     Some(Said::To(Length::new(metres).unwrap()))
 }
 
 /// Changes of the first part.
-fn first(settings: Settings) -> Changes {
+pub fn first(settings: Settings) -> Changes {
     of("thing", settings)
 }
 
@@ -97,7 +97,7 @@ fn of(path: &str, settings: Settings) -> Changes {
 }
 
 /// Another colour in each corner, so that a picture turned or mirrored is seen.
-fn corners(x: u32, y: u32) -> [u8; 4] {
+pub fn corners(x: u32, y: u32) -> [u8; 4] {
     match (x < 32, y < 32) {
         (true, true) => [200, 60, 40, 255],
         (false, true) => [60, 170, 60, 255],
@@ -107,7 +107,7 @@ fn corners(x: u32, y: u32) -> [u8; 4] {
 }
 
 /// Bumps that lean more to one side than to the other, and more to the top than to the bottom.
-fn bumps(x: u32, y: u32) -> [u8; 4] {
+pub fn bumps(x: u32, y: u32) -> [u8; 4] {
     let wave = |at: u32, turns: f32| (at as f32 / 64.0 * std::f32::consts::TAU * turns).sin();
     let lean = |value: f32| (128.0 + value) as u8;
     [
@@ -119,7 +119,7 @@ fn bumps(x: u32, y: u32) -> [u8; 4] {
 }
 
 /// Occlusion, roughness and metal, none of them flat.
-fn packed(x: u32, y: u32) -> [u8; 4] {
+pub fn packed(x: u32, y: u32) -> [u8; 4] {
     [
         120 + (x * 2) as u8,
         60 + (y * 2) as u8,
@@ -128,7 +128,7 @@ fn packed(x: u32, y: u32) -> [u8; 4] {
     ]
 }
 
-fn wood(x: u32, _: u32) -> [u8; 4] {
+pub fn wood(x: u32, _: u32) -> [u8; 4] {
     let line = [0, 26, 14, 40, 8, 30, 20, 4][x as usize / 4 % 8];
     [130 + line, 80 + line, 40 + line / 2, 255]
 }

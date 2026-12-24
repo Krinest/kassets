@@ -22,7 +22,7 @@ pub struct Piece {
 }
 
 /// What a piece looks like now. None is what the model says.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Look {
     pub texture: Option<Worn>,
     pub pattern: Option<Length>,

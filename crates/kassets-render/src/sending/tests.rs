@@ -66,7 +66,7 @@ fn what_is_sent_in_steps_arrives_whole() {
     let mut steps = Steps::new(&gpu.device, &gpu.queue, &wanted).unwrap();
     let mut send = || {
         for ((texture, size), pixels) in textures.iter().zip(sizes).zip(&pixels) {
-            steps.level(texture, 0, size, pixels)?;
+            steps.level(texture, (0, 0), size, pixels)?;
         }
         steps.buffer(&buffer, &bytes)?;
         steps.go()
@@ -158,7 +158,7 @@ fn the_window_does_not_wait_behind_a_large_picture() {
     let texture = texture(&gpu, side, side);
     let steps = longest_stop(&gpu, || {
         let mut steps = Steps::new(&gpu.device, &gpu.queue, &|| true).unwrap();
-        assert!(steps.level(&texture, 0, (side, side), &pixels).is_ok());
+        assert!(steps.level(&texture, (0, 0), (side, side), &pixels).is_ok());
         assert!(steps.go().is_ok());
     });
     let whole = longest_stop(&gpu, || {

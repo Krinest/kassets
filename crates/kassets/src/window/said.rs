@@ -18,6 +18,7 @@ use kassets_render::{Error, Loaded};
 
 use super::card::Ready;
 use super::parts::Tree;
+use super::trials::Opened;
 use super::view::{ModelView, Retry};
 use crate::output::shown;
 
@@ -35,6 +36,7 @@ pub struct Model {
     pub file: SharedString,
     pub ready: Ready,
     pub parts: Arc<Tree>,
+    pub opened: Arc<Opened>,
     pub notice: Option<Arc<Notice>>,
 }
 
@@ -60,12 +62,14 @@ impl Model {
     pub fn of(name: SharedString, file: SharedString, loaded: Loaded) -> Self {
         let notice = Notice::of(&loaded.facts, &loaded.prepared.findings);
         let parts = Tree::of(&name, &loaded.facts);
+        let opened = Opened::of(loaded.places.clone(), &loaded.facts);
         Self {
             name,
             file,
             notice: notice.map(Arc::new),
             ready: Arc::new(loaded),
             parts: Arc::new(parts),
+            opened: Arc::new(opened),
         }
     }
 
@@ -203,7 +207,7 @@ pub fn page(page: &Page, cx: &mut Context<ModelView>) -> impl IntoElement {
 }
 
 /// The card of the mockup that floats over a picture.
-fn floating(cx: &App) -> gpui_kit::Div {
+pub fn floating(cx: &App) -> gpui_kit::Div {
     let colors = palette(cx);
     div()
         .flex()

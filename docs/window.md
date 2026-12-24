@@ -95,7 +95,8 @@ When no picture can be made at all, the list is there without them and has no gr
 With several chosen, the frame of the one the keys are on stands out in the grid.
 
 A name without room is cut in its middle in a row. In a tile it goes to a second line after a `_`, a
-`-`, a `.` or a space. It is whole in its tooltip.
+`-`, a `.` or a space. It is whole in its tooltip. So is the folder under a name in a row: cut in its
+middle, for two folders that differ at their end to be told apart.
 
 In the grid, models of the same name, whatever the case, say under it what tells them apart: the
 folder, or the format for those of one folder, or both when neither is enough. The folder is said by
@@ -300,7 +301,8 @@ while it is held is a click: past that it turns the model, or its light with Ctr
 
 The list comes at the right with the first part chosen, over the picture. The model does not move: the
 second click lands where the first one did. Under the list is what is chosen: its name, the objects
-it is in, its material and on how many objects of the model that one is.
+it is in, its material and on how many objects of the model that one is, then [what changes
+it](#changing-a-part).
 
 Of a model of more than 24 parts, the objects come folded and the list has a search, which looks in
 the names of the objects and of the materials. Escape goes from it to the list.
@@ -310,6 +312,49 @@ without a name is `#1`.
 
 What is chosen is of the model that is shown. It holds when that one is saved by another tool, for the
 parts that keep their names, and goes away with another model.
+
+## Changing a part
+
+Every part of any model has the same controls, under its name:
+
+| | Mouse | Keys |
+|---|---|---|
+| Tint | Click on its line, which unfolds a square, a line of hues and a field for `#rrggbb` | Enter on its line, then the arrows; Escape folds it |
+| Roughness, metal, from 0 to 100 % | Drag, or click on the number and type it | ← →, ten times as far with Shift; Home, End; Enter to type it |
+| Hide, or show again | The eye beside its name, or the one of its row | H |
+| Show all that is hidden | The count of what is hidden, over the picture | Shift H |
+| All the objects that have its material | `×14`, beside the material | M |
+
+Tab goes from the list to the controls and from one to the next, and Escape back to the list. The
+keys of the picture still work there, but those that a control has a use for, and but in a field:
+what is typed is for the field alone.
+
+The change is in the picture during the gesture, and nothing else is touched. It is a trial: the
+file is never written, and `ka inspect` says of it what it said. The words are those of
+[`changes.md`](changes.md): a tint takes the place of the colour and keeps the pattern of its
+picture, and the colour that is picked is the one that is seen on a plain material, but for the
+light.
+
+**Where the model was** is a notch on the line, on which a drag stops, and the name of a number that
+is not as it was stands out. `texture` in place of a value says that a picture gives it, which no
+single value is the same as: the first one that is chosen takes its place.
+
+**Several parts** have the same controls. `mixed` says that they are not alike, and what is then
+done gives one value to all. With `×14`, what is changed is the material and not each part: a part
+that said otherwise follows too, and so does one that has this material when the model is saved
+again. What is chosen in the list or in the view after that is parts again.
+
+**A hidden part** stays in the list, fainter, with its eye struck. It has no outline and a click
+goes through it, but the pointer on its row, or the keys of the list, draw an outline where it was.
+To show one part of an object that is hidden shows that part alone. The whole model cannot be
+hidden.
+
+**The outline goes away while the pointer is on a control**, or once one was used: a colour is not
+judged with a white line around it. It comes back with the pointer in the picture, or with another
+choice.
+
+What is changed stays with its model as long as the folder is open: another model can be looked at
+meanwhile. When the file is saved by another tool, each change finds its part by its names.
 
 ## Eye level
 
