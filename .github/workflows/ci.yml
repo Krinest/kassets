@@ -123,6 +123,8 @@ jobs:
         with:
           shared-key: script
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # For the test of the types of the scripts.
+      - run: tools/luau-lsp.sh
       - name: Clippy
         run: cargo clippy --locked -p kassets-script --all-targets -- -D warnings
       # What each script made to hurt took is for the eye to read.

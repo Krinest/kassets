@@ -1,3 +1,4 @@
+mod api;
 mod asked;
 mod categories;
 mod export;
@@ -47,6 +48,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Say the functions a script makes a model with: all of them in one page, or one
+    Api(api::Options),
     /// Say what a model contains: size, parts, materials, textures, triangles, settings
     Inspect {
         /// The model: FBX, GLB or glTF, or the script that makes it, which is run
@@ -129,6 +132,7 @@ fn main() -> ExitCode {
         Some(_) if cli.folder.is_some() => {
             Err(Failure::usage("a folder to open goes without a command"))
         }
+        Some(Command::Api(options)) => api::run(&options, cli.json),
         Some(Command::Inspect { model, folder }) => {
             inspect::run(&model, folder.as_deref(), cli.json)
         }

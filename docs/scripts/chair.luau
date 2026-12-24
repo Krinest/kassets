@@ -34,7 +34,7 @@ local function cushion(pad: Pad, bend: (number, number, number) -> (number, numb
 
 	local seam = 0.052
 	local panel = {}
-	local insides = if pad.fine
+	local insides: { number } = if pad.fine
 		then { 0, 0.0015, 0.004, 0.009, 0.018, 0.031, 0.043, 0.048, 0.050, 0.052, 0.054, 0.056, 0.060, 0.067, 0.078, 0.110, 0.150, 0.190 }
 		else { 0, 0.012, 0.052, 0.110, 0.180 }
 	for _, inside in insides do
