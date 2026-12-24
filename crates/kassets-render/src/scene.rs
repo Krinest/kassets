@@ -13,6 +13,7 @@ use crate::pixels::{Kind, Pixels};
 use crate::prepared::{LookKind, PLACE_FLOATS, Prepared, ROLES};
 use crate::renderer::Common;
 use crate::sending::{Steps, Stop, wait};
+use crate::wearing::{Change, Changed};
 use crate::{Error, PieceKey};
 
 /// The angles a texture is read from at most, when it is seen almost from its side.
@@ -27,13 +28,15 @@ pub struct Scene {
     pub(crate) materials: Vec<Material>,
     /// Where each piece is, in the same order.
     pub(crate) places: wgpu::Buffer,
+    /// What each of them has in place of what its material says.
+    pub(crate) changed: Changed,
     /// The ball around the model.
     pub(crate) center: Vec3,
     pub(crate) radius: f32,
     pub(crate) ground: f32,
     pub(crate) lighting: Lighting,
     device: wgpu::Device,
-    queue: wgpu::Queue,
+    pub(crate) queue: wgpu::Queue,
     /// The bytes it takes on the card.
     pub memory: u64,
     /// What this device could not take as it is.
@@ -50,6 +53,8 @@ pub(crate) struct Piece {
     pub corners: [Vec3; 8],
     pub center: Vec3,
     pub mirrored: bool,
+    /// Then nothing of it is there, neither its shadow nor a place to click.
+    pub is_hidden: bool,
 }
 
 pub(crate) struct Shape {
@@ -121,7 +126,11 @@ impl Scene {
         let few = lighting::few(prepared.triangles_drawn(), common.triangles_an_image);
         let mut memory = lighting::memory(map_side, few);
         let count = prepared.pieces.len();
-        if (count * PLACE_FLOATS * 4) as u64 > limits.max_buffer_size {
+        let changes = vec![Change::NONE; count.max(1)];
+        let changes_size = size_of_val(changes.as_slice()) as u64;
+        if (count * PLACE_FLOATS * 4) as u64 > limits.max_buffer_size
+            || changes_size > limits.max_storage_buffer_binding_size
+        {
             return Err(Error::Memory(format!("{count} pieces")).into());
         }
         let places = prepared.pieces.iter();
@@ -199,11 +208,14 @@ impl Scene {
                 count: shape.triangles.len() as u32 * 3,
             }));
         }
-        memory += places.len() as u64;
+        memory += places.len() as u64 + changes_size;
         let vertex = wgpu::BufferUsages::VERTEX;
         let places = filled(device, &mut steps, "places", places, vertex)?;
+        let storage = wgpu::BufferUsages::STORAGE;
+        let bytes: &[u8] = bytemuck::cast_slice(&changes);
+        let buffer = filled(device, &mut steps, "changes", bytes, storage)?;
         steps.go()?;
-        let lighting = with_memory(device, || Lighting::new(common, map_side, few))?;
+        let lighting = with_memory(device, || Lighting::new(common, map_side, few, &buffer))?;
         let pieces = (0..).zip(&prepared.pieces).map(|(index, piece)| Piece {
             index,
             key: piece.key,
@@ -212,6 +224,7 @@ impl Scene {
             corners: piece.corners,
             center: piece.center,
             mirrored: prepared.places[piece.key.part][15] < 0.0,
+            is_hidden: false,
         });
         let (center, radius, ground) = match &prepared.bounds {
             Some(bounds) => (
@@ -227,6 +240,7 @@ impl Scene {
             shapes,
             materials,
             places,
+            changed: Changed::new(buffer, changes),
             center,
             radius,
             ground,
@@ -236,6 +250,10 @@ impl Scene {
             memory,
             findings,
         })
+    }
+
+    pub(crate) fn pieces_shown(&self) -> impl Iterator<Item = &Piece> {
+        self.pieces.iter().filter(|piece| !piece.is_hidden)
     }
 
     /// The triangles of a piece.

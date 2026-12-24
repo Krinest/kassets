@@ -35,6 +35,8 @@ struct Material {
     normal_scale: f32,
     occlusion: f32,
     cutoff: f32,
+    // How light the picture of the colour is on the average. 0 without one.
+    lightness: f32,
     maps: array<Map, 7>,
 }
 
@@ -53,6 +55,17 @@ struct Material {
 @group(1) @binding(12) var normal_sampler: sampler;
 @group(1) @binding(13) var occlusion_sampler: sampler;
 @group(1) @binding(14) var emissive_sampler: sampler;
+
+// What a piece has in place of what its material says. The same as in `wearing.rs`.
+struct Change {
+    // The last number is 0 when there is none.
+    tint: vec4<f32>,
+    // Below 0 when there is none.
+    roughness: f32,
+    metallic: f32,
+}
+
+@group(0) @binding(5) var<storage, read> changes: array<Change>;
 
 // The two sets of coordinates and how they change from a pixel to the next.
 struct Uvs {
@@ -124,4 +137,45 @@ fn number(map: u32, picture: texture_2d<f32>, filtering: sampler, uvs: Uvs) -> f
 
 fn opacity(uvs: Uvs) -> f32 {
     return clamp(look.base_color.w * number(1u, opacity_map, opacity_sampler, uvs), 0.0, 1.0);
+}
+
+// What a surface is made of, before any light.
+struct Matter {
+    color: vec3<f32>,
+    roughness: f32,
+    metallic: f32,
+    // As the model says it: what goes through a glass stays as it is.
+    own_metallic: f32,
+    // Of the normal map.
+    bump: vec3<f32>,
+}
+
+// A tint takes the place of the colour, and is as light or as dark as the picture is there, against
+// the whole of it: the mean of what is seen is the tint. See `docs/changes.md`.
+fn tinted(tint: vec3<f32>, seen: vec3<f32>) -> vec3<f32> {
+    if look.lightness <= 0.0 {
+        return tint;
+    }
+    let lightness = dot(seen, vec3(0.2126, 0.7152, 0.0722));
+    return min(tint * (lightness / look.lightness), vec3(1.0));
+}
+
+// The material of a piece, with its changes.
+fn matter(piece: u32, uvs: Uvs) -> Matter {
+    let seen = texel(0u, base_color_map, base_color_sampler, uvs).rgb;
+    let metallic = clamp(look.metallic * number(2u, metallic_map, metallic_sampler, uvs), 0.0, 1.0);
+    let roughness = look.roughness * number(3u, roughness_map, roughness_sampler, uvs);
+    let bump = texel(4u, normal_map, normal_sampler, uvs).xyz * 2.0 - 1.0;
+    let change = changes[piece];
+    var color = look.base_color.rgb * seen;
+    if change.tint.w > 0.0 {
+        color = tinted(change.tint.rgb, seen);
+    }
+    return Matter(
+        color,
+        select(roughness, change.roughness, change.roughness >= 0.0),
+        select(metallic, change.metallic, change.metallic >= 0.0),
+        metallic,
+        bump,
+    );
 }
