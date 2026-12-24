@@ -1,14 +1,16 @@
-//! The models of the list, sorted by name or searched, and the one that is chosen: plain values,
+//! The models of the list, sorted by name or searched, and those that are chosen: plain values,
 //! which know nothing of a window.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use gpui_kit::SharedString;
 use kassets_core::search::{Entry, Index, Query};
 
+use super::choice::{Choice, How};
 use crate::output::shown;
 
 /// The words of a search that are looked for alone when nothing is found.
@@ -34,8 +36,8 @@ pub struct Row {
     pub arrived: Option<Instant>,
     /// Its name as it is searched, until the index takes it.
     entry: Option<Entry>,
-    /// Its number in the index.
-    number: usize,
+    /// Its number in the index: it stays the same while others come.
+    pub number: usize,
 }
 
 impl Row {
@@ -92,7 +94,7 @@ pub struct Rows {
     /// Where those that are found are in `list`, the best first.
     found: Option<Vec<usize>>,
     alone: Vec<(String, usize)>,
-    chosen: Option<Place>,
+    choice: Choice,
     /// Those with nothing to say have none.
     marks: HashMap<PathBuf, Mark>,
     /// The searches made since the start.
@@ -125,6 +127,11 @@ impl Rows {
         text.clone_into(&mut self.text);
         self.query = Query::new(text);
         self.seek();
+        // What is out of sight is not chosen any more: nothing is changed there.
+        if self.choice.count() > 1 {
+            let sight = self.numbers();
+            self.choice.keep(&sight);
+        }
         true
     }
 
@@ -214,17 +221,45 @@ impl Rows {
         self.list.binary_search_by(order).ok()
     }
 
+    /// The numbers of those of the list, in its order.
+    fn numbers(&self) -> Vec<usize> {
+        let rows = (0..self.len()).filter_map(|index| self.get(index));
+        rows.map(|row| row.number).collect()
+    }
+
+    /// Every model, by its number.
+    pub fn paths(&self) -> Vec<(usize, PathBuf)> {
+        let rows = self.list.iter();
+        rows.map(|row| (row.number, row.place.path.clone()))
+            .collect()
+    }
+
+    /// The one the keys are on, whose picture is shown.
     pub fn chosen(&self) -> Option<&Place> {
-        self.chosen.as_ref()
+        self.chosen_row().map(|row| &row.place)
     }
 
     /// It stays the chosen one when what is typed does not find it.
     pub fn chosen_row(&self) -> Option<&Row> {
-        self.list.get(self.at(self.chosen.as_ref()?)?)
+        self.list.get(*self.places.get(self.choice.on()?)?)
+    }
+
+    /// How many are chosen.
+    pub fn count_chosen(&self) -> usize {
+        self.choice.count()
+    }
+
+    pub fn is_chosen(&self, row: &Row) -> bool {
+        self.choice.has(row.number)
+    }
+
+    /// The numbers of those that are chosen. Several are all in the list, and one alone may not be.
+    pub fn chosen_numbers(&self) -> Vec<usize> {
+        self.choice.numbers().collect()
     }
 
     pub fn chosen_index(&self) -> Option<usize> {
-        self.index_of(self.chosen.as_ref()?)
+        self.index_of(self.chosen()?)
     }
 
     pub fn mark(&self, place: &Place) -> Option<Mark> {
@@ -240,15 +275,29 @@ impl Rows {
         before != mark
     }
 
-    /// Whether the choice changed.
-    pub fn choose(&mut self, index: usize) -> bool {
-        let Some(place) = self.get(index).map(|row| row.place.clone()) else {
+    /// Whether the keys are on another one.
+    pub fn choose(&mut self, index: usize, how: How) -> bool {
+        let Some(number) = self.get(index).map(|row| row.number) else {
             return false;
         };
-        if self.chosen.as_ref() == Some(&place) {
-            return false;
-        }
-        self.chosen = Some(place);
-        true
+        self.change(|rows, choice| choice.choose(number, how, || rows.numbers()))
+    }
+
+    /// Chooses all that is in the list. Whether the keys are on another one.
+    pub fn choose_all(&mut self) -> bool {
+        self.change(|rows, choice| choice.choose_all(&rows.numbers()))
+    }
+
+    /// Comes back to the one the keys are on.
+    pub fn choose_one(&mut self) {
+        self.choice.choose_one();
+    }
+
+    fn change(&mut self, change: impl FnOnce(&Self, &mut Choice)) -> bool {
+        let mut choice = mem::take(&mut self.choice);
+        let before = choice.on();
+        change(self, &mut choice);
+        self.choice = choice;
+        self.choice.on() != before
     }
 }

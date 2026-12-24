@@ -28,6 +28,8 @@ use super::super::card::SEEN;
 use super::super::tests::{Screen, demo};
 use super::*;
 
+mod line;
+
 struct Bench {
     library: Entity<Library>,
     cx: VisualTestContext,

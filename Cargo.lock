@@ -2446,12 +2446,13 @@ dependencies = [
 [[package]]
 name = "gpui-design-system"
 version = "0.1.0"
-source = "git+https://github.com/KristenJestin/gpui-design-system?tag=v0.4.0-beta.51#57fba0a89a670fdc95d3fa5bccfe348749c2295f"
+source = "git+https://github.com/KristenJestin/gpui-design-system?tag=v0.4.0-beta.59#1b0d9c9ef16bb01b9060bf0664d4122557f05a08"
 dependencies = [
  "gpui-kit",
  "qrcodegen",
  "toml 1.2.3+spec-1.1.0",
  "unicode-normalization",
+ "unicode-segmentation",
 ]
 
 [[package]]

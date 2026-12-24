@@ -1,0 +1,149 @@
+//! The line over the view: the name, the folder and the category of what is chosen, or how many
+//! are. It is where the category is changed, in the library and in the tab of a model.
+
+use std::path::Path;
+
+use gpui_design_system::color::mix;
+use gpui_design_system::{
+    CutText, Select, Toast, Type, changed, enter, palette, presence_of, pressable, toast,
+};
+use gpui_kit::{
+    AnyElement, ClipboardItem, Context, ElementId, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+};
+
+use super::{Library, text};
+use crate::window::rows::Row;
+
+/// Its height, the line under it being its last pixel.
+const HEIGHT: f32 = 46.0;
+
+/// The same for every category: nothing moves when another model is chosen.
+const CATEGORY: f32 = 170.0;
+
+impl Library {
+    /// Those the line is about, by their numbers.
+    fn on_line(&self) -> Vec<usize> {
+        match self.tabs.model() {
+            Some(row) => vec![row.number],
+            None => self.rows.chosen_numbers(),
+        }
+    }
+
+    /// The same, but for those that the search hides: nothing is changed out of sight.
+    pub(super) fn changeable(&self) -> Vec<usize> {
+        match self.tabs.is_library() && self.rows.chosen_index().is_none() {
+            true => Vec::new(),
+            false => self.on_line(),
+        }
+    }
+
+    pub(super) fn line(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = palette(cx);
+        let models = self.on_line();
+        let row = self.wanted();
+        let title = row.map(|row| match models.len() {
+            0 | 1 => row.name.clone(),
+            many => format!("{many} models").into(),
+        });
+        let title = title.unwrap_or_default();
+        let one = row.filter(|_| models.len() < 2);
+        let shown = changed(&ElementId::from("line-name"), &title, window, cx);
+        let name = div()
+            .opacity(shown)
+            .text_size(px(13.5))
+            .line_height(px(18.0))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(CutText::new("line-name", title));
+        let category = match models.is_empty() {
+            true => None,
+            false => self.category(&models, cx),
+        };
+        div()
+            .flex_none()
+            .h(px(HEIGHT))
+            .flex()
+            .items_center()
+            .gap(px(12.0))
+            .pl(px(16.0))
+            .pr(px(9.0))
+            .bg(colors.bg)
+            .border_b_1()
+            .border_color(colors.line)
+            .ui_text()
+            .text_color(colors.text)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(name)
+                    .child(self.folder_line(one, cx)),
+            )
+            .children(category)
+    }
+
+    /// The folder of a model. A click copies its path.
+    fn folder_line(&self, row: Option<&Row>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let colors = palette(cx);
+        let path = row.and_then(|row| row.place.path.parent());
+        let path = path.map(|path| path.to_string_lossy().into_owned());
+        let folder = row.map(|row| {
+            // Directly in the opened folder: that one has a name too.
+            let root = || row.place.path.parent().unwrap_or(Path::new(""));
+            let root = || text(root().file_name().map_or(root(), Path::new));
+            row.folder.clone().unwrap_or_else(root)
+        });
+        presence_of("line-folder-there", folder, move |folder: SharedString| {
+            let button = div()
+                .id("line-folder")
+                .role(Role::Button)
+                .aria_label(format!("Copy the path of {folder}"))
+                .min_w_0()
+                .cursor_pointer()
+                .mono(11.0)
+                .line_height(px(15.0))
+                .on_click(move |_, _, cx| {
+                    // It is on its way out when there is none.
+                    if let Some(path) = &path {
+                        cx.write_to_clipboard(ClipboardItem::new_string(path.clone()));
+                        let copied = Toast::success("Path of the folder copied");
+                        toast(copied.keyed("copied"), cx);
+                    }
+                });
+            let button = pressable(button, move |button, hover, pressed| {
+                button
+                    .text_color(mix(colors.faint, colors.text, hover.max(pressed)))
+                    .child(CutText::new("line-folder-name", folder))
+            });
+            // No wider than what it says.
+            div().flex().child(button).into_any_element()
+        })
+    }
+
+    /// None as long as the categories are not known.
+    fn category(&self, models: &[usize], cx: &mut Context<Self>) -> Option<AnyElement> {
+        let said = self.filing.say(models)?;
+        let (library, adding) = (cx.weak_entity(), cx.weak_entity());
+        let select = Select::new("category", said.options, said.at.unwrap_or_default())
+            .compact()
+            .width(px(CATEGORY))
+            .searchable("Find or add a category")
+            .disabled(self.changeable().is_empty())
+            .on_choose(move |index, window, cx| {
+                // It is what is drawn: it is there.
+                let _ = library.update(cx, |this, cx| this.move_to_offered(index, window, cx));
+            })
+            .on_add(move |name, window, cx| {
+                let _ = adding.update(cx, |this, cx| this.move_to(name.to_string(), window, cx));
+                Ok(())
+            });
+        let select = match said.at {
+            Some(_) => select,
+            None => select.mixed(said.word),
+        };
+        let select = div().flex_none().child(select);
+        Some(enter("category-known", 0, select).into_any_element())
+    }
+}

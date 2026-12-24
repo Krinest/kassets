@@ -6,6 +6,10 @@
 |---|---|---|
 | Open a folder | The name of the folder | Ctrl O |
 | Another model | Click | ↑ ↓, Page Up, Page Down, Home, End |
+| Several: all those on the way | Shift and click | Shift and the same keys |
+| One more, or one less | Ctrl and click | |
+| All those of the list | | Ctrl A |
+| Back to one | Click | Escape |
 | Open it in its own tab | Double click | Enter |
 
 The list has the keyboard when a folder opens, and Tab goes from it to the picture.
@@ -13,6 +17,9 @@ The list has the keyboard when a folder opens, and Tab goes from it to the pictu
 The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
 the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
 ready in time are seen on the way, and the others are given up.
+
+With several chosen, the picture is the one of the model the keys are on, and that one is opened by
+Enter. The others stay chosen meanwhile.
 
 ## Search
 
@@ -30,6 +37,31 @@ folder empties it.
 
 What is typed chooses nothing: the picture stays, even of a model that is no longer in the list. When
 nothing is found, each word is offered alone, with how many models it finds.
+
+With several chosen, those that are not found are not chosen any more, even once they are in the list
+again. When the one that was shown is among them, the first of the others is shown.
+
+## The line over the picture
+
+It says the name of the model that is chosen, its folder and its category, or how many are chosen. It
+is there in the library and in the tab of a model.
+
+| | Mouse | Keys |
+|---|---|---|
+| Copy the path of the folder | Click on it | |
+| Change the category | The list at the right: one that is there, or a new name | In the list: ↑ ↓, Enter, Escape |
+| Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
+
+What is chosen changes together, in one step to undo. Models of several categories say how many
+there are. A model that the search hides is not changed: its category is there, and cannot be opened.
+
+The change is that of `ka categories move`: no file is moved, and it is kept in
+[`kassets.toml`](kassets-toml.md), read again first so that what was changed in it meanwhile stays.
+When it cannot be written, the category goes back and why is said. When it is not understood, no
+category is shown, and why is said under the list: correct it, then open the folder again. What was
+changed again elsewhere is not undone.
+
+The categories are not said before the whole folder is read.
 
 ## What cannot be read
 
@@ -71,7 +103,7 @@ as in the library.
 ## The picture
 
 What is done on the picture of a model. The keys work from the picture, its bar, the list and the row
-of the tabs, which both keep those above for themselves.
+of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the list too.
 
 | | Mouse | Keys |
 |---|---|---|

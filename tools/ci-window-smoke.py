@@ -20,10 +20,11 @@ import tempfile
 import time
 
 WIDTH, HEIGHT = 1280, 800
-# The column of the models, at the left of the picture, the bar under it, and the row of the tabs
-# over both, with its line.
+# The column of the models, at the left of the picture, the bar under it, the line over it that says
+# what is chosen, and the row of the tabs over all, with its line.
 COLUMN = 300
 BAR = 46
+LINE = 46
 TABS = 35
 MODELS = pathlib.Path(__file__).resolve().parent.parent / "assets"
 OS_RELEASE = "/etc/os-release"
@@ -228,7 +229,7 @@ def turn(binary, folder, home, environment, sway):
         print(f"from above: {changed:.1%} of the picture changed")
         if changed < 0.05:
             fail("the key does not show the model from above")
-        if above[1][(TABS * WIDTH + COLUMN) * 3] > 100:
+        if above[1][((TABS + LINE) * WIDTH + COLUMN) * 3] > 100:
             fail("no line around the picture says that it has the keyboard")
         mouse.closer(3)
         far, near = seat(above[1]), seat(window.shot("closer")[1])
@@ -248,7 +249,7 @@ def turn(binary, folder, home, environment, sway):
         window.key("e")
         window.shot("eye-level")
         # The three fields take the height of a bar from the picture.
-        size = f" {WIDTH - COLUMN} x {HEIGHT - TABS - 2 * BAR} "
+        size = f" {WIDTH - COLUMN} x {HEIGHT - TABS - LINE - 2 * BAR} "
         if size not in window.drawn()[-1]:
             fail(f"the fields of the eye level are not there: {window.drawn()[-1]}")
 
@@ -259,13 +260,23 @@ def turn(binary, folder, home, environment, sway):
         window.find("chair velvet")
         window.glance("nothing-found")
 
+    with Kassets(binary, folder, environment, MODELS) as window:
+        window.model("several")
+        window.key("End", "shift")
+        # Their category, with those there are.
+        mouse.move(WIDTH - 100, TABS + LINE // 2)
+        mouse.left(1)
+        mouse.left(0)
+        time.sleep(1)
+        window.glance("several")
+
     mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment, MODELS) as window:
         library = window.model("tab-before")
         window.key("Return")
         alone = window.shot("tab")
         # The list has left its place to the picture.
-        size = f" {WIDTH} x {HEIGHT - TABS - BAR} "
+        size = f" {WIDTH} x {HEIGHT - TABS - LINE - BAR} "
         if size not in window.drawn()[-1]:
             fail(f"the model is not alone in its tab: {window.drawn()[-1]}")
         window.is_idle()
@@ -301,7 +312,7 @@ def turn(binary, folder, home, environment, sway):
         window.model("scale-2", 2)
         # As many pixels as the screen has: with those of the interface, it would be blurred.
         drawn = window.drawn()
-        size = f" {(WIDTH - COLUMN) * 2} x {(HEIGHT - TABS - BAR) * 2} "
+        size = f" {(WIDTH - COLUMN) * 2} x {(HEIGHT - TABS - LINE - BAR) * 2} "
         if not drawn or size not in drawn[-1]:
             fail(f"the model is not drawn in the pixels of the screen,{size}: {drawn[-1:]}")
     screen(environment, WIDTH, HEIGHT, 1)
@@ -316,6 +327,8 @@ def turn(binary, folder, home, environment, sway):
         mouse.move(WIDTH - 1, HEIGHT - 1)
         with Kassets(binary, folder, environment) as window:
             window.model("library-light")
+            # Several chosen, in this theme too.
+            window.key("End", "shift")
             screen(environment, 1100, 700, 1)
             mouse.move(WIDTH - 1, HEIGHT - 1)
             window.model("library-1100")
@@ -338,7 +351,7 @@ def turn(binary, folder, home, environment, sway):
         window.is_idle()
         window.key("Up")
         # The notice, which unfolds.
-        mouse.move(COLUMN + 60, TABS + 28)
+        mouse.move(COLUMN + 60, TABS + LINE + 28)
         mouse.left(1)
         mouse.left(0)
         mouse.move(WIDTH - 1, HEIGHT - 1)
