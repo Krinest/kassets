@@ -307,7 +307,7 @@ impl Trials {
                 model: model.to_owned(),
                 variant: variant.map(str::to_owned),
                 root: root.to_owned(),
-                start,
+                start: Mutex::new(start),
                 given: Mutex::default(),
                 on_disk: Mutex::new(on_disk),
             },
@@ -444,7 +444,7 @@ pub struct TrialFile {
     variant: Option<String>,
     /// The opened folder.
     root: String,
-    start: Start,
+    start: Mutex<Start>,
     /// What was given last, until it is written.
     given: Mutex<Option<Changes>>,
     on_disk: Mutex<OnDisk>,
@@ -469,6 +469,20 @@ impl TrialFile {
     /// The disk is not asked.
     pub fn give(&self, changes: Changes) {
         *held(&self.given) = Some(changes);
+    }
+
+    /// The variant was kept over: the trial starts from what it says now, or goes away once it says
+    /// the same. Of no effect when its changes are those it had. The disk is not asked.
+    pub fn stands_on(&self, variant: &Variant) {
+        let mut on_disk = held(&self.on_disk);
+        let mut start = held(&self.start);
+        if start.number.as_ref() != Some(&variant.number) {
+            on_disk.base = Some(variant.number.clone());
+            *start = Start {
+                changes: variant.changes.clone(),
+                number: Some(variant.number.clone()),
+            };
+        }
     }
 
     /// Writes what was given last, if it is not what the file holds. When it is what is seen without
@@ -505,9 +519,10 @@ impl TrialFile {
         changes: &Changes,
         over: bool,
     ) -> Result<(), TrialError> {
-        let is_start = *changes == self.start.changes;
+        let start = held(&self.start);
+        let is_start = *changes == start.changes;
         // Back at what the variant says now, what is tried next starts from it.
-        let base = match &self.start.number {
+        let base = match &start.number {
             Some(number) if is_start => Some(number.clone()),
             _ => on_disk.base.clone(),
         };

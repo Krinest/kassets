@@ -21,9 +21,9 @@ use crate::folder::FolderError;
 use crate::kept::{self, Files, HEAD, KeptError};
 use crate::{Folder, content, project, trials};
 
-pub use crate::kept::{Deleted, LONGEST_NAME, name_of};
-pub use copies::TEXTURES;
+pub use crate::kept::{Deleted, LONGEST_NAME, folded, name_of};
 pub(crate) use copies::is_copy;
+pub use copies::{Copied, TEXTURES};
 pub use given::{GiveError, Given, Holder, Losses};
 pub use moved::Found;
 
@@ -39,6 +39,10 @@ const CONTENT: &str = "content";
 /// The bytes of the file of its model then. It tells without reading them the models that are not
 /// this one.
 const SIZE: &str = "size";
+
+/// Where a variant and what it wears are written.
+const FOLDERS: [&str; 2] = [VARIANTS, TEXTURES];
+
 const OWN: [&str; 4] = [NAME, MODEL, CONTENT, SIZE];
 
 /// The variants of the project the opened folder is in.
@@ -67,10 +71,26 @@ pub struct Variant {
     pub changes: Changes,
     /// What is left out of the changes, and of the file once they are kept over.
     pub wrong: Vec<Wrong>,
+    /// The textures that were copied in the project as it was kept. None for one that was read.
+    pub copied: Vec<Copied>,
+    /// The folders that were made then.
+    made: Vec<PathBuf>,
     /// Of its changes, as the file says them.
     pub(crate) number: String,
     unknown: Unknown,
     bytes: Vec<u8>,
+}
+
+impl Variant {
+    /// Whether both are the same file, to the byte.
+    pub fn is_as(&self, other: &Self) -> bool {
+        self.file == other.file && self.bytes == other.bytes
+    }
+
+    /// Its file, from the root of the project.
+    pub fn path(&self) -> String {
+        format!("{VARIANTS}/{}.toml", self.file)
+    }
 }
 
 /// The variants of a project, without their changes.
@@ -289,8 +309,7 @@ impl Variants {
             Err(FolderError::NotFound) => (variant.content.clone(), variant.size),
             real => self.content_of(&real.map_err(VariantError::Model)?)?,
         };
-        self.or_no_folder(|| {
-            let kept = self.with_copies(&changes.rebased(&self.opened, &self.root))?;
+        self.with_changes(changes, |kept| {
             let before = variant.changes.rebased(&self.opened, &self.root);
             let is_same = content.0 == variant.content && content.1 == variant.size;
             if kept == before && is_same {
@@ -305,6 +324,30 @@ impl Variants {
             )?;
             self.replace(variant, text, || {})
         })
+    }
+
+    /// Undoes what was just kept: the file is again the one of `before`, to the byte, or is not
+    /// there when it is None. So are the textures that were copied for it, unless another variant or
+    /// some of the changes `worn` in the opened folder have them. A file that something else has
+    /// written since is left, and nothing is done.
+    pub fn take_back(
+        &self,
+        kept: &Variant,
+        before: Option<&Variant>,
+        worn: &[Changes],
+    ) -> Result<(), VariantError> {
+        match before {
+            Some(before) => {
+                self.is_as_read(kept)?;
+                let (read, new) = (&kept.bytes, &before.bytes);
+                self.files.replace(&kept.file, read, new, || {})?;
+            }
+            None => drop(self.files.delete(&kept.file, &kept.bytes)?),
+        }
+        let worn = worn.iter().map(|it| it.rebased(&self.opened, &self.root));
+        self.remove_copies(&kept.copied, &worn.collect::<Vec<_>>());
+        kept::remove_empty(&kept.made);
+        Ok(())
     }
 
     /// Changes one line of the file, which keeps its own name.
@@ -343,11 +386,35 @@ impl Variants {
         let name = name_of(name).ok_or(VariantError::NotAName)?;
         let model = self.project.locate(model).map_err(VariantError::Model)?;
         let content = self.content_of(&model)?;
-        self.or_no_folder(|| {
-            let changes = self.with_copies(&changes.rebased(&self.opened, &self.root))?;
+        self.with_changes(changes, |changes| {
             let text = self.text(&name, &model, &content, &changes, like)?;
             self.add(&name, text)
         })
+    }
+
+    /// Writes a variant with these changes, once their textures are in the project. After an error,
+    /// what was brought there is taken back.
+    fn with_changes(
+        &self,
+        changes: &Changes,
+        write: impl FnOnce(Changes) -> Result<Variant, VariantError>,
+    ) -> Result<Variant, VariantError> {
+        let made = kept::not_there(self.root(), &FOLDERS);
+        let mut copied = Vec::new();
+        let changes = changes.rebased(&self.opened, &self.root);
+        let written = self.with_copies(&changes, &mut copied).and_then(write);
+        match written {
+            Ok(variant) => Ok(Variant {
+                copied,
+                made,
+                ..variant
+            }),
+            Err(why) => {
+                self.remove_copies(&copied, &[]);
+                kept::remove_empty(&made);
+                Err(why)
+            }
+        }
     }
 
     fn content_of(&self, model: &Path) -> Result<Content, VariantError> {
@@ -427,6 +494,8 @@ impl Variants {
             size: own.size,
             changes: read.changes.rebased(&self.root, &self.opened),
             wrong: read.wrong,
+            copied: Vec::new(),
+            made: Vec::new(),
             number: text::number_of(&read.changes),
             unknown: read.unknown,
             bytes,
@@ -493,7 +562,7 @@ impl Variants {
         &self,
         work: impl FnOnce() -> Result<T, VariantError>,
     ) -> Result<T, VariantError> {
-        kept::or_no_folder(self.root(), &[VARIANTS, TEXTURES], work)
+        kept::or_no_folder(self.root(), &FOLDERS, work)
     }
 }
 

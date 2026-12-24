@@ -686,6 +686,101 @@ fn a_deleted_variant_is_put_back() {
 }
 
 #[test]
+fn a_variant_that_was_kept_is_taken_back() {
+    let home = Home::new();
+    let variants = home.variants();
+    let empty = home.all();
+    let wool = one(material("Seat"), home.wool());
+    let kept = home.keep("Wool", &wool);
+    assert_eq!(kept.copied.len(), 1);
+    assert_eq!(kept.copied[0].folder(), WOOL);
+    variants.take_back(&kept, None, &[]).unwrap();
+    assert_eq!(home.all(), empty);
+    assert!(!home.path("project/kassets").exists());
+
+    // Over another one: every byte is there again, those nobody understands too.
+    let blue = home.keep("Blue", &rougher(0.1));
+    fs::write(home.file(&blue), format!("# mine\r\n{}", home.text(&blue))).unwrap();
+    let before = home.all();
+    let blue = variants.open(&blue.file).unwrap();
+    let over = variants.keep_over(&blue, &wool).unwrap();
+    assert!(over.is_as(&variants.open(&over.file).unwrap()) && !over.is_as(&blue));
+    variants.take_back(&over, Some(&blue), &[]).unwrap();
+    assert_eq!(home.all(), before);
+
+    // What something else has written since is left, with its textures.
+    let over = variants.keep_over(&blue, &wool).unwrap();
+    fs::write(home.file(&over), "mine").unwrap();
+    let after = home.all();
+    for before in [Some(&blue), None] {
+        let back = variants.take_back(&over, before, &[]);
+        assert!(matches!(back, Err(VariantError::Changed)), "{back:?}");
+    }
+    assert_eq!(home.all(), after);
+}
+
+#[test]
+fn a_copy_that_is_worn_is_not_taken_back() {
+    let home = Home::new();
+    let variants = home.variants();
+    let wool = one(material("Seat"), home.wool());
+    let is_there = || home.path("project").join(WOOL).exists();
+
+    // By another variant.
+    let first = home.keep("One", &wool);
+    let second = home.keep("Two", &wool);
+    assert!(second.copied.is_empty());
+    variants.take_back(&first, None, &[]).unwrap();
+    assert!(is_there());
+    variants.delete(&second).unwrap();
+    fs::remove_dir_all(home.path("project").join(WOOL)).unwrap();
+
+    // By what is tried.
+    let kept = home.keep("One", &wool);
+    let tried = [kept.changes.clone()];
+    variants.take_back(&kept, None, &tried).unwrap();
+    assert!(is_there());
+    fs::remove_dir_all(home.path("project").join(WOOL)).unwrap();
+
+    // One where somebody put something, or painted.
+    for file in ["wool_color.png", "mine.txt"] {
+        let kept = home.keep("One", &wool);
+        home.place(&format!("project/{WOOL}/{file}"), "mine");
+        variants.take_back(&kept, None, &[]).unwrap();
+        assert!(is_there(), "{file}");
+        fs::remove_dir_all(home.path("project").join(WOOL)).unwrap();
+    }
+}
+
+#[test]
+fn what_is_not_kept_leaves_no_texture() {
+    let home = Home::new();
+    let variants = home.variants();
+    let blue = home.keep("Blue", &rougher(0.1));
+    fs::write(home.file(&blue), "mine").unwrap();
+    let before = home.all();
+    // The first texture can be copied, and the second one is gone.
+    home.place("away/felt.png", "felt");
+    let felt = home.path("away/felt.png");
+    let felt = Worn::chosen(&home.folder("project"), &felt).unwrap();
+    let mut changes = one(material("Seat"), home.wool());
+    let gone = Settings::default().with(Setting::Texture(Said::To(felt)));
+    changes.put(material("Back"), gone);
+    fs::remove_file(home.path("away/felt.png")).unwrap();
+    let kept = variants.keep(&home.path(CHAIR), "Wool", &changes);
+    assert!(
+        matches!(kept, Err(VariantError::Texture(..))),
+        "{:?}",
+        kept.err()
+    );
+    // It was changed by something else.
+    let over = variants.keep_over(&blue, &one(material("Seat"), home.wool()));
+    assert!(matches!(over, Err(VariantError::Changed)));
+    assert_eq!(home.all(), before);
+    assert!(!home.path("project").join(TEXTURES).exists());
+}
+
+#[test]
 fn ten_thousand_variants_are_read_in_time() {
     let home = Home::new();
     let kept = home.keep("Blue", &rougher(0.35));

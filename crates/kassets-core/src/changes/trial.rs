@@ -30,16 +30,20 @@ pub struct Trial {
     last_layer: u64,
 }
 
+/// The highest number of the layers of these changes.
+fn highest_layer(changes: &Changes) -> u64 {
+    let numbers = changes.layered().flat_map(|(_, layers)| {
+        let own = layers.list.iter().map(|layer| layer.id);
+        own.chain(layers.without.iter().copied())
+    });
+    numbers.map(LayerId::get).max().unwrap_or(0)
+}
+
 impl Trial {
     /// Goes on from changes that were kept. Their history was not.
     pub fn new(changes: Changes) -> Self {
-        let layered = changes.layered();
-        let numbers = layered.flat_map(|(_, layers)| {
-            let own = layers.list.iter().map(|layer| layer.id);
-            own.chain(layers.without.iter().copied())
-        });
         Self {
-            last_layer: numbers.map(LayerId::get).max().unwrap_or(0),
+            last_layer: highest_layer(&changes),
             changes,
             ..Self::default()
         }
@@ -208,10 +212,19 @@ impl Trial {
 
     /// Takes back every change, those that wait for their place included.
     pub fn all_as_opened(&mut self) {
+        self.all_as(&Changes::default());
+    }
+
+    /// The changes are those that were kept, in place of all that was done since.
+    pub fn all_as(&mut self, kept: &Changes) {
+        // A layer that comes back is not taken for a new one.
+        self.last_layer = self.last_layer.max(highest_layer(kept));
         self.in_one_step(|trial| {
-            let all: Vec<Target> = trial.changes.iter().map(|(it, _)| it.clone()).collect();
+            let all = trial.changes.iter().chain(kept.iter());
+            let all: Vec<Target> = all.map(|(target, _)| target.clone()).collect();
             for target in all {
-                trial.put_whole(target, Whole::default());
+                let whole = kept.whole(&target);
+                trial.put_whole(target, whole);
             }
         });
     }
