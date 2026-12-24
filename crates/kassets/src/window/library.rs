@@ -57,7 +57,9 @@ use super::rows::{Mark, Row, Rows};
 use super::said::{self, Model, Page as Said};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
-use super::view::{Keep, Left, ModelView, Retry, RunScripts, StopRun, TakeBack, Trouble};
+use super::view::{
+    Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, StopRun, TakeBack, Trouble,
+};
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
 
@@ -68,6 +70,7 @@ actions!(
         NextTab,
         PreviousTab,
         CloseTab,
+        TurnSide,
         UndoChange,
         RedoChange,
         KeepChanges,
@@ -126,6 +129,7 @@ pub struct Library {
     _take_back: Subscription,
     _run: Subscription,
     _stop: Subscription,
+    _room: Subscription,
     _active: Subscription,
     _changed: Subscription,
     _sized: Subscription,
@@ -168,7 +172,8 @@ enum News {
     },
 }
 
-/// Ctrl O, Ctrl F, Ctrl S, Ctrl Z, what does again and the keys of the tabs, wherever the keyboard is.
+/// Ctrl O, Ctrl F, Ctrl E, Ctrl S, Ctrl Z, what does again and the keys of the tabs, wherever the
+/// keyboard is.
 pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-o", OpenFolder, None),
@@ -178,6 +183,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         KeyBinding::new("ctrl-shift-tab", PreviousTab, None),
         KeyBinding::new("ctrl-pageup", PreviousTab, None),
         KeyBinding::new("ctrl-w", CloseTab, None),
+        KeyBinding::new("ctrl-e", TurnSide, None),
         KeyBinding::new("ctrl-z", UndoChange, None),
         KeyBinding::new("ctrl-shift-z", RedoChange, None),
         KeyBinding::new("ctrl-y", RedoChange, None),
@@ -201,13 +207,14 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         });
     };
     let [open, find, undo] = [act.clone(), act.clone(), act.clone()];
-    let redo = act.clone();
+    let [redo, turn] = [act.clone(), act.clone()];
     let [next, previous] = [act.clone(), act.clone()];
     let [keep, keep_as_new] = [act.clone(), act.clone()];
     cx.on_action(move |_: &OpenFolder, cx| {
         open(|library, _, cx| library.choose_folder(cx), cx);
     });
     cx.on_action(move |_: &Find, cx| find(Library::find, cx));
+    cx.on_action(move |_: &TurnSide, cx| turn(Library::turn_side, cx));
     cx.on_action(move |_: &UndoChange, cx| {
         undo(
             |library, window, cx| {
@@ -299,6 +306,10 @@ impl Library {
             this.trust(&asked.0, cx);
         });
         let stop = cx.subscribe(&view, |this, _, _: &StopRun, cx| this.stop_run(cx));
+        // Less is left to the view beside the list than in a tab of its own.
+        let room = cx.subscribe_in(&view, window, |this, _, _: &NeedsRoom, window, cx| {
+            this.open_chosen(window, cx);
+        });
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.came_back(cx);
@@ -347,6 +358,7 @@ impl Library {
             _take_back: take_back,
             _run: run,
             _stop: stop,
+            _room: room,
             _active: active,
             _changed: changed,
             _sized: sized,
@@ -712,6 +724,7 @@ impl Library {
         let path = &row.place.path;
         let file = text(path.strip_prefix(folder.root()).unwrap_or(path));
         let (path, name) = (path.clone(), row.name.clone());
+        self.tell_script(&path, &answer, cx);
         let mark = match answer {
             Ok(loaded) => {
                 self.again.read();
@@ -942,6 +955,9 @@ impl Library {
         let categories = widths::column(whole);
         let room = whole - categories;
         let width = self.widths.in_window(room);
+        let left = if is_library { room - width } else { whole };
+        self.view
+            .update(cx, |view, _| view.has_width(left, !is_library, window));
         let column = (is_library || share > 0.0).then(|| self.models_pane(width, cx));
         if column.is_none()
             && let Some(pictures) = &mut self.pictures
