@@ -6,12 +6,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use bevy_mikktspace::{Geometry as MikkGeometry, TangentSpace, generate_tangents};
 use kassets_core::glam::{Mat2, Mat3, Mat4, Vec2, Vec3};
 use kassets_core::model::{
     Bounds, Channel, Map, Material, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
-use kassets_core::{Finding, FindingKind, Folder, Limits, Model};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model, tangents};
 
 use crate::PieceKey;
 use crate::pixels::{self, Header, Kind, Pixels};
@@ -501,7 +500,7 @@ impl Shape {
     fn new(surface: &Surface, normal_map: Option<&Map>) -> Self {
         let made = normal_map
             .filter(|_| surface.tangents.is_empty())
-            .and_then(|map| tangents(surface, map));
+            .and_then(|map| tangents::of_corners(surface, uv_set(map), map.uv_transform));
         let mut shape = Self {
             vertices: Vec::new(),
             triangles: Vec::with_capacity(surface.triangles.len()),
@@ -533,63 +532,6 @@ impl Shape {
         }
         shape
     }
-}
-
-/// The tangent of each corner of each triangle, as MikkTSpace gives it: normal maps are made for
-/// those. None when the surface has no coordinates for the map.
-fn tangents(surface: &Surface, map: &Map) -> Option<Vec<[f32; 4]>> {
-    struct Corners<'a> {
-        surface: &'a Surface,
-        uvs: Vec<Vec2>,
-        tangents: Vec<[f32; 4]>,
-    }
-
-    impl Corners<'_> {
-        fn at(&self, face: usize, corner: usize) -> usize {
-            self.surface.triangles[face][corner] as usize
-        }
-    }
-
-    impl MikkGeometry for Corners<'_> {
-        fn num_faces(&self) -> usize {
-            self.surface.triangles.len()
-        }
-
-        fn num_vertices_of_face(&self, _: usize) -> usize {
-            3
-        }
-
-        fn position(&self, face: usize, corner: usize) -> [f32; 3] {
-            self.surface.positions[self.at(face, corner)].to_array()
-        }
-
-        fn normal(&self, face: usize, corner: usize) -> [f32; 3] {
-            self.surface.normals[self.at(face, corner)].to_array()
-        }
-
-        fn tex_coord(&self, face: usize, corner: usize) -> [f32; 2] {
-            let uv = self.uvs[self.at(face, corner)];
-            // V goes down here, and up in a normal map.
-            [uv.x, 1.0 - uv.y]
-        }
-
-        fn set_tangent(&mut self, space: Option<TangentSpace>, face: usize, corner: usize) {
-            if let Some(space) = space {
-                self.tangents[face * 3 + corner] = space.tangent_encoded();
-            }
-        }
-    }
-
-    // The coordinates of the picture, once the material has turned or stretched them.
-    let uvs = surface.uv_sets.get(uv_set(map))?;
-    let uvs = uvs.iter().map(|&uv| map.uv_transform.transform_point2(uv));
-    let mut corners = Corners {
-        surface,
-        uvs: uvs.collect(),
-        tangents: vec![[0.0; 4]; surface.triangles.len() * 3],
-    };
-    generate_tangents(&mut corners).ok()?;
-    Some(corners.tangents)
 }
 
 /// The set of coordinates that is used for a map: the first one instead of one that is not kept.

@@ -101,6 +101,8 @@ jobs:
         with:
           shared-key: core
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # For the test of the GLB that is written.
+      - run: tools/gltf-validator.sh
       - name: Clippy
         run: cargo clippy --locked -p kassets-core --all-targets -- -D warnings
       - name: Tests
