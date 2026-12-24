@@ -1,0 +1,256 @@
+//! What a script holds. They are values: what is done to one gives another one.
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use kassets_core::Role;
+use kassets_core::changes::Tint;
+use kassets_core::solids::{Detail, Place, Solid};
+use mlua::{
+    AnyUserData, Function, Lua, MetaMethod, Result, Table, UserData, UserDataFields,
+    UserDataMethods, Value,
+};
+
+use crate::api::{DETAILS, FUNCTIONS, On};
+use crate::error::Said;
+use crate::settings::{Given, Setting};
+use crate::words::{key, or_which, quoted};
+
+/// Where Luau keeps the functions of these, out of reach of the scripts.
+pub const METHODS: &str = "methods";
+
+/// The name a script reads the detail by, beside its settings.
+pub const DETAIL: &str = "detail";
+
+#[derive(Clone)]
+pub struct Shape {
+    pub solid: Solid,
+    pub paint: Option<Rc<Look>>,
+}
+
+#[derive(Clone)]
+pub struct Part {
+    pub name: Rc<str>,
+    pub place: Place,
+    pub content: Rc<Content>,
+}
+
+/// What a part holds. The copies of a part share it, wherever they are.
+pub struct Content {
+    /// The name of the part when it was made.
+    pub name: Rc<str>,
+    pub things: Vec<Held>,
+    /// With all that is under it.
+    pub parts: u64,
+    pub triangles: u64,
+    /// The parts inside each other.
+    pub deep: usize,
+}
+
+pub enum Held {
+    Shape(Shape),
+    Part(Part),
+}
+
+/// A material, as it is said.
+pub struct Look {
+    pub name: String,
+    pub said: LookSaid,
+    /// The script and the line that said it first.
+    pub at: Option<(usize, u32)>,
+}
+
+#[derive(Default, PartialEq)]
+pub struct LookSaid {
+    /// Their real paths.
+    pub textures: BTreeMap<Role, PathBuf>,
+    pub pattern: Option<f64>,
+    pub tint: Option<Tint>,
+    pub roughness: Option<f64>,
+    pub metallic: Option<f64>,
+}
+
+impl LookSaid {
+    /// The first thing that they do not say alike.
+    pub fn differs(&self, other: &Self) -> Option<&'static str> {
+        [
+            ("texture", self.textures == other.textures),
+            ("pattern", self.pattern == other.pattern),
+            ("tint", self.tint == other.tint),
+            ("roughness", self.roughness == other.roughness),
+            ("metallic", self.metallic == other.metallic),
+        ]
+        .into_iter()
+        .find_map(|(name, is_same)| (!is_same).then_some(name))
+    }
+}
+
+#[derive(Clone)]
+pub struct Paint(pub Rc<Look>);
+
+#[derive(Clone)]
+pub struct Set(pub Rc<Setting>);
+
+#[derive(Clone)]
+pub struct Model(pub Rc<Making>);
+
+/// How a model is made.
+pub struct Making {
+    pub settings: Vec<Rc<Setting>>,
+    pub make: Function,
+    /// The script and the line that made it.
+    pub at: Option<(usize, u32)>,
+}
+
+/// What `make` reads.
+pub struct Settings {
+    pub of: Rc<Making>,
+    /// In the order of the settings.
+    pub values: Rc<Vec<Valued>>,
+    pub detail: Detail,
+}
+
+/// The value of a setting for one call of `make`.
+pub struct Valued {
+    pub value: Given,
+    pub is_read: Cell<bool>,
+}
+
+fn word_of(detail: Detail) -> &'static str {
+    let [fine, light] = DETAILS;
+    match detail {
+        Detail::Fine => fine,
+        Detail::Light => light,
+    }
+}
+
+impl UserData for Shape {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(MetaMethod::Index, |lua, _, name| {
+            method(lua, On::Shape, "a shape", &name)
+        });
+        never_written(methods, "a shape");
+    }
+}
+
+impl UserData for Part {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(MetaMethod::Index, |lua, _, name| {
+            method(lua, On::Part, "a part", &name)
+        });
+        never_written(methods, "a part");
+    }
+}
+
+impl UserData for Model {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(MetaMethod::Index, |lua, _, name| {
+            method(lua, On::Model, "a model", &name)
+        });
+        never_written(methods, "a model");
+    }
+}
+
+impl UserData for Paint {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_meta_field(MetaMethod::Type, "Material");
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        holds_nothing(methods, "a material");
+        never_written(methods, "a material");
+    }
+}
+
+impl UserData for Set {
+    fn add_fields<F: UserDataFields<Self>>(fields: &mut F) {
+        fields.add_meta_field(MetaMethod::Type, "Setting");
+    }
+
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        holds_nothing(methods, "a setting");
+        never_written(methods, "a setting");
+    }
+}
+
+impl UserData for Settings {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_meta_method(MetaMethod::Index, |lua, this, name: Value| {
+            if let Value::String(name) = &name {
+                let name = name.as_bytes();
+                if *name == *DETAIL.as_bytes() {
+                    return Ok(Value::String(lua.create_string(word_of(this.detail))?));
+                }
+                let mut all = this.of.settings.iter().zip(this.values.iter());
+                if let Some((_, used)) = all.find(|(it, _)| it.name.as_bytes() == &*name) {
+                    used.is_read.set(true);
+                    return Ok(match &used.value {
+                        Given::Number(number) => Value::Number(*number),
+                        Given::Switch(value) => Value::Boolean(*value),
+                        Given::Word(word) => Value::String(lua.create_string(word)?),
+                    });
+                }
+            }
+            let name = match &name {
+                Value::String(name) => name.to_string_lossy(),
+                other => key(other),
+            };
+            Err(no_setting(&this.of.settings, &name).into())
+        });
+        methods.add_meta_method(
+            MetaMethod::NewIndex,
+            |_, _, _: (Value, Value)| -> Result<()> {
+                Err(Said::failed("the settings are read, and never written").into())
+            },
+        );
+    }
+}
+
+/// The error for a name that a model does not have.
+pub fn no_setting(settings: &[Rc<Setting>], name: &str) -> Said {
+    let names = settings.iter().map(|it| it.name.as_str());
+    let which = or_which(name, names.chain([DETAIL]));
+    Said::failed(format!("there is no setting {}{which}", quoted(name)))
+}
+
+fn method(lua: &Lua, on: On, kind: &str, name: &Value) -> Result<Value> {
+    if let Value::String(text) = name {
+        let methods: Table = lua.named_registry_value(METHODS)?;
+        let methods: Table = methods.raw_get(on as usize + 1)?;
+        let found: Value = methods.raw_get(text)?;
+        if !found.is_nil() {
+            return Ok(found);
+        }
+    }
+    let written = match name {
+        Value::String(name) => name.to_string_lossy(),
+        _ => String::new(),
+    };
+    let names = FUNCTIONS.iter().filter(|it| it.is_on(on));
+    let which = or_which(&written, names.map(|it| it.name));
+    Err(Said::failed(format!("{kind} has no {}{which}", key(name))).into())
+}
+
+fn holds_nothing<T, M: UserDataMethods<T>>(methods: &mut M, kind: &'static str) {
+    methods.add_meta_method(MetaMethod::Index, move |_, _, name: Value| -> Result<()> {
+        Err(Said::failed(format!("{kind} has no {}", key(&name))).into())
+    });
+}
+
+fn never_written<T, M: UserDataMethods<T>>(methods: &mut M, kind: &'static str) {
+    methods.add_meta_method(
+        MetaMethod::NewIndex,
+        move |_, _, _: (Value, Value)| -> Result<()> {
+            let what = format!("{kind} is never changed: what is done to it gives another one");
+            Err(Said::failed(what).into())
+        },
+    );
+}
+
+/// A copy of what a value of Luau holds, when it is of that kind.
+pub fn held<T: Clone + 'static>(value: &Value) -> Option<T> {
+    let held: &AnyUserData = value.as_userdata()?;
+    held.borrow::<T>().ok().map(|it| T::clone(&it))
+}

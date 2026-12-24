@@ -1,9 +1,10 @@
 # Models made by a script
 
-This is a design. Of it, the [writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes),
-[the list of the trusted projects](#the-list-of-the-trusted-projects) and the [shapes](#the-shapes), without the
-language that will call them, are built. The window is in [its mockup](mockups/scripts/README.md),
-which runs the scripts of this page.
+This is a design. Of it, the [functions](#the-functions), which [give a model](#in-the-code), the
+[writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes) and [the list of the trusted
+projects](#the-list-of-the-trusted-projects) are built. So are [the settings in a variant and in a
+trial](#settings-changes-and-variants). Nothing shows such a model yet, neither the window nor
+a command. The window is in [its mockup](mockups/scripts/README.md), which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
 is what it gives. A GLB or an FBX is what it exports: a consequence, linked to it, never the subject. A
@@ -89,14 +90,16 @@ local caster = require("./caster")
 local wheels = caster:make({ wheel = s.wheel, detail = s.detail })
 ```
 
-- The path starts with `./` or `../` and stays in the project. No alias, no `.luaurc`: read by nobody, it
+- The path is written with `./` or `../`, `.luau` may be left out, and it stays in the project. No alias, no `.luaurc`: read by nobody, it
   would change what a path means.
 - What another script gives is a model: `:make` takes settings and gives its part, as many times as wanted.
   A helper gives what it returns.
+  Without `detail`, that part has the one of the script that asks.
 - Each file runs once in a run. A script that asks for itself is an error, on the line that asks.
 
 **Textures** are written, file by file, by their path from the folder of the script. Nothing is guessed: a
-file that comes beside later changes nothing. It is the rule of [the changes](changes.md#a-texture).
+file that comes beside later changes nothing. It is the rule of [the changes](changes.md#a-texture). A
+picture that is not there is an error, on the line of its material, with the name that may be the right one.
 
 ### An export, and what it was made from
 
@@ -156,6 +159,9 @@ two. What is done is done in the order it is written.
 - **A setting that the script did not read is grey by itself.** Without armrests, nobody asked for their
   height. Kassets sees which ones `make` read, so there is no condition to write.
 - `s.widht` is an error that proposes `width`, and not an empty value.
+- A name is made of letters, digits and `_`, as it is read by `s.name`. None is called `detail`.
+- A value out of the limits is an error that says them, whoever gives it: the command, another script, or
+  the script itself for its own.
 - `s.detail` is always there: `"fine"` or `"light"`. Round shapes follow it by themselves, 0.25 mm or 1 mm
   from the true curve; the script leaves out what the light one does not need. It is not a setting: it is
   chosen for an export and for the eye, and is never kept.
@@ -198,10 +204,17 @@ two. What is done is done in the order it is written.
 - A repeat is a `for`. A thing that is there or not is an `if`.
 - Materials that have the same name and say the same are one. The same name that says something else is an
   error with both lines: a change is put on a material by its name.
+- The pictures of a material are `color`, `normal`, `roughness`, `metallic`, `occlusion`, or
+  `occlusion_roughness_metallic` for three in one. A picture and a value for the same thing, as `tint` with
+  `color`, is an error: one of them would be lost. Without either, a colour is a light grey, `roughness` is 0.7
+  and `metallic` 0. `pattern` is 1 when it is absent.
+- The function of `:warp` only gives back numbers. A shape, a part or a material that is made in it is an error.
+- Options and lists are plain ones: a name that is not known, a hole in a list or a metatable is an error.
 
 **The names of the parts are made to last.** A script names them, so an export or another order changes
 nothing. Two parts of the same name in the same place are `leg` and `leg#2`, as in a file; `ka validate`
-says it, since their order alone tells them apart.
+says it, since their order alone tells them apart. A name is one line of 100 letters at most, without `/`, `#`
+nor `~`, which [the path of a part](changes.md) is written with.
 
 ### The shapes
 
@@ -222,13 +235,34 @@ closes in by more than 50 degrees, and on the ends, it is laid flat, its right a
 is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its material is stretched a
 little so that it holds a whole number of times: no seam is seen there.
 
+### In the code
+
+`kassets_script::model` runs a script and gives the `Model` that a reader gives. What shows a model, puts
+changes on it or writes it does not see where it comes from. Beside it come the settings with their values,
+those that `make` read, and the time taken by the scripts and by the shapes. The files that were used come
+too, even when the script fails: scripts, textures, and those that were not found. They are what to look at
+to know that the model is no longer the right one.
+
+- **One table says every function** (`api.rs`): what it takes, its options, their units and limits, and a
+  sentence for each. The check comes from it, and `ka api` will.
+- A part that is there twice is two parts that share their shapes. One that is mirrored holds mirrored shapes
+  and is not itself mirrored: many tools turn such an object inside out.
+- A part has one surface for each material, in the order they are first met.
+
+| What | At most |
+|---|---|
+| Things in a part, parts in a model | 100,000 |
+| Parts inside each other | 100 |
+| Models made inside each other | 50 |
+| Settings of a model, words of a choice, calls to `ka.model` | 1,000 |
+
 ### Later, and not in the first set
 
 | | Why it waits |
 |---|---|
 | Cuts and unions | The demo chair needs none: shapes go into one another. They need a library of solids, and give poor edges on a light model. To come first after this set |
 | Boxes for collisions | A box for each part is easy to compute, and each engine wants it in its own way. With the first who needs it |
-| `ka.random(seed)` | The one of Luau is taken away: [see below](#closed-in) |
+| `ka.random(seed)` | `math.random` always starts from the same number: [see below](#the-same-result-everywhere). It changes when another call is added before it |
 | `:smooth(degrees)` | Until 40 is wrong for something |
 | `:lay({ turn, move })`, how a picture lies on a shape | The chair does not need it. The grain of a plank will |
 | Settings that are a text or a colour | The colour of a part is changed in the window already |
@@ -242,14 +276,14 @@ Ten settings:
 
 | Settings | What is seen |
 |---|---|
-| As written | 0.687 x 1.057 x 0.671 m, 37,976 triangles; 9,548 in light |
+| As written | 0.687 x 1.057 x 0.671 m, 35,660 triangles; 11,968 in light |
 | `arms = false` | Both armrests go away, with their height |
 | `width = 0.62` | 0.806 m wide. The armrests, the bar and the star follow; the casters keep their size |
-| `base = "legs"` | Four legs in place of the star, the casters and the gas lift. 18,968 triangles |
+| `base = "legs"` | Four legs in place of the star, the casters and the gas lift. 18,748 triangles |
 
-The figures are those of the reader of the mockup. The scripts were also checked by the `luau-analyze` of
-Luau 0.751, in strict mode, and run by its interpreter with functions that do nothing. The shapes in Rust
-cut round things a little otherwise, so their triangles will not be as many.
+The figures are those of the tests, but for the width of 0.806 m, which is of the reader of the mockup: that one
+cuts round things a little otherwise. The tests also run the three scripts of this page with each setting at its
+lowest and at its highest. Those scripts were checked by the `luau-analyze` of Luau 0.751, in strict mode.
 
 ## Closed in
 
@@ -345,9 +379,9 @@ goes in.) Luau does not promise it:
 
 | What differs | What is done |
 |---|---|
-| `math.random` starts from an address and the time (`lmathlib.cpp`) | Taken away. `ka.random(seed)` later |
+| `math.random` starts from an address and the time (`lmathlib.cpp`) | It starts from a number that is always the same, and `math.randomseed` is taken away. `ka.random(seed)` later |
 | `os`, `gcinfo` | Taken away |
-| `math.sin`, `exp`, `pow`… are those of each system, and the compiler computes some of them in advance | Replaced by those of a Rust library, and the compiler told not to (`Compiler::set_disabled_builtins`). `^` stays: the interpreter calls the `pow` of the system for it (`lvmexecute.cpp`), except for 2, 3 and 0.5. Points are rounded to a thousandth of a millimetre, which hides nearly all of it, **not all** |
+| `math.sin`, `exp`, `pow`… are those of each system, and the compiler computes some of them in advance | Replaced by those of a Rust library, `^` included, in the interpreter as in the compiler: [how](closed-scripts.md#the-same-thing-each-time) |
 | `pairs` over tables or functions as keys goes in the order of their addresses, and `tostring` shows it | `tostring` gives no address. An order that depends on such keys is not found by Kassets: it is said in the document of the functions |
 | A processor that multiplies and adds at once | Not verified on ARM |
 
@@ -390,14 +424,60 @@ texture = { color = "leather/leather_tan_02.png" }
 - **The names of the parts are the thread.** A change says `chair/frame/seat`, and the script says that
   name.
 - **A part that the settings take away keeps its changes, in silence.** Without armrests, their leather
-  waits; with them again, it is there. It is said only when the script gives that part with no setting of
-  the variant and none of its own values, as after a rename: then
-  [the parts that may be it](changes.md#a-part-that-is-gone) are proposed as today.
-- A setting that the script does not know any more, or out of its limits, is said and left as it is in the
-  file. The script gets its own value, or the nearest limit.
+  waits; with them again, it is there. [How it is told from one that is gone](#a-part-that-sleeps).
 - `content` is the SHA-256 of the script alone. It serves to find it once it was moved, and nothing else.
 - [Trials](changes.md#where-a-trial-is-kept) get `[settings]` as well. A text that is not saved is not a
   trial: it is kept in the state folder too, as a text, with the number of the file it was made from.
+
+### The settings in a file
+
+- **Only what differs from the script is written.** A setting that is not there is the one of the script, also
+  when the script changes it later.
+- **What was written stays, also when the script comes to say the same.** With `width = 0.62` kept, a script
+  that goes from 0.50 to 0.62 changes nothing, and one that then goes to 0.70 leaves this variant at 0.62.
+  The line goes away when the setting is given the value of the script by hand. A setting that was at the value
+  of the script when the variant was kept has no line: it follows the script.
+- **A number is written as a person does**: `0.45`, not `0.449999988`, and `4` for a whole one. What a file
+  says is read as it is.
+- **The order is the one of the script**, and what is there does not move: a new setting goes after the one it
+  follows. The lines that say the same are not touched, to the byte.
+- **What the script does not take is said, and stays in the file**:
+
+| In the file | What the model is made with |
+|---|---|
+| A number out of the limits | The nearest limit |
+| `2.7` for a whole number | The nearest whole number |
+| A number for a switch, a word that is not a choice any more | The value of the script |
+| A setting the script does not have | Nothing. The name that may be the right one is told |
+| What no setting can be: a list, `nan`, a name with a space | Nothing |
+
+A value that is typed on the command line is another thing: a name or a value that the script does not take is
+an error.
+
+**An older Kassets keeps `[settings]` and shows nothing of it**, as all it does not know. So `version` is not
+raised. It may say that a variant was changed since its trial began, as it does not count the settings.
+
+### A part that sleeps
+
+A change whose part is not there is one of a part that sleeps, or of one that is gone. The names alone do not
+tell them apart: the script does. **It is only run when a change does not find its part**, in the
+background:
+
+1. what was made to be shown is remembered, for one text of the script: a part that was seen once sleeps;
+2. for what is still not found, the script is run as it is written;
+3. then with the settings of each variant and each trial that still misses a part, each settings once.
+
+What none of these gives is gone, and [the parts that may be it](changes.md#a-part-that-is-gone) are proposed
+as today, among those that are shown.
+
+- **The limit**: a part that only comes with a setting that nobody keeps, and that was not shown since the
+  window was opened, is said to be gone. A lamp is off in the script, was lit in a trial, tinted, then put out:
+  the next day nothing remembers it. Its changes are still there, and come back with it.
+- When the script does not run, or more than 20 runs would be needed, nothing is said of these parts.
+- An object that sleeps is not looked at for the material it wears: that is seen once it is back.
+
+In the code, `Sleeping` of `kassets-script` runs the script, and `lost_but` of `kassets-core` takes what it
+knows.
 
 ## The window
 
@@ -545,7 +625,8 @@ not tried. Writing them ourselves is a few hundred lines, and is the plan.
 **The script itself costs little.** The chair takes 2 ms a run with the interpreter of Luau 0.751 on the
 machine this was written on, most of it in 284,000 points that go through `:warp`. That is without the
 making of the shapes: in the tests of the CI, which are little optimised, the seat takes 25 ms (4,608
-triangles, made then warped), and the star 4 ms. The whole chair was not measured.
+triangles, made then warped), and the star 4 ms. The whole chair takes 80 ms there: 32 in its two scripts, and
+48 in the shapes, with the functions that `:warp` calls.
 
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,

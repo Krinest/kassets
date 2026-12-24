@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reads files made up from those of the tests, to find one that crashes. Run by the `try` workflow,
 # on CI only.
-#   tools/fuzz.sh <fbx|glb|gltf|script|all> <minutes for each>
+#   tools/fuzz.sh <changes|fbx|glb|gltf|script|all> <minutes for each>
 # The C library of FBX and Luau are watched like the Rust code: a read or a write out of bounds stops
 # them.
 set -euo pipefail
@@ -9,18 +9,18 @@ set -euo pipefail
 nightly=nightly-2026-12-15
 formats=$1 minutes=$2
 case "$formats" in
-  all) formats="fbx glb gltf script" ;;
-  fbx|glb|gltf|script) ;;
+  all) formats="changes fbx glb gltf script" ;;
+  changes|fbx|glb|gltf|script) ;;
   *) echo "fuzz: \"$formats\" is not a format" >&2; exit 2 ;;
 esac
 [[ $minutes =~ ^[1-9][0-9]?$ ]] || { echo "fuzz: \"$minutes\" is not a number of minutes" >&2; exit 2; }
 
 seeds=$PWD/target/seeds
-mkdir -p "$seeds"/{fbx,glb,gltf,script}
+mkdir -p "$seeds"/{changes,fbx,glb,gltf,script}
 KASSETS_SEEDS=$seeds cargo test --locked --quiet -p kassets-core -p kassets-script
 cp crates/kassets-core/tests/files/blender.fbx assets/demo/chair_simple.fbx "$seeds/fbx/"
 cp assets/demo/chair_simple.glb "$seeds/glb/"
-for kind in fbx glb gltf script; do echo "seeds of $kind: $(find "$seeds/$kind" -type f | wc -l)"; done
+for kind in changes fbx glb gltf script; do echo "seeds of $kind: $(find "$seeds/$kind" -type f | wc -l)"; done
 
 rustup toolchain install "$nightly" --profile minimal
 cargo install --locked --quiet cargo-fuzz --version 0.13.2

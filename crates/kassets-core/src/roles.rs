@@ -72,7 +72,7 @@ impl Role {
     }
 
     /// Where it is in its picture, which may be a packed one.
-    pub(crate) fn channel(self, packed: bool) -> Channel {
+    pub fn channel(self, packed: bool) -> Channel {
         match self {
             Self::Colour | Self::Normal | Self::Emissive | Self::Packed => Channel::Rgb,
             Self::Roughness if packed => Channel::Green,

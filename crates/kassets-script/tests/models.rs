@@ -1,0 +1,827 @@
+//! The model a script gives: its parts, its settings, its materials, and the errors of whoever writes
+//! one. The scripts of `docs/scripts/` are read here as they are.
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use common::{Project, assert_error, holding, made};
+use kassets_core::glam::{Mat4, Vec3};
+use kassets_core::model::{Channel, Found, Model, TextureSource};
+use kassets_core::solids::Detail;
+use kassets_core::{Folder, Limits as ReadLimits, facts, read_model};
+use kassets_script::{Asked, Files, Given, Made, ScriptError, ScriptErrorKind, SettingKind};
+
+fn root() -> PathBuf {
+    Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..")
+}
+
+/// The scripts of the documents, beside the textures of the demo.
+fn demo() -> Project {
+    let project = Project::new(&[]);
+    for name in ["chair", "caster", "shelf"] {
+        let script = root().join(format!("docs/scripts/{name}.luau"));
+        project.write(&format!("{name}.luau"), &fs::read(script).unwrap());
+    }
+    project.copy_folder(&root().join("assets/demo/textures"), "textures");
+    project
+}
+
+fn asked<const N: usize>(settings: [(&str, Given); N]) -> Asked {
+    Asked {
+        settings: settings
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect(),
+        ..Asked::default()
+    }
+}
+
+fn paths(model: &Model) -> BTreeSet<String> {
+    (0..model.parts.len())
+        .map(|part| model.part_path(part))
+        .collect()
+}
+
+fn read_names(made: &Made, is_read: bool) -> Vec<&str> {
+    let settings = made.settings.iter().filter(|it| it.is_read == is_read);
+    settings.map(|it| it.setting.name.as_str()).collect()
+}
+
+fn chair_with(asked: &Asked) -> Made {
+    let (made, _) = demo().model_with("chair.luau", asked);
+    let made = made.unwrap_or_else(|error| panic!("{error}"));
+    let model = &made.reading.model;
+    println!(
+        "{asked:?}: {} triangles, {:?}, {:?}",
+        model.triangle_count(),
+        model.bounds().unwrap().size(),
+        made.took
+    );
+    made
+}
+
+#[test]
+fn the_demo_chair_has_the_parts_of_its_glb() {
+    let made = chair_with(&Asked::default());
+    let folder = Folder::open(&root().join("assets/demo")).unwrap();
+    let path = folder.root().join("chair.glb");
+    let glb = read_model(&folder, &path, &ReadLimits::default()).unwrap();
+    let model = &made.reading.model;
+    assert_eq!(paths(model), paths(&glb.model));
+    assert_eq!(made.reading.findings, []);
+
+    // A change that was put on a part of the file finds the one of the script, with its materials.
+    let materials = |model: &Model, path: &str| -> BTreeSet<String> {
+        let part = &model.parts[model.part_at(path).unwrap()];
+        let mesh = part.mesh.map(|mesh| &model.meshes[mesh].surfaces);
+        let used = mesh.into_iter().flatten().filter_map(|it| it.material);
+        used.map(|it| model.material_key(it)).collect()
+    };
+    for path in paths(model) {
+        assert_eq!(
+            materials(model, &path),
+            materials(&glb.model, &path),
+            "{path}"
+        );
+    }
+    let (size, of_glb) = (model.bounds().unwrap(), glb.model.bounds().unwrap());
+    assert!((size.size() - of_glb.size()).abs().max_element() < 0.01);
+    assert!((size.min - of_glb.min).abs().max_element() < 0.01);
+
+    // The casters are one mesh, as in a file.
+    let mesh = |name: &str| model.parts[model.part_at(name).unwrap()].mesh;
+    assert_eq!(mesh("chair/frame/caster_1"), mesh("chair/frame/caster_4"));
+
+    let light = chair_with(&Asked {
+        detail: Detail::Light,
+        ..Asked::default()
+    });
+    assert_eq!(paths(&light.reading.model), paths(model));
+    assert!(light.reading.model.triangle_count() * 2 < model.triangle_count());
+}
+
+#[test]
+fn the_demo_chair_without_armrests_has_no_armrest() {
+    let whole = chair_with(&Asked::default());
+    let made = chair_with(&asked([("arms", Given::Switch(false))]));
+    let mut wanted = paths(&whole.reading.model);
+    assert!(wanted.remove("chair/frame/armrest_left"));
+    assert!(wanted.remove("chair/frame/armrest_right"));
+    assert_eq!(paths(&made.reading.model), wanted);
+}
+
+#[test]
+fn the_demo_chair_on_four_legs() {
+    let made = chair_with(&asked([("base", Given::Word("legs".into()))]));
+    let model = &made.reading.model;
+    let names = paths(model);
+    for name in ["front_left", "front_right", "back_left", "back_right"] {
+        assert!(names.contains(&format!("chair/frame/leg_{name}")), "{name}");
+    }
+    assert!(
+        !names
+            .iter()
+            .any(|it| it.contains("caster") || it.contains("gas_lift"))
+    );
+    // It stands on them.
+    let floor = model.bounds().unwrap().min.y;
+    assert!(floor.abs() < 0.006, "{floor}");
+}
+
+#[test]
+fn the_scripts_of_the_documents_run_at_their_limits() {
+    let project = demo();
+    for name in ["chair.luau", "caster.luau", "shelf.luau"] {
+        let written = project
+            .model(name)
+            .unwrap_or_else(|error| panic!("{error}"));
+        for chosen in &written.settings {
+            let values = match &chosen.setting.kind {
+                SettingKind::Length { min, max }
+                | SettingKind::Angle { min, max }
+                | SettingKind::Number { min, max } => {
+                    vec![Given::Number(*min), Given::Number(*max)]
+                }
+                SettingKind::Whole { min, max } => {
+                    let limits = [min, max].into_iter().flatten();
+                    limits.map(|limit| Given::Number(*limit)).collect()
+                }
+                SettingKind::Switch => vec![Given::Switch(true), Given::Switch(false)],
+                SettingKind::Choice(all) => all.iter().cloned().map(Given::Word).collect(),
+            };
+            for value in values {
+                for detail in [Detail::Fine, Detail::Light] {
+                    let asked = Asked {
+                        settings: BTreeMap::from([(chosen.setting.name.clone(), value.clone())]),
+                        detail,
+                        ..Asked::default()
+                    };
+                    let (made, _) = project.model_with(name, &asked);
+                    let made = made.unwrap_or_else(|error| panic!("{asked:?}: {error}"));
+                    assert_eq!(made.reading.findings, [], "{asked:?}");
+                }
+            }
+        }
+    }
+}
+
+/// Each says the line, what is wrong, and what may be right.
+#[test]
+fn a_wrong_name_proposes_the_right_one() {
+    let setting = "settings = { ka.length('width', 1, { min = 0, max = 2 }) },";
+    for (make, line, what) in [
+        (
+            "\nreturn s.widht",
+            3,
+            "there is no setting \"widht\": \"width\"?",
+        ),
+        ("return s.zzz", 2, "there are \"width\", \"detail\""),
+        ("return ka.bxo(1, 1, 1)", 2, "ka has no \"bxo\": \"box\"?"),
+        (
+            "return ka.box(1, 1, 1, { ruond = 0.1 })",
+            2,
+            "ka.box has no option \"ruond\": \"round\"?",
+        ),
+        (
+            "return ka.box(1, 1, 1):mvoe(1, 1, 1)",
+            2,
+            "a shape has no \"mvoe\": \"move\"?",
+        ),
+        (
+            "return ka.box(1, 1, 1):named('a')",
+            2,
+            "a shape has no \"named\"",
+        ),
+        (
+            "return ka.part('a', {}):paint(1)",
+            2,
+            "a part has no \"paint\"",
+        ),
+        (
+            "return ka.skin({}, { open = 'strat' })",
+            2,
+            "\"open\" of ka.skin is \"strat\": \"start\"?",
+        ),
+        (
+            "return ka.box(1, 1, 1):turn('w', 1)",
+            2,
+            "the axis of :turn is \"w\": \"x\"?",
+        ),
+        (
+            "return ka.material('a', { texture = { colour = './a.png' } })",
+            2,
+            "\"texture\" of ka.material has no \"colour\": \"color\"?",
+        ),
+        (
+            "return ka.material('a', { tint = 'red' })",
+            2,
+            "\"red\": a colour is written \"#8a5a3c\"",
+        ),
+        (
+            "return ka.swept({ { 0, 0, 0 }, { 1, 0, 0 } }, {})",
+            2,
+            "ka.swept needs \"side\"",
+        ),
+        (
+            "return ka.box(1, 1)",
+            2,
+            "the depth of ka.box is nothing: a number is asked for",
+        ),
+        (
+            "return ka.box(1, 1, 1, 0.1)",
+            2,
+            "they go between { }, as { round = … }",
+        ),
+        (
+            "return ka.box(1, 1, 1, {}, 1)",
+            2,
+            "ka.box takes only (width, height, depth, { … })",
+        ),
+        (
+            "return ka.box(1, 0, 1)",
+            2,
+            "the height of ka.box is 0: from 0.00001",
+        ),
+        (
+            "return ka.box(1, 1, 1, { round = 0.6 })",
+            2,
+            "ka.box: \"round\" is 0.6, and there is room for 0.5",
+        ),
+        (
+            "return ka.turned({ { 1, 0 }, { 1 } })",
+            2,
+            "point 2 of the points of ka.turned has 1 numbers: { radius, height }",
+        ),
+        (
+            "return ka.part('a', { ka.box(1, 1, 1), 1 })",
+            2,
+            "thing 2 of the part \"a\" is a number",
+        ),
+        (
+            "return ka.part('a', ka.box(1, 1, 1))",
+            2,
+            "the things of ka.part is a shape",
+        ),
+        (
+            "return ka.box(1, 1, 1).move(1, 2, 3)",
+            2,
+            "with \":\", as thing:move(…)",
+        ),
+        (
+            "return { ka.box(1, 1, 1) }",
+            1,
+            "\"make\" gives back a list: one part is asked for",
+        ),
+        ("s.width = 1", 2, "never written"),
+    ] {
+        let script = format!(
+            "return ka.model({{ version = 1, {setting} make = function(s)\n{make}\nend }})"
+        );
+        let project = Project::new(&[("main.luau", &script)]);
+        let error = project.model("main.luau").unwrap_err();
+        println!("{error}");
+        assert_error(&error, ScriptErrorKind::Failed, Some(line), what);
+    }
+    // Those that whoever calls gives have no line.
+    let script = format!(
+        "return ka.model({{ version = 1, {setting} make = function(s) return ka.part('a', {{}}) end }})"
+    );
+    let project = Project::new(&[("main.luau", &script)]);
+    for (name, value, what) in [
+        (
+            "widht",
+            Given::Number(1.0),
+            "there is no setting \"widht\": \"width\"?",
+        ),
+        (
+            "width",
+            Given::Number(3.0),
+            "the setting \"width\" is 3: from 0 to 2 metres",
+        ),
+        ("width", Given::Number(f64::NAN), "not a number"),
+        (
+            "width",
+            Given::Switch(true),
+            "the setting \"width\" is true: a number is asked for",
+        ),
+    ] {
+        let (error, _) = project.model_with("main.luau", &asked([(name, value)]));
+        assert_error(&error.unwrap_err(), ScriptErrorKind::Failed, None, what);
+    }
+}
+
+#[test]
+fn a_setting_says_what_is_wrong_with_it() {
+    for (setting, what) in [
+        (
+            "ka.length('a', 3, { min = 0, max = 2 })",
+            "is 3: from 0 to 2 metres, by its own limits",
+        ),
+        ("ka.length('a', 1)", "ka.length needs \"min\""),
+        ("ka.angle('a', 1, { min = 3, max = 2 })", "goes from 3 to 2"),
+        ("ka.whole('a', 1.5)", "a whole number is asked for"),
+        ("ka.whole('a', 0, { min = 1 })", "is 0: 1 at least"),
+        ("ka.switch('a', 1)", "true or false"),
+        (
+            "ka.choice('a', 'b', { 'c', 'd' })",
+            "is \"b\": one of \"c\", \"d\" is asked for",
+        ),
+        ("ka.choice('a', 'b', { 'b', 'b' })", "twice"),
+        ("ka.length('', 1, { min = 0, max = 2 })", "it is empty"),
+        (
+            "ka.length('back height', 1, { min = 0, max = 2 })",
+            "only letters, digits",
+        ),
+        ("ka.switch('detail', true)", "always there"),
+        (
+            "ka.switch('a', true), ka.switch('a', true)",
+            "two settings are called \"a\"",
+        ),
+        ("1", "thing 1 of \"settings\" of ka.model is a number"),
+    ] {
+        let script = format!(
+            "return ka.model({{ version = 1, make = error, settings = {{\n{setting} }} }})"
+        );
+        let error = Project::new(&[("main.luau", &script)])
+            .model("main.luau")
+            .unwrap_err();
+        println!("{error}");
+        assert_eq!(error.kind, ScriptErrorKind::Failed);
+        assert!(
+            error.line.is_some() && error.what.contains(what),
+            "{what}: {error}"
+        );
+    }
+    for (script, what) in [
+        ("return 1", "gives back a number, and no model"),
+        ("local a = 1", "gives back nothing, and no model"),
+        (
+            "return ka.model({ version = 2, make = error })",
+            "for the version 2",
+        ),
+        ("return ka.model({ make = error })", "needs \"version\""),
+        ("return ka.model({ version = 1 })", "needs \"make\""),
+    ] {
+        let error = Project::new(&[("main.luau", script)])
+            .model("main.luau")
+            .unwrap_err();
+        assert!(error.what.contains(what), "{what}: {error}");
+    }
+}
+
+const LEG: &str = "return ka.model({
+    version = 1,
+    settings = { ka.length('high', 1, { min = 0.5, max = 2 }) },
+    make = function(s)
+        return ka.part('leg', { ka.turned({ { 0.1, 0 }, { 0.1, s.high } }), ka.point(s.detail) })
+    end,
+})";
+
+#[test]
+fn a_script_uses_another_with_its_settings() {
+    let table = "local leg = require('./parts/leg')
+        return ka.model({ version = 1, make = function(s)
+            return ka.part('table', {
+                leg:make(),
+                leg:make({ high = 2 }):move(1, 0, 0),
+                leg:make({ detail = 'light' }):named('light'),
+            })
+        end })";
+    let project = Project::new(&[
+        ("table.luau", table),
+        ("parts/leg.luau", LEG),
+        (
+            "wrong.luau",
+            "return require('./parts/leg'):make({ hihg = 1 })",
+        ),
+        (
+            "out.luau",
+            "\nreturn require('./parts/leg'):make({ high = 3 })",
+        ),
+        (
+            "detail.luau",
+            "return require('./parts/leg'):make({ detail = 'low' })",
+        ),
+    ]);
+    let (made, files) = project.model_with("table.luau", &Asked::default());
+    let made = made.unwrap();
+    let model = &made.reading.model;
+    let all: Vec<_> = (0..model.parts.len())
+        .map(|it| model.part_path(it))
+        .collect();
+    // Two of one name are told apart as in a file. The detail is the one around, unless it is said.
+    let wanted = [
+        "table",
+        "table/leg",
+        "table/leg/fine",
+        "table/leg#2",
+        "table/leg#2/fine",
+        "table/light",
+        "table/light/light",
+    ];
+    assert_eq!(all, wanted);
+    let height = |path: &str| {
+        let bounds = model.part_bounds(model.part_at(path).unwrap()).unwrap();
+        bounds.max.y
+    };
+    assert_eq!((height("table/leg"), height("table/leg#2")), (1.0, 2.0));
+    let triangles = |path: &str| {
+        let mesh = model.parts[model.part_at(path).unwrap()].mesh.unwrap();
+        model.meshes[mesh].triangle_count()
+    };
+    assert!(triangles("table/light") < triangles("table/leg"));
+    let real = |name: &str| project.folder().root().join(name);
+    assert_eq!(files.scripts, [real("table.luau"), real("parts/leg.luau")]);
+
+    let error = project.model("wrong.luau").unwrap_err();
+    assert_error(
+        &error,
+        ScriptErrorKind::Failed,
+        Some(1),
+        "\"hihg\": \"high\"?",
+    );
+    let error = project.model("out.luau").unwrap_err();
+    assert_error(
+        &error,
+        ScriptErrorKind::Failed,
+        Some(2),
+        "from 0.5 to 2 metres",
+    );
+    assert_eq!(error.file.to_str(), Some("out.luau"));
+    let error = project.model("detail.luau").unwrap_err();
+    assert_error(
+        &error,
+        ScriptErrorKind::Failed,
+        Some(1),
+        "\"fine\" or \"light\"",
+    );
+}
+
+#[test]
+fn a_script_that_asks_for_itself_is_an_error() {
+    let project = Project::new(&[
+        (
+            "chair.luau",
+            "local a = 1\nlocal chair = require('./chair')\nreturn chair",
+        ),
+        ("a.luau", "return require('./b')"),
+        ("b.luau", "\nreturn require('./a')"),
+    ]);
+    let error = project.model("chair.luau").unwrap_err();
+    assert_error(
+        &error,
+        ScriptErrorKind::Failed,
+        Some(2),
+        "chair.luau asks for itself",
+    );
+    let error = project.model("a.luau").unwrap_err();
+    assert_error(
+        &error,
+        ScriptErrorKind::Failed,
+        Some(2),
+        "a.luau asks for itself",
+    );
+    assert_eq!(error.file.to_str(), Some("b.luau"));
+    // A model that makes itself has no end either.
+    let itself = "local me\nme = ka.model({ version = 1, make = function() return me:make() end })\nreturn me";
+    let error = Project::new(&[("main.luau", itself)])
+        .model("main.luau")
+        .unwrap_err();
+    assert_error(
+        &error,
+        ScriptErrorKind::Failed,
+        Some(2),
+        "one makes itself?",
+    );
+}
+
+fn painted(texture: &str) -> String {
+    format!(
+        "local paint = ka.material('oak', {{ texture = {{ color = '{texture}' }}, pattern = 0.5 }})\n\
+         return ka.model({{ version = 1, make = function()\n\
+         return ka.part('a', {{ ka.box(1, 1, 1):paint(paint) }}) end }})"
+    )
+}
+
+#[test]
+fn a_path_out_of_the_project_is_refused() {
+    let project = Project::new(&[
+        ("furniture/inside.luau", &painted("../woods/oak.png")),
+        ("furniture/out.luau", &painted("../../secret.png")),
+        ("furniture/link.luau", &painted("./linked.png")),
+        ("furniture/through.luau", &painted("./around/secret.png")),
+        (
+            "furniture/address.luau",
+            &painted("https://example.com/oak.png"),
+        ),
+        ("furniture/other.luau", &painted("../notes.txt")),
+        ("furniture/near.luau", &painted("../woods/aok.png")),
+        ("furniture/asks.luau", "return require('../../secret')"),
+        ("furniture/asks_link.luau", "return require('./linked')"),
+        ("woods/oak.png", "not read here"),
+        ("notes.txt", "a"),
+    ]);
+    let around = project.around.path();
+    fs::write(around.join("secret.png"), "secret").unwrap();
+    fs::write(around.join("secret.luau"), "return 1").unwrap();
+    let absolute = around.join("secret.png").display().to_string();
+    project.write("furniture/absolute.luau", painted(&absolute).as_bytes());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        let inside = around.join("project/furniture");
+        symlink(around.join("secret.png"), inside.join("linked.png")).unwrap();
+        symlink(around.join("secret.luau"), inside.join("linked.luau")).unwrap();
+        symlink(around, inside.join("around")).unwrap();
+    }
+
+    // From the folder of the script, and by its real path.
+    let (made, files) = project.model_with("furniture/inside.luau", &Asked::default());
+    let model = made.unwrap().reading.model;
+    let oak = project.folder().root().join("woods/oak.png");
+    assert_eq!(files.textures, std::slice::from_ref(&oak));
+    let [texture] = model.textures.as_slice() else {
+        panic!("{:?}", model.textures)
+    };
+    assert_eq!(texture.source, TextureSource::File(oak));
+    assert_eq!(
+        (texture.name.as_str(), texture.found),
+        ("oak", Some(Found::Path))
+    );
+
+    for (name, what) in [
+        ("out", "outside"),
+        ("absolute", "outside"),
+        ("link", "outside"),
+        ("through", "outside"),
+        ("asks", "outside"),
+        ("asks_link", "outside"),
+        ("address", "address"),
+        ("other", ".png, .jpg, .jpeg or .tga"),
+        ("near", "not found: \"oak.png\"?"),
+    ] {
+        let (error, files) =
+            project.model_with(&format!("furniture/{name}.luau"), &Asked::default());
+        let error = error.unwrap_err();
+        println!("{error}");
+        assert_error(&error, ScriptErrorKind::Unreadable, Some(1), what);
+        assert!(!error.what.contains(absolute.trim_end_matches(".png")) || name == "absolute");
+        // Whoever watches knows what to wait for.
+        let missing: Vec<_> = files
+            .missing
+            .iter()
+            .map(|it| it.file_name().unwrap())
+            .collect();
+        let wanted: &[&str] = if name == "near" { &["aok.png"] } else { &[] };
+        assert_eq!(missing, wanted, "{name}");
+    }
+}
+
+#[test]
+fn two_materials_of_one_name_that_differ_are_an_error() {
+    let project = Project::new(&[
+        (
+            "main.luau",
+            "local oak = ka.material('oak', { tint = '#cdb48a', roughness = 0.6 })
+            local other = require('./other')
+            return ka.model({ version = 1, make = function()
+                return ka.part('a', { ka.box(1, 1, 1):paint(oak), ka.box(2, 1, 1):paint(other) })
+            end })",
+        ),
+        (
+            "other.luau",
+            "\nreturn ka.material('oak', { tint = '#CDB48A', roughness = 0.6 })",
+        ),
+        (
+            "wrong.luau",
+            "\nlocal oak = require('./other')\nreturn ka.material('oak', { tint = '#cdb48a' })",
+        ),
+    ]);
+    // Said twice alike, they are one.
+    let model = project.model("main.luau").unwrap().reading.model;
+    assert_eq!(model.materials.len(), 1);
+    assert_eq!(model.meshes[0].surfaces.len(), 1);
+    let error = project.model("wrong.luau").unwrap_err();
+    println!("{error}");
+    assert_error(
+        &error,
+        ScriptErrorKind::Failed,
+        Some(3),
+        "other.luau:2: \"roughness\"",
+    );
+}
+
+#[test]
+fn the_settings_that_were_not_read_are_told() {
+    let made = chair_with(&Asked::default());
+    assert_eq!(read_names(&made, false), Vec::<&str>::new());
+    let made = chair_with(&asked([
+        ("arms", Given::Switch(false)),
+        ("base", Given::Word("legs".into())),
+    ]));
+    assert_eq!(read_names(&made, false), ["arm_height", "feet", "wheel"]);
+    // They come in the order of the script, with all it says of them.
+    let names: Vec<_> = made
+        .settings
+        .iter()
+        .map(|it| it.setting.name.as_str())
+        .collect();
+    let wanted = [
+        "width",
+        "depth",
+        "height",
+        "back_height",
+        "lean",
+        "arms",
+        "arm_height",
+        "base",
+        "feet",
+        "wheel",
+    ];
+    assert_eq!(names, wanted);
+    let lean = &made.settings[4].setting;
+    assert_eq!(
+        lean.kind,
+        SettingKind::Angle {
+            min: 0.0,
+            max: 22.0
+        }
+    );
+    assert_eq!((lean.group.as_deref(), &lean.note), (Some("Back"), &None));
+    let base = &made.settings[7];
+    assert_eq!(base.setting.written, Given::Word("star".into()));
+    assert_eq!(base.value, Given::Word("legs".into()));
+}
+
+#[test]
+fn the_same_script_gives_the_same_model_twice() {
+    let project = demo();
+    let once = || {
+        let (made, files) = project.model_with("chair.luau", &Asked::default());
+        let made = made.unwrap();
+        let folder = project.folder();
+        let facts = facts::Facts::of(Path::new("chair.luau"), &made.reading, &folder).unwrap();
+        (
+            format!("{:?}", made.reading.model),
+            format!("{facts:?}"),
+            files,
+        )
+    };
+    let first = once();
+    assert!(first == once(), "the second one is another model");
+    let Files {
+        scripts,
+        textures,
+        missing,
+    } = first.2;
+    assert_eq!((scripts.len(), textures.len(), missing.len()), (2, 12, 0));
+}
+
+fn only(made: Result<Made, ScriptError>) -> Model {
+    made.unwrap_or_else(|error| panic!("{error}")).reading.model
+}
+
+#[test]
+fn a_part_is_where_it_was_put() {
+    let model = only(made(
+        "local leg = ka.part('leg', { ka.box(0.2, 1, 0.1):move(1, 0.5, 0) })
+        return ka.part('table', { leg, leg:mirror('x'):named('other'), leg:turn('y', 90):move(0, 2, 0) })
+            :move(0, 0, 3)",
+    ));
+    let near = |a: Vec3, b: [f32; 3]| (a - Vec3::from(b)).abs().max_element() < 1e-5;
+    let bounds = |path: &str| model.part_bounds(model.part_at(path).unwrap()).unwrap();
+    let leg = bounds("table/leg");
+    assert!(near(leg.min, [0.9, 0.0, 2.95]) && near(leg.max, [1.1, 1.0, 3.05]));
+    let other = bounds("table/other");
+    assert!(near(other.min, [-1.1, 0.0, 2.95]) && near(other.max, [-0.9, 1.0, 3.05]));
+    // Right goes to the back.
+    let turned = bounds("table/leg#2");
+    assert!(near(turned.min, [-0.05, 2.0, 1.9]) && near(turned.max, [0.05, 3.0, 2.1]));
+    for part in &model.parts {
+        // An object that is itself mirrored is turned inside out by many tools.
+        assert!(!part.is_mirrored(), "{}", part.name);
+        let above = part
+            .parent
+            .map_or(Mat4::IDENTITY, |it| model.parts[it].world);
+        assert!((above * part.local).abs_diff_eq(part.world, 1e-5));
+    }
+    assert_eq!(model.parts[0].pivot(), Vec3::new(0.0, 0.0, 3.0));
+    // Turned ones share the mesh, and the mirrored one has its own.
+    let meshes: Vec<_> = model.parts.iter().map(|part| part.mesh).collect();
+    assert_eq!(meshes, [None, Some(0), Some(1), Some(0)]);
+}
+
+/// Mirrored, in a part that is mirrored, and so on: what is seen never changes with who holds it.
+#[test]
+fn a_mirror_goes_through_the_parts() {
+    let straight = "ka.turned({ { 0.1, 0 }, { 0.3, 0.5 }, { 0, 1 } }):move(1, 2, 3)";
+    let shape = only(holding(&format!(
+        "{straight}:mirror('z'):turn('x', 30):mirror('y')"
+    )));
+    let inside = |thing: &str| {
+        only(holding(&format!(
+            "ka.part('b', {{ ka.part('a', {{ {straight} }}):mirror('z') }}):turn('x', 30):mirror('y'){thing}"
+        )))
+    };
+    let parts = inside("");
+    let (one, other) = (shape.bounds().unwrap(), parts.bounds().unwrap());
+    assert!((one.min - other.min).abs().max_element() < 1e-5);
+    assert!((one.max - other.max).abs().max_element() < 1e-5);
+    for model in [&shape, &parts, &inside(":mirror('x')")] {
+        assert!(model.parts.iter().all(|part| !part.is_mirrored()));
+        for part in model.parts.iter().filter(|part| part.mesh.is_some()) {
+            for surface in &model.meshes[part.mesh.unwrap()].surfaces {
+                for triangle in &surface.triangles {
+                    let [a, b, c] = triangle.map(|it| surface.positions[it as usize]);
+                    let out = (b - a).cross(c - a);
+                    let normal = surface.normals[triangle[0] as usize];
+                    assert!(out.length() < 1e-9 || out.dot(normal) > 0.0);
+                    // The picture is not seen in a mirror either.
+                    let [a, b, c] = triangle.map(|it| surface.uv_sets[0][it as usize]);
+                    let turned = (b - a).perp_dot(c - a);
+                    assert!(turned < 1e-6, "{turned}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_material_is_what_it_says() {
+    let project = Project::new(&[(
+        "main.luau",
+        "local file = './wood.png'
+        local all = {
+            ka.material('plain'),
+            ka.material('tinted', { tint = '#808080', roughness = 0.25, metallic = 1 }),
+            ka.material('dressed', {
+                texture = { color = file, occlusion_roughness_metallic = './packed.png', normal = './bumps.png' },
+                pattern = 0.25,
+            }),
+            ka.material('metre', { texture = { color = file }, metallic = 0.5 }),
+        }
+        return ka.model({ version = 1, make = function()
+            local things = { ka.box(1, 1, 1) }
+            for _, material in all do table.insert(things, ka.box(1, 1, 1):paint(material)) end
+            return ka.part('a', things)
+        end })",
+    )]);
+    for name in ["wood", "packed", "bumps"] {
+        project.write(&format!("{name}.png"), b"not read here");
+    }
+    let model = only(project.model("main.luau"));
+    // One without a material comes first, as it was written.
+    let surfaces = model.meshes[0].surfaces.iter();
+    let used: Vec<_> = surfaces.map(|surface| surface.material).collect();
+    assert_eq!(used, [None, Some(0), Some(1), Some(2), Some(3)]);
+    let [plain, tinted, dressed, metre] = model.materials.as_slice() else {
+        panic!()
+    };
+    assert_eq!((plain.metallic, plain.roughness), (0.0, 0.7));
+    assert!((tinted.base_color.x - 0.216).abs() < 0.001);
+    assert_eq!((tinted.metallic, tinted.roughness), (1.0, 0.25));
+    assert_eq!(dressed.base_color, Vec3::ONE);
+    assert_eq!((dressed.metallic, dressed.roughness), (1.0, 1.0));
+    let color = dressed.base_color_map.as_ref().unwrap();
+    assert_eq!(color.uv_transform.matrix2.x_axis.x, 4.0);
+    let channel = |map: &Option<kassets_core::model::Map>| {
+        let map = map.as_ref().unwrap();
+        (map.texture, map.channel)
+    };
+    assert_eq!(channel(&dressed.normal_map), (1, Channel::Rgb));
+    assert_eq!(channel(&dressed.roughness_map), (2, Channel::Green));
+    assert_eq!(channel(&dressed.metallic_map), (2, Channel::Blue));
+    assert_eq!(channel(&dressed.occlusion_map), (2, Channel::Red));
+    // One file is one texture, whoever wears it.
+    assert_eq!(channel(&metre.base_color_map), (0, Channel::Rgb));
+    assert_eq!(model.textures.len(), 3);
+    assert_eq!(metre.metallic, 0.5);
+    let color = metre.base_color_map.as_ref().unwrap();
+    assert_eq!(color.uv_transform.matrix2.x_axis.x, 1.0);
+
+    for (options, what) in [
+        ("tint = '#808080'", "its \"tint\" already"),
+        ("roughness = 1", "its \"roughness\" already"),
+        ("metallic = 1", "its \"metallic\" already"),
+    ] {
+        let script = format!(
+            "ka.material('a', {{ {options}, texture = {{ color = './wood.png', occlusion_roughness_metallic = './wood.png' }} }})"
+        );
+        let project = Project::new(&[("main.luau", &script), ("wood.png", "")]);
+        let error = project.model("main.luau").unwrap_err();
+        assert_error(&error, ScriptErrorKind::Failed, Some(1), what);
+    }
+}
+
+/// A picture that Git LFS did not bring is said, and the model is shown: as for a file.
+#[test]
+fn a_texture_that_was_not_downloaded_is_a_finding() {
+    let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 12\n";
+    let project = Project::new(&[("main.luau", &painted("./oak.png")), ("oak.png", pointer)]);
+    let made = project.model("main.luau").unwrap();
+    assert_eq!(made.reading.findings.len(), 1);
+    assert!(made.reading.findings[0].is_not_downloaded());
+}

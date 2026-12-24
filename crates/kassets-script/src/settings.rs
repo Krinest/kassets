@@ -1,0 +1,226 @@
+//! The settings of a script, and the values they are given.
+
+use std::fmt;
+
+pub use kassets_core::changes::Given;
+use kassets_core::changes::{Choices, Trial};
+
+use crate::words::{or_which, plain, quoted};
+
+/// What a script lets one choose.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setting {
+    /// Letters, digits and `_`: what is shown is made from it.
+    pub name: String,
+    pub kind: SettingKind,
+    /// As it is written in the script.
+    pub written: Given,
+    pub group: Option<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SettingKind {
+    /// Metres.
+    Length {
+        min: f64,
+        max: f64,
+    },
+    /// Degrees.
+    Angle {
+        min: f64,
+        max: f64,
+    },
+    Number {
+        min: f64,
+        max: f64,
+    },
+    Whole {
+        min: Option<f64>,
+        max: Option<f64>,
+    },
+    Switch,
+    Choice(Vec<String>),
+}
+
+/// A setting as a model was made with it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chosen {
+    pub setting: Setting,
+    pub value: Given,
+    /// Whether the script asked for it: one that was not read changes nothing for now.
+    pub is_read: bool,
+}
+
+/// Something a variant or a trial says of the settings, and that the script does not take as it is.
+/// It stays there: the script may take it again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unmet {
+    pub name: String,
+    pub value: Given,
+    /// What the model is made with. None when the script has no such setting.
+    pub used: Option<Given>,
+    /// What is wrong, in a sentence.
+    pub what: String,
+}
+
+impl fmt::Display for Unmet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.what)
+    }
+}
+
+/// Gives a setting of a script a value in a trial, as one gesture or in the one under way. The
+/// nearest value it can have is taken, without the digits that nobody chose. The one of the script
+/// leaves nothing. False when the script has no such setting.
+pub fn choose(trial: &mut Trial, settings: &[Chosen], name: &str, value: Given) -> bool {
+    let Some(chosen) = settings.iter().find(|it| it.setting.name == name) else {
+        return false;
+    };
+    let setting = &chosen.setting;
+    let value = if setting.is_as_written(&value) {
+        None
+    } else {
+        let value = setting.nearest(&value.tidy());
+        (!setting.is_as_written(&value)).then_some(value)
+    };
+    let order: Vec<&str> = settings.iter().map(|it| it.setting.name.as_str()).collect();
+    trial.choose(name, value, &order);
+    true
+}
+
+/// Finds the settings of a script that were kept, by their ranks, and says what it does not take.
+pub fn met(settings: &[&Setting], kept: &Choices) -> (Vec<(usize, Given)>, Vec<Unmet>) {
+    let (mut given, mut unmet) = (Vec::new(), Vec::new());
+    for (name, value) in kept.iter() {
+        let mut say = |used, what| {
+            unmet.push(Unmet {
+                name: name.to_owned(),
+                value: value.clone(),
+                used,
+                what,
+            });
+        };
+        let Some(at) = settings.iter().position(|it| it.name == name) else {
+            let which = or_which(name, settings.iter().map(|it| it.name.as_str()));
+            say(None, format!("there is no setting {}{which}", quoted(name)));
+            continue;
+        };
+        let used = settings[at].nearest(value);
+        if let Some(why) = settings[at].refuses(value) {
+            let what = format!("{why}. {} is used", said(&used));
+            say(Some(used.clone()), what);
+        }
+        given.push((at, used));
+    }
+    (given, unmet)
+}
+
+impl Setting {
+    /// The nearest value it can have: a limit, a whole number, or the one of the script when nothing
+    /// is near.
+    pub fn nearest(&self, value: &Given) -> Given {
+        if self.refuses(value).is_none() {
+            return value.clone();
+        }
+        let near = match (&self.kind, value) {
+            (SettingKind::Whole { min, max }, Given::Number(v)) => {
+                let v = min.map_or(v.round(), |min| v.round().max(min.ceil()));
+                max.map_or(v, |max| v.min(max.floor()))
+            }
+            (
+                SettingKind::Length { min, max }
+                | SettingKind::Angle { min, max }
+                | SettingKind::Number { min, max },
+                Given::Number(v),
+            ) if !v.is_nan() => v.max(*min).min(*max),
+            _ => return self.written.clone(),
+        };
+        let near = Given::Number(near);
+        match self.refuses(&near) {
+            None => near,
+            Some(_) => self.written.clone(),
+        }
+    }
+
+    /// Whether this is the value of the script, also once it went through a slider.
+    fn is_as_written(&self, value: &Given) -> bool {
+        if let (Given::Number(written), Given::Number(value)) = (&self.written, value) {
+            let through_a_slider = f64::from(*written as f32);
+            return value == written || *value == through_a_slider;
+        }
+        *value == self.written
+    }
+
+    /// Why it cannot have this value, in a sentence.
+    pub fn refuses(&self, value: &Given) -> Option<String> {
+        let name = quoted(&self.name);
+        let is = |value: &str, wanted: &str| {
+            Some(format!(
+                "the setting {name} is {value}: {wanted} is asked for"
+            ))
+        };
+        let (number, (min, max)) = match (&self.kind, value) {
+            (SettingKind::Switch, Given::Switch(_)) => return None,
+            (SettingKind::Choice(all), Given::Word(word)) => {
+                if all.contains(word) {
+                    return None;
+                }
+                let all: Vec<_> = all.iter().map(|word| quoted(word)).collect();
+                return is(&quoted(word), &format!("one of {}", all.join(", ")));
+            }
+            (SettingKind::Whole { .. }, Given::Number(v)) if v.fract() != 0.0 => {
+                return is(&plain(*v), "a whole number");
+            }
+            (SettingKind::Whole { min, max }, Given::Number(v)) => (*v, (*min, *max)),
+            (
+                SettingKind::Length { min, max }
+                | SettingKind::Angle { min, max }
+                | SettingKind::Number { min, max },
+                Given::Number(v),
+            ) => (*v, (Some(*min), Some(*max))),
+            (kind, _) => return is(&said(value), kind.says()),
+        };
+        // What is not a number is in no limits.
+        let is_over = min.is_some_and(|min| number < min) || max.is_some_and(|max| number > max);
+        if number.is_finite() && !is_over {
+            return None;
+        }
+        let limits = match (min, max) {
+            (Some(min), Some(max)) => format!("from {} to {}", plain(min), plain(max)),
+            (Some(min), None) => format!("{} at least", plain(min)),
+            (None, Some(max)) => format!("{} at most", plain(max)),
+            (None, None) => "a whole number".to_owned(),
+        };
+        let unit = self.kind.unit();
+        let number = plain(number);
+        Some(format!("the setting {name} is {number}: {limits}{unit}"))
+    }
+}
+
+impl SettingKind {
+    fn says(&self) -> &'static str {
+        match self {
+            Self::Length { .. } | Self::Angle { .. } | Self::Number { .. } => "a number",
+            Self::Whole { .. } => "a whole number",
+            Self::Switch => "true or false",
+            Self::Choice(_) => "a word",
+        }
+    }
+
+    fn unit(&self) -> &'static str {
+        match self {
+            Self::Length { .. } => " metres",
+            Self::Angle { .. } => " degrees",
+            _ => "",
+        }
+    }
+}
+
+fn said(value: &Given) -> String {
+    match value {
+        Given::Number(number) => plain(*number),
+        Given::Switch(value) => value.to_string(),
+        Given::Word(word) => quoted(word),
+    }
+}

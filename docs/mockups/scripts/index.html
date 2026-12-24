@@ -1518,7 +1518,15 @@ local plastic = ka.material("plastic", {
 	pattern = 0.06,
 })
 local rubber = ka.material("rubber", { tint = "#313235", roughness = 0.62 })
-local metal = ka.material("brushed_metal", { tint = "#b4b5b8", roughness = 0.35, metallic = 1 })
+local metal = ka.material("brushed_metal", {
+	texture = {
+		color = "./textures/brushed_metal_basecolor.png",
+		normal = "./textures/brushed_metal_normal.png",
+		roughness = "./textures/brushed_metal_roughness.png",
+	},
+	pattern = 0.08,
+	metallic = 1,
+})
 
 local HEIGHT = 0.077 -- from the ground to where the stem turns
 

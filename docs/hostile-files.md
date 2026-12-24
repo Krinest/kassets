@@ -28,6 +28,8 @@ means a file that is broken, or made to do harm.
 | A picture kept in the cache | 4 MiB for its file, and the one size that is written, known before it is decoded | See [thumbnails](thumbnails.md) |
 | Paths of the parts, in what `inspect` gives | 16 MiB | A name counts for each part under it |
 | The text of the [changes](changes.md) of a model | 8 MiB, and 200 values inside each other | Some forty thousand changes. It may take a hundred times more once parsed, by estimate |
+| The [settings of a script](scripts.md#settings-changes-and-variants) in that text | 1,000, and 100 letters for a name or a word | A script has no more. The others are said once, and stay in the file |
+| Runs of a script to look for [a part that sleeps](scripts.md#a-part-that-sleeps) | 20 for one text of the script, each in the time of a run | A few variants need one or two. Past them, nothing is said of the part |
 | The [masks](masks.md) of a model | 4 million triangles, and a number of looks and of lines that follows them | Some hundreds of bytes for each while they are made, by estimate. Past the first, the model has none |
 | Files of the [variants](variants.md) that are listed | 100,000 entries of their folder, 64 KiB of each | The search for textures sees as many. The name and the model are in the first lines |
 | Files of the [views](views.md) | 100,000 entries of their folder, and less than 64 KiB for each | A view takes some hundred bytes |
@@ -72,7 +74,8 @@ Started by hand, on CI. It starts from the small files of the tests and from the
 gh workflow run try --ref <branch> -f action=fuzz -f format=all -f minutes=5
 ```
 
-`-f format=script` runs made-up scripts, from those of the tests of `kassets-script`.
+`-f format=script` runs made-up scripts, from those of the tests of `kassets-script`. `-f format=changes`
+reads made-up [changes](changes.md), writes them, and reads them back.
 
 The Rust code, the C library and Luau are watched by AddressSanitizer. A file that fails is printed in
 the log in base64, when it is small. It becomes a test, under a name that says what is wrong, before

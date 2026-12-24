@@ -53,7 +53,8 @@ core says of the same points, and keeps `layered.png`, the chair with dust, dirt
 edges. `export.rs` draws a model with its changes beside the GLB it is exported to, and keeps
 `exported.png`, the two chairs side by side. `specks.rs` compares a picture that repeats with a box whose tiles are true squares, each of one
 colour. `solids.rs` draws the shapes of a [script](scripts.md#the-shapes), and keeps `solids.png`, `seat.png` and
-`star.png`. The other tests measure what
+`star.png`. `scripts.rs` runs the script of the demo chair, and keeps `scripted.png` and `scripted-legs.png`, seen
+as `chair.png`. The other tests measure what
 they are about in the picture: a height, a colour, the share of flat pixels.
 
 A renderer takes seconds to make with lavapipe, so these tests share one, except those about devices.
