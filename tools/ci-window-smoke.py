@@ -1482,7 +1482,8 @@ def exports(binary, folder, home, environment, mouse, theme=""):
     for name in ["chair.luau", "caster.luau"]:
         shutil.copy(ASSETS / "demo" / name, opened / name)
     chair, stool = opened / "chair.luau", opened / "stool.luau"
-    top = "return ka.model({{ version = 1, make = function()\n\treturn ka.box({}, 0.45, 0.4)\nend }})\n"
+    made = "ka.part('stool', {{ ka.box({}, 0.45, 0.4) }})"
+    top = "return ka.model({{ version = 1, make = function()\n\treturn " + made + "\nend }})\n"
     stool.write_text(top.format(0.4))
     said = lambda *words: subprocess.check_call([binary, *words], env=environment, stdout=subprocess.DEVNULL)
     said("trust", opened)

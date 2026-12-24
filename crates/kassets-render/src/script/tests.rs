@@ -321,13 +321,14 @@ fn a_model_to_write_waits_for_those_that_are_looked_at() {
         ("size.luau", "return 2"),
     ]);
     let is_wanted = AtomicBool::new(true);
-    let make = |name: &str| {
-        let (path, asked) = (bench.path(name), Asked::default());
+    let (scripts, folder) = (&bench.scripts, &bench.folder);
+    let [long, wide] = ["long.luau", "wide.luau"].map(|name| bench.path(name));
+    let make = |path: &Path| {
         let go_on = || is_wanted.load(Ordering::Relaxed);
-        bench.scripts.make(&bench.folder, &path, &asked, &go_on)
+        scripts.make(folder, path, &Asked::default(), &go_on)
     };
     thread::scope(|scope| {
-        let long = scope.spawn(|| make("long.luau"));
+        let long = scope.spawn(|| make(&long));
         bench.until_run_for(Who::Small);
         // It is stopped for the one that is looked at, and is not given up.
         assert_eq!(width(bench.ask("a.luau")), 1.0);
@@ -338,10 +339,10 @@ fn a_model_to_write_waits_for_those_that_are_looked_at() {
     });
 
     is_wanted.store(true, Ordering::Relaxed);
-    let made = make("wide.luau").expect("it is wanted").unwrap();
+    let made = make(&wide).expect("it is wanted").unwrap();
     let bounds = made.made.reading.model.bounds().unwrap();
     assert_eq!(bounds.size().x, 2.0);
-    assert_eq!(made.script, bench.path("wide.luau"));
+    assert_eq!(made.script, wide);
     assert_eq!(made.folder.root(), bench.folder.root());
     let used = ["wide.luau", "size.luau"].map(|name| bench.path(name));
     assert_eq!(made.files.scripts, used);
