@@ -140,15 +140,19 @@ async fn open(
     let changed = wake.clone();
     let loader = Loader::new(Limits::default(), SEEN, wake.clone())
         .map_err(|error| format!("models cannot be read in the background: {error}"))?;
-    let pictures = pictures(wake);
+    let [models, textures] = [Of::Models, Of::Textures].map(|of| pictures(of, wake.clone()));
     let size = keeper.as_deref().map(Keeper::window).unwrap_or_default();
     let window = cx.update(|cx| {
         let identity = Identity::new("Kassets").desktop(Omarchy::from_system());
         gpui_design_system::init(identity, cx);
         gpui_kit::open_window(options(size, cx), cx, |window, cx| {
-            let view = cx.new(|cx| ModelView::new(Box::new(shared::current), window, cx));
+            let view = cx.new(|cx| {
+                let mut view = ModelView::new(Box::new(shared::current), window, cx);
+                view.read_with(Arc::new(wake), textures);
+                view
+            });
             cx.new(|cx| {
-                let mut library = Library::new(view, loader, pictures, keeper, window, cx);
+                let mut library = Library::new(view, loader, models, keeper, window, cx);
                 library.watch(changed);
                 if let Some(folder) = folder {
                     library.open(folder, cx);
@@ -173,16 +177,27 @@ async fn open(
     Ok(())
 }
 
+/// What small pictures are of.
+#[derive(Clone, Copy)]
+enum Of {
+    Models,
+    Textures,
+}
+
 /// The window opens without them when they cannot be made.
-fn pictures(wake: impl Fn() + Send + Sync + 'static) -> Option<Pictures> {
+fn pictures(of: Of, wake: impl Fn() + Send + Sync + 'static) -> Option<Pictures> {
     let cache = Cache::folder(
         env::var_os("XDG_CACHE_HOME").as_deref(),
         env::var_os("HOME").as_deref(),
     );
-    match Thumbnails::new(cache, Limits::default(), wake) {
+    let thumbnails = match of {
+        Of::Models => Thumbnails::new(cache, Limits::default(), wake),
+        Of::Textures => Thumbnails::of_textures(cache, Limits::default(), wake),
+    };
+    match thumbnails {
         Ok(thumbnails) => Some(Pictures::new(thumbnails, Box::new(shared::current))),
         Err(error) => {
-            let what = format!("the list has no pictures: {error}");
+            let what = format!("the pictures of a list cannot be made: {error}");
             message_line("warning", None, None, &what);
             None
         }

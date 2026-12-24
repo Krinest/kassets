@@ -21,7 +21,7 @@ use std::time::Duration;
 use async_channel::Receiver;
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
-    Button, EmptyState, Icon, PulsingLabel, Skeleton, Split, Tabs, ToastStack, Type, fade,
+    Button, EmptyState, Icon, PulsingLabel, Skeleton, Split, Tabs, Toast, ToastStack, Type, fade,
     forget_overlays, icon, look, palette, presence,
 };
 use gpui_kit::prelude::FluentBuilder;
@@ -49,7 +49,7 @@ use super::rows::{Mark, Row, Rows};
 use super::said::{self, Model, Page as Said};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
-use super::view::{Left, ModelView, Retry};
+use super::view::{Left, ModelView, Retry, Trouble};
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
 
@@ -106,6 +106,7 @@ pub struct Library {
     is_asking: bool,
     takes_focus: bool,
     _again: Subscription,
+    _trouble: Subscription,
     _left: Subscription,
     _active: Subscription,
     _changed: Subscription,
@@ -235,6 +236,10 @@ impl Library {
         cx: &mut Context<Self>,
     ) -> Self {
         let again = cx.subscribe(&view, |this, _, _: &Retry, cx| this.ask(cx));
+        let trouble = cx.subscribe(&view, |this, _, trouble: &Trouble, cx| {
+            let toast = Toast::failure(trouble.title.clone()).detail(trouble.why.clone());
+            this.toasts.update(cx, |toasts, cx| toasts.push(toast, cx));
+        });
         let left = cx.subscribe(&view, |this, _, left: &Left, _| {
             this.tabs.keep(left.tab, &left.pose);
         });
@@ -272,6 +277,7 @@ impl Library {
             is_asking: false,
             takes_focus: false,
             _again: again,
+            _trouble: trouble,
             _left: left,
             _active: active,
             _changed: changed,
@@ -390,6 +396,7 @@ impl Library {
                     if let Some(pictures) = &mut self.pictures {
                         pictures.open(&folder);
                     }
+                    self.view.update(cx, |view, _| view.open_folder(&folder));
                     self.again.follow(&folder);
                     open.folder = Some(folder);
                 }

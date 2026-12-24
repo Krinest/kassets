@@ -134,6 +134,7 @@ impl ModelView {
             self.changing.is_judged = false;
             self.pose.look_again(moment(cx));
         }
+        self.textures_of_another(cx);
         cx.notify();
     }
 
@@ -148,7 +149,9 @@ impl ModelView {
             window.focus(&self.panel.focus, cx);
         } else {
             self.parts.clear();
-            if self.panel.has_keys(window, cx) || self.changing.has_keys(window, cx) {
+            let is_on_page = self.texturing.has_keys(window, cx);
+            self.shut_textures(cx);
+            if is_on_page || self.panel.has_keys(window, cx) || self.changing.has_keys(window, cx) {
                 window.focus(&self.focus, cx);
             }
         }
@@ -175,6 +178,10 @@ impl ModelView {
             }
             return is_escape;
         }
+        if self.texturing.is_open() && is_escape {
+            self.close_textures(window, cx);
+            return true;
+        }
         if self.is_typed(window, cx) {
             return false;
         }
@@ -186,6 +193,7 @@ impl ModelView {
             return is_all;
         }
         match pressed.key.as_str() {
+            "enter" if self.texturing.is_in_list(window) => self.take_hot(window, cx),
             "escape" if self.changing.has_keys(window, cx) => self.panel.focus(window, cx),
             "escape" if self.parts.on().is_some() => {
                 self.parts.clear();
@@ -194,6 +202,7 @@ impl ModelView {
             "escape" if self.panel.is_open => self.turn_panel(false, window, cx),
             "p" => self.turn_panel(!self.panel.is_open, window, cx),
             "u" if self.parts.holder().is_some() => self.widen(cx),
+            "t" if self.parts.on().is_some() => self.open_textures(window, cx),
             "h" if self.can_hide() => self.turn_chosen(cx),
             "m" if self
                 .parts
@@ -224,8 +233,23 @@ impl ModelView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let is_there = self.panel.is_open && self.shown.is_some();
+        if self.texturing.is_open() && !(is_there && self.parts.on().is_some()) {
+            if self.texturing.has_keys(window, cx) {
+                window.focus(
+                    if is_there {
+                        &self.panel.focus
+                    } else {
+                        &self.focus
+                    },
+                    cx,
+                );
+            }
+            self.shut_textures(cx);
+        }
         let share = fade("parts-there", is_there, PANEL, window, cx);
+        self.begin_pictures();
         if !is_there && share <= 0.0 {
+            self.end_pictures(window);
             return None;
         }
         // A part that is chosen in the view without being found, or another model, empties it.
@@ -244,7 +268,25 @@ impl ModelView {
         let on = self.parts.on();
         let row = on.and_then(|on| self.parts.rows().iter().position(|part| *part == on));
         self.panel.keep_in_sight(row);
-        let chosen = self.chosen_part(window, cx);
+        // It takes the place of all that is between the head and the foot, which goes on behind it
+        // until it is whole.
+        let (covered, page) = self.texture_page(window, cx);
+        let parts = (covered < 1.0).then(|| {
+            let chosen = self.chosen_part(window, cx);
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .child(div().size_full().p(px(6.0)).child(self.parts_list(cx)))
+                        .children(self.no_part_found(cx)),
+                )
+                .child(presence("part-chosen", is_chosen, chosen))
+        });
         let panel = div()
             .id("parts-panel")
             .absolute()
@@ -265,11 +307,12 @@ impl ModelView {
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .child(div().size_full().p(px(6.0)).child(self.parts_list(cx)))
-                    .children(self.no_part_found(cx)),
+                    .overflow_hidden()
+                    .children(parts)
+                    .children(page),
             )
-            .child(presence("part-chosen", is_chosen, chosen))
             .child(self.panel_foot(cx))
+            .child(self.pictures_end(cx))
             .test_support();
         Some(panel.into_any_element())
     }
@@ -431,7 +474,7 @@ impl ModelView {
     }
 
     /// What is chosen: its name, where it is and what it is made of, then what changes it.
-    fn chosen_part(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn chosen_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let said = self.panel.said.clone();
         let line = |text: Div| {

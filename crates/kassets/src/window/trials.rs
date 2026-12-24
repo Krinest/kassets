@@ -3,21 +3,39 @@
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::SharedString;
-use kassets_core::changes::{Changes, Look, Looks, Places, Setting, Share, Target, Tint, Trial};
-use kassets_core::facts::Facts;
+use kassets_core::changes::{
+    Changes, Length, Look, Looks, Places, Setting, Share, Target, Tint, Trial, Worn,
+};
+use kassets_core::facts::{Facts, MaterialFacts};
 use kassets_core::glam::Vec3;
 use kassets_core::model::Material;
+use kassets_core::sisters::name_of;
+use kassets_core::{Folder, Role};
 use kassets_render::PieceKey;
 
 use super::parts::Tree;
+use crate::output::shown;
 
 /// What several pieces that are not alike say of a setting.
 const MIXED: &str = "mixed";
 /// What a piece says of a setting that its material gives by a picture: no single value is right.
 const PICTURE: &str = "texture";
+/// What a texture says of its pattern as long as nobody gave it a length: it is laid as the picture
+/// of the model was.
+const AS_OPENED: &str = "as opened";
+
+/// What a texture gives to a material and is drawn, in the words that say it.
+const GIVEN: [(Role, &str); 5] = [
+    (Role::Colour, "colour"),
+    (Role::Normal, "normal"),
+    (Role::Roughness, "roughness"),
+    (Role::Metallic, "metal"),
+    (Role::Occlusion, "occlusion"),
+];
 
 /// What a model that was read can be changed by, and what it says before that.
 pub struct Opened {
@@ -28,9 +46,101 @@ pub struct Opened {
 
 /// What a material of the model says.
 struct Own {
+    texture: Option<Arc<OwnTexture>>,
     tint: Given<Tint>,
     roughness: Given<Share>,
     metallic: Given<Share>,
+}
+
+/// The texture that a material of the model has.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub struct OwnTexture {
+    name: SharedString,
+    /// From the opened folder. None when it is inside the model, or not there.
+    file: Option<PathBuf>,
+    words: SharedString,
+}
+
+impl OwnTexture {
+    /// None without a colour: it is by it that a texture is known.
+    fn of(material: &MaterialFacts, facts: &Facts) -> Option<Self> {
+        let textures = &material.textures;
+        let colour = facts.textures.get(textures.base_color?)?;
+        let file = colour.path.as_ref().map(PathBuf::from);
+        let name = match &file {
+            Some(file) => name_of(file),
+            None => name_inside(&colour.name),
+        };
+        let has = |role: Role| match role {
+            Role::Colour => true,
+            Role::Normal => textures.normal.is_some(),
+            Role::Roughness => textures.roughness.is_some(),
+            Role::Metallic => textures.metallic.is_some(),
+            Role::Occlusion => textures.occlusion.is_some(),
+            _ => false,
+        };
+        Some(Self {
+            name: shown(&name).into(),
+            file,
+            words: words(has),
+        })
+    }
+}
+
+/// The name of a picture that is in the model: as the one of a file, without an extension to drop.
+fn name_inside(name: &str) -> String {
+    match name.trim().is_empty() {
+        true => "In the model".into(),
+        false => name_of(Path::new(&format!("{name}.png"))),
+    }
+}
+
+/// What is given, one after the other.
+fn words(has: impl Fn(Role) -> bool) -> SharedString {
+    let given = GIVEN.iter().filter(|(role, _)| has(*role));
+    let given: Vec<&str> = given.map(|(_, word)| *word).collect();
+    given.join(", ").into()
+}
+
+/// A texture that is seen on a place.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Texture {
+    /// The one that is there without any change.
+    Own(Arc<OwnTexture>),
+    Worn(Worn),
+}
+
+impl Texture {
+    pub fn name(&self) -> SharedString {
+        match self {
+            Self::Own(own) => own.name.clone(),
+            Self::Worn(worn) => shown(&name_of(Path::new(first(worn)))).into(),
+        }
+    }
+
+    /// The file whose picture stands for it, in full.
+    pub fn file(&self, folder: &Folder) -> Option<PathBuf> {
+        match self {
+            Self::Own(own) => own.file.as_ref().map(|file| folder.root().join(file)),
+            // One from elsewhere is whole already, and stays what it is.
+            Self::Worn(worn) => Some(folder.root().join(first(worn))),
+        }
+    }
+
+    /// What it gives: its files that go together.
+    pub fn words(&self) -> SharedString {
+        match self {
+            Self::Own(own) => own.words.clone(),
+            Self::Worn(worn) => words(|role| worn.map(role).is_some()),
+        }
+    }
+}
+
+/// The path of the file a texture is known by: the one of its colour.
+pub fn first(worn: &Worn) -> &str {
+    let files = worn.files();
+    let file = files.get(&Role::Colour).or_else(|| files.values().next());
+    file.map_or("", |file| file.path())
 }
 
 /// A value of the model, or of its changes.
@@ -54,12 +164,14 @@ impl Opened {
             is_picture: has_map && value != 0.0,
         };
         let materials = facts.materials.iter().map(|it| Own {
+            texture: OwnTexture::of(it, facts).map(Arc::new),
             tint: tint(it.base_color, it.textures.base_color.is_some()),
             roughness: share(it.roughness, it.textures.roughness.is_some()),
             metallic: share(it.metallic, it.textures.metallic.is_some()),
         });
         let neutral = Material::default();
         let neutral = Own {
+            texture: None,
             tint: tint(neutral.base_color.to_array(), false),
             roughness: share(neutral.roughness, false),
             metallic: share(neutral.metallic, false),
@@ -120,9 +232,60 @@ pub struct Shown<T> {
     pub is_changed: bool,
 }
 
+/// The textures of a place: of all that is chosen.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wearing {
+    /// The one of the first piece.
+    pub texture: Option<Texture>,
+    /// How many there are that are not the same. Having none is one of them.
+    pub kinds: usize,
+    /// Some piece has none.
+    pub has_none: bool,
+    /// Something is not as the model says.
+    pub is_changed: bool,
+    /// The texture of the first piece without any change.
+    pub opened: Option<Texture>,
+}
+
+impl Wearing {
+    /// None without any piece. Each is what the model says of it, and what the changes do.
+    fn over(mut pieces: impl Iterator<Item = (Option<Texture>, Option<Worn>)>) -> Option<Self> {
+        let is_now = |own: &Option<Texture>, worn: Option<Worn>| {
+            let worn = worn.map(Texture::Worn);
+            worn.or_else(|| own.clone())
+        };
+        let (opened, worn) = pieces.next()?;
+        let mut is_changed = worn.is_some();
+        let texture = is_now(&opened, worn);
+        let mut seen = HashSet::from([texture.clone()]);
+        for (own, worn) in pieces {
+            is_changed |= worn.is_some();
+            seen.insert(is_now(&own, worn));
+        }
+        Some(Self {
+            texture,
+            kinds: seen.len(),
+            has_none: seen.contains(&None),
+            is_changed,
+            opened,
+        })
+    }
+
+    /// The texture that a choice put on all of it.
+    pub fn worn(&self) -> Option<&Worn> {
+        match &self.texture {
+            Some(Texture::Worn(worn)) if self.kinds == 1 => Some(worn),
+            _ => None,
+        }
+    }
+}
+
 /// The settings over all that is chosen.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Values {
+    /// How long the pattern is. None when no texture was put there: the one of a model is laid as
+    /// the model says.
+    pub pattern: Option<Shown<Length>>,
     pub tint: Shown<Tint>,
     pub roughness: Shown<Share>,
     pub metallic: Shown<Share>,
@@ -168,9 +331,31 @@ fn over<T: Copy + PartialEq>(
     })
 }
 
+/// The lengths of the patterns of several textures.
+fn patterns(mut lengths: impl Iterator<Item = Option<Length>>) -> Option<Shown<Length>> {
+    let first = lengths.next()?;
+    let mut word = first.is_none().then_some(AS_OPENED);
+    let mut is_changed = first.is_some();
+    for length in lengths {
+        is_changed |= length.is_some();
+        if length != first {
+            word = Some(MIXED);
+        }
+    }
+    Some(Shown {
+        value: first.unwrap_or(Length::new(1.0).expect("it is a length")),
+        word,
+        // A model says where its picture goes, not how long it is.
+        opened: None,
+        is_changed,
+    })
+}
+
 /// What a control tells of a setting.
 #[derive(Clone, Debug)]
 pub enum Change {
+    /// It is only looked at: anything but the same setting [done](Self::Done) gives it up.
+    Tried(Setting),
     /// The hand goes on.
     Going(Setting),
     Done(Setting),
@@ -185,6 +370,10 @@ struct Gesture {
     said: Option<Setting>,
     /// Which setting it is on, whatever its value.
     kind: Setting,
+    /// It leaves nothing behind, unless it is done.
+    is_tried: bool,
+    /// The history when it began.
+    before: History,
 }
 
 /// The model that is shown.
@@ -273,12 +462,21 @@ impl Trials {
         let Some(trial) = now.and_then(|now| self.by_file.get(&now.file)) else {
             return History::default();
         };
+        // What is tried is no change yet.
+        if let Some(gesture) = self.gesture.as_ref().filter(|it| it.is_tried) {
+            return gesture.before;
+        }
         History {
             // A gesture that is under way is a step once it ends, which undoing does first.
             can_undo: trial.can_undo() || self.gesture.is_some(),
             can_redo: trial.can_redo(),
             is_changed: !trial.changes().is_empty(),
         }
+    }
+
+    /// Whether something is looked at, and not done.
+    pub fn is_trying(&self) -> bool {
+        self.gesture.as_ref().is_some_and(|it| it.is_tried)
     }
 
     /// Takes the last step back, or does it again. A gesture that is under way is ended first: it
@@ -328,20 +526,41 @@ impl Trials {
             .map(|piece| (now.opened.own(*piece), now.looks.of(*piece)))
             .collect();
         let all = || looks.iter();
+        let worn = all().filter(|(_, look)| look.texture.is_some());
         Some(Values {
-            tint: over(all().map(|(own, look)| (own.tint, look.tint)))?,
-            roughness: over(all().map(|(own, look)| (own.roughness, look.roughness)))?,
-            metallic: over(all().map(|(own, look)| (own.metallic, look.metallic)))?,
+            pattern: patterns(worn.map(|(_, look)| look.pattern)),
+            tint: over(all().map(|(own, look)| {
+                // The colour of a texture is a picture too.
+                (under(own.tint, look, Role::Colour), look.tint)
+            }))?,
+            roughness: over(
+                all().map(|(own, look)| {
+                    (under(own.roughness, look, Role::Roughness), look.roughness)
+                }),
+            )?,
+            metallic: over(
+                all().map(|(own, look)| (under(own.metallic, look, Role::Metallic), look.metallic)),
+            )?,
             is_hidden: all().all(|(_, look)| look.hidden),
         })
+    }
+
+    /// The textures of these pieces. None without any.
+    pub fn wearing(&self, pieces: &[PieceKey]) -> Option<Wearing> {
+        let now = self.now.as_ref()?;
+        Wearing::over(pieces.iter().map(|piece| {
+            let own = now.opened.own(*piece).texture.clone();
+            (own.map(Texture::Own), now.looks.of(*piece).texture)
+        }))
     }
 
     /// What a control says. It is on the model at the next [`Self::settle`]; what is done is one step
     /// of the trial, on the `targets` of its beginning.
     pub fn change(&mut self, change: Change, targets: impl FnOnce() -> Vec<Target>) {
-        let (setting, is_done) = match change {
-            Change::Going(setting) => (setting, false),
-            Change::Done(setting) => (setting, true),
+        let (setting, is_done, is_tried) = match change {
+            Change::Tried(setting) => (setting, false, true),
+            Change::Going(setting) => (setting, false, false),
+            Change::Done(setting) => (setting, true, false),
             Change::GivenUp => return self.give_up(),
         };
         let kind = setting.as_opened();
@@ -349,8 +568,12 @@ impl Trials {
             self.finish();
         }
         match &mut self.gesture {
-            Some(gesture) => gesture.said = Some(setting),
+            Some(gesture) => {
+                gesture.said = Some(setting);
+                gesture.is_tried &= is_tried;
+            }
             None => {
+                let before = self.history();
                 let targets = targets();
                 if targets.is_empty() || self.trial().is_none() {
                     return;
@@ -359,6 +582,8 @@ impl Trials {
                     targets,
                     said: Some(setting),
                     kind,
+                    is_tried,
+                    before,
                 });
                 if let Some((trial, _)) = self.trial() {
                     trial.begin();
@@ -417,8 +642,11 @@ impl Trials {
     }
 
     /// The one place where a gesture ends, whatever it was: there is one more step in the trial, if
-    /// it changed something.
+    /// it changed something. Nothing is left of what was only tried.
     fn finish(&mut self) {
+        if self.gesture.as_ref().is_some_and(|it| it.is_tried) {
+            return self.give_up();
+        }
         self.settle();
         self.gesture = None;
         if let Some((trial, _)) = self.trial() {
@@ -444,6 +672,17 @@ impl Trials {
         now.looks = Arc::new(looks);
         now.hidden = Arc::new(rows);
         now.hidden_count = count;
+    }
+}
+
+/// What the model says of a setting, under the texture that is worn over it: the picture it has for
+/// it comes before the number of the material.
+fn under<T>(own: Given<T>, look: &Look, role: Role) -> Given<T> {
+    let has_picture = |worn: &Worn| worn.map(role).is_some();
+    let is_covered = look.texture.as_ref().is_some_and(has_picture);
+    Given {
+        is_picture: own.is_picture || is_covered,
+        ..own
     }
 }
 
@@ -475,4 +714,15 @@ fn show(trial: &mut Trial, now: &Now, pieces: &[PieceKey]) {
     let left = left.filter(|part| part.piece.is_some_and(|it| !looks.of(it).hidden));
     let left: Vec<Target> = left.map(|part| part.target.clone()).collect();
     trial.hide(places, &left, true);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_inside_the_model_has_a_name() {
+        let names = ["", "fabric_basecolor", "wood.001"].map(name_inside);
+        assert_eq!(names, ["In the model", "fabric", "wood.001"]);
+    }
 }
