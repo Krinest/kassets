@@ -5,7 +5,7 @@ use gpui_design_system::motion::HOVER;
 use gpui_design_system::{Button, Icon, fade, palette};
 use gpui_kit::{
     AnyElement, App, Context, Div, FocusHandle, IntoElement, KeyDownEvent, KeyUpEvent,
-    ParentElement, Styled, Window, div, px,
+    ParentElement, Pixels, Styled, Window, div, px,
 };
 use kassets_render::PieceKey;
 
@@ -164,6 +164,15 @@ impl ModelView {
                 .child(button)
                 .into_any_element(),
         )
+    }
+
+    /// What is under the top of the foot of the panel, from the bottom of the window: nothing covers
+    /// it. Nothing without the panel.
+    pub fn foot(&self, window: &Window) -> Pixels {
+        match self.panel.is_open() && self.shown.is_some() {
+            true => window.viewport_size().height - self.hand.picture.bottom() + px(FOOT),
+            false => px(0.0),
+        }
     }
 
     /// At the bottom of the panel: the history, all of it at once, and what keeps it.
