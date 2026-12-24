@@ -11,6 +11,7 @@ use kassets_core::categories::{Categories, Change, Refusal, Rules};
 use kassets_core::folder::FolderError;
 use kassets_core::project::{self, Done, FILE, ProjectError};
 use kassets_core::variants::VARIANTS;
+use kassets_core::views::VIEWS;
 use tempfile::TempDir;
 
 /// A project that holds files of these names, in a temporary folder.
@@ -568,12 +569,16 @@ fn a_category_changed_from_below_is_written_at_the_root() {
     assert_eq!(opened.text(), text);
     assert_eq!(fs::read_dir(&below).unwrap().count(), 2);
 
-    // The variants say it too: the file comes and goes, as from the root.
-    fs::create_dir_all(opened.root().join(VARIANTS)).unwrap();
-    assert_eq!(opened.keep(&last), Done::Removed);
-    assert!(!opened.file().exists());
-    opened.keep(&last.undo());
-    assert_eq!(opened.text(), text);
+    // The variants say it too, and so do the views: the file comes and goes, as from the root.
+    for kept in [VARIANTS, VIEWS] {
+        let kept = opened.root().join(kept);
+        fs::create_dir_all(&kept).unwrap();
+        assert_eq!(opened.keep(&last), Done::Removed);
+        assert!(!opened.file().exists());
+        opened.keep(&last.undo());
+        assert_eq!(opened.text(), text);
+        fs::remove_dir(kept).unwrap();
+    }
     assert_eq!(fs::read_dir(&below).unwrap().count(), 2);
 }
 

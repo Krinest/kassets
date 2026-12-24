@@ -6,10 +6,11 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use super::{TRIES, VariantError, Variants, slug};
+use super::{VariantError, Variants};
 use crate::Role;
 use crate::changes::{Changes, TextureFile, Worn};
 use crate::content::{self, Number};
+use crate::kept::{TRIES, make_folder, slug};
 
 /// Each in a folder of its own, named after its first file and the number of its content.
 pub const TEXTURES: &str = "kassets/textures";
@@ -90,7 +91,7 @@ impl Variants {
         let (stem, _) = first.rsplit_once('.').unwrap_or((first.as_str(), ""));
         let stem = slug(stem, "texture");
         let number = number_of(&numbers);
-        let textures = self.make_folder(TEXTURES)?;
+        let textures = make_folder(self.root(), TEXTURES)?;
         for round in 1..=TRIES {
             let name = match round {
                 1 => format!("{stem}-{number}"),

@@ -19,6 +19,7 @@ use crate::folder::FolderError;
 use crate::sizes::{self, SaidSize, Sizes};
 use crate::toml_text::{self, Refused};
 use crate::variants::VARIANTS;
+use crate::views::VIEWS;
 
 pub const FILE: &str = "kassets.toml";
 
@@ -78,7 +79,7 @@ pub fn around(folder: &Folder) -> Option<&Path> {
     for at in folder.root().ancestors() {
         let file = at.join(FILE);
         // A link that leads to nothing was put there all the same: it is said, not passed over.
-        if file.is_file() || file.is_symlink() || at.join(VARIANTS).is_dir() {
+        if file.is_file() || file.is_symlink() || keeps_files(at) {
             return Some(at);
         }
         if at.join(".git").exists() {
@@ -86,6 +87,11 @@ pub fn around(folder: &Folder) -> Option<&Path> {
         }
     }
     None
+}
+
+/// Whether something was kept there under a name.
+fn keeps_files(root: &Path) -> bool {
+    [VARIANTS, VIEWS].iter().any(|it| root.join(it).is_dir())
 }
 
 /// The `kassets.toml` of the project the opened folder is in, whether it is there or not.
@@ -117,7 +123,7 @@ impl Project {
 
     /// Whether it is still the project of the opened folder without its `kassets.toml`.
     fn holds_without_file(&self) -> bool {
-        self.inside.as_os_str().is_empty() || self.folder.root().join(VARIANTS).is_dir()
+        self.inside.as_os_str().is_empty() || keeps_files(self.folder.root())
     }
 
     fn table<T: Values>(&self) -> Result<T, ProjectError> {

@@ -10,7 +10,9 @@ use std::ops::Range;
 use std::path::Path;
 use std::{fmt, mem};
 
-use toml_edit::{Array, ArrayOfTables, Decor, DocumentMut, InlineTable, Item, Table, Value};
+use toml_edit::{
+    Array, ArrayOfTables, Decor, Document, DocumentMut, InlineTable, Item, Table, Value,
+};
 
 use super::{
     Changes, Giving, Layer, LayerId, Layers, Length, Mask, Said, Setting, Settings, Share, Target,
@@ -242,27 +244,44 @@ impl Unknown {
     }
 }
 
+/// The document of a text, and else what is wrong in it and where.
+pub(crate) fn parsed(text: &str) -> Result<Document<&str>, TextError> {
+    toml_text::parse(text).map_err(|refused| match refused {
+        Refused::NotToml(error) => {
+            let what = error.message().lines().next().unwrap_or("not TOML");
+            wrong_at(text, error.span().or(Some(0..0)), what)
+        }
+        Refused::TooDeep => TextError::NotUnderstood(refused.to_string()),
+        Refused::NotRead(_) => TextError::NoThread,
+    })
+}
+
+/// What is wrong in a text, with its line when it is known.
+pub(crate) fn wrong_at(text: &str, at: Option<Range<usize>>, what: &str) -> TextError {
+    let before = at.and_then(|at| text.get(..at.start));
+    TextError::NotUnderstood(match before {
+        Some(before) => format!("line {}: {what}", before.matches('\n').count() + 1),
+        None => what.to_owned(),
+    })
+}
+
+/// Refuses what is of a later version than the one that is known. Without one, it is the first.
+pub(crate) fn check_version(said: Option<&Item>, known: i64) -> Result<(), TextError> {
+    match said.map(Item::as_integer) {
+        None => Ok(()),
+        Some(Some(version)) if version > known => Err(TextError::Newer(version)),
+        Some(Some(version)) if version >= 1 => Ok(()),
+        Some(_) => Err(TextError::NotUnderstood("`version` is not one".to_owned())),
+    }
+}
+
 pub fn read(text: &str) -> Result<Read, TextError> {
     if text.len() > MOST_BYTES {
         return Err(TextError::TooLarge);
     }
-    let document = toml_text::parse(text).map_err(|refused| match refused {
-        Refused::NotToml(error) => {
-            let before = error.span().and_then(|at| text.get(..at.start));
-            let line = before.map_or(0, |before| before.matches('\n').count()) + 1;
-            let what = error.message().lines().next().unwrap_or("not TOML");
-            TextError::NotUnderstood(format!("line {line}: {what}"))
-        }
-        Refused::TooDeep => TextError::NotUnderstood(refused.to_string()),
-        Refused::NotRead(_) => TextError::NoThread,
-    })?;
-    let mut document = document.into_mut();
+    let mut document = parsed(text)?.into_mut();
     let not_understood = |what: &str| TextError::NotUnderstood(what.to_owned());
-    match document.get(VERSION_KEY).map(Item::as_integer) {
-        None | Some(Some(VERSION)) => {}
-        Some(Some(version)) if version > VERSION => return Err(TextError::Newer(version)),
-        Some(_) => return Err(not_understood("`version` is not one")),
-    }
+    check_version(document.get(VERSION_KEY), VERSION)?;
     let list = match document.remove(CHANGE) {
         None => ArrayOfTables::new(),
         Some(item) if item.as_array().is_some_and(|list| list.is_empty()) => ArrayOfTables::new(),

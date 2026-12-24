@@ -510,7 +510,7 @@ fn a_bush_of_cards_has_no_black_leaf() {
     let prepared = prepare(&bush());
     let bounds = prepared.bounds.unwrap();
     let mut views = View::ALL.map(Viewpoint::Side).to_vec();
-    views.push(Viewpoint::EyeLevel(EyeLevel::default()));
+    views.push(Viewpoint::EyeLevel(EyeLevel::default(), 35.0));
     let requests = views.iter().map(|view| {
         let mut request = Request::new(view.camera(&bounds, 1.0), 256, 256);
         request.background = Background::Transparent;

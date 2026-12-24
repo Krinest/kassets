@@ -14,6 +14,10 @@ ka categories reset <category> | --all
 ka size [--folder <path>] [--json]
 ka size set <model or folder>... --factor <n> | --width | --depth | --height <length>
 ka size reset <model or folder>...
+ka views [--folder <path>] [--json]
+ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--direction <side or degrees>] [--replace]
+ka views rename <name or file> <new name>
+ka views delete <name or file>
 ka render <model> [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>] [--trial]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
 ka --version
@@ -152,6 +156,24 @@ A model is read before it is written about, and its new size is said. A factor t
 wrong command: 0 or below, not a number, out of the limits, or one that leaves the model without a size. If
 one of those given is wrong, nothing is written.
 
+## `views`
+
+Lists the [views](views.md) of the project, by name: the file of each, and its numbers. A view is where
+someone looks at any model from, and `ka render --view` takes it.
+
+| Command | |
+|---|---|
+| `keep <name>` | Keeps one, with `--eye-height`, `--distance`, `--fov` and `--direction` as [`render`](#render) takes them. Those that are not given are the ones of `eye-level`. A name that is there already is refused: `--replace` gives that view these numbers, and its file stays |
+| `rename <name or file> <new name>` | The file keeps its own name. A name that is there already is refused |
+| `delete <name or file>` | Removes the file. What it said is told, so that it can be kept again |
+
+A view is given [as to `render`](#a-view-of-the-project). The project is the one of the current folder, or of
+`--folder`, [from it up](variants.md#the-root-of-the-project).
+
+A name that `--view` always has, such as `front`, is a wrong command, and so is a number out of the limits.
+A file that is not understood is a warning, with its line, and does not stop the rest. It is never written
+over.
+
 ## `render`
 
 Makes a PNG of a model, without a window. `ka render chair.fbx` alone writes `chair.png` in the
@@ -163,8 +185,9 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--force` | Replace a file that exists. Without it, it is refused |
 | `--folder <path>` | As for `inspect` |
 | `--size WxH` | In pixels, such as `1920x1080`. Each side from 1 to 8192 |
-| `--view <name>` | `three-quarters` (default), `front`, `back`, `left`, `right`, `top`: the whole model from that side. `eye-level`: from the eyes of someone |
+| `--view <name or file>` | `three-quarters` (default), `front`, `back`, `left`, `right`, `top`: the whole model from that side. `eye-level`: from the eyes of someone. Or [a view of the project](#a-view-of-the-project) |
 | `--eye-height <m>`, `--distance <m>`, `--fov <degrees>` | With `--view eye-level`: the eyes above the ground (1.6), the model that far on the ground (3), the field of view from bottom to top (60) |
+| `--direction <side or degrees>` | With `--view eye-level`: the side the eyes are on, `three-quarters` (default), `front`, `right`, `back`, `left`, or degrees around the model: 0 in front, 90 on the side of its +X |
 | `--camera <json or file>` | The exact camera, instead of `--view`: the `camera` object that `--json` gives, or a file that holds it |
 | `--trial` | With the changes tried on the model in the window, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
@@ -179,8 +202,24 @@ never written over, even with `--force`.
 The largest picture is 8192 x 8192. A graphics device may refuse less, or have no memory left for
 it: both are said.
 
-The eyes of `eye-level` are turned as `three-quarters`. The `camera` of `--json`, given back to `--camera` with
+The `camera` of `--json`, given back to `--camera` with
 the same other options, gives the same bytes on the same adapter.
+
+### A view of the project
+
+`--view` also takes a [view](views.md) that the project keeps. The project is found from the opened folder up,
+and the picture is the one that `--view eye-level` gives with its numbers. In this order:
+
+- **The names of the table above always win**, whatever their case, their accents and what separates their
+  words.
+- **What ends with `.toml` and is a file of one** is that file.
+- Otherwise it is compared with the names, as they are written, and with the files without their `.toml`.
+
+When it is two views, the command is wrong, and the message gives their files. When it is none, the message
+says the names that are always there and some of those of the project.
+
+`--eye-height`, `--distance`, `--fov` and `--direction` do not go with a view of the project: a picture that
+says it is from a view is from that view.
 
 ## `update`
 
@@ -246,7 +285,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `views`: the same two, about the file of a view (code 3); of `render`: `not_understood`, about the file of a view (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `message` | A sentence |
@@ -322,6 +361,23 @@ After a change, they are what they became, with:
 | `action` | `written`, `removed` (the file had nothing left to keep) or `unchanged` |
 | `changed` | The places whose own factor is another one, or is gone |
 
+### `views`
+
+| Field | |
+|---|---|
+| `folder` | `kassets/views`, by the folder given, or its whole path when it is not in that folder. It may not be there |
+| `views` | By name: `name`, `file` (as `--view` takes it), `height` and `distance` (metres), `fov` and `direction` (degrees), as they are [in the file](views.md) |
+| `unread` | The files that are not understood: `file` (said as `folder` is) and `message` |
+| `complete` | `false` when there are too many files: some were not looked at |
+
+After a change, they are what they became, with:
+
+| Field | |
+|---|---|
+| `action` | `written`, `removed` or `unchanged` |
+| `file` | The file of the view, said as `folder` is |
+| `view` | The view, as in `views`. After `delete`, what it was |
+
 ### `render`
 
 | Field | |
@@ -329,6 +385,7 @@ After a change, they are what they became, with:
 | `file` | The file written, as it was given, or the name chosen |
 | `width`, `height` | In pixels |
 | `camera` | The camera used: `target` (x, y and z in metres), `yaw` and `pitch` (degrees; yaw 0 is in front, 90 on the side of +X), `distance` (metres), `field_of_view` (degrees, from bottom to top) |
+| `view` | The view of the project that was asked for: `name` and `file`. `null` for the names that are always there |
 | `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
 | `findings` | Those of the model, as for `inspect` |
 | `drawing_findings` | What could not be drawn as the model says, in the same form |

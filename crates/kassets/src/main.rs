@@ -6,6 +6,7 @@ mod search;
 mod size;
 mod update;
 mod validate;
+mod views;
 mod window;
 
 use std::ffi::OsString;
@@ -70,6 +71,8 @@ enum Command {
     Categories(categories::Options),
     /// List the sizes that are corrected, or correct the one of a model whose file says a wrong unit
     Size(size::Options),
+    /// List the views of the project, or keep, rename and delete one: where any model is seen from
+    Views(views::Options),
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
     /// Install the latest version of the channel in use (needs `curl`)
@@ -120,6 +123,7 @@ fn main() -> ExitCode {
         Some(Command::Search { words, folder }) => search::run(&words, folder.as_deref(), cli.json),
         Some(Command::Categories(options)) => categories::run(&options, cli.json),
         Some(Command::Size(options)) => size::run(&options, cli.json),
+        Some(Command::Views(options)) => views::run(&options, cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),
         Some(Command::Update {
             channel,

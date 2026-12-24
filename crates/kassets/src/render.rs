@@ -12,15 +12,17 @@ use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
 use kassets_core::trials::Trials;
+use kassets_core::views::{Views, taken};
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, state};
 use kassets_render::{
-    Background, COLOR_FORMAT, Camera, Driver, Error, EyeLevel, Filter, Gpu, LONGEST_SIDE, Light,
-    Prepared, Renderer, Request, SIDE, View, Viewpoint, Wardrobe,
+    Background, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, LONGEST_SIDE, Light, Prepared,
+    Renderer, Request, SIDE, View, Viewpoint, Wardrobe,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::inspect::{counted, open, read};
 use crate::output::{self, Code, Failure, shown};
+use crate::views::{self, Eyes};
 
 /// Larger than this, a file is not the description of a camera.
 const LARGEST_CAMERA: u64 = 64 * 1024;
@@ -43,18 +45,17 @@ pub struct Options {
     /// The size in pixels, as 1920x1080 [default: 1024x1024]
     #[arg(long, value_name = "WxH", value_parser = size)]
     size: Option<(u32, u32)>,
-    /// The side the model is seen from [default: three-quarters]
-    #[arg(long, conflicts_with = "camera")]
-    view: Option<ViewName>,
-    /// With `--view eye-level`: the height of the eyes, in metres [default: 1.6]
-    #[arg(long, value_name = "METRES", allow_hyphen_values = true)]
-    eye_height: Option<f32>,
-    /// With `--view eye-level`: how far the model is, on the ground [default: 3]
-    #[arg(long, value_name = "METRES", allow_hyphen_values = true)]
-    distance: Option<f32>,
-    /// With `--view eye-level`: the field of view, from bottom to top [default: 60]
-    #[arg(long, value_name = "DEGREES", allow_hyphen_values = true)]
-    fov: Option<f32>,
+    /// The side the model is seen from: three-quarters, front, back, left, right or top. Or eye-level,
+    /// or a view of the project, by its name or by its file [default: three-quarters]
+    #[arg(
+        long,
+        value_name = "NAME OR FILE",
+        conflicts_with = "camera",
+        allow_hyphen_values = true
+    )]
+    view: Option<String>,
+    #[command(flatten)]
+    eyes: Eyes,
     /// The exact camera: the `camera` that `--json` gives, or a file that holds it
     #[arg(long, value_name = "JSON OR FILE")]
     camera: Option<String>,
@@ -76,17 +77,6 @@ pub struct Options {
     /// What draws [default: a graphics card, or else the processor]
     #[arg(long)]
     driver: Option<DriverName>,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum ViewName {
-    Front,
-    Back,
-    Left,
-    Right,
-    Top,
-    ThreeQuarters,
-    EyeLevel,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -168,11 +158,21 @@ struct Report {
     width: u32,
     height: u32,
     camera: CameraValues,
+    /// The one of the project that was asked for.
+    view: Option<Named>,
     adapter: Adapter,
     /// Those of the model, as `inspect` says them.
     findings: Vec<Finding>,
     /// What could not be drawn as the model says.
     drawing_findings: Vec<Finding>,
+}
+
+/// What the project keeps, and was asked for.
+#[derive(Serialize)]
+struct Named {
+    name: String,
+    /// The name of its file, as the option takes it.
+    file: String,
 }
 
 #[derive(Serialize)]
@@ -192,11 +192,12 @@ enum Destination {
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     // All that is wrong in the command is said before any work.
-    let viewpoint = viewpoint(options)?;
+    let asked = asked(options)?;
     let destination = destination(options, json)?;
 
     let model = &options.model;
     let (folder, real) = open(model, options.folder.as_deref())?;
+    let (viewpoint, view) = asked.viewpoint(&folder)?;
     let limits = Limits::default();
     let (reading, _) = read(&folder, model, &real, &limits)?;
     let findings = Facts::of(model, &reading, &folder)?.findings;
@@ -274,6 +275,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         width,
         height,
         camera: camera.into(),
+        view,
         adapter: Adapter {
             driver,
             version: format!("{} {}", gpu.adapter.driver, gpu.adapter.driver_info),
@@ -342,35 +344,52 @@ fn tried(
     Ok(looks)
 }
 
-fn viewpoint(options: &Options) -> Result<Viewpoint, Failure> {
-    let eye = [options.eye_height, options.distance, options.fov];
-    let at_eye_level = matches!(options.view, Some(ViewName::EyeLevel));
-    if !at_eye_level && eye.iter().any(Option::is_some) {
-        let what = "--eye-height, --distance and --fov go with --view eye-level";
+/// Where the command says to look from.
+enum Asked<'a> {
+    Here(Viewpoint),
+    /// A view of the project.
+    Kept(&'a str),
+}
+
+fn asked(options: &Options) -> Result<Asked<'_>, Failure> {
+    let given = options.view.as_deref();
+    // Those that are always there win over a view of the project.
+    let name = given.map_or(Some("three-quarters"), taken);
+    let is_at_eye_level = name == Some("eye-level");
+    if options.eyes.is_given() && !is_at_eye_level {
+        let what = "--eye-height, --distance, --fov and --direction go with --view eye-level: a view \
+                    of the project has its own";
         return Err(Failure::usage(what));
     }
     let viewpoint = if let Some(given) = &options.camera {
         Viewpoint::Exact(camera(given)?)
+    } else if is_at_eye_level {
+        let (eyes, direction) = options.eyes.values();
+        Viewpoint::EyeLevel(eyes, direction)
     } else {
-        match options.view.unwrap_or(ViewName::ThreeQuarters) {
-            ViewName::Front => Viewpoint::Side(View::Front),
-            ViewName::Back => Viewpoint::Side(View::Back),
-            ViewName::Left => Viewpoint::Side(View::Left),
-            ViewName::Right => Viewpoint::Side(View::Right),
-            ViewName::Top => Viewpoint::Side(View::Top),
-            ViewName::ThreeQuarters => Viewpoint::Side(View::ThreeQuarters),
-            ViewName::EyeLevel => {
-                let usual = EyeLevel::default();
-                Viewpoint::EyeLevel(EyeLevel {
-                    height: options.eye_height.unwrap_or(usual.height),
-                    distance: options.distance.unwrap_or(usual.distance),
-                    field_of_view: options.fov.unwrap_or(usual.field_of_view),
-                })
-            }
+        match (name.and_then(views::side), given) {
+            (None, Some(given)) => return Ok(Asked::Kept(given)),
+            (side, _) => Viewpoint::Side(side.unwrap_or(View::ThreeQuarters)),
         }
     };
     viewpoint.check().map_err(Failure::usage)?;
-    Ok(viewpoint)
+    Ok(Asked::Here(viewpoint))
+}
+
+impl Asked<'_> {
+    /// With what the project of the opened folder keeps, and which view it was.
+    fn viewpoint(self, folder: &Folder) -> Result<(Viewpoint, Option<Named>), Failure> {
+        let given = match self {
+            Self::Here(viewpoint) => return Ok((viewpoint, None)),
+            Self::Kept(given) => given,
+        };
+        let view = views::find(folder, &Views::of(folder), given)?;
+        let named = Named {
+            file: views::file_of(&view),
+            name: view.name,
+        };
+        Ok((Viewpoint::EyeLevel(view.eyes, view.direction), Some(named)))
+    }
 }
 
 /// The camera given to `--camera`: its JSON, or a file that holds it.
