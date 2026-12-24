@@ -45,10 +45,11 @@ pub struct Options {
     all: bool,
     /// With `--all`, only say which are out of date: no script is run and nothing is written. The exit
     /// code is 1 when there is one
-    #[arg(long, requires = "all")]
+    // A model that is given makes clap forget that `--all` is required.
+    #[arg(long, requires = "all", conflicts_with = "model")]
     check: bool,
     /// With `--all`, run the scripts this time, whether the project is trusted or not
-    #[arg(long, requires = "all", conflicts_with = "check")]
+    #[arg(long, requires = "all", conflicts_with_all = ["check", "model"])]
     trust: bool,
 }
 
@@ -245,7 +246,15 @@ fn refused(file: &Path, error: &ExportError) -> Failure {
         | ExportError::Stopped(_)
         | ExportError::Model(WriteError::Io(..)) => (Code::Unreadable, "unwritable"),
     };
-    Failure::of_kind(code, kind, Some(file), error.to_string())
+    let what = match error {
+        // The file is named already.
+        ExportError::Model(WriteError::Foreign(_)) => {
+            "it is there already, and Kassets did not write it: it is left".to_owned()
+        }
+        ExportError::Model(WriteError::Io(_, error)) => error.to_string(),
+        _ => error.to_string(),
+    };
+    Failure::of_kind(code, kind, Some(file), what)
 }
 
 fn not_kept(file: &Path, error: &KeptError) -> Failure {

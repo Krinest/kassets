@@ -43,7 +43,6 @@ end })
 ";
 
 const FILE: &str = "furniture/stool.glb";
-const RECORD: &str = "kassets/exports/stool.toml";
 
 /// A project with a stool, and a home that lasts where it may be trusted.
 struct Workshop {
@@ -130,6 +129,23 @@ impl Workshop {
         found
     }
 
+    /// The record of a file, by its path, and its text.
+    #[track_caller]
+    fn record(&self, file: &str) -> (String, String) {
+        let says = format!("file = \"{file}\"\n");
+        let records = fs::read_dir(self.at("kassets/exports")).unwrap();
+        let mut found = records.filter_map(|record| {
+            let record = record.unwrap();
+            let text = fs::read_to_string(record.path()).unwrap();
+            let name = record.file_name().into_string().unwrap();
+            let is_it = text.contains(&says);
+            is_it.then(|| (format!("kassets/exports/{name}"), text))
+        });
+        let one = found.next().expect("it has a record");
+        assert!(found.next().is_none());
+        one
+    }
+
     fn keep(&self, name: &str, changes: &Changes) {
         let (variants, stool) = self.variants();
         variants.keep(&stool, name, changes).unwrap();
@@ -184,9 +200,9 @@ fn an_export_has_its_record() {
     let output = workshop.run(&["export", "furniture/stool.luau"]);
     ended(&output, 0);
     assert_eq!(text(&output.stderr), "");
-    let said = format!("{FILE}: written, {RECORD} says it\n");
+    let (path, record) = workshop.record(FILE);
+    let said = format!("{FILE}: written, {path} says it\n");
     assert_eq!(text(&output.stdout), said);
-    let record = fs::read_to_string(workshop.at(RECORD)).unwrap();
     println!("{record}");
     for line in [
         "version = 1\n",
@@ -230,7 +246,7 @@ fn an_export_has_its_record() {
     let output = workshop.run(&[&args[..], &more].concat());
     ended(&output, 0);
     assert_eq!(workshop.width("out/wide.glb"), 0.6);
-    let record = fs::read_to_string(workshop.at("kassets/exports/wide.toml")).unwrap();
+    let (_, record) = workshop.record("out/wide.glb");
     println!("{record}");
     assert!(record.contains("detail = \"light\"") && record.ends_with("[settings]\nwidth = 0.6\n"));
 }
@@ -389,7 +405,7 @@ fn a_file_that_is_no_export_is_not_written_over() {
     ] {
         let output = workshop.run(args);
         ended(&output, 2);
-        assert!(text(&output.stderr).contains(RECORD));
+        assert!(text(&output.stderr).contains(&workshop.record(FILE).0));
         assert_eq!(workshop.files(), before);
     }
 
@@ -437,8 +453,7 @@ fn an_export_that_was_moved_is_found() {
 
     // Its record follows it, and it is written again there.
     workshop.all(&[], 0);
-    let record = fs::read_to_string(workshop.at(RECORD)).unwrap();
-    assert!(record.contains("file = \"old/seat.glb\""), "{record}");
+    workshop.record(moved);
     fs::rename(workshop.at(moved), workshop.at(FILE)).unwrap();
     workshop.put("furniture/feet.luau", format!("{FEET}\n-- more\n"));
     let entry = workshop.all(&[], 0);
@@ -522,7 +537,8 @@ fn what_cannot_be_exported_is_said_before_the_script_runs() {
         (&["broken.luau", "--variant", "None"], 2, "no variant"),
         (&["chair.glb"], 2, "only the model of a script"),
         (&["broken.luau", "--all"], 2, "cannot be used with"),
-        (&["broken.luau", "--check"], 2, "--all"),
+        (&["broken.luau", "--check"], 2, "cannot be used with"),
+        (&["--check"], 2, "--all"),
         (&["--all", "--set", "a=1"], 2, "cannot be used with"),
         (&[], 2, "required"),
         (&["broken.luau"], 1, "it runs"),

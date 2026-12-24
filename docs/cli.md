@@ -337,7 +337,7 @@ from](scripts.md#an-export-and-what-it-was-made-from) in `kassets/exports/`.
 
 ```text
 $ ka export furniture/chair.luau --variant "Meeting room"
-furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room.toml says it
+furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d1c.toml says it
 ```
 
 | Option | |

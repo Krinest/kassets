@@ -72,7 +72,7 @@ furniture/caster.luau                     a script it uses, and a model too
 furniture/textures/fabric_basecolor.png
 furniture/chair.glb                       an export
 kassets/variants/meeting-room-4k2p.toml   as today
-kassets/exports/chair.toml                what chair.glb was made from
+kassets/exports/chair-9d1c.toml           what chair.glb was made from
 ```
 
 **A script is anywhere in the project**, beside the other models. Its folder gives its category, as for a
