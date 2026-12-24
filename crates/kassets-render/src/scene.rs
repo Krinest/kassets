@@ -5,24 +5,27 @@ use kassets_core::model::Wrap;
 use kassets_core::{Finding, FindingKind};
 use wgpu::util::DeviceExt;
 
-use crate::Error;
 use crate::camera;
 use crate::gpu::with_memory;
 use crate::lighting::{self, Lighting};
 use crate::offscreen::extent;
 use crate::pixels::{Kind, Pixels};
-use crate::prepared::{LookKind, Prepared, ROLES};
+use crate::prepared::{LookKind, PLACE_FLOATS, Prepared, ROLES};
 use crate::renderer::Common;
 use crate::sending::{Steps, Stop, wait};
+use crate::{Error, PieceKey};
 
 /// The angles a texture is read from at most, when it is seen almost from its side.
 const ANISOTROPY: u16 = 8;
 
 /// A model that a [`Renderer`](crate::Renderer) has on its device.
 pub struct Scene {
+    /// The one of the [`Prepared`] it was made from.
+    pub id: u64,
     pub(crate) pieces: Vec<Piece>,
     pub(crate) shapes: Vec<Option<Shape>>,
     pub(crate) materials: Vec<Material>,
+    /// Where each piece is, in the same order.
     pub(crate) places: wgpu::Buffer,
     /// The ball around the model.
     pub(crate) center: Vec3,
@@ -38,9 +41,13 @@ pub struct Scene {
 }
 
 pub(crate) struct Piece {
-    pub part: u32,
+    /// Its own, among the pieces of the scene.
+    pub index: u32,
+    /// What it is in the model, whatever it is drawn with.
+    pub key: PieceKey,
     pub shape: usize,
     pub material: usize,
+    pub corners: [Vec3; 8],
     pub center: Vec3,
     pub mirrored: bool,
 }
@@ -113,10 +120,15 @@ impl Scene {
         let mut findings = Vec::new();
         let few = lighting::few(prepared.triangles_drawn(), common.triangles_an_image);
         let mut memory = lighting::memory(map_side, few);
-        let places: &[u8] = bytemuck::cast_slice(&prepared.places);
-        if places.len() as u64 > limits.max_buffer_size {
-            return Err(Error::Memory(format!("{} parts", prepared.places.len())).into());
+        let count = prepared.pieces.len();
+        if (count * PLACE_FLOATS * 4) as u64 > limits.max_buffer_size {
+            return Err(Error::Memory(format!("{count} pieces")).into());
         }
+        let places = prepared.pieces.iter();
+        let places: Vec<_> = places
+            .map(|piece| prepared.places[piece.key.part])
+            .collect();
+        let places: &[u8] = bytemuck::cast_slice(&places);
         let mut steps = Steps::new(device, queue, still_wanted)?;
         let mut pictures = Vec::with_capacity(prepared.pictures.len());
         for pixels in &prepared.pictures {
@@ -192,12 +204,14 @@ impl Scene {
         let places = filled(device, &mut steps, "places", places, vertex)?;
         steps.go()?;
         let lighting = with_memory(device, || Lighting::new(common, map_side, few))?;
-        let pieces = prepared.pieces.iter().map(|piece| Piece {
-            part: piece.part as u32,
+        let pieces = (0..).zip(&prepared.pieces).map(|(index, piece)| Piece {
+            index,
+            key: piece.key,
             shape: piece.shape,
             material: piece.material,
+            corners: piece.corners,
             center: piece.center,
-            mirrored: prepared.places[piece.part][15] < 0.0,
+            mirrored: prepared.places[piece.key.part][15] < 0.0,
         });
         let (center, radius, ground) = match &prepared.bounds {
             Some(bounds) => (
@@ -208,6 +222,7 @@ impl Scene {
             None => (Vec3::ZERO, 1.0, 0.0),
         };
         Ok(Self {
+            id: prepared.id,
             pieces: pieces.collect(),
             shapes,
             materials,

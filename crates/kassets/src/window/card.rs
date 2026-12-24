@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{AppContext, Bounds, Context, Pixels, Task, Window};
-use kassets_render::{Beside, Companion, Error, Light, Prepared, Renderer, Request, Scene};
+use kassets_render::{
+    Beside, Companion, Error, Light, Outline, Prepared, Renderer, Request, Scene,
+};
 
 use super::shared::{Shared, Shown};
 use super::view::ModelView;
@@ -267,7 +269,7 @@ impl Card {
         let start = Instant::now();
         let mut is_exact = false;
         texture.draw(window, &mut |view| {
-            is_exact = renderer.follow(scene, request, view)?;
+            is_exact = renderer.follow(scene, request, &Outline::default(), view)?;
             Ok(())
         })?;
         if !is_exact {

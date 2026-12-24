@@ -52,6 +52,11 @@ they are in: there is one view for all the tabs, and one that is not shown holds
 anything of the card. When it has no memory left, those leave first, then the one that is shown; a
 model that does not fit alone is said not to.
 
+What is under the pointer is asked of the card too, which draws that one pixel, with the same faces
+and the same holes as the picture, and answers some images later: nothing more is kept for a model.
+The outline of what is chosen is given beside the request of a picture, never in it: only the window
+has one.
+
 What a model was read from is kept with it: its file, those it uses, and what was looked for and not
 found. After any change in the opened folder, or when a tab is shown, a thread asks the disk whether
 all of it is as it was, and only then is a model given again without being read. So no change is

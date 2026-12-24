@@ -9,12 +9,21 @@ use crate::{DEPTH_FORMAT, SAMPLES};
 pub const LIGHT_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 pub const MAP_FORMAT: TextureFormat = TextureFormat::Depth16Unorm;
 pub const GROUND_FORMAT: TextureFormat = TextureFormat::R16Float;
+/// The number of a piece, from 1.
+pub const NUMBER_FORMAT: TextureFormat = TextureFormat::R32Uint;
+pub const MARK_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 pub const STUDIO_FORMAT: TextureFormat = TextureFormat::Rg16Float;
 
 const MODEL_SHADER: &str = concat!(
     include_str!("shaders/lights.wgsl"),
     include_str!("shaders/material.wgsl"),
     include_str!("shaders/model.wgsl")
+);
+const PARTS_SHADER: &str = concat!(
+    include_str!("shaders/lights.wgsl"),
+    include_str!("shaders/material.wgsl"),
+    include_str!("shaders/model.wgsl"),
+    include_str!("shaders/parts.wgsl")
 );
 const GROUND_SHADER: &str = concat!(
     include_str!("shaders/lights.wgsl"),
@@ -25,6 +34,10 @@ const DEPTH_SHADER: &str = concat!(
     include_str!("shaders/depth.wgsl")
 );
 const TONE_SHADER: &str = include_str!("shaders/tone.wgsl");
+const OUTLINE_SHADER: &str = concat!(
+    include_str!("shaders/tone.wgsl"),
+    include_str!("shaders/outline.wgsl")
+);
 const REFLECTION_SHADER: &str = include_str!("shaders/reflection.wgsl");
 
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
@@ -63,6 +76,7 @@ pub struct Layouts {
     pub frame: BindGroupLayout,
     pub hidden: BindGroupLayout,
     pub tone: BindGroupLayout,
+    pub outline: BindGroupLayout,
     pub reflection: BindGroupLayout,
 }
 
@@ -84,6 +98,15 @@ pub struct Pipelines {
     pub hidden: RenderPipeline,
     pub ground: RenderPipeline,
     pub tone: RenderPipeline,
+    /// The numbers of the pieces in a pixel, and what hides them that is none.
+    pub number: ByCull,
+    pub nobody: RenderPipeline,
+    /// The marks of the pieces that are outlined: all of them, and what is seen of them. The
+    /// constant of the blending says which mark.
+    pub marked: ByCull,
+    pub marked_seen: ByCull,
+    /// The same as `tone`, with the outline.
+    pub outlined: RenderPipeline,
     pub reflection: RenderPipeline,
 }
 
@@ -142,6 +165,7 @@ impl Layouts {
             frame: layout("frame", &[values(false), flat, flat]),
             hidden: layout("hidden", &[flat]),
             tone: layout("tone", &[samples, values(false)]),
+            outline: layout("outline", &[flat, values(false)]),
             reflection: layout("reflection", &[cube, smooth]),
         }
     }
@@ -229,7 +253,7 @@ fn pipeline(device: &wgpu::Device, recipe: Recipe) -> RenderPipeline {
 impl Pipelines {
     /// `target` is the format of the texture the picture is drawn in.
     pub fn new(device: &wgpu::Device, layouts: &Layouts, target: TextureFormat) -> Self {
-        use wgpu::CompareFunction::{Greater, GreaterEqual, Less};
+        use wgpu::CompareFunction::{Always, Greater, GreaterEqual, Less};
         let shader = |label, source: &'static str| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
@@ -238,8 +262,10 @@ impl Pipelines {
         };
         let model = shader("model", MODEL_SHADER);
         let map = shader("depth map", DEPTH_SHADER);
+        let parts = shader("parts", PARTS_SHADER);
         let ground = shader("ground", GROUND_SHADER);
         let tone = shader("tone", TONE_SHADER);
+        let outline = shader("outline", OUTLINE_SHADER);
         let reflection = shader("reflection", REFLECTION_SHADER);
 
         let of_model = [&layouts.lights, &layouts.material, &layouts.frame];
@@ -291,6 +317,47 @@ impl Pipelines {
                     constants: &[],
                 },
             )
+        };
+        let number = |label, fragment, cull| {
+            pipeline(
+                device,
+                Recipe {
+                    label,
+                    groups: &of_model,
+                    shader: &parts,
+                    vertex: "pointed",
+                    fragment: Some(fragment),
+                    reads_model: true,
+                    cull,
+                    depth: Some(depth(Greater, true)),
+                    samples: 1,
+                    target: Some(plain(NUMBER_FORMAT)),
+                    constants: &[],
+                },
+            )
+        };
+        let marked = |label, compare| {
+            ByCull::new(|cull| {
+                pipeline(
+                    device,
+                    Recipe {
+                        label,
+                        groups: &of_model,
+                        shader: &parts,
+                        vertex: "model",
+                        fragment: Some("marked"),
+                        reads_model: true,
+                        cull,
+                        depth: Some(depth(compare, false)),
+                        samples: SAMPLES,
+                        target: Some(wgpu::ColorTargetState {
+                            blend: Some(MARK),
+                            ..plain(MARK_FORMAT)
+                        }),
+                        constants: &[],
+                    },
+                )
+            })
         };
         let map_pipeline = |label, fragment| {
             let state = wgpu::DepthStencilState {
@@ -413,6 +480,18 @@ impl Pipelines {
                 target,
                 &[("encodes", encodes)],
             ),
+            number: ByCull::new(|cull| number("number of a piece", "number_of", cull)),
+            nobody: number("no piece", "nobody", Some(wgpu::Face::Back)),
+            marked: marked("marks", Always),
+            marked_seen: marked("marks of what is seen", GreaterEqual),
+            outlined: whole(
+                "outlined",
+                &[&layouts.tone, &layouts.outline],
+                &outline,
+                "outlined",
+                target,
+                &[("encodes", encodes)],
+            ),
             reflection: whole(
                 "reflection",
                 &[&layouts.reflection],
@@ -462,6 +541,19 @@ const SHARE: wgpu::BlendState = {
     }
 };
 
+/// The constant is added to what is there.
+const MARK: wgpu::BlendState = {
+    let mark = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Constant,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: mark,
+        alpha: mark,
+    }
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,9 +564,11 @@ mod tests {
     fn the_shaders_are_right() {
         for (name, source) in [
             ("model", MODEL_SHADER),
+            ("parts", PARTS_SHADER),
             ("ground", GROUND_SHADER),
             ("depth", DEPTH_SHADER),
             ("tone", TONE_SHADER),
+            ("outline", OUTLINE_SHADER),
             ("reflection", REFLECTION_SHADER),
         ] {
             let module = naga::front::wgsl::parse_str(source)

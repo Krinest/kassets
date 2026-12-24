@@ -2,6 +2,7 @@
 
 mod compare;
 mod model;
+mod parts;
 mod scene;
 mod shapes;
 mod thumbnail;

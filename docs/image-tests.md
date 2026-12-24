@@ -45,7 +45,8 @@ picture is always one of lavapipe.
 
 `model.rs` draws the demo chair and small models with the renderer itself. Two of its pictures are
 kept: `chair.png`, 384 x 384, and `materials.png`, 384 x 256, with metal and plastic from smooth to
-rough, glass, bumps and holes. The other tests measure what they are about in the picture: a height,
+rough, glass, bumps and holes. `parts.rs` asks what is under a point and draws outlines, and keeps
+two more of the chair, 384 x 384: `chosen.png` and `chosen-base.png`. The other tests measure what they are about in the picture: a height,
 a colour, the share of flat pixels.
 
 A renderer takes seconds to make with lavapipe, so these tests share one, except those about devices.

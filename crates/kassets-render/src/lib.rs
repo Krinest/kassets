@@ -9,6 +9,9 @@
 //! 3. [`Renderer::draw`] draws a [`Request`] of it, in a texture given by the caller. Turning the
 //!    camera costs only this one.
 //!
+//! A window draws with [`Renderer::follow`], which also takes an [`Outline`], and asks what is under
+//! its pointer with [`Renderer::ask`].
+//!
 //! A [`Loader`] does the first step in the background, from the file on. [`Thumbnails`] do all of
 //! them, for a small picture of each model of a folder, and keep it.
 //!
@@ -20,6 +23,7 @@ mod gpu;
 mod lighting;
 mod loader;
 mod offscreen;
+mod parts;
 mod pipelines;
 mod pixels;
 mod prepared;
@@ -36,6 +40,7 @@ pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use gpu::{Driver, Error, Gpu};
 pub use loader::{Loaded, Loader, Ready};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
+pub use parts::{Answer, Marked, Outline, PieceKey, Question};
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Renderer, Uploader};

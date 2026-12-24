@@ -13,6 +13,7 @@ use kassets_core::model::{
 };
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model};
 
+use crate::PieceKey;
 use crate::pixels::{self, Header, Kind, Pixels};
 
 /// Position, normal, tangent and its side, two sets of texture coordinates.
@@ -70,11 +71,29 @@ pub(crate) struct Shape {
 
 /// A surface of a part, which is what is drawn at once.
 pub(crate) struct Piece {
-    pub part: usize,
+    pub key: PieceKey,
     pub shape: usize,
     pub material: usize,
-    /// The middle of the box around it.
+    /// The corners of the box around it, in the space of the model, and its middle.
+    pub corners: [Vec3; 8],
     pub center: Vec3,
+}
+
+impl Piece {
+    fn new(key: PieceKey, shape: usize, material: usize, of: &Shape, world: Mat4) -> Self {
+        let [low, high] = around(of);
+        let corner = |index: usize| {
+            let side = |axis: usize| [low, high][index >> axis & 1][axis];
+            world.transform_point3(Vec3::new(side(0), side(1), side(2)))
+        };
+        Self {
+            key,
+            shape,
+            material,
+            corners: std::array::from_fn(corner),
+            center: world.transform_point3(low + (high - low) / 2.0),
+        }
+    }
 }
 
 /// A material, as numbers and as what they are for.
@@ -189,12 +208,12 @@ impl Prepared {
                 let Some(&(shape, material)) = shape_of.get(&(mesh, index)) else {
                     continue;
                 };
-                pieces.push(Piece {
+                let key = PieceKey {
                     part: part_index,
-                    shape,
-                    material,
-                    center: part.world.transform_point3(middle(&shapes[shape])),
-                });
+                    material: model.meshes[mesh].surfaces[index].material,
+                };
+                let of = &shapes[shape];
+                pieces.push(Piece::new(key, shape, material, of, part.world));
             }
         }
         let places = model.parts.iter().map(place).collect();
@@ -230,14 +249,13 @@ impl Prepared {
             world,
             mesh: Some(0),
         };
+        let key = PieceKey {
+            part: 0,
+            material: None,
+        };
         Self {
             id: next(),
-            pieces: vec![Piece {
-                part: 0,
-                shape: 0,
-                material: 0,
-                center: world.transform_point3(middle(&shape)),
-            }],
+            pieces: vec![Piece::new(key, 0, 0, &shape, world)],
             shapes: vec![shape],
             places: vec![place(&part)],
             materials: vec![look(material, &known, &mut Vec::new())],
@@ -280,7 +298,8 @@ fn place(part: &Part) -> [f32; PLACE_FLOATS] {
     place
 }
 
-fn middle(shape: &Shape) -> Vec3 {
+/// The lowest corner of the box around a shape, and the highest.
+fn around(shape: &Shape) -> [Vec3; 2] {
     let mut low = Vec3::INFINITY;
     let mut high = Vec3::NEG_INFINITY;
     for vertex in &shape.vertices {
@@ -288,7 +307,7 @@ fn middle(shape: &Shape) -> Vec3 {
         low = low.min(position);
         high = high.max(position);
     }
-    low + (high - low) / 2.0
+    [low, high]
 }
 
 impl Shape {
