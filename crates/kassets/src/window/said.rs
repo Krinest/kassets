@@ -78,8 +78,8 @@ pub struct Page {
 pub enum Act {
     /// To read the model again.
     Again,
-    /// To say that the scripts of the project may run.
-    Trust(Untrusted),
+    /// To say that the scripts of the project may run: which ones it is about, in words too.
+    Trust(Untrusted, SharedString),
 }
 
 impl Model {
@@ -229,6 +229,12 @@ impl Page {
                 act: Act::Again,
             };
         }
+        // The project may be above the folder that is opened.
+        let root = &project.root;
+        let all = match root.join(&*file) == path {
+            true => "And all those of this folder".to_owned(),
+            false => format!("And all those of {}", shown(&root.to_string_lossy())),
+        };
         Self {
             title: format!("Run {name}?").into(),
             file,
@@ -236,7 +242,7 @@ impl Page {
                 None => OF_A_SCRIPT.into(),
                 Some(why) => format!("{OF_A_SCRIPT} {why} A yes begins a new one.").into(),
             },
-            act: Act::Trust(project.clone()),
+            act: Act::Trust(project.clone(), all.into()),
         }
     }
 
@@ -317,8 +323,7 @@ pub fn page(page: &Page, cx: &mut Context<ModelView>) -> impl IntoElement {
             let again = again.on_click(cx.listener(|_, _, _, cx| cx.emit(Retry)));
             (Icon::Warning, again)
         }
-        Act::Trust(project) => {
-            let root = shown(&project.root.to_string_lossy());
+        Act::Trust(project, all) => {
             let name = project.root.file_name().unwrap_or_default();
             let mut name = shown(&name.to_string_lossy());
             if let Some((at, _)) = name.char_indices().nth(LONGEST_NAME) {
@@ -327,7 +332,7 @@ pub fn page(page: &Page, cx: &mut Context<ModelView>) -> impl IntoElement {
             }
             let project = project.clone();
             let run = Button::primary("run-scripts", format!("Run the scripts of {name}"))
-                .tooltip(format!("And all those of {root}"))
+                .tooltip(all.clone())
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(RunScripts(project.clone()))));
             (Icon::Lucide("code"), run)
         }
@@ -490,10 +495,13 @@ pub fn wrong(
     let view = cx.entity();
     let text = SelectableText::new("wrong-text", wrong.what.clone()).selection_color(colors.sel);
     let body = div()
+        .id("wrong-lines")
         .flex()
         .flex_col()
         .gap(space::XS)
         .pr(space::SM)
+        .max_h(px(240.0))
+        .overflow_y_scroll()
         .child(div().mono(11.5).child(wrong.place.clone()))
         .child(
             text_region("wrong-what")
