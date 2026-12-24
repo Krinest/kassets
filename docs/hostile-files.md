@@ -23,7 +23,7 @@ means a file that is broken, or made to do harm.
 | Textures of the opened folder | Those of the search | See [textures](textures.md). Only names are read |
 | Names beside a texture from elsewhere | 100,000 | With more, it comes alone |
 | Pixels of the pictures | The memory of a model again, for all of them, and 65,536 on a side | Known before one is decoded. A decoder may hold about three times that for a moment, by estimate. One larger than the graphics card takes is shown smaller |
-| A texture put on a part | 1 GiB for each of its files, and the memory of a model for all those on one model together. 65,536 on a side | Known before one is decoded. Two are read at once at most. One from elsewhere is read there, by its real path: whether it may be is asked before |
+| A texture put on a part | 1 GiB for each of its files, and the memory of a model for all those on one model together. 65,536 on a side | Known before one is decoded, and the smaller pictures of a layer count as the largest of its texture, whose size they are given. Two are read at once at most. One from elsewhere is read there, by its real path: whether it may be is asked before |
 | A picture kept in the cache | 4 MiB for its file, and the one size that is written, known before it is decoded | See [thumbnails](thumbnails.md) |
 | Paths of the parts, in what `inspect` gives | 16 MiB | A name counts for each part under it |
 | The text of the [changes](changes.md) of a model | 8 MiB, and 200 values inside each other | Some forty thousand changes. It may take a hundred times more once parsed, by estimate |

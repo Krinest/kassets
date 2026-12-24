@@ -99,7 +99,7 @@ impl Layer {
 }
 
 /// A layer as it is drawn: without its name, which changes nothing of the picture.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LayerLook {
     pub strength: Share,
     pub mask: Mask,

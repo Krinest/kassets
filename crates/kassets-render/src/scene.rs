@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kassets_core::changes::Worn;
+use kassets_core::changes::{LayerLook, Worn};
 use kassets_core::glam::Vec3;
 use kassets_core::model::Wrap;
 use kassets_core::{Finding, FindingKind};
@@ -10,11 +10,15 @@ use wgpu::util::DeviceExt;
 
 use crate::camera;
 use crate::gpu::with_memory;
+use crate::layers::Layered;
 use crate::lighting::{self, Lighting};
+use crate::near::{self, Slot};
 use crate::offscreen::extent;
 use crate::pipelines::Layouts;
 use crate::pixels::{Kind, Pixels};
-use crate::prepared::{Coordinates, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES};
+use crate::prepared::{
+    Coordinates, FIRST_FACE, LENGTH, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES,
+};
 use crate::renderer::Common;
 use crate::sending::{Steps, Stop, wait};
 use crate::wardrobe::{Dressed, Outfit};
@@ -33,6 +37,12 @@ pub struct Scene {
     pub(crate) materials: Vec<Material>,
     /// Those of the model.
     pub(crate) pictures: Vec<wgpu::TextureView>,
+    /// What it was made from, for the masks of its layers.
+    pub(crate) geometry: near::Lent,
+    /// Those masks, once a layer has needed them.
+    pub(crate) near: Option<Arc<Slot>>,
+    /// Whether `memory` has them.
+    pub(crate) counts_near: bool,
     /// What came of its textures the last time, and of which arrivals. None when they changed since.
     pub(crate) dressed: Option<(u64, Dressed)>,
     /// Where each piece is, in the same order.
@@ -66,6 +76,9 @@ pub(crate) struct Piece {
     /// The texture it should wear, and the one it is drawn with until that one is there.
     pub asked: Option<Worn>,
     pub worn: Option<Arc<Outfit>>,
+    /// The same for its layers.
+    pub asked_layers: Arc<[LayerLook]>,
+    pub layered: Option<Arc<Layered>>,
     /// Then nothing of it is there, neither its shadow nor a place to click.
     pub is_hidden: bool,
 }
@@ -149,8 +162,16 @@ impl Scene {
             return Err(Error::Memory(format!("{count} pieces")).into());
         }
         let places = prepared.pieces.iter();
+        let mut faces = 0;
         let places: Vec<_> = places
-            .map(|piece| prepared.places[piece.key.part])
+            .map(|piece| {
+                let mut place = prepared.places[piece.key.part];
+                place[LENGTH] = piece.coordinates.told();
+                // Exact as far as there are masks.
+                place[FIRST_FACE] = faces as f32;
+                faces += prepared.shapes[piece.shape].triangles.len();
+                place
+            })
             .collect();
         let places: &[u8] = bytemuck::cast_slice(&places);
         let mut steps = Steps::new(device, queue, still_wanted)?;
@@ -186,7 +207,7 @@ impl Scene {
                 .collect()
         })?;
         let mut shapes = Vec::with_capacity(prepared.shapes.len());
-        for shape in &prepared.shapes {
+        for shape in prepared.shapes.iter() {
             let vertices: &[u8] = bytemuck::cast_slice(&shape.vertices);
             let triangles: &[u8] = bytemuck::cast_slice(&shape.triangles);
             if vertices.len().max(triangles.len()) as u64 > limits.max_buffer_size {
@@ -200,6 +221,8 @@ impl Scene {
             }
             let mut buffer = |label, bytes: &[u8], usage| {
                 memory += bytes.len() as u64;
+                // Read by the shader too, for some layers.
+                let usage = usage | wgpu::BufferUsages::STORAGE;
                 filled(device, &mut steps, label, bytes, usage)
             };
             shapes.push(Some(Shape {
@@ -227,6 +250,8 @@ impl Scene {
             coordinates: piece.coordinates,
             asked: None,
             worn: None,
+            asked_layers: Arc::default(),
+            layered: None,
             is_hidden: false,
         });
         let (center, radius, ground) = match &prepared.bounds {
@@ -243,6 +268,9 @@ impl Scene {
             shapes,
             materials,
             pictures,
+            geometry: near::Lent::by(prepared),
+            near: None,
+            counts_near: false,
             dressed: None,
             places,
             changed: Changed::new(buffer, changes),
@@ -267,6 +295,12 @@ impl Scene {
         shape.map_or(0, |shape| shape.count as usize / 3)
     }
 
+    /// The material of a piece, under its texture when it wears one.
+    pub(crate) fn values<'a>(&'a self, piece: &'a Piece) -> &'a wgpu::BindGroup {
+        let own = &self.materials[piece.material].values;
+        piece.worn.as_ref().map_or(own, |outfit| &outfit.values)
+    }
+
     /// Lets go of it once the card has no more use for it. It takes time, and then the card gets its
     /// memory back here: not a thing to do in the thread of a window.
     pub fn free(self) {
@@ -276,7 +310,7 @@ impl Scene {
 }
 
 /// A buffer with those bytes in it.
-fn filled(
+pub(crate) fn filled(
     device: &wgpu::Device,
     steps: &mut Steps,
     label: &str,
@@ -347,22 +381,44 @@ pub(crate) fn send(
     pixels: &Pixels,
     first: usize,
 ) -> Result<(wgpu::TextureView, u64), Stop> {
-    let texture = with_memory(device, || texture(device, pixels, first))?;
-    let mut memory = 0;
-    for (level, bytes) in (0_u32..).zip(&pixels.levels[first..]) {
-        let size = pixels.size(first + level as usize);
-        steps.level(&texture, level, size, bytes)?;
-        memory += bytes.len() as u64;
-    }
-    Ok((texture.create_view(&Default::default()), memory))
+    let slices = std::slice::from_ref(pixels);
+    send_slices(device, steps, slices, first, wgpu::TextureViewDimension::D2)
 }
 
-/// The room for a picture from its level `first` on.
-fn texture(device: &wgpu::Device, pixels: &Pixels, first: usize) -> wgpu::Texture {
+/// The same for pictures of the same size and kind, in one texture.
+pub(crate) fn send_slices(
+    device: &wgpu::Device,
+    steps: &mut Steps,
+    slices: &[Pixels],
+    first: usize,
+    dimension: wgpu::TextureViewDimension,
+) -> Result<(wgpu::TextureView, u64), Stop> {
+    let texture = with_memory(device, || texture(device, slices, first))?;
+    let mut memory = 0;
+    for (slice, pixels) in (0_u32..).zip(slices) {
+        for (level, bytes) in (0_u32..).zip(&pixels.levels[first..]) {
+            let size = pixels.size(first + level as usize);
+            steps.level(&texture, (slice, level), size, bytes)?;
+            memory += bytes.len() as u64;
+        }
+    }
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(dimension),
+        ..Default::default()
+    });
+    Ok((view, memory))
+}
+
+/// The room for pictures from their level `first` on.
+fn texture(device: &wgpu::Device, slices: &[Pixels], first: usize) -> wgpu::Texture {
+    let pixels = &slices[0];
     let (width, height) = pixels.size(first);
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("texture"),
-        size: extent(width, height),
+        size: wgpu::Extent3d {
+            depth_or_array_layers: slices.len() as u32,
+            ..extent(width, height)
+        },
         mip_level_count: (pixels.levels.len() - first) as u32,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,

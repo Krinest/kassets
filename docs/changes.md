@@ -119,8 +119,7 @@ What is drawn of it:
   for the pictures that are gone. Glass keeps its own metal.
 - **The opacity of the model stays**, with its own coordinates: it cuts the shape, and a leaf stays a
   leaf. So does what the material emits.
-- `height`, `emissive` and `opacity` are kept with the texture, and not drawn. The layers are not
-  drawn yet either.
+- `height`, `emissive` and `opacity` are kept with the texture, and not drawn.
 - **If one of the pictures that are drawn cannot be read, none is worn**: the part is as it was opened,
   and the file is said.
 
@@ -192,6 +191,28 @@ list of the user.
 
 **Five layers are drawn on one piece at most**, the highest of those that change something. The
 others are said, and are kept.
+
+### How a layer is drawn
+
+- **It takes the place of what is under it, as much as its strength multiplied by its mask**: the
+  colour, the roughness, the metal, the occlusion and the bumps, each alone. What it does not say, and
+  what its texture has no picture for, is left as it is under it.
+- **A tint alone is that colour**, flat: it does not take the pattern of the picture under it. On the
+  texture of the layer it is as [above](#a-tint).
+- **Its texture is laid as the one of a part**, with the same coordinates and the same
+  [length](#the-length-of-a-pattern).
+- **The opacity stays**, as do the holes and what the material emits: a leaf stays a leaf. A glass stays
+  one: a layer tints it, and does not close it.
+- **If one of its pictures cannot be read, the layer is not drawn**, and the file is said. The others
+  are.
+- **The edges and the hollows are looked for once for a model, in the background**, when a layer first
+  needs them. Until they are there, those layers are not drawn, and the others are. On a model that
+  has too many triangles for [masks](masks.md#time-and-memory) they never are, and this is said.
+
+The pictures of one texture take one place on the graphics card, at the size of the largest of them:
+the smaller ones are made larger, which adds nothing to them. Every card has 16 places for the
+pictures of a surface, the light and the material use 11, and each layer has one of the 5 that are
+left.
 
 A mask that is not known, or that is given another way, with a number for instance, is said and
 kept, and its layer changes nothing until another one is chosen. What is not known in a layer is kept

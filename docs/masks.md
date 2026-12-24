@@ -56,7 +56,7 @@ edge   = e > h ? e (e - h) / (e (1 - h) + h (1 - e)) : 0
 hollow = h > e ? h (h - e) / (h (1 - e) + e (1 - h)) : 0
 ```
 
-Neither is ever where the other is: at the same distance from both, there is nothing. The segments are
+`layers.wgsl` does this. Neither is ever where the other is: at the same distance from both, there is nothing. The segments are
 in the space of the model. `Masks::at` does the same, and says what a picture should show.
 
 **From above** needs nothing computed. `up` is the height of the normal, of length 1:
