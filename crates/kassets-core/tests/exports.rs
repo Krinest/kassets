@@ -678,7 +678,7 @@ fn another_writing_has_another_version() {
             (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
         });
     assert!(
-        (MADE_BY, hash) == (1, 0),
+        (MADE_BY, hash) == (1, 0x6b08_8252_a3e9_1233),
         "it is now ({MADE_BY}, {hash:#018x})"
     );
 }
