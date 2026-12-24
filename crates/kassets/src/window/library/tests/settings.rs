@@ -398,10 +398,11 @@ fn the_chair_follows_a_hand(cx: &mut TestAppContext) {
     });
     bench.settle();
     bench.press("p");
-    bench.takes("width", 0.3);
+    // Away from the mark, which holds the slider.
+    bench.takes("width", 0.5);
     bench.rests();
     let mut all = Vec::new();
-    for share in [0.35, 0.45, 0.55, 0.65, 0.75] {
+    for share in [0.55, 0.65, 0.75, 0.85, 0.95] {
         let (first, draws) = (bench.reading(), bench.draws());
         let start = Instant::now();
         bench.moves("width", share);
@@ -419,7 +420,7 @@ fn the_chair_follows_a_hand(cx: &mut TestAppContext) {
     }
     all.sort();
     println!("a move -> its picture, of the chair: {all:?}");
-    bench.lets_go("width", 0.75);
+    bench.lets_go("width", 0.95);
     bench.rests();
     assert_eq!((bench.told(), bench.wrong()), (None, None));
 }
