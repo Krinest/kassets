@@ -754,6 +754,44 @@ fn what_is_beside_a_model_comes_with_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_light_of_a_large_model_ends_as_the_one_of_the_command_line(cx: &mut TestAppContext) {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    // The chair, with thirty others that are too small to be seen.
+    let folder = Folder::open(demo()).unwrap();
+    let limits = Limits::default();
+    let reading = read_model(&folder, &demo().join("chair_simple.glb"), &limits).unwrap();
+    let mut model = reading.model;
+    let parts = model.parts.clone();
+    for time in 1..=30 {
+        model.parts.extend(parts.iter().cloned().map(|mut part| {
+            part.rank += time * 1000;
+            part.world = Mat4::from_scale(Vec3::splat(0.01)) * part.world;
+            part
+        }));
+    }
+    let large = || Prepared::new(&folder, &model, &limits);
+
+    let (screen, view, mut cx) = open_on(large(), cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    cx.simulate_keystrokes("l");
+    let (camera, draws) = state(&view, &cx);
+    assert_eq!(draws, 2);
+    // The hand is still, and the window goes on by itself until the light is the exact one.
+    settle(&mut cx);
+    let (_, after) = state(&view, &cx);
+    assert!(after > draws, "{after} pictures");
+    assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0);
+
+    let gpu = Gpu::open(Driver::Software).unwrap();
+    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let scene = renderer.upload(&large()).unwrap();
+    let mut request = Request::new(camera, 400, 300);
+    request.light.yaw += 30.0;
+    let picture = renderer.picture(&scene, &request).unwrap();
+    assert_eq!(difference(&picture, &screen.picture()), 0.0);
+}
+
+#[gpui_kit::test]
 fn an_eye_level_view_gives_the_picture_of_the_command_line(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open(cx);
     // The line of the three fields takes its height from the picture.

@@ -4,7 +4,7 @@
 //! Each model has its own, so that the next one is lit while the last is still drawn, and one that
 //! comes back is lit already.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable, bytes_of};
@@ -15,9 +15,9 @@ use crate::camera::axes;
 use crate::offscreen::extent;
 use crate::pipelines::{GROUND_FORMAT, LIGHT_FORMAT, MAP_FORMAT};
 use crate::prepared::LookKind;
-use crate::renderer::{Common, FrameValues, depth, one, put, whole_pass};
+use crate::renderer::{Common, FrameValues, depth, one, put_some, whole_pass};
 use crate::scene::{Scene, bind};
-use crate::studio::{self, AROUND, RAYS};
+use crate::studio::{self, AROUND, MAIN, RAYS, Ray};
 
 /// The pixels along a side of a depth map.
 pub(crate) const MAP_SIDE: u32 = 512;
@@ -31,13 +31,37 @@ pub(crate) const GROUND_REACH: f32 = 6.0;
 /// model.
 const MAPS_AT_ONCE: usize = 16;
 const TRIANGLES_AT_ONCE: usize = 4_000_000;
+/// The triangles an image asks for, at most, while the light of a large model moves: seven
+/// milliseconds of a desktop card, by proportion of what a first picture takes there.
+pub(crate) const TRIANGLES_AN_IMAGE: usize = 8_000_000;
+/// The maps of the main light. The ones after them are for a light that moves.
+const EXACT: Range<usize> = AROUND..RAYS;
+/// The directions of a main light that moves, when all of them are too many for an image: fewer
+/// show as separate shadows.
+const FEWEST: usize = 8;
+const FEW: usize = 16;
+/// Of two lights, one that is seen and one that is being drawn. The same as in `lights.wgsl`.
+const MOST_RAYS: usize = RAYS + 2 * FEW;
+/// How wide the steps between the directions are smoothed on the ground, in times half a map.
+const STEPS: f32 = 0.09;
 /// Where each ray starts in the buffer of the depth maps: what every device takes.
 const RAY_STRIDE: usize = 256;
 
+/// How many directions the main light of a model of so many triangles has while it moves, when an
+/// image may ask for `most`. None when it can have them all.
+pub(crate) fn few(triangles: usize, most: usize) -> usize {
+    if triangles.saturating_mul(MAIN) <= most {
+        0
+    } else {
+        (most / triangles).clamp(FEWEST, FEW)
+    }
+}
+
 /// The bytes it takes on the card with maps of this side, of 16 bits a pixel, then the ground, of 64
 /// and of 16.
-pub(crate) const fn memory(side: u32) -> u64 {
-    side as u64 * side as u64 * RAYS as u64 * 2 + GROUND_SIDE as u64 * GROUND_SIDE as u64 * 10
+pub(crate) const fn memory(side: u32, few: usize) -> u64 {
+    side as u64 * side as u64 * (RAYS + 2 * few) as u64 * 2
+        + GROUND_SIDE as u64 * GROUND_SIDE as u64 * 10
 }
 
 pub(crate) struct Lighting {
@@ -55,8 +79,42 @@ pub(crate) struct Lighting {
     /// The frame that is drawn sees the ground.
     pub frame: wgpu::Buffer,
     pub frame_group: wgpu::BindGroup,
-    /// The light that the maps and the ground are those of.
-    lit: Cell<Option<Light>>,
+    /// The directions of a main light that moves. None for a small model.
+    few: usize,
+    state: RefCell<State>,
+    /// The triangles that were asked for its maps.
+    #[cfg(test)]
+    asked: std::cell::Cell<usize>,
+}
+
+/// The main light at a place, and the maps of its directions.
+#[derive(Clone, Debug, PartialEq)]
+struct Main {
+    light: Light,
+    maps: Range<usize>,
+}
+
+#[derive(Default)]
+struct State {
+    /// What comes from around the model is known: it does not move with the main light.
+    has_around: bool,
+    /// The light the model is drawn with.
+    shown: Option<Main>,
+    making: Option<Making>,
+}
+
+/// A light whose maps are being drawn, and what comes next: a triangle of a piece, in a map.
+struct Making {
+    main: Main,
+    map: usize,
+    piece: usize,
+    triangle: usize,
+}
+
+impl Making {
+    fn is_drawn(&self) -> bool {
+        self.map == self.main.maps.end
+    }
 }
 
 /// The same as `Ray` in `lights.wgsl`.
@@ -76,14 +134,26 @@ struct LightsValues {
     ground: f32,
     reach: f32,
     lift: f32,
-    unused: f32,
+    steps: f32,
     turn: [f32; 4],
     main: [[f32; 4]; 3],
-    rays: [RayValues; RAYS],
+    main_rays: [u32; 4],
+    rays: [RayValues; MOST_RAYS],
+}
+
+impl RayValues {
+    fn of(ray: &Ray) -> Self {
+        Self {
+            right: ray.right.extend(ray.light).to_array(),
+            up: ray.up.extend(ray.threshold).to_array(),
+            to_light: ray.to_light.extend(0.0).to_array(),
+        }
+    }
 }
 
 impl Lighting {
-    pub fn new(common: &Common, side: u32) -> Self {
+    pub fn new(common: &Common, side: u32, few: usize) -> Self {
+        let layers = (RAYS + 2 * few) as u32;
         let device = &common.device;
         let layouts = &common.layouts;
         let texture = |label, side, layers, format| {
@@ -103,7 +173,7 @@ impl Lighting {
                 texture_binding_view_dimension: None,
             })
         };
-        let maps = texture("depth maps", side, RAYS as u32, MAP_FORMAT);
+        let maps = texture("depth maps", side, layers, MAP_FORMAT);
         let [hidden, ground] = [LIGHT_FORMAT, GROUND_FORMAT].map(|format| {
             let ground = texture("ground", GROUND_SIDE, 1, format);
             ground.create_view(&Default::default())
@@ -119,7 +189,7 @@ impl Lighting {
                 mapped_at_creation: false,
             })
         };
-        let rays = buffer("rays", RAY_STRIDE * RAYS);
+        let rays = buffer("rays", RAY_STRIDE * layers as usize);
         let one_ray = wgpu::BufferBinding {
             buffer: &rays,
             offset: 0,
@@ -145,7 +215,7 @@ impl Lighting {
         let frame_group = frame_group(common, &frame, [&ground, &ground]);
         Self {
             side,
-            maps: (0..RAYS as u32).map(|layer| one(&maps, layer, 0)).collect(),
+            maps: (0..layers).map(|layer| one(&maps, layer, 0)).collect(),
             rays,
             rays_group,
             lights,
@@ -155,8 +225,62 @@ impl Lighting {
             ground,
             frame,
             frame_group,
-            lit: Cell::new(None),
+            few,
+            state: RefCell::default(),
+            #[cfg(test)]
+            asked: Default::default(),
         }
+    }
+
+    /// Starts to draw the maps of a light, or goes on when it was started already.
+    fn make<'a>(
+        &self,
+        common: &Common,
+        half: [f32; 4],
+        state: &'a mut State,
+        main: Main,
+    ) -> &'a mut Making {
+        let State {
+            has_around,
+            shown,
+            making,
+        } = state;
+        if making.as_ref().is_none_or(|making| making.main != main) {
+            // Its maps are about to be another light.
+            shown.take_if(|shown| shown.maps == main.maps);
+            let first = if *has_around { main.maps.start } else { 0 };
+            let rays = main.rays();
+            let rays = rays.iter().filter(|(map, _)| *map >= first);
+            let mut bytes = Vec::with_capacity(RAY_STRIDE * RAYS);
+            for (_, ray) in rays {
+                let start = bytes.len();
+                bytes.extend(bytes_of(&half));
+                bytes.extend(bytes_of(&RayValues::of(ray)));
+                bytes.resize(start + RAY_STRIDE, 0);
+            }
+            let place = (first * RAY_STRIDE) as u64;
+            common.queue.write_buffer(&self.rays, place, &bytes);
+            *making = Some(Making {
+                main,
+                map: first,
+                piece: 0,
+                triangle: 0,
+            });
+        }
+        making.as_mut().expect("it was just made")
+    }
+}
+
+impl Main {
+    /// Each direction of the studio, with the place of its map.
+    fn rays(&self) -> Vec<(usize, Ray)> {
+        let Light { yaw, pitch } = self.light;
+        let around = studio::rays(yaw, pitch).into_iter().take(AROUND);
+        let main = studio::main_rays(yaw, pitch, self.maps.len());
+        (0..AROUND)
+            .zip(around)
+            .chain(self.maps.clone().zip(main))
+            .collect()
     }
 }
 
@@ -183,43 +307,92 @@ impl Scene {
         light: Light,
         go_on: &mut dyn FnMut(Option<wgpu::SubmissionIndex>) -> bool,
     ) -> bool {
-        let lighting = &self.lighting;
-        let before = lighting.lit.get();
-        if before == Some(light) {
+        let state = &mut *self.lighting.state.borrow_mut();
+        let exact = Main { light, maps: EXACT };
+        if state.shown.as_ref() == Some(&exact) {
+            state.making = None;
             return true;
         }
-        // What comes from around the model does not move with the main light.
-        let first = if before.is_some() { AROUND } else { 0 };
-        let half = self.radius * MAP_AIR;
+        let making = self.lighting.make(common, self.half_map(), state, exact);
+        while !making.is_drawn() {
+            let (step, _) = self.draw_maps(common, making, TRIANGLES_AT_ONCE);
+            if !go_on(step) {
+                return false;
+            }
+        }
+        go_on(self.show_light(common, state))
+    }
+
+    /// Goes towards this light by what an image may ask of the card. Gives the light the model has
+    /// now, and whether nothing is left to do.
+    ///
+    /// A small model has it at once. A large one has it from a few directions while it moves, then
+    /// from all of them, drawn over the next images and shown once they are all there: some of a
+    /// light with some of another would make two shadows.
+    pub(crate) fn follow(&self, common: &Common, light: Light) -> (Light, bool) {
+        let few = self.lighting.few;
+        let shown = self.lighting.state.borrow().shown.clone();
+        let exact = Main { light, maps: EXACT };
+        let Some(shown) = shown.filter(|shown| few > 0 && *shown != exact) else {
+            self.light(common, light, &mut |_| true);
+            return (light, true);
+        };
+        let state = &mut *self.lighting.state.borrow_mut();
+        // A few that are half way are finished, even if the light has moved since: else the one of
+        // a huge model would not move before the hand stops.
+        let is_half_way = (state.making.as_ref()).is_some_and(|making| making.main.maps != EXACT);
+        let next = match &state.making {
+            _ if shown.light == light => exact.clone(),
+            Some(making) if is_half_way => making.main.clone(),
+            _ => {
+                // Not where the ones that are seen are.
+                let start = RAYS + if shown.maps.start == RAYS { few } else { 0 };
+                let maps = start..start + few;
+                Main { light, maps }
+            }
+        };
+        let making = self.lighting.make(common, self.half_map(), state, next);
+        let mut left = common.triangles_an_image;
+        while left > 0 && !making.is_drawn() {
+            let (_, drawn) = self.draw_maps(common, making, left.min(TRIANGLES_AT_ONCE));
+            left -= drawn;
+        }
+        if !making.is_drawn() {
+            return (shown.light, false);
+        }
+        let main = making.main.clone();
+        self.show_light(common, state);
+        (main.light, main == exact)
+    }
+
+    /// The middle of a depth map, and half of its side in metres.
+    fn half_map(&self) -> [f32; 4] {
+        self.center.extend(self.radius * MAP_AIR).to_array()
+    }
+
+    /// Draws the model with the light whose maps have just been drawn.
+    fn show_light(&self, common: &Common, state: &mut State) -> Option<wgpu::SubmissionIndex> {
+        let lighting = &self.lighting;
+        let Making { main, .. } = state.making.take()?;
+        let Light { yaw, pitch } = main.light;
         let mut lights = LightsValues::zeroed();
-        lights.center = self.center.extend(half).to_array();
+        lights.center = self.half_map();
         lights.ground = self.ground;
         lights.reach = self.radius * GROUND_REACH;
         // A pixel and a half of a map: less, and a surface would be in its own shadow.
-        lights.lift = 1.5 * 2.0 * half / lighting.side as f32;
-        let (sin, cos) = light.yaw.to_radians().sin_cos();
+        lights.lift = 1.5 * 2.0 * lights.center[3] / lighting.side as f32;
+        // Fewer directions make wider steps. Smoothed as much as they are wide, the shadow would be
+        // softer than the exact one.
+        lights.steps = STEPS * (MAIN as f32 / main.maps.len() as f32).sqrt().sqrt();
+        let (sin, cos) = yaw.to_radians().sin_cos();
         lights.turn = [cos, sin, 0.0, 0.0];
-        lights.main = axes(light.yaw, light.pitch).map(|axis: Vec3| axis.extend(0.0).to_array());
-
-        let mut maps = vec![0; RAY_STRIDE * RAYS];
-        for (index, ray) in studio::rays(light.yaw, light.pitch).iter().enumerate() {
-            let values = RayValues {
-                right: ray.right.extend(ray.light).to_array(),
-                up: ray.up.extend(ray.threshold).to_array(),
-                to_light: ray.to_light.extend(0.0).to_array(),
-            };
-            lights.rays[index] = values;
-            let bytes = &mut maps[index * RAY_STRIDE..];
-            bytes[..16].copy_from_slice(bytes_of(&lights.center));
-            bytes[16..64].copy_from_slice(bytes_of(&values));
+        lights.main = axes(yaw, pitch).map(|axis: Vec3| axis.extend(0.0).to_array());
+        lights.main_rays = [main.maps.start as u32, main.maps.end as u32, 0, 0];
+        for (map, ray) in main.rays() {
+            lights.rays[map] = RayValues::of(&ray);
         }
-        lighting.lit.set(None);
         let queue = &common.queue;
         queue.write_buffer(&lighting.lights, 0, bytes_of(&lights));
-        queue.write_buffer(&lighting.rays, 0, &maps);
-        if !self.draw_maps(common, first..RAYS, go_on) {
-            return false;
-        }
 
         let mut encoder = common.device.create_command_encoder(&Default::default());
         let mut pass = whole_pass(&mut encoder, "hidden", &lighting.hidden);
@@ -234,45 +407,71 @@ impl Scene {
         pass.draw(0..3, 0..1);
         drop(pass);
         let step = queue.submit([encoder.finish()]);
-        lighting.lit.set(Some(light));
-        go_on(step)
+        state.has_around = true;
+        state.shown = Some(main);
+        step
     }
 
+    /// Draws the next maps, up to so many triangles: a map of a huge model takes several goes. Gives
+    /// how many there were.
     fn draw_maps(
         &self,
         common: &Common,
-        maps: Range<usize>,
-        go_on: &mut dyn FnMut(Option<wgpu::SubmissionIndex>) -> bool,
-    ) -> bool {
+        making: &mut Making,
+        most: usize,
+    ) -> (Option<wgpu::SubmissionIndex>, usize) {
         let lighting = &self.lighting;
-        let shapes = self.pieces.iter().map(|piece| &self.shapes[piece.shape]);
-        let triangles: usize = shapes.flatten().map(|shape| shape.count as usize / 3).sum();
-        let at_once = (TRIANGLES_AT_ONCE / triangles.max(1)).clamp(1, MAPS_AT_ONCE);
-        let maps: Vec<usize> = maps.collect();
-        maps.chunks(at_once).all(|some| {
-            let mut encoder = common.device.create_command_encoder(&Default::default());
-            for &map in some {
-                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("depth map"),
-                    depth_stencil_attachment: Some(depth(
-                        &lighting.maps[map],
-                        wgpu::LoadOp::Clear(1.0),
-                        wgpu::StoreOp::Store,
-                    )),
-                    ..Default::default()
-                });
-                pass.set_bind_group(0, &lighting.rays_group, &[(map * RAY_STRIDE) as u32]);
-                for piece in &self.pieces {
-                    let solid = self.materials[piece.material].kind == LookKind::Opaque;
-                    pass.set_pipeline(if solid {
-                        &common.pipelines.map
+        let mut left = most;
+        let mut encoder = common.device.create_command_encoder(&Default::default());
+        for _ in 0..MAPS_AT_ONCE {
+            if left == 0 || making.is_drawn() {
+                break;
+            }
+            let is_new = (making.piece, making.triangle) == (0, 0);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("depth map"),
+                depth_stencil_attachment: Some(depth(
+                    &lighting.maps[making.map],
+                    if is_new {
+                        wgpu::LoadOp::Clear(1.0)
                     } else {
-                        &common.pipelines.map_with_holes
-                    });
-                    put(&mut pass, self, piece);
+                        wgpu::LoadOp::Load
+                    },
+                    wgpu::StoreOp::Store,
+                )),
+                ..Default::default()
+            });
+            let place = (making.map * RAY_STRIDE) as u32;
+            pass.set_bind_group(0, &lighting.rays_group, &[place]);
+            while let Some(piece) = self.pieces.get(making.piece).filter(|_| left > 0) {
+                let solid = self.materials[piece.material].kind == LookKind::Opaque;
+                pass.set_pipeline(if solid {
+                    &common.pipelines.map
+                } else {
+                    &common.pipelines.map_with_holes
+                });
+                let (first, count) = (making.triangle, self.triangles(piece));
+                let end = count.min(first + left);
+                put_some(&mut pass, self, piece, first..end);
+                left -= end - first;
+                making.triangle = end;
+                if end == count {
+                    making.piece += 1;
+                    making.triangle = 0;
                 }
             }
-            go_on(common.queue.submit([encoder.finish()]))
-        })
+            drop(pass);
+            if making.piece == self.pieces.len() {
+                making.map += 1;
+                making.piece = 0;
+            }
+        }
+        let drawn = most - left;
+        #[cfg(test)]
+        lighting.asked.set(lighting.asked.get() + drawn);
+        (common.queue.submit([encoder.finish()]), drawn)
     }
 }
+
+#[cfg(test)]
+mod tests;

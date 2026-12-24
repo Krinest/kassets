@@ -74,16 +74,16 @@ pub fn rays(yaw: f32, pitch: f32) -> Vec<Ray> {
         ray.light *= SKY / level;
     }
 
-    rays.extend(main_rays(yaw, pitch));
+    rays.extend(main_rays(yaw, pitch, MAIN));
     rays
 }
 
-/// Directions spread over the main light.
-fn main_rays(yaw: f32, pitch: f32) -> impl Iterator<Item = Ray> {
+/// Directions spread over the main light. Whatever their number, they bring its whole light.
+pub fn main_rays(yaw: f32, pitch: f32, count: usize) -> impl Iterator<Item = Ray> {
     let golden = PI * (3.0 - 5_f32.sqrt());
     let [right, up, back] = camera::axes(yaw, pitch);
     let ray = move |index: usize| {
-        let out = ((index as f32 + 0.5) / MAIN as f32).sqrt() * MAIN_SPREAD.to_radians().tan();
+        let out = ((index as f32 + 0.5) / count as f32).sqrt() * MAIN_SPREAD.to_radians().tan();
         let (sin, cos) = (index as f32 * golden).sin_cos();
         let to_light = (back + (right * cos + up * sin) * out).normalize();
         let right = up.cross(to_light).normalize();
@@ -91,11 +91,11 @@ fn main_rays(yaw: f32, pitch: f32) -> impl Iterator<Item = Ray> {
             right,
             up: to_light.cross(right),
             to_light,
-            light: MAIN_LIGHT / MAIN as f32,
+            light: MAIN_LIGHT / count as f32,
             threshold: threshold(index),
         }
     };
-    (0..MAIN).map(ray)
+    (0..count).map(ray)
 }
 
 fn threshold(index: usize) -> f32 {
@@ -185,6 +185,25 @@ mod tests {
             let side = Quat::from_rotation_y((degrees as f32).to_radians()) * Vec3::Z;
             let lit = lit(&rays, side);
             assert!((0.32..1.06).contains(&lit), "{degrees}: {lit}");
+        }
+    }
+
+    #[test]
+    fn fewer_directions_bring_as_much_light_from_the_same_place() {
+        let all: Vec<_> = main_rays(-42.0, 50.0, MAIN).collect();
+        let middle = |rays: &[Ray]| {
+            rays.iter()
+                .map(|ray| ray.to_light * ray.light)
+                .sum::<Vec3>()
+        };
+        for count in 8..=16 {
+            let few: Vec<_> = main_rays(-42.0, 50.0, count).collect();
+            let apart = middle(&few).angle_between(middle(&all)).to_degrees();
+            assert!(apart < 1.5, "{count}: {apart} degrees");
+            for normal in [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(-0.6, 0.8, 0.0)] {
+                let (few, all) = (lit(&few, normal), lit(&all, normal));
+                assert!((few - all).abs() < 0.02, "{count}: {few}, not {all}");
+            }
         }
     }
 

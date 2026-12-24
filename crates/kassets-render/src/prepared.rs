@@ -126,6 +126,14 @@ struct MapValues {
 }
 
 impl Prepared {
+    /// The triangles that one drawing of it takes: those of a shape count for each piece that has it.
+    pub(crate) fn triangles_drawn(&self) -> usize {
+        let pieces = self.pieces.iter();
+        pieces
+            .map(|piece| self.shapes[piece.shape].triangles.len())
+            .sum()
+    }
+
     /// Decodes the pictures and lays out the geometry. PNG, JPEG and TGA are read.
     ///
     /// `limits` holds for the files of the pictures, one by one, and for the memory of all of them

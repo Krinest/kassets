@@ -1,12 +1,13 @@
 //! Draws a request.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable, bytes_of};
 use wgpu::util::DeviceExt;
 
 use crate::gpu::with_memory;
-use crate::lighting::{GROUND_REACH, MAP_SIDE, frame_group};
+use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
 use crate::offscreen::{check_size, extent};
 use crate::pipelines::{Cull, LIGHT_FORMAT, Layouts, Pipelines, STUDIO_FORMAT};
 use crate::prepared::LookKind;
@@ -26,19 +27,19 @@ const REFLECTION_LEVELS: u32 = 6;
 
 /// Draws models with a device.
 pub struct Renderer {
-    common: Arc<Common>,
+    pub(crate) common: Arc<Common>,
     format: wgpu::TextureFormat,
     tone: wgpu::Buffer,
     target: Option<Target>,
     /// What was last beside a model.
-    beside: Option<Companion>,
+    pub(crate) beside: Option<Companion>,
 }
 
 /// What is beside a model, on the device of a [`Renderer`]. It has a light of its own, so that the
 /// one of the model does not change.
 pub struct Companion {
     is: Beside,
-    scene: Scene,
+    pub(crate) scene: Scene,
 }
 
 impl Companion {
@@ -66,6 +67,8 @@ pub(crate) struct Common {
     pub smooth: wgpu::Sampler,
     pub nearer: wgpu::Sampler,
     pub studio: wgpu::TextureView,
+    /// What an image may ask of the card for a light that moves.
+    pub triangles_an_image: usize,
 }
 
 /// Sends models to the device of a [`Renderer`] from another thread, while it draws.
@@ -205,6 +208,7 @@ impl Renderer {
                 smooth,
                 nearer,
                 studio,
+                triangles_an_image: TRIANGLES_AN_IMAGE,
             }),
         }
     }
@@ -243,6 +247,29 @@ impl Renderer {
         request: &Request,
         picture: &wgpu::TextureView,
     ) -> Result<(), Error> {
+        self.draw_lit(scene, request, picture, false).map(|_| ())
+    }
+
+    /// The same for one image of a window, which must not wait for a very large model. While the
+    /// light of such a model moves, it is approached, and may be a few images late. Whether the
+    /// picture is the one of [`Renderer::draw`]: else the same request has to be drawn again, at
+    /// the next image, until it is.
+    pub fn follow(
+        &mut self,
+        scene: &Scene,
+        request: &Request,
+        picture: &wgpu::TextureView,
+    ) -> Result<bool, Error> {
+        self.draw_lit(scene, request, picture, true)
+    }
+
+    fn draw_lit(
+        &mut self,
+        scene: &Scene,
+        request: &Request,
+        picture: &wgpu::TextureView,
+        is_bounded: bool,
+    ) -> Result<bool, Error> {
         check_size(&self.common.device, request.width, request.height)?;
         let size = (request.width, request.height);
         if self.target.as_ref().is_none_or(|t| t.size != size) {
@@ -257,10 +284,16 @@ impl Renderer {
             self.beside = Some(Companion::new(&self.common, &beside)?);
         }
         let common = &*self.common;
-        scene.light(common, request.light, &mut |_| true);
+        let (light, is_exact) = if is_bounded {
+            scene.follow(common, request.light)
+        } else {
+            scene.light(common, request.light, &mut |_| true);
+            (request.light, true)
+        };
         let companion = beside.zip(self.beside.as_ref()).map(|(beside, there)| {
             let other = &there.scene;
-            other.light(common, request.light, &mut |_| true);
+            // The light the model has now: two shadows never come from two places.
+            other.light(common, light, &mut |_| true);
             // Each on the ground of both.
             let grounds = [&scene.lighting.ground, &other.lighting.ground];
             let group = |grounds| frame_group(common, &scene.lighting.frame, grounds);
@@ -411,7 +444,7 @@ impl Renderer {
         pass.draw(0..3, 0..1);
         drop(pass);
         common.queue.submit([encoder.finish()]);
-        Ok(())
+        Ok(is_exact)
     }
 
     /// Draws without a window, and reads the picture.
@@ -495,6 +528,16 @@ fn hidden(piece: &Piece, backs: bool) -> Cull {
 
 /// Draws a piece with the pipeline that is set.
 pub(crate) fn put(pass: &mut wgpu::RenderPass, scene: &Scene, piece: &Piece) {
+    put_some(pass, scene, piece, 0..scene.triangles(piece));
+}
+
+/// The same for some of its triangles.
+pub(crate) fn put_some(
+    pass: &mut wgpu::RenderPass,
+    scene: &Scene,
+    piece: &Piece,
+    triangles: Range<usize>,
+) {
     let Some(shape) = &scene.shapes[piece.shape] else {
         return;
     };
@@ -502,7 +545,8 @@ pub(crate) fn put(pass: &mut wgpu::RenderPass, scene: &Scene, piece: &Piece) {
     pass.set_vertex_buffer(0, shape.vertices.slice(..));
     pass.set_vertex_buffer(1, scene.places.slice(..));
     pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
-    pass.draw_indexed(0..shape.count, 0, piece.part..piece.part + 1);
+    let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
+    pass.draw_indexed(corners, 0, piece.part..piece.part + 1);
 }
 
 pub(crate) fn depth(

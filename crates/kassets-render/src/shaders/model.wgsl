@@ -322,7 +322,7 @@ fn lit(s: Surface) -> vec3<f32> {
     }
     var main = 0.0;
     var main_seen = 0.0;
-    for (var ray = AROUND; ray < RAYS; ray++) {
+    for (var ray = lights.main_rays.x; ray < lights.main_rays.y; ray++) {
         let facing = dot(s.normal, lights.rays[ray].to_light.xyz);
         if facing <= 0.0 {
             continue;
@@ -331,7 +331,7 @@ fn lit(s: Surface) -> vec3<f32> {
         main += lights.rays[ray].right.w * facing * arrived;
         main_seen += arrived;
     }
-    main_seen /= f32(RAYS - AROUND);
+    main_seen /= f32(lights.main_rays.y - lights.main_rays.x);
 
     // The ground sends back less where it is in the shadow of the model.
     let height = max(s.position.y - lights.ground, 0.0);
