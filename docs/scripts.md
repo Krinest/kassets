@@ -585,7 +585,7 @@ luau-lsp analyze --platform=standard --definitions=ka.d.luau chair.luau
 the setting `luau-lsp.types.definitionFiles`, and `luau-lsp.platform.type` is `standard`. The file is written
 again after an update of Kassets. A script needs none of it, and Kassets reads neither.
 
-What a value may be has a name, for the functions one writes: `Shape`, `Part`, `Thing` (one or the other), `Things`,
+What a value may be has a name, for the functions one writes: `Shape`, `Part`, `Thing` (one or the other),
 `Material`, `Setting`, `Model`, `Colour`, `Path`, `Point`, `Way`, `Ring`, `Axis`, `Detail`, `Settings` (what
 `make` is given) and `Values` (what `:make` is given).
 
@@ -595,6 +595,7 @@ What a value may be has a name, for the functions one writes: `Shape`, `Part`, `
 | What is missing: `ka.box(1, 1)`, a setting without `min` | A point with too few numbers: a list of Luau has no length |
 | A value of another kind, a word that is not one of the list: `:turn("up", 90)` | A colour that is not one, a file that is not there |
 | A function of a part on a shape, `.move` for `:move` | `print`, `os` and what else Luau has and [a script has not](closed-scripts.md#the-doors) |
+| What is no list where one is asked for | Something else than a shape or a part in the list of `ka.part` |
 | `make` or the function of `:warp` that gives back something else | **`s.widht`**, unless the settings are given a type |
 
 **The names of the settings are texts given to a function, and no type can be made from them** that both checkers

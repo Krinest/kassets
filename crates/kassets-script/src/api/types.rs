@@ -56,10 +56,7 @@ export type Values = {{ [string]: any }}
         }
         text.push_str("end\n");
     }
-    // A list of parts is not one of things for Luau, which looks at what could be added to it.
-    text.push_str(
-        "\n-- What a part holds.\nexport type Thing = Shape | Part\nexport type Things = { Thing } | { Shape } | { Part }\n",
-    );
+    text.push_str("\n-- What a part holds.\nexport type Thing = Shape | Part\n");
     let _ = write!(text, "\ndeclare {NAME}: {{\n");
     for function in FUNCTIONS.iter().filter(|it| it.on == On::Ka) {
         let (says, takes, gives) = (function.says, takes(function), type_of(function.gives));
@@ -123,7 +120,9 @@ fn named(entry: &Entry) -> String {
         Kind::Way => "Way".to_owned(),
         Kind::Points { .. } => "{ Point }".to_owned(),
         Kind::Rings => "{ Ring }".to_owned(),
-        Kind::Things => "Things".to_owned(),
+        // As `{ Thing }`, the new checker refuses a list that holds parts only: a shape could be added
+        // to it. Nothing that says better is read by both.
+        Kind::Things => "{ any }".to_owned(),
         Kind::Settings => "{ Setting }".to_owned(),
         Kind::Words => "{ string }".to_owned(),
         Kind::Textures => {
