@@ -310,3 +310,47 @@ fn parts_of_the_same_name_or_without_one_are_told_apart() {
     parts.click(Some(bare), How::Alone);
     assert_eq!(parts.said().unwrap().what, "No material · 1 object");
 }
+
+#[test]
+fn a_model_with_one_root_has_no_second_row_of_its_name() {
+    // The object that all the others are in, which has the name of the file.
+    let mut parts = shown_parts(&[
+        ("stool", &[]),
+        ("stool/frame", &[]),
+        ("stool/frame/leg", &["Wood"]),
+        ("stool/seat", &["Red"]),
+    ]);
+    assert_eq!(names(&parts), ["stool", "frame", "leg", "seat"]);
+    let levels: Vec<usize> = parts.tree.parts.iter().map(|part| part.level).collect();
+    assert_eq!(levels, [1, 1, 2, 1]);
+    parts.choose(0, How::Alone);
+    assert_eq!(parts.said().unwrap().name, "Whole model");
+    // What is in it is in no object that is not listed.
+    parts.choose(2, How::Alone);
+    let said = parts.said().unwrap();
+    assert_eq!(said.place.as_deref(), Some("frame"));
+    parts.choose(3, How::Alone);
+    assert_eq!(parts.said().unwrap().place, None);
+
+    // What it holds itself is under the whole model: its materials, beside its objects.
+    let parts = shown_parts(&[("stool", &["Wood", "Iron"]), ("stool/seat", &["Red"])]);
+    assert_eq!(names(&parts), ["stool", "Wood", "Iron", "seat"]);
+    assert!(parts.tree.parts.iter().all(|part| part.level == 1));
+
+    // All there is: the material stays to be chosen, and a click in the view finds it.
+    let mut parts = shown_parts(&[("stool", &["Wood"])]);
+    assert_eq!(names(&parts), ["stool", "Wood"]);
+    parts.click(piece(0, 0), How::Alone);
+    assert_eq!(parts.chosen(), [1]);
+
+    // The search takes a material of it by its name, as that of any object.
+    let mut parts = shown_parts(&[("stool", &["Wood", "Iron"]), ("stool/seat", &["Red"])]);
+    parts.search("iron");
+    assert_eq!(names(&parts), ["Iron"]);
+}
+
+#[test]
+fn a_model_with_several_roots_shows_them_all() {
+    let parts = shown_parts(&[("stool", &[]), ("stool/leg", &["Wood"]), ("seat", &["Red"])]);
+    assert_eq!(names(&parts), ["stool", "stool", "leg", "seat"]);
+}

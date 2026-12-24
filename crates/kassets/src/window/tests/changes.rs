@@ -763,3 +763,48 @@ fn undoing_ends_the_gesture_under_way() {
     assert!(trials.travel(Way::Undo).is_some());
     assert!(trials.travel(Way::Undo).is_none());
 }
+
+#[gpui_kit::test]
+fn a_change_on_the_single_root_is_still_drawn(cx: &mut TestAppContext) {
+    let (screen, view, mut cx) = open_boxes(cx);
+    press("p", &mut cx);
+    let opened = screen.picture();
+    // The object that the boxes are all in has no row.
+    let root = Target::Object("frame".into());
+    view.read_with(&cx, |view, _| {
+        let first = view.parts.tree().get(1).map(|part| part.target.clone());
+        assert_eq!(first, Some(Target::Object("frame/left".into())));
+    });
+
+    // Said of it by a trial written before, or by a variant.
+    let tint = Settings {
+        tint: Some(Said::To(Tint([200, 30, 30]))),
+        ..Settings::default()
+    };
+    view.update(&mut cx, |view, cx| {
+        view.trials
+            .put(&"boxes.glb".into(), of([(root.clone(), tint)]));
+        cx.notify();
+    });
+    settle(&mut cx);
+    assert!(difference(&opened, &screen.picture()) > 0.02);
+
+    // The first row is the whole model, which says that it is changed and gives it back.
+    press("down", &mut cx);
+    assert_eq!(chosen(&view, &cx), [0]);
+    assert!(values(&view, &cx).tint.is_changed);
+    click("part-tint-back", &mut cx);
+    assert_eq!(changes(&view, &cx), Changes::default());
+    press("escape", &mut cx);
+    assert_eq!(difference(&opened, &screen.picture()), 0.0);
+
+    // Hidden with it, one of them is shown alone.
+    let (mut trials, tree) = tried(false);
+    let all: Vec<_> = tree.pieces(0).collect();
+    trials.turn(std::slice::from_ref(&root), &all);
+    assert_eq!(trials.hidden_count(), 3);
+    let row = tree.places()[&Target::Object("frame/right".into())];
+    let right: Vec<_> = tree.pieces(row).collect();
+    trials.turn(&[tree.get(row).unwrap().target.clone()], &right);
+    assert_eq!(trials.hidden_count(), 2);
+}
