@@ -94,6 +94,12 @@ pub(crate) fn bytes(model: &Model) -> Result<(Vec<u8>, Vec<String>), WriteError>
     Ok((document.glb, document.lost))
 }
 
+/// What the file of a model would not hold as the model does, for whoever says it before. As long to
+/// know as the file is to make.
+pub fn lost(model: &Model) -> Result<Vec<String>, WriteError> {
+    Ok(bytes(model)?.1)
+}
+
 /// `meanwhile` is what happens just before a file takes its name: nothing, but for a test.
 fn write_with(
     model: &Model,

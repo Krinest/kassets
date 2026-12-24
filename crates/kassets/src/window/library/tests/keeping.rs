@@ -11,7 +11,7 @@ use super::*;
 use crate::window::tests::difference;
 
 /// The variants of the project, by their names.
-fn variants(model: &Path) -> Vec<Variant> {
+pub(super) fn variants(model: &Path) -> Vec<Variant> {
     let folder = Folder::open(model.parent().unwrap()).unwrap();
     let variants = Variants::of(&folder).unwrap();
     let listed = variants.list().unwrap().variants;
@@ -21,7 +21,7 @@ fn variants(model: &Path) -> Vec<Variant> {
     all
 }
 
-fn the_only(model: &Path) -> Variant {
+pub(super) fn the_only(model: &Path) -> Variant {
     let mut all = variants(model);
     assert_eq!(all.len(), 1);
     all.remove(0)
@@ -39,7 +39,7 @@ fn path_of(model: &Path, variant: &Variant) -> PathBuf {
 
 impl Bench {
     /// Keeps what is seen under a name that is typed.
-    fn keeps(&mut self, button: &str, name: &str) {
+    pub(super) fn keeps(&mut self, button: &str, name: &str) {
         self.click(button);
         assert!(self.sees("part-name-field"), "no name is asked");
         self.write(name);
@@ -48,12 +48,12 @@ impl Bench {
     }
 
     /// What is worn, as the button of the list says it.
-    fn worn(&mut self) -> String {
+    pub(super) fn worn(&mut self) -> String {
         self.label("variant-pill")
     }
 
     /// Chooses in the list over the view: a variant, or the model as it was opened.
-    fn wears(&mut self, variant: Option<&Variant>) {
+    pub(super) fn wears(&mut self, variant: Option<&Variant>) {
         self.click("variant-pill");
         self.click(&row_of(variant));
     }

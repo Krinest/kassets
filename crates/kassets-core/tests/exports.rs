@@ -615,6 +615,135 @@ fn several_at_once_leave_one_file_and_its_record() {
 }
 
 #[test]
+fn an_export_is_taken_back_to_the_byte() {
+    let project = Project::new();
+    let before = project.files();
+    let first = project.export(&project.plain(), FILE, 1.0).unwrap();
+    project.exports().take_back(&first.undo).unwrap();
+    assert_eq!(project.files(), before);
+    assert!(!project.at("kassets").exists());
+
+    // One that took the place of another.
+    project.export(&project.plain(), FILE, 1.0).unwrap();
+    let before = project.files();
+    project.put(SCRIPT, "a wider chair");
+    let second = project.export(&project.plain(), FILE, 2.0).unwrap();
+    assert!(second.undo.size() > before[&project.at(FILE)].len());
+    project.exports().take_back(&second.undo).unwrap();
+    project.put(SCRIPT, "a chair");
+    assert_eq!(project.files(), before);
+    assert_eq!(project.one(), CURRENT);
+    // Once.
+    let refused = project.exports().take_back(&second.undo);
+    assert!(
+        matches!(refused, Err(ExportError::Stopped(_))),
+        "{refused:?}"
+    );
+    assert_eq!(project.files(), before);
+
+    // Nothing was written: nothing is taken back.
+    let same = project.export(&project.plain(), FILE, 1.0).unwrap();
+    assert!(same.is_unchanged && same.undo.is_empty());
+}
+
+#[test]
+fn what_something_else_wrote_since_is_not_taken_back() {
+    let project = Project::new();
+    let written = project.export(&project.plain(), FILE, 1.0).unwrap();
+    let record = written.export.record_path();
+    for name in [FILE, record.as_str()] {
+        let ours = fs::read(project.at(name)).unwrap();
+        project.put(name, "somebody else's");
+        let before = project.files();
+        let refused = project.exports().take_back(&written.undo);
+        assert!(
+            matches!(&refused, Err(ExportError::Stopped(it)) if it.error.is_none()),
+            "{refused:?}"
+        );
+        assert_eq!(project.files(), before);
+        project.put(name, ours);
+    }
+    // All was taken away: nothing is made for it.
+    fs::remove_dir_all(project.at("kassets")).unwrap();
+    let before = project.files();
+    project.exports().take_back(&written.undo).unwrap_err();
+    assert_eq!(project.files(), before);
+    assert!(!project.at("kassets").exists());
+
+    // What somebody put in the folder stays, and the folder with it.
+    fs::remove_file(project.at(FILE)).unwrap();
+    let written = project.export(&project.plain(), FILE, 1.0).unwrap();
+    project.put("kassets/exports/notes.txt", "mine");
+    project.exports().take_back(&written.undo).unwrap();
+    assert!(!project.at(FILE).exists());
+    assert!(project.at("kassets/exports/notes.txt").exists());
+
+    // No link is followed there either.
+    let written = project.export(&project.plain(), FILE, 1.0).unwrap();
+    fs::rename(project.at("furniture"), project.at("away")).unwrap();
+    symlink(project.at("away"), project.at("furniture")).unwrap();
+    let refused = project.exports().take_back(&written.undo);
+    assert!(
+        matches!(refused, Err(ExportError::Kept(KeptError::Link(_)))),
+        "{refused:?}"
+    );
+    assert!(project.at("away/chair.glb").exists());
+}
+
+#[test]
+fn several_exports_are_taken_back_together() {
+    let project = Project::new();
+    let before = project.files();
+    let light = project.origin(None, &Choices::default(), Detail::Light);
+    let mut all = project.export(&project.plain(), FILE, 1.0).unwrap().undo;
+    let other = "furniture/chair-light.glb";
+    all.then(project.export(&light, other, 2.0).unwrap().undo);
+    // The first one was made again meanwhile.
+    project.put(SCRIPT, "a wider chair");
+    all.then(project.export(&project.plain(), FILE, 3.0).unwrap().undo);
+    project.put(SCRIPT, "a chair");
+
+    // One of them is not ours any more: none is taken back.
+    let ours = fs::read(project.at(other)).unwrap();
+    project.put(other, "somebody else's");
+    let changed = project.files();
+    project.exports().take_back(&all).unwrap_err();
+    assert_eq!(project.files(), changed);
+    project.put(other, ours);
+    project.exports().take_back(&all).unwrap();
+    assert_eq!(project.files(), before);
+    assert!(!project.at("kassets").exists());
+}
+
+#[test]
+fn those_of_one_script_are_checked_alone() {
+    let project = Project::new();
+    project.export(&project.plain(), FILE, 1.0).unwrap();
+    let light = project.origin(None, &Choices::default(), Detail::Light);
+    project
+        .export(&light, "furniture/chair-light.glb", 2.0)
+        .unwrap();
+    let state = |script: &str| {
+        let exports = project.exports();
+        let checked = exports.check_of(&exports.list().unwrap(), script);
+        let state = checked.into_iter().map(|(export, it)| (export.file, it));
+        state.collect::<Vec<_>>()
+    };
+    assert!(state("furniture/caster.luau").is_empty());
+    let both = ["furniture/chair-light.glb", FILE].map(str::to_owned);
+    let current = both.clone().map(|file| (file, CURRENT));
+    assert_eq!(state(SCRIPT), current);
+    // It is looked for among all those of the project.
+    fs::rename(project.at(FILE), project.at("seat.glb")).unwrap();
+    let moved = Checked {
+        place: Place::Moved("seat.glb".to_owned()),
+        ..CURRENT
+    };
+    let [first, second] = both;
+    assert_eq!(state(SCRIPT), [(first, CURRENT), (second, moved)]);
+}
+
+#[test]
 fn two_records_of_one_file_are_said() {
     let project = Project::new();
     let written = project.export(&project.plain(), FILE, 1.0).unwrap();
