@@ -247,6 +247,40 @@ pub fn coming(name: &SharedString, is_over_a_picture: bool, cx: &App) -> impl In
         .test_support()
 }
 
+/// Says over its picture that the file of a model is not there any more.
+pub fn gone(name: &SharedString, cx: &App) -> impl IntoElement {
+    let said = format!("{name} is not there any more. It is shown again when it comes back.");
+    let mark = icon(Icon::Warning)
+        .flex_none()
+        .size(px(13.0))
+        .text_color(palette(cx).wait);
+    div()
+        .id("gone")
+        .absolute()
+        .inset_0()
+        .p(space::LG)
+        .flex()
+        .justify_center()
+        .items_end()
+        .child(
+            floating(cx)
+                .items_center()
+                .max_w_full()
+                .h(px(34.0))
+                .px(px(13.0))
+                .child(mark)
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child(said),
+                ),
+        )
+        .test_support()
+}
+
 /// The notice of a model, folded or not, in a corner of its picture.
 pub fn notice(
     id: u64,

@@ -116,6 +116,15 @@ pub fn pictures_named(folder: &Folder, names: &[String]) -> Vec<PathBuf> {
     files
 }
 
+/// Whether a reading that looked for these names would still choose among the same pictures.
+/// `before` is the folder it was done with, and `now` the same one, which may be
+/// [listed again](Folder::listed_again): only then are the pictures looked for.
+pub fn same_pictures(before: &Folder, now: &Folder, names: &[String]) -> bool {
+    names.is_empty()
+        || before.has_lists_of(now)
+        || pictures_named(before, names) == pictures_named(now, names)
+}
+
 /// Where a file is looked for, the nearest first.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Scope {

@@ -1,6 +1,8 @@
 //! The library in a window of GPUI that has no screen, on real folders. The threads of the loader
 //! are real ones too: a test asks for their answers itself, as they must not wake its scheduler.
 
+mod again;
+
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::fs;
@@ -20,7 +22,7 @@ use gpui_kit::{
 };
 use kassets_core::facts::Facts;
 use kassets_core::search::Query;
-use kassets_core::{Limits, ReadError, ReadErrorKind, read_model};
+use kassets_core::{Limits, ReadErrorKind, Sources, read_model};
 use kassets_render::{Camera, Light, Prepared, Ready, View};
 use tempfile::TempDir;
 
@@ -34,6 +36,7 @@ struct Bench {
     library: Entity<Library>,
     cx: VisualTestContext,
     home: TempDir,
+    screen: Screen,
 }
 
 /// A window of 1000 x 600 without a folder.
@@ -63,6 +66,7 @@ fn bench_with(loader: Loader, cx: &mut TestAppContext) -> Bench {
         library: built.unwrap(),
         cx,
         home,
+        screen,
     }
 }
 
@@ -194,7 +198,7 @@ impl Bench {
         while !ready(self) {
             assert!(start.elapsed() < Duration::from_secs(60), "{what}");
             thread::sleep(Duration::from_millis(5));
-            self.library.update(&mut self.cx, Library::answered);
+            self.library.update(&mut self.cx, Library::woken);
             self.cx.run_until_parked();
         }
     }
@@ -498,7 +502,7 @@ fn reader() -> (Loader, Reader) {
     let (begin, begun) = mpsc::channel();
     let (wake, woken) = mpsc::channel();
     let doors = gates.clone();
-    let read = move |_: &Folder, path: &Path, _: &dyn Fn() -> bool| {
+    let read = move |_: &Folder, path: &Path, _: &mut Sources, _: &dyn Fn() -> bool| {
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         // The test may be over.
         let _ = begin.send(name.clone());
@@ -546,6 +550,11 @@ impl Reader {
         let mut ends = self.gates.ends.lock().unwrap();
         ends.insert(name.to_owned(), end);
         self.gates.opened.notify_all();
+    }
+
+    /// The next reading of this model stops until it is opened.
+    fn shut(&self, name: &str) {
+        self.gates.ends.lock().unwrap().remove(name);
     }
 
     /// Waits until the reading of this model begins.
@@ -802,15 +811,21 @@ const NO_PICTURE: &str = r#"{
     "buffers": [{ "byteLength": 60, "uri": "triangle.bin" }]
 }"#;
 
-#[gpui_kit::test]
-fn a_model_without_its_textures_is_shown_and_says_so(cx: &mut TestAppContext) {
-    let mut bench = bench(cx);
+/// A folder with that triangle.
+fn plate(bench: &Bench) -> PathBuf {
     let folder = bench.folder("opened", &["plate.gltf"]);
     fs::write(folder.join("plate.gltf"), NO_PICTURE).unwrap();
     let corners = [0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
     let values = corners.into_iter().chain([0.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
     let bytes: Vec<u8> = values.flat_map(f32::to_le_bytes).collect();
     fs::write(folder.join("triangle.bin"), bytes).unwrap();
+    folder
+}
+
+#[gpui_kit::test]
+fn a_model_without_its_textures_is_shown_and_says_so(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let folder = plate(&bench);
     bench.open(&folder);
     bench.wait("the picture", |bench| bench.draws() > 0);
     bench.settle();

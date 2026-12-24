@@ -2,8 +2,8 @@
 """Opens the real window in a compositor without a screen, on a folder of models, chooses another
 one with a key, moves it with a false mouse and a false keyboard, shows its sizes and what it looks
 like from eye level, and closes it. Opens a model in a tab, goes back to the library and closes the
-tab. Then opens the window again on what it has to say without a folder. On CI only: it never runs
-on a machine with a screen.
+tab. Saves a texture again while its model is looked at. Then opens the window again on what it has
+to say without a folder. On CI only: it never runs on a machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
 """
@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 WIDTH, HEIGHT = 1280, 800
 # The column of the models, at the left of the picture, the bar under it, the line over it that says
@@ -299,6 +300,8 @@ def turn(binary, folder, home, environment, sway):
             if changed > most:
                 fail(f"{name} is not as it was")
 
+    saved_again(binary, folder, home, environment)
+
     # A box under 50 cm, which stands beside a can.
     small = pathlib.Path(home, "small")
     small.mkdir()
@@ -363,6 +366,70 @@ def turn(binary, folder, home, environment, sway):
     mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment) as window:
         window.shot("gone")
+
+
+def saved_again(binary, folder, home, environment):
+    """Another tool saves a texture of the model that is looked at, then takes the model away."""
+    demo = MODELS / "demo"
+    opened = pathlib.Path(home, "saved")
+    (opened / "textures").mkdir(parents=True)
+    model = opened / "chair_simple.fbx"
+    model.write_bytes((demo / model.name).read_bytes())
+    for picture in (demo / "textures").glob("chair_simple_*.png"):
+        (opened / "textures" / picture.name).write_bytes(picture.read_bytes())
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model("saved-first")
+        # Not one of the named views: the camera is held by the hand.
+        window.key("Right")
+        before = window.shot("saved-before")
+        window.is_idle()
+        drawn = len(window.drawn())
+
+        # Written beside and renamed, as many tools do.
+        paint = opened / "textures/chair_simple_basecolor.png"
+        beside = paint.with_suffix(".tmp")
+        beside.write_bytes(blue())
+        beside.rename(paint)
+        until("the texture saved again", 60, lambda: len(window.drawn()) > drawn)
+        after = window.shot("saved-after")
+        window.is_idle()
+        changed = difference(before, after, COLUMN + 1)
+        warm, cold = seat(before[1]), seat(after[1])
+        print(f"a texture saved again: {changed:.1%} of the picture changed")
+        print(f"the seat: {warm:.1%} of the window is orange, then {cold:.1%}")
+        if warm < 0.01 or cold > warm / 10:
+            fail("the texture saved again is not in the picture")
+        # What was orange is blue, at the same place.
+        pairs = zip(range(0, len(before[1]), 3), before[1][::3], before[1][2::3])
+        orange = [at for at, red, blue_ in pairs if red > blue_ + 30]
+        kept = sum(after[1][at + 2] > after[1][at] + 30 for at in orange) / len(orange)
+        print(f"at the same place: {kept:.1%} of the seat")
+        if kept < 0.9:
+            fail("the camera has moved")
+        # From the reading of the folder and of the first model to this one.
+        times = [line for line in window.said() if line.startswith("interface: ")]
+        if len(times) < 2:
+            fail(f"the time the interface stopped is not said: {times}")
+
+        model.unlink()
+        # Said once it did not come back for a while.
+        time.sleep(8)
+        window.shot("saved-gone")
+        window.is_idle()
+
+
+def blue():
+    """A picture of one colour."""
+
+    def chunk(kind, data):
+        whole = kind + data
+        return struct.pack(">I", len(data)) + whole + struct.pack(">I", zlib.crc32(whole))
+
+    side = 64
+    rows = (b"\0" + bytes([30, 70, 200]) * side) * side
+    header = struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)
+    chunks = chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+    return b"\x89PNG\r\n\x1a\n" + chunks
 
 
 def incomplete(folder):

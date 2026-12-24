@@ -217,6 +217,15 @@ impl Card {
         free(oldest.map(|(_, scene)| scene).collect(), cx);
     }
 
+    /// This one was read again since: it will not be shown any more.
+    pub fn forget(&mut self, id: u64, cx: &Context<ModelView>) {
+        let (gone, kept): (Vec<_>, Vec<_>) = mem::take(&mut self.scenes)
+            .into_iter()
+            .partition(|(there, _)| *there == id);
+        self.scenes = kept;
+        free(gone.into_iter().map(|(_, scene)| scene).collect(), cx);
+    }
+
     /// Lets go of everything, away from the interface.
     pub fn leave(mut self, cx: &Context<ModelView>) {
         let scenes = mem::take(&mut self.scenes);
