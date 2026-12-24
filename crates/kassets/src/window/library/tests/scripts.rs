@@ -53,6 +53,33 @@ pub(super) fn trusted(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench
     (bench, folder)
 }
 
+/// Puts the demo chair in a folder, with what it uses.
+fn furnish(folder: &Path) {
+    fs::create_dir(folder.join("textures")).unwrap();
+    for texture in fs::read_dir(demo().join("textures")).unwrap() {
+        let texture = texture.unwrap();
+        let to = folder.join("textures").join(texture.file_name());
+        fs::copy(texture.path(), to).unwrap();
+    }
+    for name in ["chair.luau", "caster.luau"] {
+        fs::copy(demo().join(name), folder.join(name)).unwrap();
+    }
+}
+
+/// The demo chair and its caster, opened and trusted. The caster is there.
+pub(super) fn workshop(cx: &mut TestAppContext) -> Bench {
+    let (mut bench, folder) = scripts(&[], cx);
+    furnish(&folder);
+    bench.open(&folder);
+    bench.wait("the question", Bench::is_asked_to_run);
+    bench.settle();
+    bench.click("run-scripts");
+    bench.wait("the caster", |bench| bench.shown().is_some());
+    bench.settle();
+    bench.press("down");
+    bench
+}
+
 impl Bench {
     fn is_asked_to_run(&self) -> bool {
         let title = self.told().unwrap_or_default();
@@ -183,15 +210,7 @@ fn a_project_that_cannot_be_trusted_has_no_button(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_script_shows_its_model(cx: &mut TestAppContext) {
     let (mut bench, folder) = scripts(&[], cx);
-    fs::create_dir(folder.join("textures")).unwrap();
-    for texture in fs::read_dir(demo().join("textures")).unwrap() {
-        let texture = texture.unwrap();
-        let to = folder.join("textures").join(texture.file_name());
-        fs::copy(texture.path(), to).unwrap();
-    }
-    for name in ["chair.luau", "caster.luau"] {
-        fs::copy(demo().join(name), folder.join(name)).unwrap();
-    }
+    furnish(&folder);
     bench.open(&folder);
     // The caster is a model too, and the first one.
     assert_eq!(bench.names(), ["caster", "chair"]);

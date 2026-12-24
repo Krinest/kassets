@@ -7,7 +7,7 @@ use gpui_kit::{Modifiers, MouseButton};
 use kassets_core::changes::{Choices, Given};
 use kassets_core::solids::Detail;
 
-use super::scripts::trusted;
+use super::scripts::{trusted, workshop};
 use super::*;
 use crate::window::trials::Way;
 
@@ -339,7 +339,7 @@ fn a_value_that_breaks_the_script_can_be_taken_back(cx: &mut TestAppContext) {
     let width = bench.width();
     bench.drags("width", &[0.9]);
     let (_, what) = bench.wrong().expect("an error");
-    assert!(what.contains("too wide"), "{what}");
+    assert!(what.contains("Too wide"), "{what}");
     // The last good model stays, and the control keeps what was said.
     assert_eq!((bench.width(), bench.told()), (width, None));
     assert!(bench.number("width") > 2.0);
@@ -364,7 +364,7 @@ fn a_model_whose_trial_breaks_it_is_shown_as_written(cx: &mut TestAppContext) {
     // The model that was kept in memory is of another text and other settings: it is forgotten.
     let refused = bench.library.update(&mut bench.cx, |library, cx| {
         library.view.update(cx, |view, cx| {
-            let page = view.shown().map(|model| Said::nothing(model));
+            let page = view.shown().map(Said::nothing);
             view.tell(page.expect("a model"), cx);
         });
         library.loader = Loader::with_scripts(
@@ -384,7 +384,7 @@ fn a_model_whose_trial_breaks_it_is_shown_as_written(cx: &mut TestAppContext) {
     assert!(
         bench
             .wrong()
-            .is_some_and(|(_, what)| what.contains("too wide"))
+            .is_some_and(|(_, what)| what.contains("Too wide"))
     );
     assert!(bench.number("width") > 2.0);
 }
@@ -392,15 +392,7 @@ fn a_model_whose_trial_breaks_it_is_shown_as_written(cx: &mut TestAppContext) {
 /// Of the chair of the project: a move, then the picture of its shape.
 #[gpui_kit::test]
 fn the_chair_follows_a_hand(cx: &mut TestAppContext) {
-    let texts = ["chair.luau", "caster.luau"].map(|name| {
-        let text = fs::read_to_string(demo().join(name)).unwrap();
-        (name, text)
-    });
-    let files = texts.each_ref().map(|(name, text)| (*name, &**text));
-    let (mut bench, _) = trusted(&files, cx);
-    bench.wait("the caster", |bench| bench.shown().is_some());
-    bench.settle();
-    bench.press("down");
+    let mut bench = workshop(cx);
     bench.wait("the chair", |bench| {
         bench.shown().as_deref() == Some("chair")
     });

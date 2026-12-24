@@ -1442,6 +1442,7 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         until("the chair", 60, window.drawn)
         window.model(f"settings-first{theme}")
         window.key("Return")
+        window.shot(f"settings-tab{theme}")
         window.key("p")
         written = window.shot(f"settings-written{theme}")
         window.is_idle()
@@ -1464,7 +1465,8 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
         changed = difference(written, wide, 0)
         print(f"a wider chair: {changed:.1%} of the window changed")
-        if changed < 0.01:
+        trials = [path.read_text() for path in pathlib.Path(home, "kassets/trials").glob("*.toml")]
+        if changed < 0.01 or not any("width = " in trial for trial in trials):
             fail("the model does not follow the setting")
         if any(path.read_bytes() != text for path, text in before.items()):
             fail("a setting is written in the script")
@@ -1944,14 +1946,13 @@ GROUPS = {
         layers_light,
         scripts_dark,
         scripts_light,
-        settings_dark,
-        settings_light,
     ],
     "parts": [
         parts_dark,
         glides_dark,
         changes_dark,
         history_dark,
+        settings_dark,
         thousands,
         long_folders_dark,
         list_and_grid,
@@ -1965,6 +1966,7 @@ GROUPS = {
         glides_light,
         changes_light,
         history_light,
+        settings_light,
         kept_light,
         variants_light,
         long_folders_light,
