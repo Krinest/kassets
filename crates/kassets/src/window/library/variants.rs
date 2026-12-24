@@ -550,7 +550,7 @@ impl Library {
             toast(nothing.detail(why), cx);
             return self.varying.steps.push(Done::Kept(last));
         }
-        let worn: Vec<Changes> = trials.every().cloned().collect();
+        let worn: Vec<Changes> = trials.every_without(&step.to()).cloned().collect();
         let Some(folder) = self.folder().cloned() else {
             return;
         };

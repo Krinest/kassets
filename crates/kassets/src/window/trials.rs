@@ -630,9 +630,11 @@ impl Trials {
             || trial.is_some_and(|it| it.can_undo() || it.can_redo())
     }
 
-    /// All that is seen on one of the models that were looked at, whichever it is.
-    pub fn every(&self) -> impl Iterator<Item = &Changes> {
-        self.by_worn.values().map(Trial::changes)
+    /// All that is tried on the models that were looked at, once this variant is not kept any more.
+    pub fn every_without(&self, kept: &Of) -> impl Iterator<Item = &Changes> {
+        let all = self.by_worn.iter();
+        let all = all.filter(move |(of, _)| *of != kept || self.is_other(of));
+        all.map(|(_, trial)| trial.changes())
     }
 
     /// What was tried is this, in place of all that was done here. Without a history.

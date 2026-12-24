@@ -537,7 +537,9 @@ impl TrialFile {
         let is_nothing = is_start && on_disk.unknown.holds_only(&own);
         // The variant may have come to say what its trial does: the file has to go.
         let is_stale = is_nothing && self.variant.is_some() && on_disk.bytes.is_some();
-        if !over && *changes == on_disk.changes && !is_stale {
+        // And once the variant says something else again, it has to come back.
+        let is_missing = !is_nothing && on_disk.bytes.is_none();
+        if !over && *changes == on_disk.changes && !is_stale && !is_missing {
             return Ok(());
         }
         let new = if is_nothing {
