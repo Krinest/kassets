@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use toml_edit::DocumentMut;
 
+use crate::toml_text::{self, Refused};
+
 /// The folder of Kassets in one of those of the XDG specification: the one of the variable, or
 /// else `by_default` in the home. As it says, a folder that is not absolute does not count.
 pub fn folder(variable: Option<&OsStr>, home: Option<&OsStr>, by_default: &str) -> Option<PathBuf> {
@@ -26,8 +28,12 @@ pub fn read(path: &Path) -> io::Result<DocumentMut> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error),
     };
-    text.parse()
-        .map_err(|error| invalid(format!("not TOML: {error}")))
+    let document = toml_text::parse(&text).map_err(|refused| match refused {
+        // Not the fault of the file: it is not to be set aside.
+        Refused::NotRead(_) => io::Error::other(refused.to_string()),
+        _ => invalid(refused.to_string()),
+    })?;
+    Ok(document.into_mut())
 }
 
 /// The same for a file that nobody writes by hand: one that is not TOML is renamed beside, for the
