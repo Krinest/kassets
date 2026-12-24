@@ -525,6 +525,9 @@ fn a_script_that_may_not_run_is_only_read(cx: &mut TestAppContext) {
     bench.wait("the model", |bench| bench.shown().is_some());
     bench.settle();
     assert!(!bench.sees("script-over-line"));
+    // The keyboard is on the button that was pressed.
+    bench.press("ctrl-e");
+    bench.press("ctrl-e");
     bench.types("2");
     bench.wait_for_width_of_typed(2.0);
 }
@@ -574,13 +577,15 @@ fn typing_in_a_long_script_never_waits(cx: &mut TestAppContext) {
         bench.pass(16);
     }
     // A frame that nothing changed compares nothing.
+    let view = bench.read(|library| library.view.clone());
     let start = Instant::now();
     for _ in 0..50 {
+        view.update(&mut bench.cx, |_, cx| cx.notify());
+        bench.cx.run_until_parked();
         bench.cx.update(|window, cx| window.simulate_next_frame(cx));
     }
     let still = start.elapsed() / 50;
     let start = Instant::now();
-    let view = bench.read(|library| library.view.clone());
     view.update(&mut bench.cx, ModelView::take_all_typed);
     let taken = start.elapsed();
     println!(

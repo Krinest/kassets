@@ -30,6 +30,7 @@ use gpui_design_system::{
     Button, EmptyState, Icon, PulsingLabel, Skeleton, Split, Tabs, Toast, ToastStack, Type, fade,
     forget_overlays, icon, keys_held, look, palette, presence, toast,
 };
+use gpui_kit::base::input::{Redo, Undo};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, AppContext, Context, Entity, FocusHandle, InteractiveElement,
@@ -81,6 +82,9 @@ actions!(
         KeepAsNew
     ]
 );
+
+/// How the engine calls what has the keyboard when it is a field, or a text.
+const FIELD: &str = "Input";
 
 /// What is found within this time is shown at once: the list is not sorted again for each folder,
 /// and a small one is there whole.
@@ -196,6 +200,10 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         KeyBinding::new("ctrl-z", UndoChange, None),
         KeyBinding::new("ctrl-shift-z", RedoChange, None),
         KeyBinding::new("ctrl-y", RedoChange, None),
+        // Said after those of the window, or they would come first: a field has its own history.
+        KeyBinding::new("ctrl-z", Undo, Some(FIELD)),
+        KeyBinding::new("ctrl-shift-z", Redo, Some(FIELD)),
+        KeyBinding::new("ctrl-y", Redo, Some(FIELD)),
         KeyBinding::new("ctrl-s", KeepChanges, None),
         KeyBinding::new("ctrl-shift-s", KeepAsNew, None),
     ]);
