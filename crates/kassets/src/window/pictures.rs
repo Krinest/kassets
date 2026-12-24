@@ -257,8 +257,13 @@ fn divided_by(wide: u32, width: f32) -> u32 {
     [8, 4, 2].into_iter().find(fills).unwrap_or(1)
 }
 
+/// The place of a picture that is not there yet, of its shape.
+pub fn nothing() -> Arc<RenderImage> {
+    Arc::new(RenderImage::new(vec![Frame::new(RgbaImage::new(4, 3))]))
+}
+
 /// The average of each square of `by` pixels: the window alone would skip some of them.
-fn reduced(picture: &Picture, by: u32) -> Option<RenderImage> {
+pub fn reduced(picture: &Picture, by: u32) -> Option<RenderImage> {
     let (width, height) = (picture.width / by, picture.height / by);
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
     for y in 0..height {
