@@ -29,6 +29,7 @@ means a file that is broken, or made to do harm.
 | Paths of the parts, in what `inspect` gives | 16 MiB | A name counts for each part under it |
 | The text of the [changes](changes.md) of a model | 8 MiB, and 200 values inside each other | Some forty thousand changes. It may take a hundred times more once parsed, by estimate |
 | The [settings of a script](scripts.md#settings-changes-and-variants) in that text | 1,000, and 100 letters for a name or a word | A script has no more. The others are said once, and stay in the file |
+| Runs of a script to [try its settings](cli.md#validate) | 60 seconds and 10,000 for each script, after which the one that runs ends in its own time | The demo chair takes some seconds for its twenty |
 | Runs of a script to look for [a part that sleeps](scripts.md#a-part-that-sleeps) | 20 for one text of the script, each in the time of a run | A few variants need one or two. Past them, nothing is said of the part |
 | The [masks](masks.md) of a model | 4 million triangles, and a number of looks and of lines that follows them | Some hundreds of bytes for each while they are made, by estimate. Past the first, the model has none |
 | Files of the [variants](variants.md) that are listed | 100,000 entries of their folder, 64 KiB of each | The search for textures sees as many. The name and the model are in the first lines |

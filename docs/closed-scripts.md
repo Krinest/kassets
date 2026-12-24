@@ -5,7 +5,7 @@ A script in Luau may come with a project that somebody else made. `kassets-scrip
 lists, tables under names. Whatever is written in it, it does that or it fails.
 
 It takes a `Runnable`, which only [the check of the trusted projects](scripts.md#the-list-of-the-trusted-projects)
-gives. Nothing calls it yet but its tests.
+gives. The commands run it through that check: [`ka inspect`, `render` and `validate`](cli.md#a-script).
 
 ## What bounds it
 
@@ -89,8 +89,7 @@ buffers. It follows their addresses, and Luau has no other. A list, or keys that
 
 ## What it weighs
 
-Nothing for now: the binary does not hold it. Once it calls a script, it grows by 2.0 MB (4 %), or
-0.8 MB in the archive, and needs `libstdc++.so.6` of GCC 11 or later, which `tools/packages.sh run` and
-the README will have to name. The version of glibc it asks for stays 2.35.
+The binary grows by 2.0 MB (4 %), or 0.8 MB in the archive, and needs `libstdc++.so.6` of GCC 11 or later.
+The version of glibc it asks for stays 2.35.
 
 `mlua`, `mlua-sys` and Luau are under the MIT licence, `libm` too.
