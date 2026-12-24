@@ -49,7 +49,7 @@ fn layers(number: u64, said: impl IntoIterator<Item = (Mask, f32, Settings)>) ->
 }
 
 /// Layers over the whole model.
-fn over(said: impl IntoIterator<Item = (Mask, f32, Settings)>) -> Changes {
+pub fn over(said: impl IntoIterator<Item = (Mask, f32, Settings)>) -> Changes {
     let mut changes = Changes::default();
     changes.put_layers(Target::Model, layers(1, said));
     changes
