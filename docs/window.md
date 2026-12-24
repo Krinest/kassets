@@ -6,13 +6,17 @@
 |---|---|---|
 | Open a folder | The name of the folder | Ctrl O |
 | Another model | Click | ↑ ↓, Page Up, Page Down, Home, End |
+| The one beside, in the grid | Click | ← → |
 | Several: all those on the way | Shift and click | Shift and the same keys |
 | One more, or one less | Ctrl and click | |
 | All those of the list | | Ctrl A |
 | Back to one | Click | Escape |
 | Open it in its own tab | Double click | Enter |
+| From the list to the grid, and back | The button beside the folder | G |
+| A wider or a narrower list | Drag the line, two clicks for its usual width | On the line: ← →, Shift ← →, Home, End |
 
-The list has the keyboard when a folder opens, and Tab goes from it to the picture.
+The list has the keyboard when a folder opens, and Tab goes from it to the picture, its bar, then the
+line.
 
 The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
 the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
@@ -20,6 +24,26 @@ ready in time are seen on the way, and the others are given up.
 
 With several chosen, the picture is the one of the model the keys are on, and that one is opened by
 Enter. The others stay chosen meanwhile.
+
+## The list and the grid
+
+Each model has a small picture, in a row while the list is narrow, in a tile once it is 400 px wide.
+The line between the list and the picture goes from the one to the other, and so does G; each keeps
+the width it was given until the window is closed. The chosen model stays in sight. The picture keeps
+at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
+level go to the next line.
+
+The pictures are made in the background, those in sight first, and none while the model that is looked
+at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
+yet, with a ring while it is being made. A file that holds only an animation, or no shape, says it.
+When no picture can be made at all, the list is there without them and has no grid.
+
+With several chosen, the frame of the one the keys are on stands out in the grid.
+
+A name without room is cut in its middle in a row. In a tile it goes to a second line after a `_`, a
+`-`, a `.` or a space. It is whole in its tooltip.
+
+Only what is in sight is built, and 64 pictures more at most stay on the card.
 
 ## Search
 
@@ -89,7 +113,7 @@ put where it is looked for.
   focus back. So is a texture in a hidden folder, which is never watched.
 
 Nothing is asked of the disk while nothing changes. The list itself does not follow the folder: open
-it again to see the models that were added.
+it again to see the models that were added, and the small pictures of those that changed.
 
 ## The tabs
 

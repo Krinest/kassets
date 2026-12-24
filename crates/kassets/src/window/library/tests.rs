@@ -2,6 +2,8 @@
 //! are real ones too: a test asks for their answers itself, as they must not wake its scheduler.
 
 mod again;
+mod grid;
+mod line;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
@@ -21,16 +23,13 @@ use gpui_kit::{
     size,
 };
 use kassets_core::facts::Facts;
-use kassets_core::search::Query;
 use kassets_core::{Limits, ReadErrorKind, Sources, read_model};
-use kassets_render::{Camera, Light, Prepared, Ready, View};
+use kassets_render::{Camera, Light, Prepared, Ready, Thumbnails, View};
 use tempfile::TempDir;
 
 use super::super::card::SEEN;
 use super::super::tests::{Screen, demo};
 use super::*;
-
-mod line;
 
 struct Bench {
     library: Entity<Library>,
@@ -46,16 +45,22 @@ fn bench(cx: &mut TestAppContext) -> Bench {
 }
 
 fn bench_with(loader: Loader, cx: &mut TestAppContext) -> Bench {
+    bench_of(loader, None, cx)
+}
+
+/// With pictures, when there is something to make them.
+fn bench_of(loader: Loader, thumbnails: Option<Thumbnails>, cx: &mut TestAppContext) -> Bench {
     let home = tempfile::tempdir().unwrap();
     let state = home.path().join("state/kassets/state.toml");
     let screen = Screen::default();
     screen.plug_a_card();
     let current = screen.current();
+    let pictures = thumbnails.map(|thumbnails| Pictures::new(thumbnails, screen.current()));
     cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
     let mut built = None;
     let window = cx.open_window(size(px(1000.0), px(600.0)), |window, cx| {
         let view = cx.new(|cx| ModelView::new(current, cx));
-        let library = cx.new(|cx| Library::new(view, loader, Some(state), window, cx));
+        let library = cx.new(|cx| Library::new(view, loader, pictures, Some(state), window, cx));
         bind_keys(&library, window.window_handle(), cx);
         built = Some(library.clone());
         Root::new(library, window, cx)
@@ -1219,10 +1224,10 @@ fn the_list_can_be_searched_with_the_keys_alone(cx: &mut TestAppContext) {
     assert_eq!(bench.typed(), "");
     assert!(bench.is_in_list());
 
-    // What is offered is reached too.
+    // What is offered is reached too: an empty list is not on the way.
     bench.press("/");
     bench.write("m2 oak");
-    for key in ["tab", "tab", "enter"] {
+    for key in ["tab", "enter"] {
         bench.press(key);
     }
     assert_eq!(bench.typed(), "m2");
@@ -1258,23 +1263,6 @@ fn a_long_list_is_searched_without_being_built(cx: &mut TestAppContext) {
     // Once the field is empty, the chosen one is in sight again.
     bench.press("escape");
     assert!(bench.sees(&format!("model-{}", last.display())));
-}
-
-#[test]
-fn a_name_is_cut_where_its_letters_are_found() {
-    let name = "My_Office_Chair_02";
-    let marks = Query::new("chair office").unwrap().marks(name);
-    let expected = [
-        ("My_", false),
-        ("Office", true),
-        ("_", false),
-        ("Chair", true),
-        ("_02", false),
-    ];
-    assert_eq!(
-        pieces(name, &marks),
-        expected.map(|(piece, is_marked)| (piece.to_owned(), is_marked))
-    );
 }
 
 /// A folder of chairs, the first of which is shown.

@@ -6,8 +6,9 @@ mod beat;
 mod card;
 mod choice;
 mod controls;
+mod item;
 mod library;
-mod list;
+mod pictures;
 mod pose;
 mod rows;
 mod said;
@@ -17,6 +18,7 @@ mod tabs;
 #[cfg(test)]
 mod tests;
 mod view;
+mod widths;
 
 use std::cell::RefCell;
 use std::env;
@@ -31,11 +33,13 @@ use gpui_kit::{
     WindowingRequest, px, size,
 };
 use kassets_core::{Limits, state};
-use kassets_render::Loader;
+use kassets_render::thumbnails::Cache;
+use kassets_render::{Loader, Thumbnails};
 
 use crate::output::{Code, Failure, message_line};
 use bar::Assets;
 use library::Library;
+use pictures::Pictures;
 use view::ModelView;
 
 /// The bytes that the models seen may take, for each to come back at once.
@@ -123,15 +127,16 @@ async fn open(
         let _ = tell.try_send(());
     };
     let changed = wake.clone();
-    let loader = Loader::new(Limits::default(), SEEN, wake)
+    let loader = Loader::new(Limits::default(), SEEN, wake.clone())
         .map_err(|error| format!("models cannot be read in the background: {error}"))?;
+    let pictures = pictures(wake);
     let window = cx.update(|cx| {
         let identity = Identity::new("Kassets").desktop(Omarchy::from_system());
         gpui_design_system::init(identity, cx);
         gpui_kit::open_window(options(cx), cx, |window, cx| {
             let view = cx.new(|cx| ModelView::new(Box::new(shared::current), cx));
             cx.new(|cx| {
-                let mut library = Library::new(view, loader, state, window, cx);
+                let mut library = Library::new(view, loader, pictures, state, window, cx);
                 library.watch(changed);
                 if let Some(folder) = folder {
                     library.open(folder, cx);
@@ -154,6 +159,22 @@ async fn open(
         });
     });
     Ok(())
+}
+
+/// The window opens without them when they cannot be made.
+fn pictures(wake: impl Fn() + Send + Sync + 'static) -> Option<Pictures> {
+    let cache = Cache::folder(
+        env::var_os("XDG_CACHE_HOME").as_deref(),
+        env::var_os("HOME").as_deref(),
+    );
+    match Thumbnails::new(cache, Limits::default(), wake) {
+        Ok(thumbnails) => Some(Pictures::new(thumbnails, Box::new(shared::current))),
+        Err(error) => {
+            let what = format!("the list has no pictures: {error}");
+            message_line("warning", None, None, &what);
+            None
+        }
+    }
 }
 
 fn options(cx: &App) -> WindowOptions {
