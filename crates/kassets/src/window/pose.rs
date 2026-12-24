@@ -1,6 +1,8 @@
 //! Where a model is looked at from, and where its light comes from: plain values, which know
 //! nothing of a window. The time is given to them.
 
+mod kept;
+
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::{COVER, HOVER, Motion, PANEL};

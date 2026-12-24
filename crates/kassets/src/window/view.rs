@@ -155,6 +155,17 @@ impl ModelView {
         self.is_new = true;
     }
 
+    /// A folder is opened again on this tab. Its model, asked for from now on, is looked at as it
+    /// was, and nothing moves.
+    pub fn begin(&mut self, tab: Id, mut pose: Pose, cx: &mut Context<Self>) {
+        pose.shape(self.pose.aspect());
+        self.tab = tab;
+        self.pose = pose;
+        self.next = None;
+        self.is_new = false;
+        cx.notify();
+    }
+
     /// Another tab is shown. Its model, asked for from now on, comes back as it was looked at.
     pub fn turn_to(&mut self, tab: Id, pose: Pose) {
         // What is on its way was for the tab before.
@@ -498,6 +509,10 @@ impl ModelView {
     }
 
     fn press(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        // What is not there is not moved: it may come, and is then as it was left.
+        if self.shown.is_none() {
+            return;
+        }
         self.hand.press(event, &mut self.pose, moment(cx));
         cx.notify();
     }
@@ -513,6 +528,9 @@ impl ModelView {
     }
 
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.shown.is_none() {
+            return;
+        }
         self.hand.scroll(event, &mut self.pose, moment(cx));
         cx.notify();
     }
