@@ -1,6 +1,6 @@
 # `kassets.toml`
 
-The categories of a folder are in one file at its root. It appears with the first change and
+The categories of a project are in one file at its root. It appears with the first change and
 goes away when the last one is taken back. It is yours: put it in Git with the models. Kassets
 writes it, but it can be read and corrected by hand.
 
@@ -12,16 +12,34 @@ writes it, but it can be read and corrected by hand.
 "office/chairs/chair_03.glb" = "To mend"
 ```
 
+## From any folder of the project
+
+The root is [the one of the variants](variants.md#the-root-of-the-project): the nearest folder, from
+the opened one up, that has something of Kassets, and else the opened folder. The file is read and
+written there whatever folder is opened, and the category of a model is the same from all of them.
+
+- **What the opened folder does not hold** is not shown, and its lines keep their bytes. To take back
+  every change takes back those of the opened folder only.
+- **A rule for a folder above** may name the opened one, when the name of that one says nothing:
+  `chairs/fbx/`, opened alone, is still `Seats`. A change made from there is written for
+  `chairs/fbx/`, and the rule of `chairs/` stays.
+- **The way a name is written** may differ: of `Béton_brut` and `beton-brut`, the one shown is chosen
+  among what the opened folder holds. It is the same category.
+- **A `kassets.toml` in a folder inside** makes that folder a project of its own: it is not joined to
+  the one above, and does not see it. From above, what it says is not read.
+- When the last rule is taken back from below, the file stays, empty, if nothing else of Kassets says
+  where the project is. An empty one can be removed.
+
 Rules will have a table of their own. [Variants](variants.md) are not here: each has its own file, so
 that two people who keep one have nothing to join.
 
 ## `[categories]`
 
 Without a rule, a category is named after the folder that holds the model. A rule says otherwise for
-one place, from the root of the opened folder, with `/` on every system:
+one place, from the root of the project, with `/` on every system:
 
 - **A folder**, with `/` at its end, is called by that name instead of its own. What is added to it
-  later follows. A folder inside that has a name of its own keeps it. `"./"` is the opened folder.
+  later follows. A folder inside that has a name of its own keeps it. `"./"` is the root.
 - **A model**, without `/` at its end: that one alone.
 
 The nearest rule wins: the model, then its folder.
@@ -33,7 +51,7 @@ The nearest rule wins: the model, then its folder.
 - These names say nothing of what a folder holds, and the folder above is taken: `fbx`, `glb`,
   `gltf`, `mesh`, `meshes`, `model`, `models`, `source`. A rule gives a name to such a folder too.
 - A model at the root, or under folders that all say nothing, is in a category named after the
-  opened folder.
+  root of the project.
 
 ### When two names are the same category
 
@@ -50,7 +68,7 @@ is the one of a rule, or else of the first folder by path.
   table.
 - The file is read again just before it is written, so that a change made elsewhere is kept, then
   replaced in one step, with the same rights. A read-only file is not replaced.
-- A link is followed only to a file of the opened folder.
+- A link is followed only to a file of the project. One that leads to nothing is said.
 - A file of more than 8 MiB is not read, nor written over.
 - A file that is not understood is said, with the line, and never written over: it is not TOML,
   `categories` is not a table under its `[categories]` header, a category is not a name, or more

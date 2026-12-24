@@ -1,6 +1,6 @@
-//! `kassets.toml`, at the root of the opened folder: what is kept for it. Its shape is written in
-//! `docs/kassets-toml.md`. It belongs to the user, who may version it and write in it: a change
-//! touches the lines of its own rules, and no other byte.
+//! `kassets.toml`, at the root of the project: what is kept for it, the same from any of its folders.
+//! Its shape is written in `docs/kassets-toml.md`. It belongs to the user, who may version it and
+//! write in it: a change touches the lines of its own rules, and no other byte.
 
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -73,7 +73,9 @@ pub struct Kept {
 /// keeps something, and else itself. A project does not go past the root of its Git repository.
 pub fn root_of(folder: &Folder) -> &Path {
     for at in folder.root().ancestors() {
-        if at.join(FILE).is_file() || at.join(VARIANTS).is_dir() {
+        let file = at.join(FILE);
+        // A link that leads to nothing was put there all the same: it is said, not passed over.
+        if file.is_file() || file.is_symlink() || at.join(VARIANTS).is_dir() {
             return at;
         }
         if at.join(".git").exists() {
@@ -83,13 +85,54 @@ pub fn root_of(folder: &Folder) -> &Path {
     folder.root()
 }
 
-/// The rules of the opened folder. A file that is not there holds none.
-pub fn read(folder: &Folder) -> Result<Rules, ProjectError> {
-    let text = Found::read(folder)?.map(|found| found.text);
-    Ok(Content::of(text.as_deref().unwrap_or_default())?.rules)
+/// The `kassets.toml` of the project the opened folder is in, whether it is there or not.
+pub fn file_of(folder: &Folder) -> PathBuf {
+    root_of(folder).join(FILE)
 }
 
-/// Keeps a change, made to the rules as they are in the file now.
+/// The project the opened folder is in.
+struct Project {
+    folder: Folder,
+    /// The path of the opened folder in it. Empty when it is the root.
+    inside: PathBuf,
+}
+
+impl Project {
+    fn of(opened: &Folder) -> Result<Self, ProjectError> {
+        let root = root_of(opened);
+        let inside = opened.root().strip_prefix(root).unwrap_or(Path::new(""));
+        let folder = if inside.as_os_str().is_empty() {
+            opened.clone()
+        } else {
+            Folder::open(root).map_err(|error| ProjectError::Unreadable(error.into()))?
+        };
+        Ok(Self {
+            folder,
+            inside: inside.to_owned(),
+        })
+    }
+
+    /// Whether it is still the project of the opened folder without its `kassets.toml`.
+    fn holds_without_file(&self) -> bool {
+        self.inside.as_os_str().is_empty() || self.folder.root().join(VARIANTS).is_dir()
+    }
+
+    /// The rules of the file, as the opened folder sees them.
+    fn seen(&self, rules: Rules) -> Rules {
+        rules.below(self.folder.root(), &self.inside)
+    }
+}
+
+/// The rules of the opened folder, by the paths from it. A file that is not there holds none.
+pub fn read(folder: &Folder) -> Result<Rules, ProjectError> {
+    let project = Project::of(folder)?;
+    let text = Found::read(&project.folder)?.map(|found| found.text);
+    let rules = Content::of(text.as_deref().unwrap_or_default())?.rules;
+    Ok(project.seen(rules))
+}
+
+/// Keeps a change, made to the rules of the opened folder as they are in the file now. The other
+/// rules of the project stay as they are written.
 pub fn keep(folder: &Folder, change: &Change) -> Result<Kept, ProjectError> {
     keep_while(folder, change, || {})
 }
@@ -101,13 +144,21 @@ fn keep_while(
     mut meanwhile: impl FnMut(),
 ) -> Result<Kept, ProjectError> {
     for _ in 0..TRIES {
+        let project = Project::of(folder)?;
+        let change = change.at_root(&project.inside).ok_or_else(|| {
+            let what = "the path of the opened folder is not UTF-8";
+            ProjectError::Unwritable(io::Error::new(io::ErrorKind::InvalidInput, what))
+        })?;
+        let folder = &project.folder;
         let found = Found::read(folder)?;
         let text = found.as_ref().map_or("", |found| &found.text);
         let content = Content::of(text)?;
         let rules = change.applied(&content.rules);
         if rules == content.rules {
-            let done = Done::Unchanged;
-            return Ok(Kept { rules, done });
+            return Ok(Kept {
+                rules: project.seen(rules),
+                done: Done::Unchanged,
+            });
         }
         let new = content.with(text, &rules);
         if Content::of(&new)?.rules != rules {
@@ -118,8 +169,11 @@ fn keep_while(
             Some(found) => found.path.clone(),
             None => folder.root().join(FILE),
         };
-        // A link was put there by the user: it still leads to a file.
-        let remove = new.trim().is_empty() && !folder.root().join(FILE).is_symlink();
+        // A link was put there by the user: it still leads to a file. And one that alone says where
+        // the project is stays, empty: else the undo of this change would be written elsewhere.
+        let remove = new.trim().is_empty()
+            && !folder.root().join(FILE).is_symlink()
+            && project.holds_without_file();
         let beside = write_beside(&path, new.as_bytes()).map_err(ProjectError::Unwritable)?;
         meanwhile();
         if Found::read(folder)? != found {
@@ -132,7 +186,10 @@ fn keep_while(
             named.map(|_| Done::Written)
         };
         let done = done.map_err(ProjectError::Unwritable)?;
-        return Ok(Kept { rules, done });
+        return Ok(Kept {
+            rules: project.seen(rules),
+            done,
+        });
     }
     Err(ProjectError::Busy)
 }

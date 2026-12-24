@@ -73,13 +73,17 @@ pub struct Known {
 
 impl Known {
     /// `models` are all those of the list, each with its number.
-    fn read(folder: &Folder, models: Vec<(usize, PathBuf)>) -> Result<Self, ProjectError> {
-        Ok(Self::with(folder, models, project::read(folder)?))
+    fn read(folder: &Folder, models: Vec<(usize, PathBuf)>) -> Result<Self, String> {
+        let rules = project::read(folder).map_err(|error| of_file(folder, &error))?;
+        Ok(Self::with(folder, models, rules))
     }
 
-    /// The same rules, on other models.
+    /// Other models, or other rules in the file. One that cannot be read changes nothing here: it is
+    /// said with the next change.
     fn follow(&self, folder: &Folder, models: Vec<(usize, PathBuf)>) -> Self {
-        Self::with(folder, models, self.categories.rules().clone())
+        let rules = project::read(folder);
+        let rules = rules.unwrap_or_else(|_| self.categories.rules().clone());
+        Self::with(folder, models, rules)
     }
 
     fn with(folder: &Folder, mut models: Vec<(usize, PathBuf)>, rules: Rules) -> Self {
@@ -113,7 +117,7 @@ impl Known {
     /// What `ka categories` does: the file is read again first, and what was changed in it
     /// meanwhile is kept.
     fn change(&self, folder: &Folder, what: &What) -> Result<Filed, String> {
-        let rules = project::read(folder).map_err(of_file)?;
+        let rules = project::read(folder).map_err(|error| of_file(folder, &error))?;
         let is_first = rules.is_empty();
         let before = self.categories.with(rules);
         let ranks = |models: &[usize]| -> Vec<usize> {
@@ -126,7 +130,7 @@ impl Known {
             What::Reset(category) => before.reset(category),
         };
         let change = change.map_err(|refusal| refusal.to_string())?;
-        let kept = project::keep(folder, &change).map_err(of_file)?;
+        let kept = project::keep(folder, &change).map_err(|error| of_file(folder, &error))?;
         let after = before.with(kept.rules);
 
         let said = match what {
@@ -160,13 +164,15 @@ impl Known {
             news: News {
                 done: kept.done,
                 is_first,
+                file: file_of(folder),
                 said,
             },
         })
     }
 
     fn take_back(&self, folder: &Folder, change: &Change) -> Result<Filed, String> {
-        let kept = project::keep(folder, &change.undo()).map_err(of_file)?;
+        let kept =
+            project::keep(folder, &change.undo()).map_err(|error| of_file(folder, &error))?;
         let after = self.categories.with(kept.rules);
         Ok(Filed {
             known: self.under(after),
@@ -174,14 +180,23 @@ impl Known {
             news: News {
                 done: kept.done,
                 is_first: false,
+                file: String::new(),
                 said: String::new(),
             },
         })
     }
 }
 
-fn of_file(error: ProjectError) -> String {
-    format!("{}: {error}", project::FILE)
+/// How the file is said: by its whole path when the project is around the opened folder. It asks the
+/// disk.
+fn file_of(folder: &Folder) -> String {
+    let file = project::file_of(folder);
+    let name = file.strip_prefix(folder.root()).unwrap_or(&file);
+    name.display().to_string()
+}
+
+fn of_file(folder: &Folder, error: &ProjectError) -> String {
+    format!("{}: {error}", file_of(folder))
 }
 
 /// A change that is in the file.
@@ -196,6 +211,8 @@ struct News {
     done: Done,
     /// There was no rule before.
     is_first: bool,
+    /// Where it is written.
+    file: String,
     said: String,
 }
 
@@ -274,8 +291,8 @@ impl Library {
         .detach();
     }
 
-    /// Models came in the folder or left it: they are filed again, after the changes that were asked
-    /// for. To call each time those of the list are not the same.
+    /// Models came in the folder or left it, or the rules changed: they are filed again, after the
+    /// changes that were asked for. To call each time those of the list are not the same.
     pub(super) fn models_changed(&self) {
         if let Some(asks) = &self.filing.asks {
             // Nobody listens when `kassets.toml` was not understood.
@@ -283,12 +300,7 @@ impl Library {
         }
     }
 
-    fn known(
-        &mut self,
-        round: u64,
-        read: Result<Arc<Known>, ProjectError>,
-        cx: &mut Context<Self>,
-    ) {
+    fn known(&mut self, round: u64, read: Result<Arc<Known>, String>, cx: &mut Context<Self>) {
         if self.filing.round != round {
             return;
         }
@@ -307,8 +319,8 @@ impl Library {
                     }
                 }
             }
-            Err(error) => {
-                let why = shown(&of_file(error));
+            Err(why) => {
+                let why = shown(&why);
                 self.filing.refused = Some(format!("No category is shown. {why}"));
             }
         }
@@ -420,7 +432,7 @@ impl Library {
                 let mut done = Toast::success(news.said);
                 if news.is_first && !self.filing.is_named {
                     self.filing.is_named = true;
-                    done = done.detail(format!("Written in {}", project::FILE));
+                    done = done.detail(format!("Written in {}", shown(&news.file)));
                 }
                 let done = done.action("Undo", move |_, cx: &mut App| {
                     // The window may be closed.

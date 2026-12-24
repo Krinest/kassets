@@ -5,10 +5,13 @@
 //! known and what the disk holds once [`QUIET`] has passed without a change. So a file written
 //! beside and renamed is a change, and one made and removed meanwhile is nothing.
 //!
+//! The `kassets.toml` of the project counts too. When it is in a folder above, that one is watched
+//! alone: not what is under it, and nothing else in it is told.
+//!
 //! One thread does all of it, and nothing but names, sizes and dates is read.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::mem;
@@ -25,6 +28,7 @@ use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
 
 use crate::folder::{Folder, is_hidden, listing_of};
 use crate::is_model;
+use crate::project::{self, FILE};
 use crate::roles::PICTURES;
 
 /// How long without a change, and with sizes that no longer move, before it is told. Longer than
@@ -38,6 +42,8 @@ pub struct Changes {
     pub added: BTreeSet<PathBuf>,
     pub changed: BTreeSet<PathBuf>,
     pub removed: BTreeSet<PathBuf>,
+    /// The `kassets.toml` of the project was written, or came, or went away: read the rules again.
+    pub rules: bool,
     /// The watch has begun: what is listed from now on misses no change. Told once.
     pub began: bool,
     /// Some changes were lost: list the folder again.
@@ -80,6 +86,7 @@ impl Changes {
                 self.removed.insert(path);
             }
         }
+        self.rules |= later.rules;
         self.began |= later.began;
         self.list_again |= later.list_again;
         self.gone |= later.gone;
@@ -254,6 +261,8 @@ struct Tree {
     inotify: Inotify,
     watched: HashMap<WatchDescriptor, Watched>,
     descriptors: BTreeMap<PathBuf, WatchDescriptor>,
+    /// The root of the project, when it is above the opened folder.
+    above: Option<(PathBuf, WatchDescriptor)>,
     /// The files as they were last told.
     known: BTreeMap<PathBuf, Stamp>,
     /// Those that something happened to, and what they were then.
@@ -263,6 +272,8 @@ struct Tree {
     /// What waits for no quiet.
     now: Changes,
     list_again: bool,
+    /// Something happened to the `kassets.toml` of the project.
+    are_rules_due: bool,
     said_unwatched: bool,
 }
 
@@ -279,13 +290,16 @@ impl Tree {
             inotify: Inotify::init()?,
             watched: HashMap::new(),
             descriptors: BTreeMap::new(),
+            above: None,
             known: BTreeMap::new(),
             marked: BTreeMap::new(),
             last: now,
             now: Changes::default(),
             list_again: false,
+            are_rules_due: false,
             said_unwatched: false,
         };
+        tree.watch_project();
         tree.scan_all(closed);
         tree.now.began = true;
         Ok(tree)
@@ -326,6 +340,14 @@ impl Tree {
             self.last = now;
             return;
         }
+        let is_rules = name.as_deref() == Some(OsStr::new(FILE));
+        if self.above.as_ref().is_some_and(|(_, d)| d == descriptor) {
+            if is_rules {
+                self.are_rules_due = true;
+                self.last = now;
+            }
+            return;
+        }
         // None for a folder that is no longer watched.
         let Some(watched) = self.watched.get(descriptor) else {
             return;
@@ -361,6 +383,8 @@ impl Tree {
             }
         } else if is_told(&path) {
             self.mark(path);
+        } else if is_root && is_rules {
+            self.are_rules_due = true;
         } else {
             // A file that is never told does not delay the others.
             return;
@@ -387,6 +411,29 @@ impl Tree {
             size: found.len(),
             date: found.modified().ok(),
         })
+    }
+
+    /// Watches the root of the project when it is above the opened folder. The one before is still
+    /// watched when no other one took its place: its file may come back.
+    fn watch_project(&mut self) {
+        let root = project::root_of(&self.folder);
+        let is_watched = self.above.as_ref().is_some_and(|(path, _)| path == root);
+        if root == self.folder.root() || is_watched {
+            return;
+        }
+        let mask = WatchMask::CREATE
+            | WatchMask::CLOSE_WRITE
+            | WatchMask::DELETE
+            | WatchMask::MOVED_FROM
+            | WatchMask::MOVED_TO
+            | WatchMask::ONLYDIR
+            | WatchMask::DONT_FOLLOW;
+        // Without it the models are told all the same, and the file is read before any change.
+        let added = self.inotify.watches().add(root, mask).ok();
+        let above = added.map(|descriptor| (root.to_owned(), descriptor));
+        if let Some((_, before)) = mem::replace(&mut self.above, above) {
+            let _ = self.inotify.watches().remove(before);
+        }
     }
 
     fn scan_all(&mut self, closed: &AtomicBool) {
@@ -513,7 +560,11 @@ impl Tree {
             .removed
             .extend(mem::take(&mut self.known).into_keys());
         self.forget_all();
+        if let Some((_, above)) = self.above.take() {
+            let _ = self.inotify.watches().remove(above);
+        }
         self.list_again = false;
+        self.are_rules_due = false;
     }
 
     fn say(&mut self, why: Unwatched) {
@@ -527,7 +578,8 @@ impl Tree {
         if self.now != Changes::default() {
             return Some(self.last);
         }
-        (self.list_again || !self.marked.is_empty()).then(|| self.last + QUIET)
+        let is_due = self.list_again || self.are_rules_due || !self.marked.is_empty();
+        is_due.then(|| self.last + QUIET)
     }
 
     /// What is to be told at this time.
@@ -535,6 +587,11 @@ impl Tree {
         let mut changes = mem::take(&mut self.now);
         if now.saturating_duration_since(self.last) >= QUIET && self.is_still(now) {
             changes.list_again |= mem::take(&mut self.list_again);
+            if mem::take(&mut self.are_rules_due) {
+                changes.rules = true;
+                // The project may be another one now.
+                self.watch_project();
+            }
             for (path, _) in mem::take(&mut self.marked) {
                 match (self.stamp(&path), self.known.contains_key(&path)) {
                     (Some(stamp), known) => {

@@ -122,6 +122,9 @@ When it cannot be written, the category goes back and why is said. When it is no
 category is shown, and why is said under the list: correct it, then open the folder again. What was
 changed again elsewhere is not undone.
 
+When something else writes it, the categories follow, also when it is above the opened folder. One
+that is then not understood changes nothing here: the next change says why.
+
 The categories are not said before the whole folder is read.
 
 ## What cannot be read

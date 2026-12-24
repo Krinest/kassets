@@ -10,17 +10,21 @@ use kassets_core::Folder;
 use kassets_core::categories::{Categories, Change, Refusal, Rules};
 use kassets_core::folder::FolderError;
 use kassets_core::project::{self, Done, FILE, ProjectError};
+use kassets_core::variants::VARIANTS;
 use tempfile::TempDir;
 
-/// An opened folder that holds files of these names, in a temporary one.
+/// A project that holds files of these names, in a temporary folder.
 struct Opened {
     home: TempDir,
+    /// The folder of the project that is opened: itself, unless it is said.
+    inside: &'static str,
 }
 
 impl Opened {
     fn new(models: &[&str]) -> Self {
         let opened = Self {
             home: tempfile::tempdir().unwrap(),
+            inside: "",
         };
         fs::create_dir(opened.root()).unwrap();
         for model in models {
@@ -40,7 +44,18 @@ impl Opened {
     }
 
     fn folder(&self) -> Folder {
-        Folder::open(&self.root()).unwrap()
+        Folder::open(&self.root().join(self.inside)).unwrap()
+    }
+
+    /// The category of each model of the opened folder, by its path from the project.
+    fn by_model(&self) -> BTreeMap<PathBuf, String> {
+        let list = self.shown().into_iter();
+        let inside = Path::new(self.inside);
+        list.flat_map(|(name, models)| {
+            let models = models.into_iter();
+            models.map(move |model| (inside.join(model), name.clone()))
+        })
+        .collect()
     }
 
     fn categories(&self) -> Categories {
@@ -477,4 +492,137 @@ fn a_change_that_cannot_be_made_is_refused() {
     let name = categories.of(1).name.clone();
     let renamed = categories.rename(&name, "Seats");
     assert!(matches!(renamed, Err(Refusal::NotText(_))), "{renamed:?}");
+}
+
+#[test]
+fn a_category_is_the_same_from_a_folder_of_the_project() {
+    let mut opened = Opened::new(&[
+        "chairs/a.glb",
+        "chairs/fbx/b.fbx",
+        "chairs/fbx/glb/c.glb",
+        "chairs/fbx/old/d.glb",
+        "fbx/e.fbx",
+        "lamps/f.glb",
+        "lamps/source/g.glb",
+    ]);
+    for rules in [
+        "",
+        "\"chairs/\" = \"Seats\"\n",
+        "\"chairs/\" = \"Seats\"\n\"chairs/fbx/\" = \"Two\"\n",
+        "\"./\" = \"Loose\"\n\"chairs/fbx/b.fbx\" = \"Broken\"\n",
+        "\"chairs/fbx/glb/\" = \"Three\"\n\"lamps/\" = \"Lights\"\n",
+    ] {
+        fs::write(opened.file(), format!("[categories]\n{rules}")).unwrap();
+        opened.inside = "";
+        let from_above = opened.by_model();
+        assert_eq!(from_above.len(), 7);
+        for inside in [
+            "chairs",
+            "chairs/fbx",
+            "chairs/fbx/glb",
+            "chairs/fbx/old",
+            "fbx",
+            "lamps",
+            "lamps/source",
+        ] {
+            opened.inside = inside;
+            let mut same = from_above.clone();
+            same.retain(|model, _| model.starts_with(inside));
+            assert_eq!(opened.by_model(), same, "{inside}: {rules}");
+        }
+    }
+}
+
+#[test]
+fn a_category_changed_from_below_is_written_at_the_root() {
+    let mut opened = Opened::new(&["seats/a.glb", "seats/b.glb", "lamps/c.glb"]);
+    let text = "# ours\n[categories]\n\"lamps/\" = \"Lights\"\n";
+    fs::write(opened.file(), text).unwrap();
+    opened.inside = "seats";
+    let renamed = opened.rename("Seats", "Chairs");
+    let moved = opened.move_to("b.glb", "Broken");
+    let own = "\"seats/\" = \"Chairs\"\n\"seats/b.glb\" = \"Broken\"\n";
+    assert_eq!(opened.text(), format!("{text}{own}"));
+    let root = fs::canonicalize(opened.root()).unwrap();
+    assert_eq!(project::file_of(&opened.folder()), root.join(FILE));
+    let below = opened.root().join("seats");
+    assert_eq!(fs::read_dir(&below).unwrap().count(), 2);
+
+    let all = opened.categories().reset_all();
+    opened.keep(&all);
+    assert_eq!(opened.text(), text);
+    opened.keep(&all.undo());
+    assert_eq!(opened.text(), format!("{text}{own}"));
+    opened.keep(&moved.undo());
+    opened.keep(&renamed.undo());
+    assert_eq!(opened.text(), text);
+
+    // The file alone says where the project is: without a rule it stays, so that the last change
+    // is undone in it too.
+    let text = "[categories]\n\"seats/\" = \"Chairs\"\n";
+    fs::write(opened.file(), text).unwrap();
+    let last = opened.categories().reset_all();
+    assert_eq!(opened.keep(&last), Done::Written);
+    assert_eq!(opened.text(), "");
+    opened.keep(&last.undo());
+    assert_eq!(opened.text(), text);
+    assert_eq!(fs::read_dir(&below).unwrap().count(), 2);
+
+    // The variants say it too: the file comes and goes, as from the root.
+    fs::create_dir_all(opened.root().join(VARIANTS)).unwrap();
+    assert_eq!(opened.keep(&last), Done::Removed);
+    assert!(!opened.file().exists());
+    opened.keep(&last.undo());
+    assert_eq!(opened.text(), text);
+    assert_eq!(fs::read_dir(&below).unwrap().count(), 2);
+}
+
+#[test]
+fn a_rule_of_another_folder_is_left() {
+    let mut opened = Opened::new(&["seats/a.glb", "seats2/b.glb", "lamps/c.glb", "d.glb"]);
+    let others = [
+        "[categories] # mine\n 'lamps/'  =  'Lights' # why\n",
+        "\"seats2/\" = \"Stools\"\n\"lamps/gone.glb\" = \"Broken\"\n\"./\" = \"Loose\"\n",
+    ];
+    let text = others.join("\"seats/\" = \"Chairs\"\n");
+    fs::write(opened.file(), &text).unwrap();
+    opened.inside = "seats";
+    let rules = project::read(&opened.folder()).unwrap();
+    assert_eq!(rules.iter().collect::<Vec<_>>(), [("./", "Chairs")]);
+    assert_eq!(opened.shown(), expected(&[("Chairs", &["a.glb"])]));
+    let unseen = opened.categories().reset("Lights").unwrap_err();
+    assert_eq!(unseen, Refusal::NoCategory("Lights".into()));
+
+    let change = opened.categories().reset_all();
+    opened.keep(&change);
+    assert_eq!(opened.text(), others.concat());
+    opened.keep(&change.undo());
+    assert_eq!(opened.text(), text);
+}
+
+#[test]
+fn a_folder_with_its_own_file_keeps_it() {
+    let mut opened = Opened::new(&["seats/fbx/a.glb", "lamps/b.glb"]);
+    let above = "[categories]\n\"seats/\" = \"Chairs\"\n";
+    fs::write(opened.file(), above).unwrap();
+    let own = opened.root().join("seats").join(FILE);
+    fs::write(&own, "[categories]\n\"./\" = \"Benches\"\n").unwrap();
+    for inside in ["seats", "seats/fbx"] {
+        opened.inside = inside;
+        let real = fs::canonicalize(&own).unwrap();
+        assert_eq!(project::file_of(&opened.folder()), real);
+        assert_eq!(opened.categories().of(0).name, "Benches");
+    }
+    opened.inside = "seats";
+    opened.rename("Benches", "Stools");
+    let text = fs::read_to_string(&own).unwrap();
+    assert_eq!(text, "[categories]\n\"./\" = \"Stools\"\n");
+    assert_eq!(opened.text(), above);
+
+    // One that leads to nothing is its own too: it is said, and the one above is not taken.
+    fs::remove_file(&own).unwrap();
+    symlink("gone.toml", &own).unwrap();
+    let read = project::read(&opened.folder());
+    let said = matches!(read, Err(ProjectError::Unreadable(FolderError::NotFound)));
+    assert!(said, "{read:?}");
 }
