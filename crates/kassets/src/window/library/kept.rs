@@ -639,7 +639,7 @@ impl Library {
             })
         });
         let row = self.tabs.row(id);
-        if row.is_some_and(|row| self.kept.unsaved.contains(&row.place.path)) && id.0 > 1_000 {
+        if row.is_some_and(|row| self.kept.unsaved.contains(&row.place.path)) {
             return self.ask_of_texts(id, tried.is_some(), cx);
         }
         match tried {

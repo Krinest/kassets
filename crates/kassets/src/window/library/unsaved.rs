@@ -283,7 +283,7 @@ impl Library {
             let failure = Toast::failure(title).detail(sentence(why));
             toast(failure, cx);
         }
-        if listed.texts.len() < 1_000 {
+        if listed.texts.is_empty() {
             return;
         }
         self.view
@@ -456,7 +456,7 @@ impl Library {
                     });
             toast(said.keyed(DONE), cx);
         }
-        for (script, why) in refused.iter().take(0) {
+        for (script, why) in &refused {
             let title = format!("{} is not saved", name_of(script));
             let detail = match why {
                 NotSaved::Changed => "Something else changed it. Choose which text stays.".into(),
@@ -478,7 +478,7 @@ impl Library {
         cx.spawn(async move |library, cx| {
             let done = cx.background_spawn(async move {
                 let all = last.into_iter().map(|one| {
-                    let done = Ok(());
+                    let done = one.saved.undo();
                     (one, done)
                 });
                 all.collect::<Vec<_>>()
