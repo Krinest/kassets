@@ -33,6 +33,11 @@ pub fn read(path: &Path) -> io::Result<DocumentMut> {
 /// In one step: the file is the old one or the new one, never a part of it. A link is followed, so
 /// that it stays a link.
 pub fn write(document: &DocumentMut, path: &Path) -> io::Result<()> {
+    write_bytes(document.to_string().as_bytes(), path)
+}
+
+/// The same, for what is written already.
+pub fn write_bytes(bytes: &[u8], path: &Path) -> io::Result<()> {
     let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(invalid("a file without a folder".into()));
@@ -47,7 +52,7 @@ pub fn write(document: &DocumentMut, path: &Path) -> io::Result<()> {
         if let Ok(old) = fs::metadata(&path) {
             file.set_permissions(old.permissions())?;
         }
-        file.write_all(document.to_string().as_bytes())?;
+        file.write_all(bytes)?;
         file.sync_all()?;
         fs::rename(&beside, &path)
     })();
