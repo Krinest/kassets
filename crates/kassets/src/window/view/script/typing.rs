@@ -13,8 +13,8 @@ use gpui_kit::base::input::{Redo, Undo};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, Context, EventEmitter, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Role, SharedString, Styled, Task, TestSupportExt, WeakEntity,
-    Window, div, px,
+    KeyDownEvent, ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, Task,
+    TestSupportExt, WeakEntity, Window, div, px,
 };
 use kassets_core::typed::{Typed, shown as as_shown, written};
 use kassets_core::unsaved::{self, number_of};
