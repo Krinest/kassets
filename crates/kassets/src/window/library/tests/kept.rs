@@ -1,6 +1,7 @@
 //! What is tried on a model is never lost in silence: after a crash, when its tab is closed, when
 //! its file is saved again, when a part is gone, and when the disk refuses.
 
+use gpui_kit::{MouseDownEvent, MouseUpEvent, PlatformInput};
 use kassets_core::changes::{Changes, Said, Setting, Settings, Share, Target};
 use kassets_core::trials::Trials;
 
@@ -182,6 +183,36 @@ fn a_trial_is_there_after_a_crash(cx: &mut TestAppContext) {
     bench.pass(250);
     assert!(!bench.is_dotted(&file));
     assert_eq!(files(&bench.home), 0);
+}
+
+#[gpui_kit::test]
+fn a_click_shorter_than_an_image_is_kept(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    for key in ["p", "down", "down"] {
+        bench.press(key);
+    }
+    let press = |window: &mut Window, cx: &mut App| {
+        let position = window.find("part-metal-track").bounds().center();
+        let (button, click_count) = (MouseButton::Left, 1);
+        let pressed = MouseDownEvent {
+            button,
+            position,
+            click_count,
+            ..MouseDownEvent::default()
+        };
+        let released = MouseUpEvent {
+            button,
+            position,
+            click_count,
+            ..MouseUpEvent::default()
+        };
+        window.dispatch_event(PlatformInput::MouseDown(pressed), cx);
+        window.dispatch_event(PlatformInput::MouseUp(released), cx);
+    };
+    bench.cx.update(press);
+    bench.pass(250);
+    assert!(!bench.tried().is_empty());
+    assert_eq!(on_disk(&bench.home, &file), bench.tried());
 }
 
 #[gpui_kit::test]

@@ -258,6 +258,11 @@ impl Trials {
         taken.collect()
     }
 
+    /// A hand is on a control.
+    pub fn is_held(&self) -> bool {
+        self.gesture.is_some()
+    }
+
     pub fn has_changed(&self) -> bool {
         !self.changed.is_empty()
     }

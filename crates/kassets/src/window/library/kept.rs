@@ -50,6 +50,8 @@ pub struct Kept {
     told: HashSet<PathBuf>,
     /// Those another window has changed too, which was said.
     disputed: HashSet<PathBuf>,
+    /// The loader has answered, and its model waits for its trial.
+    pub is_answered: bool,
     is_writing: bool,
     /// There is more to write since.
     is_due: bool,
@@ -180,7 +182,7 @@ impl Library {
                 if let Some(known) = library.kept.known.get_mut(&file)
                     && mem::take(&mut known.is_coming)
                 {
-                    library.answered(cx);
+                    library.answered_before(cx);
                 }
             });
         })
@@ -228,7 +230,14 @@ impl Library {
                 self.say_refused(&name, model, &error, cx);
             }
         }
-        self.answered(cx);
+        self.answered_before(cx);
+    }
+
+    /// What the loader said while the trial was waited for.
+    fn answered_before(&mut self, cx: &mut Context<Self>) {
+        if mem::take(&mut self.kept.is_answered) {
+            self.answered(cx);
+        }
     }
 
     /// The trial of a model is this one.

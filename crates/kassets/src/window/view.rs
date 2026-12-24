@@ -901,6 +901,7 @@ impl Render for ModelView {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
             .on_key_up(cx.listener(Self::key_up))
+            .capture_any_mouse_up(cx.listener(Self::end_gesture))
             .child(picture)
             .child(bar(
                 &view,

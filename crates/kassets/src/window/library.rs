@@ -617,6 +617,7 @@ impl Library {
     pub fn answered(&mut self, cx: &mut Context<Self>) {
         // It comes whole: not as it was opened, then as it was tried.
         if self.awaits_trial() {
+            self.kept.is_answered = true;
             return;
         }
         // Nothing when another one was asked for meanwhile.

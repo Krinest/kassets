@@ -6,7 +6,8 @@ use std::sync::Arc;
 use gpui_design_system::fade;
 use gpui_design_system::motion::HOVER;
 use gpui_kit::{
-    AnyElement, Context, IntoElement, ParentElement, SharedString, Styled, Window, div,
+    AnyElement, Context, IntoElement, MouseUpEvent, ParentElement, SharedString, Styled, Window,
+    div,
 };
 use kassets_core::changes::{Changes, Looks, Target};
 
@@ -41,6 +42,22 @@ impl ModelView {
             queue: shared.queue().clone(),
             seen: shown.map(|shown| shown.ready.clone()).zip(looks),
         })
+    }
+
+    /// A control that is let go before the next image does not hear it: what was done would wait
+    /// for the next move of the pointer to be kept.
+    pub(super) fn end_gesture(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.weak_entity();
+        // After the control, which says where it was let go when it does hear it.
+        cx.defer(move |cx| {
+            // The view may be closed.
+            let _ = view.update(cx, |view, cx| {
+                if view.trials.is_held() {
+                    view.trials.finish();
+                    cx.notify();
+                }
+            });
+        });
     }
 
     /// The changes whose part is not in the model any more, in the corner of the picture.
