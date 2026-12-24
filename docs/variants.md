@@ -44,6 +44,22 @@ does not leave its repository.
 A variant kept from `seats/` is so the same as from the root, once the project has something of
 Kassets. A project inside another one has its own variants, and the one around does not see them.
 
+## What another writes
+
+A variant or a [view](views.md) that is written, renamed or removed by somebody else, by Git or by the
+command line is told to the window while the folder is open, once nothing changed for half a second.
+So are the pictures of `kassets/textures/`. A switch of branch is told once.
+
+When the root is above the opened folder, `kassets.toml`, `kassets/` and its three folders are watched
+there, and nothing else. Two things are then not told:
+
+- a picture painted again inside a folder of `kassets/textures/`: only the folders that come and go
+  are;
+- a folder between the root and the opened one that gets something of Kassets, and becomes the root:
+  it is seen when the folder is opened again.
+
+No link is followed. A network disk does not tell what others write, and it is said.
+
 ## The name of the file
 
 It is made once: the letters and the digits of the first name, without accents, 40 at most, then four

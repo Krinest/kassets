@@ -368,7 +368,7 @@ fn those_of_a_root_above_are_told_alone() {
     ];
     let (mut it, root) = below(&files, "seats");
     // The opened folder, the root, and four folders of Kassets.
-    assert_eq!(it.tree.watched.len(), 1);
+    assert_eq!((it.tree.watched.len(), it.tree.kept.len()), (1, 4));
     save(&root.join("kassets/variants/blue.toml"), "second");
     assert_eq!(it.settle(), variants());
     save(&root.join("kassets/views/front.toml"), "second");

@@ -5,8 +5,9 @@
 //! known and what the disk holds once [`QUIET`] has passed without a change. So a file written
 //! beside and renamed is a change, and one made and removed meanwhile is nothing.
 //!
-//! The `kassets.toml` of the project counts too. When it is in a folder above, that one is watched
-//! alone: not what is under it, and nothing else in it is told.
+//! The `kassets.toml` of the project counts too, and what it keeps under `kassets/`: variants, views
+//! and their textures. When its root is a folder above, only that file and `kassets/`, with its three
+//! folders, are watched there, and nothing else in it is told.
 //!
 //! One thread does all of it, and nothing but names, sizes and dates is read.
 
@@ -28,8 +29,11 @@ use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
 
 use crate::folder::{Folder, is_hidden, listing_of};
 use crate::is_model;
+use crate::kept::FOLDER;
 use crate::project::{self, FILE};
 use crate::roles::PICTURES;
+use crate::variants::{TEXTURES, VARIANTS};
+use crate::views::VIEWS;
 
 /// How long without a change, and with sizes that no longer move, before it is told. Longer than
 /// the pauses of an export that writes in several times, short enough to seem at once.
@@ -39,6 +43,7 @@ pub const QUIET: Duration = Duration::from_millis(500);
 /// `.bin` files, as [`Folder::models`] gives them.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Changes {
+    /// Like the two sets after it, holds nothing that is out of the opened folder.
     pub added: BTreeSet<PathBuf>,
     pub changed: BTreeSet<PathBuf>,
     pub removed: BTreeSet<PathBuf>,
@@ -257,6 +262,14 @@ struct Stamp {
     date: Option<SystemTime>,
 }
 
+/// What the project keeps, by where it is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Variant,
+    View,
+    Texture,
+}
+
 struct Watched {
     path: PathBuf,
     depth: usize,
@@ -272,6 +285,10 @@ struct Tree {
     descriptors: BTreeMap<PathBuf, WatchDescriptor>,
     /// The root of the project, when it is above the opened folder.
     above: Option<(PathBuf, WatchDescriptor)>,
+    /// The folders of Kassets in it, watched beside those of the opened folder.
+    kept: HashMap<WatchDescriptor, PathBuf>,
+    /// The root of the project as it was last told.
+    root: PathBuf,
     /// The files as they were last told.
     known: BTreeMap<PathBuf, Stamp>,
     /// Those that something happened to, and what they were then.
@@ -283,6 +300,8 @@ struct Tree {
     list_again: bool,
     /// Something happened to the `kassets.toml` of the project.
     are_rules_due: bool,
+    /// A folder of Kassets came or went: the root of the project may be another one.
+    is_root_due: bool,
     said_unwatched: bool,
 }
 
@@ -294,22 +313,27 @@ impl Tree {
         closed: &AtomicBool,
     ) -> io::Result<Self> {
         let mut tree = Self {
+            root: project::root_of(&folder).to_owned(),
             folder,
             settings,
             inotify: Inotify::init()?,
             watched: HashMap::new(),
             descriptors: BTreeMap::new(),
             above: None,
+            kept: HashMap::new(),
             known: BTreeMap::new(),
             marked: BTreeMap::new(),
             last: now,
             now: Changes::default(),
             list_again: false,
             are_rules_due: false,
+            is_root_due: false,
             said_unwatched: false,
         };
         tree.watch_project();
         tree.scan_all(closed);
+        // After them: one that the opened folder holds is watched with it.
+        tree.watch_kept(false);
         tree.now.began = true;
         Ok(tree)
     }
@@ -345,16 +369,33 @@ impl Tree {
             // Folders may have been made meanwhile: all is looked at again.
             self.forget_all();
             self.scan_all(closed);
+            self.watch_kept(false);
             self.list_again = true;
             self.last = now;
             return;
         }
         let is_rules = name.as_deref() == Some(OsStr::new(FILE));
-        if self.above.as_ref().is_some_and(|(_, d)| d == descriptor) {
+        if let Some((root, d)) = &self.above
+            && d == descriptor
+        {
             if is_rules {
                 self.are_rules_due = true;
                 self.last = now;
+            } else if mask.contains(EventMask::ISDIR) && name.as_deref() == Some(OsStr::new(FOLDER))
+            {
+                let folder = root.join(FOLDER);
+                if mask.intersects(EventMask::DELETE | EventMask::MOVED_FROM) {
+                    self.forget(&folder);
+                }
+                self.watch_kept(true);
+                self.is_root_due = true;
+                self.last = now;
             }
+            return;
+        }
+        if let Some(folder) = self.kept.get(descriptor) {
+            let folder = folder.clone();
+            self.take_in_kept(&folder, mask, name, now);
             return;
         }
         // None for a folder that is no longer watched.
@@ -383,6 +424,9 @@ impl Tree {
             if is_hidden(&name) {
                 return;
             }
+            if self.is_of_kassets(&path) {
+                self.is_root_due = true;
+            }
             if left {
                 self.forget(&path);
             }
@@ -390,7 +434,7 @@ impl Tree {
                 // What it already holds was made before it was watched.
                 self.scan(path, depth + 1, true, closed);
             }
-        } else if is_told(&path) {
+        } else if self.is_followed(&path) {
             self.mark(path);
         } else if is_root && is_rules {
             self.are_rules_due = true;
@@ -401,6 +445,136 @@ impl Tree {
         self.last = now;
     }
 
+    /// An event of one of the folders of Kassets over the opened one.
+    fn take_in_kept(
+        &mut self,
+        folder: &Path,
+        mask: EventMask,
+        name: Option<OsString>,
+        now: Instant,
+    ) {
+        if mask.contains(EventMask::IGNORED) {
+            self.forget(folder);
+            self.last = now;
+            return;
+        }
+        let Some(name) = name.filter(|name| !is_hidden(name)) else {
+            return;
+        };
+        let path = folder.join(name);
+        let is_texture = self.kind(&path) == Some(Kind::Texture);
+        if mask.contains(EventMask::ISDIR) {
+            if self.is_of_kassets(&path) {
+                self.is_root_due = true;
+            }
+            if mask.intersects(EventMask::DELETE | EventMask::MOVED_FROM) {
+                self.forget(&path);
+            }
+            self.watch_kept(true);
+            // Its date moves while it fills: it is waited for.
+            if is_texture {
+                self.mark(path);
+            }
+        } else if is_texture || self.is_followed(&path) {
+            self.mark(path);
+        } else {
+            return;
+        }
+        self.last = now;
+    }
+
+    /// The root over the opened folder, and the opened folder.
+    fn roots(&self) -> impl Iterator<Item = &Path> {
+        let above = self.above.as_ref().map(|(root, _)| root.as_path());
+        above.into_iter().chain([self.folder.root()])
+    }
+
+    /// Whether it is one of the folders that make a root, or the one that holds them.
+    fn is_of_kassets(&self, path: &Path) -> bool {
+        let is_one = |root: &Path| {
+            [FOLDER, VARIANTS, VIEWS]
+                .iter()
+                .any(|it| path == root.join(it))
+        };
+        self.roots().any(is_one)
+    }
+
+    fn kind(&self, path: &Path) -> Option<Kind> {
+        let parent = path.parent()?;
+        let name = path.file_name()?;
+        let is_file = !is_hidden(name) && path.extension() == Some(OsStr::new("toml"));
+        self.roots().find_map(|root| {
+            if is_file && parent == root.join(VARIANTS) {
+                Some(Kind::Variant)
+            } else if is_file && parent == root.join(VIEWS) {
+                Some(Kind::View)
+            } else {
+                let textures = root.join(TEXTURES);
+                (path != textures && path.starts_with(textures)).then_some(Kind::Texture)
+            }
+        })
+    }
+
+    /// Whether a file of the opened folder is one to follow.
+    fn is_followed(&self, path: &Path) -> bool {
+        is_told(path) || matches!(self.kind(path), Some(Kind::Variant | Kind::View))
+    }
+
+    /// Watches the folders of Kassets of the root above that are there and are not watched yet, and
+    /// takes in what they hold: marked, or else known already. No link is followed.
+    fn watch_kept(&mut self, mark: bool) {
+        let Some((root, _)) = &self.above else {
+            return;
+        };
+        let root = root.clone();
+        // The one that holds the others first: nothing is reached through a link.
+        for name in [FOLDER, VARIANTS, VIEWS, TEXTURES] {
+            let path = root.join(name);
+            let is_watched =
+                self.descriptors.contains_key(&path) || self.kept.values().any(|it| *it == path);
+            let is_folder = |at: &Path| fs::symlink_metadata(at).is_ok_and(|it| it.is_dir());
+            let is_reached = path.ancestors().take_while(|at| *at != root).all(is_folder);
+            if is_watched || !is_reached {
+                continue;
+            }
+            if self.settings.mounts.is_network(&path) {
+                self.say(Unwatched::Network);
+                continue;
+            }
+            if self.watched.len() + self.kept.len() >= self.settings.most_watches {
+                return self.say(Unwatched::Limit);
+            }
+            match self.inotify.watches().add(&path, mask()) {
+                Ok(descriptor) => self.kept.insert(descriptor, path.clone()),
+                Err(error) => {
+                    if let Some(why) = why(&error) {
+                        self.say(why);
+                    }
+                    continue;
+                }
+            };
+            let most = self.folder.search_limits().0;
+            let listing = listing_of(&path, most);
+            let is_textures = name == TEXTURES;
+            let folders = listing.folders.into_iter().filter(|_| is_textures);
+            for found in listing.files.into_iter().chain(folders) {
+                let is_kept = match self.kind(&found) {
+                    Some(Kind::Texture) => true,
+                    Some(_) => found.parent() == Some(path.as_path()),
+                    None => false,
+                };
+                if !is_kept || found.file_name().is_some_and(is_hidden) {
+                    continue;
+                }
+                if mark {
+                    self.mark(found);
+                } else if let Some(stamp) = self.stamp(&found) {
+                    self.known.insert(found, stamp);
+                }
+            }
+        }
+    }
+
     fn mark(&mut self, path: PathBuf) {
         let stamp = self.stamp(&path);
         self.marked.insert(path, stamp);
@@ -409,6 +583,18 @@ impl Tree {
     /// The file as the listing sees it, if it does.
     fn stamp(&self, path: &Path) -> Option<Stamp> {
         let mut found = fs::symlink_metadata(path).ok()?;
+        let kind = self.kind(path);
+        let stamped = |found: &fs::Metadata| Stamp {
+            size: found.len(),
+            date: found.modified().ok(),
+        };
+        // Those of Kassets are never followed. Over the opened folder, a texture is known by its
+        // folder.
+        if matches!(kind, Some(Kind::Variant | Kind::View)) || !path.starts_with(self.folder.root())
+        {
+            let is_entry = kind == Some(Kind::Texture) || !found.is_dir();
+            return is_entry.then(|| stamped(&found));
+        }
         if found.is_symlink() {
             if self.folder.leaves_out(path) {
                 return None;
@@ -416,10 +602,7 @@ impl Tree {
             // A broken link stays one: a model with an error.
             found = fs::metadata(path).unwrap_or(found);
         }
-        (!found.is_dir()).then(|| Stamp {
-            size: found.len(),
-            date: found.modified().ok(),
-        })
+        (!found.is_dir()).then(|| stamped(&found))
     }
 
     /// Watches the root of the project when it is above the opened folder. The one before is still
@@ -440,8 +623,9 @@ impl Tree {
         // Without it the models are told all the same, and the file is read before any change.
         let added = self.inotify.watches().add(root, mask).ok();
         let above = added.map(|descriptor| (root.to_owned(), descriptor));
-        if let Some((_, before)) = mem::replace(&mut self.above, above) {
+        if let Some((old, before)) = mem::replace(&mut self.above, above) {
             let _ = self.inotify.watches().remove(before);
+            self.forget(&old.join(FOLDER));
         }
     }
 
@@ -486,7 +670,10 @@ impl Tree {
                 return;
             }
             left -= seen;
-            for file in listing.files.into_iter().filter(|file| is_told(file)) {
+            for file in listing.files {
+                if !self.is_followed(&file) {
+                    continue;
+                }
                 if mark {
                     self.mark(file);
                 } else if let Some(stamp) = self.stamp(&file) {
@@ -501,13 +688,7 @@ impl Tree {
     }
 
     fn add(&mut self, path: &Path, depth: usize) -> io::Result<()> {
-        let mut mask = WatchMask::CREATE
-            | WatchMask::DELETE
-            | WatchMask::MODIFY
-            | WatchMask::MOVED_FROM
-            | WatchMask::MOVED_TO
-            | WatchMask::ONLYDIR
-            | WatchMask::DONT_FOLLOW;
+        let mut mask = mask();
         if path == self.folder.root() {
             mask |= WatchMask::DELETE_SELF | WatchMask::MOVE_SELF;
         }
@@ -529,6 +710,11 @@ impl Tree {
 
     /// Stops watching a folder that left, and those under it. Their files are looked at again.
     fn forget(&mut self, folder: &Path) {
+        // The opened folder may be in `kassets/`: what holds it is not forgotten with that one.
+        let opened = self.folder.root();
+        if opened != folder && opened.starts_with(folder) {
+            return;
+        }
         // Paths are ordered by their parts: what is under a folder follows it.
         let under: Vec<_> = self
             .descriptors
@@ -543,6 +729,10 @@ impl Tree {
                 let _ = self.inotify.watches().remove(descriptor);
             }
         }
+        let gone = |_: &WatchDescriptor, path: &mut PathBuf| path.starts_with(folder);
+        for (descriptor, _) in self.kept.extract_if(gone) {
+            let _ = self.inotify.watches().remove(descriptor);
+        }
         let files: Vec<_> = self
             .known
             .range(folder.to_owned()..)
@@ -555,7 +745,9 @@ impl Tree {
     }
 
     fn forget_all(&mut self) {
-        for (descriptor, _) in self.watched.drain() {
+        let kept = self.kept.drain().map(|(descriptor, _)| descriptor);
+        let watched = self.watched.drain().map(|(descriptor, _)| descriptor);
+        for descriptor in kept.chain(watched) {
             let _ = self.inotify.watches().remove(descriptor);
         }
         self.descriptors.clear();
@@ -565,15 +757,17 @@ impl Tree {
 
     fn gone(&mut self) {
         self.now.gone = true;
-        self.now
-            .removed
-            .extend(mem::take(&mut self.known).into_keys());
+        let known = mem::take(&mut self.known).into_keys();
+        let root = self.folder.root();
+        let listed = known.filter(|path| path.starts_with(root) && is_told(path));
+        self.now.removed.extend(listed);
         self.forget_all();
         if let Some((_, above)) = self.above.take() {
             let _ = self.inotify.watches().remove(above);
         }
         self.list_again = false;
         self.are_rules_due = false;
+        self.is_root_due = false;
     }
 
     fn say(&mut self, why: Unwatched) {
@@ -587,7 +781,8 @@ impl Tree {
         if self.now != Changes::default() {
             return Some(self.last);
         }
-        let is_due = self.list_again || self.are_rules_due || !self.marked.is_empty();
+        let is_due =
+            self.list_again || self.are_rules_due || self.is_root_due || !self.marked.is_empty();
         is_due.then(|| self.last + QUIET)
     }
 
@@ -596,30 +791,54 @@ impl Tree {
         let mut changes = mem::take(&mut self.now);
         if now.saturating_duration_since(self.last) >= QUIET && self.is_still(now) {
             changes.list_again |= mem::take(&mut self.list_again);
-            if mem::take(&mut self.are_rules_due) {
-                changes.rules = true;
-                // The project may be another one now.
-                self.watch_project();
+            let are_rules_due = mem::take(&mut self.are_rules_due);
+            if are_rules_due | mem::take(&mut self.is_root_due) {
+                changes.rules |= are_rules_due;
+                self.look_for_root(&mut changes);
             }
             for (path, _) in mem::take(&mut self.marked) {
-                match (self.stamp(&path), self.known.contains_key(&path)) {
-                    (Some(stamp), known) => {
-                        self.known.insert(path.clone(), stamp);
-                        if known {
-                            changes.changed.insert(path);
-                        } else {
-                            changes.added.insert(path);
-                        }
-                    }
-                    (None, true) => {
-                        self.known.remove(&path);
-                        changes.removed.insert(path);
-                    }
-                    (None, false) => {}
+                let stamp = self.stamp(&path);
+                let was_known = match stamp {
+                    Some(stamp) => self.known.insert(path.clone(), stamp).is_some(),
+                    None if self.known.remove(&path).is_some() => true,
+                    // Made and removed meanwhile.
+                    None => continue,
+                };
+                match self.kind(&path) {
+                    Some(Kind::Variant) => changes.variants = true,
+                    Some(Kind::View) => changes.views = true,
+                    Some(Kind::Texture) => changes.textures = true,
+                    None => {}
                 }
+                if !path.starts_with(self.folder.root()) || !is_told(&path) {
+                    continue;
+                }
+                let told = match stamp {
+                    Some(_) if was_known => &mut changes.changed,
+                    Some(_) => &mut changes.added,
+                    None => &mut changes.removed,
+                };
+                told.insert(path);
             }
         }
         (changes != Changes::default()).then_some(changes)
+    }
+
+    /// The project may be another one now. All that it keeps is then another one too.
+    fn look_for_root(&mut self, changes: &mut Changes) {
+        self.watch_project();
+        self.watch_kept(true);
+        let root = project::root_of(&self.folder).to_owned();
+        let before = mem::replace(&mut self.root, root);
+        if before == self.root {
+            return;
+        }
+        changes.rules = true;
+        for root in [&before, &self.root] {
+            changes.variants |= root.join(VARIANTS).is_dir();
+            changes.views |= root.join(VIEWS).is_dir();
+            changes.textures |= root.join(TEXTURES).is_dir();
+        }
     }
 
     /// Whether no marked file moved since it was last looked at. One that did starts the wait
@@ -640,6 +859,17 @@ impl Tree {
         }
         still
     }
+}
+
+/// What a folder is watched for.
+fn mask() -> WatchMask {
+    WatchMask::CREATE
+        | WatchMask::DELETE
+        | WatchMask::MODIFY
+        | WatchMask::MOVED_FROM
+        | WatchMask::MOVED_TO
+        | WatchMask::ONLYDIR
+        | WatchMask::DONT_FOLLOW
 }
 
 /// A model, or a file a model may use.
