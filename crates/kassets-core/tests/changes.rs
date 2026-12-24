@@ -12,9 +12,11 @@ use kassets_core::model::{Material, Mesh, Part, Surface};
 
 // ---------------------------------------------------------------- a model made by hand
 
-/// The objects, each with the one that holds it and its materials, then the materials. The ranks
-/// are given as a reader does.
-fn model(objects: &[(&str, Option<usize>, &[Option<usize>])], materials: &[&str]) -> Model {
+/// The name of an object, the one that holds it, and its materials.
+type Object<'a> = (&'a str, Option<usize>, &'a [Option<usize>]);
+
+/// The ranks are given as a reader does.
+fn model(objects: &[Object], materials: &[&str]) -> Model {
     let mut model = Model::default();
     for &(name, parent, worn) in objects {
         let same = |part: &&Part| part.parent == parent && part.name == name;
