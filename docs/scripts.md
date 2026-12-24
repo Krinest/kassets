@@ -1,6 +1,8 @@
 # Models made by a script
 
-This is a design. Of it, the [writing of a GLB](#export) and [the list of the trusted projects](#the-list-of-the-trusted-projects) are built. The window is in [its mockup](mockups/scripts/README.md),
+This is a design. Of it, the [writing of a GLB](#export), [the list of the trusted
+projects](#the-list-of-the-trusted-projects) and the [shapes](#the-shapes), without the language that will
+call them, are built. The window is in [its mockup](mockups/scripts/README.md),
 which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
@@ -182,11 +184,15 @@ two. What is done is done in the order it is written.
 | `:named(name)`, on a part | The same under another name, for a copy |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
-  corner rounded by 4 mm. It is what makes a thing look made rather than drawn.
-- **Faces are smooth under 40 degrees**, and sharp above, weighted by their area. The outside is found by
-  the volume: nobody thinks of the way a ring turns.
-- **The picture starts in metres on every shape**, so `pattern = 0.128` is 12.8 cm on the seat and on the
-  armrest. After `:warp`, the picture follows the shape.
+  corner rounded by 4 mm. It is what makes a thing look made rather than drawn. That of the first and of
+  the last point is not looked at.
+- **Faces are smooth under 40 degrees**, and sharp above, weighted by their area. What a radius made round
+  is always smooth, as is what is `turned` without `sides`. The outside is found by the volume: nobody
+  thinks of the way a ring turns.
+- **The picture is in metres on every shape**, so `pattern = 0.128` is 12.8 cm on the seat and on the
+  armrest. After `:warp`, it is laid again on the shape as it became.
+- **A number that makes nothing is an error**, and is never replaced by another one: a radius larger than
+  its corner says how much room there is.
 - **A cushion is not a function.** It is some forty lines of Luau over `ring`, `skin` and `warp`, in the chair.
   A function would have needed a dozen options, and would have been wrong for the next cushion.
 - A repeat is a `for`. A thing that is there or not is an `if`.
@@ -196,6 +202,25 @@ two. What is done is done in the order it is written.
 **The names of the parts are made to last.** A script names them, so an export or another order changes
 nothing. Two parts of the same name in the same place are `leg` and `leg#2`, as in a file; `ka validate`
 says it, since their order alone tells them apart.
+
+### The shapes
+
+In Rust, `kassets_core::solids`. Every one of them is a skin over rings.
+
+| | |
+|---|---|
+| Ends | `turned`, `swept`, `extruded` and `skin` are closed flat. `open` leaves the `"start"`, the `"end"` or `"both"`. A skin whose last ring is its first one, or a `turned` line that comes back to where it starts, has no end |
+| `turned` | `sides` is found from the largest radius: at least 8, by fours. When it is written, the angle tells whether its sides are seen: 6 of them are a nut |
+| `swept` | The section stays across the line, its width towards `side`, which cannot be the way of the line. A corner without a radius is cut as the corner of a picture frame, up to 150 degrees. The lists go from the start to the end by regular steps. `ends` rounds both ends, which go past the line by as much |
+| `extruded` | From the height of the outline up. It may turn in on itself, as an L does (1,000 points at most) |
+| `ring` | 64 points, 20 in light, closer to each other in the corners: rings of any size match. `soft` goes from 1 to 100. `taper` is the share by which it is wider in front |
+| Size | A side is 0.01 mm at least, a number 1,000 km at most. Points of a ring under 0.002 mm apart are one |
+| Budget | 2,000,000 triangles and 1 GiB for what a run makes, taken before each shape is made. A shape that is thrown away does not give them back |
+
+**How the picture lies.** Where the skin goes along, the picture goes round it, up along the rings. Where it
+closes in by more than 50 degrees, and on the ends, it is laid flat, its right as near as it can be to +X. It
+is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its material is stretched a
+little so that it holds a whole number of times: no seam is seen there.
 
 ### Later, and not in the first set
 
@@ -223,8 +248,8 @@ Ten settings:
 | `base = "legs"` | Four legs in place of the star, the casters and the gas lift. 18,968 triangles |
 
 The figures are those of the reader of the mockup. The scripts were also checked by the `luau-analyze` of
-Luau 0.751, in strict mode, and run by its interpreter with functions that do nothing. The shapes in Rust do
-not exist yet, so nothing says that they give the same triangles.
+Luau 0.751, in strict mode, and run by its interpreter with functions that do nothing. The shapes in Rust
+cut round things a little otherwise, so their triangles will not be as many.
 
 ## Closed in
 
@@ -484,7 +509,8 @@ not tried. Writing them ourselves is a few hundred lines, and is the plan.
 
 **The script itself costs little.** The chair takes 2 ms a run with the interpreter of Luau 0.751 on the
 machine this was written on, most of it in 284,000 points that go through `:warp`. That is without the
-making of the shapes, which is Rust and is not written.
+making of the shapes: in the tests of the CI, which are little optimised, the seat takes 20 ms (4,480
+triangles, made then warped), and the star 3 ms. The whole chair was not measured.
 
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,

@@ -14,6 +14,8 @@ deunicode = "=1.6.2"
 glam = "=0.34.4"
 # A picture that glTF wants in another form is decoded, then written again.
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "tga"] }
+# The same sines and powers on every machine: those of the system differ.
+libm = "=0.2.16"
 percent-encoding = "=2.3.2"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
