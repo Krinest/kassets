@@ -7,7 +7,7 @@ again while its model is looked at. Puts a model in the folder and takes it away
 of a list and of a grid. Carries a model over a category, and drops one where a new category is made.
 Shows models of the same name and favourites, in a list, a grid and a narrow grid, in both themes.
 Chooses parts of a model by clicks, and one that is hidden by a search, then changes some and hides
-them, in both themes.
+them, in both themes. Looks at a model glide beside the panel of the parts, and come back.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -317,6 +317,7 @@ def turn(binary, folder, home, environment, sway):
     followed(binary, folder, home, environment)
 
     parts(binary, folder, home, environment, mouse)
+    glides(binary, folder, home, environment, mouse)
     changes(binary, folder, home, environment, mouse)
     slow = pathlib.Path(home, "thousands")
     slow.mkdir()
@@ -403,6 +404,7 @@ def turn(binary, folder, home, environment, sway):
         screen(environment, WIDTH, HEIGHT, 1)
         told_apart(binary, folder, environment, mouse, same, "-light")
         parts(binary, folder, home, environment, mouse, "-light")
+        glides(binary, folder, home, environment, mouse, "-light")
         changes(binary, folder, home, environment, mouse, "-light")
         long_folders(binary, folder, home, environment, "-light")
     finally:
@@ -587,6 +589,45 @@ def parts(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"part-scale-2{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
     mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def glides(binary, folder, home, environment, mouse, theme=""):
+    """The chair glides beside the panel when it would be cut, and comes back once it is closed."""
+    with Kassets(binary, folder, environment, pathlib.Path(home, "parts")) as window:
+
+        def turn(name, wide, high, left):
+            """Chooses a part in the middle of a picture that starts at `left`, then closes."""
+
+            def point(x, y):
+                # The false mouse counts in shares of the screen.
+                click(mouse, x * WIDTH // wide, y * HEIGHT // high)
+                mouse.move(WIDTH - 1, HEIGHT - 1)
+
+            before = window.shot(f"glide-{name}-before{theme}")
+            point(left + (wide - left) // 2, high // 2 + 20)
+            window.shot(f"glide-{name}{theme}")
+            window.is_idle()
+            if difference(before, window.shot(f"glide-{name}{theme}"), wide - PANEL + 1) < 0.5:
+                fail(f"{name}: the click does not bring the panel of the parts")
+            point(wide - 22, TABS + LINE + HEAD // 2)
+            changed = difference(before, window.shot(f"glide-{name}-after{theme}"), left + 1)
+            print(f"{name}, without the panel again: {changed:.2%} of the picture changed")
+            # The ring of the keyboard may have been around it.
+            if changed > 0.01:
+                fail(f"{name}: the model does not come back to where it was")
+
+        window.model(f"glide-closed{theme}")
+        # The row of the chair, under the one of the bookcase.
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model(f"glide-chair{theme}")
+        turn("library", WIDTH, HEIGHT, COLUMN)
+        screen(environment, 1100, 700, 1)
+        turn("library-1100", 1100, 700, COLUMN)
+        window.key("Return")
+        turn("tab-1100", 1100, 700, 0)
+        screen(environment, WIDTH, HEIGHT, 1)
+        turn("tab", WIDTH, HEIGHT, 0)
 
 
 def changes(binary, folder, home, environment, mouse, theme=""):

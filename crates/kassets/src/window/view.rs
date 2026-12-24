@@ -16,7 +16,7 @@ use gpui_kit::{
     black, canvas, div, rgb,
 };
 use kassets_core::model::Bounds as Bounds3;
-use kassets_render::{Beside, Error, Marked, Outline, PieceKey, Request};
+use kassets_render::{Beside, Camera, Error, Marked, Outline, PieceKey, Request};
 
 use super::bar::{Folded, bar};
 use super::beat::{Beat, PERIOD};
@@ -27,7 +27,7 @@ use super::parts::Parts;
 use super::pose::{Act, Moment, Pose};
 use super::said::{self, Model, Page};
 use super::shared::Shared;
-use super::sizes::Overlay;
+use super::sizes::{Framing, Overlay};
 use super::tabs::{Id, LIBRARY};
 use super::trials::Trials;
 use crate::output::message_line;
@@ -97,6 +97,8 @@ pub struct ModelView {
     changing: Changing,
     /// The last click, until the card is asked what is under it.
     click: Option<Click>,
+    /// The one that was asked about: the camera of the user, then what the picture was drawn with.
+    asked: Option<(Camera, (Camera, f32))>,
     /// What has an outline, which goes away after the choice, and how much of it is there.
     outlined: (Vec<PieceKey>, f32),
     /// The same for the hidden part whose row is pointed at.
@@ -161,6 +163,7 @@ impl ModelView {
             panel: Panel::new(window, cx),
             changing: Changing::new(cx),
             click: None,
+            asked: None,
             outlined: (Vec::new(), 0.0),
             pointed: (Vec::new(), 0.0),
             focus: cx.focus_handle().tab_stop(true),
@@ -186,6 +189,7 @@ impl ModelView {
     /// was, and nothing moves.
     pub fn begin(&mut self, tab: Id, mut pose: Pose, cx: &mut Context<Self>) {
         pose.shape(self.pose.aspect());
+        pose.share_room(&self.pose);
         self.tab = tab;
         self.pose = pose;
         self.next = None;
@@ -224,6 +228,7 @@ impl ModelView {
             return;
         };
         pose.shape(self.pose.aspect());
+        pose.share_room(&self.pose);
         if is_same {
             pose.come_from(&self.pose, moment(cx));
         }
@@ -590,7 +595,9 @@ impl ModelView {
         };
         let camera = self.pose.camera(moment(cx).now);
         let id = self.shown.as_ref().map(Model::id);
-        if id != Some(answer.model) || answer.request.camera != camera {
+        // Not the one of the picture: a model that glides is still seen from the same place.
+        let is_same = self.asked.is_some_and(|(asked, _)| asked == camera);
+        if id != Some(answer.model) || !is_same {
             return;
         }
         if answer.piece.is_none() && click.is_double && click.how == How::Alone {
@@ -629,14 +636,20 @@ impl ModelView {
         if width > 0 && height > 0 {
             // As `ka render` does for a picture of that size.
             self.pose.shape(width as f32 / height as f32);
+            let was_moving = self.pose.is_moving(self.now);
+            let taken = self.taken() / f32::from(bounds.size.height);
+            self.pose.leave_room(taken, moment(cx));
+            if !was_moving && self.pose.is_moving(self.now) {
+                window.request_animation_frame();
+            }
         }
         // The sizes of a model that is not in the picture are not said.
         let is_there = (self.shown.as_ref().zip(self.card.as_ref()))
             .is_some_and(|(model, card)| card.has(model.id()));
         let beside = self.pose.beside(self.now).filter(|_| is_there);
         let overlay = beside.map(|beside| {
-            let camera = self.pose.camera(self.now);
-            Overlay::new(&camera, self.pose.bounds(), &beside, bounds, window, cx)
+            let framing = Framing::new(self.pose.seen(self.now), bounds.size, self.taken());
+            Overlay::new(&framing, self.pose.bounds(), &beside, bounds, window, cx)
         });
         overlay.unwrap_or_default()
     }
@@ -668,7 +681,9 @@ impl ModelView {
         }
         #[cfg(test)]
         let (width, height) = (width.div_ceil(self.coarse), height.div_ceil(self.coarse));
-        let mut request = Request::new(self.pose.camera(self.now), width, height);
+        let seen = self.pose.seen(self.now);
+        let mut request = Request::new(seen.0, width, height);
+        request.aside = seen.1;
         request.light = self.pose.light(self.now);
         request.beside = self.pose.beside(self.now).filter(|it| card.has_beside(it));
         let marked = |(pieces, shown): &(Vec<PieceKey>, f32)| {
@@ -710,6 +725,15 @@ impl ModelView {
                 from.x / bounds.size.width * width as f32,
                 from.y / bounds.size.height * height as f32,
             ];
+            let camera = self.pose.camera(self.now);
+            match self.asked {
+                // The second of two clicks is for what was under the first one, which the model may
+                // be leaving.
+                Some((asked, seen)) if click.is_double && asked == camera => {
+                    (request.camera, request.aside) = seen;
+                }
+                _ => self.asked = Some((camera, seen)),
+            }
             card.ask(id, &request, at, click);
             cx.on_next_frame(window, Self::hear);
         }

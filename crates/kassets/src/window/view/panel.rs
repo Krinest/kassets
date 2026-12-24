@@ -1,7 +1,9 @@
 //! The panel at the right of the view: the parts of the model, then what is chosen of them. It comes
-//! over the picture, which does not change: a second click lands where the first one did.
+//! over the picture, where only a model that it would cut moves: a second click lands where the
+//! first one did.
 
 use std::collections::HashSet;
+use std::mem;
 use std::rc::Rc;
 
 use gpui_design_system::motion::PANEL;
@@ -12,13 +14,13 @@ use gpui_design_system::{
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, Entity, FocusHandle, Focusable, FontWeight,
-    InteractiveElement, IntoElement, Keystroke, Modifiers, ParentElement, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, div,
-    point, px,
+    InteractiveElement, IntoElement, Keystroke, Modifiers, ParentElement, Pixels, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt,
+    Window, div, point, px,
 };
 
-use super::ModelView;
 use super::changing::eye;
+use super::{ModelView, moment};
 use crate::window::choice::How;
 use crate::window::parts::Said;
 
@@ -32,6 +34,8 @@ pub struct Panel {
     /// The one of the list.
     focus: FocusHandle,
     scroll: ScrollHandle,
+    /// The height the list had.
+    tall: Pixels,
     /// The keys of the search that move in the list.
     keys: ListKeys,
     input: Entity<InputState>,
@@ -63,6 +67,7 @@ impl Panel {
             is_open: false,
             focus: cx.focus_handle().tab_stop(true),
             scroll: ScrollHandle::new(),
+            tall: px(0.0),
             keys: ListKeys::new(),
             input,
             _typed: typed,
@@ -88,15 +93,42 @@ impl Panel {
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.focus, cx);
     }
+
+    /// The list got lower, for the window did or something unfolded under it: the row that is
+    /// chosen stays in sight, if it was.
+    fn keep_in_sight(&mut self, row: Option<usize>) {
+        let tall = self.scroll.bounds().size.height;
+        let before = mem::replace(&mut self.tall, tall);
+        let Some(row) = row.filter(|_| tall > px(0.0) && tall < before) else {
+            return;
+        };
+        let from = self.scroll.offset();
+        let top = from.y + px(ROW) * row as f32;
+        let bottom = top + px(ROW);
+        // A pixel for what is rounded.
+        if top >= px(-1.0) && bottom <= before + px(1.0) && bottom > tall {
+            self.scroll
+                .set_offset(point(from.x, from.y - (bottom - tall)));
+        }
+    }
 }
 
 impl ModelView {
+    /// How much of the right of the picture the panel covers, once it is there.
+    pub(super) fn taken(&self) -> f32 {
+        match self.panel.is_open && self.shown.is_some() {
+            true => WIDTH,
+            false => 0.0,
+        }
+    }
+
     /// The choice changed. The panel comes with the first one, and stays without any.
     pub(super) fn chose(&mut self, cx: &mut Context<Self>) {
         if self.parts.on().is_some() {
             self.outlined.0 = self.parts.pieces();
             self.panel.is_open = true;
             self.changing.is_judged = false;
+            self.pose.look_again(moment(cx));
         }
         cx.notify();
     }
@@ -205,6 +237,9 @@ impl ModelView {
             self.panel.said = said;
         }
         self.hold_values();
+        let on = self.parts.on();
+        let row = on.and_then(|on| self.parts.rows().iter().position(|part| *part == on));
+        self.panel.keep_in_sight(row);
         let chosen = self.chosen_part(cx);
         let panel = div()
             .id("parts-panel")

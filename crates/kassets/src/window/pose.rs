@@ -1,6 +1,7 @@
 //! Where a model is looked at from, and where its light comes from: plain values, which know
 //! nothing of a window. The time is given to them.
 
+mod aside;
 mod kept;
 
 use std::time::{Duration, Instant};
@@ -10,6 +11,8 @@ use gpui_kit::SharedString;
 use kassets_core::glam::Vec3;
 use kassets_core::model::Bounds;
 use kassets_render::{Beside, Camera, EyeLevel, FIELD_OF_VIEW, Light, View};
+
+use aside::Aside;
 
 /// The distance after one step closer, for a distance of 1.
 const CLOSER: f32 = 0.87;
@@ -153,6 +156,7 @@ pub struct Pose {
     is_travel: bool,
     /// The yaw of the light.
     light: Motion,
+    aside: Aside,
 }
 
 /// Of use once a model is shown.
@@ -186,6 +190,7 @@ impl Default for Pose {
             way: Motion::settled(1.0),
             is_travel: false,
             light: Motion::settled(Light::default().yaw),
+            aside: Aside::default(),
         }
     }
 }
@@ -198,6 +203,7 @@ impl Pose {
         self.frame();
         self.goal = self.wanted();
         self.way = Motion::settled(1.0);
+        self.place_anew();
     }
 
     /// The same model has another shape. A view that is chosen is framed again, and a camera held by
@@ -210,6 +216,7 @@ impl Pose {
             keep_above(self.lowest(), &mut self.free.camera);
         }
         self.goal = self.wanted();
+        self.jump();
     }
 
     /// The picture has this width over its height. A view that is chosen is framed again.
@@ -236,6 +243,7 @@ impl Pose {
         let to = self.sizes.target();
         self.sizes = Motion::settled(other.sizes(at.now));
         self.sizes.animate(to, PANEL, at.now, at.is_calm);
+        self.aside.come_from(&other.aside, at);
     }
 
     pub fn aspect(&self) -> f32 {
@@ -290,6 +298,7 @@ impl Pose {
         &self.bounds
     }
 
+    /// The one of the user. The picture has the one of [`Self::seen`].
     pub fn camera(&self, now: Instant) -> Camera {
         // To the last bit once it is there.
         if !self.way.is_running(now) {
@@ -320,7 +329,11 @@ impl Pose {
 
     /// Whether another picture is needed after this one.
     pub fn is_moving(&self, now: Instant) -> bool {
-        self.way.is_running(now) || self.light.is_running(now) || self.sizes.is_running(now)
+        let is_running = |motion: &Motion| motion.is_running(now);
+        [&self.way, &self.light, &self.sizes]
+            .into_iter()
+            .any(is_running)
+            || self.aside.is_moving(now)
     }
 
     /// The camera stays where it is now. At eye level it goes on: it is not held by the hand, but
@@ -335,6 +348,8 @@ impl Pose {
                 camera.field_of_view = FIELD_OF_VIEW;
                 keep_above(self.lowest(), &mut camera);
             }
+            camera.distance *= self.aside.back(now);
+            self.aside.hold(now);
             self.goal = camera;
             self.way = Motion::settled(1.0);
             self.free.camera = camera;
@@ -353,10 +368,12 @@ impl Pose {
                 self.free.named = Some(view);
                 self.frame();
                 self.travel(over, at);
+                self.place_framed(over, at);
             }
             Act::Centre => {
                 self.frame();
                 self.travel(over, at);
+                self.place_framed(over, at);
             }
             Act::Turn(..) | Act::Move(..) | Act::Closer { .. } => self.step(act, over, at),
             // Kept for when someone looks.
@@ -385,6 +402,7 @@ impl Pose {
             };
         }
         self.travel(over, at);
+        self.place_again(over, at);
     }
 
     /// The camera steps back for what is beside the model to be seen, or comes forward again. What
@@ -401,7 +419,7 @@ impl Pose {
             let mut camera = *now;
             let mut back = (1.0, Vec3::ZERO);
             if self.has_sizes {
-                let framed = self.framed(now.yaw, now.pitch);
+                let framed = self.framed(now.yaw, now.pitch, self.aspect);
                 camera.target = framed.target;
                 camera.distance = framed.distance.max(now.distance);
                 back = (camera.distance / now.distance, camera.target - now.target);
@@ -414,6 +432,7 @@ impl Pose {
             self.free.back = back;
         }
         self.travel(over, at);
+        self.place_again(over, at);
     }
 
     fn act_at_eye_level(&mut self, act: Act, over: Duration, at: Moment) {
@@ -440,8 +459,10 @@ impl Pose {
         eyes.values = within(eyes.values);
         self.eyes = eyes;
         if is_travel {
-            return self.travel(over, at);
+            self.travel(over, at);
+            return self.place_framed(over, at);
         }
+        self.glide(over, at);
         let goal = self.wanted();
         if over.is_zero() && self.way.is_running(at.now) {
             // It is still coming: it arrives where the hand leads.
@@ -460,7 +481,11 @@ impl Pose {
         if !self.way.is_running(at.now) {
             self.goal.yaw %= 360.0;
         }
+        // From where it is seen, which the hand takes with it.
+        let back = self.aside.back(at.now);
         let mut goal = self.goal;
+        goal.distance *= back;
+        let start = goal;
         let [right, up, _] = goal.axes();
         // The height of what is seen at one metre.
         let seen = 2.0 * (goal.field_of_view.to_radians() / 2.0).tan();
@@ -487,7 +512,10 @@ impl Pose {
         }
         goal.target = self.near_the_model(goal.target);
         keep_above(self.lowest(), &mut goal);
-        if goal != self.goal {
+        if goal != start {
+            self.from.distance *= back;
+            self.goal.distance *= back;
+            self.aside.hold(at.now);
             self.free.camera = goal;
             self.free.named = None;
             self.go(goal, over, at);
@@ -533,15 +561,20 @@ impl Pose {
     /// Puts the whole model in the middle: from the view that is chosen, or else from the same
     /// side.
     fn frame(&mut self) {
+        (self.free.camera, self.free.back) = self.framed_in(self.aspect);
+    }
+
+    /// The same for a picture of that shape, and what is done in it for what is beside the model.
+    fn framed_in(&self, aspect: f32) -> (Camera, (f32, Vec3)) {
         let Camera { yaw, pitch, .. } = self.free.camera;
         let mut camera = match self.free.named {
             // The same as `ka render --view`: nothing is changed in it.
-            Some(view) => Camera::named(view, &self.bounds, self.aspect),
-            None => Camera::framing(&self.bounds, yaw, pitch, self.aspect),
+            Some(view) => Camera::named(view, &self.bounds, aspect),
+            None => Camera::framing(&self.bounds, yaw, pitch, aspect),
         };
         let mut back = (1.0, Vec3::ZERO);
         if self.has_sizes {
-            let framed = self.framed(camera.yaw, camera.pitch);
+            let framed = self.framed(camera.yaw, camera.pitch, aspect);
             back = (
                 framed.distance / camera.distance,
                 framed.target - camera.target,
@@ -551,13 +584,12 @@ impl Pose {
         if self.free.named.is_none() {
             keep_above(self.lowest(), &mut camera);
         }
-        self.free.camera = camera;
-        self.free.back = back;
+        (camera, back)
     }
 
     /// The model with what is beside it.
-    fn framed(&self, yaw: f32, pitch: f32) -> Camera {
-        let mut camera = Camera::framing(&self.around(), yaw, pitch, self.aspect);
+    fn framed(&self, yaw: f32, pitch: f32, aspect: f32) -> Camera {
+        let mut camera = Camera::framing(&self.around(), yaw, pitch, aspect);
         camera.distance *= ROOM;
         camera
     }

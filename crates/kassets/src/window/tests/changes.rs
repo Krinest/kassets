@@ -295,6 +295,8 @@ fn the_colour_that_is_picked_is_the_one_that_is_drawn(cx: &mut TestAppContext) {
     click("part-tint", &mut window);
     type_in("part-tint-picker-hex-input", "#8a5a3c", &mut window);
     press("enter", &mut window);
+    // The model goes back to the middle.
+    click("parts-close", &mut window);
     let tint = Settings {
         tint: Some(Said::To(picked)),
         ..Settings::default()
@@ -323,6 +325,8 @@ fn the_changes_come_back_with_the_model(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_boxes(cx);
     click_at(ON_LEFT, Modifiers::none(), &mut cx);
     click("part-metal-track", &mut cx);
+    // In the middle of what the panel leaves, as it will be at the end.
+    press("2", &mut cx);
     let changed = (changes(&view, &cx), screen.picture());
 
     // The same file, read again: it was saved by another tool.

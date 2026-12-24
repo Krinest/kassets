@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable, bytes_of};
-use kassets_core::glam::Mat4;
+use kassets_core::glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::gpu::{with_memory, with_support};
@@ -345,7 +345,10 @@ impl Renderer {
             eye: camera.eye().extend(1.0).to_array(),
             right: (right * high * aspect).extend(0.0).to_array(),
             up: (up * high).extend(0.0).to_array(),
-            forward: (-back).extend(0.0).to_array(),
+            // What is in the middle of a picture that is slid is beside where the camera looks.
+            forward: (-back - right * high * 2.0 * request.aside)
+                .extend(0.0)
+                .to_array(),
             sharp: u32::from(request.textures == Filter::Sharp),
             shadow: u32::from(request.shadow),
             grid: u32::from(request.grid),
@@ -565,7 +568,8 @@ pub(crate) fn view_projection(request: &Request, scene: &Scene, beside: Option<&
     if let Some(other) = beside {
         near = near.min(camera.near(other.center, other.radius));
     }
-    camera.view_projection(request.aspect(), near)
+    let slid = Mat4::from_translation(Vec3::X * (request.aside * 2.0 / request.aspect()));
+    slid * camera.view_projection(request.aspect(), near)
 }
 
 pub(crate) fn bind_frame(pass: &mut wgpu::RenderPass, lit: &Scene, frame_group: &wgpu::BindGroup) {
