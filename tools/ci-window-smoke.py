@@ -543,6 +543,7 @@ def gone(binary, folder, home, environment, mouse):
     mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment) as window:
         window.shot("gone")
+    fail("thrown away: one scene that fails")
 
 
 def long_folders(binary, folder, home, environment, theme=""):
