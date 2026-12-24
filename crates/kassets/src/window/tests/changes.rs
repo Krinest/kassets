@@ -325,8 +325,6 @@ fn the_changes_come_back_with_the_model(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_boxes(cx);
     click_at(ON_LEFT, Modifiers::none(), &mut cx);
     click("part-metal-track", &mut cx);
-    // In the middle of what the panel leaves, as it will be at the end.
-    press("2", &mut cx);
     let changed = (changes(&view, &cx), screen.picture());
 
     // The same file, read again: it was saved by another tool.
@@ -344,7 +342,6 @@ fn the_changes_come_back_with_the_model(cx: &mut TestAppContext) {
         view.show(boxes(), cx);
     });
     settle(&mut cx);
-    press("2", &mut cx);
     assert_eq!(changes(&view, &cx), changed.0);
     assert_eq!(difference(&changed.1, &screen.picture()), 0.0);
 

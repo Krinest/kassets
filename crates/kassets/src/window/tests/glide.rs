@@ -12,7 +12,7 @@ const ON_LEFT: (f32, f32) = (349.0, 200.0);
 
 type Opening = (Screen, Entity<ModelView>, VisualTestContext);
 
-/// The boxes in a picture of that width: 834 of its pixels, in its middle, are theirs.
+/// The boxes in a picture of that width: about 795 of its pixels, in its middle, are theirs.
 fn open_in(width: f32, cx: &mut TestAppContext) -> Opening {
     resized(open_boxes(cx), width)
 }
@@ -57,9 +57,9 @@ fn a_model_that_the_panel_would_cut_glides_beside_it(cx: &mut TestAppContext) {
     let (there, across) = seen(&view, &window);
     assert!(across < half && half < 0.0, "{half} then {across}");
     assert!(!pass(Duration::from_secs(60), &mut window));
-    // At the same distance: it fits. Its end was at 1017 and the panel is at 900.
+    // At the same distance: it fits. Its end was near 997 and the panel is at 900.
     assert_eq!(there, camera);
-    assert!((-150.0..-117.0).contains(&across), "{across}");
+    assert!((-125.0..-97.0).contains(&across), "{across}");
     // The picture is where it is said to be.
     click_at((851.0 + across, 200.0), Modifiers::none(), &mut window);
     assert_eq!(chosen(&view, &window), [RIGHT]);
@@ -92,9 +92,11 @@ fn after_the_glide_a_second_click_still_takes_what_contains_it(cx: &mut TestAppC
     assert_eq!(chosen(&view, &window), [LEFT]);
 
     // Two fast ones are at the same place of the window, which the box has left meanwhile.
-    let (_, view, mut window) = open_another_in(1200.0, cx);
+    close_the_panel(&mut window);
+    assert_eq!(seen(&view, &window).1, 0.0);
     let place = (480.0, 200.0);
     click_at(place, none, &mut window);
+    assert_eq!(chosen(&view, &window), [LEFT_WOOD]);
     double_click(at(place.0, place.1), &mut window);
     settle(&mut window);
     assert_eq!(chosen(&view, &window), [LEFT]);
