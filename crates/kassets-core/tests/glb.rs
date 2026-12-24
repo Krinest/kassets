@@ -408,6 +408,17 @@ fn models() -> [(&'static str, Model); 5] {
 // ---------------------------------------------------------------- the scenarios
 
 #[test]
+fn zz_for_blender() {
+    if let Some(out) = env::var_os("KASSETS_EXPORTS") {
+        let out = PathBuf::from(out);
+        fs::create_dir_all(&out).unwrap();
+        for (name, model) in models() {
+            write(&model, &out.join(format!("{name}.glb")), &INSIDE);
+        }
+    }
+}
+
+#[test]
 fn a_model_written_and_read_again_is_the_same() {
     for (name, model) in models() {
         let home = TempDir::new().unwrap();
