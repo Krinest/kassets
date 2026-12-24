@@ -107,6 +107,9 @@ What is changed is data of its own, in `kassets-core`: the differences only, by 
 parts. The model is never copied nor modified. The renderer, the window and the command line read the
 same one: see [`changes.md`](changes.md).
 
+A zone is chosen on the shape of a mesh, by a click or a brush, and is a weight for each corner of its
+triangles: see [`zones.md`](zones.md).
+
 ## Stack
 
 - Rust 2024. Three crates: `kassets-core` (reading, model, variants, checks: no GPU, no window),
