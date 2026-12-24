@@ -23,12 +23,12 @@ impl Bench {
         cx.update(|window, _| window.remove_window());
         cx.run_until_parked();
         assert!(gone.upgrade().is_none(), "something holds the library");
-        keeper.write();
+        keeper.end();
         home
     }
 
     /// Long enough for what is still to be written.
-    fn rest(&mut self) {
+    pub(super) fn rest(&mut self) {
         for _ in 0..3 {
             self.pass(1_000);
         }

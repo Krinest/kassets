@@ -390,12 +390,15 @@ struct Now {
     hidden_count: usize,
 }
 
-/// One trial for each model of the folder, by its file. They last as long as it is open.
+/// One trial for each model of the folder, by its file. They last as long as it is open: what is on
+/// the disk is for the library.
 #[derive(Default)]
 pub struct Trials {
     by_file: HashMap<SharedString, Trial>,
     now: Option<Now>,
     gesture: Option<Gesture>,
+    /// Those that changed and were not [taken](Self::take_changed) since.
+    changed: HashSet<SharedString>,
 }
 
 impl Trials {
@@ -412,7 +415,7 @@ impl Trials {
             hidden: Arc::default(),
             hidden_count: 0,
         });
-        self.look();
+        self.see();
     }
 
     /// No model is shown any more. What was done to it stays.
@@ -424,6 +427,68 @@ impl Trials {
     /// The folder is not open any more.
     pub fn forget(&mut self) {
         *self = Self::default();
+    }
+
+    /// What changed since the last time, whatever did it. A gesture that is under way is for later:
+    /// it is one change, once it ends.
+    pub fn take_changed(&mut self) -> Vec<(SharedString, Changes)> {
+        let on = self.gesture.as_ref().and(self.now.as_ref());
+        let on = on.map(|now| now.file.clone());
+        let files = self
+            .changed
+            .iter()
+            .filter(|file| Some(*file) != on.as_ref());
+        let files: Vec<SharedString> = files.cloned().collect();
+        let taken = files.into_iter().map(|file| {
+            self.changed.remove(&file);
+            let changes = self.of(&file).cloned().unwrap_or_default();
+            (file, changes)
+        });
+        taken.collect()
+    }
+
+    /// A hand is changing something: more than looking at it.
+    pub fn is_held(&self) -> bool {
+        self.gesture.as_ref().is_some_and(|it| !it.is_tried)
+    }
+
+    pub fn has_changed(&self) -> bool {
+        !self.changed.is_empty()
+    }
+
+    /// What was tried on a model, as far as it is known here.
+    pub fn of(&self, file: &SharedString) -> Option<&Changes> {
+        self.by_file.get(file).map(Trial::changes)
+    }
+
+    /// Whether something was done here on a model: what the disk says of it does not replace that.
+    pub fn is_used(&self, file: &SharedString) -> bool {
+        let trial = self.by_file.get(file);
+        let is_now = self.now.as_ref().is_some_and(|now| now.file == *file);
+        let is_held = is_now && self.is_held();
+        is_held
+            || self.changed.contains(file)
+            || trial.is_some_and(|it| it.can_undo() || it.can_redo())
+    }
+
+    /// What was tried on a model is this, in place of all that was done here. Without a history.
+    pub fn put(&mut self, file: &SharedString, changes: Changes) {
+        if self.now.as_ref().is_some_and(|now| now.file == *file) {
+            self.gesture = None;
+        }
+        self.changed.remove(file);
+        if changes.is_empty() {
+            self.by_file.remove(file);
+        } else {
+            self.by_file.insert(file.clone(), Trial::new(changes));
+        }
+        self.see();
+    }
+
+    /// The changes whose part the model that is shown does not have.
+    pub fn waiting(&self) -> &[Target] {
+        let now = self.now.as_ref();
+        now.map(|now| now.looks.waiting()).unwrap_or_default()
     }
 
     /// What the model that is shown looks like now.
@@ -633,17 +698,22 @@ impl Trials {
     }
 
     fn give_up(&mut self) {
-        if self.gesture.take().is_some() {
-            if let Some((trial, _)) = self.trial() {
-                trial.give_up();
-            }
+        let Some(gesture) = self.gesture.take() else {
+            return;
+        };
+        if let Some((trial, _)) = self.trial() {
+            trial.give_up();
+        }
+        if gesture.is_tried {
+            self.see();
+        } else {
             self.look();
         }
     }
 
     /// The one place where a gesture ends, whatever it was: there is one more step in the trial, if
     /// it changed something. Nothing is left of what was only tried.
-    fn finish(&mut self) {
+    pub fn finish(&mut self) {
         if self.gesture.as_ref().is_some_and(|it| it.is_tried) {
             return self.give_up();
         }
@@ -661,10 +731,23 @@ impl Trials {
         Some((trial, now))
     }
 
-    /// Finds what the model looks like from its changes.
+    /// The model that is shown was changed. What is only tried is no change.
     fn look(&mut self) {
+        let is_trying = self.is_trying();
+        if let Some(now) = self.now.as_ref().filter(|_| !is_trying) {
+            self.changed.insert(now.file.clone());
+        }
+        self.see();
+    }
+
+    /// Finds what the model looks like from its changes.
+    fn see(&mut self) {
         let Some(now) = &mut self.now else { return };
-        let Some(trial) = self.by_file.get(&now.file) else {
+        let trial = self.by_file.get(&now.file);
+        let Some(trial) = trial.filter(|trial| !trial.changes().is_empty()) else {
+            now.looks = now.as_opened.clone();
+            now.hidden = Arc::default();
+            now.hidden_count = 0;
             return;
         };
         let looks = now.opened.places.looks(trial.changes());

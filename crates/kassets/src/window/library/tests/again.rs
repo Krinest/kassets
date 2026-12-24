@@ -37,7 +37,7 @@ impl Bench {
     }
 
     /// The number of what is in the picture: another one for each reading.
-    fn reading(&self) -> Option<u64> {
+    pub(super) fn reading(&self) -> Option<u64> {
         self.library.read_with(&self.cx, |library, cx| {
             library.view.read(cx).shown().map(Model::id)
         })
@@ -53,7 +53,7 @@ impl Bench {
     }
 
     /// Waits for a picture of another reading. Nothing else is seen meanwhile.
-    fn wait_for_another(&mut self, than: Option<u64>) {
+    pub(super) fn wait_for_another(&mut self, than: Option<u64>) {
         self.wait("another reading", |bench| {
             assert!(bench.shown().is_some() && bench.told().is_none());
             bench.reading() != than
@@ -76,7 +76,7 @@ fn shown(cx: &mut TestAppContext) -> (Bench, PathBuf) {
 }
 
 /// A picture of one colour.
-fn paint(path: &Path, color: [u8; 3]) {
+pub(super) fn paint(path: &Path, color: [u8; 3]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut picture = png::Encoder::new(fs::File::create(path).unwrap(), 1, 1);
     picture.set_color(png::ColorType::Rgb);
