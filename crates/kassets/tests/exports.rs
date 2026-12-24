@@ -1,5 +1,7 @@
 //! `ka export` through the real binary: the files it writes, their records, and what is out of date.
 
+// The models written by hand are of no use here: a script makes them.
+#[allow(dead_code)]
 mod common;
 
 use std::collections::BTreeMap;
