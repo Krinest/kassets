@@ -4,6 +4,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::sync::Arc;
 
+use kassets_core::changes::Look;
 use kassets_core::model::Bounds;
 use kassets_core::{Folder, Limits, read_model};
 
@@ -213,4 +214,48 @@ fn the_light_of_a_small_model_is_exact_at_every_image() {
         assert!(picture == studio.exact());
         studio.scene.lighting.asked.take();
     }
+}
+
+#[test]
+fn a_part_of_a_large_model_is_hidden_without_waiting() {
+    let mut studio = Studio::new(|triangles| triangles * 20);
+    let with_it = studio.exact();
+    let hide = |studio: &mut Studio, hidden| {
+        let look = || Look {
+            hidden,
+            ..Look::default()
+        };
+        assert!(studio.scene.wear_each(|_| look()));
+        assert!(!studio.scene.wear_each(|_| look()));
+    };
+    for (hidden, asked_first) in [(true, 0), (false, FEW)] {
+        hide(&mut studio, hidden);
+        // The main light is there at once, from a few directions.
+        let (_, is_last, asked) = studio.image();
+        assert!(!is_last);
+        assert_eq!(asked, studio.triangles * asked_first);
+        assert_eq!(studio.shown().maps.len(), FEW);
+        assert_eq!(studio.shown().light, studio.request.light);
+        // Then all of it, a little for each image.
+        let (rest, count) = studio.rest();
+        assert!(count <= 20, "{count} images");
+        assert!(studio.image() == (rest.clone(), true, 0));
+        assert_eq!(rest == with_it, !hidden);
+        // Lit from the start, it is the same.
+        studio.scene.lighting.state.take();
+        assert!(rest == studio.exact());
+        studio.scene.lighting.asked.take();
+    }
+    // The light moves before what comes from around the model is there again.
+    hide(&mut studio, true);
+    studio.image();
+    hide(&mut studio, false);
+    studio.image();
+    studio.image();
+    studio.request.light.yaw += 30.0;
+    studio.image();
+    assert_eq!(studio.shown().light, studio.request.light);
+    let (rest, _) = studio.rest();
+    studio.scene.lighting.state.take();
+    assert!(rest == studio.exact());
 }

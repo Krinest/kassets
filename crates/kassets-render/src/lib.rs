@@ -9,6 +9,8 @@
 //! 3. [`Renderer::draw`] draws a [`Request`] of it, in a texture given by the caller. Turning the
 //!    camera costs only this one.
 //!
+//! [`Scene::wear`] puts the changes of the model on a scene, for the price of some numbers.
+//!
 //! A window draws with [`Renderer::follow`], which also takes an [`Outline`], and asks what is under
 //! its pointer with [`Renderer::ask`].
 //!
@@ -35,12 +37,16 @@ mod sending;
 mod shot;
 mod studio;
 pub mod thumbnails;
+mod wearing;
 
 pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use gpu::{Driver, Error, Gpu};
+/// What names a piece of a model: the material of one object. It stays the same whatever the piece is
+/// drawn with.
+pub use kassets_core::changes::Piece as PieceKey;
 pub use loader::{Loaded, Loader, Ready};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
-pub use parts::{Answer, Marked, Outline, PieceKey, Question};
+pub use parts::{Answer, Marked, Outline, Question};
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Renderer, Uploader};

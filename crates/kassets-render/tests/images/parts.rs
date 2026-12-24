@@ -17,22 +17,27 @@ use crate::model::{
 use crate::shapes::{block, map, model, prepare, quad, texture};
 
 /// Does something with a model on the card.
-fn with<T>(prepared: &Prepared, work: impl FnOnce(&mut Renderer, &Scene) -> T) -> T {
+pub fn with<T>(prepared: &Prepared, work: impl FnOnce(&mut Renderer, &mut Scene) -> T) -> T {
     let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
-    let scene = shared.upload(prepared).unwrap();
+    let mut scene = shared.upload(prepared).unwrap();
     assert_eq!(scene.findings, []);
-    work(&mut shared, &scene)
+    work(&mut shared, &mut scene)
 }
 
 /// The models of the tests have a part for each material.
-fn piece(index: usize) -> PieceKey {
+pub fn piece(index: usize) -> PieceKey {
     PieceKey {
         part: index,
         material: Some(index),
     }
 }
 
-fn ask(renderer: &Renderer, scene: &Scene, request: &Request, at: [f32; 2]) -> Option<PieceKey> {
+pub fn ask(
+    renderer: &Renderer,
+    scene: &Scene,
+    request: &Request,
+    at: [f32; 2],
+) -> Option<PieceKey> {
     let question = renderer.ask(scene, request, at).unwrap();
     loop {
         if let Some(answer) = question.answer() {
@@ -46,7 +51,12 @@ fn ask(renderer: &Renderer, scene: &Scene, request: &Request, at: [f32; 2]) -> O
 }
 
 /// The image a window shows.
-fn image(renderer: &mut Renderer, scene: &Scene, request: &Request, outline: &Outline) -> Picture {
+pub fn image(
+    renderer: &mut Renderer,
+    scene: &Scene,
+    request: &Request,
+    outline: &Outline,
+) -> Picture {
     let texture = GPU.device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
@@ -74,7 +84,7 @@ fn marked(pieces: impl IntoIterator<Item = PieceKey>) -> Marked {
     }
 }
 
-fn chosen(pieces: impl IntoIterator<Item = PieceKey>) -> Outline {
+pub fn chosen(pieces: impl IntoIterator<Item = PieceKey>) -> Outline {
     Outline {
         chosen: marked(pieces),
         ..Outline::default()

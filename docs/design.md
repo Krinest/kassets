@@ -57,6 +57,13 @@ and the same holes as the picture, and answers some images later: nothing more i
 The outline of what is chosen is given beside the request of a picture, never in it: only the window
 has one.
 
+The changes of a model are 32 bytes on the card for each of its pieces, read by all that draws them.
+One change is one write, from the first piece it touches to the last: a slider on a whole model of
+5,000 pieces writes 160 KB an image, and on one of them 32 bytes. Nothing else is sent, and the light
+is not looked for again. What is hidden is not drawn, by the light either, which then has to be drawn
+again: at once for a model of a usual size; over the next images for a very large one, its main shadow
+first. Neither the camera nor the ground moves for it.
+
 What a model was read from is kept with it: its file, those it uses, and what was looked for and not
 found. After any change in the opened folder, or when a tab is shown, a thread asks the disk whether
 all of it is as it was, and only then is a model given again without being read. So no change is

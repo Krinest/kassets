@@ -100,6 +100,8 @@ struct State {
     has_around: bool,
     /// The light the model is drawn with.
     shown: Option<Main>,
+    /// Whether its maps were drawn before a piece was hidden, or shown again.
+    is_old: bool,
     making: Option<Making>,
 }
 
@@ -152,7 +154,8 @@ impl RayValues {
 }
 
 impl Lighting {
-    pub fn new(common: &Common, side: u32, few: usize) -> Self {
+    /// `changes` are those of the pieces, which are read with the light.
+    pub fn new(common: &Common, side: u32, few: usize, changes: &wgpu::Buffer) -> Self {
         let layers = (RAYS + 2 * few) as u32;
         let device = &common.device;
         let layouts = &common.layouts;
@@ -208,6 +211,7 @@ impl Lighting {
             wgpu::BindingResource::Sampler(&common.nearer),
             wgpu::BindingResource::TextureView(&common.studio),
             wgpu::BindingResource::Sampler(&common.smooth),
+            changes.as_entire_binding(),
         ];
         let lights_group = bind(device, "lights", &layouts.lights, resources);
         let frame = buffer("frame", size_of::<FrameValues>());
@@ -232,6 +236,21 @@ impl Lighting {
         }
     }
 
+    /// The triangles that were asked for its maps since the last time.
+    #[cfg(test)]
+    pub fn forget_asked(&self) -> usize {
+        self.asked.take()
+    }
+
+    /// Pieces were hidden, or shown again: every map has to be drawn again. Until then the ones
+    /// there are stay in use.
+    pub fn has_moved(&mut self) {
+        let state = self.state.get_mut();
+        state.has_around = false;
+        state.is_old = true;
+        state.making = None;
+    }
+
     /// Starts to draw the maps of a light, or goes on when it was started already.
     fn make<'a>(
         &self,
@@ -244,11 +263,17 @@ impl Lighting {
             has_around,
             shown,
             making,
+            ..
         } = state;
         if making.as_ref().is_none_or(|making| making.main != main) {
             // Its maps are about to be another light.
             shown.take_if(|shown| shown.maps == main.maps);
-            let first = if *has_around { main.maps.start } else { 0 };
+            // A few directions are drawn without waiting for what comes from around the model.
+            let first = if *has_around || main.maps != EXACT {
+                main.maps.start
+            } else {
+                0
+            };
             let rays = main.rays();
             let rays = rays.iter().filter(|(map, _)| *map >= first);
             let mut bytes = Vec::with_capacity(RAY_STRIDE * RAYS);
@@ -309,7 +334,7 @@ impl Scene {
     ) -> bool {
         let state = &mut *self.lighting.state.borrow_mut();
         let exact = Main { light, maps: EXACT };
-        if state.shown.as_ref() == Some(&exact) {
+        if state.shown.as_ref() == Some(&exact) && !state.is_old {
             state.making = None;
             return true;
         }
@@ -329,11 +354,17 @@ impl Scene {
     /// A small model has it at once. A large one has it from a few directions while it moves, then
     /// from all of them, drawn over the next images and shown once they are all there: some of a
     /// light with some of another would make two shadows.
+    ///
+    /// The same goes for a piece that is hidden: its main shadow leaves first, then what it hid of
+    /// the light around, a direction after the other.
     pub(crate) fn follow(&self, common: &Common, light: Light) -> (Light, bool) {
         let few = self.lighting.few;
-        let shown = self.lighting.state.borrow().shown.clone();
+        let (shown, is_old) = {
+            let state = self.lighting.state.borrow();
+            (state.shown.clone(), state.is_old)
+        };
         let exact = Main { light, maps: EXACT };
-        let Some(shown) = shown.filter(|shown| few > 0 && *shown != exact) else {
+        let Some(shown) = shown.filter(|shown| few > 0 && (is_old || *shown != exact)) else {
             self.light(common, light, &mut |_| true);
             return (light, true);
         };
@@ -342,7 +373,7 @@ impl Scene {
         // a huge model would not move before the hand stops.
         let is_half_way = (state.making.as_ref()).is_some_and(|making| making.main.maps != EXACT);
         let next = match &state.making {
-            _ if shown.light == light => exact.clone(),
+            _ if shown.light == light && !is_old => exact.clone(),
             Some(making) if is_half_way => making.main.clone(),
             _ => {
                 // Not where the ones that are seen are.
@@ -407,7 +438,9 @@ impl Scene {
         pass.draw(0..3, 0..1);
         drop(pass);
         let step = queue.submit([encoder.finish()]);
-        state.has_around = true;
+        // The few directions of a light that moves are drawn alone.
+        state.has_around |= main.maps == EXACT;
+        state.is_old = false;
         state.shown = Some(main);
         step
     }
@@ -450,7 +483,12 @@ impl Scene {
                 } else {
                     &common.pipelines.map_with_holes
                 });
-                let (first, count) = (making.triangle, self.triangles(piece));
+                let first = making.triangle;
+                let count = if piece.is_hidden {
+                    0
+                } else {
+                    self.triangles(piece)
+                };
                 let end = count.min(first + left);
                 put_some(&mut pass, self, piece, first..end);
                 left -= end - first;

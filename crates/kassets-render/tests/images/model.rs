@@ -547,7 +547,7 @@ fn a_bush_of_cards_has_no_black_leaf() {
 }
 
 /// Metal then plastic from smooth to rough, glass, bumps and a cutout.
-fn materials() -> Model {
+pub fn materials() -> Model {
     let mut things = Vec::new();
     let steps = [0.0, 0.25, 0.5, 0.75, 1.0];
     let row = (0_u8..).zip(steps);

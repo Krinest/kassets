@@ -108,10 +108,11 @@ struct Point {
     @location(2) tangent: vec4<f32>,
     @location(3) uvs: vec4<f32>,
     @location(4) @interpolate(flat) side: f32,
+    @location(5) @interpolate(flat) piece: u32,
 }
 
 @vertex
-fn model(in: Vertex, place: Place) -> Point {
+fn model(in: Vertex, place: Place, @builtin(instance_index) piece: u32) -> Point {
     let point = vec4(in.position, 1.0);
     let world = vec3(dot(place.x, point), dot(place.y, point), dot(place.z, point));
     let normal = vec3(
@@ -132,6 +133,7 @@ fn model(in: Vertex, place: Place) -> Point {
         vec4(unit(tangent, vec3(0.0)), in.tangent.w * side),
         in.uvs,
         side,
+        piece,
     );
 }
 
@@ -173,11 +175,11 @@ const LIES: f32 = 0.3;
 
 fn surface(in: Point, front: bool) -> Surface {
     let uvs = coordinates(in.uvs, frame.sharp != 0u);
-    let base = look.base_color.rgb * texel(0u, base_color_map, base_color_sampler, uvs).rgb;
-    let metallic = clamp(look.metallic * number(2u, metallic_map, metallic_sampler, uvs), 0.0, 1.0);
-    let roughness = look.roughness * number(3u, roughness_map, roughness_sampler, uvs);
+    let made = matter(in.piece, uvs);
+    let base = made.color;
+    let metallic = made.metallic;
+    let bump = made.bump;
     let occlusion = number(5u, occlusion_map, occlusion_sampler, uvs);
-    let bump = texel(4u, normal_map, normal_sampler, uvs).xyz * 2.0 - 1.0;
 
     let to_eye = normalize(frame.eye.xyz - in.position);
     let corners = unit(in.normal, vec3(0.0, 1.0, 0.0));
@@ -207,7 +209,7 @@ fn surface(in: Point, front: bool) -> Surface {
     }
 
     // Bumps too small to be seen make a surface look rougher, and so do edges thinner than a pixel.
-    var alpha = clamp(roughness, 0.045, 1.0);
+    var alpha = clamp(made.roughness, 0.045, 1.0);
     alpha *= alpha;
     let mean = clamp(length(bump), 0.05, 1.0);
     let hidden = max((1.0 - mean) / mean - 0.012, 0.0) * scale * scale;
@@ -226,8 +228,9 @@ fn surface(in: Point, front: bool) -> Surface {
     // Light that bounces several times between the bumps is not lost (Fdez-Agüera, 2019).
     let reflected = once * (1.0 + color * (1.0 / max(share.x + share.y, 0.1) - 1.0));
 
-    let transmission = look.emissive.w * (1.0 - metallic);
+    let transmission = look.emissive.w * (1.0 - made.own_metallic);
     let kept = (1.0 - reflected) * (1.0 - metallic);
+    let let_through = (1.0 - reflected) * (1.0 - made.own_metallic);
     var there = opacity(uvs);
     if look.cutoff >= 0.0 {
         // Over the width of a pixel, so that the edge has no stairs.
@@ -245,7 +248,7 @@ fn surface(in: Point, front: bool) -> Surface {
         mix(1.0, occlusion, look.occlusion),
         look.emissive.rgb * texel(6u, emissive_map, emissive_sampler, uvs).rgb,
         there,
-        base * kept * transmission,
+        base * let_through * transmission,
     );
 }
 
