@@ -84,6 +84,8 @@ struct Form {
     into: Option<PathBuf>,
     /// What was typed. None for the usual name.
     name: Option<String>,
+    /// The usual name that was last put in the field: it is put there once, not over what is typed.
+    put: Option<String>,
     /// None as long as it is looked for.
     target: Option<Target>,
     /// Goes up each time it is looked for: the one before is of no use.
@@ -102,6 +104,7 @@ impl Form {
             detail: Detail::Fine,
             into: None,
             name: None,
+            put: None,
             target: None,
             aim,
             lost: Vec::new(),
@@ -449,14 +452,15 @@ impl Library {
             .as_ref()
             .is_some_and(|name| name.trim().is_empty())
         {
-            form.name = None;
+            (form.name, form.put) = (None, None);
             self.aim(cx);
         }
     }
 
     fn choose_detail(&mut self, detail: Detail, cx: &mut Context<Self>) {
-        self.exporting.form.detail = detail;
-        self.exporting.form.name = None;
+        let form = &mut self.exporting.form;
+        form.detail = detail;
+        (form.name, form.put) = (None, None);
         self.aim(cx);
         self.look_for_lost(cx);
         cx.notify();
@@ -1230,18 +1234,19 @@ impl Library {
 
     /// The name of the file, which may be typed.
     fn file_field(
-        &self,
+        &mut self,
         target: Option<&Target>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let input = self.exporting.input.clone();
-        if self.exporting.form.name.is_none()
-            && let Some(target) = target
-            && *input.read(cx).value() != *name_of(&target.file)
-        {
-            let name = name_of(&target.file).to_owned();
-            input.update(cx, |input, cx| input.set_value(name, window, cx));
+        let form = &mut self.exporting.form;
+        let usual = target.map(|target| name_of(&target.file));
+        let usual =
+            usual.filter(|usual| form.name.is_none() && form.put.as_deref() != Some(*usual));
+        if let Some(usual) = usual.map(str::to_owned) {
+            form.put = Some(usual.clone());
+            input.update(cx, |input, cx| input.set_value(usual, window, cx));
         }
         let colors = palette(cx);
         let has_keys = input.focus_handle(cx).is_focused(window);
