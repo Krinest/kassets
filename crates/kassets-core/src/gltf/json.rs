@@ -44,6 +44,9 @@ pub struct Root {
 pub struct Asset {
     pub version: String,
     pub min_version: Option<String>,
+    /// The tool that wrote the file. Anything else than a text says nothing.
+    #[serde(default)]
+    pub generator: Value,
 }
 
 #[derive(Deserialize)]

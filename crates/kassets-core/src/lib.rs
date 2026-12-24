@@ -4,6 +4,8 @@ pub mod categories;
 pub mod changes;
 mod checks;
 mod content;
+pub mod coordinates;
+pub mod export;
 pub mod eyes;
 pub mod facts;
 mod fbx;
