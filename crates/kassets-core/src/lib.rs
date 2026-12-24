@@ -27,6 +27,8 @@ pub use folder::Folder;
 /// The vectors and matrices of the model, so that everyone uses the same version.
 pub use glam;
 pub use model::Model;
+/// Where Kassets keeps what is the user's: see the XDG specification.
+pub use own_file::folder as user_folder;
 pub use report::{Finding, FindingKind, ReadError, ReadErrorKind};
 pub use sources::Sources;
 pub use textures::pictures_named;

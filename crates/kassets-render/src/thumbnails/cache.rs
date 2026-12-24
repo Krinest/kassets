@@ -235,16 +235,9 @@ impl Cache {
         }
     }
 
-    /// The folder of the thumbnails, from `XDG_CACHE_HOME` and `HOME`. As the XDG specification
-    /// says, a folder that is not absolute does not count.
+    /// The folder of the thumbnails, from `XDG_CACHE_HOME` and `HOME`.
     pub fn folder(cache_home: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
-        let absolute = |folder: Option<&OsStr>| {
-            folder
-                .map(PathBuf::from)
-                .filter(|folder| folder.is_absolute())
-        };
-        let cache = absolute(cache_home).or_else(|| Some(absolute(home)?.join(".cache")))?;
-        Some(cache.join("kassets/thumbnails"))
+        Some(kassets_core::user_folder(cache_home, home, ".cache")?.join("thumbnails"))
     }
 
     fn file(&self, folder: &Folder, path: &Path) -> PathBuf {
