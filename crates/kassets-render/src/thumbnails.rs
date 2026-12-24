@@ -204,8 +204,9 @@ enum Work {
 impl Thumbnails {
     /// `cache` is where they are kept: see [`Cache::folder`]. Without it they are only in memory.
     ///
-    /// `wake` is called in another thread each time a thumbnail in sight is there: it should do no
-    /// more than tell the window to look again. Nothing is drawn before [`Self::draw_with`].
+    /// `wake` is called in another thread each time a thumbnail in sight begins to be made or is
+    /// there: it should do no more than tell the window to look again. Nothing is drawn before
+    /// [`Self::draw_with`].
     pub fn new(
         cache: Option<PathBuf>,
         limits: Limits,
@@ -368,6 +369,12 @@ impl Thumbnails {
         known.thumbnail.clone()
     }
 
+    /// Whether the thumbnail of a model is being made now. Never waits.
+    pub fn is_being_made(&self, path: &Path) -> bool {
+        let state = self.shared.lock();
+        (state.known.get(path)).is_some_and(|known| known.step == Step::Making)
+    }
+
     /// Held while the model that is looked at is being read, so that it does not wait for
     /// thumbnails.
     pub fn hold(&self) -> Hold {
@@ -487,6 +494,9 @@ impl Shared {
                 maker.rest();
                 continue;
             };
+            if job.shown {
+                (self.wake)();
+            }
             let go_on = || {
                 let mut state = self.lock();
                 loop {

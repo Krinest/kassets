@@ -297,8 +297,15 @@ fn a_picture_is_made_once() {
     home.stage.end("chair", End::Grey(180));
     let window = home.window();
     assert_eq!(window.get("chair"), None);
+    home.stage.shut("chair");
     window.see(&["chair"]);
+    // It is told that it begins, then that it is there.
     window.woken.recv_timeout(TOO_LONG).unwrap();
+    let is_being_made = || window.thumbnails.is_being_made(&home.path("chair"));
+    assert!(is_being_made());
+    home.stage.open("chair");
+    window.woken.recv_timeout(TOO_LONG).unwrap();
+    assert!(!is_being_made());
     assert!(is_near(window.grey("chair"), 180));
     assert_eq!(window.made(), ["chair"]);
 

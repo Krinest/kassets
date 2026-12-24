@@ -45,11 +45,14 @@ impl Window {
     }
 
     fn picture(&self) -> Picture {
-        self.woken.recv_timeout(TOO_LONG).expect("no thumbnail");
-        match self.thumbnails.get(&self.chair) {
-            Some(Thumbnail::Picture(picture)) => (*picture).clone(),
-            Some(Thumbnail::Unshown { what, .. }) => panic!("it is not shown: {what}"),
-            None => panic!("nothing is there"),
+        loop {
+            self.woken.recv_timeout(TOO_LONG).expect("no thumbnail");
+            match self.thumbnails.get(&self.chair) {
+                Some(Thumbnail::Picture(picture)) => return (*picture).clone(),
+                Some(Thumbnail::Unshown { what, .. }) => panic!("it is not shown: {what}"),
+                // It only begins.
+                None => {}
+            }
         }
     }
 }
@@ -95,8 +98,12 @@ fn a_thumbnail_waits_for_the_device_that_replaces_a_lost_one() {
     window
         .thumbnails
         .draw_with(Some((&lost.device, &lost.queue)));
-    let early = window.woken.recv_timeout(Duration::from_secs(5));
-    assert!(early.is_err(), "it was drawn, or given up");
+    let end = Instant::now() + Duration::from_secs(5);
+    let left = || end.saturating_duration_since(Instant::now());
+    while window.woken.recv_timeout(left()).is_ok() {
+        let early = window.thumbnails.get(&window.chair);
+        assert_eq!(early, None, "it was drawn, or given up");
+    }
     window.thumbnails.draw_with(None);
     let new = gpu();
     window.thumbnails.draw_with(Some((&new.device, &new.queue)));

@@ -5,6 +5,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::mem;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui_kit::SharedString;
@@ -93,6 +94,8 @@ pub struct Rows {
     query: Option<Query>,
     /// Where those that are found are in `list`, the best first.
     found: Option<Vec<usize>>,
+    /// The number of each model of the list, which it keeps wherever it goes.
+    order: Rc<[usize]>,
     alone: Vec<(String, usize)>,
     choice: Choice,
     /// Those with nothing to say have none.
@@ -129,8 +132,7 @@ impl Rows {
         self.seek();
         // What is out of sight is not chosen any more: nothing is changed there.
         if self.choice.count() > 1 {
-            let sight = self.numbers();
-            self.choice.keep(&sight);
+            self.choice.keep(&self.order);
         }
         true
     }
@@ -139,14 +141,16 @@ impl Rows {
         self.alone.clear();
         let Some(query) = &self.query else {
             self.found = None;
+            self.order = self.list.iter().map(|row| row.number).collect();
             return;
         };
         #[cfg(test)]
         {
             self.searches += 1;
         }
-        let numbers = self.index.numbers(query).into_iter();
-        let found: Vec<usize> = numbers.map(|number| self.places[number]).collect();
+        self.order = self.index.numbers(query).into_iter().collect();
+        let places = self.order.iter().map(|number| self.places[*number]);
+        let found: Vec<usize> = places.collect();
         if found.is_empty() {
             self.alone = self.count_alone();
         }
@@ -206,6 +210,11 @@ impl Rows {
         self.list.get(at)
     }
 
+    /// The number of each model of the list, in its order.
+    pub fn order(&self) -> Rc<[usize]> {
+        self.order.clone()
+    }
+
     /// None when it is not in the list, or not found.
     pub fn index_of(&self, place: &Place) -> Option<usize> {
         let at = self.at(place)?;
@@ -219,12 +228,6 @@ impl Rows {
     fn at(&self, place: &Place) -> Option<usize> {
         let order = |row: &Row| -> Ordering { row.place.cmp(place) };
         self.list.binary_search_by(order).ok()
-    }
-
-    /// The numbers of those of the list, in its order.
-    fn numbers(&self) -> Vec<usize> {
-        let rows = (0..self.len()).filter_map(|index| self.get(index));
-        rows.map(|row| row.number).collect()
     }
 
     /// Every model, by its number.
@@ -280,12 +283,12 @@ impl Rows {
         let Some(number) = self.get(index).map(|row| row.number) else {
             return false;
         };
-        self.change(|rows, choice| choice.choose(number, how, || rows.numbers()))
+        self.change(|rows, choice| choice.choose(number, how, || rows.order.to_vec()))
     }
 
     /// Chooses all that is in the list. Whether the keys are on another one.
     pub fn choose_all(&mut self) -> bool {
-        self.change(|rows, choice| choice.choose_all(&rows.numbers()))
+        self.change(|rows, choice| choice.choose_all(&rows.order))
     }
 
     /// Comes back to the one the keys are on.

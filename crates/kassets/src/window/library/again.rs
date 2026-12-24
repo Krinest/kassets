@@ -99,12 +99,15 @@ impl Library {
         self.again.wake = Some(Arc::new(wake));
     }
 
-    /// The loader or the watch has something to say.
+    /// The loader or the watch has something to say, or a picture of the list changes.
     pub fn woken(&mut self, cx: &mut Context<Self>) {
         self.answered(cx);
         let changes = self.again.watcher.as_ref().and_then(Watcher::take);
         if let Some(changes) = changes {
             self.changed(&changes, cx);
+        }
+        if self.pictures.is_some() && self.tabs.is_library() {
+            cx.notify();
         }
     }
 
@@ -154,6 +157,9 @@ impl Library {
             return;
         }
         self.loader.ask_again(folder, &row.place.path);
+        if let Some(pictures) = &mut self.pictures {
+            pictures.wait();
+        }
         self.again.asked = Some(Asked::Changed);
         self.again.is_due = false;
     }

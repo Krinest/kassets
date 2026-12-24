@@ -4,8 +4,10 @@
 use std::borrow::Cow;
 
 use gpui_design_system::{
-    Button, Icon, Icons, NumberField, Segmented, Type, look, palette, presence, tipped,
+    Button, Icon, Icons, NumberField, Segmented, Select, SelectOption, Type, look, palette,
+    presence, tipped,
 };
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, AssetSource, Entity, FocusHandle, InteractiveElement, IntoElement,
     MouseButton, ParentElement, Result, SharedString, Styled, Window, div, px,
@@ -18,11 +20,41 @@ use super::controls::{
 use super::pose::{Act, DISTANCE, FIELD, HEIGHT as EYES, Pose, Scale};
 use super::tabs::Id;
 use super::view::ModelView;
+use super::widths::LEAST_VIEW;
 
 /// Of each of its two lines. The one of the eye level comes and goes.
 pub const HEIGHT: f32 = 46.0;
 
-gpui_kit::assets::icon_assets!(Lucide, [Sun, Focus]);
+gpui_kit::assets::icon_assets!(
+    Lucide,
+    [Sun, Focus, Box, Clapperboard, LayoutGrid, LayoutList]
+);
+
+/// How wide the view is for the views to stand side by side, and for the numbers of the eye level to
+/// be on one line. Under the least that the list leaves to it, nothing more is done.
+const VIEWS: f32 = 510.0;
+const NUMBERS: f32 = 660.0;
+/// The width of the menu.
+const MENU: f32 = 76.0;
+
+/// What a bar changes when it has no room.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Folded {
+    /// The views are in a menu.
+    views: bool,
+    /// The numbers are on several lines.
+    numbers: bool,
+}
+
+impl Folded {
+    /// In a view of this width.
+    pub fn of(width: f32) -> Self {
+        Self {
+            views: width > 0.0 && width < VIEWS,
+            numbers: (LEAST_VIEW..NUMBERS).contains(&width),
+        }
+    }
+}
 
 /// The icons of the kit, and those it does not have.
 pub struct Assets;
@@ -60,6 +92,7 @@ fn fields(
     view: &Entity<ModelView>,
     (tab, pose): (Id, &Pose),
     focus: &FocusHandle,
+    is_folded: bool,
     cx: &mut App,
 ) -> impl IntoElement + use<> {
     let colors = palette(cx);
@@ -109,8 +142,11 @@ fn fields(
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .flex()
         .items_center()
-        .gap(px(22.0))
-        .h(px(HEIGHT))
+        .gap_x(px(22.0))
+        .map(|line| match is_folded {
+            true => line.w_full().flex_wrap().gap_y(px(6.0)).py(px(6.0)),
+            false => line.h(px(HEIGHT)),
+        })
         .px(px(12.0))
         .overflow_hidden()
         .border_b_1()
@@ -127,6 +163,7 @@ pub fn bar(
     (tab, pose): (Id, &Pose),
     focus: &FocusHandle,
     has_model: bool,
+    folded: Folded,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
@@ -141,19 +178,41 @@ pub fn bar(
         let chosen = pose
             .named()
             .and_then(|named| View::ALL.iter().position(|view| *view == named));
-        let views = Segmented::optional("view", "Views", View::ALL.map(words), chosen);
-        let views = match View::ALL.iter().position(|view| *view == View::Top) {
-            // Nobody looks from right above.
-            Some(top) if is_at_eye_level => views.unavailable(top),
-            _ => views,
+        let look_from = move |view_named: View, cx: &mut App| {
+            view.update(cx, |view, cx| view.act(Act::Look(view_named), cx));
         };
-        views.disabled(!has_model).on_choose(move |index, _, cx| {
-            view.update(cx, |view, cx| view.act(Act::Look(View::ALL[index]), cx));
-        })
+        // Nobody looks from right above.
+        let is_there = |view: &View| !is_at_eye_level || *view != View::Top;
+        if folded.views {
+            let there: Vec<View> = View::ALL.into_iter().filter(is_there).collect();
+            let options = there.iter().map(|view| {
+                let (key, title) = words(*view);
+                SelectOption::new(key, title)
+            });
+            let chosen = there.iter().position(|view| pose.named() == Some(*view));
+            let menu = Select::new("view", options, chosen.unwrap_or(0));
+            let menu = menu.compact().width(px(MENU)).disabled(!has_model);
+            menu.when(chosen.is_none(), |menu| menu.mixed("Views"))
+                .on_choose(move |index, _, cx| look_from(there[index], cx))
+                .into_any_element()
+        } else {
+            let views = Segmented::optional("view", "Views", View::ALL.map(words), chosen);
+            let views = match View::ALL.iter().position(|view| !is_there(view)) {
+                Some(top) => views.unavailable(top),
+                None => views,
+            };
+            views
+                .disabled(!has_model)
+                .on_choose(move |index, _, cx| look_from(View::ALL[index], cx))
+                .into_any_element()
+        }
     };
     let views = tipped(
         // Room for one of them at least: without any width, the kit asks for images without end.
-        div().id("views").min_w(px(80.0)).child(views),
+        div()
+            .id("views")
+            .min_w(px(if folded.views { MENU } else { 80.0 }))
+            .child(views),
         VIEWS_CONTROL.tooltip(),
         f32::from(look().sizes.segmented),
         window,
@@ -176,10 +235,10 @@ pub fn bar(
     let line = div()
         .flex()
         .items_center()
-        .gap(px(8.0))
+        .gap(px(if folded.views { 4.0 } else { 8.0 }))
         // The border of the bar is the last pixel.
         .h(px(HEIGHT - 1.0))
-        .px(px(10.0))
+        .px(px(if folded.views { 8.0 } else { 10.0 }))
         .child(views)
         .child(choice("eye-level", &EYE_CONTROL, is_at_eye_level))
         .child(div().flex_1())
@@ -187,7 +246,7 @@ pub fn bar(
         .child(button("turn-light", "sun", &LIGHT_CONTROL, true))
         // The eyes always look at the middle.
         .child(button("centre", "focus", &CENTRE_CONTROL, !is_at_eye_level));
-    let fields = fields(view, (tab, pose), focus, cx);
+    let fields = fields(view, (tab, pose), focus, folded.numbers, cx);
     div()
         .flex_none()
         .bg(colors.rail)

@@ -22,7 +22,7 @@ impl Bench {
         })
     }
 
-    fn click_with(&mut self, path: &Path, held: Modifiers) {
+    pub(super) fn click_with(&mut self, path: &Path, held: Modifiers) {
         let id = SharedString::from(format!("model-{}", path.display()));
         let click = |window: &mut Window, cx: &mut App| window.click_with_modifiers(id, held, cx);
         self.cx.update(click);
