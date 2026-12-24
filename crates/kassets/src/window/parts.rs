@@ -41,7 +41,17 @@ pub struct Part {
     /// The index after the last one it holds.
     end: usize,
     /// What the renderer calls it, when it is the material of one object.
-    piece: Option<PieceKey>,
+    pub piece: Option<PieceKey>,
+}
+
+impl Part {
+    /// The key of the material it is.
+    fn material(&self) -> Option<&String> {
+        match &self.target {
+            Target::MaterialOf { material, .. } => Some(material),
+            _ => None,
+        }
+    }
 }
 
 impl Tree {
@@ -130,10 +140,16 @@ impl Tree {
     }
 
     /// The pieces of a part, and of all it holds.
-    fn pieces(&self, part: usize) -> impl Iterator<Item = PieceKey> + '_ {
+    pub fn pieces(&self, part: usize) -> impl Iterator<Item = PieceKey> + '_ {
         let end = self.parts.get(part).map_or(part, |it| it.end);
         let inside = self.parts.get(part..end).unwrap_or_default();
         inside.iter().filter_map(|it| it.piece)
+    }
+
+    /// The pieces of a material, wherever they are.
+    fn of_material(&self, material: Option<usize>) -> impl Iterator<Item = PieceKey> + '_ {
+        self.pieces(0)
+            .filter(move |piece| piece.material == material)
     }
 
     /// How many pieces the model has.
@@ -144,6 +160,40 @@ impl Tree {
     fn at(&self, piece: PieceKey) -> Option<usize> {
         let mut parts = self.parts.iter();
         parts.position(|part| part.piece == Some(piece))
+    }
+
+    /// The rows of the pieces that are inside a place. `places` are those of [`Self::places`].
+    pub fn inside(&self, target: &Target, places: &HashMap<Target, usize>) -> Vec<usize> {
+        let rows = match target {
+            Target::Model | Target::Material(_) => 0..self.parts.len(),
+            Target::Object(_) | Target::MaterialOf { .. } => match places.get(target) {
+                Some(at) => *at..self.parts[*at].end,
+                None => 0..0,
+            },
+        };
+        let is_in = |part: &Part| match target {
+            Target::Material(key) => part.material() == Some(key),
+            _ => part.piece.is_some(),
+        };
+        rows.filter(|at| is_in(&self.parts[*at])).collect()
+    }
+
+    /// The rows nothing is seen of, and how many pieces are hidden.
+    pub fn hidden(&self, is_hidden: impl Fn(PieceKey) -> bool) -> (HashSet<usize>, usize) {
+        // Of the rows before each one: the pieces, and those that are hidden.
+        let mut before = vec![(0, 0)];
+        for part in &self.parts {
+            let (mut pieces, mut hidden) = before[before.len() - 1];
+            pieces += usize::from(part.piece.is_some());
+            hidden += usize::from(part.piece.is_some_and(&is_hidden));
+            before.push((pieces, hidden));
+        }
+        let is_all = |(at, part): &(usize, &Part)| {
+            let (from, to) = (before[*at], before[part.end]);
+            to.0 > from.0 && to.0 - from.0 == to.1 - from.1
+        };
+        let rows = self.parts.iter().enumerate().filter(is_all);
+        (rows.map(|(at, _)| at).collect(), before[self.parts.len()].1)
     }
 
     /// Those that hold a part, from the nearest one to the whole model.
@@ -174,7 +224,7 @@ impl Tree {
     }
 
     /// Each part by its names. An object that is one part with its material has both.
-    fn places(&self) -> HashMap<Target, usize> {
+    pub fn places(&self) -> HashMap<Target, usize> {
         let mut places = HashMap::new();
         for (at, part) in self.parts.iter().enumerate() {
             if let Target::MaterialOf { object, .. } = &part.target {
@@ -226,6 +276,8 @@ pub struct Said {
     pub what: SharedString,
     /// What contains it, up to the whole model.
     pub holder: Option<SharedString>,
+    /// How many objects have its material, when others do.
+    pub everywhere: Option<usize>,
 }
 
 /// Those of the model that is shown: which are chosen, folded or found.
@@ -238,6 +290,8 @@ pub struct Parts {
     from: Option<usize>,
     /// The piece under the last click in the view.
     clicked: Option<usize>,
+    /// The key of the material that is chosen wherever it is: all its pieces are.
+    material: Option<String>,
     folded: HashSet<usize>,
     /// What is looked for, and what is found, the best first. None when nothing is looked for.
     words: String,
@@ -261,6 +315,9 @@ impl Parts {
             self.from = before.from.as_ref().and_then(now);
             self.clicked = before.clicked.as_ref().and_then(now);
             self.folded = before.folded.iter().filter_map(now).collect();
+            if let Some(key) = before.material {
+                self.take_material(key);
+            }
             self.search(&before.words);
         } else if self.is_many() {
             let parts = 0..self.tree.parts.len();
@@ -350,6 +407,7 @@ impl Parts {
             return;
         }
         self.clicked = None;
+        self.material = None;
         match how {
             How::Alone => self.chosen = vec![part],
             How::Also => match self.chosen.iter().position(|one| *one == part) {
@@ -417,10 +475,74 @@ impl Parts {
         }
     }
 
+    /// How many objects have the material of all that is chosen, when others do.
+    fn everywhere(&self) -> Option<usize> {
+        let pieces = self.pieces();
+        let material = pieces.first()?.material;
+        if pieces.iter().any(|piece| piece.material != material) {
+            return None;
+        }
+        let count = self.tree.of_material(material).count();
+        (count > pieces.len()).then_some(count)
+    }
+
+    /// Chooses the material of what is chosen, wherever it is.
+    pub fn choose_material(&mut self) {
+        if self.everywhere().is_none() {
+            return;
+        }
+        // They all have it.
+        let piece = self.pieces().first().copied();
+        let row = piece.and_then(|piece| self.tree.get(self.tree.at(piece)?));
+        if let Some(key) = row.and_then(Part::material).cloned() {
+            self.take_material(key);
+        }
+    }
+
+    fn take_material(&mut self, key: String) {
+        let rows = self.tree.parts.iter().enumerate();
+        let rows = rows.filter(|(_, part)| part.material() == Some(&key));
+        let mut rows: Vec<usize> = rows.map(|(at, _)| at).collect();
+        if rows.is_empty() {
+            return;
+        }
+        // The keys of the list stay where they are.
+        if let Some(at) = rows.iter().position(|row| Some(*row) == self.on()) {
+            let on = rows.remove(at);
+            rows.push(on);
+        }
+        self.chosen = rows;
+        self.from = self.on();
+        self.clicked = None;
+        self.material = Some(key);
+    }
+
+    /// What a change of what is chosen is said of. What is inside another one is not there.
+    pub fn targets(&self) -> Vec<Target> {
+        if let Some(key) = &self.material {
+            return vec![Target::Material(key.clone())];
+        }
+        let mut rows = self.chosen.clone();
+        rows.sort_unstable();
+        let mut end = 0;
+        let mut targets = Vec::new();
+        for (at, part) in rows
+            .iter()
+            .filter_map(|at| Some((*at, self.tree.get(*at)?)))
+        {
+            if at >= end {
+                end = part.end;
+                targets.push(part.target.clone());
+            }
+        }
+        targets
+    }
+
     pub fn clear(&mut self) {
         self.chosen.clear();
         self.from = None;
         self.clicked = None;
+        self.material = None;
     }
 
     /// The row of the last one chosen is in the list.
@@ -442,12 +564,25 @@ impl Parts {
             1 => "1 part".to_owned(),
             many => format!("{many} parts"),
         };
+        let objects = |count: usize| match count {
+            1 => "1 object".to_owned(),
+            many => format!("{many} objects"),
+        };
+        let name_of = |material| named(&self.tree.materials, material);
+        let everywhere = self.everywhere();
+        if self.material.is_some() {
+            return Some(Said {
+                name: name_of(part.piece?.material),
+                what: objects(self.chosen.len()).into(),
+                ..Said::default()
+            });
+        }
         if self.chosen.len() > 1 {
             return Some(Said {
                 name: format!("{} chosen", self.chosen.len()).into(),
-                place: None,
                 what: pieces(self.pieces().len()).into(),
-                holder: None,
+                everywhere,
+                ..Said::default()
             });
         }
         let above = self.tree.above(on).filter(|up| *up > 0).take(HOLDERS);
@@ -458,12 +593,11 @@ impl Parts {
         above.reverse();
         let what = match part.piece {
             Some(PieceKey { material, .. }) => {
-                let worn = self.tree.pieces(0).filter(|it| it.material == material);
-                let objects = match worn.count() {
-                    1 => "1 object".to_owned(),
-                    many => format!("{many} objects"),
-                };
-                format!("{} · {objects}", named(&self.tree.materials, material))
+                match everywhere {
+                    // Said apart.
+                    Some(_) => name_of(material).to_string(),
+                    None => format!("{} · 1 object", name_of(material)),
+                }
             }
             None => pieces(self.tree.pieces(on).count()),
         };
@@ -475,6 +609,7 @@ impl Parts {
                 .holder()
                 .and_then(|up| self.tree.get(up))
                 .map(|up| up.name.clone()),
+            everywhere,
         })
     }
 }

@@ -6,7 +6,8 @@ tab. Closes the window on a turned camera, and starts it again on the same pictu
 again while its model is looked at. Puts a model in the folder and takes it away. Shows the pictures
 of a list and of a grid. Carries a model over a category, and drops one where a new category is made.
 Shows models of the same name and favourites, in a list, a grid and a narrow grid, in both themes.
-Chooses parts of a model by clicks, and one that is hidden by a search, in both themes.
+Chooses parts of a model by clicks, and one that is hidden by a search, then changes some and hides
+them, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -316,6 +317,7 @@ def turn(binary, folder, home, environment, sway):
     followed(binary, folder, home, environment)
 
     parts(binary, folder, home, environment, mouse)
+    changes(binary, folder, home, environment, mouse)
     slow = pathlib.Path(home, "thousands")
     slow.mkdir()
     bookcase(slow / "bookcase.gltf", 30, 100)
@@ -401,6 +403,7 @@ def turn(binary, folder, home, environment, sway):
         screen(environment, WIDTH, HEIGHT, 1)
         told_apart(binary, folder, environment, mouse, same, "-light")
         parts(binary, folder, home, environment, mouse, "-light")
+        changes(binary, folder, home, environment, mouse, "-light")
         long_folders(binary, folder, home, environment, "-light")
     finally:
         screen(environment, WIDTH, HEIGHT, 1)
@@ -583,6 +586,77 @@ def parts(binary, folder, home, environment, mouse, theme=""):
         screen(environment, WIDTH * 2, HEIGHT * 2, 2)
         window.shot(f"part-scale-2{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def changes(binary, folder, home, environment, mouse, theme=""):
+    """Changes parts with the controls under the list, several at once, then hides them."""
+    # From the bottom of the panel: the metal, the roughness, then the tint.
+    metal, roughness, tint = (HEIGHT - BAR - 27 - 34 * row for row in range(3))
+    line = WIDTH - PANEL + 160
+    with Kassets(binary, folder, environment, pathlib.Path(home, "parts")) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        # A material of plain colours, on many books.
+        window.model(f"change-closed{theme}")
+        window.key("Return")
+        window.shot(f"change-tab{theme}")
+        drawn_by("the outline", lambda: click(mouse, WIDTH // 2, 420))
+        window.shot(f"change-plain{theme}")
+        drawn_by("the material everywhere", lambda: window.key("m"))
+        click(mouse, line, tint)
+        window.shot(f"change-colour{theme}")
+        # On the square, which unfolds over the two sliders.
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 70, tint - 130))
+        window.shot(f"change-everywhere{theme}")
+        window.key("Escape")
+
+        # The chair, whose materials have pictures.
+        window.key("w", "ctrl")
+        window.shot(f"change-library{theme}")
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model(f"change-chair{theme}")
+        window.key("Return")
+        window.shot(f"change-chair-tab{theme}")
+        drawn_by("the outline", lambda: click(mouse, WIDTH // 2, 420))
+        window.shot(f"change-pictures{theme}")
+        click(mouse, line, tint)
+        window.shot(f"change-pictures-colour{theme}")
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 205))
+        window.shot(f"change-tint{theme}")
+        window.key("Escape")
+        window.shot(f"change-folded{theme}")
+        drawn_by("the roughness", lambda: click(mouse, line, roughness))
+        # The keys go on from there, on the line of the metal.
+        window.key("Tab")
+        drawn_by("the metal", lambda: window.key("Right"))
+        window.shot(f"change-keys{theme}")
+        # Escape goes to the list, where Shift takes one more.
+        window.key("Escape")
+        window.key("Down", "shift")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"change-several{theme}")
+        drawn_by("what is hidden", lambda: window.key("h"))
+        window.shot(f"change-hidden{theme}")
+        window.is_idle()
+        screen(environment, 1100, 700, 1)
+        window.shot(f"change-1100{theme}")
+        # The false mouse counts in shares of the screen.
+        across = (1100 - PANEL + 160) * WIDTH // 1100
+        click(mouse, across, (700 - BAR - 27 - 68) * HEIGHT // 700)
+        window.shot(f"change-1100-colour{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        # A click is lost while the window still has the size before.
+        window.shot(f"change-wide{theme}")
+        # The count of what is hidden, over the picture.
+        drawn_by("all that was hidden", lambda: click(mouse, 60, HEIGHT - BAR - 30))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"change-shown{theme}")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 

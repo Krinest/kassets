@@ -23,6 +23,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::SystemTime;
 use std::{fs, io, mem, thread};
 
+use kassets_core::changes::Places;
 use kassets_core::facts::Facts;
 use kassets_core::{
     Folder, Limits, ReadError, ReadErrorKind, Sources, read_with_sources, same_pictures,
@@ -46,6 +47,8 @@ pub struct Loader {
 pub struct Ready {
     pub prepared: Prepared,
     pub facts: Facts,
+    /// What can be changed on it.
+    pub places: Arc<Places>,
 }
 
 /// A model that was read. Cloning and dropping it cost nothing: the last one that holds it leaves
@@ -268,6 +271,7 @@ fn read(
     Some(Facts::of(path, &reading, folder).map(|facts| Ready {
         prepared: Prepared::new(folder, &reading.model, limits),
         facts,
+        places: Arc::new(Places::of(&reading.model)),
     }))
 }
 

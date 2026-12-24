@@ -18,13 +18,14 @@ use gpui_kit::{
 };
 
 use super::ModelView;
+use super::changing::eye;
 use crate::window::choice::How;
 use crate::window::parts::Said;
 
 const WIDTH: f32 = 300.0;
-const HEAD: f32 = 46.0;
+pub const HEAD: f32 = 46.0;
 /// The height of a row, which is the one of the kit.
-const ROW: f32 = 28.0;
+pub const ROW: f32 = 28.0;
 
 pub struct Panel {
     is_open: bool,
@@ -77,6 +78,16 @@ impl Panel {
     fn has_keys(&self, window: &Window, cx: &App) -> bool {
         self.focus.contains_focused(window, cx) || self.is_typed(window, cx)
     }
+
+    /// Whether the keys move in its list.
+    pub fn is_moved_in(&self, window: &Window) -> bool {
+        self.focus.is_focused(window) && window.last_input_was_keyboard()
+    }
+
+    /// Gives the keyboard to its list.
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.focus, cx);
+    }
 }
 
 impl ModelView {
@@ -85,6 +96,7 @@ impl ModelView {
         if self.parts.on().is_some() {
             self.outlined.0 = self.parts.pieces();
             self.panel.is_open = true;
+            self.changing.is_judged = false;
         }
         cx.notify();
     }
@@ -100,7 +112,7 @@ impl ModelView {
             window.focus(&self.panel.focus, cx);
         } else {
             self.parts.clear();
-            if self.panel.has_keys(window, cx) {
+            if self.panel.has_keys(window, cx) || self.changing.has_keys(window, cx) {
                 window.focus(&self.focus, cx);
             }
         }
@@ -114,10 +126,12 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if pressed.modifiers.modified() {
+        let shift = Modifiers::shift();
+        if pressed.modifiers.modified() && pressed.modifiers != shift {
             return false;
         }
-        let is_escape = pressed.key == "escape";
+        let is_shift = pressed.modifiers.shift;
+        let is_escape = pressed.key == "escape" && !is_shift;
         if self.panel.is_typed(window, cx) {
             // The field keeps the first one, as long as it holds something.
             if is_escape {
@@ -128,7 +142,15 @@ impl ModelView {
         if self.is_typed(window, cx) {
             return false;
         }
+        if is_shift {
+            let is_all = pressed.key == "h" && self.trials.hidden_count() > 0;
+            if is_all {
+                self.show_all(cx);
+            }
+            return is_all;
+        }
         match pressed.key.as_str() {
+            "escape" if self.changing.has_keys(window, cx) => self.panel.focus(window, cx),
             "escape" if self.parts.on().is_some() => {
                 self.parts.clear();
                 cx.notify();
@@ -136,6 +158,14 @@ impl ModelView {
             "escape" if self.panel.is_open => self.turn_panel(false, window, cx),
             "p" => self.turn_panel(!self.panel.is_open, window, cx),
             "u" if self.parts.holder().is_some() => self.widen(cx),
+            "h" if self.can_hide() => self.turn_chosen(cx),
+            "m" if self
+                .parts
+                .said()
+                .is_some_and(|said| said.everywhere.is_some()) =>
+            {
+                self.choose_material(cx);
+            }
             _ => return false,
         }
         true
@@ -143,6 +173,11 @@ impl ModelView {
 
     fn widen(&mut self, cx: &mut Context<Self>) {
         self.parts.widen();
+        self.chose(cx);
+    }
+
+    fn choose_material(&mut self, cx: &mut Context<Self>) {
+        self.parts.choose_material();
         self.chose(cx);
     }
 
@@ -169,6 +204,8 @@ impl ModelView {
         if let Some(said) = said {
             self.panel.said = said;
         }
+        self.hold_values();
+        let chosen = self.chosen_part(cx);
         let panel = div()
             .id("parts-panel")
             .absolute()
@@ -192,7 +229,7 @@ impl ModelView {
                     .child(div().size_full().p(px(6.0)).child(self.parts_list(cx)))
                     .children(self.no_part_found(cx)),
             )
-            .child(presence("part-chosen", is_chosen, self.chosen_part(cx)))
+            .child(presence("part-chosen", is_chosen, chosen))
             .test_support();
         Some(panel.into_any_element())
     }
@@ -282,6 +319,7 @@ impl ModelView {
         // The rows that leave are drawn by what was given before: all of it is in these.
         let rows: Rc<[(usize, TreeNode)]> = rows.map(|part| (part, node(part))).collect();
         let chosen: Rc<HashSet<usize>> = Rc::new(self.parts.chosen().iter().copied().collect());
+        let hidden = self.trials.hidden();
         let on = self.parts.on();
         let on = on.and_then(|on| rows.iter().position(|(part, _)| *part == on));
 
@@ -299,14 +337,34 @@ impl ModelView {
         let row = move |at: usize, _: &mut Window, _: &mut App| {
             let (part, _) = there[at];
             let name = tree.get(part).map(|it| it.name.clone());
-            let view = view.clone();
-            TreeRow::new(("part", part), name.unwrap_or_default())
+            let is_hidden = hidden.contains(&part);
+            let mut row = TreeRow::new(("part", part), name.unwrap_or_default())
                 .cut_middle()
                 .selected(chosen.contains(&part))
-                .on_click(move |event, _, cx| {
-                    let how = How::held(event.modifiers());
-                    let _ = view.update(cx, |view, cx| view.choose_part(part, how, cx));
+                .faint(is_hidden)
+                .on_click({
+                    let view = view.clone();
+                    move |event, _, cx| {
+                        let how = How::held(event.modifiers());
+                        let _ = view.update(cx, |view, cx| view.choose_part(part, how, cx));
+                    }
+                });
+            // The whole model is never hidden.
+            if part > 0 {
+                let view = view.clone();
+                let eye = eye(("part-eye", part), is_hidden, "").on_click(move |_, _, cx| {
+                    let _ = view.update(cx, |view, cx| view.turn_part(part, cx));
+                });
+                row = row.actions(eye, is_hidden);
+            }
+            let view = view.clone();
+            div()
+                .id(("part-around", part))
+                .w_full()
+                .on_hover(move |is_there, _, cx| {
+                    let _ = view.update(cx, |view, cx| view.point_at(part, *is_there, cx));
                 })
+                .child(row)
         };
         let there = rows.clone();
         // Another list for what is found: the rows of the tree do not fold into it.
@@ -332,8 +390,7 @@ impl ModelView {
         )
     }
 
-    /// What is chosen: its name, where it is and what it is made of. What changes it goes under
-    /// these lines.
+    /// What is chosen: its name, where it is and what it is made of, then what changes it.
     fn chosen_part(&self, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let said = self.panel.said.clone();
@@ -343,31 +400,64 @@ impl ModelView {
                 .text_color(colors.mute)
         };
         let holder = said.holder.map(|name| {
-            Button::secondary("part-holder", "What contains it")
-                .tooltip(format!("{name} (U)"))
+            let what = format!("What contains it: {name} (U)");
+            Button::icon("part-holder", Icon::Lucide("corner-left-up"), what)
                 .on_click(cx.listener(|view, _, _, cx| view.widen(cx)))
         });
-        div()
+        let name = div()
+            .flex_1()
+            .min_w_0()
+            .text_size(px(13.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.text)
+            .child(CutText::new("part-name", said.name));
+        let everywhere = said.everywhere.map(|count| {
+            Button::quiet("part-everywhere", format!("×{count}"))
+                .tooltip(format!("All {count} that have this material (M)"))
+                .on_click(cx.listener(|view, _, _, cx| view.choose_material(cx)))
+        });
+        let head = div()
             .flex()
             .flex_col()
-            .gap(px(4.0))
-            .px(px(14.0))
-            .py(px(12.0))
-            .border_t_1()
-            .border_color(colors.line)
-            .ui_text()
+            .gap(px(2.0))
+            .pl(px(14.0))
+            .pr(px(9.0))
+            .pt(px(9.0))
             .child(
                 div()
-                    .text_size(px(13.5))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(colors.text)
-                    .child(CutText::new("part-name", said.name)),
+                    .flex()
+                    .items_center()
+                    .gap(px(2.0))
+                    .min_h(px(26.0))
+                    .child(name)
+                    .children(holder)
+                    .children(self.hide_button(cx)),
             )
             .children(
                 said.place
                     .map(|place| line(div()).child(CutText::new("part-place", place))),
             )
-            .child(line(div()).child(CutText::new("part-what", said.what)))
-            .children(holder.map(|button| div().flex().pt(px(6.0)).child(button)))
+            .child(
+                line(div())
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .min_h(px(28.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(CutText::new("part-what", said.what)),
+                    )
+                    .children(everywhere),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .border_t_1()
+            .border_color(colors.line)
+            .ui_text()
+            .child(head)
+            .children(self.part_controls(cx))
     }
 }
