@@ -1,7 +1,8 @@
 //! What a script finds when it starts. The names are listed: what a new version of Luau brings is
 //! closed until someone opens it here.
 
-use mlua::{ChunkMode, Compiler, Function, Lua, LuaOptions, Result, StdLib, Table, Value};
+use mlua::chunk::{ChunkMode, Compiler};
+use mlua::{Function, Lua, LuaOptions, Result, StdLib, Table, Value};
 
 /// The functions of Luau that are given, by their library. Those without one come first.
 const GIVEN: [(&str, &[&str]); 9] = [

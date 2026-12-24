@@ -119,7 +119,7 @@ fn what_scripts_share_cannot_be_changed() {
 #[test]
 fn compiled_code_is_not_run() {
     let project = Project::new(&[]);
-    let compiled = mlua::Compiler::new().compile("return 1").unwrap();
+    let compiled = mlua::chunk::Compiler::new().compile("return 1").unwrap();
     project.write("main.luau", &compiled);
     let error = project.run("main.luau").unwrap_err();
     assert_eq!(error.kind, ScriptErrorKind::NotUnderstood, "{error}");
