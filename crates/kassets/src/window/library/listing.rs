@@ -234,7 +234,8 @@ impl Library {
             window.request_animation_frame();
         }
         let around = div().relative().w_full().opacity(share * (1.0 - left.0));
-        let look = look.absolute().size_full();
+        // Said in full: after the item, its own place would be one line lower.
+        let look = look.absolute().top_0().left_0().size_full();
         Some(around.child(element).child(look).into_any_element())
     }
 
