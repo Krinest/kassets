@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     App, Bounds, Context, DispatchPhase, Entity, FocusHandle, InteractiveElement, IntoElement,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
-    Render, ScrollEvent, Styled, Subscription, Window, canvas, div,
+    Render, ScrollEvent, Styled, Subscription, Window, black, canvas, div,
 };
 use kassets_render::{Prepared, Renderer, Request, Scene};
 
@@ -262,7 +262,8 @@ impl Render for ModelView {
                     .absolute()
                     .inset_0()
                     .border_1()
-                    .border_color(colors.text.opacity(ring))
+                    // Not a colour of the theme: the background of the picture never changes.
+                    .border_color(black().opacity(ring))
             }));
         div()
             .size_full()

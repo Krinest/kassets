@@ -230,13 +230,18 @@ def turn(binary, folder, home, environment, sway):
         if shot("released") != turned:
             fail("the object still turns once the mouse is released")
 
-        # The pauses let the window take the keyboard, which is only there for that key.
-        key = ["wtype", "-s", "500", "-k", "6", "-s", "500"]
-        subprocess.check_call(key, env=environment)
-        above = seat(shot("above"))
+        # The keyboard is only there as long as this runs. The pause lets the window take it.
+        keyboard = subprocess.Popen(["wtype", "-s", "500", "-k", "6", "-s", "60000"], env=environment)
+        time.sleep(1)
+        pixels = shot("above")
+        keyboard.terminate()
+        keyboard.wait()
+        above = seat(pixels)
         print(f"from above, {above:.1%} of the window is the seat")
         if above < 1.5 * seat(turned):
             fail("the key does not show the object from above")
+        if pixels[0] > 100:
+            fail("no line around the picture says that it has the keyboard")
         mouse.closer(3)
         closer = seat(shot("closer"))
         print(f"from closer, {closer:.1%}")
