@@ -201,7 +201,7 @@ fn section(lines: &mut Vec<String>, title: &str, count: usize, rows: Vec<String>
 }
 
 /// Indented rows, their columns aligned.
-fn table(rows: Vec<Vec<String>>) -> Vec<String> {
+pub(crate) fn table(rows: Vec<Vec<String>>) -> Vec<String> {
     // A very long name does not push every other line away.
     const WIDEST: usize = 48;
     let mut widths: Vec<usize> = Vec::new();

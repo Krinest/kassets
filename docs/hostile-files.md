@@ -30,6 +30,7 @@ means a file that is broken, or made to do harm.
 | The text of the [changes](changes.md) of a model | 8 MiB, and 200 values inside each other | Some forty thousand changes. It may take a hundred times more once parsed, by estimate |
 | The [masks](masks.md) of a model | 4 million triangles, and a number of looks and of lines that follows them | Some hundreds of bytes for each while they are made, by estimate. Past the first, the model has none |
 | Files of the [variants](variants.md) that are listed | 100,000 entries of their folder, 64 KiB of each | The search for textures sees as many. The name and the model are in the first lines |
+| Files of the [views](views.md) | 100,000 entries of their folder, and less than 64 KiB for each | A view takes some hundred bytes |
 | A [variant](variants.md) that is opened | 8 MiB | The one of the changes |
 | Models read to find [one that moved](variants.md#a-model-that-is-not-there-any-more) | Those of the same size. 1 GiB in all for a variant that does not say it | A large project is not read whole for one model |
 | The names of [a part that is gone](changes.md#a-part-that-is-gone) | 1,000 steps of a path, 16 words of a name, 4 likely parts | They are found in sorted names, never by comparing each with each |

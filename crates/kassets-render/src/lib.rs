@@ -49,6 +49,8 @@ pub use gpu::{Driver, Error, Gpu};
 /// What names a piece of a model: the material of one object. It stays the same whatever the piece is
 /// drawn with.
 pub use kassets_core::changes::Piece as PieceKey;
+/// The numbers of someone who looks at a model, as a view of the project holds them.
+pub use kassets_core::eyes::EyeLevel;
 pub use loader::{Loaded, Loader, Ready};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
 pub use parts::{Answer, Marked, Outline, Question};
@@ -57,6 +59,6 @@ pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Renderer, Uploader};
 pub use request::{Background, Filter, Light, Request};
 pub use scene::Scene;
-pub use shot::{EyeLevel, LONGEST_SIDE, SIDE, Viewpoint};
+pub use shot::{LONGEST_SIDE, SIDE, Viewpoint};
 pub use thumbnails::{Thumbnail, Thumbnails};
 pub use wardrobe::{Dressed, Wardrobe, Wrong};

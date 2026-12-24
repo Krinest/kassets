@@ -37,8 +37,8 @@ Git has nothing to join.
 ## The root of the project
 
 The paths go from the root of the project, whatever folder of it is opened. It is the nearest folder,
-from the opened one up, that has a [`kassets.toml`](kassets-toml.md) or a `kassets/variants/`. When
-none has, it is the opened folder. A folder that has a `.git` is the last one looked at: the project
+from the opened one up, that has a [`kassets.toml`](kassets-toml.md), a `kassets/variants/` or a
+[`kassets/views/`](views.md). When none has, it is the opened folder. A folder that has a `.git` is the last one looked at: the project
 does not leave its repository.
 
 A variant kept from `seats/` is so the same as from the root, once the project has something of

@@ -229,6 +229,103 @@ fn the_json_gives_the_camera_used() {
 }
 
 #[test]
+fn the_command_line_renders_from_a_view() {
+    let project = TempDir::new().unwrap();
+    let folder = project.path().join("cubes");
+    fs::create_dir(&folder).unwrap();
+    let made = cube();
+    for entry in fs::read_dir(made.path()).unwrap() {
+        let path = entry.unwrap().path();
+        fs::copy(&path, folder.join(path.file_name().unwrap())).unwrap();
+    }
+    let numbers = [
+        "--eye-height",
+        "0.45",
+        "--distance",
+        "2.2",
+        "--fov",
+        "47.5",
+        "--direction",
+        "-72.3",
+    ];
+    // At the root of the project, above the folder of the model.
+    let keep = [&["views", "keep", "Across the table"][..], &numbers].concat();
+    done(&run(project.path(), &keep));
+    let kept = fs::read_dir(project.path().join("kassets/views")).unwrap();
+    let file = kept.last().unwrap().unwrap().file_name();
+    let file = file.to_str().unwrap();
+
+    let drawn = |name: &str, args: &[&str]| {
+        let args = [args, &["--output", name, "--json"]].concat();
+        let output = render(&folder, &args);
+        done(&output);
+        let bytes = fs::read(folder.join(name)).unwrap();
+        (bytes, document(&output))
+    };
+    let (expected, said) = drawn(
+        "numbers.png",
+        &[&["--view", "eye-level"][..], &numbers].concat(),
+    );
+    assert_eq!(said["view"], Value::Null);
+    let camera = &said["camera"];
+    assert_eq!(
+        faces(&picture(&folder.join("numbers.png"))),
+        ["blue", "cyan"]
+    );
+    let stem = file.strip_suffix(".toml").unwrap();
+    for (at, given) in ["Across the table", file, stem].into_iter().enumerate() {
+        let (bytes, said) = drawn(&format!("{at}.png"), &["--view", given]);
+        assert!(bytes == expected, "{given}");
+        assert_eq!(&said["camera"], camera);
+        assert_eq!(
+            said["view"],
+            json!({"name": "Across the table", "file": file})
+        );
+    }
+
+    // Those that are always there win over a file written by hand.
+    let front = project.path().join("kassets/views/front.toml");
+    let by_hand = "name = \"Front\"\nheight = 1\ndistance = 9\nfov = 20\ndirection = 180\n";
+    fs::write(&front, by_hand).unwrap();
+    for given in ["front", "Front"] {
+        let (_, said) = drawn(&format!("{given}.png"), &["--view", given]);
+        assert_eq!(
+            (&said["view"], &said["camera"]["yaw"]),
+            (&Value::Null, &json!(0.0))
+        );
+    }
+    assert_eq!(
+        drawn("file.png", &["--view", "front.toml"]).1["camera"]["yaw"],
+        180.0
+    );
+
+    let refused = |args: &[&str], code: i32| {
+        let output = render(&folder, &[args, &["--output", "refused.png"]].concat());
+        let why = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {why}");
+        assert!(!folder.join("refused.png").exists(), "{args:?}");
+        why
+    };
+    let why = refused(&["--view", "Table"], 2);
+    assert!(
+        why.contains("three-quarters") && why.contains("Across the table"),
+        "{why}"
+    );
+    refused(&["--view", "Across the table", "--fov", "50"], 2);
+    refused(&["--view", "Across the table", "--camera", "{}"], 2);
+    fs::copy(
+        front.with_file_name(file),
+        front.with_file_name("twin.toml"),
+    )
+    .unwrap();
+    let why = refused(&["--view", "Across the table"], 2);
+    assert!(why.contains(file) && why.contains("twin.toml"), "{why}");
+    fs::write(&front, by_hand.replace("20", "0")).unwrap();
+    let why = refused(&["--view", "front.toml"], 3);
+    assert!(why.contains("line 4"), "{why}");
+}
+
+#[test]
 fn an_existing_file_is_not_replaced() {
     let folder = cube();
     let path = folder.path().join("cube.png");
@@ -473,6 +570,8 @@ fn a_wrong_command_is_refused_before_anything_is_written() {
         &["--eye-height", "1"],
         &["--view", "eye-level", "--fov", "200"],
         &["--view", "eye-level", "--distance", "0"],
+        &["--view", "eye-level", "--direction", "top"],
+        &["--view", "front", "--direction", "0"],
         &["--view", "front", "--camera", "{}"],
         &["--camera", "{}"],
         &["--camera", camera],

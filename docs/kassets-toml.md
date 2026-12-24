@@ -35,8 +35,8 @@ its size.
 - When the last rule is taken back from below, the file stays, empty, if nothing else of Kassets says
   where the project is. An empty one can be removed.
 
-Rules will have a table of their own. [Variants](variants.md) are not here: each has its own file, so
-that two people who keep one have nothing to join.
+Rules will have a table of their own. [Variants](variants.md) and [views](views.md) are not here: each has
+its own file, so that two people who keep one have nothing to join.
 
 ## `[categories]`
 
