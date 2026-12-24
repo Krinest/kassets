@@ -24,9 +24,8 @@ pub fn gives_model(folder: &Folder, path: &Path) -> bool {
 
 /// Whether `ka.model` is called in a text of Luau, out of its comments and its texts.
 fn calls_model(text: &[u8]) -> bool {
-    let mut words = Words(text);
     let mut last: [&[u8]; 4] = [b""; 4];
-    while let Some(word) = words.next() {
+    for word in Words(text) {
         last.rotate_left(1);
         last[3] = word;
         if let [b"ka", b".", b"model", b"(" | b"{"] = last {

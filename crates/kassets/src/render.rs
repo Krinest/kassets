@@ -11,7 +11,7 @@ use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
 use kassets_core::views::{Views, taken};
-use kassets_core::{Finding, FindingKind, Folder, Limits, Model};
+use kassets_core::{Finding, FindingKind, Folder, Limits};
 use kassets_render::{
     Background, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, LONGEST_SIDE, Light, Prepared,
     Renderer, Request, SIDE, View, Viewpoint, Wardrobe,
