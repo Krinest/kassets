@@ -145,9 +145,10 @@ hollows, computed once for a model, and two formulas. See [`masks.md`](masks.md)
 
 ## Stack
 
-- Rust 2024. Three crates: `kassets-core` (reading, model, variants, checks: no GPU, no window),
-  `kassets-render` (wgpu) and `kassets` (command line and window). The core is tested without
-  building the interface.
+- Rust 2024. Four crates: `kassets-core` (reading, model, variants, checks: no GPU, no window),
+  `kassets-script` (runs a script in Luau, [closed in](closed-scripts.md)), `kassets-render` (wgpu)
+  and `kassets` (command line and window). The core is tested without building the interface, nor
+  Luau, which is C++.
 - Window: GPUI, through [`gpui-design-system`](https://github.com/KristenJestin/gpui-design-system).
   That kit serves several applications: what goes into it is generic, and the 3D view and all that
   concerns assets stay here.

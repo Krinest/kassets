@@ -108,6 +108,27 @@ jobs:
       - name: Tests
         run: cargo test --locked -p kassets-core
 
+  # Apart from the core, which has no C++ to build.
+  script:
+    needs: quick
+    if: needs.quick.outputs.build == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: script
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy
+        run: cargo clippy --locked -p kassets-script --all-targets -- -D warnings
+      # What each script made to hurt took is for the eye to read.
+      - name: Tests
+        run: cargo test --locked -p kassets-script -- --show-output
+
   # The tests of the window and of the renderer, then the script that drives the window, each in a
   # job that builds for itself: a pull request waits for the longest of them only. Every job selects
   # the same packages, so that all of them build their dependencies alike, from one cache.
@@ -137,19 +158,19 @@ jobs:
         run: tools/packages.sh build run driver
       - name: Clippy
         if: matrix.part == 'rest'
-        run: cargo clippy --locked --workspace --exclude kassets-core --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --exclude kassets-core --exclude kassets-script --all-targets -- -D warnings
       - name: Tests of the library in the window
         if: matrix.part == 'library'
-        run: cargo test --locked --workspace --exclude kassets-core --bins -- window::library
+        run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --bins -- window::library
       - name: Other tests of the window
         if: matrix.part == 'view'
-        run: cargo test --locked --workspace --exclude kassets-core --bins -- --skip window::library
+        run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --bins -- --skip window::library
       - name: Other tests
         if: matrix.part == 'rest'
-        run: cargo test --locked --workspace --exclude kassets-core --lib --test '*'
+        run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --lib --test '*'
       - name: Tests of the documentation
         if: matrix.part == 'rest'
-        run: cargo test --locked --workspace --exclude kassets-core --doc
+        run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --doc
       # The pictures of an image test that was refused. Without room for an artifact they go to the
       # log, as a tar.gz in base64.
       - name: Refused pictures
@@ -194,7 +215,7 @@ jobs:
       # A test of the command line is asked for too: the binary is then the one the tests run, with
       # what their dependencies turn on.
       - name: Build
-        run: cargo test --locked --workspace --exclude kassets-core --test cli --no-run
+        run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --test cli --no-run
       - name: The window opens a folder, shows its models and closes
         env:
           GROUP: ${{ matrix.group }}
@@ -239,7 +260,7 @@ jobs:
           overwrite: true
 
   verify:
-    needs: [quick, core, window, scenes, pictures]
+    needs: [quick, core, script, window, scenes, pictures]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -271,6 +292,7 @@ jobs:
         env:
           QUICK: ${{ needs.quick.result }}
           CORE: ${{ needs.core.result }}
+          SCRIPT: ${{ needs.script.result }}
           BUILD_NEEDED: ${{ needs.quick.outputs.build }}
           WINDOW: ${{ needs.window.result }}
           SCENES: ${{ needs.scenes.result }}
@@ -285,6 +307,7 @@ jobs:
           }
           check quick "$QUICK" true
           check core "$CORE" "$BUILD_NEEDED"
+          check script "$SCRIPT" "$BUILD_NEEDED"
           check window "$WINDOW" "$BUILD_NEEDED"
           check scenes "$SCENES" "$BUILD_NEEDED"
           check pictures "$PICTURES" "$BUILD_NEEDED"
