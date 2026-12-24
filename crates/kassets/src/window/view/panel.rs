@@ -75,6 +75,11 @@ impl Panel {
         }
     }
 
+    /// What is chosen, or was while the block that says it folds away.
+    pub fn said(&self) -> Said {
+        self.said.clone()
+    }
+
     pub fn is_open(&self) -> bool {
         self.is_open
     }
@@ -134,6 +139,7 @@ impl ModelView {
             self.changing.is_judged = false;
             self.pose.look_again(moment(cx));
         }
+        self.stack_of_another();
         self.textures_of_another(cx);
         cx.notify();
     }
@@ -194,6 +200,7 @@ impl ModelView {
         }
         match pressed.key.as_str() {
             "enter" if self.texturing.is_in_list(window) => self.take_hot(window, cx),
+            "escape" if self.leave_layer(window, cx) => {}
             "escape" if self.changing.has_keys(window, cx) => self.panel.focus(window, cx),
             "escape" if self.parts.on().is_some() => {
                 self.parts.clear();
@@ -202,6 +209,8 @@ impl ModelView {
             "escape" if self.panel.is_open => self.turn_panel(false, window, cx),
             "p" => self.turn_panel(!self.panel.is_open, window, cx),
             "u" if self.parts.holder().is_some() => self.widen(cx),
+            "n" if self.parts.on().is_some() => self.add_layer(window, cx),
+            "f2" if self.name_chosen(window, cx) => {}
             "t" if self.parts.on().is_some() => self.open_textures(window, cx),
             "h" if self.can_hide() => self.turn_chosen(cx),
             "m" if self
@@ -221,7 +230,7 @@ impl ModelView {
         self.chose(cx);
     }
 
-    fn choose_material(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn choose_material(&mut self, cx: &mut Context<Self>) {
         self.parts.choose_material();
         self.chose(cx);
     }
@@ -233,7 +242,9 @@ impl ModelView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let is_there = self.panel.is_open && self.shown.is_some();
-        if self.texturing.is_open() && !(is_there && self.parts.on().is_some()) {
+        // The page may be about a layer that is not there any more.
+        let is_lost = self.hold_stack(cx);
+        if self.texturing.is_open() && (is_lost || !(is_there && self.parts.on().is_some())) {
             if self.texturing.has_keys(window, cx) {
                 window.focus(
                     if is_there {
@@ -473,7 +484,7 @@ impl ModelView {
         )
     }
 
-    /// What is chosen: its name, where it is and what it is made of, then what changes it.
+    /// What is chosen: its name and where it is, then what it is made of and what changes it.
     fn chosen_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let said = self.panel.said.clone();
@@ -494,11 +505,6 @@ impl ModelView {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(colors.text)
             .child(CutText::new("part-name", said.name));
-        let everywhere = said.everywhere.map(|count| {
-            Button::quiet("part-everywhere", format!("×{count}"))
-                .tooltip(format!("All {count} that have this material (M)"))
-                .on_click(cx.listener(|view, _, _, cx| view.choose_material(cx)))
-        });
         let head = div()
             .flex()
             .flex_col()
@@ -519,20 +525,6 @@ impl ModelView {
             .children(
                 said.place
                     .map(|place| line(div()).child(CutText::new("part-place", place))),
-            )
-            .child(
-                line(div())
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .min_h(px(28.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(CutText::new("part-what", said.what)),
-                    )
-                    .children(everywhere),
             );
         div()
             .flex()

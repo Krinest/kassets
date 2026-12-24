@@ -26,7 +26,7 @@ use gpui_kit::{
     Styled, StyledImage, Subscription, Task, TestSupportExt, Window, canvas, div, img, point, px,
 };
 use kassets_core::Folder;
-use kassets_core::changes::{Said, Setting, Worn};
+use kassets_core::changes::{LayerChange, Said, Setting, Worn};
 use kassets_core::search::{Index, Query};
 use kassets_core::sisters::{Entry, Set, Textures};
 use kassets_render::Wrong;
@@ -304,12 +304,13 @@ impl Texturing {
 
     /// Finds the tiles again: the folder, what is looked for or what came from elsewhere is not the
     /// same.
-    fn arrange(&mut self, root: Option<&Path>, cx: &App) {
+    fn arrange(&mut self, root: Option<&Path>, is_layer: bool, cx: &App) {
         let query = Query::new(&self.input.read(cx).value());
         let mut shelf = Shelf::default();
         if query.is_none() {
             let as_opened = (SharedString::from(AS_OPENED), Tile::AsOpened);
-            shelf.put("Model".into(), [as_opened].into_iter());
+            let name = if is_layer { "Layer" } else { "Model" };
+            shelf.put(name.into(), [as_opened].into_iter());
         }
         let is_found = |it: &Elsewhere| {
             let found = |query| it.index.count(query) > 0;
@@ -382,20 +383,21 @@ impl ModelView {
 }
 
 impl ModelView {
-    /// What is worn at the place the line and the page are about.
+    /// What is worn at the place the line and the page are about: what is chosen in the stack.
     fn worn_there(&self) -> Option<Wearing> {
-        self.trials.wearing(&self.parts.pieces())
+        let on = self.stacking.on();
+        self.trials.wearing(&self.parts.pieces(), on)
     }
 
-    /// Tells what is worn there. None is what the model has.
+    /// Tells what is worn there. None is what the model has, and nothing for a layer.
     fn wear_there(
         &mut self,
-        how: fn(Setting) -> Change,
+        how: fn(LayerChange) -> Change,
         worn: Option<Worn>,
         cx: &mut Context<Self>,
     ) {
         let said = worn.map_or(Said::AsOpened, Said::To);
-        self.tell_change(how(Setting::Texture(said)), cx);
+        self.tell_change(how(LayerChange::Setting(Setting::Texture(said))), cx);
     }
 
     /// The opened folder is there. Its textures are listed when the page is first shown.
@@ -409,6 +411,7 @@ impl ModelView {
     pub(super) fn leave_folder(&mut self) {
         self.texturing.is_open = false;
         self.texturing.leave();
+        self.stacking.forget();
         self.folder = None;
     }
 
@@ -467,7 +470,8 @@ impl ModelView {
 
     fn arrange_textures(&mut self, cx: &mut Context<Self>) {
         let root = self.folder.as_ref().map(Folder::root);
-        self.texturing.arrange(root, cx);
+        let is_layer = self.stacking.on().is_some();
+        self.texturing.arrange(root, is_layer, cx);
         cx.notify();
     }
 
@@ -516,7 +520,7 @@ impl ModelView {
         self.texturing.resting = None;
         self.texturing.pointed = None;
         if self.trials.is_trying() {
-            self.trials.change(Change::GivenUp, Vec::new);
+            self.trials.change(Change::GivenUp, None, Vec::new);
             cx.notify();
         }
     }
@@ -525,6 +529,9 @@ impl ModelView {
     pub(super) fn textures_of_another(&mut self, cx: &mut Context<Self>) {
         self.let_go(cx);
         self.texturing.hot = None;
+        if self.texturing.is_open {
+            self.arrange_textures(cx);
+        }
     }
 
     /// The model was read again: what is pointed at is tried on the new one.
@@ -850,6 +857,20 @@ impl ModelView {
         Some(around.into_any_element())
     }
 
+    /// The picture of a texture where there is little room.
+    pub(super) fn little(
+        &mut self,
+        id: &str,
+        texture: &Texture,
+        side: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let file = self.file_of(Some(texture));
+        let picture = file.and_then(|file| self.texturing.look(file, side, window, cx));
+        square(id, picture, side, Icon::Lucide("image"), window, cx)
+    }
+
     /// The file whose picture stands for a texture.
     fn file_of(&self, texture: Option<&Texture>) -> Option<PathBuf> {
         texture?.file(self.folder.as_ref()?)
@@ -982,6 +1003,7 @@ impl ModelView {
     ) -> Option<AnyElement> {
         let colors = palette(cx);
         let (key, tile) = self.texturing.shelf.tiles.get(at)?.clone();
+        let is_layer = self.stacking.on().is_some();
         let root = self.folder.as_ref().map(|folder| folder.root().to_owned());
         let of_worn = |worn: &Worn| {
             let texture = Texture::Worn(worn.clone());
@@ -991,11 +1013,8 @@ impl ModelView {
             Tile::AsOpened => {
                 let wearing = self.texturing.wearing.as_ref();
                 let own = wearing.and_then(|it| it.opened.clone());
-                (
-                    SharedString::from("As opened"),
-                    self.file_of(own.as_ref()),
-                    None,
-                )
+                let name = if is_layer { "No texture" } else { "As opened" };
+                (SharedString::from(name), self.file_of(own.as_ref()), None)
             }
             Tile::Elsewhere(at) => {
                 let worn = &self.texturing.elsewhere.get(at)?.worn;
@@ -1017,7 +1036,7 @@ impl ModelView {
         let is_hot = self.texturing.hot() == Some(&key);
         let part = |name: &str| SharedString::from(format!("{key}-{name}"));
         let ring = fade(part("chosen"), is_chosen, HOVER, window, cx);
-        let own = (tile == Tile::AsOpened).then(|| {
+        let own = (tile == Tile::AsOpened && !is_layer).then(|| {
             let mark = div().size(px(22.0)).rounded_full().bg(colors.card);
             let mark = mark.flex().items_center().justify_center().child(
                 icon(Icon::Lucide("rotate-ccw"))
@@ -1139,7 +1158,7 @@ fn square(
 ) -> AnyElement {
     let colors = palette(cx);
     let part = |name: &str| SharedString::from(format!("{id}-{name}"));
-    let corner = px(5.0);
+    let corner = px(if side < 24.0 { 4.0 } else { 5.0 });
     let is_being_made = matches!(
         picture,
         Some(Shown::Awaited {
@@ -1162,7 +1181,11 @@ fn square(
         Some(_) => (Icon::Warning, colors.fail),
         None => (glyph, colors.faint),
     };
-    let size = if side > 60.0 { 18.0 } else { 15.0 };
+    let size = match side {
+        ..24.0 => 10.0,
+        ..60.0 => 15.0,
+        _ => 18.0,
+    };
     let empty = (share < 1.0).then(|| {
         let glyph = icon(glyph).flex_none().size(px(size));
         div()
