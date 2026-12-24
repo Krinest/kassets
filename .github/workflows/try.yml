@@ -1,19 +1,23 @@
-# One test, one binary to download, or the fuzzing of the readers, from any branch: started by hand (see AGENTS.md, Building).
+# One test, one scene of the window, one binary to download, or the fuzzing of the readers, from any branch: started by hand (see AGENTS.md, Building).
 name: try
 
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: Run tests, build the binary, or read made-up files
+        description: Run tests or scenes of the window, build the binary, or read made-up files
         type: choice
-        options: [test, build, fuzz]
+        options: [test, scene, build, fuzz]
       package:
         type: choice
         options: [kassets-core, kassets-script, kassets-render, kassets]
       test:
-        description: The name of a test, or a part of it (empty for all those of the package)
+        description: The name of a test, or a part of it (empty for all those of the package); of scenes or their groups
         type: string
+      times:
+        description: How many times the tests or the scenes run
+        type: string
+        default: '1'
       format:
         description: What the fuzzing reads
         type: choice
@@ -30,14 +34,15 @@ permissions:
 env:
   CARGO_INCREMENTAL: 0
   ACTION: ${{ inputs.action }}
-  PACKAGE: ${{ inputs.package }}
+  PACKAGE: ${{ inputs.action == 'scene' && 'kassets' || inputs.package }}
   TEST: ${{ inputs.test }}
+  TIMES: ${{ inputs.times }}
 
 jobs:
   try:
     if: inputs.action != 'fuzz'
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,10 +56,13 @@ jobs:
           shared-key: ${{ env.PACKAGE == 'kassets-core' && 'core' || env.PACKAGE == 'kassets-script' && 'script' || 'window' }}
           save-if: false
       - if: env.PACKAGE != 'kassets-core' && env.PACKAGE != 'kassets-script'
-        run: tools/packages.sh build run driver
+        run: tools/packages.sh build run driver ${{ inputs.action == 'scene' && 'smoke' || '' }}
       - if: env.PACKAGE == 'kassets-core' && env.ACTION == 'test'
         run: tools/gltf-validator.sh
-      - run: tools/try.sh "$ACTION" "$PACKAGE" "$TEST"
+      - if: env.ACTION == 'scene'
+        run: tools/try.sh scene "$TEST" "$TIMES"
+      - if: env.ACTION != 'scene'
+        run: tools/try.sh "$ACTION" "$PACKAGE" "$TEST" "$TIMES"
         env:
           KASSETS_CHANNEL: ${{ inputs.action == 'build' && 'try' || '' }}
           KASSETS_COMMIT: ${{ inputs.action == 'build' && github.sha || '' }}
@@ -66,6 +74,14 @@ jobs:
         with:
           name: kassets
           path: kassets.tar.gz
+          retention-days: 3
+
+      - name: Pictures of the scenes that failed
+        if: failure() && env.ACTION == 'scene'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-pictures
+          path: target/window
           retention-days: 3
 
   fuzz:

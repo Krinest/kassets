@@ -31,6 +31,7 @@ import base64
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import struct
@@ -68,6 +69,9 @@ accent = "#1c1c1c"
 """
 TICKS = os.sysconf("SC_CLK_TCK")
 SCENES = []
+# What WAYLAND_DEBUG writes, and in it what is about the mouse and the keyboard.
+WIRE = re.compile(r"\[ *\d+\.\d+\]")
+SEAT = re.compile(r"wl_(seat|pointer|keyboard)\b")
 
 
 def scene(function):
@@ -224,7 +228,8 @@ def turn(binary, folder, run, environment, sway, chosen):
         # Out of the way: a row under it would be lit.
         mouse.move(WIDTH - 1, HEIGHT - 1)
         start = time.monotonic()
-        play(binary, folder, home, environment | own | {"HOME": home}, mouse)
+        own |= {"HOME": home, "SCENE": play.__name__}
+        play(binary, folder, home, environment | own, mouse)
         times.append((time.monotonic() - start, play.__name__))
     for seconds, name in sorted(times, reverse=True):
         print(f"{seconds:6.1f} s  {name}")
@@ -1760,6 +1765,9 @@ class Kassets:
     def __enter__(self):
         start = time.monotonic()
         environment = self.environment | {"KASSETS_TIMES": "1"}
+        # Every message to and from the compositor, for who looks for what is lost on the way.
+        if "WAYLAND_DEBUG" in os.environ:
+            environment["WAYLAND_DEBUG"] = os.environ["WAYLAND_DEBUG"]
         self.log = pathlib.Path(self.environment["HOME"], "window.log")
         with open(self.log, "w") as errors:
             self.process = subprocess.Popen(self.command, env=environment, stderr=errors)
@@ -1780,9 +1788,15 @@ class Kassets:
                 if code != 0:
                     fail(f"closing the window gives the code {code}")
                 print("closed")
+            elif self.process.poll() is None:
+                self.glance(f"failed-{self.environment['SCENE']}")
         finally:
             self.process.kill()
-            print("\n".join(self.said()))
+            said = self.said()
+            print("\n".join(line for line in said if not WIRE.match(line)))
+            if kind is not None:
+                heard = [line for line in said if WIRE.match(line) and SEAT.search(line)]
+                print("\n".join(heard[-150:]))
 
     def crash(self):
         """Ends the process at once: nothing of it runs any more, as when it fails."""
