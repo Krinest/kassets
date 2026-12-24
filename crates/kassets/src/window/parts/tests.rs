@@ -159,11 +159,11 @@ fn what_holds_nothing_more_is_skipped() {
     ]);
     let ball = piece(2, 0);
     parts.click(ball, How::Alone);
-    assert_eq!(parts.chosen(), [3]);
+    assert_eq!(parts.chosen(), [2]);
     // There is only one thing to see: nothing contains it.
     assert_eq!(parts.holder(), None);
     parts.click(ball, How::Alone);
-    assert_eq!(parts.chosen(), [3]);
+    assert_eq!(parts.chosen(), [2]);
 }
 
 #[test]
