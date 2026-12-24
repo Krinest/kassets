@@ -2,8 +2,11 @@
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
+use super::layers::Stacks;
 use super::looks::Place;
-use super::{Changes, Places, Setting, Settings, Target};
+use super::{
+    Changes, Layer, LayerChange, LayerId, Layers, Places, Setting, Settings, Target, Whole,
+};
 
 /// The gestures that can be undone.
 const MOST_STEPS: usize = 1_000;
@@ -12,7 +15,7 @@ const MOST_STEPS: usize = 1_000;
 const MOST_CHANGED: usize = 100_000;
 
 /// What each place said before a gesture, and after it.
-type Step = BTreeMap<Target, (Settings, Settings)>;
+type Step = BTreeMap<Target, (Whole, Whole)>;
 
 /// The changes of a model while they are made, and their history. It goes by names: it holds on
 /// when the model is read again, with the [`Places`] of the new one.
@@ -20,15 +23,23 @@ type Step = BTreeMap<Target, (Settings, Settings)>;
 pub struct Trial {
     changes: Changes,
     /// What each place touched by the gesture under way said before it.
-    gesture: Option<BTreeMap<Target, Settings>>,
+    gesture: Option<BTreeMap<Target, Whole>>,
     done: VecDeque<Step>,
     undone: Vec<Step>,
+    /// The highest number a layer has had.
+    last_layer: u64,
 }
 
 impl Trial {
     /// Goes on from changes that were kept. Their history was not.
     pub fn new(changes: Changes) -> Self {
+        let layered = changes.layered();
+        let numbers = layered.flat_map(|(_, layers)| {
+            let own = layers.list.iter().map(|layer| layer.id);
+            own.chain(layers.without.iter().copied())
+        });
         Self {
+            last_layer: numbers.map(LayerId::get).max().unwrap_or(0),
             changes,
             ..Self::default()
         }
@@ -51,7 +62,7 @@ impl Trial {
             return;
         };
         let step = before.into_iter().filter_map(|(target, was)| {
-            let is = self.changes.get(&target);
+            let is = self.changes.whole(&target);
             (was != is).then_some((target, (was, is)))
         });
         let step: Step = step.collect();
@@ -70,7 +81,7 @@ impl Trial {
     /// is in the history. What was undone before it can still be done again.
     pub fn give_up(&mut self) {
         for (target, was) in self.gesture.take().into_iter().flatten() {
-            self.changes.put(target, was);
+            self.changes.put_whole(target, was);
         }
     }
 
@@ -101,12 +112,106 @@ impl Trial {
         });
     }
 
+    /// Puts a new layer on some places, over those they have and under those of the more precise
+    /// ones. It says nothing yet. None when the model has none of these places, or when one of them
+    /// has as many layers as it can.
+    ///
+    /// A layer put on several places is one layer: it is changed on all of them at once, or on some.
+    pub fn add_layer(
+        &mut self,
+        places: &Places,
+        targets: &[Target],
+        name: &str,
+    ) -> Option<LayerId> {
+        let found = targets.iter();
+        let found = found.filter_map(|it| Some((it, places.find(it)?)));
+        let found: BTreeMap<&Target, Place> = found.collect();
+        let all: Vec<Place> = found.values().copied().collect();
+        let cover = places.cover(&all);
+        // One that is inside another has the layer already.
+        let widest = found.into_iter();
+        let widest = widest.filter(|&(_, place)| !places.is_in_a_wider(&cover, place));
+        let widest: Vec<&Target> = widest.map(|(target, _)| target).collect();
+        if widest.is_empty() || widest.iter().any(|it| self.changes.layers(it).is_full()) {
+            return None;
+        }
+        let id = LayerId::new(self.last_layer.checked_add(1)?)?;
+        self.last_layer = id.get();
+        self.in_one_step(|trial| {
+            for target in widest {
+                let mut layers = trial.changes.layers(target);
+                layers.list.push(Layer::new(id, name));
+                trial.put_layers(target.clone(), layers);
+            }
+        });
+        Some(id)
+    }
+
+    /// Changes a layer on some places and on all that is inside, and nowhere else. Where it is not,
+    /// nothing changes.
+    pub fn change_layer(
+        &mut self,
+        places: &Places,
+        targets: &[Target],
+        id: LayerId,
+        change: &LayerChange,
+    ) {
+        self.relayer(places, targets, |stack| {
+            if let Some(layer) = stack.iter_mut().find(|layer| layer.id == id) {
+                change.put_on(layer);
+            }
+        });
+    }
+
+    /// Puts a layer just over another one, or under all of them, on some places and on all that is
+    /// inside. Where one of the two is not, nothing changes.
+    pub fn move_layer(
+        &mut self,
+        places: &Places,
+        targets: &[Target],
+        id: LayerId,
+        over: Option<LayerId>,
+    ) {
+        let rank = |stack: &[Layer], id| stack.iter().position(|layer| layer.id == id);
+        self.relayer(places, targets, |stack| {
+            let is_there = over.is_none_or(|over| over != id && rank(stack, over).is_some());
+            if let (true, Some(from)) = (is_there, rank(stack, id)) {
+                let layer = stack.remove(from);
+                let under = over.and_then(|over| rank(stack, over));
+                stack.insert(under.map_or(0, |under| under + 1), layer);
+            }
+        });
+    }
+
+    /// Takes a layer away from some places and from all that is inside. Once no piece has it any
+    /// more, nothing is left of it, except on the places that wait.
+    pub fn remove_layer(&mut self, places: &Places, targets: &[Target], id: LayerId) {
+        self.in_one_step(|trial| {
+            trial.relayer(places, targets, |stack| {
+                stack.retain(|layer| layer.id != id)
+            });
+            trial.forget_layer(places, id);
+        });
+    }
+
+    /// A layer has one name, wherever it is.
+    pub fn rename_layer(&mut self, id: LayerId, name: &str) {
+        self.in_one_step(|trial| {
+            for (target, mut layers) in trial.layered_with(id) {
+                for layer in layers.list.iter_mut().filter(|layer| layer.id == id) {
+                    layer.name = name.into();
+                }
+                trial.put_layers(target, layers);
+            }
+        });
+    }
+
     /// Takes back every change, those that wait for their place included.
     pub fn all_as_opened(&mut self) {
         self.in_one_step(|trial| {
             let all: Vec<Target> = trial.changes.iter().map(|(it, _)| it.clone()).collect();
             for target in all {
-                trial.put(target, Settings::default());
+                trial.put_whole(target, Whole::default());
             }
         });
     }
@@ -126,7 +231,7 @@ impl Trial {
             return false;
         };
         for (target, (was, _)) in &step {
-            self.changes.put(target.clone(), was.clone());
+            self.changes.put_whole(target.clone(), was.clone());
         }
         self.undone.push(step);
         true
@@ -139,7 +244,7 @@ impl Trial {
             return false;
         };
         for (target, (_, is)) in &step {
-            self.changes.put(target.clone(), is.clone());
+            self.changes.put_whole(target.clone(), is.clone());
         }
         self.done.push_back(step);
         true
@@ -156,16 +261,26 @@ impl Trial {
         }
     }
 
-    /// The only way the changes are written during a gesture.
     fn put(&mut self, target: Target, settings: Settings) {
-        let was = self.changes.get(&target);
-        if was == settings {
+        let layers = self.changes.layers(&target);
+        self.put_whole(target, Whole { settings, layers });
+    }
+
+    fn put_layers(&mut self, target: Target, layers: Layers) {
+        let settings = self.changes.get(&target);
+        self.put_whole(target, Whole { settings, layers });
+    }
+
+    /// The only way the changes are written during a gesture.
+    fn put_whole(&mut self, target: Target, whole: Whole) {
+        let was = self.changes.whole(&target);
+        if was == whole {
             return;
         }
         if let Some(before) = &mut self.gesture {
             before.entry(target.clone()).or_insert(was);
         }
-        self.changes.put(target, settings);
+        self.changes.put_whole(target, whole);
     }
 
     fn say(&mut self, places: &Places, targets: &[Target], setting: &Setting) {
@@ -194,7 +309,7 @@ impl Trial {
                 setting.clone()
             }
         };
-        let looks = places.looks(&self.changes);
+        let looks = places.looks_under_layers(&self.changes);
         let already = places.everywhere(|piece| places.is_seen(&looks, piece, setting));
         let mut written = HashSet::new();
         for &(target, place) in &found {
@@ -208,7 +323,7 @@ impl Trial {
         }
 
         // A material that an object still speaks for: said for that object alone.
-        let looks = places.looks(&self.changes);
+        let looks = places.looks_under_layers(&self.changes);
         for piece in places.pieces() {
             let touched = places.is_in(&cover, Place::MaterialOf(piece));
             if touched && !places.is_seen(&looks, piece, setting) {
@@ -217,5 +332,108 @@ impl Trial {
                 self.put(target, settings);
             }
         }
+    }
+
+    /// Changes the layers of all that some places hold, by their whole stack, and of nothing else.
+    /// Each place is made to say what gives the new stack, from the widest to the most precise. A
+    /// piece that is not as it should then says it for itself.
+    fn relayer(&mut self, places: &Places, targets: &[Target], change: impl Fn(&mut Vec<Layer>)) {
+        let found = targets.iter();
+        let found = found.filter_map(|it| Some((it, places.find(it)?)));
+        let mut inside: BTreeMap<&Target, Place> = found.collect();
+        let chosen: Vec<Place> = inside.values().copied().collect();
+        let cover = places.cover(&chosen);
+        let is_touched = |place| places.is_in(&cover, place);
+        // A place is touched too when all its pieces are: a material worn by one object only, when
+        // that object is.
+        let touched = places.everywhere(|piece| is_touched(Place::MaterialOf(piece)));
+        for (target, _) in self.changes.layered() {
+            let Some(place) = places.find(target) else {
+                continue;
+            };
+            let is_whole =
+                || places.is_so(&touched, place) && !places.materials_in(place).is_empty();
+            if is_touched(place) || is_whole() {
+                inside.insert(target, place);
+            }
+        }
+
+        let said = places.layers(&self.changes);
+        let mut to_say = said.clone();
+        for place in inside.values() {
+            to_say.entry(*place).or_default();
+        }
+        let mut before = Stacks::new(places, said);
+        let mut now = Stacks::new(places, to_say);
+        let mut written: Vec<(Target, Layers)> = Vec::new();
+        for (target, place) in inside {
+            let materials = places.materials_in(place);
+            let mut materials: Vec<Option<Place>> = materials.into_iter().map(Some).collect();
+            if materials.is_empty() {
+                materials.push(None);
+            }
+            let cases = materials.into_iter().map(|material| {
+                let mut wanted = before.through(place, material).to_vec();
+                change(&mut wanted);
+                (now.under(place, material), wanted)
+            });
+            // Its materials may be under different layers: what the neediest has to say may be
+            // right for the others too. If it is not, it is for the pieces to say.
+            let Some(mut says) = Layers::for_all(&cases.collect::<Vec<_>>()) else {
+                continue;
+            };
+            if let Some(was) = before.said(place) {
+                says.list.extend_from_slice(was.left_out());
+            }
+            written.push((target.clone(), says.clone()));
+            now.say(place, says);
+        }
+        for piece in places.pieces() {
+            let place = Place::MaterialOf(piece);
+            if !is_touched(place) {
+                continue;
+            }
+            let mut wanted = before.of(piece).to_vec();
+            change(&mut wanted);
+            if now.of(piece)[..] != wanted[..] {
+                let under = now.under(place, Some(Place::Material(piece.material)));
+                written.push((places.target_of(piece), Layers::between(&under, &wanted)));
+            }
+        }
+        self.in_one_step(|trial| {
+            for (target, layers) in written {
+                trial.put_layers(target, layers);
+            }
+        });
+    }
+
+    /// Takes away what is still said of a layer that no piece has any more.
+    fn forget_layer(&mut self, places: &Places, id: LayerId) {
+        let looks = places.looks(&self.changes);
+        let has = |piece| looks.layers(piece).iter().any(|layer| layer.id == id);
+        if places.pieces().any(has) {
+            return;
+        }
+        let all = self.layered_with(id);
+        let waits = all
+            .iter()
+            .any(|(it, layers)| layers.has(id) && !places.has(it));
+        for (target, mut layers) in all {
+            if places.has(&target) {
+                layers.list.retain(|layer| layer.id != id);
+            }
+            if !waits {
+                layers.without.remove(&id);
+            }
+            self.put_layers(target, layers);
+        }
+    }
+
+    /// The places that say something of a layer, those that wait included.
+    fn layered_with(&self, id: LayerId) -> Vec<(Target, Layers)> {
+        let all = self.changes.layered();
+        let with = all.filter(|(_, layers)| layers.has(id) || layers.without.contains(&id));
+        with.map(|(target, layers)| (target.clone(), layers.clone()))
+            .collect()
     }
 }

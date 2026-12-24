@@ -28,6 +28,13 @@ hidden = true
 on = { object = "chair/frame", material = "Metal" }
 tint = "as opened"
 metallic = 1.0
+
+[[change.layer]]
+id = 1
+name = "Dust"
+strength = 0.36
+mask = "from above"
+tint = "#d8d2c4"
 ```
 
 ## `on`: the place
@@ -82,6 +89,56 @@ read from that one.
 
 How the files that go together are told: [`textures.md`](textures.md#the-files-that-go-together).
 
+## The layers
+
+A layer is put over the material of a place, and covers all that is inside it. They are written
+from the lowest to the highest, each in a `[[change.layer]]` of its place.
+
+| Key | Value |
+|---|---|
+| `id` | A whole number from 1, which tells a layer from the others. Without one, it is given one |
+| `name` | What the user calls it. Two layers may have the same. It says nothing to Kassets |
+| `strength` | From 0 to 1, to the thousandth. 1 when it is absent |
+| `mask` | Where it is on the shape: `"everywhere"`, `"edges"`, `"hollows"`, `"from above"` or `"patches"`. Everywhere when it is absent |
+| `texture`, `pattern`, `tint`, `roughness`, `metallic` | As for a material. What is absent is left to what is under the layer, so there is no `"as opened"` here |
+| `hidden` | `true` hides the layer, not the part |
+
+**The layers of all the places add up.** The order is the one of the settings, the widest under: the
+whole model, the material wherever it is, the objects from the root, the material of the object. One
+put on a wide place does not take away those of a precise one: it goes under them.
+
+**The same `id` on two places is the same layer**, which the more precise place says otherwise for
+what is inside it: all of it, not one setting. It stays at the rank it had, unless the order of that
+place puts it over another. `without = [1]`, on a place, says which layers of wider places are not
+there.
+
+**A gesture on a layer changes it on all that it touches, and nowhere else**, as for the settings:
+
+- A layer is put on a material wherever it is, then changed on one object that wears it: only that
+  object changes. The layer is said again there. Hidden, moved or removed on that object, it stays
+  as it was on the others.
+- It is still one layer. Changed again wherever the material is, it changes on that object too, and
+  what the object had of its own in the rest of it stays. What becomes the same again is not said
+  twice.
+- With several parts held, the layers that all of them have are those to change, in the order of the
+  first part. One is moved just over another one of these, or under all: each part does the same with
+  the layers it has.
+- A name belongs to the layer: it changes wherever the layer is.
+- A place whose pieces are all touched is touched too, even when it was reached another way.
+- A layer that is removed from the last piece that had it leaves nothing, except on the places that
+  wait.
+
+One of no strength, hidden, or that says nothing changes nothing, and is kept: it is still in the
+list of the user.
+
+**Five layers are drawn on one piece at most**, the highest of those that change something. The
+others are said, and are kept.
+
+A mask that is not known, or that is given another way, with a number for instance, is said and
+kept, and its layer changes nothing until another one is chosen. What is not known in a layer is kept
+as long as the layer is on that place. Where a layer is said again for a more precise place by a
+gesture, only what is known goes there.
+
 ## Which one wins
 
 For each setting apart, the first of these places that says something:
@@ -109,7 +166,7 @@ What changes nothing is not kept: a setting back at what the model says leaves n
 
 - One table for each place, from the widest to the most precise, then by name. The same changes
   always give the same text.
-- **What is not known is kept**: a setting, a table, a key beside the changes. Comments stay with what
+- **What is not known is kept**: a setting, a table, a key of a layer, a key beside the changes. Comments stay with what
   they are about, and go away with it.
 - **A change whose `on` holds something not known is kept, and changes nothing**: put on a wider place
   than the one it was made for, it would be wrong.

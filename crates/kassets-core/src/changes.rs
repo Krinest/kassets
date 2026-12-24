@@ -14,7 +14,10 @@
 //!
 //! To hide is not a value that wins: what is inside something hidden is hidden, and is found again
 //! as it was.
+//!
+//! Neither are the layers: those of all these places add up, in the same order, the widest under.
 
+mod layers;
 mod looks;
 pub mod text;
 mod trial;
@@ -25,6 +28,7 @@ use std::fmt;
 
 use glam::Vec3;
 
+pub use layers::{Layer, LayerChange, LayerId, LayerLook, Layers, MOST_LAYERS, Mask};
 pub use looks::{Look, Looks, Piece, Places};
 pub use trial::Trial;
 pub use worn::{TextureFile, Worn};
@@ -251,12 +255,19 @@ impl Settings {
     }
 }
 
+/// All that one place says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Whole {
+    settings: Settings,
+    layers: Layers,
+}
+
 /// The changes of a model, by place. Those of a place the model does not have stay here, and wait
 /// for it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Changes {
     /// None says nothing.
-    by_target: BTreeMap<Target, Settings>,
+    by_target: BTreeMap<Target, Whole>,
 }
 
 impl Changes {
@@ -264,23 +275,49 @@ impl Changes {
         self.by_target.is_empty()
     }
 
-    /// From the widest place to the most precise, then by name.
+    /// The settings of each place, from the widest to the most precise, then by name. They are
+    /// empty for a place that only has layers.
     pub fn iter(&self) -> impl Iterator<Item = (&Target, &Settings)> {
-        self.by_target.iter()
+        self.by_target.iter().map(|(it, is)| (it, &is.settings))
+    }
+
+    /// The places that say something of the layers, in the same order.
+    pub fn layered(&self) -> impl Iterator<Item = (&Target, &Layers)> {
+        let all = self.by_target.iter().map(|(it, is)| (it, &is.layers));
+        all.filter(|(_, layers)| !layers.is_empty())
     }
 
     pub fn get(&self, target: &Target) -> Settings {
+        self.whole(target).settings
+    }
+
+    pub fn layers(&self, target: &Target) -> Layers {
+        self.whole(target).layers
+    }
+
+    /// All the settings of a place, as they are given. The whole model is never hidden: there would
+    /// be nothing left to choose.
+    pub fn put(&mut self, target: Target, mut settings: Settings) {
+        settings.hidden &= target != Target::Model;
+        let layers = self.layers(&target);
+        self.put_whole(target, Whole { settings, layers });
+    }
+
+    /// All that a place says of the layers, as it is given.
+    pub fn put_layers(&mut self, target: Target, layers: Layers) {
+        let settings = self.get(&target);
+        self.put_whole(target, Whole { settings, layers });
+    }
+
+    fn whole(&self, target: &Target) -> Whole {
         self.by_target.get(target).cloned().unwrap_or_default()
     }
 
-    /// All that a place says, as it is given. The whole model is never hidden: there would be
-    /// nothing left to choose.
-    pub fn put(&mut self, target: Target, mut settings: Settings) {
-        settings.hidden &= target != Target::Model;
-        if settings.is_empty() {
+    fn put_whole(&mut self, target: Target, whole: Whole) {
+        if whole == Whole::default() {
             self.by_target.remove(&target);
         } else {
-            self.by_target.insert(target, settings);
+            self.by_target.insert(target, whole);
         }
     }
 }

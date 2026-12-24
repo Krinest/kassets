@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use kassets_core::changes::text::{self, MOST_BYTES, TextError, Unknown};
 use kassets_core::changes::{
-    Changes, Length, Look, Looks, Piece, Places, Said, Setting, Settings, Share, Target,
-    TextureFile, Tint, Trial, Worn,
+    Changes, Layer, LayerChange, LayerId, Layers, Length, Look, Looks, MOST_LAYERS, Mask, Piece,
+    Places, Said, Setting, Settings, Share, Target, TextureFile, Tint, Trial, Worn,
 };
 use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::model::{Channel, Material, Mesh, Part, Surface};
@@ -579,22 +579,26 @@ fn any_mix_of_changes_can_be_undone_and_done_again() {
     }
 }
 
+/// Whether a piece is in one of these places, by its names.
+fn is_in(model: &Model, piece: Piece, on: &[Target]) -> bool {
+    let path = model.part_path(piece.part);
+    let key = piece
+        .material
+        .map_or(String::new(), |it| model.material_key(it));
+    on.iter().any(|target| match target {
+        Target::Model => true,
+        Target::Material(material) => *material == key,
+        Target::Object(object) => path == *object || path.starts_with(&format!("{object}/")),
+        Target::MaterialOf { object, material } => path == *object && *material == key,
+    })
+}
+
 /// What a gesture asks for is what is seen on all it touches.
 fn is_seen_there(places: &Places, trial: &Trial, on: &[Target], setting: &Setting) {
     let looks = places.looks(trial.changes());
     let model = chair();
     for it in places.pieces() {
-        let path = model.part_path(it.part);
-        let key = it
-            .material
-            .map_or(String::new(), |it| model.material_key(it));
-        let touched = on.iter().any(|target| match target {
-            Target::Model => true,
-            Target::Material(material) => *material == key,
-            Target::Object(object) => path == *object || path.starts_with(&format!("{object}/")),
-            Target::MaterialOf { object, material } => path == *object && *material == key,
-        });
-        if !touched {
+        if !is_in(&model, it, on) {
             continue;
         }
         let look = looks.of(it);
@@ -1137,4 +1141,714 @@ fn a_text_made_for_harm_is_bounded() {
     let large = changes([(object(&"x".repeat(MOST_BYTES)), hidden())]);
     let written = text::write(&large, &Unknown::default());
     assert_eq!(written.unwrap_err(), TextError::TooLarge);
+}
+
+// ---------------------------------------------------------------- the layers
+
+fn number(id: u64) -> LayerId {
+    LayerId::new(id).unwrap()
+}
+
+/// One of a colour, seen everywhere.
+fn layer(id: u64, name: &str) -> Layer {
+    Layer {
+        id: number(id),
+        name: name.into(),
+        strength: share(0.5),
+        mask: Mask::Everywhere,
+        settings: only(tint([id as u8, 0, 0])),
+    }
+}
+
+fn layers(list: impl IntoIterator<Item = Layer>) -> Layers {
+    Layers {
+        list: list.into_iter().collect(),
+        ..Layers::default()
+    }
+}
+
+fn layered(list: impl IntoIterator<Item = (Target, Layers)>) -> Changes {
+    let mut changes = Changes::default();
+    for (target, layers) in list {
+        changes.put_layers(target, layers);
+    }
+    changes
+}
+
+/// The names of the layers of a piece, from the lowest to the highest.
+fn stack(places: &Places, trial: &Trial, part: usize, material: Option<usize>) -> Vec<String> {
+    let looks = places.looks(trial.changes());
+    let stack = looks.layers(piece(part, material)).iter();
+    stack.map(|layer| layer.name.to_string()).collect()
+}
+
+fn strength(value: f32) -> LayerChange {
+    LayerChange::Strength(share(value))
+}
+
+#[test]
+fn layers_are_added_named_carried_hidden_and_removed() {
+    let places = Places::of(&chair());
+    let mut trial = Trial::default();
+    let on = [material("Metal"), object("chair")];
+    let mut copies = vec![Changes::default()];
+
+    let low = trial.add_layer(&places, &on, "Dust").unwrap();
+    copies.push(trial.changes().clone());
+    let high = trial.add_layer(&places, &on, "Dust").unwrap();
+    copies.push(trial.changes().clone());
+    assert_ne!(low, high);
+    trial.rename_layer(high, "Worn edges");
+    copies.push(trial.changes().clone());
+    for change in [
+        LayerChange::Setting(tint([200, 180, 150])),
+        strength(0.42),
+        LayerChange::Mask(Mask::Edges),
+    ] {
+        trial.change_layer(&places, &on, high, &change);
+        copies.push(trial.changes().clone());
+    }
+    for (part, of) in [(CHAIR, WOOD), (LEG, METAL), (LAMP, METAL)] {
+        assert_eq!(stack(&places, &trial, part, of), ["Dust", "Worn edges"]);
+        let look = places.looks(trial.changes()).of(piece(part, of));
+        // The other one says nothing yet.
+        assert_eq!(look.layers.len(), 1);
+        assert_eq!(look.layers[0].strength, share(0.42));
+        assert_eq!(look.layers[0].mask, Mask::Edges);
+        assert_eq!(look.layers[0].look.tint, Some(Tint([200, 180, 150])));
+    }
+    assert!(stack(&places, &trial, LAMP, None).is_empty());
+
+    trial.move_layer(&places, &on, low, Some(high));
+    copies.push(trial.changes().clone());
+    assert_eq!(stack(&places, &trial, LEG, METAL), ["Worn edges", "Dust"]);
+    trial.move_layer(&places, &on, low, None);
+    copies.push(trial.changes().clone());
+    assert_eq!(stack(&places, &trial, LEG, METAL), ["Dust", "Worn edges"]);
+    trial.change_layer(&places, &on, high, &LayerChange::Hidden(true));
+    copies.push(trial.changes().clone());
+    let looks = places.looks(trial.changes());
+    assert!(looks.of(piece(LEG, METAL)).layers.is_empty());
+    assert!(!looks.of(piece(LEG, METAL)).hidden);
+    trial.remove_layer(&places, &on, low);
+    copies.push(trial.changes().clone());
+    assert_eq!(stack(&places, &trial, LEG, METAL), ["Worn edges"]);
+    trial.remove_layer(&places, &on, high);
+    assert!(trial.changes().is_empty());
+
+    // Each of them is one step.
+    for copy in copies.iter().rev() {
+        assert!(trial.undo());
+        assert_eq!(trial.changes(), copy);
+    }
+    assert!(!trial.can_undo());
+    // A number is not given again, even after its layer was taken back.
+    let other = trial.add_layer(&places, &on, "Snow").unwrap();
+    assert!(other > high);
+
+    // Nor is a layer put on what is not there, and a whole drag is one step too.
+    assert_eq!(trial.add_layer(&places, &[object("gone")], "Snow"), None);
+    let before = trial.changes().clone();
+    trial.begin();
+    for value in 0..100 {
+        trial.change_layer(&places, &on, other, &strength(value as f32 / 100.0));
+    }
+    trial.end();
+    assert!(trial.undo());
+    assert_eq!(trial.changes(), &before);
+}
+
+#[test]
+fn the_layers_of_every_place_add_up_in_order() {
+    let places = Places::of(&chair());
+    let mut trial = Trial::default();
+    // From the most precise to the widest: the order in time does not count.
+    for (name, target) in [
+        ("piece", material_of("chair/frame", "Metal")),
+        ("leg", object("chair/frame/leg")),
+        ("frame", object("chair/frame")),
+        ("chair", object("chair")),
+        ("metal", material("Metal")),
+        ("model", Target::Model),
+        ("frame 2", object("chair/frame")),
+    ] {
+        trial.add_layer(&places, &[target], name).unwrap();
+    }
+    let stack = |part, of| stack(&places, &trial, part, of);
+    assert_eq!(
+        stack(FRAME, METAL),
+        ["model", "metal", "chair", "frame", "frame 2", "piece"]
+    );
+    assert_eq!(stack(FRAME, WOOD), ["model", "chair", "frame", "frame 2"]);
+    assert_eq!(
+        stack(LEG, METAL),
+        ["model", "metal", "chair", "frame", "frame 2", "leg"]
+    );
+    assert_eq!(stack(LAMP, METAL), ["model", "metal"]);
+    assert_eq!(stack(LAMP, None), ["model"]);
+
+    // Put again in a more precise place, a layer keeps its rank, unless that place orders it.
+    let places_of = |list: Vec<Layer>| {
+        layered([
+            (material("Metal"), layers([layer(1, "a"), layer(2, "b")])),
+            (object("chair/frame/leg"), layers(list)),
+        ])
+    };
+    let ranks = |list: Vec<Layer>| {
+        let looks = places.looks(&places_of(list));
+        let of = looks.layers(piece(LEG, METAL)).iter();
+        of.map(|layer| layer.id.get()).collect::<Vec<_>>()
+    };
+    assert_eq!(ranks(vec![layer(1, "a")]), [1, 2]);
+    assert_eq!(ranks(vec![layer(3, "c")]), [1, 2, 3]);
+    assert_eq!(ranks(vec![layer(1, "a"), layer(3, "c")]), [1, 2, 3]);
+    assert_eq!(ranks(vec![layer(3, "c"), layer(1, "a")]), [2, 3, 1]);
+    assert_eq!(ranks(vec![layer(2, "b"), layer(1, "a")]), [2, 1]);
+}
+
+#[test]
+fn a_layer_of_no_strength_changes_nothing() {
+    let places = Places::of(&chair());
+    let mut trial = Trial::default();
+    let on = [material("Metal")];
+    let metal_pieces = [FRAME, LEG, OTHER_LEG, LAMP].map(|part| piece(part, METAL));
+    let mut before = places.looks(trial.changes());
+    let mut told = |trial: &Trial| {
+        let now = places.looks(trial.changes());
+        let changed = places.changed(&before, &now);
+        before = now;
+        changed
+    };
+
+    // One that says nothing, or only how large a pattern it does not have is.
+    let id = trial.add_layer(&places, &on, "Dust").unwrap();
+    assert_eq!(told(&trial), []);
+    let large = LayerChange::Setting(pattern(2.0));
+    trial.change_layer(&places, &on, id, &large);
+    assert_eq!(told(&trial), []);
+    let red = LayerChange::Setting(tint([255, 0, 0]));
+    trial.change_layer(&places, &on, id, &red);
+    assert_eq!(told(&trial), metal_pieces);
+
+    // Its name is not drawn, and its strength is.
+    trial.rename_layer(id, "Rust");
+    assert_eq!(told(&trial), []);
+    trial.change_layer(&places, &on, id, &strength(0.6));
+    assert_eq!(told(&trial), metal_pieces);
+
+    trial.change_layer(&places, &on, id, &strength(0.0));
+    let look = places.looks(trial.changes()).of(piece(LEG, METAL));
+    assert_eq!(look, Look::default());
+    trial.undo();
+    trial.change_layer(&places, &on, id, &LayerChange::Hidden(true));
+    let look = places.looks(trial.changes()).of(piece(LEG, METAL));
+    assert_eq!(look, Look::default());
+    trial.change_layer(&places, &on, id, &LayerChange::Hidden(false));
+    let as_opened = LayerChange::Setting(tint([0; 3]).as_opened());
+    trial.change_layer(&places, &on, id, &as_opened);
+    let look = places.looks(trial.changes()).of(piece(LEG, METAL));
+    assert_eq!(look, Look::default());
+    // It is there all along.
+    assert_eq!(stack(&places, &trial, LEG, METAL), ["Rust"]);
+}
+
+#[test]
+fn a_layer_is_changed_only_where_it_is_touched() {
+    let places = Places::of(&chair());
+    let mut trial = Trial::default();
+    let everywhere = [material("Metal")];
+    let leg = [object("chair/frame/leg")];
+    let dust = trial.add_layer(&places, &everywhere, "Dust").unwrap();
+    let red = LayerChange::Setting(tint([255, 0, 0]));
+    trial.change_layer(&places, &everywhere, dust, &red);
+    let start = trial.changes().clone();
+    let own = |trial: &Trial, part| {
+        let looks = places.looks(trial.changes());
+        looks.layers(piece(part, METAL)).first().cloned()
+    };
+
+    // One of the four that wear it, held as an object: the others stay as they are.
+    trial.change_layer(&places, &leg, dust, &strength(0.9));
+    assert_eq!(own(&trial, LEG).unwrap().strength, share(0.9));
+    for part in [FRAME, OTHER_LEG, LAMP] {
+        assert_eq!(own(&trial, part).unwrap().strength, share(0.5));
+    }
+    // It is said once more, for that leg.
+    assert_eq!(trial.changes().layered().count(), 2);
+
+    // It is still the same layer: another change of all of them comes to that leg too, which keeps
+    // its strength until that one is changed.
+    let blue = LayerChange::Setting(tint([0, 0, 255]));
+    trial.change_layer(&places, &everywhere, dust, &blue);
+    let there = own(&trial, LEG).unwrap();
+    assert_eq!(there.settings, only(tint([0, 0, 255])));
+    assert_eq!(there.strength, share(0.9));
+    trial.change_layer(&places, &everywhere, dust, &strength(0.5));
+    trial.change_layer(&places, &everywhere, dust, &red);
+    // Nothing is left of what the leg had of its own.
+    assert_eq!(trial.changes(), &start);
+
+    // Hidden, then removed, on one of them.
+    trial.change_layer(&places, &leg, dust, &LayerChange::Hidden(true));
+    let looks = places.looks(trial.changes());
+    assert!(looks.of(piece(LEG, METAL)).layers.is_empty());
+    assert_eq!(looks.of(piece(OTHER_LEG, METAL)).layers.len(), 1);
+    trial.remove_layer(&places, &leg, dust);
+    assert_eq!(own(&trial, LEG), None);
+    assert!(own(&trial, OTHER_LEG).is_some());
+
+    // One put on the leg, carried under one that comes from everywhere, there only.
+    assert!(trial.undo() && trial.undo());
+    let mud = trial.add_layer(&places, &leg, "Mud").unwrap();
+    let rust = trial.add_layer(&places, &everywhere, "Rust").unwrap();
+    assert_eq!(stack(&places, &trial, LEG, METAL), ["Dust", "Rust", "Mud"]);
+    trial.move_layer(&places, &leg, mud, Some(dust));
+    assert_eq!(stack(&places, &trial, LEG, METAL), ["Dust", "Mud", "Rust"]);
+    trial.move_layer(&places, &leg, rust, None);
+    assert_eq!(stack(&places, &trial, LEG, METAL), ["Rust", "Dust", "Mud"]);
+    assert_eq!(stack(&places, &trial, OTHER_LEG, METAL), ["Dust", "Rust"]);
+    // Everywhere, where some have others between the two.
+    trial.move_layer(&places, &everywhere, dust, Some(rust));
+    assert_eq!(stack(&places, &trial, LEG, METAL), ["Rust", "Dust", "Mud"]);
+    assert_eq!(stack(&places, &trial, OTHER_LEG, METAL), ["Rust", "Dust"]);
+
+    // Once a layer is seen nowhere, nothing is left of it.
+    trial.remove_layer(&places, &leg, dust);
+    trial.remove_layer(&places, &everywhere, rust);
+    trial.remove_layer(&places, &leg, mud);
+    let rest = [FRAME, OTHER_LEG, LAMP].map(|part| piece(part, METAL));
+    let rest = rest.map(|it| material_of(&chair().part_path(it.part), "Metal"));
+    trial.remove_layer(&places, &rest, dust);
+    assert_eq!(trial.changes(), &Changes::default());
+}
+
+#[test]
+fn a_hand_changes_the_layers_its_parts_share() {
+    let places = Places::of(&chair());
+    let mut trial = Trial::default();
+    let both = [object("chair/frame/leg"), object("lamp")];
+    let own = trial.add_layer(&places, &both[..1], "Mud").unwrap();
+    let shared = trial.add_layer(&places, &both, "Dust").unwrap();
+    let of_metal = trial
+        .add_layer(&places, &[material("Metal")], "Rust")
+        .unwrap();
+    let share_of = |trial: &Trial, on: &[Target]| {
+        let looks = places.looks(trial.changes());
+        places.shared_layers(&looks, on)
+    };
+    assert_eq!(share_of(&trial, &both), [shared]);
+    assert_eq!(share_of(&trial, &both[..1]), [of_metal, own, shared]);
+    assert_eq!(share_of(&trial, &[material("Metal")]), [of_metal]);
+    assert_eq!(share_of(&trial, &[object("gone")]), []);
+
+    // What the parts do not share changes only where it is.
+    let hidden = LayerChange::Hidden(true);
+    trial.change_layer(&places, &both, of_metal, &hidden);
+    let looks = places.looks(trial.changes());
+    assert!(
+        looks
+            .layers(piece(LAMP, None))
+            .iter()
+            .all(|it| it.id == shared)
+    );
+    assert!(looks.layers(piece(LAMP, METAL))[0].settings.hidden);
+    assert!(!looks.layers(piece(OTHER_LEG, METAL))[0].settings.hidden);
+}
+
+#[test]
+fn more_layers_than_are_drawn_are_said_and_kept() {
+    let places = Places::of(&chair());
+    let many = (1..=MOST_LAYERS as u64 + 2).map(|id| layer(id, "one more"));
+    let mut quiet = layer(100, "hidden");
+    quiet.settings.hidden = true;
+    let all = layered([
+        (object("lamp"), layers(many)),
+        (material("Metal"), layers([quiet])),
+    ]);
+    let looks = places.looks(&all);
+    let drawn = looks.of(piece(LAMP, METAL)).layers;
+    let red: Vec<u8> = drawn.iter().map(|it| it.look.tint.unwrap().0[0]).collect();
+    assert_eq!(red, [3, 4, 5, 6, 7]);
+    assert_eq!(looks.layers(piece(LAMP, METAL)).len(), 8);
+    let said = [(piece(LAMP, None), 2), (piece(LAMP, METAL), 2)];
+    assert_eq!(looks.too_many_layers(), said);
+    let text = text::write(&all, &Unknown::default()).unwrap();
+    assert_eq!(text::read(&text).unwrap().changes, all);
+
+    // One less of those that change something, and one less is said.
+    let mut trial = Trial::new(all);
+    let hidden = LayerChange::Hidden(true);
+    trial.change_layer(&places, &[object("lamp")], number(7), &hidden);
+    let looks = places.looks(trial.changes());
+    assert_eq!(looks.too_many_layers()[0].1, 1);
+
+    // Far too many for a hand, on one place: they are bounded when they are seen, never lost.
+    let mut text = "[[change]]\non = 'model'\n".to_owned();
+    text += &"[[change.layer]]\ntint = '#010203'\n".repeat(30_000);
+    let mut trial = Trial::new(text::read(&text).unwrap().changes);
+    let looks = places.looks(trial.changes());
+    assert_eq!(looks.of(piece(CHAIR, WOOD)).layers.len(), MOST_LAYERS);
+    assert!(looks.layers(piece(CHAIR, WOOD)).len() < 100);
+    trial.change_layer(&places, &[Target::Model], number(1), &strength(0.1));
+    let list = trial.changes().layers(&Target::Model).list;
+    assert_eq!((list.len(), list[0].strength), (30_000, share(0.1)));
+    assert_eq!(trial.add_layer(&places, &[Target::Model], "Snow"), None);
+}
+
+#[test]
+fn layers_are_kept_with_the_changes() {
+    let dust = Layer {
+        strength: share(0.36),
+        mask: Mask::FromAbove,
+        settings: only(texture(&[(Role::Colour, "surfaces/grains.png")])).with(pattern(0.2)),
+        ..layer(1, "Dust")
+    };
+    let mut edges = Layer {
+        strength: share(0.42),
+        mask: Mask::Edges,
+        settings: only(tint([0xc9, 0xb7, 0x9a])),
+        ..layer(2, "Worn \"edges\"")
+    };
+    edges.settings.hidden = true;
+    let mut of_chair = layers([Layer {
+        mask: Mask::Patches,
+        settings: Settings::default(),
+        ..edges.clone()
+    }]);
+    of_chair.without.insert(number(1));
+    let mut all = layered([
+        (material("Metal"), layers([dust, edges])),
+        (object("chair"), of_chair),
+    ]);
+    all.put(object("chair"), only(rough(0.5)));
+    let text = text::write(&all, &Unknown::default()).unwrap();
+    let expected = r##"version = 1
+
+[[change]]
+on = { material = "Metal" }
+
+[[change.layer]]
+id = 1
+name = "Dust"
+strength = 0.36
+mask = "from above"
+texture = { color = "surfaces/grains.png" }
+pattern = 0.2
+
+[[change.layer]]
+id = 2
+name = 'Worn "edges"'
+strength = 0.42
+mask = "edges"
+tint = "#c9b79a"
+hidden = true
+
+[[change]]
+on = { object = "chair" }
+roughness = 0.5
+without = [1]
+
+[[change.layer]]
+id = 2
+name = 'Worn "edges"'
+strength = 0.42
+mask = "patches"
+"##;
+    assert_eq!(text, expected);
+    let read = text::read(&text).unwrap();
+    assert_eq!(read.changes, all);
+    assert_eq!(read.wrong, []);
+    assert_eq!(text::write(&read.changes, &read.unknown).unwrap(), text);
+}
+
+#[test]
+fn layers_made_by_hand_keep_what_is_not_known() {
+    let text = r##"[[change]]
+on = "model"
+
+# the good one
+[[change.layer]]
+name = "Snow"
+depth = 3 # cm
+mask = "snow line"
+tint = "#ffffff"
+
+[[change.layer]]
+id = 1
+mask = { from = "edges", width = 0.01 }
+[change.layer.finish]
+coat = 1
+
+[[change.layer]]
+id = 1
+strength = 3
+roughness = "as opened"
+metallic = 1
+
+[[change]]
+on = { object = "chair" }
+without = ["Snow"]
+layer = 3
+"##;
+    let read = text::read(text).unwrap();
+    let wrong: Vec<usize> = read.wrong.iter().map(|wrong| wrong.change).collect();
+    assert_eq!(wrong, [1, 1, 1, 1, 2, 2], "{:?}", read.wrong);
+    // One without a number gets one, and so does the second of a number.
+    let plain = |id| Layer {
+        strength: share(1.0),
+        settings: Settings::default(),
+        ..layer(id, "")
+    };
+    let snow = Layer {
+        name: "Snow".into(),
+        mask: Mask::NotKnown,
+        settings: only(tint([255; 3])),
+        ..plain(2)
+    };
+    let numbered = Layer {
+        mask: Mask::NotKnown,
+        ..plain(1)
+    };
+    let last = Layer {
+        settings: only(metal(1.0)),
+        ..plain(3)
+    };
+    let expected = layered([(Target::Model, layers([snow, numbered, last]))]);
+    assert_eq!(read.changes, expected);
+    // A mask that is not known is not everywhere.
+    let places = Places::of(&chair());
+    let look = places.looks(&read.changes).of(piece(CHAIR, WOOD));
+    assert_eq!(look.layers.len(), 1);
+    assert_eq!(look.layers[0].look.metallic, Some(share(1.0)));
+
+    let written = text::write(&read.changes, &read.unknown).unwrap();
+    for kept in [
+        "# the good one\n[[change.layer]]\nid = 2\nname = \"Snow\"\n",
+        "mask = \"snow line\"\n",
+        "depth = 3 # cm\n",
+        "mask = { from = \"edges\", width = 0.01 }\n",
+        "[change.layer.finish]\ncoat = 1\n",
+    ] {
+        assert!(written.contains(kept), "{kept}: {written}");
+    }
+    let again = text::read(&written).unwrap();
+    assert_eq!(again.changes, read.changes);
+    let twice = text::write(&again.changes, &again.unknown).unwrap();
+    assert_eq!(twice, written);
+
+    // The rest stays when another mask is chosen, and goes away with the layer.
+    let mut trial = Trial::new(read.changes);
+    let on = [Target::Model];
+    let mask = LayerChange::Mask(Mask::Hollows);
+    trial.change_layer(&places, &on, number(2), &mask);
+    let written = text::write(trial.changes(), &read.unknown).unwrap();
+    assert!(!written.contains("snow line"), "{written}");
+    assert!(written.contains("mask = \"hollows\"\n"), "{written}");
+    assert!(written.contains("depth = 3 # cm\n"), "{written}");
+    trial.remove_layer(&places, &on, number(2));
+    let written = text::write(trial.changes(), &read.unknown).unwrap();
+    assert!(!written.contains("depth") && !written.contains("good one"));
+    assert!(written.contains("coat = 1"), "{written}");
+}
+
+#[test]
+fn the_layers_of_a_part_that_is_gone_wait() {
+    let old = Places::of(&chair());
+    let mut trial = Trial::default();
+    let on = [object("chair"), object("lamp")];
+    let dust = trial.add_layer(&old, &on, "Dust").unwrap();
+    let snow = trial.add_layer(&old, &on[1..], "Snow").unwrap();
+
+    // Exported again without its lamp.
+    let again = model(&[("chair", None, &[WOOD])], &["Wood"]);
+    let new = Places::of(&again);
+    assert_eq!(new.looks(trial.changes()).waiting(), &on[1..]);
+    trial.change_layer(&new, &on, dust, &strength(0.8));
+    trial.change_layer(&new, &[Target::Model], snow, &strength(0.8));
+    trial.remove_layer(&new, &[Target::Model], dust);
+    assert!(trial.changes().layers(&on[0]).is_empty());
+    // A layer that is added now is neither of those that wait.
+    let rust = trial.add_layer(&new, &on, "Rust").unwrap();
+    assert!(rust > snow);
+    // A name is that of the layer, wherever it is.
+    trial.rename_layer(snow, "Ice");
+
+    let looks = old.looks(trial.changes());
+    assert_eq!(looks.waiting(), []);
+    let of_lamp = looks.layers(piece(LAMP, METAL));
+    let of_lamp: Vec<_> = of_lamp.iter().map(|it| (it.id, &*it.name)).collect();
+    assert_eq!(of_lamp, [(dust, "Dust"), (snow, "Ice")]);
+    assert_eq!(looks.layers(piece(LAMP, METAL))[1].strength, share(0.5));
+}
+
+#[test]
+fn a_layer_is_dragged_on_a_large_model() {
+    let names: Vec<String> = (0..5_000).map(|index| format!("part {index}")).collect();
+    let objects = names.iter().enumerate().map(|(index, name)| {
+        let first = index - index % 50;
+        (name.as_str(), (index > first).then_some(first), BOTH)
+    });
+    let objects: Vec<_> = objects.collect();
+    let model = model(&objects, &["Wood", "Metal"]);
+    let places = Places::of(&model);
+    let alone = (0..5_000).filter(|index| index % 50 != 0);
+    let alone: Vec<Target> = alone
+        .map(|it| Target::Object(model.part_path(it)))
+        .collect();
+    let mut trial = Trial::default();
+    let id = trial.add_layer(&places, &alone, "Dust").unwrap();
+    let everywhere = [material("Metal")];
+    let of_metal = trial.add_layer(&places, &everywhere, "Rust").unwrap();
+    trial.begin();
+    for value in 0..10 {
+        trial.change_layer(&places, &alone, id, &strength(value as f32 / 20.0));
+        let value = strength(value as f32 / 40.0);
+        trial.change_layer(&places, &everywhere, of_metal, &value);
+    }
+    trial.end();
+    let looks = places.looks(trial.changes());
+    let of = |part| looks.layers(piece(part, METAL));
+    assert_eq!(of(0).len(), 1);
+    assert!((0..5_000).all(|part| of(part)[0].strength == share(0.225)));
+    assert_eq!(of(4_999)[1].strength, share(0.45));
+    assert_eq!(trial.changes().layered().count(), alone.len() + 1);
+    let text = text::write(trial.changes(), &Unknown::default()).unwrap();
+    assert_eq!(&text::read(&text).unwrap().changes, trial.changes());
+}
+
+/// Against the simplest layers there are: a list for each piece, and a copy of the changes after
+/// each step.
+#[test]
+fn any_mix_of_gestures_on_layers_can_be_undone() {
+    let model = chair();
+    let places = Places::of(&model);
+    let targets = [
+        Target::Model,
+        material("Metal"),
+        material("Wood"),
+        material(""),
+        object("chair"),
+        object("chair/frame"),
+        object("chair/frame/leg#2"),
+        material_of("chair/frame", "Metal"),
+        material_of("lamp", ""),
+        object("gone"),
+    ];
+    let stacks = |trial: &Trial| -> Vec<Vec<Layer>> {
+        let looks = places.looks(trial.changes());
+        places
+            .pieces()
+            .map(|it| looks.layers(it).to_vec())
+            .collect()
+    };
+    let rank = |stack: &[Layer], id| stack.iter().position(|it| it.id == id);
+    for seed in 1..=60 {
+        let mut made = Made(seed * 0x9e37_79b9);
+        let mut trial = Trial::new(layered([(object("gone"), layers([layer(1, "waits")]))]));
+        let mut ids = vec![number(1)];
+        let mut copies = vec![trial.changes().clone()];
+        let mut at = 0_usize;
+        for _ in 0..200 {
+            match made.below(8) {
+                0 | 1 => {
+                    assert_eq!(trial.undo(), at > 0);
+                    at = at.saturating_sub(1);
+                }
+                2 => {
+                    let ahead = at + 1 < copies.len();
+                    assert_eq!(trial.redo(), ahead);
+                    at += usize::from(ahead);
+                }
+                3 if made.below(10) == 0 => trial.all_as_opened(),
+                _ => {
+                    let several = made.below(4) == 0;
+                    if several {
+                        trial.begin();
+                    }
+                    for _ in 0..if several { 5 } else { 1 } {
+                        let on = [
+                            targets[made.below(targets.len())].clone(),
+                            targets[made.below(targets.len())].clone(),
+                        ];
+                        let on = &on[..1 + made.below(2)];
+                        let id = ids[made.below(ids.len())];
+                        let other = ids[made.below(ids.len())];
+                        let mut expected = stacks(&trial);
+                        let touched = places.pieces().map(|it| is_in(&model, it, on));
+                        let touched: Vec<bool> = touched.collect();
+                        let hit = expected.iter_mut().zip(&touched);
+                        let hit = hit.filter(|(_, is_touched)| **is_touched);
+                        let hit = hit.map(|(stack, _)| stack);
+                        match made.below(8) {
+                            0 | 1 if ids.len() < 9 => {
+                                let new = trial.add_layer(&places, on, "one more");
+                                assert_eq!(new.is_some(), on.iter().any(|it| places.has(it)));
+                                let mut now = stacks(&trial);
+                                for (stack, is_touched) in now.iter_mut().zip(&touched) {
+                                    let has = stack.iter().any(|it| Some(it.id) == new);
+                                    assert_eq!(has, *is_touched);
+                                    stack.retain(|it| Some(it.id) != new);
+                                }
+                                assert_eq!(now, expected);
+                                ids.extend(new);
+                                continue;
+                            }
+                            2 => {
+                                trial.remove_layer(&places, on, id);
+                                hit.for_each(|stack| stack.retain(|it| it.id != id));
+                            }
+                            3 | 4 => {
+                                let over = (made.below(3) > 0).then_some(other);
+                                trial.move_layer(&places, on, id, over);
+                                for stack in hit {
+                                    let Some(from) = rank(stack, id) else {
+                                        continue;
+                                    };
+                                    if over == Some(id)
+                                        || over.is_some_and(|it| rank(stack, it).is_none())
+                                    {
+                                        continue;
+                                    }
+                                    let one = stack.remove(from);
+                                    let to = over.map_or(0, |it| rank(stack, it).unwrap() + 1);
+                                    stack.insert(to, one);
+                                }
+                            }
+                            kind => {
+                                let value = share([0.0, 0.3, 0.7][made.below(3)]);
+                                let hidden = made.below(2) == 0;
+                                let change = match kind {
+                                    5 => LayerChange::Strength(value),
+                                    6 => LayerChange::Hidden(hidden),
+                                    _ => LayerChange::Setting(Setting::Roughness(Said::To(value))),
+                                };
+                                trial.change_layer(&places, on, id, &change);
+                                for it in hit.flatten().filter(|it| it.id == id) {
+                                    match kind {
+                                        5 => it.strength = value,
+                                        6 => it.settings.hidden = hidden,
+                                        _ => it.settings.roughness = Some(Said::To(value)),
+                                    }
+                                }
+                            }
+                        }
+                        assert_eq!(stacks(&trial), expected, "{on:?} {id:?} {other:?}");
+                    }
+                    if several {
+                        trial.end();
+                    }
+                }
+            }
+            if *trial.changes() != copies[at] {
+                copies.truncate(at + 1);
+                copies.push(trial.changes().clone());
+                at += 1;
+            }
+            assert_eq!(trial.can_undo(), at > 0);
+        }
+        let last = trial.changes();
+        let text = text::write(last, &Unknown::default()).unwrap();
+        let read = text::read(&text).unwrap();
+        assert_eq!((&read.changes, read.wrong.len()), (last, 0), "{text}");
+    }
 }
