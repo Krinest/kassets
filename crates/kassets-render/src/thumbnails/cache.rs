@@ -116,7 +116,7 @@ fn nanoseconds(date: SystemTime) -> i64 {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Version {
     model: Stamp,
-    /// From the opened folder.
+    /// From the opened folder, when they are in it.
     files: Vec<(PathBuf, Stamp)>,
     /// Files of geometry that were not there, as the model writes them.
     missing: Vec<String>,
@@ -134,10 +134,12 @@ impl Version {
         sources: Sources,
         began: SystemTime,
     ) -> Self {
-        let files = sources.files.into_iter().filter_map(|file| {
+        let files = sources.files.into_iter().map(|file| {
             let stamp = Stamp::of_read(&file, began);
-            let inside = file.strip_prefix(folder.root()).ok()?;
-            Some((inside.to_owned(), stamp))
+            // A script may ask for one of its project that is above the opened folder: its whole path
+            // stays.
+            let inside = file.strip_prefix(folder.root()).unwrap_or(&file);
+            (inside.to_owned(), stamp)
         });
         // What came just after it was looked for is seen as a change too.
         let mut missing = sources.missing;
@@ -470,6 +472,8 @@ impl Cache {
                     Reason::AnimationOnly => 1,
                     Reason::NothingShown => 2,
                     Reason::Unreadable => 3,
+                    // Never kept.
+                    Reason::NotRun => return None,
                 });
                 put_stamp(&mut to, self.program);
                 put(&mut to, what.as_bytes());

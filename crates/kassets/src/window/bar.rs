@@ -32,6 +32,7 @@ gpui_kit::assets::icon_assets!(
         Focus,
         Box,
         Clapperboard,
+        Code,
         LayoutGrid,
         LayoutList,
         Eye,

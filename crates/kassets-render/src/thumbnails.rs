@@ -18,8 +18,8 @@ use std::{io, mem};
 
 use kassets_core::{Folder, Limits, Sources};
 
-use crate::Picture;
 use crate::loader::{panicked, spawn};
+use crate::{Picture, Scripts};
 
 mod cache;
 mod drawing;
@@ -71,6 +71,8 @@ pub enum Reason {
     NothingShown,
     /// It could not be read or drawn.
     Unreadable,
+    /// It is a script, which was never run: its project was not said to be trusted.
+    NotRun,
 }
 
 impl Thumbnail {
@@ -116,6 +118,8 @@ pub enum Made {
     Right(Thumbnail, Sources),
     /// It failed, and may not another time: it is tried again when the folder is opened again.
     Failed(String),
+    /// It is a script that may not run, and why. It is not kept: the user may say yes.
+    NotRun(String),
     /// `go_on` said no.
     GivenUp,
     /// The model is made again once there is a device.
@@ -231,15 +235,26 @@ impl Thumbnails {
     ///
     /// `wake` is called in another thread each time a thumbnail in sight begins to be made or is
     /// there, and when [another file](Self::shapeless) is seen to have no shape: it should do no
-    /// more than tell the window to look again. Nothing is drawn before [`Self::draw_with`].
+    /// more than tell the window to look again. Nothing is drawn before [`Self::draw_with`], and no
+    /// script is run.
     pub fn new(
         cache: Option<PathBuf>,
         limits: Limits,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
+        Self::with_scripts(cache, limits, Scripts::default(), wake)
+    }
+
+    /// The same, with the scripts of the projects that are trusted.
+    pub fn with_scripts(
+        cache: Option<PathBuf>,
+        limits: Limits,
+        scripts: Scripts,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
         let cache = cache.map(|folder| Cache::new(folder, ON_DISK, SystemTime::now));
         let device = Device::default();
-        let maker = Drawing::new(limits, device.clone());
+        let maker = Drawing::new(limits, scripts, device.clone());
         Self::start(cache, IN_MEMORY, maker, device, wake)
     }
 
@@ -675,6 +690,7 @@ impl Shared {
                     (thumbnail, Some(Arc::new(version)))
                 }
                 Made::Failed(what) => (Thumbnail::unshown(Reason::Unreadable, &what), None),
+                Made::NotRun(what) => (Thumbnail::unshown(Reason::NotRun, &what), None),
                 Made::GivenUp => {
                     self.not_made(&job, false);
                     continue;

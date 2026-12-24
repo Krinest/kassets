@@ -626,6 +626,7 @@ impl Library {
         cx.notify();
         let Some(sitter) = sitter else { return };
         let (disk, round) = (self.back.disk(), self.kept.round);
+        let scripts = self.loader.scripts().clone();
         cx.spawn(async move |library, cx| {
             let drawn = cx.background_spawn(async move {
                 let portrait = Portrait {
@@ -640,7 +641,7 @@ impl Library {
                         // A tab that was not shown yet.
                         let read = || disk?.read(&place?).ok().map(|it| it.changes);
                         let changes = changes.or_else(read).unwrap_or_default();
-                        portrait.read(&model, &changes)
+                        portrait.read(&model, &changes, &scripts)
                     }
                 };
                 drawn.map(|picture| pictures::reduced(&picture, 1).map(Arc::new))

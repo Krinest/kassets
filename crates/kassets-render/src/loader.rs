@@ -26,13 +26,14 @@ use std::{fs, io, mem, thread};
 use kassets_core::changes::Places;
 use kassets_core::facts::Facts;
 use kassets_core::project;
+use kassets_core::scripts::is_script;
 use kassets_core::sizes::SaidSize;
-use kassets_core::{
-    Folder, Limits, ReadError, ReadErrorKind, Sources, read_with_sources, same_pictures,
-};
+use kassets_core::solids::Detail;
+use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_pictures};
 
-use crate::Prepared;
+use crate::script::{How, Who};
 use crate::thumbnails::{Stamp, Version as Files};
+use crate::{Prepared, Scripts, Unread};
 
 /// Each may hold all the memory a model is allowed.
 const READERS: usize = 3;
@@ -43,6 +44,7 @@ const STACK: usize = 8 << 20;
 /// Reads models in the background. Dropping it waits for nothing: what is being read is given up.
 pub struct Loader {
     shared: Arc<Shared>,
+    scripts: Scripts,
 }
 
 /// What a reading gives.
@@ -76,18 +78,12 @@ struct MadeOf {
 }
 
 /// What a reading gave. An error is not freed elsewhere: it is small.
-type Known = Result<Loaded, (Arc<MadeOf>, ReadError)>;
+type Known = Result<Loaded, (Arc<MadeOf>, Unread)>;
 
 /// Gives a model in the size that is said, or nothing when it stopped because the model was no longer
 /// wanted: the last argument says whether it still is. It says what the model is made of, even when
 /// it fails.
-type Read = dyn Fn(
-        &Folder,
-        &Path,
-        &SaidSize,
-        &mut Sources,
-        &dyn Fn() -> bool,
-    ) -> Option<Result<Ready, ReadError>>
+type Read = dyn Fn(&Folder, &Path, &SaidSize, &mut Sources, &dyn Fn() -> bool) -> Option<Result<Ready, Unread>>
     + Send
     + Sync;
 
@@ -106,7 +102,7 @@ struct Shared {
 struct State {
     want: Want,
     /// The one of the last model asked for, until it is taken.
-    answer: Option<Result<Loaded, ReadError>>,
+    answer: Option<Result<Loaded, Unread>>,
     /// What the readers are at, wanted or not, by the number of each reading. Those begun before a
     /// change are left out: they are of no use to who asks after it.
     running: Vec<(u64, Key)>,
@@ -118,7 +114,7 @@ struct State {
     /// kept: it is not read again for them.
     given: Option<(Key, Weak<Held>)>,
     /// The last error that was given.
-    failed: Option<(Key, Arc<MadeOf>, ReadError)>,
+    failed: Option<(Key, Arc<MadeOf>, Unread)>,
     closed: bool,
 }
 
@@ -160,7 +156,8 @@ struct Key {
 type Version = (u64, Option<SystemTime>);
 
 impl Loader {
-    /// The models seen stay within `memory` bytes. One that is larger is given and not kept.
+    /// The models seen stay within `memory` bytes. One that is larger is given and not kept. No
+    /// script is run.
     ///
     /// `wake` is called in another thread each time an answer is there: it should do no more than
     /// tell the window to call [`Self::take`].
@@ -169,14 +166,25 @@ impl Loader {
         memory: u64,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
+        Self::with_scripts(limits, memory, Scripts::default(), wake)
+    }
+
+    /// The same, with the scripts of the projects that are trusted.
+    pub fn with_scripts(
+        limits: Limits,
+        memory: u64,
+        scripts: Scripts,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> io::Result<Self> {
+        let theirs = scripts.clone();
         let read = move |folder: &Folder,
                          path: &Path,
                          size: &SaidSize,
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
-            read(folder, path, &limits, size, sources, still_wanted)
+            read(folder, path, &limits, &theirs, size, sources, still_wanted)
         };
-        Self::with(memory, Box::new(wake), Box::new(read))
+        Self::with(memory, scripts, Box::new(wake), Box::new(read))
     }
 
     /// With another way to read, so that a test holds it as long as it wants. It returns nothing
@@ -199,12 +207,18 @@ impl Loader {
                          _: &SaidSize,
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
-            read(folder, path, sources, still_wanted)
+            let read = read(folder, path, sources, still_wanted);
+            read.map(|result| result.map_err(Unread::File))
         };
-        Self::with(memory, Box::new(wake), Box::new(read))
+        Self::with(memory, Scripts::default(), Box::new(wake), Box::new(read))
     }
 
-    fn with(memory: u64, wake: Box<dyn Fn() + Send + Sync>, read: Box<Read>) -> io::Result<Self> {
+    fn with(
+        memory: u64,
+        scripts: Scripts,
+        wake: Box<dyn Fn() + Send + Sync>,
+        read: Box<Read>,
+    ) -> io::Result<Self> {
         let (freed, to_free) = mpsc::channel::<(Ready, MadeOf)>();
         // It ends with the last model, which may outlive the loader.
         spawn("free models", move || to_free.into_iter().for_each(drop))?;
@@ -218,6 +232,7 @@ impl Loader {
                 memory,
                 freed,
             }),
+            scripts,
         };
         let shared = loader.shared.clone();
         spawn("find models", move || shared.look())?;
@@ -260,8 +275,22 @@ impl Loader {
     }
 
     /// The answer to the last model asked for, once, when it is there. Never waits.
-    pub fn take(&self) -> Option<Result<Loaded, ReadError>> {
+    pub fn take(&self) -> Option<Result<Loaded, Unread>> {
         self.shared.lock().answer.take()
+    }
+
+    /// What runs the scripts it reads.
+    pub fn scripts(&self) -> &Scripts {
+        &self.scripts
+    }
+
+    /// The model a file gave last, whatever became of the file since. None when it is not kept any
+    /// more. Never waits.
+    pub fn last(&self, folder: &Folder, path: &Path) -> Option<Loaded> {
+        let state = self.shared.lock();
+        let is_it = |key: &Key| key.folder == folder.root() && key.file == path;
+        let seen = state.seen.iter().find(|(key, _)| is_it(key));
+        seen.map(|(_, loaded)| loaded.clone())
     }
 }
 
@@ -286,19 +315,28 @@ fn read(
     folder: &Folder,
     path: &Path,
     limits: &Limits,
+    scripts: &Scripts,
     size: &SaidSize,
     sources: &mut Sources,
     still_wanted: &dyn Fn() -> bool,
-) -> Option<Result<Ready, ReadError>> {
-    let reading = match read_with_sources(folder, path, limits, sources) {
-        Ok(reading) => reading.corrected(size.clone()).0,
+) -> Option<Result<Ready, Unread>> {
+    let how = How {
+        who: Who::Looked,
+        detail: Detail::Fine,
+    };
+    let read = scripts.read(folder, path, limits, how, sources, still_wanted)?;
+    let (reading, textures) = match read {
+        // A script is written in metres: the size of a file that says it wrong is not its own.
+        Ok((reading, textures)) if is_script(path) => (reading, textures),
+        Ok((reading, textures)) => (reading.corrected(size.clone()).0, textures),
         Err(error) => return Some(Err(error)),
     };
     if !still_wanted() {
         return None;
     }
-    Some(Facts::of(path, &reading, folder).map(|facts| Ready {
-        prepared: Prepared::new(folder, &reading.model, limits),
+    let facts = Facts::of(path, &reading, folder).map_err(Unread::File);
+    Some(facts.map(|facts| Ready {
+        prepared: Prepared::new(&textures, &reading.model, limits),
         facts,
         places: Arc::new(Places::of(&reading.model)),
     }))
@@ -329,7 +367,7 @@ impl Shared {
             // The disk may take its time.
             let key = Key::of(&ask);
             let known = self.lock().known(&key, ask.is_again);
-            let known = known.filter(|known| {
+            let known = known.into_iter().find(|known| {
                 let made_of = match known {
                     Ok(loaded) => loaded.made_of(),
                     Err((made_of, _)) => made_of,
@@ -383,7 +421,7 @@ impl Shared {
                 };
                 let result = match catch_unwind(AssertUnwindSafe(read)) {
                     Ok(result) => result,
-                    Err(cause) => Some(Err(panicked(&ask.path, &*cause))),
+                    Err(cause) => Some(Err(panicked(&ask.path, &*cause).into())),
                 };
                 let result: Option<Known> = result.map(|result| {
                     let names = mem::take(&mut sources.names);
@@ -414,6 +452,8 @@ impl Shared {
                             state.given = Some((key.clone(), Arc::downgrade(&loaded.0)));
                         }
                     }
+                    // The user may say yes anywhere, and no file of the model tells it.
+                    Some(Err((_, Unread::Untrusted(_)))) => {}
                     Some(Err((made_of, error))) if wanted => {
                         let failed = (key.clone(), made_of.clone(), error.clone());
                         _before = state.failed.replace(failed);
@@ -466,8 +506,9 @@ impl State {
         }
     }
 
-    /// What was last read of a model. A file it was read from may have changed since.
-    fn known(&self, key: &Key, is_again: bool) -> Option<Known> {
+    /// What was last read of a model, and why it could not be the last time. A file it was read from
+    /// may have changed since: the first one that is still right is the answer.
+    fn known(&self, key: &Key, is_again: bool) -> Vec<Known> {
         let seen = self.seen.iter().find(|(seen, _)| seen == key);
         let given = || {
             let given = self.given.as_ref().filter(|(given, _)| given == key);
@@ -479,7 +520,7 @@ impl State {
             let (_, made_of, error) = failed.filter(|(failed, ..)| is_again && failed == key)?;
             Some(Err((made_of.clone(), error.clone())))
         };
-        loaded.map(Ok).or_else(failed)
+        loaded.map(Ok).into_iter().chain(failed()).collect()
     }
 
     /// This one is given again: it goes last.
