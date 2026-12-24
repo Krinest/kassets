@@ -14,7 +14,9 @@ use std::time::Duration;
 
 use gpui_kit::{App, AppContext, Context, SharedString, Window, WindowBounds, px, size};
 use kassets_core::state::{self, FolderState, Tab, WindowState};
+use kassets_core::trials::Trials;
 
+use super::written::Disk;
 use super::{Library, text};
 use crate::output::message_line;
 use crate::window::choice::How;
@@ -32,6 +34,7 @@ pub struct Keeper {
     waiting: Mutex<Waiting>,
     /// Held while a file is read or written: the last to be written is the last that was put.
     files: Mutex<()>,
+    trials: Arc<Disk>,
 }
 
 #[derive(Default)]
@@ -53,6 +56,7 @@ struct Stars {
 impl Keeper {
     pub fn new(state: PathBuf) -> Self {
         Self {
+            trials: Arc::new(Disk::new(Trials::beside(&state))),
             state,
             waiting: Mutex::default(),
             files: Mutex::default(),
@@ -103,6 +107,12 @@ impl Keeper {
         }
     }
 
+    /// What the window left as it closed.
+    pub fn end(&self) {
+        self.write();
+        self.trials.clone().end();
+    }
+
     /// Nothing here stops the window: it only opens as the first time.
     fn say<T>(&self, what: impl Display, done: io::Result<T>) -> Option<T> {
         done.map_err(|error| {
@@ -113,7 +123,7 @@ impl Keeper {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -174,6 +184,11 @@ impl Back {
             first: None,
             is_first_chosen: false,
         }
+    }
+
+    /// Where the trials are. None when there is nowhere to write.
+    pub(super) fn disk(&self) -> Option<Arc<Disk>> {
+        self.keeper.as_ref().map(|keeper| keeper.trials.clone())
     }
 
     /// What reads a folder in the background, and what it says of it.

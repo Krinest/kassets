@@ -89,7 +89,7 @@ pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
         });
     // What the window left as it closed.
     if let Some(kept) = kept {
-        kept.write();
+        kept.end();
     }
     match failure.take() {
         Some(failure) => Err(failure),
