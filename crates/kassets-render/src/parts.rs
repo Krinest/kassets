@@ -32,9 +32,11 @@ const SCALES: [f32; 2] = [0.5, 4.0];
 /// has no outline.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outline {
-    /// They have one outline around them all, fainter where something hides them.
+    /// They have one outline around them all, fainter where something is before them. What the
+    /// changes hide has none.
     pub chosen: Marked,
-    /// What is under the pointer: the same, thinner.
+    /// What is under the pointer: the same, thinner, and what the changes hide has one too, where
+    /// it was.
     pub pointed: Marked,
     /// The pixels of the picture in one of the interface.
     pub scale: f32,
@@ -42,7 +44,7 @@ pub struct Outline {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Marked {
-    /// Those the model does not have are left out, and those that are hidden.
+    /// Those the model does not have are left out.
     pub pieces: Vec<PieceKey>,
     /// How much of the outline is there, from 0 to 1.
     pub shown: f32,
@@ -501,15 +503,16 @@ impl Scene {
         view: &Mat4,
         (width, height): (u32, u32),
     ) -> Option<Outlined<'_>> {
-        let named = |marked: &Marked| -> Vec<&Piece> {
+        let named = |marked: &Marked, with_hidden: bool| -> Vec<&Piece> {
             if !marked.is_seen() {
                 return Vec::new();
             }
             let keys: HashSet<_> = marked.pieces.iter().collect();
-            let pieces = self.pieces_shown();
+            let pieces = self.pieces.iter();
+            let pieces = pieces.filter(|piece| with_hidden || !piece.is_hidden);
             pieces.filter(|piece| keys.contains(&piece.key)).collect()
         };
-        let (chosen, pointed) = (named(&outline.chosen), named(&outline.pointed));
+        let (chosen, pointed) = (named(&outline.chosen, false), named(&outline.pointed, true));
         let size = [width as f32, height as f32];
         let mut low = [f32::INFINITY; 2];
         let mut high = [f32::NEG_INFINITY; 2];

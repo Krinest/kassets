@@ -4,18 +4,25 @@ use std::f64::consts::{PI, TAU};
 
 use glam::DVec3;
 
-use super::{Kind, Line, Stopped, Work, strength};
+use super::space::Triangle;
+use super::{FULL, GENTLE, Kind, Line, Stopped, Work, strength};
 use crate::shape::{CROWD, Edge, Groups, NONE, Shape};
 
-/// How far on each side of a bend the next ones count with it: a share of the diagonal of the model.
-/// So an edge made of a few narrow faces is one. More for a hollow: a wide one is still one, when an
-/// edge as wide would make one of a whole round leg.
-const WIDTH: f64 = 0.007;
-const WIDTH_OF_HOLLOW: f64 = 0.014;
+/// How far on each side of a bend the next ones count with it, shares of the diagonal of the model:
+/// in full up to the first, and less and less up to the second, where they count for nothing. So an
+/// edge made of a few narrow faces is one, and no bend comes in or goes out at once when the faces
+/// get a little wider. More for a hollow: a wide one is still one, when an edge as wide would make
+/// one of a whole round leg.
+const WIDTHS: [f64; 2] = [0.0052, 0.0088];
+const WIDTHS_OF_HOLLOW: [f64; 2] = [0.0126, 0.0189];
+/// A bend is worth at most this many times what a round would turn over the widths, if it bent
+/// everywhere as here. Without it, the side between the two triangles of a square, which hardly
+/// bends, would be all that is beside it.
+const SHARE: f64 = 2.0;
 /// The faces crossed at most on each side of a bend.
-const STEPS: usize = 64;
+const STEPS: usize = 128;
 /// A bend under this, in radians, begins nothing: `STEPS` of them on each side are no edge.
-const LEAST: f64 = 0.003;
+const LEAST: f64 = 0.0015;
 /// Two faces nearer than this, in radians, are one on the other.
 const CLOSED: f64 = 1e-3;
 /// Where more than two faces meet, those that bend less than this are the same piece.
@@ -91,13 +98,12 @@ impl Sides {
                 continue;
             }
             let kind = if bend > 0.0 { Kind::Edge } else { Kind::Hollow };
-            let width = match kind {
-                Kind::Edge => diagonal * WIDTH,
-                Kind::Hollow => diagonal * WIDTH_OF_HOLLOW,
+            let widths = match kind {
+                Kind::Edge => WIDTHS,
+                Kind::Hollow => WIDTHS_OF_HOLLOW,
             };
-            let more = self.walk(shape, side, bend.signum(), width, work)?
-                + self.walk(shape, next, bend.signum(), width, work)?;
-            let strength = strength(bend.abs() + more);
+            let widths = widths.map(|width| width * diagonal);
+            let strength = strength(self.turn(shape, [side, next], bend, widths, work)?);
             let Some(triangle) = shape.triangle(side as usize / 3) else {
                 continue;
             };
@@ -114,44 +120,60 @@ impl Sides {
         Ok(lines)
     }
 
+    /// How much the surface turns around a bend, given by its two sides, the same way as the bend.
+    fn turn(
+        &self,
+        shape: &Shape,
+        sides: [u32; 2],
+        bend: f64,
+        widths: [f64; 2],
+        work: &mut Work,
+    ) -> Result<f64, Stopped> {
+        let own = bend.abs();
+        let narrow = sides.map(|side| first_width(shape, side));
+        let most = SHARE * (widths[0] + widths[1]) * own / narrow[0].min(narrow[1]);
+        // Neither gives a line, and nothing is more than one in full.
+        if own >= FULL || most <= GENTLE {
+            return Ok(own);
+        }
+        let most = most.min(FULL);
+        let mut turn = own;
+        for side in sides {
+            if turn < most {
+                turn += self.walk(shape, side, bend.signum(), widths, most - turn, work)?;
+            }
+        }
+        Ok(turn.min(most).max(own))
+    }
+
     /// Goes straight away from the middle of a side, into its face and those after it, and gives the
-    /// most the surface turns the same way.
+    /// most the surface turns the same way. It stops once it has found `enough`.
     fn walk(
         &self,
         shape: &Shape,
         side: u32,
         way: f64,
-        width: f64,
+        [near, far]: [f64; 2],
+        enough: f64,
         work: &mut Work,
     ) -> Result<f64, Stopped> {
         let (mut face, mut from) = (side as usize / 3, side as usize % 3);
         let Some(mut triangle) = shape.triangle(face) else {
             return Ok(0.0);
         };
-        let [a, b] = triangle.side(from);
-        let mut at = a.midpoint(b);
-        let mut towards = triangle.inward(from);
-        let mut left = width;
+        let (mut at, mut towards) = start(&triangle, from);
+        let mut gone = 0.0;
         let (mut turned, mut most) = (0.0_f64, 0.0_f64);
         for _ in 0..STEPS {
             work.look()?;
-            // The first of the two other sides on the way.
-            let mut out: Option<(usize, f64)> = None;
-            for side in (0..3).filter(|&side| side != from) {
-                let inward = triangle.inward(side);
-                let slope = -towards.dot(inward);
-                if slope > 1e-12 {
-                    let far = ((at - triangle.corners[side]).dot(inward) / slope).max(0.0);
-                    if out.is_none_or(|(_, nearest)| far < nearest) {
-                        out = Some((side, far));
-                    }
-                }
-            }
-            let Some((side, far)) = out.filter(|(_, far)| *far < left) else {
+            let Some((side, long)) = way_out(&triangle, from, at, towards) else {
                 break;
             };
-            left -= far;
-            at += towards * far;
+            gone += long;
+            if gone >= far || most >= enough {
+                break;
+            }
+            at += towards * long;
             let next = self.next[face * 3 + side];
             if next == NONE {
                 break;
@@ -161,7 +183,8 @@ impl Sides {
             };
             // Only the turn along the way counts.
             let across = -towards.dot(triangle.inward(side));
-            turned += way * f64::from(self.bends[face * 3 + side]) * across;
+            let counts = ((far - gone) / (far - near)).min(1.0);
+            turned += way * f64::from(self.bends[face * 3 + side]) * across * counts;
             most = most.max(turned);
             let [a, b] = triangle.side(side);
             let along = (b - a).normalize_or_zero();
@@ -171,6 +194,38 @@ impl Sides {
         }
         Ok(most)
     }
+}
+
+/// The middle of a side, and the way straight into the face from there.
+fn start(triangle: &Triangle, side: usize) -> (DVec3, DVec3) {
+    let [a, b] = triangle.side(side);
+    (a.midpoint(b), triangle.inward(side))
+}
+
+/// The first of the two other sides on a way through a face, and how far it is.
+fn way_out(triangle: &Triangle, from: usize, at: DVec3, towards: DVec3) -> Option<(usize, f64)> {
+    let mut out: Option<(usize, f64)> = None;
+    for side in (0..3).filter(|&side| side != from) {
+        let inward = triangle.inward(side);
+        let slope = -towards.dot(inward);
+        if slope > 1e-12 {
+            let far = ((at - triangle.corners[side]).dot(inward) / slope).max(0.0);
+            if out.is_none_or(|(_, nearest)| far < nearest) {
+                out = Some((side, far));
+            }
+        }
+    }
+    out
+}
+
+/// How far the surface goes on without a side, straight away from the middle of this one.
+fn first_width(shape: &Shape, side: u32) -> f64 {
+    let from = side as usize % 3;
+    let out = shape.triangle(side as usize / 3).and_then(|triangle| {
+        let (at, towards) = start(&triangle, from);
+        way_out(&triangle, from, at, towards)
+    });
+    out.map_or(f64::INFINITY, |(_, far)| far)
 }
 
 /// Around an edge, the first face met from another one through what is in front of it, and the angle

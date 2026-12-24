@@ -14,7 +14,9 @@ use tempfile::TempDir;
 
 use common::{command, demo, document, gltf, run, text};
 use compare::Difference;
-use kassets_core::changes::{Changes, Said, Settings, Target, TextureFile, Tint, Worn};
+use kassets_core::changes::{
+    Changes, Layer, LayerId, Layers, Mask, Said, Settings, Share, Target, TextureFile, Tint, Worn,
+};
 use kassets_core::trials::Trials;
 use kassets_core::{Folder, Role, state};
 use kassets_render::Picture;
@@ -420,6 +422,39 @@ fn a_model_is_drawn_with_its_trial() {
         said.contains("gone.png") && said.contains("cannot be worn"),
         "{said}"
     );
+
+    // With layers: one too many, and the picture of one of them is never written over.
+    let layered = |count: u64| {
+        let color = TextureFile::inside(Path::new("wood.png")).unwrap();
+        let layer = |id: u64| Layer {
+            id: LayerId::new(id).unwrap(),
+            name: "made".into(),
+            strength: Share::new(1.0).unwrap(),
+            mask: Mask::Everywhere,
+            settings: Settings {
+                tint: Some(Said::To(Tint([0, 0, 220]))),
+                texture: Worn::new([(Role::Colour, color.clone())].into()).map(Said::To),
+                ..Settings::default()
+            },
+        };
+        let mut changes = Changes::default();
+        let layers = Layers {
+            list: (1..=count).map(layer).collect(),
+            ..Layers::default()
+        };
+        changes.put_layers(Target::Model, layers);
+        file.give(changes);
+        file.write().unwrap();
+    };
+    layered(1);
+    let (picture, said) = render(&["--trial"]);
+    assert_eq!(faces(&picture), ["blue"]);
+    assert!(!said.contains("layers"), "{said}");
+    let refused = run(&["--trial", "--output", "wood.png"]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(fs::read(folder.path().join("wood.png")).unwrap() == before);
+    layered(6);
+    assert!(render(&["--trial"]).1.contains("more than 5 layers"));
 }
 
 #[test]

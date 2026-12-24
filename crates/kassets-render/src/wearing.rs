@@ -90,8 +90,8 @@ impl Changed {
 
 impl Scene {
     /// Puts the changes of the model on it, in place of those it had: the next image has them. The
-    /// tint, the roughness, the metal and what is hidden are drawn, not yet the layers. The textures
-    /// stay as they were: they are files, which a [`Wardrobe`](crate::Wardrobe) reads.
+    /// tint, the roughness, the metal and what is hidden are drawn. The textures and the layers stay
+    /// as they were: a [`Wardrobe`](crate::Wardrobe) has to make them ready.
     ///
     /// The looks are those of the model it was made from. Whether something is not as it was, and
     /// has to be drawn again.
@@ -109,11 +109,12 @@ impl Scene {
             let look = look(piece.key);
             is_moved |= piece.is_hidden != look.hidden;
             piece.is_hidden = look.hidden;
-            if piece.asked != look.texture {
+            if piece.asked != look.texture || piece.asked_layers != look.layers {
                 self.dressed = None;
             }
             let new = Change::of(&look, piece.coordinates);
             piece.asked = look.texture;
+            piece.asked_layers = look.layers;
             if *value != new {
                 *value = new;
                 changed = Some((changed.map_or(index, |(first, _)| first), index));

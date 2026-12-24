@@ -13,9 +13,10 @@ use gpui_design_system::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, FontWeight, HighlightStyle, Hsla, InteractiveElement, IntoElement,
-    ObjectFit, ParentElement, Pixels, Role, SharedString, Size, StatefulInteractiveElement, Styled,
-    StyledImage, StyledText, Window, div, img, px, size,
+    AnyElement, App, ClickEvent, Div, FontWeight, HighlightStyle, Hsla, InteractiveElement,
+    IntoElement, ObjectFit, ParentElement, Pixels, Role, SharedString, Size,
+    StatefulInteractiveElement, Styled, StyledImage, StyledText, Window, div, img, px, relative,
+    size,
 };
 use kassets_core::search::Query;
 use kassets_render::thumbnails::Reason;
@@ -169,9 +170,8 @@ impl Item<'_> {
             _ => None,
         };
         let said = why.map(SharedString::from).into_iter();
-        let said = said.chain(self.category.clone());
-        let said: Vec<_> = said.chain(self.row.folder.clone()).collect();
-        let under = (!said.is_empty()).then(|| SharedString::from(said.join(" · ")));
+        let said: Vec<_> = said.chain(self.category.clone()).collect();
+        let under = self.under(id, said);
         let is_marked = self.picture.is_none()
             || self.mark != Some(Mark::Unreadable)
             || matches!(self.picture, Some(Shown::Picture(..)));
@@ -221,14 +221,10 @@ impl Item<'_> {
                             .child(self.name(id, false, window, cx)),
                     )
                     .children(under.map(|under| {
-                        div()
+                        under
                             .text_size(px(12.0))
                             .line_height(px(16.0))
                             .text_color(colors.mute)
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(under)
                     })),
             )
             .child(
@@ -241,6 +237,34 @@ impl Item<'_> {
                     .child(div().relative().child(format).children(star)),
             )
             .into_any_element()
+    }
+
+    /// What a row says under the name: what is `said` of it, then its folder, which is cut in its
+    /// middle when it has no room: two folders may differ at their end only.
+    fn under(&self, id: &str, said: Vec<SharedString>) -> Option<Div> {
+        let folder = self.row.folder.clone();
+        let said = (!said.is_empty()).then(|| SharedString::from(said.join(" · ")));
+        if said.is_none() && folder.is_none() {
+            return None;
+        }
+        let has_folder = folder.is_some();
+        let said = said.map(|said| {
+            div()
+                // The folder keeps half of the line, at least.
+                .when(has_folder, |said| said.flex_none().max_w(relative(0.5)))
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(said)
+        });
+        let between = (said.is_some() && has_folder).then(|| div().flex_none().child("·"));
+        let folder = folder.map(|folder| {
+            let cut = CutText::new(SharedString::from(format!("{id}-folder")), folder);
+            div().flex_1().min_w_0().child(cut)
+        });
+        let under = div().flex().gap(px(4.0)).children(said);
+        Some(under.children(between).children(folder))
     }
 
     fn tile(&self, id: &str, tiles: Tiles, window: &mut Window, cx: &mut App) -> AnyElement {
