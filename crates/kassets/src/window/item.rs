@@ -13,8 +13,8 @@ use gpui_design_system::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, FontWeight, HighlightStyle, InteractiveElement, IntoElement,
-    ObjectFit, ParentElement, Pixels, Role, SharedString, StatefulInteractiveElement, Styled,
+    AnyElement, App, ClickEvent, FontWeight, HighlightStyle, Hsla, InteractiveElement, IntoElement,
+    ObjectFit, ParentElement, Pixels, Role, SharedString, Size, StatefulInteractiveElement, Styled,
     StyledImage, StyledText, Window, div, img, px, size,
 };
 use kassets_core::search::Query;
@@ -125,7 +125,7 @@ impl Item<'_> {
             .cursor_pointer()
             .on_click(on_click)
             .child(inside);
-        let frame = |width: f32, color| {
+        let frame = |width: f32, color: Hsla| {
             let frame = div().absolute().inset_0().rounded(radius::LIST_ROW);
             frame.border(px(width)).border_color(color)
         };
@@ -150,9 +150,9 @@ impl Item<'_> {
             _ => None,
         };
         let folder = self.row.folder.as_ref();
-        let under = match (why, folder) {
+        let under: Option<SharedString> = match (why, folder) {
             (Some(why), Some(folder)) => Some(format!("{why} · {folder}").into()),
-            (Some(why), None) => Some(SharedString::from(why)),
+            (Some(why), None) => Some(why.into()),
             (None, folder) => folder.cloned(),
         };
         let is_marked = self.picture.is_none()
@@ -275,7 +275,7 @@ impl Item<'_> {
     fn place(
         &self,
         id: &str,
-        size: gpui_kit::Size<Pixels>,
+        size: Size<Pixels>,
         corner: Pixels,
         is_tile: bool,
         window: &mut Window,
