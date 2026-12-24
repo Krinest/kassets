@@ -51,7 +51,7 @@ fn open_in(folder: &TempDir, cx: &mut TestAppContext) -> Opened {
     view.update(&mut cx, |view, _| view.open_folder(&folder));
     click_at(ON_LEFT, Modifiers::none(), &mut cx);
     assert_eq!(chosen(&view, &cx), [LEFT_WOOD]);
-    cx.simulate_resize(around(1200.0, 700.0));
+    cx.simulate_resize(around(2200.0, 700.0));
     settle(&mut cx);
     hover("part-metal-track", &mut cx);
     (screen, view, cx)
@@ -245,7 +245,9 @@ fn a_pattern_of_a_metre_is_a_metre_long(cx: &mut TestAppContext) {
         let picture = screen.picture();
 
         // Along the middle of the front of the box, which is a metre wide.
-        let camera = state(&view, &cx).0;
+        let now = cx.executor().now();
+        let (camera, aside) = view.read_with(&cx, |view, _| view.pose.seen(now));
+        assert_eq!(aside, 0.0, "the panel leaves it whole");
         let [right, _, back] = camera.axes();
         let half = (camera.field_of_view.to_radians() / 2.0).tan();
         let scale = picture.height as f32 / 2.0 / half;

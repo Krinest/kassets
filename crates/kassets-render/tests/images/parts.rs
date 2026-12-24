@@ -183,6 +183,9 @@ fn the_piece_under_a_point_is_the_one_that_is_seen() {
             assert!(found.iter().all(|count| *count > 20), "{found:?}");
         };
         check(renderer, &request);
+        // Slid beside something.
+        let aside = -0.1;
+        check(renderer, &Request { aside, ..request });
         // The four corners of the picture, and past its edges.
         assert_eq!(ask(renderer, scene, &request, [0.0, 0.0]), None);
         let mut close = request;
