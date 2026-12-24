@@ -4,8 +4,8 @@
 
 use bytemuck::{Pod, Zeroable, cast_slice};
 use kassets_core::changes::{Look, Looks};
+use kassets_core::coordinates::{Coordinates, Laid};
 
-use crate::prepared::Coordinates;
 use crate::{PieceKey, Scene};
 
 /// What a piece has in place of what its material says. The same as `Change` in `material.wgsl`.
@@ -22,9 +22,6 @@ pub(crate) struct Change {
     /// The length of its pattern in metres when it is laid without them. 0 when it is not.
     projected: f32,
 }
-
-/// The length of a pattern nobody said, on a piece without coordinates.
-const USUAL_PATTERN: f32 = 1.0;
 
 impl Change {
     /// As the model was opened.
@@ -52,17 +49,9 @@ impl Change {
         if look.texture.is_none() {
             return self;
         }
-        let pattern = look.pattern.map(|length| length.get());
-        match (coordinates, pattern) {
-            (Coordinates::Even(length), Some(pattern)) => Self {
-                scale: length / pattern,
-                ..self
-            },
-            (Coordinates::Even(_) | Coordinates::Uneven, None) => self,
-            (Coordinates::Uneven | Coordinates::None, _) => Self {
-                projected: pattern.unwrap_or(USUAL_PATTERN),
-                ..self
-            },
+        match coordinates.laid(look.pattern) {
+            Laid::With(scale) => Self { scale, ..self },
+            Laid::Along(projected) => Self { projected, ..self },
         }
     }
 }

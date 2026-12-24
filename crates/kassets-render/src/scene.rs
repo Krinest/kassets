@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use kassets_core::changes::{LayerLook, Worn};
+use kassets_core::coordinates::Coordinates;
 use kassets_core::glam::Vec3;
 use kassets_core::model::Wrap;
 use kassets_core::{Finding, FindingKind};
@@ -17,7 +18,7 @@ use crate::offscreen::extent;
 use crate::pipelines::Layouts;
 use crate::pixels::{Kind, Pixels};
 use crate::prepared::{
-    Coordinates, FIRST_FACE, LENGTH, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES,
+    FIRST_FACE, LENGTH, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES, told,
 };
 use crate::renderer::Common;
 use crate::sending::{Steps, Stop, wait};
@@ -172,7 +173,7 @@ impl Scene {
         let places: Vec<_> = places
             .map(|piece| {
                 let mut place = prepared.places[piece.key.part];
-                place[LENGTH] = piece.coordinates.told();
+                place[LENGTH] = told(piece.coordinates);
                 // Exact as far as there are masks.
                 place[FIRST_FACE] = faces as f32;
                 faces += prepared.shapes[piece.shape].triangles.len();

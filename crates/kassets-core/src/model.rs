@@ -105,7 +105,7 @@ pub struct Surface {
     pub triangles: Vec<[u32; 3]>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Material {
     /// Empty when the file gives none. Not unique: see [`Model::material_key`].
     pub name: String,

@@ -2,6 +2,7 @@
 
 mod changes;
 mod compare;
+mod export;
 mod layers;
 mod model;
 mod parts;

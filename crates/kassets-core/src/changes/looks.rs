@@ -494,6 +494,19 @@ impl Looks {
         Look::of(self.settings(piece), layers.unwrap_or_default())
     }
 
+    /// Whether an object is hidden with all it holds, by itself or by one that holds it. It may show
+    /// nothing even so, when each of its materials is hidden.
+    pub fn hides(&self, part: usize) -> bool {
+        self.objects.get(part).is_some_and(|said| said.hidden)
+    }
+
+    /// What a material looks like wherever nothing more precise is said. It has no layers here.
+    pub(crate) fn of_material(&self, material: Option<usize>) -> Look {
+        // No model has so many parts.
+        let part = usize::MAX;
+        Look::of(self.settings(Piece { part, material }), Arc::default())
+    }
+
     /// All the layers of a piece, from the lowest to the highest, with those that change nothing.
     pub fn layers(&self, piece: Piece) -> &[Layer] {
         self.layers.get(&piece).map_or(&[], |stack| &stack.all)
