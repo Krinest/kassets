@@ -53,10 +53,11 @@ impl Library {
         is_there
     }
 
-    pub(super) fn line(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn line(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = palette(cx);
         let models = self.on_line();
-        let row = self.wanted();
+        let row = self.wanted().cloned();
+        let row = row.as_ref();
         let title = row.map(|row| match models.len() {
             0 | 1 => row.name.clone(),
             many => format!("{many} models").into(),
@@ -70,6 +71,7 @@ impl Library {
             .line_height(px(18.0))
             .font_weight(FontWeight::SEMIBOLD)
             .child(CutText::new("line-name", title));
+        let variants = one.and_then(|row| self.variant_pill(&row.place.path, window, cx));
         let category = match models.is_empty() {
             true => None,
             false => self.category(&models, cx),
@@ -108,6 +110,7 @@ impl Library {
                     .child(name)
                     .child(self.folder_line(one, cx)),
             )
+            .children(variants)
             .children(category)
             .children(star)
     }

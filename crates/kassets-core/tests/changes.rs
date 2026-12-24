@@ -502,6 +502,31 @@ fn all_as_opened_can_be_undone() {
 }
 
 #[test]
+fn all_as_kept_can_be_undone() {
+    let places = Places::of(&chair());
+    let kept = changes([
+        (material("Metal"), only(tint([1, 2, 3]))),
+        (object("gone"), only(metal(1.0))),
+    ]);
+    let mut trial = Trial::new(kept.clone());
+    trial.set(&places, &[material("Metal")], tint([9, 9, 9]));
+    trial.set(&places, &[Target::Model], rough(0.1));
+    let tried = trial.changes().clone();
+    trial.all_as(&kept);
+    assert_eq!(trial.changes(), &kept);
+    assert!(trial.undo());
+    assert_eq!(trial.changes(), &tried);
+    // From nothing.
+    let mut trial = Trial::default();
+    trial.all_as(&kept);
+    assert_eq!(trial.changes(), &kept);
+    // Once it is so, it is no step.
+    assert!(trial.undo() && !trial.can_undo());
+    trial.all_as(&Changes::default());
+    assert!(!trial.can_undo());
+}
+
+#[test]
 fn the_history_is_bounded() {
     let places = Places::of(&chair());
     let mut trial = Trial::default();
