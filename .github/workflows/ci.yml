@@ -21,8 +21,7 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  # What takes seconds, in one job: a job is billed by the started minute. A check that fails does
-  # not hide the others.
+  # What takes seconds, in one job. A check that fails does not hide the others.
   quick:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -111,11 +110,20 @@ jobs:
       - name: Tests
         run: cargo test --locked -p kassets-core
 
+  # The tests of the window and of the renderer, then the script that drives the window, each in a
+  # job that builds for itself: a pull request waits for the longest of them only. Every job selects
+  # the same packages, so that all of them build their dependencies alike, from one cache.
   window:
+    name: window (${{ matrix.part }})
     needs: quick
     if: needs.quick.outputs.window == 'true'
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # `unit`: those of the window itself. `rest`: every other one.
+        part: [unit, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -124,26 +132,22 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: window
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # One job keeps what was built: the one that builds the most of it.
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'rest' }}
       - name: System packages
-        run: tools/packages.sh build run driver smoke
+        run: tools/packages.sh build run driver
       - name: Clippy
+        if: matrix.part == 'rest'
         run: cargo clippy --locked --workspace --exclude kassets-core --all-targets -- -D warnings
-      - name: Tests
-        run: cargo test --locked --workspace --exclude kassets-core
-      # The binary is the one the tests have just built.
-      - name: The window opens a folder, shows its models and closes
-        run: tools/ci-window-smoke.py target/debug/kassets target/window
-      # What the window shows is for the eye to judge, a green run included.
-      - name: Pictures of the window
-        id: window
-        if: ${{ !cancelled() && hashFiles('target/window/*.png') != '' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: window-pictures
-          path: target/window
-          retention-days: 3
+      - name: Tests of the window
+        if: matrix.part == 'unit'
+        run: cargo test --locked --workspace --exclude kassets-core --bins
+      - name: Other tests
+        if: matrix.part == 'rest'
+        run: cargo test --locked --workspace --exclude kassets-core --lib --test '*'
+      - name: Tests of the documentation
+        if: matrix.part == 'rest'
+        run: cargo test --locked --workspace --exclude kassets-core --doc
       # The pictures of an image test that was refused. Without room for an artifact they go to the
       # log, as a tar.gz in base64.
       - name: Refused pictures
@@ -155,12 +159,55 @@ jobs:
           name: refused-pictures
           path: target/image-tests
           retention-days: 3
+          overwrite: true
       - name: Refused pictures, in the log
         if: failure() && steps.pictures.outcome == 'failure'
         run: |
           echo BEGIN-PICTURES
           tar -C target/image-tests -czf - . | base64 -w 1000
           echo END-PICTURES
+
+  # The groups are those of tools/ci-window-smoke.py: tools/ci-window-test.sh holds them together.
+  scenes:
+    name: scenes (${{ matrix.group }})
+    needs: quick
+    if: needs.quick.outputs.window == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [dark, parts, light]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: window
+          save-if: false
+      - name: System packages
+        run: tools/packages.sh build run driver smoke
+      # A test of the command line is asked for too: the binary is then the one the tests run, with
+      # what their dependencies turn on.
+      - name: Build
+        run: cargo test --locked --workspace --exclude kassets-core --test cli --no-run
+      - name: The window opens a folder, shows its models and closes
+        env:
+          GROUP: ${{ matrix.group }}
+        run: tools/ci-window-smoke.py target/debug/kassets target/window "$GROUP"
+      # What the window shows is for the eye to judge, a green run included.
+      - name: Pictures of the window
+        id: window
+        if: ${{ !cancelled() && hashFiles('target/window/*.png') != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-pictures-${{ matrix.group }}
+          path: target/window
+          retention-days: 3
+          overwrite: true
       - name: Pictures of the window, in the log
         if: ${{ !cancelled() && steps.window.outcome == 'failure' }}
         run: |
@@ -168,8 +215,29 @@ jobs:
           tar -C target/window -czf - . | base64 -w 1000
           echo END-WINDOW
 
+  # The pictures of every group in one artifact, those of a run that failed too.
+  pictures:
+    needs: [quick, scenes]
+    if: ${{ !cancelled() && needs.scenes.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: window-pictures-*
+          path: window
+          merge-multiple: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        with:
+          name: window-pictures
+          path: window
+          retention-days: 3
+          overwrite: true
+
   verify:
-    needs: [quick, core, window]
+    needs: [quick, core, window, scenes, pictures]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -187,17 +255,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           {
-            echo '| Job | Result | Time | Billed | Failed at |'
-            echo '|---|---|---|---|---|'
+            echo '| Job | Result | Time | Failed at |'
+            echo '|---|---|---|---|'
             gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '
               .jobs[] | select(.name != "verify")
               | (if .conclusion == "skipped" or .completed_at == null then null
                  else (.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601) end) as $s
               | "| \(.name) | \(.conclusion // .status) | "
-                + (if $s == null then "– | –" else "\($s / 60 | floor) min \($s % 60) s | \($s / 60 | ceil) min" end)
+                + (if $s == null then "–" else "\($s / 60 | floor) min \($s % 60) s" end)
                 + " | \([.steps[]? | select(.conclusion == "failure") | .name] | join(", ")) |"'
-            echo
-            echo 'This job adds its own minute.'
           } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Everything that had to run is green
         env:
@@ -206,6 +272,8 @@ jobs:
           CORE_NEEDED: ${{ needs.quick.outputs.core }}
           WINDOW: ${{ needs.window.result }}
           WINDOW_NEEDED: ${{ needs.quick.outputs.window }}
+          SCENES: ${{ needs.scenes.result }}
+          PICTURES: ${{ needs.pictures.result }}
         run: |
           status=0
           check() { # <job> <result> <needed>
@@ -217,6 +285,8 @@ jobs:
           check quick "$QUICK" true
           check core "$CORE" "$CORE_NEEDED"
           check window "$WINDOW" "$WINDOW_NEEDED"
+          check scenes "$SCENES" "$WINDOW_NEEDED"
+          check pictures "$PICTURES" "$WINDOW_NEEDED"
           exit $status
       # For tools/ci-tested.sh, once it is merged. From a fork nothing can be written: the merge is
       # then tested again.
