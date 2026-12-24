@@ -410,9 +410,11 @@ fn not_drawn(error: Error) -> Failure {
     match error {
         Error::NoAdapter { .. } => no_graphics(what),
         Error::Size { .. } => Failure::usage(what),
-        Error::Device(_) | Error::Unsupported(_) | Error::Memory(_) | Error::Read(_) => {
-            Failure::of_kind(Code::NoPicture, "graphics", None, what)
-        }
+        Error::Device(_)
+        | Error::Unsupported(_)
+        | Error::Memory(_)
+        | Error::Lost(_)
+        | Error::Read(_) => Failure::of_kind(Code::NoPicture, "graphics", None, what),
     }
 }
 

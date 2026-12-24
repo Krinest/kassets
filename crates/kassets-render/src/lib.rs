@@ -4,7 +4,8 @@
 //!
 //! 1. [`Prepared::new`] decodes its pictures and lays out its geometry. It is slow and needs no
 //!    graphics card: it belongs to a thread that draws nothing.
-//! 2. [`Renderer::upload`] sends it to the card, as a [`Scene`].
+//! 2. [`Renderer::upload`] sends it to the card, as a [`Scene`]. An [`Uploader`] does it from another
+//!    thread, while the renderer draws.
 //! 3. [`Renderer::draw`] draws a [`Request`] of it, in a texture given by the caller. Turning the
 //!    camera costs only this one.
 //!
@@ -15,6 +16,7 @@
 
 mod camera;
 mod gpu;
+mod lighting;
 mod loader;
 mod offscreen;
 mod pipelines;
@@ -23,6 +25,7 @@ mod prepared;
 mod renderer;
 mod request;
 mod scene;
+mod sending;
 mod shot;
 mod studio;
 
@@ -31,7 +34,7 @@ pub use gpu::{Driver, Error, Gpu};
 pub use loader::{Loaded, Loader, Ready};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
 pub use prepared::Prepared;
-pub use renderer::Renderer;
+pub use renderer::{Renderer, Uploader};
 pub use request::{Background, Filter, Light, Request};
 pub use scene::Scene;
 pub use shot::{EyeLevel, LONGEST_SIDE, SIDE, Viewpoint};

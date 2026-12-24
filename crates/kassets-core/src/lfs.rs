@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::facts::relative;
 use crate::folder::Folder;
 use crate::model::{Model, TextureSource};
-use crate::report::{FindingKind, Findings, quoted};
+use crate::report::{Finding, FindingKind, Findings, ReadError, quoted};
 
 const START: &[u8] = b"version https://git-lfs.github.com/spec/v1";
 
@@ -41,5 +41,19 @@ pub(crate) fn report_textures(model: &mut Model, folder: &Folder, findings: &mut
         findings.add(FindingKind::NotFound, "", what);
         texture.source = TextureSource::Missing(name);
         texture.found = None;
+    }
+}
+
+impl ReadError {
+    /// Whether the file only has to be downloaded.
+    pub fn is_not_downloaded(&self) -> bool {
+        self.what.contains(NOT_DOWNLOADED)
+    }
+}
+
+impl Finding {
+    /// Whether the texture only has to be downloaded.
+    pub fn is_not_downloaded(&self) -> bool {
+        self.what.contains(NOT_DOWNLOADED)
     }
 }

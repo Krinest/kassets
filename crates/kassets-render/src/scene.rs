@@ -8,18 +8,18 @@ use wgpu::util::DeviceExt;
 use crate::Error;
 use crate::camera;
 use crate::gpu::with_memory;
+use crate::lighting::{self, Lighting};
 use crate::offscreen::extent;
-use crate::pipelines::Layouts;
 use crate::pixels::{Kind, Pixels};
 use crate::prepared::{LookKind, Prepared, ROLES};
+use crate::renderer::Common;
+use crate::sending::{Steps, Stop, wait};
 
 /// The angles a texture is read from at most, when it is seen almost from its side.
 const ANISOTROPY: u16 = 8;
 
 /// A model that a [`Renderer`](crate::Renderer) has on its device.
 pub struct Scene {
-    /// Not the same for two scenes of a renderer.
-    pub(crate) id: u64,
     pub(crate) pieces: Vec<Piece>,
     pub(crate) shapes: Vec<Option<Shape>>,
     pub(crate) materials: Vec<Material>,
@@ -28,6 +28,10 @@ pub struct Scene {
     pub(crate) center: Vec3,
     pub(crate) radius: f32,
     pub(crate) ground: f32,
+    pub(crate) lighting: Lighting,
+    device: wgpu::Device,
+    /// The bytes it takes on the card.
+    pub memory: u64,
     /// What this device could not take as it is.
     pub findings: Vec<Finding>,
 }
@@ -92,35 +96,44 @@ impl Samplers {
 
 impl Scene {
     pub(crate) fn new(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        layouts: &Layouts,
-        samplers: &Samplers,
+        common: &Common,
         prepared: &Prepared,
-        id: u64,
-    ) -> Result<Self, Error> {
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Result<Self, Stop> {
+        let Common {
+            device,
+            queue,
+            layouts,
+            samplers,
+            ..
+        } = common;
         let limits = device.limits();
         let mut findings = Vec::new();
+        let mut memory = lighting::MEMORY;
         let places: &[u8] = bytemuck::cast_slice(&prepared.places);
         if places.len() as u64 > limits.max_buffer_size {
-            return Err(Error::Memory(format!("{} parts", prepared.places.len())));
+            return Err(Error::Memory(format!("{} parts", prepared.places.len())).into());
         }
-        let pictures = prepared
-            .pictures
-            .iter()
-            .map(|pixels| {
-                let first = pixels.first_level(limits.max_texture_dimension_2d);
-                if first > 0 {
-                    let (width, height) = pixels.size(first);
-                    findings.push(reduced(format!(
-                        "a picture of {} x {} is too large for this graphics card: it is shown \
-                         at {width} x {height}",
-                        pixels.width, pixels.height
-                    )));
-                }
-                with_memory(device, || texture(device, queue, pixels, first))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut steps = Steps::new(device, queue, still_wanted)?;
+        let mut pictures = Vec::with_capacity(prepared.pictures.len());
+        for pixels in &prepared.pictures {
+            let first = pixels.first_level(limits.max_texture_dimension_2d);
+            if first > 0 {
+                let (width, height) = pixels.size(first);
+                findings.push(reduced(format!(
+                    "a picture of {} x {} is too large for this graphics card: it is shown at \
+                     {width} x {height}",
+                    pixels.width, pixels.height
+                )));
+            }
+            let texture = with_memory(device, || texture(device, pixels, first))?;
+            for (level, bytes) in (0_u32..).zip(&pixels.levels[first..]) {
+                let size = pixels.size(first + level as usize);
+                steps.level(&texture, level, size, bytes)?;
+                memory += bytes.len() as u64;
+            }
+            pictures.push(texture.create_view(&Default::default()));
+        }
         let materials = with_memory(device, || {
             let looks = prepared.materials.iter();
             looks
@@ -161,26 +174,21 @@ impl Scene {
                 shapes.push(None);
                 continue;
             }
-            let buffer = |label, contents, usage| {
-                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some(label),
-                    contents,
-                    usage,
-                })
+            let mut buffer = |label, bytes: &[u8], usage| {
+                memory += bytes.len() as u64;
+                filled(device, &mut steps, label, bytes, usage)
             };
-            shapes.push(Some(with_memory(device, || Shape {
-                vertices: buffer("vertices", vertices, wgpu::BufferUsages::VERTEX),
-                triangles: buffer("triangles", triangles, wgpu::BufferUsages::INDEX),
+            shapes.push(Some(Shape {
+                vertices: buffer("vertices", vertices, wgpu::BufferUsages::VERTEX)?,
+                triangles: buffer("triangles", triangles, wgpu::BufferUsages::INDEX)?,
                 count: shape.triangles.len() as u32 * 3,
-            })?));
+            }));
         }
-        let places = with_memory(device, || {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("places"),
-                contents: places,
-                usage: wgpu::BufferUsages::VERTEX,
-            })
-        })?;
+        memory += places.len() as u64;
+        let vertex = wgpu::BufferUsages::VERTEX;
+        let places = filled(device, &mut steps, "places", places, vertex)?;
+        steps.go()?;
+        let lighting = with_memory(device, || Lighting::new(common))?;
         let pieces = prepared.pieces.iter().map(|piece| Piece {
             part: piece.part as u32,
             shape: piece.shape,
@@ -197,7 +205,6 @@ impl Scene {
             None => (Vec3::ZERO, 1.0, 0.0),
         };
         Ok(Self {
-            id,
             pieces: pieces.collect(),
             shapes,
             materials,
@@ -205,9 +212,38 @@ impl Scene {
             center,
             radius,
             ground,
+            lighting,
+            device: device.clone(),
+            memory,
             findings,
         })
     }
+
+    /// Lets go of it once the card has no more use for it. It takes time, and then the card gets its
+    /// memory back here: not a thing to do in the thread of a window.
+    pub fn free(self) {
+        wait(&self.device, None);
+    }
+}
+
+/// A buffer with those bytes in it.
+fn filled(
+    device: &wgpu::Device,
+    steps: &mut Steps,
+    label: &str,
+    bytes: &[u8],
+    usage: wgpu::BufferUsages,
+) -> Result<wgpu::Buffer, Stop> {
+    let buffer = with_memory(device, || {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size: bytes.len() as u64,
+            usage: usage | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    })?;
+    steps.buffer(&buffer, bytes)?;
+    Ok(buffer)
 }
 
 fn reduced(what: String) -> Finding {
@@ -237,15 +273,10 @@ pub(crate) fn bind(
     })
 }
 
-/// Sends a picture from its level `first` on.
-fn texture(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    pixels: &Pixels,
-    first: usize,
-) -> wgpu::TextureView {
+/// The room for a picture from its level `first` on.
+fn texture(device: &wgpu::Device, pixels: &Pixels, first: usize) -> wgpu::Texture {
     let (width, height) = pixels.size(first);
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
+    device.create_texture(&wgpu::TextureDescriptor {
         label: Some("texture"),
         size: extent(width, height),
         mip_level_count: (pixels.levels.len() - first) as u32,
@@ -258,22 +289,5 @@ fn texture(
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
         texture_binding_view_dimension: None,
-    });
-    for (level, bytes) in (0_u32..).zip(&pixels.levels[first..]) {
-        let (width, height) = pixels.size(first + level as usize);
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                mip_level: level,
-                ..texture.as_image_copy()
-            },
-            bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 4),
-                rows_per_image: None,
-            },
-            extent(width, height),
-        );
-    }
-    texture.create_view(&Default::default())
+    })
 }

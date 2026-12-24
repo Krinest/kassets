@@ -87,6 +87,8 @@ pub enum Error {
     },
     /// The device has no memory left for what was asked.
     Memory(String),
+    /// The device was lost on the way.
+    Lost(String),
     Read(String),
 }
 
@@ -112,6 +114,7 @@ impl fmt::Display for Error {
                 write!(f, "this device cannot draw a picture of {width} x {height}")
             }
             Self::Memory(reason) => write!(f, "the graphics device has no memory left: {reason}"),
+            Self::Lost(reason) => write!(f, "the graphics device was lost: {reason}"),
             Self::Read(reason) => write!(f, "the picture cannot be read back: {reason}"),
         }
     }
