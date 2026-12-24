@@ -234,6 +234,139 @@ fn each_shape_is_closed_and_looks_out() {
     }
 }
 
+/// How high [`dome`] is over a place.
+fn over([x, _, z]: [f64; 3]) -> f64 {
+    0.03 * (1.0 - (x / 0.2).powi(2) - (z / 0.15).powi(2))
+}
+
+/// A thin dome over the ground, its outside up, around the origin.
+fn dome(open: Open) -> Solid {
+    let rings = [1.0, 0.95, 0.8, 0.5, 0.2].map(|size| {
+        let y = 0.03 * (1.0 - size * size);
+        ring(0.4 * size, 0.3 * size, y, Outline::default(), Detail::Fine).unwrap()
+    });
+    skin(&rings, open, &mut Budget::default()).unwrap()
+}
+
+fn warped(solid: &Solid, function: impl Fn([f64; 3]) -> [f64; 3]) -> Solid {
+    let function = |place| Ok::<_, Refusal>(function(place));
+    solid.warped(&mut Budget::default(), function).unwrap()
+}
+
+/// Every triangle of a sheet that is still over the ground is seen from above, or every one from under.
+fn looks(name: &str, solid: &Solid, up: bool) {
+    let surface = seen(solid);
+    check(name, &surface);
+    for triangle in corners(&surface) {
+        let [a, b, c] = triangle.map(|index| surface.positions[index]);
+        let out = (b - a).cross(c - a).y;
+        assert!((out > 0.0) == up, "{name}: {a} {b} {c}");
+    }
+}
+
+/// The volume of a thin skin changes its sign long before the function mirrors anything.
+#[test]
+fn a_bent_open_skin_keeps_its_outside() {
+    let open = dome(Open::Start);
+    looks("as made", &open, true);
+    // At 1 it is flat, and a bowl above.
+    for bend in [-3.0, 0.5, 1.0, 1.5, 2.0, 5.0] {
+        let bend = |p: [f64; 3]| [p[0], p[1] - bend * over(p), p[2]];
+        looks("bent", &warped(&open, bend), true);
+    }
+    let bowl = |p: [f64; 3]| [p[0], p[1] - 3.0 * over(p), p[2]];
+    let across = |[x, y, z]: [f64; 3]| [x, y + 2.0 * x * x, z];
+    looks("bent across", &warped(&open, across), true);
+    looks("open at both", &warped(&dome(Open::Both), bowl), true);
+
+    // The side goes with the shape: warp after warp, and wherever it is put.
+    let bent = warped(&open, bowl);
+    let wider = |[x, y, z]: [f64; 3]| [2.0 * x, y, 3.0 * z];
+    looks("warped again", &warped(&warped(&bent, wider), across), true);
+    looks("the first one", &open, true);
+    looks("in a mirror", &bent.mirrored(Axis::X), true);
+    looks("upside down", &bent.mirrored(Axis::Y), false);
+    let under = open.mirrored(Axis::Y);
+    let bend = |p: [f64; 3]| [p[0], p[1] + 3.0 * over(p), p[2]];
+    looks("bent in a mirror", &warped(&under, bend), false);
+    let turned = open.turned(Axis::X, 180.0).unwrap();
+    looks("bent once turned", &warped(&turned, bend), false);
+
+    // A function that only knows one side of the skin is asked on that one. One that only knows the
+    // skin fails no more than before.
+    let calls = |solid: &Solid, knows: &dyn Fn(f64) -> bool| {
+        let mut calls = 0;
+        let made = solid.warped(&mut Budget::default(), |p| {
+            calls += 1;
+            // The sides of the rings cut a little inside of the true dome.
+            if knows(p[1] - over(p)) {
+                Ok(bowl(p))
+            } else {
+                Err(Refusal {
+                    what: "not of the shape".to_owned(),
+                    over_budget: false,
+                })
+            }
+        });
+        (made.unwrap(), calls)
+    };
+    let points = 5 * 64;
+    let (made, asked) = calls(&open, &|_| true);
+    looks("known everywhere", &made, true);
+    assert!(asked <= points + 8, "{asked}");
+    looks("known under it", &calls(&open, &|y| y < 1e-4).0, true);
+    looks("known above it", &calls(&open, &|y| y > -1e-4).0, true);
+    let (made, asked) = calls(&open, &|y| y.abs() < 1e-4);
+    check("known nowhere else", &seen(&made));
+    assert!(asked <= points + 16, "{asked}");
+    // The volume of a closed one says its outside: nothing more is asked, but the middle of each end.
+    let (made, asked) = calls(&dome(Open::None), &|_| true);
+    assert!(volume(&seen(&made)) > 0.0);
+    assert_eq!(asked, points + 2);
+}
+
+#[test]
+fn a_warp_that_mirrors_keeps_the_outside_out() {
+    let open = dome(Open::Start);
+    let left = |[x, y, z]: [f64; 3]| [-x, y, z];
+    let down = |[x, y, z]: [f64; 3]| [x, -y, z];
+    let bowl = |p: [f64; 3]| [p[0], p[1] - 3.0 * over(p), p[2]];
+    looks("left", &warped(&open, left), true);
+    looks("down", &warped(&open, down), false);
+    looks("down twice", &warped(&warped(&open, down), down), true);
+    looks("left and down", &warped(&warped(&open, left), down), false);
+    // With a bend, the volume has the sign of the other side.
+    looks("bent, left", &warped(&open, |p| left(bowl(p))), true);
+    looks("bent, down", &warped(&open, |p| down(bowl(p))), false);
+    looks("bent then down", &warped(&warped(&open, bowl), down), false);
+    looks(
+        "put, then bent",
+        &warped(&open.mirrored(Axis::Z), bowl),
+        true,
+    );
+    // A closed one holds as much as before.
+    let closed = dome(Open::None);
+    let [before, after] = [&closed, &warped(&closed, down)].map(|solid| volume(&seen(solid)));
+    assert!(before > 0.0 && (before - after).abs() < 1e-6, "{after}");
+
+    // Mirrored on a part of it only, the volume tells, as it does for a shape just made.
+    let aside = open.moved([0.1, 0.0, 0.0]).unwrap();
+    let folded = seen(&warped(&aside, |[x, y, z]| [x.abs(), y, z]));
+    let up: f32 = corners(&folded)
+        .map(|triangle| {
+            let [a, b, c] = triangle.map(|index| folded.positions[index]);
+            (b - a).cross(c - a).y
+        })
+        .sum();
+    assert!(up > 0.0, "{up}");
+    // Without a thickness left, nothing tells.
+    for thin in [0.0, 1e-9] {
+        let flat = |[x, y, z]: [f64; 3]| Ok::<_, Refusal>([x, y * thin, z]);
+        let refused = open.warped(&mut Budget::default(), flat).unwrap_err();
+        assert!(refused.what.contains("no thickness"), "{refused}");
+    }
+}
+
 #[test]
 fn a_radius_rounds_its_corner() {
     let budget = &mut Budget::default();
