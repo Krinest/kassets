@@ -16,6 +16,6 @@ case "$action" in
       $0 == name || substr($0, length($0) - length(end) + 1) == end' <<<"$all")
     [ "${#chosen[@]}" -gt 0 ] || mapfile -t chosen < <(grep -F -e "$name" <<<"$all")
     [ "${#chosen[@]}" -gt 0 ] || { echo "try: no test of $package is named like \"$name\"" >&2; exit 1; }
-    cargo test --locked -p "$package" -- --exact "${chosen[@]}" ;;
+    cargo test --locked -p "$package" -- --show-output --exact "${chosen[@]}" ;;
   *) echo "usage: try.sh test <package> [name] | build <package>" >&2; exit 2 ;;
 esac
