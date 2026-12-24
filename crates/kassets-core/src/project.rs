@@ -21,8 +21,8 @@ pub const FILE: &str = "kassets.toml";
 const TABLE: &str = "categories";
 const HEADER: &str = "[categories]";
 
-/// More than any set of rules needs.
-const MOST_BYTES: u64 = 64 << 20;
+/// Some hundred thousand rules. Once parsed, a text made for harm takes many times its size.
+const MOST_BYTES: u64 = 8 << 20;
 
 /// How many times a change starts again because the file was changed meanwhile.
 const TRIES: usize = 10;
