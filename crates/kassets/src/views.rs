@@ -11,14 +11,9 @@ use serde::Serialize;
 
 use crate::categories::by_folder;
 use crate::inspect::table;
+use crate::named::{ENDING, is_file, matching, some_of, word};
 use crate::output::{self, Code, Failure, shown};
 use crate::validate::listable;
-
-/// The ending of the file of a view.
-const ENDING: &str = ".toml";
-
-/// How many views a message names.
-const MOST_NAMED: usize = 8;
 
 #[derive(Args)]
 pub struct Options {
@@ -335,14 +330,8 @@ impl Change {
 pub fn find(folder: &Folder, views: &Views, given: &str) -> Result<View, Failure> {
     let listed = views.list();
     let mut listed = listed.map_err(|why| failed(Path::new(VIEWS), &why, "unreadable"))?;
-    let stem = given.strip_suffix(ENDING);
     let all = &listed.views;
-    let mut found: Vec<&View> = all.iter().filter(|it| stem == Some(&*it.file)).collect();
-    if found.is_empty() {
-        let name = name_of(given);
-        let is_it = |it: &&View| it.file == given || name.as_ref() == Some(&it.name);
-        found = all.iter().filter(is_it).collect();
-    }
+    let found = matching(all, given, |it| (&it.file, &it.name));
     match found[..] {
         [one] => return Ok(one.clone()),
         [] => {}
@@ -353,9 +342,8 @@ pub fn find(folder: &Folder, views: &Views, given: &str) -> Result<View, Failure
         }
     }
     // A file that is asked for and is not understood is not one that is missing.
-    let file = format!("{}{ENDING}", stem.unwrap_or(given));
-    let is_it = |path: &Path| path.file_name().and_then(|name| name.to_str()) == Some(&*file);
-    if let Some(at) = listed.unread.iter().position(|(path, _)| is_it(path)) {
+    let is_it = |(path, _): &(PathBuf, ViewError)| is_file(path, given);
+    if let Some(at) = listed.unread.iter().position(is_it) {
         let (path, why) = listed.unread.swap_remove(at);
         let path = path.strip_prefix(folder.root()).unwrap_or(&path);
         return Err(failed(path, &why, "unreadable"));
@@ -367,12 +355,8 @@ pub fn find(folder: &Folder, views: &Views, given: &str) -> Result<View, Failure
     if all.is_empty() {
         what.push_str("; the project keeps none");
     } else {
-        let names = all.iter().take(MOST_NAMED);
-        let names: Vec<_> = names.map(|it| format!("`{}`", it.name)).collect();
-        what.push_str(&format!("; the project keeps {}", names.join(", ")));
-        if all.len() > MOST_NAMED {
-            what.push_str(&format!(" and {} more", all.len() - MOST_NAMED));
-        }
+        let names = some_of(all.iter().map(|it| it.name.as_str()));
+        what.push_str(&format!("; the project keeps {names}"));
     }
     if !listed.unread.is_empty() {
         let count = listed.unread.len();
@@ -395,7 +379,7 @@ pub fn file_of(view: &View) -> String {
 }
 
 fn files(views: &[&View]) -> Vec<String> {
-    views.iter().map(|view| file_of(view)).collect()
+    views.iter().map(|view| word(&view.file)).collect()
 }
 
 /// `on_disk` is the word for what the disk refuses.

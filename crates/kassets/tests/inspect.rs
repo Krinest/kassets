@@ -13,6 +13,10 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use common::{command, demo, document, gltf, run, text};
+use kassets_core::changes::{Changes, Said, Settings, Target, Tint};
+use kassets_core::trials::Trials;
+use kassets_core::variants::Variants;
+use kassets_core::{Folder, state};
 
 /// A folder with `model.gltf`, whose one picture is at `picture`.
 fn folder_with_a_picture(picture: &str) -> TempDir {
@@ -336,4 +340,97 @@ fn a_closed_pipe_is_not_an_error() {
         let said = text(&output.stderr);
         assert!(said.lines().all(|l| l.starts_with("warning: ")), "{said}");
     }
+}
+
+#[test]
+fn inspect_lists_the_variants() {
+    let (folder, home) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let real = fs::canonicalize(folder.path()).unwrap();
+    // The project is the folder above the one of the model.
+    let seats = real.join("seats");
+    fs::create_dir(&seats).unwrap();
+    let nodes = json!([{"name": "thing", "mesh": 0}]);
+    let model = seats.join("chair.gltf");
+    fs::write(&model, gltf(nodes, json!({}))).unwrap();
+    let inspect = |more: &[&str]| {
+        let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+        let args = ["inspect", "chair.gltf"];
+        let output = command(binary, &seats, &home)
+            .args(args)
+            .args(more)
+            .output();
+        let output = output.expect("kassets starts");
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        output
+    };
+
+    // Without any: no line, and an empty list.
+    let shown = text(&inspect(&[]).stdout);
+    assert!(!shown.contains("variants"), "{shown}");
+    let found = document(&inspect(&["--json"]));
+    assert_eq!(found["variants"], json!([]));
+    assert_eq!(found["unread_variants"], json!([]));
+
+    let tint = |changes: &mut Changes, target: Target| {
+        let settings = Settings {
+            tint: Some(Said::To(Tint([1, 2, 3]))),
+            ..Settings::default()
+        };
+        changes.put(target, settings);
+    };
+    let root = Folder::open(&real).unwrap();
+    fs::create_dir_all(real.join("kassets/variants")).unwrap();
+    let variants = Variants::of(&root).unwrap();
+    let mut changes = Changes::default();
+    tint(&mut changes, Target::Model);
+    let blue = variants.keep(&model, "Blue", &changes).unwrap();
+    tint(&mut changes, Target::Object("thing_left".into()));
+    let old = variants.keep(&model, "Old", &changes).unwrap();
+    fs::write(real.join("kassets/variants/broken.toml"), "<<<<<<< HEAD\n").unwrap();
+    // Another model has one too.
+    let other = seats.join("other.gltf");
+    fs::copy(&model, &other).unwrap();
+    variants.keep(&other, "Elsewhere", &changes).unwrap();
+
+    let state = state::path(Some(home.path().as_os_str()), None).unwrap();
+    let opened = Folder::open(&seats).unwrap();
+    let variant = Variants::of(&opened).unwrap().open(&blue.file).unwrap();
+    let trial = Trials::beside(&state).open_on(&opened, &variant).unwrap();
+    trial.file.give(Changes::default());
+    trial.file.write().unwrap();
+
+    let output = inspect(&["--json"]);
+    let found = document(&output);
+    let (blue, old) = (format!("{}.toml", blue.file), format!("{}.toml", old.file));
+    let lost = json!([{
+        "object": "thing_left",
+        "material": null,
+        "likely": {"object": "thing", "material": null},
+    }]);
+    assert_eq!(
+        found["variants"],
+        json!([
+            {"name": "Blue", "file": blue, "changes": 1, "lost": [], "has_trial": true},
+            {"name": "Old", "file": old, "changes": 2, "lost": lost, "has_trial": false},
+        ])
+    );
+    // One that is not understood is said, and the others are listed all the same.
+    let unread = &found["unread_variants"];
+    assert_eq!(unread.as_array().unwrap().len(), 1, "{unread}");
+    assert_eq!(unread[0]["file"], "kassets/variants/broken.toml");
+    let said = text(&output.stderr);
+    assert!(said.contains("broken.toml"), "{said}");
+
+    let shown = text(&inspect(&[]).stdout);
+    let at = shown
+        .find("\nvariants (2)\n")
+        .unwrap_or_else(|| panic!("{shown}"));
+    let lines: Vec<_> = shown[at + 1..].lines().collect();
+    let words = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(words(lines[1]), format!("Blue {blue} 1 change; a trial"));
+    assert_eq!(words(lines[2]), format!("Old {old} 2 changes; 1 part gone"));
+    assert_eq!(
+        words(lines[3]),
+        "gone: object `thing_left`; it may be object `thing`"
+    );
 }

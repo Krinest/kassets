@@ -18,6 +18,7 @@ use kassets_core::changes::{
     Changes, Layer, LayerId, Layers, Mask, Said, Settings, Share, Target, TextureFile, Tint, Worn,
 };
 use kassets_core::trials::Trials;
+use kassets_core::variants::Variants;
 use kassets_core::{Folder, Role, state};
 use kassets_render::Picture;
 
@@ -604,4 +605,149 @@ fn a_model_that_shows_nothing_has_no_picture() {
     let output = run(folder.path(), &["render", "model.gltf", "--json"]);
     assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
     assert_eq!(document(&output)["error"]["kind"], "nothing_shown");
+}
+
+/// Runs `ka render` on the cube in a home that stays, for its trials.
+fn render_in(folder: &Path, home: &TempDir, more: &[&str]) -> Output {
+    let mut args = vec!["render", "cube.gltf", "--driver", "software"];
+    args.extend(["--size", "128x128", "--force", "--output", "a.png"]);
+    args.extend(more);
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let output = command(binary, folder, home).args(args).output();
+    output.expect("kassets starts")
+}
+
+/// The faces seen on the cube, and what was said.
+fn seen(folder: &Path, home: &TempDir, more: &[&str]) -> (Vec<&'static str>, String) {
+    let output = render_in(folder, home, more);
+    done(&output);
+    let picture = picture(&folder.join("a.png"));
+    (faces(&picture), text(&output.stderr))
+}
+
+fn tinted(target: Target, color: [u8; 3]) -> Changes {
+    let mut changes = Changes::default();
+    let settings = Settings {
+        tint: Some(Said::To(Tint(color))),
+        ..Settings::default()
+    };
+    changes.put(target, settings);
+    changes
+}
+
+const BLUE_TINT: [u8; 3] = [0, 0, 220];
+const GREEN_TINT: [u8; 3] = [0, 220, 0];
+
+/// The variants of the folder, and the real path of its cube.
+fn variants_of(folder: &Path) -> (Variants, std::path::PathBuf) {
+    let real = fs::canonicalize(folder).unwrap();
+    let variants = Variants::of(&Folder::open(&real).unwrap()).unwrap();
+    (variants, real.join("cube.gltf"))
+}
+
+#[test]
+fn a_variant_is_rendered_by_its_name() {
+    let (folder, home) = (cube(), TempDir::new().unwrap());
+    let from = folder.path();
+    let (variants, model) = variants_of(from);
+    let blue = tinted(Target::Model, BLUE_TINT);
+    let kept = variants.keep(&model, "\u{c9}t\u{e9}", &blue).unwrap();
+
+    // The name however its accents are stored, with spaces around it, or the file.
+    let file = format!("{}.toml", kept.file);
+    for given in [" E\u{301}te\u{301} ", "\u{c9}t\u{e9}", &kept.file, &file] {
+        let (faces, said) = seen(from, &home, &["--variant", given]);
+        assert_eq!(faces, ["blue"], "{given}: {said}");
+    }
+    let drawn = document(&render_in(from, &home, &["--variant", &file, "--json"]));
+    let expected = json!({"name": "\u{c9}t\u{e9}", "file": file});
+    assert_eq!(drawn["variant"], expected, "{drawn}");
+    let without = document(&render_in(from, &home, &["--json"]));
+    assert_eq!(without["variant"], Value::Null);
+
+    // Without a trial of its own, the variant is drawn, and it is said.
+    let (faces, said) = seen(from, &home, &["--variant", &file, "--trial"]);
+    assert_eq!(faces, ["blue"]);
+    assert!(said.contains("nothing is tried on this variant"), "{said}");
+
+    // Its trial, and not the one of the model.
+    let state = state::path(Some(home.path().as_os_str()), None).unwrap();
+    let trials = Trials::beside(&state);
+    let opened_folder = Folder::open(model.parent().unwrap()).unwrap();
+    let trial = trials.open_on(&opened_folder, &kept).unwrap().file;
+    trial.give(tinted(Target::Model, GREEN_TINT));
+    trial.write().unwrap();
+    let (faces, said) = seen(from, &home, &["--variant", &file, "--trial"]);
+    assert_eq!(faces, ["green"], "{said}");
+    assert!(!said.contains("changed by something else"), "{said}");
+    assert_eq!(seen(from, &home, &["--variant", &file]).0, ["blue"]);
+    assert!(
+        seen(from, &home, &["--trial"])
+            .1
+            .contains("nothing is changed")
+    );
+
+    // The variant was changed under its trial.
+    let red = tinted(Target::Model, [220, 0, 0]);
+    variants.keep_over(&kept, &red).unwrap();
+    let (faces, said) = seen(from, &home, &["--variant", &file, "--trial"]);
+    assert_eq!(faces, ["green"]);
+    assert!(said.contains("changed by something else"), "{said}");
+
+    // A name the model does not have: those it has are said. Those of another model are not taken.
+    fs::copy(&model, model.with_file_name("other.gltf")).unwrap();
+    let other = model.with_file_name("other.gltf");
+    variants.keep(&other, "Elsewhere", &blue).unwrap();
+    let refused = render_in(from, &home, &["--variant", "Elsewhere"]);
+    assert_eq!(refused.status.code(), Some(2));
+    let said = text(&refused.stderr);
+    assert!(said.contains("\u{c9}t\u{e9}"), "{said}");
+}
+
+#[test]
+fn two_of_the_same_name_are_told_apart() {
+    let (folder, home) = (cube(), TempDir::new().unwrap());
+    let from = folder.path();
+    let (variants, model) = variants_of(from);
+    let blue = variants.keep(&model, "Seat", &tinted(Target::Model, BLUE_TINT));
+    let green = variants.keep(&model, "Seat", &tinted(Target::Model, GREEN_TINT));
+    let (blue, green) = (blue.unwrap().file, green.unwrap().file);
+
+    let refused = render_in(from, &home, &["--variant", "Seat", "--json"]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(!from.join("a.png").exists());
+    let error = &document(&refused)["error"];
+    assert_eq!(error["kind"], "usage");
+    let message = error["message"].as_str().unwrap();
+    // Each one as it is to be given.
+    for (file, face) in [(blue, "blue"), (green, "green")] {
+        let file = format!("{file}.toml");
+        assert!(message.contains(&format!("--variant {file}")), "{message}");
+        assert_eq!(seen(from, &home, &["--variant", &file]).0, [face]);
+    }
+}
+
+#[test]
+fn a_variant_that_does_not_fit_any_more_is_said() {
+    let (folder, home) = (cube(), TempDir::new().unwrap());
+    let from = folder.path();
+    let (variants, model) = variants_of(from);
+    let mut changes = tinted(Target::Model, BLUE_TINT);
+    let gone = Target::Object("cube_left".into());
+    let green = Settings {
+        tint: Some(Said::To(Tint(GREEN_TINT))),
+        ..Settings::default()
+    };
+    changes.put(gone, green);
+    variants.keep(&model, "Old", &changes).unwrap();
+
+    // The picture is made all the same.
+    let (faces, said) = seen(from, &home, &["--variant", "Old"]);
+    assert_eq!(faces, ["blue"]);
+    assert!(said.contains("cube_left"), "{said}");
+    assert!(said.contains("It may be object `cube`"), "{said}");
+    let drawn = document(&render_in(from, &home, &["--variant", "Old", "--json"]));
+    let finding = &drawn["drawing_findings"][0];
+    assert_eq!(finding["kind"], "part_gone", "{drawn}");
+    assert_eq!(finding["place"], "object `cube_left`");
 }

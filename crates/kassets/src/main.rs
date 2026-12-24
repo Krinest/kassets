@@ -1,11 +1,13 @@
 mod categories;
 mod inspect;
+mod named;
 mod output;
 mod render;
 mod search;
 mod size;
 mod update;
 mod validate;
+mod variants;
 mod views;
 mod window;
 

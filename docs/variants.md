@@ -56,7 +56,7 @@ change there join by themselves in Git. The file may end up saying an old name: 
   made by hand can have any name.
 
 **Two variants of a model may have the same name**, kept on two branches. Both are there, it is said,
-and one is to be renamed.
+and one is to be renamed. `ka render` [takes each by its file](cli.md#a-variant).
 
 ## `content`: the number of the model
 

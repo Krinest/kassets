@@ -201,7 +201,7 @@ fn a_view_that_makes_no_sense_is_refused() {
         // It does not stop the others, and is not written over.
         let kept = views.keep("Other", EYES, 0.0).unwrap();
         let listed = views.list().unwrap();
-        assert_eq!(listed.views, [kept.clone()]);
+        assert_eq!(listed.views, std::slice::from_ref(&kept));
         assert_eq!(listed.unread.len(), 1);
         assert_eq!(listed.unread[0].0, path);
         assert_eq!(listed.unread[0].1.to_string(), why);

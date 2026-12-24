@@ -229,6 +229,16 @@ impl Variants {
         Ok(listed)
     }
 
+    /// The same for one model, by its real path. The files that are not understood are all there:
+    /// each may be one of it.
+    pub fn of_model(&self, model: &Path) -> Result<Listed, VariantError> {
+        let mut listed = self.list()?;
+        listed.variants.retain(|it| {
+            it.model == model || self.project.locate(&it.model).ok().as_deref() == Some(model)
+        });
+        Ok(listed)
+    }
+
     /// Whether a model, by its real path, has this variant. Only the first lines are read. One that
     /// is not understood is there: it is to be mended, and is not gone.
     pub(crate) fn has(&self, model: &Path, file: &str) -> bool {
