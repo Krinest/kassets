@@ -26,7 +26,7 @@ export type Ring = {{ Point }}
 -- What `make` is given: a value for each setting, by its name, and `detail`. Their names are not known here.
 export type Settings = any
 -- Those that `:make` is given.
-export type Values = {{ [string]: number | boolean | string }}
+export type Values = {{ [string]: any }}
 ",
         one_of(&XYZ),
         one_of(&DETAILS),

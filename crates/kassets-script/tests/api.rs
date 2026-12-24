@@ -133,12 +133,14 @@ fn the_demo_chair_is_right_against_the_types() {
         names.push(name);
     }
     let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let mut wrong = String::new();
     for new_solver in [false, true] {
-        if let Some(checked) = checked(&project, &names, new_solver) {
-            let says = checked.says;
-            assert!(checked.is_right, "new solver: {new_solver}\n{says}");
+        let checked = checked(&project, &names, new_solver);
+        if let Some(checked) = checked.filter(|it| !it.is_right) {
+            wrong += &format!("new solver: {new_solver}\n{}", checked.says);
         }
     }
+    assert!(wrong.is_empty(), "{wrong}");
 }
 
 /// What the document says that the types find, and what it says that only a run does.

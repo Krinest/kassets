@@ -5,6 +5,7 @@ use kassets_script::api::{
 };
 use kassets_script::{Limits, api};
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::output::{self, Code, Failure};
 
@@ -74,8 +75,8 @@ struct EntryFacts {
     needed: bool,
     says: &'static str,
     unit: Option<&'static str>,
-    min: Option<f64>,
-    max: Option<f64>,
+    min: Option<Value>,
+    max: Option<Value>,
     words: Option<&'static [&'static str]>,
     point: Option<String>,
     default: Option<f64>,
@@ -135,6 +136,10 @@ impl From<&Function> for FunctionFacts {
 impl From<&Entry> for EntryFacts {
     fn from(entry: &Entry) -> Self {
         let limits = entry.kind.limits();
+        let limit = |number: f64| match entry.kind {
+            Kind::Whole { .. } => Value::from(number as i64),
+            _ => Value::from(number),
+        };
         let words = entry.kind.words();
         let (default, without) = match entry.without {
             Without::Nothing => (None, None),
@@ -151,8 +156,8 @@ impl From<&Entry> for EntryFacts {
                 Unit::Degrees => Some("degrees"),
                 Unit::None => None,
             },
-            min: limits.map(|(min, _)| min),
-            max: limits.map(|(_, max)| max),
+            min: limits.map(|(min, _)| limit(min)),
+            max: limits.map(|(_, max)| limit(max)),
             words: (!words.is_empty()).then_some(words),
             point: entry.kind.point(),
             default,
@@ -246,11 +251,12 @@ This one is whole:
         });
     }
     say("
-Units       Metres and degrees. A colour is \"#rrggbb\".
+Units       Metres and degrees. math.sin and the others of Luau take radians: math.rad(90).
 Axes        Y is up, the front is towards +Z, and X goes to the right of who looks at the front.
             Build up from the ground, y = 0.
 Settings    make reads each by its name: s.width is a number, a switch is true or false, a choice is
             a text. s.detail is always there: \"fine\", or \"light\" when fewer triangles are wanted.
+            group is the title a setting is shown under, note a line about it.
 Values      Nothing is changed by what is done to it: :move gives another shape. What is done is done in
             the order it is written: thing:turn(…):move(…).
 Names       A part is found by its name, once exported too: give each its own.

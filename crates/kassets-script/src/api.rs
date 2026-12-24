@@ -297,7 +297,7 @@ impl Kind {
             }
             Self::Textures => {
                 return format!(
-                    "files, as {{ {} = \"./oak.png\" }}, by {}",
+                    "files, as {{ {} = \"./oak.png\" }}, under {}",
                     TEXTURES[0],
                     TEXTURES.join(", ")
                 );
@@ -320,6 +320,7 @@ impl Kind {
         let (min, max) = self.limits().unwrap_or((-far, far));
         match (min > -far, max < far) {
             (true, true) => format!("{of}, {} to {}", plain(min), plain(max)),
+            (true, false) if min == SMALLEST => format!("{of}, above 0"),
             (true, false) => format!("{of}, {} at least", plain(min)),
             (false, true) => format!("{of}, {} at most", plain(max)),
             (false, false) => of.to_owned(),
@@ -598,7 +599,7 @@ pub const FUNCTIONS: &[Function] = &[
         ],
         options: &[GROUP, NOTE],
         gives: Gives::Setting,
-        says: "A setting that is one of a list of words.",
+        says: "A setting that is one of some words, as { \"star\", \"legs\" }.",
         errors: &[mistake(
             "ka.choice(\"base\", \"star\", { \"legs\", \"wheels\" })",
             "the setting \"base\" is \"star\": one of \"legs\", \"wheels\" is asked for, by its own limits",
