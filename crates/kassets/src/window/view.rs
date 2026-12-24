@@ -20,6 +20,7 @@ use kassets_render::{Beside, Error, Marked, Outline, PieceKey, Request};
 use super::bar::{Folded, bar};
 use super::beat::{Beat, PERIOD};
 use super::card::{Card, Sent, is_measured};
+use super::choice::How;
 use super::controls::{self, Click, Hand};
 use super::parts::Parts;
 use super::pose::{Act, Moment, Pose};
@@ -573,7 +574,7 @@ impl ModelView {
         if id != Some(answer.model) || answer.request.camera != camera {
             return;
         }
-        if answer.piece.is_none() && click.is_double {
+        if answer.piece.is_none() && click.is_double && click.how == How::Alone {
             return self.act(Act::Centre, cx);
         }
         self.parts.click(answer.piece, click.how);

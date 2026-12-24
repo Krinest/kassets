@@ -274,8 +274,8 @@ fn the_choice_holds_when_the_model_is_read_again() {
     parts.choose(CUSHION, How::Also);
     parts.fold(OTHER_LEG, false);
     // One more at the start, and one less.
-    let mut objects = vec![("back", &["Wood"][..])];
-    objects.extend(&STOOL[..4]);
+    let mut objects = STOOL[..4].to_vec();
+    objects.insert(0, ("back", &["Wood"]));
     parts.show(tree(&objects), true);
     assert_eq!(parts.chosen(), [IRON + 1, LEG + 1]);
     assert_eq!(parts.unfolded(OTHER_LEG + 1), Some(false));
