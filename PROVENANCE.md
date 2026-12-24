@@ -8,6 +8,7 @@ and under which licence. `tools/private-check.sh` refuses one that is not listed
 | `docs/mockups/0.1/index.html`, the fonts inside it | A subset of Geist and Geist Mono, (c) 2024 The Geist Project Authors | SIL Open Font License 1.1 |
 | `docs/mockups/0.2/index.html`, the fonts inside it | A subset of Geist and Geist Mono, (c) 2024 The Geist Project Authors | SIL Open Font License 1.1 |
 | `docs/mockups/0.3/index.html`, the fonts inside it | A subset of Geist and Geist Mono, (c) 2024 The Geist Project Authors | SIL Open Font License 1.1 |
+| `docs/mockups/0.4/index.html`, the fonts inside it | A subset of Geist and Geist Mono, (c) 2024 The Geist Project Authors | SIL Open Font License 1.1 |
 | `assets/demo/chair.fbx` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/chair.glb` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/chair_simple.fbx` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
@@ -30,6 +31,7 @@ and under which licence. `tools/private-check.sh` refuses one that is not listed
 | `assets/demo/textures/plastic_roughness.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `crates/kassets-core/tests/files/blender.fbx` | Kassets, by `crates/kassets-core/tests/files/blender.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `crates/kassets-render/tests/images/kept/chair.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
+| `crates/kassets-render/tests/images/kept/changed.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/chosen.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/chosen-base.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/materials.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |

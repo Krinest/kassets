@@ -126,6 +126,11 @@ impl Layouts {
             has_dynamic_offset: moves,
             min_binding_size: None,
         };
+        let changes = BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
         let maps = BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Depth,
             view_dimension: wgpu::TextureViewDimension::D2Array,
@@ -159,7 +164,10 @@ impl Layouts {
         material.extend([flat; ROLES]);
         material.extend([smooth; ROLES]);
         Self {
-            lights: layout("lights", &[values(false), maps, compare, cube, smooth]),
+            lights: layout(
+                "lights",
+                &[values(false), maps, compare, cube, smooth, changes],
+            ),
             toward: layout("toward", &[values(true)]),
             material: layout("material", &material),
             frame: layout("frame", &[values(false), flat, flat]),
