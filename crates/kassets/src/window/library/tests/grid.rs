@@ -212,8 +212,11 @@ fn there_is_no_grid_without_pictures(cx: &mut TestAppContext) {
 fn the_chosen_model_stays_in_sight_when_the_layout_changes(cx: &mut TestAppContext) {
     let (mut bench, _easel) = easel_bench(None, cx);
     let folder = bench.fill(400);
-    let choose =
-        |index| move |library: &mut Library, cx: &mut Context<Library>| library.choose(index, cx);
+    let choose = |index| {
+        move |library: &mut Library, cx: &mut Context<Library>| {
+            library.choose(index, How::Alone, cx)
+        }
+    };
     for index in [237, 399, 3] {
         bench.library.update(&mut bench.cx, choose(index));
         bench.settle();
@@ -319,6 +322,63 @@ fn a_grid_is_moved_in_with_the_arrows(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn several_models_are_chosen_in_the_grid(cx: &mut TestAppContext) {
+    let (mut bench, _easel) = easel_bench(None, cx);
+    let folder = bench.fill(50);
+    let at = |index: usize| folder.join(format!("{}.glb", name(index)));
+    let count = |bench: &Bench| bench.read(|library| library.rows.count_chosen());
+    bench.press("g");
+    bench.press("shift-right");
+    bench.press("shift-right");
+    assert_eq!((count(&bench), bench.at()), (3, 2));
+    // Without Shift there is one again, also when the keys cannot go further.
+    bench.press("home");
+    assert_eq!((count(&bench), bench.at()), (1, 0));
+    bench.press("ctrl-a");
+    assert_eq!((count(&bench), bench.at()), (50, 0));
+    bench.press("left");
+    assert_eq!((count(&bench), bench.at()), (1, 0));
+    // Ctrl is for the mouse.
+    bench.press("ctrl-right");
+    assert_eq!((count(&bench), bench.at()), (1, 0));
+
+    bench.click_with(&at(2), Modifiers::control());
+    assert_eq!((count(&bench), bench.at()), (2, 2));
+    bench.click_with(&at(4), Modifiers::shift());
+    assert_eq!((count(&bench), bench.at()), (3, 4));
+
+    // From the grid to the list, they are still chosen.
+    bench.press("ctrl-a");
+    bench.press("g");
+    assert_eq!((count(&bench), bench.at()), (50, 4));
+    bench.press("escape");
+    assert_eq!((count(&bench), bench.at()), (1, 4));
+}
+
+#[gpui_kit::test]
+fn the_list_stays_when_one_is_taken_out(cx: &mut TestAppContext) {
+    let (mut bench, _easel) = easel_bench(None, cx);
+    let folder = bench.fill(400);
+    let at = |index: usize| folder.join(format!("{}.glb", name(index)));
+    let choose = |library: &mut Library, cx: &mut Context<Library>| {
+        library.choose(200, How::Also, cx);
+    };
+    bench.library.update(&mut bench.cx, choose);
+    bench.catch_up("the second one");
+    let scrolled = |bench: &Bench| bench.read(|library| library.list.scrolled());
+    let before = scrolled(&bench);
+    assert!(before > 0.0);
+    // The keys go to the first model, out of sight.
+    bench.click_with(&at(200), Modifiers::control());
+    bench.catch_up("the first model");
+    assert_eq!((bench.at(), scrolled(&bench)), (0, before));
+    // They then show where they are.
+    bench.press("down");
+    assert_eq!(bench.at(), 0);
+    bench.sees_chosen(&folder);
+}
+
+#[gpui_kit::test]
 fn only_what_is_in_sight_is_built(cx: &mut TestAppContext) {
     let (mut bench, easel) = easel_bench(None, cx);
     easel.allow(usize::MAX);
@@ -347,7 +407,7 @@ fn only_what_is_in_sight_is_built(cx: &mut TestAppContext) {
     };
     for page in 1..=12 {
         let choose = |library: &mut Library, cx: &mut Context<Library>| {
-            library.choose(page * 800, cx);
+            library.choose(page * 800, How::Alone, cx);
         };
         bench.library.update(&mut bench.cx, choose);
         bench.catch_up("the model of the page");

@@ -4,6 +4,7 @@
 mod bar;
 mod beat;
 mod card;
+mod choice;
 mod controls;
 mod item;
 mod library;

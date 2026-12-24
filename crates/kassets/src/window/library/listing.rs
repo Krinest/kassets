@@ -8,11 +8,12 @@ use std::rc::Rc;
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{Button, Icon, KeyList, ListKeys, SplitChange};
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, ParentElement,
-    ScrollHandle, Styled, Window, canvas, div, point, px,
+    AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, Modifiers,
+    ParentElement, ScrollHandle, Styled, Window, canvas, div, point, px,
 };
 
 use super::Library;
+use crate::window::choice::How;
 use crate::window::item::{GAP, Item, ROW, Tiles, picture_width, since};
 
 /// On each side of the list.
@@ -77,6 +78,11 @@ impl List {
         self.is_aside = false;
     }
 
+    /// The chosen model stays where it is, in sight or not.
+    pub fn leave_chosen(&mut self) {
+        self.is_aside = true;
+    }
+
     /// It was not drawn, and comes back where it was left.
     pub fn come_back(&mut self) {
         self.is_aside = !self.has_chosen;
@@ -97,8 +103,12 @@ impl Library {
                 .unwrap_or_else(|| div().into_any_element())
         };
         let library = cx.weak_entity();
-        let on_choose = move |index, window: &mut Window, cx: &mut App| {
-            let _ = library.update(cx, |this, cx| this.asked(index, window, cx));
+        let on_choose = move |index, held: Modifiers, window: &mut Window, cx: &mut App| {
+            // Of those held, only Shift chooses by the keys.
+            if !held.control {
+                let how = How::held(held);
+                let _ = library.update(cx, |this, cx| this.asked(index, how, window, cx));
+            }
         };
         let (order, epoch) = (self.rows.order(), self.list.epoch);
         let key = move |index: usize| ElementId::Integer((epoch << 32) | order[index] as u64);
@@ -108,7 +118,7 @@ impl Library {
             .track_focus(&self.list.focus)
             .moved_by(&self.list.keys)
             .chosen(chosen)
-            .on_choose(on_choose)
+            .on_choose_with(on_choose)
             .uniform_rows(self.rows.len(), px(height), key, item);
         let list = match tiles {
             Some(tiles) => list.tiles(px(tiles.least), px(GAP)),
@@ -146,22 +156,22 @@ impl Library {
         let width = picture_width(tiles) * window.scale_factor();
         let picture =
             (self.pictures.as_mut()).map(|pictures| pictures.look(&row.place.path, width, now));
-        let is_chosen = self.rows.chosen() == Some(&row.place);
         let item = Item {
             row,
             query: self.rows.query(),
             mark: self.rows.mark(&row.place),
             picture,
-            is_chosen,
-            is_current: is_chosen,
+            is_chosen: self.rows.is_chosen(row),
+            is_current: self.rows.chosen() == Some(&row.place),
         };
         let place = row.place.clone();
         let on_click = cx.listener(move |this, event: &ClickEvent, window, cx| {
+            let how = How::held(event.modifiers());
             // Others may have come before it since it was drawn.
             if let Some(index) = this.rows.index_of(&place) {
-                this.choose(index, cx);
+                this.choose(index, how, cx);
             }
-            if event.click_count() == 2 {
+            if event.click_count() == 2 && how == How::Alone {
                 this.open_chosen(window, cx);
             }
         });
@@ -188,14 +198,14 @@ impl Library {
     }
 
     /// The keys ask for a model.
-    fn asked(&mut self, index: usize, window: &Window, cx: &mut Context<Self>) {
+    fn asked(&mut self, index: usize, how: How, window: &Window, cx: &mut Context<Self>) {
         // The list was not told of the chosen one: it counted from its first model, or its last.
         let index = match self.rows.chosen_index().filter(|_| self.list.is_aside) {
             Some(chosen) if self.rows.query().is_none() => chosen,
             _ if self.is_finding(window, cx) && !self.has_told() => 0,
             _ => index,
         };
-        self.choose(index, cx);
+        self.choose(index, how, cx);
     }
 
     /// Whether the list knows which of its models is the chosen one.
