@@ -33,7 +33,7 @@ use super::controls::{self, Click, Hand};
 use super::parts::Parts;
 use super::pictures::Pictures;
 use super::pose::{Act, Moment, Pose};
-use super::said::{self, Model, Page};
+use super::said::{self, Model, Page, Wrong};
 use super::shared::Shared;
 use super::sizes::{Framing, Overlay};
 use super::tabs::{Id, LIBRARY};
@@ -94,6 +94,7 @@ pub struct ModelView {
     page: Option<Page>,
     /// The file of the model that is shown is not there any more.
     is_gone: bool,
+    wrong: Option<Wrong>,
     /// The notice of the model is unfolded.
     is_unfolded: bool,
     /// Of what is over the picture. It stays when the same file is read again: nothing blinks.
@@ -185,6 +186,7 @@ impl ModelView {
             name: SharedString::default(),
             page: None,
             is_gone: false,
+            wrong: None,
             is_unfolded: false,
             over: 0,
             card: None,
@@ -566,6 +568,11 @@ impl ModelView {
     #[cfg(test)]
     pub fn shown(&self) -> Option<&Model> {
         self.shown.as_ref()
+    }
+
+    #[cfg(test)]
+    pub fn wrong(&self) -> Option<&Wrong> {
+        self.wrong.as_ref()
     }
 
     #[cfg(test)]

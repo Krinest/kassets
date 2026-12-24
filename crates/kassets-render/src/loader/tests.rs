@@ -131,7 +131,7 @@ impl Bench {
             woken.expect("no answer comes");
             // It may have been called for an answer that is no longer there.
             if let Some(answer) = self.loader.take() {
-                return answer;
+                return answer.map_err(of_file);
             }
         }
     }
@@ -183,6 +183,13 @@ impl Bench {
             assert!(start.elapsed() < TOO_LONG, "a reading does not end");
             thread::yield_now();
         }
+    }
+}
+
+fn of_file(error: Unread) -> ReadError {
+    match error {
+        Unread::File(error) => error,
+        other => panic!("{other}"),
     }
 }
 
@@ -533,7 +540,7 @@ fn a_real_model_is_read_and_measured() {
     let gone = demo.join("gone.glb");
     loader.ask(&folder, &gone);
     woken.recv_timeout(TOO_LONG).unwrap();
-    let error = loader.take().unwrap().err().unwrap();
+    let error = of_file(loader.take().unwrap().err().unwrap());
     assert_eq!(error.file, gone);
     assert_eq!(error.what, "the file is not found");
 }

@@ -12,6 +12,7 @@ mod parts;
 mod pictures;
 mod pose;
 mod rows;
+mod running;
 mod said;
 mod shared;
 mod sizes;
@@ -37,9 +38,10 @@ use gpui_kit::{
     WindowingRequest,
 };
 use kassets_core::state::WindowState;
+use kassets_core::trust::Trust;
 use kassets_core::{Limits, state};
 use kassets_render::thumbnails::Cache;
-use kassets_render::{Loader, Thumbnails};
+use kassets_render::{Loader, Scripts, Thumbnails};
 
 use crate::output::{Code, Failure, message_line};
 use bar::Assets;
@@ -139,9 +141,14 @@ async fn open(
         let _ = tell.try_send(());
     };
     let changed = wake.clone();
-    let loader = Loader::new(Limits::default(), SEEN, wake.clone())
+    let scripts = Scripts::new(Trust::of(
+        env::var_os("XDG_STATE_HOME").as_deref(),
+        env::var_os("HOME").as_deref(),
+    ));
+    let loader = Loader::with_scripts(Limits::default(), SEEN, scripts.clone(), wake.clone())
         .map_err(|error| format!("models cannot be read in the background: {error}"))?;
-    let [models, textures] = [Of::Models, Of::Textures].map(|of| pictures(of, wake.clone()));
+    let [models, textures] =
+        [Of::Models(scripts), Of::Textures].map(|of| pictures(of, wake.clone()));
     let size = keeper.as_deref().map(Keeper::window).unwrap_or_default();
     let window = cx.update(|cx| {
         let identity = Identity::new("Kassets").desktop(Omarchy::from_system());
@@ -179,9 +186,9 @@ async fn open(
 }
 
 /// What small pictures are of.
-#[derive(Clone, Copy)]
 enum Of {
-    Models,
+    /// Of files, and of scripts.
+    Models(Scripts),
     Textures,
 }
 
@@ -192,7 +199,7 @@ fn pictures(of: Of, wake: impl Fn() + Send + Sync + 'static) -> Option<Pictures>
         env::var_os("HOME").as_deref(),
     );
     let thumbnails = match of {
-        Of::Models => Thumbnails::new(cache, Limits::default(), wake),
+        Of::Models(scripts) => Thumbnails::with_scripts(cache, Limits::default(), scripts, wake),
         Of::Textures => Thumbnails::of_textures(cache, Limits::default(), wake),
     };
     match thumbnails {

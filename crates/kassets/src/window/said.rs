@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use kassets_core::facts::Facts;
 use kassets_core::{Finding, FindingKind, ReadError, ReadErrorKind};
-use kassets_render::{Error, Loaded};
+use kassets_render::{Error, Loaded, Unread};
 
 use super::card::Ready;
 use super::parts::Tree;
@@ -128,7 +128,25 @@ impl Notice {
     }
 }
 
+/// Why a script does not give its model any more, over the last one it gave.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wrong {
+    pub title: SharedString,
+    pub what: SharedString,
+}
+
 impl Page {
+    pub fn of_error(name: &str, file: SharedString, error: &Unread) -> Self {
+        match error {
+            Unread::File(error) => Self::unreadable(name, file, error),
+            other => Self {
+                title: format!("{name} cannot be read").into(),
+                file,
+                why: sentence(&other.to_string()).into(),
+            },
+        }
+    }
+
     /// Why a model cannot be read, in the words of its reader, and what to do about it.
     pub fn unreadable(name: &str, file: SharedString, error: &ReadError) -> Self {
         let what = match error.place.as_str() {

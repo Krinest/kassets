@@ -33,11 +33,11 @@ use gpui_kit::{
     IntoElement, KeyBinding, ParentElement, PathPromptOptions, Render, SharedString, Styled,
     Subscription, Window, actions, div, px,
 };
+use kassets_core::Folder;
 use kassets_core::folder::Models;
 use kassets_core::state::FolderState;
 use kassets_core::trials::Listed;
-use kassets_core::{Folder, ReadError};
-use kassets_render::{Loaded, Loader};
+use kassets_render::{Loaded, Loader, Unread};
 
 use self::again::Again;
 use self::back::{Back, Keeper};
@@ -690,7 +690,7 @@ impl Library {
     }
 
     /// Shows the model that was asked for, or says why it cannot be.
-    fn say(&mut self, answer: Result<Loaded, ReadError>, cx: &mut Context<Self>) {
+    fn say(&mut self, answer: Result<Loaded, Unread>, cx: &mut Context<Self>) {
         // It may be of the folder that was there before.
         let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
             return;
@@ -707,7 +707,7 @@ impl Library {
                 (!is_whole).then_some(Mark::Incomplete)
             }
             Err(error) => {
-                let page = Said::unreadable(&name, file, &error);
+                let page = Said::of_error(&name, file, &error);
                 let is_gone = error.is_not_there();
                 self.view.update(cx, |view, cx| {
                     // Its picture stays, if there is one.

@@ -12,7 +12,8 @@ use std::time::Duration;
 
 use gpui_kit::{AppContext, Context, Task};
 use kassets_core::watch::{Changes, Watcher};
-use kassets_core::{Folder, ReadError, is_model, is_texture};
+use kassets_core::{Folder, is_model, is_texture};
+use kassets_render::Unread;
 
 use super::{Library, Page};
 use crate::output::message_line;
@@ -37,7 +38,7 @@ pub struct Again {
     is_due: bool,
     pub(super) held: Option<Held>,
     /// The last error that was said, until the model is read.
-    said: Option<ReadError>,
+    said: Option<Unread>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,7 +50,7 @@ pub enum Asked {
 
 /// An error that is not said yet.
 pub struct Held {
-    error: ReadError,
+    error: Unread,
     /// It waited enough, but the model was being read again.
     is_over: bool,
     _timer: Task<()>,
@@ -196,7 +197,7 @@ impl Library {
     }
 
     /// The loader has answered. Whether this is an error that is not said yet.
-    pub(super) fn holds(&mut self, error: Option<&ReadError>, cx: &mut Context<Self>) -> bool {
+    pub(super) fn holds(&mut self, error: Option<&Unread>, cx: &mut Context<Self>) -> bool {
         let is_provoked = self.again.asked.take() == Some(Asked::Changed) || self.again.is_due;
         let Some(error) = error else {
             return false;
@@ -238,7 +239,7 @@ impl Library {
         }
     }
 
-    pub(super) fn refused(&mut self, error: &ReadError) {
+    pub(super) fn refused(&mut self, error: &Unread) {
         self.again.held = None;
         self.again.said = Some(error.clone());
     }

@@ -12,6 +12,7 @@ mod history;
 mod keeping;
 mod kept;
 mod line;
+mod scripts;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
