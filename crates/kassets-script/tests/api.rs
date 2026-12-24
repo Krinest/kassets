@@ -94,7 +94,7 @@ fn checked(project: &Project, names: &[&str], new_solver: bool) -> Option<Checke
     fs::write(&definitions, types()).unwrap();
     let output = Command::new(checker)
         .current_dir(folder)
-        .args(["analyze", "--platform=standard", "--formatter=plain"])
+        .args(["analyze", "--platform=standard"])
         .arg(format!("--flag:LuauSolverV2={new_solver}"))
         .arg(format!("--definitions={}", definitions.display()))
         .args(names)
@@ -137,6 +137,55 @@ fn the_demo_chair_is_right_against_the_types() {
         if let Some(checked) = checked(&project, &names, new_solver) {
             let says = checked.says;
             assert!(checked.is_right, "new solver: {new_solver}\n{says}");
+        }
+    }
+}
+
+/// What the document says that the types find, and what it says that only a run does.
+#[test]
+fn the_types_find_what_is_said_that_they_find() {
+    let make = |s: &str, body: &str| {
+        format!(
+            "return ka.model({{ version = 1, make = function({s})\n\t{body}\n\treturn ka.point('a')\nend }})"
+        )
+    };
+    let typed = "s: { width: number, arms: boolean }";
+    let found = [
+        "local _ = ka.bxo(1, 1, 1)".to_owned(),
+        "local _ = ka.box(1, 1)".to_owned(),
+        "local _ = ka.box(1, 1, 1, { rond = 0.1 })".to_owned(),
+        "local _ = ka.box(1, 1, 1, { round = 'a' })".to_owned(),
+        "local _ = ka.length('a', 1, { max = 1 })".to_owned(),
+        "local _ = ka.material('a', { texture = { colour = './a.png' } })".to_owned(),
+        "local _ = ka.box(1, 1, 1):paint('#8a5a3c')".to_owned(),
+        "local _ = ka.box(1, 1, 1):named('a')".to_owned(),
+        "local _ = ka.box(1, 1, 1):turn('up', 90)".to_owned(),
+        "local _ = ka.box(1, 1, 1).move(0, 1, 0)".to_owned(),
+        "local _ = ka.box(1, 1, 1):warp(function(x, y, z) return x, y end)".to_owned(),
+        "return ka.model({ version = 1, make = function(s) return ka.box(1, 1, 1) end })"
+            .to_owned(),
+        make(typed, "local _ = s.widht"),
+        make(typed, "local _ = s.arms * 2"),
+    ];
+    let not_found = [
+        make("s", "local _ = s.widht"),
+        make(typed, "local _ = s.width * 2"),
+        "local _ = ka.turned({ { 1 } })".to_owned(),
+        "local _ = ka.box(1, 1, 1, { round = 2 })".to_owned(),
+        "local _ = ka.material('a', { tint = 'brown' })".to_owned(),
+        "print('it is not given')".to_owned(),
+    ];
+    let found = found.iter().map(|script| (script, true));
+    for (script, is_found) in found.chain(not_found.iter().map(|script| (script, false))) {
+        let project = Project::new(&[("main.luau", &format!("--!strict\n{script}\n"))]);
+        for new_solver in [false, true] {
+            if let Some(checked) = checked(&project, &["main.luau"], new_solver) {
+                let says = checked.says;
+                assert_eq!(
+                    checked.is_right, !is_found,
+                    "new solver: {new_solver}\n{script}\n{says}"
+                );
+            }
         }
     }
 }

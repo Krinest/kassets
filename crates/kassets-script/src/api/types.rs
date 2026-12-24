@@ -91,13 +91,18 @@ fn one_of(words: &[&str]) -> String {
     words.join(" | ")
 }
 
+/// A table that holds these and nothing else: Luau says nothing of another name otherwise.
+fn only(entries: &[String]) -> String {
+    format!("{{ {}, [string]: nil }}", entries.join(", "))
+}
+
 fn takes(function: &Function) -> String {
     let mut takes: Vec<_> = function.takes.iter().map(named).collect();
     if !function.options.is_empty() {
         let options: Vec<_> = function.options.iter().map(named).collect();
         let is_needed = function.options.iter().any(|it| it.needed);
         let mark = if is_needed { "" } else { "?" };
-        takes.push(format!("options: {{ {} }}{mark}", options.join(", ")));
+        takes.push(format!("options: {}{mark}", only(&options)));
     }
     takes.join(", ")
 }
@@ -124,7 +129,7 @@ fn named(entry: &Entry) -> String {
         Kind::Words => "{ string }".to_owned(),
         Kind::Textures => {
             let files = TEXTURES.iter().map(|name| format!("{name}: Path?"));
-            format!("{{ {} }}", files.collect::<Vec<_>>().join(", "))
+            only(&files.collect::<Vec<_>>())
         }
         Kind::Material => "Material".to_owned(),
         Kind::Function if entry.name == "make" => "(s: Settings) -> Part".to_owned(),
