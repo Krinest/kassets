@@ -239,8 +239,9 @@ def ask(environment, *words):
 
 
 def screen(environment, width, height, scale):
-    ask(environment, "output", "*", "mode", "--custom", f"{width}x{height}@60Hz")
-    ask(environment, "output", "*", "scale", str(scale))
+    # In one word: swaymsg would take --custom for itself.
+    ask(environment, f"output * mode --custom {width}x{height}@60Hz")
+    ask(environment, f"output * scale {scale}")
 
 
 class Kassets:
