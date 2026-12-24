@@ -45,9 +45,9 @@ fn to_light(srgb: vec3<f32>) -> vec3<f32> {
     return select(bright, srgb / 12.92, srgb <= vec3(0.04045));
 }
 
-@fragment
-fn picture(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
-    let pixel = vec2<i32>(at.xy);
+// A pixel of the picture, in sRGB.
+fn seen(at: vec2<f32>) -> vec4<f32> {
+    let pixel = vec2<i32>(at);
     // The curve comes before the mean of the samples: a bright point would else eat its edge.
     var sum = vec4(0.0);
     for (var index = 0; index < 4; index++) {
@@ -59,10 +59,17 @@ fn picture(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let alpha = sum.a / 4.0;
     var color = to_srgb(clamp(sum.rgb / max(sum.a, 1e-3), vec3(0.0), vec3(1.0)));
     // Half a step of a pattern, or the soft shades of the ground would show steps.
-    let pattern = fract(52.9829189 * fract(dot(floor(at.xy), vec2(0.06711056, 0.00583715))));
+    let pattern = fract(52.9829189 * fract(dot(floor(at), vec2(0.06711056, 0.00583715))));
     color = clamp(color + (pattern - 0.5) / 255.0, vec3(0.0), vec3(1.0));
-    if tone.transparent == 0u {
-        return vec4(select(color, to_light(color), encodes), 1.0);
-    }
-    return vec4(select(color, to_light(color), encodes), alpha);
+    return vec4(color, select(alpha, 1.0, tone.transparent == 0u));
+}
+
+// What the target is given for a colour in sRGB.
+fn encoded(color: vec4<f32>) -> vec4<f32> {
+    return vec4(select(color.rgb, to_light(color.rgb), encodes), color.a);
+}
+
+@fragment
+fn picture(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
+    return encoded(seen(at.xy));
 }

@@ -4,19 +4,21 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable, bytes_of};
+use kassets_core::glam::Mat4;
 use wgpu::util::DeviceExt;
 
 use crate::gpu::with_memory;
 use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
 use crate::offscreen::{check_size, extent};
+use crate::parts::Marks;
 use crate::pipelines::{Cull, LIGHT_FORMAT, Layouts, Pipelines, STUDIO_FORMAT};
 use crate::prepared::LookKind;
 use crate::scene::{Piece, Samplers, bind};
 use crate::sending::{Stop, wait};
 use crate::studio::{self, SIDE};
 use crate::{
-    Background, Beside, DEPTH_FORMAT, Error, Filter, Light, Picture, Prepared, Request, SAMPLES,
-    Scene,
+    Background, Beside, DEPTH_FORMAT, Error, Filter, Light, Outline, Picture, Prepared, Request,
+    SAMPLES, Scene,
 };
 
 /// The pixels along a side of a depth map of what is beside the model, which is small and simple.
@@ -115,6 +117,8 @@ struct Target {
     light: wgpu::TextureView,
     depth: wgpu::TextureView,
     group: wgpu::BindGroup,
+    /// Made for the first outline.
+    marks: Option<Marks>,
 }
 
 /// The same as `Frame` in `model.wgsl`.
@@ -133,6 +137,17 @@ pub(crate) struct FrameValues {
     size: [f32; 2],
     unused: [f32; 2],
     beside: [f32; 4],
+}
+
+impl FrameValues {
+    /// Where the pieces are and how their textures are read, without any light.
+    pub fn of_pieces(view_projection: &Mat4, request: &Request) -> Self {
+        Self {
+            view_projection: view_projection.to_cols_array(),
+            sharp: u32::from(request.textures == Filter::Sharp),
+            ..Self::zeroed()
+        }
+    }
 }
 
 impl Renderer {
@@ -247,26 +262,31 @@ impl Renderer {
         request: &Request,
         picture: &wgpu::TextureView,
     ) -> Result<(), Error> {
-        self.draw_lit(scene, request, picture, false).map(|_| ())
+        self.draw_lit(scene, request, &Outline::default(), picture, false)
+            .map(|_| ())
     }
 
     /// The same for one image of a window, which must not wait for a very large model. While the
     /// light of such a model moves, it is approached, and may be a few images late. Whether the
     /// picture is the one of [`Renderer::draw`]: else the same request has to be drawn again, at
     /// the next image, until it is.
+    ///
+    /// Only this one has an outline. Without any, it asks nothing of the card.
     pub fn follow(
         &mut self,
         scene: &Scene,
         request: &Request,
+        outline: &Outline,
         picture: &wgpu::TextureView,
     ) -> Result<bool, Error> {
-        self.draw_lit(scene, request, picture, true)
+        self.draw_lit(scene, request, outline, picture, true)
     }
 
     fn draw_lit(
         &mut self,
         scene: &Scene,
         request: &Request,
+        outline: &Outline,
         picture: &wgpu::TextureView,
         is_bounded: bool,
     ) -> Result<bool, Error> {
@@ -277,6 +297,13 @@ impl Renderer {
             self.target = None;
             let device = &self.common.device;
             self.target = Some(with_memory(device, || self.target(size))?);
+        }
+        if let Some(target) = &mut self.target
+            && target.marks.is_none()
+            && outline.is_seen()
+        {
+            let common = &*self.common;
+            target.marks = Some(with_memory(&common.device, || Marks::new(common, size))?);
         }
         // At nothing, it is not there.
         let beside = request.beside.filter(|beside| beside.shown > 0.0);
@@ -310,12 +337,10 @@ impl Renderer {
         let [right, up, back] = camera.axes();
         let high = (camera.field_of_view.to_radians() / 2.0).tan();
         let aspect = request.aspect();
-        let mut near = camera.near(scene.center, scene.radius);
-        if let Some((_, other, _)) = &companion {
-            near = near.min(camera.near(other.center, other.radius));
-        }
+        let other = companion.as_ref().map(|(_, other, _)| *other);
+        let view_projection = view_projection(request, scene, other);
         let frame = FrameValues {
-            view_projection: camera.view_projection(aspect, near).to_cols_array(),
+            view_projection: view_projection.to_cols_array(),
             eye: camera.eye().extend(1.0).to_array(),
             right: (right * high * aspect).extend(0.0).to_array(),
             up: (up * high).extend(0.0).to_array(),
@@ -338,6 +363,11 @@ impl Renderer {
         common.queue.write_buffer(&self.tone, 0, bytes_of(&tone));
 
         let target = self.target.as_ref().expect("it was just made");
+        let outlined = target.marks.as_ref().filter(|_| outline.is_seen());
+        let outlined = outlined.and_then(|marks| {
+            let outlined = scene.outlined(outline, &view_projection, size)?;
+            Some((marks, outlined))
+        });
         let mut encoder = common.device.create_command_encoder(&Default::default());
         let by_kind = |kind| {
             scene
@@ -345,14 +375,7 @@ impl Renderer {
                 .iter()
                 .filter(move |piece| scene.materials[piece.material].kind == kind)
         };
-        // A surface seen from its back is not there, unless its material says otherwise.
-        let cull = |piece: &Piece| {
-            if scene.materials[piece.material].double_sided {
-                Cull::Nothing
-            } else {
-                hidden(piece, false)
-            }
-        };
+        let cull = |piece| scene.cull(piece);
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("depth"),
@@ -384,7 +407,10 @@ impl Renderer {
             depth_stencil_attachment: Some(depth(
                 &target.depth,
                 wgpu::LoadOp::Load,
-                wgpu::StoreOp::Discard,
+                match outlined {
+                    Some(_) => wgpu::StoreOp::Store,
+                    None => wgpu::StoreOp::Discard,
+                },
             )),
             ..Default::default()
         });
@@ -426,8 +452,8 @@ impl Renderer {
             // Of a hollow object, the inside is behind the outside.
             let inside = scene.materials[piece.material].double_sided;
             for faces in [
-                inside.then(|| hidden(piece, true)),
-                Some(hidden(piece, false)),
+                inside.then(|| piece.hidden(true)),
+                Some(piece.hidden(false)),
             ] {
                 let Some(faces) = faces else { continue };
                 pass.set_pipeline(common.pipelines.dimmed.get(faces));
@@ -438,10 +464,28 @@ impl Renderer {
         }
         drop(pass);
 
+        if let Some((marks, outlined)) = &outlined {
+            let lit = (scene, frame_group);
+            marks.draw(
+                common,
+                &mut encoder,
+                lit,
+                &target.depth,
+                (outline, outlined),
+            );
+        }
         let mut pass = whole_pass(&mut encoder, "tone", picture);
         pass.set_pipeline(&common.pipelines.tone);
         pass.set_bind_group(0, &target.group, &[]);
         pass.draw(0..3, 0..1);
+        if let Some((marks, outlined)) = &outlined {
+            // Again, only where it may be.
+            let [x, y] = &outlined.place;
+            pass.set_scissor_rect(x.start, y.start, x.len() as u32, y.len() as u32);
+            pass.set_pipeline(&common.pipelines.outlined);
+            pass.set_bind_group(1, &marks.group, &[]);
+            pass.draw(0..3, 0..1);
+        }
         drop(pass);
         common.queue.submit([encoder.finish()]);
         Ok(is_exact)
@@ -499,11 +543,22 @@ impl Renderer {
             ),
             light,
             depth,
+            marks: None,
         }
     }
 }
 
-fn bind_frame(pass: &mut wgpu::RenderPass, lit: &Scene, frame_group: &wgpu::BindGroup) {
+/// From the space of the model to its picture, without cutting it nor what is beside it.
+pub(crate) fn view_projection(request: &Request, scene: &Scene, beside: Option<&Scene>) -> Mat4 {
+    let camera = &request.camera;
+    let mut near = camera.near(scene.center, scene.radius);
+    if let Some(other) = beside {
+        near = near.min(camera.near(other.center, other.radius));
+    }
+    camera.view_projection(request.aspect(), near)
+}
+
+pub(crate) fn bind_frame(pass: &mut wgpu::RenderPass, lit: &Scene, frame_group: &wgpu::BindGroup) {
     pass.set_bind_group(0, &lit.lighting.lights_group, &[]);
     pass.set_bind_group(2, frame_group, &[]);
 }
@@ -517,12 +572,14 @@ fn whole(scene: Result<Scene, Stop>) -> Result<Scene, Error> {
     }
 }
 
-/// What to leave out so that only the fronts of a piece are drawn, or only its backs.
-fn hidden(piece: &Piece, backs: bool) -> Cull {
-    if piece.mirrored == backs {
-        Cull::Backs
-    } else {
-        Cull::Fronts
+impl Piece {
+    /// What to leave out so that only its fronts are drawn, or only its backs.
+    pub(crate) fn hidden(&self, backs: bool) -> Cull {
+        if self.mirrored == backs {
+            Cull::Backs
+        } else {
+            Cull::Fronts
+        }
     }
 }
 
@@ -546,7 +603,7 @@ pub(crate) fn put_some(
     pass.set_vertex_buffer(1, scene.places.slice(..));
     pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
     let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
-    pass.draw_indexed(corners, 0, piece.part..piece.part + 1);
+    pass.draw_indexed(corners, 0, piece.index..piece.index + 1);
 }
 
 pub(crate) fn depth(

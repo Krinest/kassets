@@ -20,6 +20,10 @@ use crate::shapes::{block, map, model, prepare, quad, sphere, texture, wide_text
 const BLACK: u8 = 40;
 
 pub fn chair() -> Prepared {
+    chair_and_model().0
+}
+
+pub fn chair_and_model() -> (Prepared, Model) {
     let folder = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
     let limits = Limits::default();
     let opened = Folder::open(&folder).unwrap();
@@ -28,7 +32,7 @@ pub fn chair() -> Prepared {
     let prepared = Prepared::new(&opened, &read.model, &limits);
     println!("the chair is prepared in {:?}", start.elapsed());
     assert_eq!(prepared.findings, []);
-    prepared
+    (prepared, read.model)
 }
 
 fn renderer(gpu: &Gpu) -> Renderer {
@@ -37,7 +41,8 @@ fn renderer(gpu: &Gpu) -> Renderer {
 
 /// Making a renderer takes seconds with a driver that draws with the processor: the tests share
 /// one.
-static SHARED: LazyLock<Mutex<Renderer>> = LazyLock::new(|| Mutex::new(renderer(&gpu())));
+pub static SHARED: LazyLock<Mutex<Renderer>> = LazyLock::new(|| Mutex::new(renderer(&GPU)));
+pub static GPU: LazyLock<Gpu> = LazyLock::new(gpu);
 
 pub fn draw(prepared: &Prepared, request: &Request) -> Picture {
     let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -68,7 +73,7 @@ pub fn three_quarters(bounds: Option<Bounds>, width: u32, height: u32) -> Reques
 }
 
 /// A camera that looks at a point from the front.
-fn in_front(target: Vec3, distance: f32) -> Camera {
+pub fn in_front(target: Vec3, distance: f32) -> Camera {
     Camera {
         target,
         yaw: 0.0,
@@ -78,15 +83,15 @@ fn in_front(target: Vec3, distance: f32) -> Camera {
     }
 }
 
-fn pixel(picture: &Picture, x: u32, y: u32) -> [u8; 4] {
+pub fn pixel(picture: &Picture, x: u32, y: u32) -> [u8; 4] {
     picture.rgba.as_chunks::<4>().0[(y * picture.width + x) as usize]
 }
 
-fn largest_difference(a: &Picture, b: &Picture) -> u8 {
+pub fn largest_difference(a: &Picture, b: &Picture) -> u8 {
     Difference::between(a, b).unwrap().largest
 }
 
-fn grey(value: f32) -> Material {
+pub fn grey(value: f32) -> Material {
     Material {
         base_color: Vec3::splat(value),
         ..Material::default()

@@ -9,7 +9,7 @@ use kassets_core::{Folder, Limits, read_model};
 
 use super::*;
 use crate::{
-    Beside, COLOR_FORMAT, Camera, Driver, Gpu, Picture, Prepared, Renderer, Request, View,
+    Beside, COLOR_FORMAT, Camera, Driver, Gpu, Outline, Picture, Prepared, Renderer, Request, View,
 };
 
 /// A renderer, and the chair as it has it.
@@ -79,7 +79,7 @@ impl Studio {
         });
         let view = texture.create_view(&Default::default());
         let is_last = (self.renderer)
-            .follow(&self.scene, &self.request, &view)
+            .follow(&self.scene, &self.request, &Outline::default(), &view)
             .unwrap();
         let picture = Picture::read(&self.gpu.device, &self.gpu.queue, &texture).unwrap();
         (picture, is_last, self.scene.lighting.asked.take())
