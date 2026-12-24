@@ -185,6 +185,33 @@ pictures.
 - A script that does not call `ka.model` any more leaves the list once another model is looked at and it is
   saved again, or the folder opened again.
 
+### The script beside its model
+
+The panel at the right has two sides: `Parts | Script`. Only a model that comes from a script has the switch.
+
+| | Mouse | Keys |
+|---|---|---|
+| From the parts to the script, and back | `Parts \| Script`, at the top of the panel | Ctrl E, from the text too |
+| Read a script that may not run | `Read it`, beside the question | Ctrl E |
+| Another script | Its tab | |
+| Leave the text | Click beside | Escape, which closes nothing |
+| Open it elsewhere | `Open in your editor` | |
+
+- **It is the same model, looked at in the same way.** The camera, the part that is chosen and what is tried do
+  not change, and each side is found as it was left: what is folded, the tab, the line, the scroll.
+- **The script takes 42 % of the window**, from 400 to 600 px, and a model that this would cut [glides beside
+  it](#beside-the-list). Beside the list there may be less than 400 px left for the model: it is then opened in
+  its tab, and back in the library the panel shows the parts.
+- **One tab for each script it uses**: itself first, then those its last good run read. When it does not run,
+  those that it names by `require("./…")` too, which is known from the text. Those of the same name have the
+  shortest folder that tells them apart.
+- **The text is only read**, and follows the disk: the lines that another tool changed are lit a moment, and the
+  scroll stays. The line that stops the script is red, and is gone to when it is in the script that is shown.
+- A script that is not shown says why in the place of its text: it is not a text, it has more than 1 MiB. One
+  that is outside of the project is never read.
+- `Open in your editor` asks the desktop (`xdg-open`). What goes wrong is said in a message.
+- While the keyboard is in the text, no key is for the view.
+
 ## What another tool saves
 
 The model that is looked at is read again when its file, a file beside it that it needs, or a texture

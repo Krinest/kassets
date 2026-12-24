@@ -159,6 +159,11 @@ impl Version {
         }
     }
 
+    /// The files the model is made of, itself aside, from the opened folder when they are in it.
+    pub fn files(&self) -> impl Iterator<Item = &Path> {
+        self.files.iter().map(|(file, _)| file.as_path())
+    }
+
     /// Whether the model is made of one of these files, from the opened folder.
     pub fn uses(&self, files: &HashSet<&Path>) -> bool {
         let mut own = self.files.iter();

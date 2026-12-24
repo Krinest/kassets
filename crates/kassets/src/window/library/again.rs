@@ -154,6 +154,9 @@ impl Library {
         self.follow_changes(changes, cx);
         // What a script that is running gives is of before.
         let has_script = moved_or_saved(changes).any(|path| is_script(path));
+        if has_script || changes.list_again || has_begun {
+            self.view.update(cx, |view, cx| view.scripts_changed(cx));
+        }
         self.look(has_script, cx);
     }
 
@@ -162,6 +165,7 @@ impl Library {
         if self.again.is_blind {
             self.compare_soon(cx);
             self.variants_again(cx);
+            self.view.update(cx, |view, cx| view.scripts_changed(cx));
         }
         // Also when it is watched: a texture in a hidden folder is not.
         self.look_again(cx);
