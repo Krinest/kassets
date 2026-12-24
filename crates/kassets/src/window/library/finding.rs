@@ -27,8 +27,8 @@ pub struct Finding {
     pub(super) input: Entity<InputState>,
     /// The field takes the keyboard, with what it holds selected, at the next image.
     is_asked: bool,
-    /// Another folder is opened: what was looked for in the one before goes, at the next image.
-    is_left: bool,
+    /// Another folder is opened: at the next image, the field holds what is looked for in it.
+    coming: Option<String>,
     /// The keyboard on each of what is offered when nothing is found.
     offers: Vec<FocusHandle>,
     _typed: Subscription,
@@ -53,7 +53,7 @@ impl Finding {
         Self {
             input,
             is_asked: false,
-            is_left: false,
+            coming: None,
             // The words, and the button that empties the field.
             offers: (0..=ALONE)
                 .map(|_| cx.focus_handle().tab_stop(true))
@@ -63,7 +63,12 @@ impl Finding {
     }
 
     pub fn leave(&mut self) {
-        self.is_left = true;
+        self.put(String::new());
+    }
+
+    /// The list already follows these words.
+    pub fn put(&mut self, words: String) {
+        self.coming = Some(words);
     }
 
     fn has_keys(&self, window: &Window, cx: &Context<Library>) -> bool {
@@ -92,8 +97,10 @@ impl Library {
     /// Does what had to wait for a window. The field is there with the list.
     pub(super) fn settle(&mut self, is_there: bool, window: &mut Window, cx: &mut Context<Self>) {
         let input = self.finding.input.clone();
-        if std::mem::take(&mut self.finding.is_left) && !input.read(cx).value().is_empty() {
-            input.update(cx, |input, cx| input.set_value("", window, cx));
+        if let Some(words) = self.finding.coming.take()
+            && *input.read(cx).value() != *words
+        {
+            input.update(cx, |input, cx| input.set_value(words, window, cx));
         }
         if std::mem::take(&mut self.finding.is_asked) && is_there {
             window.defer(cx, move |window, cx| {
@@ -120,6 +127,8 @@ impl Library {
         if !self.rows.search(&typed) {
             return;
         }
+        // The list does not go back to where it was.
+        self.back.first = None;
         if self.rows.chosen() != before.as_ref() {
             // Several were chosen, and the one that was shown is not found.
             self.show_chosen(cx);

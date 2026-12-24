@@ -2,6 +2,7 @@
 //! models that were opened from it, each alone in its tab.
 
 mod again;
+pub mod back;
 mod filing;
 mod finding;
 mod line;
@@ -11,6 +12,7 @@ mod tests;
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_channel::Receiver;
@@ -27,10 +29,12 @@ use gpui_kit::{
     SharedString, StatefulInteractiveElement, Styled, Subscription, Window, actions, div, px,
 };
 use kassets_core::folder::Models;
-use kassets_core::{Folder, ReadError, state};
+use kassets_core::state::FolderState;
+use kassets_core::{Folder, ReadError};
 use kassets_render::{Loaded, Loader};
 
 use self::again::Again;
+use self::back::{Back, Keeper};
 use self::filing::Filing;
 use self::finding::{Find, Finding};
 use self::listing::List;
@@ -59,8 +63,7 @@ pub struct Library {
     view: Entity<ModelView>,
     loader: Loader,
     again: Again,
-    /// The file that keeps the last folder.
-    state: Option<PathBuf>,
+    back: Back,
     page: Page,
     tabs: OpenTabs,
     /// Around the row of the tabs, which keeps the keyboard once it has it.
@@ -71,6 +74,8 @@ pub struct Library {
     pictures: Option<Pictures>,
     /// How wide the list is.
     widths: Widths,
+    /// Goes up when a folder comes back: what moves from a tab to another then does not.
+    openings: u64,
     finding: Finding,
     filing: Filing,
     toasts: Entity<ToastStack>,
@@ -88,6 +93,9 @@ pub struct Library {
     _again: Subscription,
     _left: Subscription,
     _active: Subscription,
+    _changed: Subscription,
+    _sized: Subscription,
+    _closed: Subscription,
     /// The rows built since the start.
     #[cfg(test)]
     built: usize,
@@ -112,7 +120,8 @@ struct Open {
 
 /// What the reading of a folder says.
 enum News {
-    Opened(Folder),
+    /// The folder, and how it was left.
+    Opened(Folder, Option<Box<FolderState>>),
     Refused(io::Error),
     Found {
         rows: Vec<Row>,
@@ -187,7 +196,7 @@ impl Library {
         view: Entity<ModelView>,
         loader: Loader,
         pictures: Option<Pictures>,
-        state: Option<PathBuf>,
+        keeper: Option<Arc<Keeper>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -200,11 +209,14 @@ impl Library {
                 this.came_back(cx);
             }
         });
+        let changed = cx.observe(&view, |this, _, cx| this.stir(cx));
+        let sized = cx.observe_window_bounds(window, |this, window, cx| this.resized(window, cx));
+        let closed = cx.on_release(|this, cx| this.set_down(cx));
         Self {
             view,
             loader,
             again: Again::default(),
-            state,
+            back: Back::new(keeper, window),
             page: Page::NoFolder,
             tabs: OpenTabs::default(),
             strip: cx.focus_handle(),
@@ -212,6 +224,7 @@ impl Library {
             list: List::new(cx),
             widths: Widths::new(pictures.is_some()),
             pictures,
+            openings: 0,
             finding: Finding::new(window, cx),
             filing: Filing::default(),
             toasts: cx.new(ToastStack::new),
@@ -225,6 +238,9 @@ impl Library {
             _again: again,
             _left: left,
             _active: active,
+            _changed: changed,
+            _sized: sized,
+            _closed: closed,
             #[cfg(test)]
             built: 0,
         }
@@ -233,8 +249,10 @@ impl Library {
     /// Opens a folder in place of the one that is there, whose tabs are closed.
     pub fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let (say, news) = async_channel::unbounded();
-        let (from, state) = (path.clone(), self.state.clone());
+        self.set_down(cx);
+        let (from, back) = (path.clone(), self.back.reader());
         let reading = async move {
+            back.left();
             let folder = match Folder::open(&from) {
                 Ok(folder) => folder,
                 Err(error) => {
@@ -243,12 +261,11 @@ impl Library {
                 }
             };
             // An error means that nobody listens any more: another folder is opened.
-            if say.send(News::Opened(folder.clone())).await.is_err() {
+            let opened = News::Opened(folder.clone(), back.folder(folder.root()));
+            if say.send(opened).await.is_err() {
                 return;
             }
-            if let Some(state) = state {
-                keep(&state, folder.root());
-            }
+            back.opened(folder.root());
             for Models { files, unread, cut } in folder.models_as_read() {
                 let rows = files.into_iter().map(|file| Row::of(folder.root(), file));
                 let found = News::Found {
@@ -293,6 +310,7 @@ impl Library {
         }
         self.finding.leave();
         self.filing.leave();
+        self.back.leave();
         self.list.back_to_the_top();
         self.is_used = false;
         self.unread.clear();
@@ -326,9 +344,11 @@ impl Library {
             return;
         };
         let mut found = Vec::new();
+        let mut before = None;
         for news in news {
             match news {
-                News::Opened(folder) => {
+                News::Opened(folder, kept) => {
+                    before = kept;
                     if let Some(pictures) = &mut self.pictures {
                         pictures.open(&folder);
                     }
@@ -353,6 +373,9 @@ impl Library {
                 }
             }
         }
+        if let Some(before) = before {
+            self.restore(*before, cx);
+        }
         if !found.is_empty() {
             self.add(found, cx);
         }
@@ -370,9 +393,7 @@ impl Library {
             self.list.back_to_the_top();
         }
         self.say_count(cx);
-        if self.rows.chosen().is_none() {
-            self.show(0, How::Alone, cx);
-        }
+        self.choose_first(false, cx);
     }
 
     /// Every model is there.
@@ -385,6 +406,7 @@ impl Library {
             let paths = self.rows.paths().into_iter().map(|(_, path)| path);
             pictures.in_folder(&paths.collect::<Vec<_>>());
         }
+        self.choose_first(true, cx);
         self.say_count(cx);
         self.read_categories(cx);
         cx.notify();
@@ -403,6 +425,10 @@ impl Library {
 
     /// The keys are on another model of the library.
     fn show_chosen(&mut self, cx: &mut Context<Self>) {
+        // Behind the tab of a model, it is asked for once the library is shown.
+        if !self.tabs.is_library() {
+            return;
+        }
         self.view.update(cx, |view, _| view.expect_another());
         self.ask(cx);
     }
@@ -500,11 +526,15 @@ impl Library {
         if self.strip.contains_focused(window, cx) {
             return;
         }
-        let focus = match self.tabs.is_library() {
+        window.focus(&self.focus(cx), cx);
+    }
+
+    /// Where the keyboard is of use in the tab that is shown.
+    fn focus(&self, cx: &App) -> FocusHandle {
+        match self.tabs.is_library() {
             true => self.list.focus.clone(),
             false => self.view.read(cx).focus.clone(),
-        };
-        window.focus(&focus, cx);
+        }
     }
 
     /// The loader has an answer.
@@ -757,7 +787,7 @@ impl Library {
         let colors = palette(cx);
         // The list slides away when a tab takes its place, and is not there behind it.
         let is_library = self.tabs.is_library();
-        let share = fade("column", is_library, PANEL, window, cx);
+        let share = fade(("column", self.openings), is_library, PANEL, window, cx);
         let room = f32::from(window.viewport_size().width);
         let width = self.widths.in_window(room);
         let column = (is_library || share > 0.0).then(|| self.column(width, window, cx));
@@ -908,14 +938,6 @@ impl Library {
     }
 }
 
-/// The folder is opened anyway when this fails: it is only not found again at the next start.
-fn keep(state: &Path, folder: &Path) {
-    if let Err(error) = state::keep_last_folder(state, folder) {
-        let what = format!("the last folder is not kept: {error}");
-        message_line("warning", Some(&state.to_string_lossy()), None, &what);
-    }
-}
-
 /// A path fit for the screen, whatever its bytes are.
 fn text(path: &Path) -> SharedString {
     shown(&path.to_string_lossy()).into()
@@ -924,14 +946,15 @@ fn text(path: &Path) -> SharedString {
 impl Render for Library {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = palette(cx);
+        self.stir(cx);
         // The lists that are open say it again as they are drawn.
         forget_overlays(cx);
         if let Some(pictures) = &mut self.pictures {
             pictures.begin();
         }
         if std::mem::take(&mut self.takes_focus) {
-            let focus = self.list.focus.clone();
-            // Once the list is there.
+            let focus = self.focus(cx);
+            // Once it is there.
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         let whole = div().size_full().flex().flex_col().bg(colors.bg);
