@@ -109,6 +109,12 @@ impl Samplers {
             Wrap::Mirror => wgpu::AddressMode::MirrorRepeat,
             Wrap::Clamp => wgpu::AddressMode::ClampToEdge,
         };
+        // Lavapipe (Mesa 23.2) reads some pixels far from their place when it does this between two
+        // levels: specks of a wrong colour. Later ones (25.2) leave it out by themselves.
+        let anisotropy = match device.adapter_info().device_type {
+            wgpu::DeviceType::Cpu => 1,
+            _ => ANISOTROPY,
+        };
         let pairs = WRAPS.iter().flat_map(|&u| WRAPS.map(|v| (u, v)));
         let sampler = |(u, v)| {
             device.create_sampler(&wgpu::SamplerDescriptor {
@@ -118,7 +124,7 @@ impl Samplers {
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
                 mipmap_filter: wgpu::MipmapFilterMode::Linear,
-                anisotropy_clamp: ANISOTROPY,
+                anisotropy_clamp: anisotropy,
                 ..Default::default()
             })
         };
