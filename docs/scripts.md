@@ -1,6 +1,6 @@
 # Models made by a script
 
-This is a design: nothing of it is built yet. The window is in [its mockup](mockups/scripts/README.md),
+This is a design. Of it, only the [writing of a GLB](#export) is built. The window is in [its mockup](mockups/scripts/README.md),
 which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
@@ -122,7 +122,7 @@ content = "c07a…"
 - **It is out of date when `made` is no longer the same.** Only what is saved and kept counts: a text that
   is being written changes no export. Dates are not looked at, as Git does not keep them.
 - **It is never written again by itself.** It is said, and one click or `ka export --all` does it.
-- **Nothing is written in the exported file.** glTF has a place for it (`extras`), and FBX too. But it is
+- **Nothing of the project is written in the exported file**, only that Kassets wrote it. glTF has a place for it (`extras`), and FBX too. But it is
   lost by the next tool that writes the file, and a file that is given away would tell the paths of a
   project.
 - An export is under its script, not in `All`: the same chair would be there three times. Its file without
@@ -385,13 +385,17 @@ builds Luau for `mlua` (`luau0-src` 0.24.1) does not hold its type checker: Kass
 **GLB first, FBX right after**, both static: the tree, the shapes, the materials, the pictures.
 
 GLB comes first because it is open and written whole in one specification, holds roughness and metal, and is
-read back by Kassets: an export that is read again must be the same model. It proves the way out. FBX is what
-several engines read best, so it does not wait for the rest.
+read back by Kassets: an export that is read again must be the same model. FBX is what several engines read
+best, so it does not wait for the rest.
+
+**The writing of a GLB is there**: `kassets_core::glb::write` takes any model, says what the file does not hold
+as the model does, and does not replace a file that Kassets did not write. What is missing is the changes of a
+variant put on the model before it is written, the command, the record and the button.
 
 | | GLB | FBX |
 |---|---|---|
 | Units | Metres, Y up | Centimetres, Y up, said in `GlobalSettings` |
-| Pictures | Inside | Beside, by their path. Out of the project, copied beside the file |
+| Pictures | Inside, or in `<name>_textures/` beside it | In `<name>_textures/`, the same way |
 | Roughness, metal | As they are, in one picture for both | [No place of their own](#what-an-fbx-asks) |
 | A tint over a picture | A new picture | A new picture |
 | Layers | Not at first, and it is said before the export | The same |
