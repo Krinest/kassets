@@ -1,17 +1,18 @@
 //! Draws a request.
 
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable, bytes_of};
 use kassets_core::glam::Mat4;
 use wgpu::util::DeviceExt;
 
-use crate::gpu::with_memory;
+use crate::gpu::{with_memory, with_support};
+use crate::layers::Kit;
 use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
 use crate::offscreen::{check_size, extent};
 use crate::parts::Marks;
-use crate::pipelines::{Cull, LIGHT_FORMAT, Layouts, Pipelines, STUDIO_FORMAT};
+use crate::pipelines::{ByCull, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT};
 use crate::prepared::LookKind;
 use crate::scene::{Piece, Samplers, bind};
 use crate::sending::{Stop, wait};
@@ -69,6 +70,10 @@ pub(crate) struct Common {
     pub smooth: wgpu::Sampler,
     pub nearer: wgpu::Sampler,
     pub studio: wgpu::TextureView,
+    /// Made for the first layer: see `layers.rs`.
+    pub kit: OnceLock<Result<Kit, String>>,
+    /// The same for the first one on the edges or in the hollows.
+    pub by_faces: OnceLock<Result<Arc<Lit>, String>>,
     /// What an image may ask of the card for a light that moves.
     pub triangles_an_image: usize,
 }
@@ -159,13 +164,7 @@ impl Renderer {
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
     ) -> Result<Self, Error> {
-        // The device may be one that was opened by someone else, with less than what is needed.
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let made = with_memory(device, || Self::make(device, queue, format));
-        match pollster::block_on(scope.pop()) {
-            Some(error) => Err(Error::Unsupported(error.to_string())),
-            None => made,
-        }
+        with_support(device, || Self::make(device, queue, format))
     }
 
     fn make(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
@@ -223,6 +222,8 @@ impl Renderer {
                 smooth,
                 nearer,
                 studio,
+                kit: OnceLock::new(),
+                by_faces: OnceLock::new(),
                 triangles_an_image: TRIANGLES_AN_IMAGE,
             }),
         }
@@ -415,8 +416,14 @@ impl Renderer {
         });
         bind_frame(&mut pass, scene, frame_group);
         for piece in by_kind(LookKind::Opaque) {
-            pass.set_pipeline(common.pipelines.solid.get(cull(piece)));
-            put(&mut pass, scene, piece);
+            put_lit(
+                &mut pass,
+                common,
+                scene,
+                piece,
+                |lit| &lit.solid,
+                cull(piece),
+            );
         }
         // Before the cutouts, whose edges mix with what is behind them.
         pass.set_pipeline(&common.pipelines.background);
@@ -440,8 +447,14 @@ impl Renderer {
             bind_frame(&mut pass, scene, frame_group);
         }
         for piece in by_kind(LookKind::Cutout) {
-            pass.set_pipeline(common.pipelines.cutout.get(cull(piece)));
-            put(&mut pass, scene, piece);
+            put_lit(
+                &mut pass,
+                common,
+                scene,
+                piece,
+                |lit| &lit.cutout,
+                cull(piece),
+            );
         }
         // The farthest first. The order of the model decides between two that are as far.
         let mut clear: Vec<_> = by_kind(LookKind::Clear).collect();
@@ -455,10 +468,8 @@ impl Renderer {
                 Some(piece.hidden(false)),
             ] {
                 let Some(faces) = faces else { continue };
-                pass.set_pipeline(common.pipelines.dimmed.get(faces));
-                put(&mut pass, scene, piece);
-                pass.set_pipeline(common.pipelines.added.get(faces));
-                put(&mut pass, scene, piece);
+                put_lit(&mut pass, common, scene, piece, |lit| &lit.dimmed, faces);
+                put_lit(&mut pass, common, scene, piece, |lit| &lit.added, faces);
             }
         }
         drop(pass);
@@ -582,6 +593,30 @@ impl Piece {
     }
 }
 
+/// Draws the light of a piece, with its layers.
+fn put_lit(
+    pass: &mut wgpu::RenderPass,
+    common: &Common,
+    scene: &Scene,
+    piece: &Piece,
+    step: fn(&Lit) -> &ByCull,
+    cull: Cull,
+) {
+    let Some(layered) = &piece.layered else {
+        pass.set_pipeline(step(&common.pipelines.lit).get(cull));
+        return put(pass, scene, piece);
+    };
+    pass.set_pipeline(step(&layered.lit).get(cull));
+    pass.set_bind_group(3, &layered.group, &[]);
+    if layered.shape.is_none() {
+        return put(pass, scene, piece);
+    }
+    pass.set_bind_group(1, scene.values(piece), &[]);
+    pass.set_vertex_buffer(1, scene.places.slice(..));
+    let corners = scene.triangles(piece) as u32 * 3;
+    pass.draw(0..corners, piece.index..piece.index + 1);
+}
+
 /// Draws a piece with the pipeline that is set.
 pub(crate) fn put(pass: &mut wgpu::RenderPass, scene: &Scene, piece: &Piece) {
     put_some(pass, scene, piece, 0..scene.triangles(piece));
@@ -597,9 +632,7 @@ pub(crate) fn put_some(
     let Some(shape) = &scene.shapes[piece.shape] else {
         return;
     };
-    let own = &scene.materials[piece.material].values;
-    let values = piece.worn.as_ref().map_or(own, |outfit| &outfit.values);
-    pass.set_bind_group(1, values, &[]);
+    pass.set_bind_group(1, scene.values(piece), &[]);
     pass.set_vertex_buffer(0, shape.vertices.slice(..));
     pass.set_vertex_buffer(1, scene.places.slice(..));
     pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);

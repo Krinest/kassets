@@ -134,6 +134,16 @@ pub(crate) fn with_memory<T>(device: &wgpu::Device, make: impl FnOnce() -> T) ->
     }
 }
 
+/// The same for pipelines: a device that was opened by someone else may have less than they need.
+pub(crate) fn with_support<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, Error> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let made = with_memory(device, make);
+    match pollster::block_on(scope.pop()) {
+        Some(error) => Err(Error::Unsupported(error.to_string())),
+        None => made,
+    }
+}
+
 /// How often the device is asked whether it is done.
 const LOOK: Duration = Duration::from_millis(1);
 

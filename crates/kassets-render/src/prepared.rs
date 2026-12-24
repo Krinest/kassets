@@ -3,8 +3,8 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use bevy_mikktspace::{Geometry as MikkGeometry, TangentSpace, generate_tangents};
 use kassets_core::glam::{Mat2, Mat3, Mat4, Vec2, Vec3};
@@ -19,8 +19,13 @@ use crate::pixels::{self, Header, Kind, Pixels};
 /// Position, normal, tangent and its side, two sets of texture coordinates.
 pub(crate) const VERTEX_FLOATS: usize = 14;
 /// The three rows of the place of a part, the rows of the matrix of its normals, and in the last
-/// number of the first of those -1 for a mirrored part.
+/// number of the first of those -1 for a mirrored part. The last number of the two others is for each
+/// piece: [`LENGTH`] and [`FIRST_FACE`].
 pub(crate) const PLACE_FLOATS: usize = 24;
+/// How long one of the coordinates of a piece is, as [`Coordinates::told`] says it.
+pub(crate) const LENGTH: usize = 19;
+/// The rank of its first triangle among those of the model.
+pub(crate) const FIRST_FACE: usize = 23;
 /// The roles a picture has in a material, in the order of the shader.
 pub(crate) const ROLES: usize = 7;
 /// The sets of texture coordinates a vertex keeps.
@@ -36,8 +41,10 @@ const CHECKER: usize = 2;
 pub struct Prepared {
     /// Not the same for two of them, even of the same file.
     pub id: u64,
-    pub(crate) shapes: Vec<Shape>,
-    pub(crate) places: Vec<[f32; PLACE_FLOATS]>,
+    /// Shared with the scenes, whose edges are only looked for once a layer needs them.
+    pub(crate) shapes: Arc<Vec<Shape>>,
+    /// Of each part.
+    pub(crate) places: Arc<Vec<[f32; PLACE_FLOATS]>>,
     pub(crate) pieces: Vec<Piece>,
     pub(crate) materials: Vec<Look>,
     pub(crate) pictures: Vec<Pixels>,
@@ -92,6 +99,15 @@ pub(crate) enum Coordinates {
 }
 
 impl Coordinates {
+    /// For `layers.wgsl`.
+    pub fn told(self) -> f32 {
+        match self {
+            Self::None => -1.0,
+            Self::Uneven => 0.0,
+            Self::Even(length) => length,
+        }
+    }
+
     /// How far from the mean a length may be, in one direction or another, and on how much of the
     /// surface. The bars of the demo chair pass, a picture stretched twice in one direction does not.
     const NEAR: f32 = 1.25;
@@ -169,8 +185,6 @@ impl Piece {
 pub(crate) struct Look {
     pub values: LookValues,
     pub pictures: [(usize, [Wrap; 2]); ROLES],
-    /// Which of its roles have a picture, or the squares in place of a colour that is not found.
-    has_map: [bool; ROLES],
     pub kind: LookKind,
     pub double_sided: bool,
 }
@@ -203,7 +217,8 @@ pub(crate) struct LookValues {
     /// without one.
     worn: u32,
     unused: f32,
-    maps: [MapValues; ROLES],
+    /// Then how a texture is laid with the coordinates of the model.
+    maps: [MapValues; ROLES + 1],
 }
 
 #[repr(C)]
@@ -256,12 +271,9 @@ pub(crate) const NORMAL: usize = 4;
 pub(crate) const OCCLUSION: usize = 5;
 
 impl Look {
-    /// The coordinates a texture is laid with when it takes the place of those of the material.
+    /// The coordinates a texture is laid with, in place of those of the material or over them.
     fn own_coordinates(&self) -> MapValues {
-        let used = [COLOR, NORMAL, ROUGHNESS, METALLIC, OCCLUSION]
-            .into_iter()
-            .find(|&role| self.has_map[role]);
-        used.map_or(MapValues::NONE, |role| self.values.maps[role])
+        self.values.maps[ROLES]
     }
 
     /// The numbers of the material under a texture. Its bumps and its occlusion leave with its own
@@ -304,7 +316,7 @@ impl Look {
     }
 }
 
-fn channel(channel: Channel) -> u32 {
+pub(crate) fn channel(channel: Channel) -> u32 {
     match channel {
         Channel::Rgb | Channel::Red => 0,
         Channel::Green => 1,
@@ -391,8 +403,8 @@ impl Prepared {
         let places = model.parts.iter().map(place).collect();
         Self {
             id: next(),
-            shapes,
-            places,
+            shapes: Arc::new(shapes),
+            places: Arc::new(places),
             pieces,
             materials: looks,
             pictures,
@@ -429,8 +441,8 @@ impl Prepared {
         Self {
             id: next(),
             pieces: vec![Piece::new(key, 0, 0, &shape, world)],
-            shapes: vec![shape],
-            places: vec![place(&part)],
+            shapes: Arc::new(vec![shape]),
+            places: Arc::new(vec![place(&part)]),
             materials: vec![look(material, &known, &mut Vec::new())],
             pictures: usual_pictures(),
             bounds: Some(bounds),
@@ -623,7 +635,8 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
     let kind_of = |map: &Map, color| kind(map, color, &known.with_opacity);
     let roles = roles(material);
     let mut pictures = [(WHITE, [Wrap::Repeat; 2]); ROLES];
-    let mut maps = [MapValues::NONE; ROLES];
+    let mut maps = [MapValues::NONE; ROLES + 1];
+    // Which of the roles have a picture, or the squares in place of a colour that is not found.
     let mut has_map = [false; ROLES];
     pictures[4].0 = FLAT_NORMAL;
     for (role, (map, color)) in roles.into_iter().enumerate() {
@@ -655,6 +668,12 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
             ..MapValues::NONE
         };
     }
+    let used = [COLOR, NORMAL, ROUGHNESS, METALLIC, OCCLUSION]
+        .into_iter()
+        .find(|&role| has_map[role]);
+    if let Some(role) = used {
+        maps[ROLES] = maps[role];
+    }
     let clear = material.transparency == Transparency::Blend || material.transmission > 0.0;
     let cutoff = match material.transparency {
         Transparency::Cutout(cutoff) => cutoff.max(0.0),
@@ -685,7 +704,6 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
             maps,
         },
         pictures,
-        has_map,
         kind: match material.transparency {
             _ if clear => LookKind::Clear,
             Transparency::Cutout(_) => LookKind::Cutout,
