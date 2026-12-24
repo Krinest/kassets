@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use kassets_core::changes::text::{self, MOST_BYTES, TextError, Unknown};
+use kassets_core::changes::text::{self, At, MOST_BYTES, TextError, Unknown};
 use kassets_core::changes::{
     Changes, Layer, LayerChange, LayerId, Layers, Length, Look, Looks, MOST_LAYERS, Mask, Piece,
     Places, Said, Setting, Settings, Share, Target, TextureFile, Tint, Trial, Worn,
@@ -93,6 +93,10 @@ fn material_of(object: &str, material: &str) -> Target {
         object: object.to_owned(),
         material: material.to_owned(),
     }
+}
+
+fn ranks(changes: &[usize]) -> Vec<At> {
+    changes.iter().copied().map(At::Change).collect()
 }
 
 fn share(value: f32) -> Share {
@@ -1056,8 +1060,8 @@ name = "me"
         (Target::Model, only(metal(0.123))),
     ]);
     assert_eq!(read.changes, expected);
-    let wrong: Vec<usize> = read.wrong.iter().map(|wrong| wrong.change).collect();
-    assert_eq!(wrong, [1, 2, 2, 3, 4, 5, 6], "{:?}", read.wrong);
+    let wrong: Vec<At> = read.wrong.iter().map(|wrong| wrong.at.clone()).collect();
+    assert_eq!(wrong, ranks(&[1, 2, 2, 3, 4, 5, 6]), "{:?}", read.wrong);
 
     // The wrong values are gone; all that is not known is there, with the comments.
     let expected = r##"version = 1
@@ -1674,8 +1678,8 @@ without = ["Snow"]
 layer = 3
 "##;
     let read = text::read(text).unwrap();
-    let wrong: Vec<usize> = read.wrong.iter().map(|wrong| wrong.change).collect();
-    assert_eq!(wrong, [1, 1, 1, 1, 2, 2], "{:?}", read.wrong);
+    let wrong: Vec<At> = read.wrong.iter().map(|wrong| wrong.at.clone()).collect();
+    assert_eq!(wrong, ranks(&[1, 1, 1, 1, 2, 2]), "{:?}", read.wrong);
     // One without a number gets one, and so does the second of a number.
     let plain = |id| Layer {
         strength: share(1.0),

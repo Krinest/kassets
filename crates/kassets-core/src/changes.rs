@@ -17,11 +17,17 @@
 //!
 //! Neither are the layers: those of all these places add up, in the same order, the widest under.
 //!
+//! # The model of a script
+//!
+//! Its [`Choices`] are the settings that are not as the script says. They are changes like the
+//! others: compared, undone and kept with them.
+//!
 //! # A model exported again
 //!
 //! A change finds its place by names. [`lost()`] tells the parts that are not there any more and those
 //! that may be them, and a [`Giving`] gives one to another.
 
+mod choices;
 mod given;
 mod layers;
 mod looks;
@@ -36,10 +42,11 @@ use std::fmt;
 
 use glam::Vec3;
 
+pub use choices::{Choices, Given, MOST_CHOICES};
 pub use given::Giving;
 pub use layers::{Layer, LayerChange, LayerId, LayerLook, Layers, MOST_LAYERS, Mask};
 pub use looks::{Look, Looks, Piece, Places};
-pub use lost::{Likely, Lost, MOST_LIKELY, Reason, lost};
+pub use lost::{Known, Likely, Lost, MOST_LIKELY, Reason, lost, lost_but};
 pub use trial::Trial;
 pub use worn::{TextureFile, Worn};
 
@@ -300,11 +307,22 @@ struct Whole {
 pub struct Changes {
     /// None says nothing.
     by_target: BTreeMap<Target, Whole>,
+    /// For the model of a script.
+    choices: Choices,
 }
 
 impl Changes {
     pub fn is_empty(&self) -> bool {
-        self.by_target.is_empty()
+        self.by_target.is_empty() && self.choices.is_empty()
+    }
+
+    /// The settings of the script that are not as it says.
+    pub fn choices(&self) -> &Choices {
+        &self.choices
+    }
+
+    pub fn put_choices(&mut self, choices: Choices) {
+        self.choices = choices;
     }
 
     /// The settings of each place, from the widest to the most precise, then by name. They are

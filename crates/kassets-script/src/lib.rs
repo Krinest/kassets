@@ -12,6 +12,7 @@ mod library;
 mod maths;
 mod scripts;
 mod settings;
+mod sleeping;
 mod things;
 mod value;
 mod words;
@@ -26,6 +27,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use kassets_core::changes::Choices;
 use kassets_core::solids::{Budget, Detail};
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Reading};
@@ -33,7 +35,8 @@ use mlua::InterruptHandle;
 
 pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
-pub use settings::{Chosen, Given, Setting, SettingKind};
+pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose};
+pub use sleeping::Sleeping;
 pub use value::Value;
 
 use check::Bench;
@@ -99,7 +102,11 @@ impl Stop {
 /// What a model is asked with.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Asked {
-    /// The values of the settings that are not as the script says, by their names.
+    /// What a variant or a trial says of the settings. What the script does not take is told in
+    /// [`Made::unmet`], and is no error: it may have changed since.
+    pub kept: Choices,
+    /// The values of the settings that are not as the script says, by their names. They come over
+    /// those that were kept. One that the script does not take is an error.
     pub settings: BTreeMap<String, Given>,
     pub detail: Detail,
 }
@@ -108,6 +115,7 @@ impl Default for Asked {
     /// As written.
     fn default() -> Self {
         Self {
+            kept: Choices::default(),
             settings: BTreeMap::new(),
             detail: Detail::Fine,
         }
@@ -121,6 +129,8 @@ pub struct Made {
     pub reading: Reading,
     /// All the settings of the script, in its order.
     pub settings: Vec<Chosen>,
+    /// What was kept of the settings, and that the script does not take as it is.
+    pub unmet: Vec<Unmet>,
     pub took: Took,
 }
 
@@ -147,7 +157,7 @@ pub fn model(
 ) -> Result<Made, ScriptError> {
     let used = Used::default();
     let work = Work::new(script, limits, asked.detail, used.clone());
-    let asked = asked.settings.clone();
+    let asked = asked.clone();
     let made = watched(work, limits, stop, move |ran| ran.model(asked));
     *files = used.so_far();
     if files.scripts.is_empty() {
@@ -362,15 +372,16 @@ impl Ran<'_> {
         Taking::new(self.memory, &self.bench.is_over).take(&self.value)
     }
 
-    fn model(self, asked: BTreeMap<String, Given>) -> Result<Made, Said> {
+    fn model(self, asked: Asked) -> Result<Made, Said> {
         let Some(things::Model(making)) = things::held(&self.value) else {
             let is = words::kind_of(&self.value);
             return Err(Said::failed(format!(
                 "the script gives back {is}, and no model: it ends with return ka.model({{ … }})"
             )));
         };
-        let mut given = Vec::with_capacity(asked.len());
-        for (name, value) in asked {
+        let settings: Vec<&Setting> = making.settings.iter().map(|it| &**it).collect();
+        let (mut given, unmet) = settings::met(&settings, &asked.kept);
+        for (name, value) in asked.settings {
             let at = making.settings.iter().position(|it| it.name == name);
             let at = at.ok_or_else(|| things::no_setting(&making.settings, &name))?;
             given.push((at, value));
@@ -393,6 +404,7 @@ impl Ran<'_> {
         Ok(Made {
             reading: Reading::made(model, self.folder),
             settings: settings.collect(),
+            unmet,
             took,
         })
     }

@@ -37,6 +37,17 @@ mask = "from above"
 tint = "#d8d2c4"
 ```
 
+The model of a script has [its settings](scripts.md#settings-changes-and-variants) too, in a table
+before the changes:
+
+```toml
+[settings]
+width = 0.62
+arms = false
+```
+
+They are changes as the others: what is seen, undone, kept and compared holds both.
+
 ## `on`: the place
 
 | `on` | What it is |
@@ -281,7 +292,9 @@ two parts that are gone may be the same one, it is said too.
   they are about, and go away with it.
 - **A change whose `on` holds something not known is kept, and changes nothing**: put on a wider place
   than the one it was made for, it would be wrong.
-- A value that is wrong is said and left out, alone. So is what a second change says again of the same
+- **The settings of a script are not touched where they say the same**, to the byte: a value that is
+  changed is one line of a Git diff. What is wrong there is said, and stays.
+- A value that is wrong in a change is said and left out, alone. So is what a second change says again of the same
   place.
 - `version` is raised when something known changes its meaning, and only then. A text of a later
   version is not read, so that it is not written over. Without a version, it is the first one.
@@ -313,7 +326,7 @@ base = "0f3a…"
   variant changes nothing. Without this line, the trial is one of the model as opened. All those
   written before the variants are.
 - **`base` is a number made from the changes of the variant when the trial began** (SHA-256 of their
-  text, without what is not known). When the variant says something else, somebody has changed it: it
+  text, without what is not known, the settings of a script by their names). When the variant says something else, somebody has changed it: it
   is said, and it stays said until the trial is taken away. Another name, or a comment, is no change.
 - **The changes are all that is seen**, those of the variant with them, and not the difference from
   it. So the trial is still what was judged when the variant is changed by somebody else, or is not

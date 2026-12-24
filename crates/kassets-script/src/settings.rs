@@ -1,14 +1,11 @@
 //! The settings of a script, and the values they are given.
 
-use crate::words::{plain, quoted};
+use std::fmt;
 
-/// The value of a setting.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Given {
-    Number(f64),
-    Switch(bool),
-    Word(String),
-}
+pub use kassets_core::changes::Given;
+use kassets_core::changes::{Choices, Trial};
+
+use crate::words::{or_which, plain, quoted};
 
 /// What a script lets one choose.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,7 +52,108 @@ pub struct Chosen {
     pub is_read: bool,
 }
 
+/// Something a variant or a trial says of the settings, and that the script does not take as it is.
+/// It stays there: the script may take it again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unmet {
+    pub name: String,
+    pub value: Given,
+    /// What the model is made with. None when the script has no such setting.
+    pub used: Option<Given>,
+    /// What is wrong, in a sentence.
+    pub what: String,
+}
+
+impl fmt::Display for Unmet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.what)
+    }
+}
+
+/// Gives a setting of a script a value in a trial, as one gesture or in the one under way. The
+/// nearest value it can have is taken, without the digits that nobody chose. The one of the script
+/// leaves nothing. False when the script has no such setting.
+pub fn choose(trial: &mut Trial, settings: &[Chosen], name: &str, value: Given) -> bool {
+    let Some(chosen) = settings.iter().find(|it| it.setting.name == name) else {
+        return false;
+    };
+    let setting = &chosen.setting;
+    let value = if setting.is_as_written(&value) {
+        None
+    } else {
+        let value = setting.nearest(&value.tidy());
+        (!setting.is_as_written(&value)).then_some(value)
+    };
+    let order: Vec<&str> = settings.iter().map(|it| it.setting.name.as_str()).collect();
+    trial.choose(name, value, &order);
+    true
+}
+
+/// Finds the settings of a script that were kept, by their ranks, and says what it does not take.
+pub fn met(settings: &[&Setting], kept: &Choices) -> (Vec<(usize, Given)>, Vec<Unmet>) {
+    let (mut given, mut unmet) = (Vec::new(), Vec::new());
+    for (name, value) in kept.iter() {
+        let mut say = |used, what| {
+            unmet.push(Unmet {
+                name: name.to_owned(),
+                value: value.clone(),
+                used,
+                what,
+            });
+        };
+        let Some(at) = settings.iter().position(|it| it.name == name) else {
+            let which = or_which(name, settings.iter().map(|it| it.name.as_str()));
+            say(None, format!("there is no setting {}{which}", quoted(name)));
+            continue;
+        };
+        let used = settings[at].nearest(value);
+        if let Some(why) = settings[at].refuses(value) {
+            let what = format!("{why}. {} is used", said(&used));
+            say(Some(used.clone()), what);
+        }
+        if unmet.is_empty() && used == settings[at].written {
+            given.push((at, used));
+        }
+    }
+    (given, unmet)
+}
+
 impl Setting {
+    /// The nearest value it can have: a limit, a whole number, or the one of the script when nothing
+    /// is near.
+    pub fn nearest(&self, value: &Given) -> Given {
+        if self.refuses(value).is_none() {
+            return value.clone();
+        }
+        let near = match (&self.kind, value) {
+            (SettingKind::Whole { min, max }, Given::Number(v)) => {
+                let v = min.map_or(v.round(), |min| v.round().max(min.ceil()));
+                max.map_or(v, |max| v.min(max.floor()))
+            }
+            (
+                SettingKind::Length { min, max }
+                | SettingKind::Angle { min, max }
+                | SettingKind::Number { min, max },
+                Given::Number(v),
+            ) if !v.is_nan() => v.max(*min).min(*max),
+            _ => return self.written.clone(),
+        };
+        let near = Given::Number(near);
+        match self.refuses(&near) {
+            None => near,
+            Some(_) => self.written.clone(),
+        }
+    }
+
+    /// Whether this is the value of the script, also once it went through a slider.
+    fn is_as_written(&self, value: &Given) -> bool {
+        if let (Given::Number(written), Given::Number(value)) = (&self.written, value) {
+            let through_a_slider = f64::from(*written as f32);
+            return value == written || *value == through_a_slider;
+        }
+        *value == self.written
+    }
+
     /// Why it cannot have this value, in a sentence.
     pub fn refuses(&self, value: &Given) -> Option<String> {
         let name = quoted(&self.name);

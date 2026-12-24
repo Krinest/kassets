@@ -4,6 +4,7 @@
 //! said when nothing is like the part that is gone.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::{iter, mem};
 
 use super::given::holders;
@@ -60,12 +61,21 @@ pub enum Reason {
 /// The parts that several changes of a model say and that are not there. The changes are those of
 /// its variants and of its trials: a part that one of them says is not proposed for another.
 pub fn lost(places: &Places, all: &[&Changes]) -> Vec<Lost> {
+    lost_but(places, &Known::default(), all)
+}
+
+/// The same for the model of a script, whose settings take parts away and bring them back. What is
+/// `known` to be there with other settings only sleeps: it is not gone.
+pub fn lost_but(places: &Places, known: &Known, all: &[&Changes]) -> Vec<Lost> {
     let mut gone: BTreeMap<Target, BTreeMap<usize, Changes>> = BTreeMap::new();
     let mut said = Said::default();
     for (rank, changes) in all.iter().enumerate() {
         for (target, whole) in &changes.by_target {
             if places.has(target) {
                 said.add(places, target);
+                continue;
+            }
+            if known.has(target) || known.has_its_object(places, target) {
                 continue;
             }
             let of_part = gone.entry(gone_in(places, target)).or_default();
@@ -112,6 +122,61 @@ pub fn lost(places: &Places, all: &[&Changes]) -> Vec<Lost> {
         likely.is_shared = times[&likely.part] > 1;
     }
     lost
+}
+
+/// How many places [`Known`] holds. Past it, what is new is not known.
+const MOST_KNOWN: usize = 1_000_000;
+
+/// The places that a script is known to give, with some settings or others. It only grows: it is for
+/// one text of the script, and another one starts from nothing.
+#[derive(Clone, Debug, Default)]
+pub struct Known {
+    /// Numbers made from the places: there may be many, with long names.
+    places: HashSet<u64>,
+}
+
+impl Known {
+    /// Adds all the places of a model that the script gave.
+    pub fn add(&mut self, places: &Places) {
+        for part in 0..places.names().len() {
+            self.add_place(&Target::Object(places.path_of(part)));
+        }
+        for key in places.keys() {
+            self.add_place(&Target::Material(key.clone()));
+        }
+        for piece in places.pieces() {
+            self.add_place(&places.target_of(piece));
+            if piece.material.is_none() {
+                self.add_place(&Target::Material(String::new()));
+            }
+        }
+    }
+
+    /// Adds one place, of which nothing is to be said.
+    pub fn add_place(&mut self, place: &Target) {
+        if self.places.len() < MOST_KNOWN {
+            self.places.insert(number_of(place));
+        }
+    }
+
+    pub fn has(&self, place: &Target) -> bool {
+        self.places.contains(&number_of(place))
+    }
+
+    /// Whether the object of a place sleeps as a whole. Whether it still wears the material is seen
+    /// once it is back.
+    fn has_its_object(&self, places: &Places, place: &Target) -> bool {
+        let object = place.names().0;
+        object.is_some_and(|object| {
+            places.object(object).is_none() && self.has(&Target::Object(object.to_owned()))
+        })
+    }
+}
+
+fn number_of(place: &Target) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    place.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// The part that is gone, in a place that is not found.

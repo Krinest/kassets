@@ -5,18 +5,19 @@
 //! the changes: like all that is not known here, they are kept as they are.
 
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::path::Path;
 use std::{fmt, mem};
 
 use toml_edit::{
-    Array, ArrayOfTables, Decor, Document, DocumentMut, InlineTable, Item, Table, Value,
+    Array, ArrayOfTables, Decor, Document, DocumentMut, InlineTable, Item, Table, TableLike, Value,
 };
 
+use super::choices::is_name;
 use super::{
-    Changes, Giving, Layer, LayerId, Layers, Length, Mask, Said, Setting, Settings, Share, Target,
-    TextureFile, Tint, Worn,
+    Changes, Choices, Given, Giving, Layer, LayerId, Layers, Length, MOST_CHOICES, Mask, Said,
+    Setting, Settings, Share, Target, TextureFile, Tint, Worn,
 };
 use crate::Role;
 use crate::content::Number;
@@ -27,6 +28,8 @@ use crate::toml_text::{self, Refused};
 pub(crate) const VERSION: i64 = 1;
 
 pub(crate) const VERSION_KEY: &str = "version";
+/// The settings of the script.
+const SETTINGS: &str = "settings";
 const CHANGE: &str = "change";
 const ON: &str = "on";
 const TEXTURE: &str = "texture";
@@ -102,17 +105,37 @@ pub struct Read {
     pub wrong: Vec<Wrong>,
 }
 
-/// Something wrong in one change. The rest of it is read.
+/// Something wrong in one change, or in one setting of the script. The rest is read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wrong {
-    /// The rank of the change in the text, from 1.
-    pub change: usize,
+    pub at: At,
     pub what: &'static str,
+}
+
+/// Where something is wrong.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum At {
+    /// The rank of the change in the text, from 1.
+    Change(usize),
+    /// A setting of the script, by its name. Unlike what is wrong in a change, it stays in the file.
+    Setting(String),
+    /// The settings of the script, as a whole.
+    Settings,
 }
 
 impl fmt::Display for Wrong {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "change {}: {}", self.change, self.what)
+        /// The letters of a name that are said: it may be anything.
+        const SHOWN: usize = 60;
+        match &self.at {
+            At::Change(change) => write!(f, "change {change}: ")?,
+            At::Setting(name) => match name.char_indices().nth(SHOWN) {
+                Some((end, _)) => write!(f, "setting {:?}…: ", &name[..end])?,
+                None => write!(f, "setting {name:?}: ")?,
+            },
+            At::Settings => f.write_str("settings: ")?,
+        }
+        f.write_str(self.what)
     }
 }
 
@@ -292,11 +315,16 @@ pub fn read(text: &str) -> Result<Read, TextError> {
     forget_positions(document.as_table_mut());
 
     let mut read = Read::default();
+    if let Some(item) = document.get(SETTINGS) {
+        let settings = item.as_table_like();
+        let settings = settings.ok_or_else(|| not_understood("`settings` is not a table"))?;
+        read.changes.choices = choices(settings, &mut read.wrong);
+    }
     let mut by_target: BTreeMap<Target, Table> = BTreeMap::new();
     for (index, mut table) in list.into_iter().enumerate() {
         let mut say = |what| {
-            let change = index + 1;
-            read.wrong.push(Wrong { change, what });
+            let at = At::Change(index + 1);
+            read.wrong.push(Wrong { at, what });
         };
         forget_positions(&mut table);
         let target = match target(table.get(ON)) {
@@ -385,7 +413,10 @@ pub fn write(changes: &Changes, unknown: &Unknown) -> Result<String, TextError> 
 /// known beside them.
 pub(crate) fn number_of(changes: &Changes) -> String {
     let mut number = Number::default();
-    let text = compose(changes, &Unknown::default()).to_string();
+    // Their order is no change.
+    let mut changes = changes.clone();
+    changes.choices = changes.choices.sorted();
+    let text = compose(&changes, &Unknown::default()).to_string();
     number.add(text.as_bytes());
     number.digits()
 }
@@ -492,10 +523,129 @@ fn compose(changes: &Changes, unknown: &Unknown) -> DocumentMut {
     let mut document = unknown.document.clone();
     put(&mut document, VERSION_KEY, Some(VERSION.into()));
     first(&mut document, &[VERSION_KEY]);
+    if changes.is_empty() {
+        put_choices(&mut document, &changes.choices);
+    }
     if !list.is_empty() {
         document.insert(CHANGE, Item::ArrayOfTables(list));
     }
     document
+}
+
+/// What is read of the settings of the script, by name: a value, or what is wrong. All of them are in
+/// the first ones, unless a file was made for harm.
+fn said_in(settings: &dyn TableLike) -> impl Iterator<Item = (&str, Result<Given, &'static str>)> {
+    let first = settings.iter().take(MOST_CHOICES);
+    first.map(|(name, item)| (name, choice(name, item)))
+}
+
+fn choice(name: &str, item: &Item) -> Result<Given, &'static str> {
+    if !is_name(name) {
+        return Err("no setting has such a name, so it is kept and changes nothing");
+    }
+    let whole = || item.as_integer().map(|whole| whole as f64);
+    let number = item.as_float().or_else(whole).map(Given::Number);
+    let switch = || item.as_bool().map(Given::Switch);
+    let word = || item.as_str().map(|word| Given::Word(word.to_owned()));
+    let value = number.or_else(switch).or_else(word);
+    let value = value.filter(Given::can_be_kept);
+    value.ok_or("it is no number, no word, nor true or false, so it is kept and changes nothing")
+}
+
+fn choices(settings: &dyn TableLike, wrong: &mut Vec<Wrong>) -> Choices {
+    let mut choices = Choices::default();
+    for (name, value) in said_in(settings) {
+        match value {
+            Ok(value) => choices.put(name, Some(value), &[]),
+            Err(what) => wrong.push(Wrong {
+                at: At::Setting(name.to_owned()),
+                what,
+            }),
+        }
+    }
+    if settings.len() > MOST_CHOICES {
+        wrong.push(Wrong {
+            at: At::Settings,
+            what: "there are more than 1000, so the others are kept and change nothing",
+        });
+    }
+    choices
+}
+
+/// Puts the settings of the script in what was read of them. What says the same already is not
+/// touched, nor is what is not understood.
+fn put_choices(document: &mut Table, choices: &Choices) {
+    if !document.contains_key(SETTINGS) {
+        if choices.is_empty() {
+            return;
+        }
+        document.insert(SETTINGS, Item::Table(Table::new()));
+    }
+    let Some(settings) = document.get_mut(SETTINGS) else {
+        return;
+    };
+    let Some(all) = settings.as_table_like_mut() else {
+        return;
+    };
+    let read = said_in(all).filter_map(|(name, value)| Some((name.to_owned(), value.ok()?)));
+    let read: HashMap<String, Given> = read.collect();
+    // A new one goes just after the one it follows, wherever that one is.
+    let ranks = all.iter().zip(1..);
+    let mut ranks: HashMap<String, (usize, usize)> = ranks
+        .map(|((name, _), at)| (name.to_owned(), (at, 0)))
+        .collect();
+    let mut last = (0, 0);
+    let mut has_new = false;
+    for (name, value) in choices.iter() {
+        if read.get(name) != Some(value) {
+            put_value(all, name, given(value));
+        }
+        last = match ranks.get(name) {
+            Some(rank) => *rank,
+            None => {
+                has_new = true;
+                ranks.insert(name.to_owned(), (last.0, last.1 + 1));
+                (last.0, last.1 + 1)
+            }
+        };
+    }
+
+    let stays = |name: &str| !read.contains_key(name) || choices.get(name).is_some();
+    let rank = |name: &str| ranks.get(name).copied().unwrap_or((usize::MAX, 0));
+    let is_empty = match settings {
+        Item::Table(table) => {
+            table.retain(|name, _| stays(name));
+            if has_new {
+                table.set_implicit(false);
+                table.sort_values_by(|a, _, b, _| rank(a.get()).cmp(&rank(b.get())));
+            }
+            table.is_empty()
+        }
+        Item::Value(Value::InlineTable(table)) => {
+            table.retain(|name, _| stays(name));
+            if has_new {
+                table.sort_values_by(|a, _, b, _| rank(a.get()).cmp(&rank(b.get())));
+            }
+            table.is_empty()
+        }
+        _ => false,
+    };
+    if is_empty {
+        document.remove(SETTINGS);
+    }
+}
+
+fn given(value: &Given) -> Value {
+    /// Every whole number is exact up to there.
+    const LARGEST: f64 = (1_u64 << 53) as f64;
+    match value {
+        Given::Number(number) if number.fract() == 0.0 && number.abs() <= LARGEST => {
+            (*number as i64).into()
+        }
+        Given::Number(number) => (*number).into(),
+        Given::Switch(value) => (*value).into(),
+        Given::Word(word) => on_one_line(word),
+    }
 }
 
 /// What a place and a layer say the same way.
@@ -838,12 +988,15 @@ fn share(share: Share) -> Value {
     share.exact().into()
 }
 
-/// The comments around a value stay when it is replaced.
 fn put(table: &mut Table, key: &str, value: Option<Value>) {
-    let Some(mut value) = value else {
-        table.remove(key);
-        return;
-    };
+    match value {
+        Some(value) => put_value(table, key, value),
+        None => drop(table.remove(key)),
+    }
+}
+
+/// The comments around a value stay when it is replaced.
+fn put_value(table: &mut dyn TableLike, key: &str, mut value: Value) {
     if let Some(old) = table.get_mut(key).and_then(Item::as_value_mut) {
         *value.decor_mut() = old.decor().clone();
         *old = value;

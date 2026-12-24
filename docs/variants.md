@@ -29,6 +29,7 @@ tint = "#3f6a8c"
 | `model` | The path of the model from the root of the project, with `/` between the folders. It does not leave the project |
 | `content` | A number made from the content of the model: [see below](#content-the-number-of-the-model). It may be absent |
 | `size` | The bytes of the file of the model then. It may be absent |
+| `[settings]` | For the model of a script, [its settings](scripts.md#settings-changes-and-variants) that are not as the script says. There may be none |
 | `[[change]]` | [The changes](changes.md), to the letter. There may be none |
 
 [The window](window.md#keeping-it-as-a-variant) makes them with `Keep`, at the foot of the panel of the
