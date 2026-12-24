@@ -39,7 +39,7 @@ beside them. The folder can be deleted at any time, also while a window is open.
   get their picture, and the others are not made only to be lost.
 - 512 MiB at most, all versions together. Past it the ones used the longest ago go, down to nine tenths.
   The date of a file is the day it was last used.
-- In memory, 96 MiB of pictures at most, those in sight last to go.
+- In memory, 96 MiB of pictures at most, unless those in sight take more: they never go.
 
 ## When one is made again
 

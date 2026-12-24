@@ -725,12 +725,15 @@ impl State {
 
         let mut gone = Vec::new();
         while self.held > memory {
-            // Those out of sight first, then the one asked for the longest ago.
+            // Never one in sight, however large the screen: nothing would ask for it again. Then the
+            // one asked for the longest ago.
             let held = self.known.iter().filter(|(of, known)| {
                 let thumbnail = known.thumbnail.as_ref();
-                ***of != *path && thumbnail.is_some_and(|thumbnail| thumbnail.memory() > 0)
+                ***of != *path
+                    && !self.sight.set.contains(*of)
+                    && thumbnail.is_some_and(|thumbnail| thumbnail.memory() > 0)
             });
-            let oldest = held.min_by_key(|(of, known)| (self.sight.set.contains(*of), known.used));
+            let oldest = held.min_by_key(|(_, known)| known.used);
             let Some(oldest) = oldest.map(|(of, _)| of.clone()) else {
                 break;
             };

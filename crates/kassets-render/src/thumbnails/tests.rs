@@ -657,3 +657,12 @@ fn the_memory_of_the_pictures_is_bounded() {
     assert_eq!(pictures.map(Thumbnail::memory).sum::<u64>(), state.held);
     assert_eq!(state.held, one * 2);
 }
+
+#[test]
+fn a_picture_in_sight_is_never_let_go() {
+    let home = Home::new();
+    let window = home.window_with(u64::from(WIDTH * HEIGHT * 4));
+    window.see(&["a", "b", "c"]);
+    window.settle();
+    assert!(["a", "b", "c"].map(|name| window.get(name).is_some()) == [true; 3]);
+}
