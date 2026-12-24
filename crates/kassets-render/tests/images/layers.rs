@@ -287,7 +287,7 @@ fn a_layer_of_no_strength_changes_nothing() {
 /// On every shape a texture that is worn is tried on, in place of the texture of the part.
 #[test]
 fn a_layer_has_a_texture_like_a_part_has() {
-    // Of numbers that a layer keeps as they are: see `Pixels::as_colors`.
+    // Of numbers that a layer keeps as they are: see `Pixels::into_colors`.
     const KEPT: [u8; 21] = [
         54, 57, 70, 80, 86, 91, 96, 108, 112, 115, 136, 144, 149, 154, 159, 166, 175, 190, 194,
         214, 235,

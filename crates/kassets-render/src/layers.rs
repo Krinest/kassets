@@ -145,7 +145,11 @@ impl<'a> Slices<'a> {
             let is_color = colors == Some(slice);
             let kind = if is_color { Kind::Color } else { Kind::Plain };
             let pixels = Pixels::made_while(width, height, rgba, kind, still_wanted)?;
-            Some(if is_color { pixels } else { pixels.as_colors() })
+            Some(if is_color {
+                pixels
+            } else {
+                pixels.into_colors()
+            })
         });
         made.collect()
     }

@@ -201,7 +201,7 @@ impl Pixels {
     }
 
     /// For numbers kept in a texture of colours: the card gives them back as they are here.
-    pub fn as_colors(mut self) -> Self {
+    pub fn into_colors(mut self) -> Self {
         let codes: [u8; 256] =
             std::array::from_fn(|byte| (to_srgb(byte as f32 / 255.0) * 255.0).round() as u8);
         for level in &mut self.levels {
@@ -490,7 +490,7 @@ mod tests {
     #[test]
     fn numbers_come_back_from_a_texture_of_colours() {
         let numbers: Vec<u8> = (0..=255).flat_map(|n| [n, n, n, n]).collect();
-        let kept = Pixels::new(256, 1, numbers, Kind::Plain).as_colors();
+        let kept = Pixels::new(256, 1, numbers, Kind::Plain).into_colors();
         let light = to_light();
         for (number, pixel) in kept.levels[0].as_chunks::<4>().0.iter().enumerate() {
             let read = light[usize::from(pixel[0])] * 255.0;

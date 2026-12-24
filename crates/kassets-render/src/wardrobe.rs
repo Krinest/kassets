@@ -143,7 +143,7 @@ enum Known {
 enum Task {
     MakeKit,
     Free(Vec<Arc<dyn Any + Send + Sync>>),
-    Read(Folder, Key, u64),
+    Read(Folder, Box<Key>, u64),
 }
 
 /// What a material becomes under a texture.
@@ -796,7 +796,7 @@ impl State {
         let key = self.asked.iter().find(is_new)?.clone();
         let folder = self.folder.clone()?;
         self.running.insert(key.clone(), 0);
-        Some(Task::Read(folder, key, self.age))
+        Some(Task::Read(folder, Box::new(key), self.age))
     }
 
     fn still_wants(&self, key: &Key, age: u64) -> bool {
@@ -863,7 +863,7 @@ impl Shared {
                     (self.wake)();
                     continue;
                 }
-                Task::Read(folder, key, age) => (folder, key, age),
+                Task::Read(folder, key, age) => (folder, *key, age),
             };
             let read = || self.cloth(&folder, &key, age);
             let failed = |_| {
