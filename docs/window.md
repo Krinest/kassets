@@ -6,6 +6,7 @@
 |---|---|---|
 | Open a folder | The name of the folder | Ctrl O |
 | Another model | Click | ↑ ↓, Page Up, Page Down, Home, End |
+| Open it in its own tab | Double click | Enter |
 
 The list has the keyboard when a folder opens, and Tab goes from it to the picture.
 
@@ -20,10 +21,38 @@ A model without some of its textures is shown with a grey checker in their place
 list too. A notice over the picture unfolds to the paths that were looked for, and to what else there
 is to know of the model.
 
+## The tabs
+
+The library is the first tab and is always there, alone too: the picture does not move down when a
+model is opened. The list slides away, and the model stays as it was, seen from the same place.
+
+| | Mouse | Keys |
+|---|---|---|
+| Another tab | Click | Ctrl Tab, Ctrl Shift Tab, Ctrl Page Down, Ctrl Page Up |
+| The same, once the row of the tabs has the keyboard | | ← → ↑ ↓, Home, End |
+| Close a tab | The cross, the middle button | Ctrl W, or Delete on the row of the tabs |
+
+A model has one tab: opened again, that one is shown. Closing the tab that is shown goes back to the
+one shown before it. The keyboard goes with it, to the list or to the picture, and stays on the row
+of the tabs when it is there.
+
+Each tab keeps its camera, its light, its sizes and its eye level. The three numbers of the eyes are
+of the tab too: they are where its camera is, which nothing done in another tab moves. A new tab
+starts with those of the library.
+
+Two models of the same name are followed by their folder, as long as both have a tab.
+
+Opening another folder closes the tabs, once a folder is chosen. No file is changed by it: only the
+cameras are lost.
+
+A tab that is not shown holds no model. Those seen last are kept ready, within one limit for all the
+tabs together, and come back at once; another is read again, and the picture before stays meanwhile,
+as in the library.
+
 ## The picture
 
-What is done on the picture of a model. The keys work from the picture, its bar and the list, which
-keeps those above for itself.
+What is done on the picture of a model. The keys work from the picture, its bar, the list and the row
+of the tabs, which both keep those above for themselves.
 
 | | Mouse | Keys |
 |---|---|---|

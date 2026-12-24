@@ -206,6 +206,24 @@ impl Pose {
         }
     }
 
+    /// Comes from another pose of the same model, instead of jumping where this one is.
+    pub fn come_from(&mut self, other: &Self, at: Moment) {
+        self.goal = other.camera(at.now);
+        self.way = Motion::settled(1.0);
+        self.travel(COVER, at);
+        let (from, to) = (other.light.value(at.now), self.light.target());
+        // By the shortest way round.
+        self.light = Motion::settled(to + (from - to + 180.0).rem_euclid(360.0) - 180.0);
+        self.light.animate(to, COVER, at.now, at.is_calm);
+        let to = self.sizes.target();
+        self.sizes = Motion::settled(other.sizes(at.now));
+        self.sizes.animate(to, PANEL, at.now, at.is_calm);
+    }
+
+    pub fn aspect(&self) -> f32 {
+        self.aspect
+    }
+
     pub fn named(&self) -> Option<View> {
         match self.is_at_eye_level {
             true => self.eyes.named,
@@ -666,6 +684,27 @@ mod tests {
             }
             pose.stop(at.now + COVER);
         }
+    }
+
+    #[test]
+    fn a_pose_comes_from_another_one_without_a_jump() {
+        let (mut left, at) = pose(chair());
+        left.act(Act::Turn(200.0, 10.0), Duration::ZERO, at);
+        left.act(Act::Light(300.0), Duration::ZERO, at);
+        left.act(Act::Sizes, Duration::ZERO, at);
+        let (mut there, _) = pose(chair());
+        let (camera, light) = (there.camera(at.now), there.light(at.now));
+        there.come_from(&left, at);
+        let first = there.camera(at.now);
+        assert!((first.eye() - left.camera(at.now).eye()).length() < 1e-3);
+        assert_eq!(there.sizes(at.now), 1.0);
+        // The light too, by the shortest way.
+        let turn = there.light(at.now).yaw - light.yaw;
+        assert!((turn + 60.0).abs() < 1e-3, "{turn}");
+        let at = after(at, COVER);
+        assert!(!there.is_moving(at.now));
+        assert_eq!((there.camera(at.now), there.light(at.now)), (camera, light));
+        assert_eq!(there.sizes(at.now), 0.0);
     }
 
     #[test]

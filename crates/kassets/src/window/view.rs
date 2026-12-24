@@ -1,5 +1,6 @@
 //! The view of a model: its picture, and the bar under it.
 
+use std::mem;
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::{HOVER, PANEL};
@@ -21,6 +22,7 @@ use super::pose::{Act, Moment, Pose};
 use super::said::{self, Model, Page};
 use super::shared::Shared;
 use super::sizes::Overlay;
+use super::tabs::{Id, LIBRARY};
 use crate::output::message_line;
 
 /// A model that comes sooner is not said to be coming: nothing blinks.
@@ -40,6 +42,16 @@ pub struct Retry;
 
 impl EventEmitter<Retry> for ModelView {}
 
+/// The picture is not the one of this tab any more. Where its model was looked at from.
+pub struct Left {
+    pub tab: Id,
+    pub pose: Pose,
+}
+
+impl EventEmitter<Left> for ModelView {}
+
+/// There is one for all the tabs, and so one [`Card`]: a tab that is not shown takes nothing of it
+/// but what is left there of the last models seen.
 pub struct ModelView {
     current: Current,
     /// What is in the picture.
@@ -56,7 +68,13 @@ pub struct ModelView {
     is_unfolded: bool,
     /// All that is on the device: dropped together when it is lost.
     card: Option<Card>,
+    /// The tab the picture is of. Another one may be shown already, whose model is not there yet.
+    tab: Id,
     pub pose: Pose,
+    /// That other tab, and where its model is looked at from.
+    next: Option<(Id, Pose)>,
+    /// The model that is asked for is framed when it comes: it is not one that comes back.
+    is_new: bool,
     hand: Hand,
     /// The keys act on the picture while it, or the bar, has the focus.
     pub focus: FocusHandle,
@@ -102,7 +120,10 @@ impl ModelView {
             page: None,
             is_unfolded: false,
             card: None,
+            tab: LIBRARY,
             pose: Pose::default(),
+            next: None,
+            is_new: true,
             hand: Hand::default(),
             focus: cx.focus_handle().tab_stop(true),
             fields: cx.focus_handle(),
@@ -114,6 +135,51 @@ impl ModelView {
             said: Vec::new(),
             _wake: wake,
         }
+    }
+
+    /// What is asked for from now on is another model of the same tab.
+    pub fn expect_another(&mut self) {
+        self.is_new = true;
+    }
+
+    /// Another tab is shown. Its model, asked for from now on, comes back as it was looked at.
+    pub fn turn_to(&mut self, tab: Id, pose: Pose) {
+        // What is on its way was for the tab before.
+        self.coming = None;
+        self.is_new = false;
+        // Its own picture may still be there.
+        self.next = (tab != self.tab).then_some((tab, pose));
+    }
+
+    /// The model that is there, or asked for, is now the one of another tab: nothing moves. Where it
+    /// is looked at from, for both.
+    pub fn hand_over(&mut self, to: Id, cx: &mut Context<Self>) -> Pose {
+        cx.notify();
+        match &mut self.next {
+            Some((tab, pose)) => {
+                *tab = to;
+                pose.clone()
+            }
+            None => {
+                self.tab = to;
+                self.pose.clone()
+            }
+        }
+    }
+
+    /// The model that was asked for is there, or cannot be: the picture is the one of its tab.
+    fn arrive(&mut self, is_same: bool, cx: &mut Context<Self>) {
+        let Some((tab, mut pose)) = self.next.take() else {
+            return;
+        };
+        pose.shape(self.pose.aspect());
+        if is_same {
+            pose.come_from(&self.pose, moment(cx));
+        }
+        cx.emit(Left {
+            tab: mem::replace(&mut self.tab, tab),
+            pose: mem::replace(&mut self.pose, pose),
+        });
     }
 
     /// A model was chosen and is being read. The one that is there stays, and so does the one that
@@ -151,13 +217,18 @@ impl ModelView {
 
     /// Shows a model that was read, once the card has it.
     pub fn show(&mut self, model: Model, cx: &mut Context<Self>) {
-        if (*model.ready).as_ref().bounds.is_none() {
+        let Some(bounds) = (*model.ready).as_ref().bounds else {
             return self.tell(Page::nothing(&model), cx);
-        }
+        };
         if self.shown.as_ref().map(Model::id) == Some(model.id()) {
-            // It was left, then chosen again.
+            // It was left, then chosen again, or it is in both tabs.
             self.coming = None;
             self.waiting = None;
+            self.is_new = false;
+            self.arrive(true, cx);
+            if *self.pose.bounds() != bounds {
+                self.pose.show(bounds);
+            }
             cx.notify();
         } else {
             self.coming = Some(Coming {
@@ -170,11 +241,19 @@ impl ModelView {
 
     /// Shows a page in place of the picture.
     pub fn tell(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.arrive(false, cx);
         self.empty(cx);
         self.page = Some(page);
     }
 
-    pub fn clear(&mut self, cx: &mut Context<Self>) {
+    /// Nothing is there any more, and the library is shown.
+    pub fn clear(&mut self, library: &Pose, cx: &mut Context<Self>) {
+        self.next = None;
+        self.is_new = true;
+        if self.tab != LIBRARY {
+            self.tab = LIBRARY;
+            self.pose = library.clone();
+        }
         self.empty(cx);
         self.beat = None;
     }
@@ -197,8 +276,13 @@ impl ModelView {
             self.card = None;
         }
         let Some(shared) = current else { return };
-        let light = self.pose.light(moment(cx).now);
-        let has_sizes = self.pose.has_sizes();
+        // The one it will be seen with.
+        let pose = match &self.next {
+            Some((_, pose)) if self.coming.is_some() => pose,
+            _ => &self.pose,
+        };
+        let light = pose.light(moment(cx).now);
+        let has_sizes = pose.has_sizes();
         let card = self.card.get_or_insert_with(|| Card::new(shared));
         let coming = self.coming.as_ref().map(|coming| &coming.model);
         let Some(model) = coming.or(self.shown.as_ref()) else {
@@ -213,9 +297,14 @@ impl ModelView {
             card.send(model.ready.clone(), light, beside, Vec::new(), cx);
         } else if let Some(Coming { model, is_last }) = self.coming.take() {
             card.show(model.id(), cx);
-            if let Some(bounds) = bounds {
+            self.arrive(false, cx);
+            if let Some(bounds) = bounds
+                && (self.is_new || *self.pose.bounds() != bounds)
+            {
                 self.pose.show(bounds);
             }
+            // Another one was chosen since: it is framed too.
+            self.is_new &= !is_last;
             self.shown = Some(model);
             self.page = None;
             self.is_unfolded = false;
@@ -256,7 +345,8 @@ impl ModelView {
                 if self.coming.is_some() && shown.is_some_and(|shown| !card.has(shown)) {
                     self.shown = None;
                 }
-                let light = self.pose.light(moment(cx).now);
+                let pose = self.next.as_ref().map_or(&self.pose, |(_, pose)| pose);
+                let light = pose.light(moment(cx).now);
                 return card.send(model.ready, light, None, before, cx);
             }
         }
@@ -298,6 +388,10 @@ impl ModelView {
     pub fn unfold(&mut self, is_unfolded: bool, cx: &mut Context<Self>) {
         self.is_unfolded = is_unfolded;
         cx.notify();
+    }
+
+    pub fn tab(&self) -> Id {
+        self.tab
     }
 
     #[cfg(test)]
@@ -532,7 +626,7 @@ impl Render for ModelView {
             .child(picture)
             .child(bar(
                 &view,
-                &self.pose,
+                (self.tab, &self.pose),
                 &self.fields,
                 self.shown.is_some(),
                 window,

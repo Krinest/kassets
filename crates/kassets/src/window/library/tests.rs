@@ -14,10 +14,12 @@ use std::time::{Instant, SystemTime};
 use gpui_design_system::Identity;
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{TestAppContext, VisualTestContext, size};
+use gpui_kit::{
+    Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, size,
+};
 use kassets_core::facts::Facts;
 use kassets_core::{Limits, ReadError, ReadErrorKind, read_model};
-use kassets_render::{Prepared, Ready, View};
+use kassets_render::{Camera, Light, Prepared, Ready, View};
 use tempfile::TempDir;
 
 use super::super::card::SEEN;
@@ -47,7 +49,7 @@ fn bench_with(loader: Loader, cx: &mut TestAppContext) -> Bench {
     let window = cx.open_window(size(px(1000.0), px(600.0)), |window, cx| {
         let view = cx.new(|cx| ModelView::new(current, cx));
         let library = cx.new(|cx| Library::new(view, loader, Some(state), cx));
-        bind_keys(&library, cx);
+        bind_keys(&library, window.window_handle(), cx);
         built = Some(library.clone());
         Root::new(library, window, cx)
     });
@@ -181,6 +183,54 @@ impl Bench {
     fn sees(&mut self, id: &str) -> bool {
         let id = SharedString::from(id.to_owned());
         self.cx.update(|window, _| window.try_find(id).is_some())
+    }
+
+    /// Nothing is animated: one picture for a move and not twenty, which are slow without a card.
+    fn calm(&mut self, is_calm: bool) {
+        self.cx.update(|_, cx| cx.set_reduce_motion(is_calm));
+    }
+
+    fn double_click(&mut self, id: &str) {
+        let id = SharedString::from(id.to_owned());
+        self.cx.update(|window, cx| window.double_click(id, cx));
+    }
+
+    /// On the name of a tab: the middle of a short one is its cross.
+    fn on_tab(&mut self, id: &str) -> Point<Pixels> {
+        let id = SharedString::from(id.to_owned());
+        let bounds = self.cx.update(|window, _| window.find(id).bounds());
+        point(bounds.left() + px(12.0), bounds.center().y)
+    }
+
+    fn click_tab(&mut self, id: &str) {
+        let at = self.on_tab(id);
+        self.cx.simulate_click(at, Modifiers::none());
+        self.settle();
+    }
+
+    /// The names of the tabs beside the library, and which one is shown: 0 for the library.
+    fn tabs(&self) -> (Vec<String>, usize) {
+        self.read(|library| {
+            let names = library.tabs.names();
+            let shown = library.tabs.shown();
+            let at = library.tabs.ids().iter().position(|id| *id == shown);
+            let names = names.iter().map(ToString::to_string).collect();
+            (names, at.unwrap())
+        })
+    }
+
+    /// Where the camera and the light are.
+    fn looks(&self) -> (Camera, Light) {
+        self.library.read_with(&self.cx, |library, cx| {
+            let pose = &library.view.read(cx).pose;
+            let now = cx.background_executor().now();
+            (pose.camera(now), pose.light(now))
+        })
+    }
+
+    fn named(&self) -> Option<View> {
+        let view = |library: &Library, cx: &App| library.view.read(cx).pose.named();
+        self.library.read_with(&self.cx, view)
     }
 
     /// Reads a folder whose content is said by the test, and is never at an end by itself.
@@ -895,4 +945,279 @@ fn a_folder_is_chosen_with_the_desktop(cx: &mut TestAppContext) {
     });
     let notice = bench.read(|library| library.notice);
     assert!(notice.unwrap().contains("ka <folder>"));
+}
+
+/// A folder of chairs, the first of which is shown.
+fn chairs(names: &[&str], cx: &mut TestAppContext) -> (Bench, Reader, PathBuf) {
+    let (loader, reader) = reader();
+    let mut bench = bench_with(loader, cx);
+    // GPUI tells of a focus that leaves only in an active window.
+    bench.cx.update(|window, _| window.activate_window());
+    bench.calm(true);
+    for name in names {
+        reader.open(name, End::Give);
+    }
+    let files: Vec<_> = names.iter().map(|name| format!("{name}.glb")).collect();
+    let files: Vec<_> = files.iter().map(String::as_str).collect();
+    let folder = bench.folder("opened", &files);
+    bench.open(&folder);
+    reader.begins(names[0]);
+    reader.answers_and_settles(&mut bench);
+    assert_eq!(bench.shown().as_deref(), Some(names[0]));
+    (bench, reader, folder)
+}
+
+impl Reader {
+    /// Goes to another model, or to another tab, and waits for its picture.
+    fn after(&self, bench: &mut Bench, act: impl FnOnce(&mut Bench)) {
+        act(bench);
+        self.answers_and_settles(bench);
+    }
+
+    fn press(&self, bench: &mut Bench, key: &str) {
+        self.after(bench, |bench| bench.press(key));
+    }
+}
+
+#[gpui_kit::test]
+fn opening_a_model_keeps_its_camera(cx: &mut TestAppContext) {
+    let (mut bench, reader, folder) = chairs(&["a", "b"], cx);
+    for key in ["4", "right", "+", "l"] {
+        bench.press(key);
+    }
+    let before = bench.looks();
+    assert_eq!(bench.named(), None);
+
+    bench.calm(false);
+    bench.double_click(&format!("model-{}", folder.join("a.glb").display()));
+    for step in 0..4 {
+        bench.pass(50);
+        assert_eq!(bench.looks(), before);
+        assert_eq!(bench.shown().as_deref(), Some("a"));
+        assert!(!bench.sees("coming") && bench.told().is_none());
+        // It slides: it is not gone at once.
+        assert!(bench.sees("models"), "{step}");
+    }
+    bench.settle();
+    assert_eq!(bench.tabs(), (vec!["a".to_owned()], 1));
+    assert_eq!(bench.looks(), before);
+    assert!(!bench.sees("models"));
+    // It is the same model: it was not even asked for.
+    assert!(reader.woken.try_recv().is_err() && reader.begun.try_recv().is_err());
+    // Behind, it is still the chosen one.
+    assert_eq!(bench.chosen(), Some(folder.join("a.glb")));
+
+    // The keys are for the picture at once.
+    bench.calm(true);
+    bench.press("up");
+    assert_ne!(bench.looks(), before);
+    // The library was left as it was.
+    reader.press(&mut bench, "ctrl-tab");
+    assert_eq!(bench.tabs().1, 0);
+    assert_eq!(bench.looks(), before);
+    assert!(bench.sees("models"));
+}
+
+#[gpui_kit::test]
+fn a_model_already_opened_is_shown_not_opened_twice(cx: &mut TestAppContext) {
+    let (mut bench, reader, folder) = chairs(&["a", "b"], cx);
+    bench.press("enter");
+    bench.press("4");
+    let opened = (vec!["a".to_owned()], 1);
+    assert_eq!(bench.tabs(), opened);
+
+    reader.press(&mut bench, "ctrl-tab");
+    assert_eq!(bench.named(), Some(View::ThreeQuarters));
+    reader.press(&mut bench, "enter");
+    assert_eq!(bench.tabs(), opened);
+    assert_eq!(bench.named(), Some(View::Back));
+
+    reader.press(&mut bench, "ctrl-tab");
+    let row = format!("model-{}", folder.join("a.glb").display());
+    reader.after(&mut bench, |bench| bench.double_click(&row));
+    assert_eq!(bench.tabs(), opened);
+    assert_eq!(bench.named(), Some(View::Back));
+}
+
+#[gpui_kit::test]
+fn closing_a_tab_goes_back_to_the_one_before(cx: &mut TestAppContext) {
+    let (mut bench, reader, folder) = chairs(&["a", "b", "c"], cx);
+    bench.press("enter");
+    for name in ["b", "c"] {
+        reader.press(&mut bench, "ctrl-shift-tab");
+        while bench.tabs().1 != 0 {
+            reader.press(&mut bench, "ctrl-shift-tab");
+        }
+        reader.press(&mut bench, "down");
+        bench.press("enter");
+        assert_eq!(bench.shown().as_deref(), Some(name));
+    }
+    let names = |names: &[&str]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
+    assert_eq!(bench.tabs(), (names(&["a", "b", "c"]), 3));
+
+    // Not to its neighbour.
+    reader.after(&mut bench, |bench| bench.click_tab("tabs-1"));
+    assert_eq!(bench.shown().as_deref(), Some("a"));
+    reader.press(&mut bench, "ctrl-w");
+    assert_eq!(bench.tabs(), (names(&["b", "c"]), 2));
+    assert_eq!(bench.shown().as_deref(), Some("c"));
+    bench.press("4");
+    assert_eq!(bench.named(), Some(View::Back));
+
+    // One that is not shown leaves the others as they are.
+    let (at, button) = (bench.on_tab("tabs-2"), MouseButton::Middle);
+    bench.cx.simulate_mouse_down(at, button, Modifiers::none());
+    bench.cx.simulate_mouse_up(at, button, Modifiers::none());
+    bench.settle();
+    assert_eq!(bench.tabs(), (names(&["c"]), 1));
+    bench.press("2");
+    assert_eq!(bench.named(), Some(View::Front));
+
+    // By the cross, to the library: its list has the keys.
+    reader.after(&mut bench, |bench| bench.click("tabs-3-close"));
+    assert_eq!(bench.tabs(), (names(&[]), 0));
+    reader.press(&mut bench, "up");
+    assert_eq!(bench.chosen(), Some(folder.join("b.glb")));
+    // The library stays.
+    bench.press("ctrl-w");
+    assert_eq!(bench.tabs(), (names(&[]), 0));
+}
+
+#[gpui_kit::test]
+fn each_tab_keeps_its_own_camera_and_light(cx: &mut TestAppContext) {
+    let (mut bench, reader, _) = chairs(&["a", "b"], cx);
+    let library = bench.looks();
+    bench.press("enter");
+    for key in ["2", "left", "+", "l"] {
+        bench.press(key);
+    }
+    let first = bench.looks();
+
+    reader.press(&mut bench, "ctrl-tab");
+    assert_eq!(bench.looks(), library);
+    reader.press(&mut bench, "down");
+    bench.press("enter");
+    for key in ["3", "up", "shift-l"] {
+        bench.press(key);
+    }
+    let second = bench.looks();
+    assert!(first != second && first.1 != second.1);
+
+    for (tab, name, looks) in [("tabs-1", "a", first), ("tabs-2", "b", second)] {
+        reader.after(&mut bench, |bench| bench.click_tab(tab));
+        assert_eq!(bench.shown().as_deref(), Some(name));
+        assert_eq!(bench.looks(), looks);
+    }
+    reader.after(&mut bench, |bench| bench.click_tab("tabs-library"));
+    assert_eq!(bench.looks(), library);
+}
+
+#[gpui_kit::test]
+fn tabs_are_opened_changed_and_closed_by_the_keyboard(cx: &mut TestAppContext) {
+    let (mut bench, reader, _) = chairs(&["a", "b"], cx);
+    // What the keys of the picture do right after each change.
+    let answers = |bench: &mut Bench, key: &str, view: View| {
+        bench.press(key);
+        assert_eq!(bench.named(), Some(view));
+    };
+    bench.press("enter");
+    assert_eq!(bench.tabs().1, 1);
+    answers(&mut bench, "4", View::Back);
+    reader.press(&mut bench, "ctrl-tab");
+    assert_eq!(bench.tabs().1, 0);
+    // The list has the keyboard again.
+    reader.press(&mut bench, "down");
+    bench.press("enter");
+    assert_eq!((bench.tabs().1, bench.shown().as_deref()), (2, Some("b")));
+    answers(&mut bench, "2", View::Front);
+    for (key, tab) in [
+        ("ctrl-shift-tab", 1),
+        ("ctrl-pagedown", 2),
+        ("ctrl-pageup", 1),
+        ("ctrl-pageup", 0),
+        // Round the ends.
+        ("ctrl-pageup", 2),
+    ] {
+        reader.press(&mut bench, key);
+        assert_eq!(bench.tabs().1, tab, "{key}");
+    }
+    answers(&mut bench, "3", View::Right);
+
+    // The row of the tabs is before the picture, and keeps the keyboard.
+    bench.press("shift-tab");
+    for (key, tab) in [("left", 1), ("home", 0), ("end", 2), ("left", 1)] {
+        reader.press(&mut bench, key);
+        assert_eq!(bench.tabs().1, tab, "{key}");
+    }
+    answers(&mut bench, "5", View::Left);
+    reader.press(&mut bench, "delete");
+    assert_eq!(bench.tabs(), (vec!["b".to_owned()], 1));
+    answers(&mut bench, "6", View::Top);
+    reader.press(&mut bench, "ctrl-w");
+    assert_eq!(bench.tabs(), (Vec::new(), 0));
+    answers(&mut bench, "2", View::Front);
+}
+
+/// The model is not read yet, then it cannot be.
+#[gpui_kit::test]
+fn a_tab_may_be_opened_before_its_model_is_there(cx: &mut TestAppContext) {
+    let (mut bench, reader, _) = chairs(&["a"], cx);
+    let folder = bench.folder("other", &["b.glb", "c.glb"]);
+    bench.open(&folder);
+    reader.begins("b");
+    bench.press("enter");
+    assert_eq!(bench.tabs(), (vec!["b".to_owned()], 1));
+    assert!(bench.sees("coming"));
+    reader.open("b", End::Fail(ReadErrorKind::Damaged));
+    reader.answers_and_settles(&mut bench);
+    assert!(bench.sees("not-shown"));
+
+    // Another one is chosen in the library, and the page is only in the tab.
+    reader.press(&mut bench, "ctrl-tab");
+    reader.open("c", End::Give);
+    reader.press(&mut bench, "down");
+    assert!(!bench.sees("not-shown"));
+    assert_eq!(bench.mark("b"), Some(Mark::Unreadable));
+    reader.press(&mut bench, "ctrl-tab");
+    assert!(bench.sees("not-shown"));
+    reader.open("b", End::Give);
+    reader.after(&mut bench, |bench| bench.click("read-again"));
+    assert_eq!(bench.shown().as_deref(), Some("b"));
+    assert_eq!(bench.mark("b"), None);
+    assert_eq!(bench.chosen(), Some(folder.join("c.glb")));
+}
+
+#[gpui_kit::test]
+fn opening_another_folder_closes_the_tabs(cx: &mut TestAppContext) {
+    let (mut bench, reader, folder) = chairs(&["a"], cx);
+    let library = bench.looks();
+    bench.press("enter");
+    bench.press("l");
+    bench.open(&folder);
+    reader.answers_and_settles(&mut bench);
+    assert_eq!(bench.tabs(), (Vec::new(), 0));
+    assert_eq!(bench.shown().as_deref(), Some("a"));
+    assert_eq!(bench.looks(), library);
+    // The keys are for the list.
+    bench.press("enter");
+    assert_eq!(bench.tabs().1, 1);
+}
+
+#[gpui_kit::test]
+fn a_number_being_typed_does_not_go_to_another_tab(cx: &mut TestAppContext) {
+    let (mut bench, reader, _) = chairs(&["a"], cx);
+    let eyes = |bench: &Bench| {
+        let eyes = |library: &Library, cx: &App| library.view.read(cx).pose.eyes();
+        bench.library.read_with(&bench.cx, eyes)
+    };
+    bench.press("e");
+    let before = eyes(&bench);
+    bench.press("enter");
+    bench.click("eye-height-text");
+    bench.press("ctrl-a");
+    bench.cx.update(|window, cx| window.input("3", cx));
+    reader.press(&mut bench, "ctrl-tab");
+    assert_eq!(eyes(&bench), before);
+    bench.press("4");
+    assert_eq!(bench.named(), Some(View::Back));
 }
