@@ -130,7 +130,7 @@ impl Length {
     pub fn new(metres: f32) -> Option<Self> {
         let millimetres = (f64::from(metres) * 1000.0).round();
         let inside = (1.0..=1_000_000.0).contains(&millimetres);
-        inside.then(|| Self(millimetres as u32))
+        inside.then_some(Self(millimetres as u32))
     }
 
     pub fn get(self) -> f32 {
