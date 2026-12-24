@@ -1,5 +1,6 @@
 //! What a script finds when it starts. The names are listed: what a new version of Luau brings is
-//! closed until someone opens it here.
+//! closed until someone opens it here. `require` and `ka`, which are ours, are given to each script
+//! by `scripts.rs`: the functions of `ka` are listed in `api.rs`.
 
 use mlua::chunk::{ChunkMode, Compiler};
 use mlua::{Function, Lua, LuaOptions, Result, StdLib, Table, Value};

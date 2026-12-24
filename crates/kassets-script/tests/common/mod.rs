@@ -9,7 +9,11 @@ use std::time::Duration;
 use std::{env, fs};
 
 use kassets_core::Folder;
-use kassets_script::{Limits, ScriptError, ScriptErrorKind, Stop, Value, run};
+use kassets_core::folder::FolderError;
+use kassets_core::trust::Runnable;
+use kassets_script::{
+    Asked, Files, Limits, Made, ScriptError, ScriptErrorKind, Stop, Value, model, run,
+};
 use tempfile::TempDir;
 
 pub struct Project {
@@ -42,6 +46,16 @@ impl Project {
         keep_as_seed(bytes);
     }
 
+    /// The files of a folder, which are no scripts.
+    pub fn copy_folder(&self, from: &Path, name: &str) {
+        let to = self.around.path().join("project").join(name);
+        fs::create_dir_all(&to).unwrap();
+        for file in fs::read_dir(from).unwrap() {
+            let file = file.unwrap();
+            fs::copy(file.path(), to.join(file.file_name())).unwrap();
+        }
+    }
+
     pub fn folder(&self) -> Folder {
         Folder::open(&self.around.path().join("project")).unwrap()
     }
@@ -51,9 +65,46 @@ impl Project {
     }
 
     pub fn run_until(&self, name: &str, stop: &Stop) -> Result<Value, ScriptError> {
-        let folder = self.folder();
-        run(&folder, &folder.root().join(name), 7, &self.limits, stop)
+        run(&self.script(name)?, &self.limits, stop)
     }
+
+    pub fn model(&self, name: &str) -> Result<Made, ScriptError> {
+        self.model_with(name, &Asked::default()).0
+    }
+
+    pub fn model_with(&self, name: &str, asked: &Asked) -> (Result<Made, ScriptError>, Files) {
+        let mut files = Files::default();
+        let script = match self.script(name) {
+            Ok(script) => script,
+            Err(error) => return (Err(error), files),
+        };
+        let made = model(&script, asked, &self.limits, &Stop::default(), &mut files);
+        (made, files)
+    }
+
+    /// As one that is named on the command line. Whoever names it says what is wrong with the path:
+    /// here as an error of a script, for the tests to read one kind of them.
+    fn script(&self, name: &str) -> Result<Runnable, ScriptError> {
+        let folder = self.folder();
+        let error = |error: FolderError| ScriptError {
+            kind: ScriptErrorKind::Unreadable,
+            file: name.into(),
+            line: None,
+            what: error.to_string(),
+        };
+        Runnable::named(&folder, &folder.root().join(name)).map_err(error)
+    }
+}
+
+/// A model of one script, whose `make` gives what is written.
+pub fn made(make: &str) -> Result<Made, ScriptError> {
+    let script = format!("return ka.model({{ version = 1, make = function(s)\n{make}\nend }})");
+    Project::new(&[("main.luau", &script)]).model("main.luau")
+}
+
+/// A part that holds what is written.
+pub fn holding(thing: &str) -> Result<Made, ScriptError> {
+    made(&format!("return ka.part('thing', {{ {thing} }})"))
 }
 
 pub fn value_of(script: &str) -> Result<Value, ScriptError> {

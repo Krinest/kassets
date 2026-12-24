@@ -886,3 +886,50 @@ fn the_same_numbers_give_the_same_bits() {
     }
     assert_eq!(hash, 0x5d8f_80c5_7062_2668, "it is now {hash:#018x}");
 }
+
+/// Nobody can stop the cut of an outline: the worst ones have to be short.
+#[test]
+fn an_outline_that_turns_in_on_itself_is_cut_at_once() {
+    const HALF: usize = 500;
+    let both = |one: &dyn Fn(f64) -> [f64; 2], other: &dyn Fn(f64) -> [f64; 2]| {
+        let there = (0..HALF).map(|at| one(at as f64));
+        let back = (0..HALF).rev().map(|at| other(at as f64));
+        let points = there.chain(back).map(|[x, z]| [x, 0.0, z]);
+        points.collect::<Vec<_>>()
+    };
+    let spiral = |at: f64, wide: f64| {
+        let turn = at * 0.12;
+        let (s, c) = turn.sin_cos();
+        [
+            (0.1 + 0.02 * turn + wide) * c,
+            (0.1 + 0.02 * turn + wide) * s,
+        ]
+    };
+    let tooth = |at: f64| if at % 2.0 == 0.0 { 0.0 } else { 0.05 };
+    for (name, outline) in [
+        (
+            "a comb",
+            both(&|at| [0.01 * at, 0.0], &|at| {
+                [0.01 * at, if at % 4.0 < 2.0 { 0.1 } else { 5.0 }]
+            }),
+        ),
+        (
+            "a spiral",
+            both(&|at| spiral(at, 0.0), &|at| spiral(at, 0.05)),
+        ),
+        // The point of each tooth is in the hollow in front of it: only the two ends can be cut.
+        (
+            "teeth in teeth",
+            both(&|at| [0.01 * at, tooth(at)], &|at| {
+                [0.01 * at, tooth(at) + 0.01]
+            }),
+        ),
+    ] {
+        let start = Instant::now();
+        let made = extruded(&outline, 0.01, 0.0, Detail::Fine, &mut Budget::default());
+        let took = start.elapsed();
+        println!("{name}: {took:?}");
+        assert_eq!(made.map(|_| ()), Ok(()), "{name}");
+        assert!(took.as_millis() < 1_000, "{name}: {took:?}");
+    }
+}

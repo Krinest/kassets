@@ -1,19 +1,21 @@
 # How a script is closed in
 
 A script in Luau may come with a project that somebody else made. `kassets-script` runs it and takes
-the plain values it gives back: texts, numbers, booleans, vectors, lists, tables under names. Whatever
-is written in it, it does that or it fails.
+[the model it gives back](scripts.md#in-the-code), or plain values: texts, numbers, booleans, vectors,
+lists, tables under names. Whatever is written in it, it does that or it fails.
 
-Nothing calls it yet but its tests. The functions that make shapes, and the names of what a person sees
-of all this, come with [#55](https://github.com/Krinest/kassets/issues/55).
+It takes a `Runnable`, which only [the check of the trusted projects](scripts.md#the-list-of-the-trusted-projects)
+gives. Nothing calls it yet but its tests.
 
 ## What bounds it
 
 | What | Limit |
 |---|---|
-| Time, all the scripts it asks for included | 10 seconds, a limit the caller sets |
+| Time, all the scripts it asks for included | 5 seconds, a limit the caller sets |
 | Memory of its values | 256 MiB, a limit the caller sets |
-| Texts it gives back | The same again |
+| Shapes | 2,000,000 triangles and 1 GiB, limits the caller sets, counted before each is made and never given back. The parts, the materials and the settings are counted there too |
+| Triangles that a model shows | 2,000,000. A part that is there twice counts twice |
+| Texts it gives back | The same as its values |
 | Values it gives back | 2,000,000, and 100 tables inside each other. A table counts each time it is met |
 | One script | 1 MiB. The reader of Luau takes some hundred times that, by estimate, which is not counted |
 | Scripts asked for | 100 |
@@ -23,12 +25,17 @@ of all this, come with [#55](https://github.com/Krinest/kassets/issues/55).
 ## The doors
 
 What a script finds is a list in `given.rs`, of names: what a new version of Luau brings stays closed
-until it is written there. Each line has its test, in `tests/doors.rs` or `tests/running.rs`.
+until it is written there. Each line has its test, in `tests/doors.rs`, `tests/running.rs` or `tests/hostile.rs`.
 
 | Door | |
 |---|---|
 | Files, network, processes | Luau has none. `require` is the only function that reads, and it reads scripts |
 | `require` | Through the same `Folder` as the files of a model: not by `..`, an absolute path, an address or a link. Each script is read once, and a circle is an error |
+| The textures of a material | Through the same `Folder` too. Their names are looked for, and nothing in them is read but whether Git LFS brought them |
+| `ka`, and what it gives | Read-only. The metatables are not shown |
+| Options and lists given to `ka` | Plain ones: a metatable is refused, and nothing of the script runs while they are read |
+| The function given to `:warp` | The stop is looked for at each point. It cannot yield, nor make anything |
+| Parts that hold each other twice, 60 times over | Counted as they are made |
 | The clock: `os` | Not given |
 | `debug`, `getfenv`, `setfenv`, `_G`, `newproxy`, `collectgarbage`, `gcinfo`, `print` | Not given |
 | Code made while it runs: `loadstring` | Not given |
@@ -57,6 +64,7 @@ What lies between two of these is not interrupted:
 - **Lines without a call nor a loop.** `t = s .. s` on a long text, on each line of a script of 1 MiB,
   lasts for some twenty minutes, by estimate: 20,000 of them took more than three.
 - **The reading of the script**, bounded by its size.
+- **One shape**, bounded by its triangles.
 
 So a script has a thread of its own, and whoever runs it is always answered. Two seconds after a stop
 that is not seen, the thread is left to itself: it ends with its work, or with the program. While two of
@@ -71,7 +79,7 @@ would be a fault in Kassets: the [fuzzing](hostile-files.md#fuzzing) looks for o
 | | |
 |---|---|
 | Maths | `sin`, `^`, `log`… are those of the `libm` crate, in the compiler of Luau as in its machine: the last digit of the system's changes with its version and with the processor. `.cargo/config.toml` builds Luau so, and the crate does not build without it |
-| Random numbers | They start from a number that is given. `math.randomseed` is not |
+| Random numbers | They always start from the same number. `math.randomseed` is not given |
 | The order of a table | The same for keys that are texts, numbers, booleans or vectors |
 | `tostring` of a table or a function | `table`, `function`: without its address |
 | Time | A slow machine may refuse what another one runs: that is an error, never another value |
