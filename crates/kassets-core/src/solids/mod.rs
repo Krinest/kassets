@@ -133,8 +133,10 @@ pub struct Solid {
 
 impl Solid {
     fn new(skin: skin::Skin) -> Result<Self, Refusal> {
-        let _ = skin;
-        Err(Refusal::new("no shape is made yet"))
+        Ok(Self {
+            geometry: Arc::new(skin.dress()?),
+            place: Place::HERE,
+        })
     }
 
     pub fn moved(&self, by: [f64; 3]) -> Result<Self, Refusal> {
