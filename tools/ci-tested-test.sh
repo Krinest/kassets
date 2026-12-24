@@ -12,6 +12,8 @@ cat >"$tmp/bin/gh" <<'GH'
 case "$2" in
   */check-runs*) file=checks ;;
   */actions/caches*) file=caches ;;
+  # GitHub would take a name for the one of the main branch.
+  */commits/HEAD/*) exit 1 ;;
   */pulls) file=pulls ;;
   */commits/*/statuses) file=${2%/statuses}; file=status-${file##*/} ;;
 esac
@@ -47,7 +49,7 @@ usual() {
 failed=0
 expect() { # <none|all> <scenario> [scope] [head]
   local got
-  got=$("$here/ci-tested.sh" "${3:-all}" "$before" "${4:-$head}" 2>"$tmp/why") || got="failed"
+  got=$("$here/ci-tested.sh" "${3:-all}" "$before" "${4:-HEAD}" 2>"$tmp/why") || got="failed"
   if [ "$got" = "$1" ]; then echo "ok   $2"; else echo "FAIL $2: $got, $(cat "$tmp/why")"; failed=1; fi
 }
 

@@ -5,7 +5,7 @@
 # standard output, its reason to the error output. Whatever is not known for sure is tested.
 # In the environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_REF, GITHUB_RUN_ATTEMPT.
 set -euo pipefail
-scope=$1 before=$2 head=$3
+scope=$1 before=$2 head=$(git rev-parse "$3^{commit}")
 repository=repos/$GITHUB_REPOSITORY
 answer() { echo "$2" >&2; echo "$1"; exit; }
 
