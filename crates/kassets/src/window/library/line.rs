@@ -1,11 +1,12 @@
 //! The line over the view: the name, the folder and the category of what is chosen, or how many
-//! are. It is where the category is changed, in the library and in the tab of a model.
+//! are. It is where the category and the star are changed, in the library and in the tab of a model.
 
 use std::path::Path;
 
 use gpui_design_system::color::mix;
 use gpui_design_system::{
-    CutText, Select, Toast, Type, changed, enter, palette, presence_of, pressable, toast,
+    Button, CutText, Icon, Select, Toast, Type, changed, enter, palette, presence_of, pressable,
+    toast,
 };
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, ElementId, FontWeight, InteractiveElement, IntoElement,
@@ -42,6 +43,16 @@ impl Library {
         }
     }
 
+    /// All of them become favourites, or no longer are when they all were. Also those that the list
+    /// does not show: it is said here what they are. Whether there is one.
+    pub(super) fn turn_star(&mut self, cx: &mut Context<Self>) -> bool {
+        let models = self.on_line();
+        let is_there = !models.is_empty();
+        let are_favourites = !self.rows.are_favourites(&models);
+        self.favour(models, are_favourites, cx);
+        is_there
+    }
+
     pub(super) fn line(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = palette(cx);
         let models = self.on_line();
@@ -63,6 +74,18 @@ impl Library {
             true => None,
             false => self.category(&models, cx),
         };
+        let star = (!models.is_empty()).then(|| {
+            let is_on = self.rows.are_favourites(&models);
+            let glyph = if is_on { "star-fill" } else { "star" };
+            Button::choice("favourite", "Favourite", is_on)
+                .ghost()
+                .icon_only(true)
+                .leading(Icon::Lucide(glyph))
+                .tooltip("Favourite (F)")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.turn_star(cx);
+                }))
+        });
         div()
             .flex_none()
             .h(px(HEIGHT))
@@ -86,6 +109,7 @@ impl Library {
                     .child(self.folder_line(one, cx)),
             )
             .children(category)
+            .children(star)
     }
 
     /// The folder of a model. A click copies its path.

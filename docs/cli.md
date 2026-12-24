@@ -133,7 +133,7 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--view <name>` | `three-quarters` (default), `front`, `back`, `left`, `right`, `top`: the whole model from that side. `eye-level`: from the eyes of someone |
 | `--eye-height <m>`, `--distance <m>`, `--fov <degrees>` | With `--view eye-level`: the eyes above the ground (1.6), the model that far on the ground (3), the field of view from bottom to top (60) |
 | `--camera <json or file>` | The exact camera, instead of `--view`: the `camera` object that `--json` gives, or a file that holds it |
-| `--trial` | With the changes tried on the model in the window, as they are [kept](changes.md#where-a-trial-is-kept). The tint, the roughness, the metal and what is hidden are drawn, not yet the textures nor the layers. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
+| `--trial` | With the changes tried on the model in the window, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal and what is hidden are drawn, not yet the layers. A texture that cannot be read is a finding, and what it is put on is drawn as the model says. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
 | `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close |
 | `--grid` | Lines on the ground every 10 cm |
@@ -160,10 +160,14 @@ be installed.
 `--check` only says what would be installed. `--version <X>` goes to that version. Going to a lower
 version is asked for in a terminal; elsewhere, and under `--json`, it needs `--yes`.
 
-It is the only command that uses the network, through [`gh`](https://cli.github.com), signed in
-while the repository is private. The file that runs is replaced, by one rename, once the sum of the
-archive is right and the new binary started and said its version. `ka` stays a link to it. A build
-that was not published, or one in a folder that cannot be written, is not replaced.
+It is the only command that uses the network. It asks GitHub through `curl`, without an account and
+over https only; it sends no token, even when there is one. The proxy and the other settings of
+`curl` (`~/.curlrc`, `https_proxy`) hold. GitHub answers 60 questions an hour to one address: an
+update takes one, two past a hundred releases, and when they are used up it says how long to wait.
+
+The file that runs is replaced, by one rename, once the sum of the archive is right and the new
+binary started and said its version. `ka` stays a link to it. A build that was not published, or one
+in a folder that cannot be written, is not replaced.
 
 ## Exit codes
 
@@ -209,7 +213,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings`; of `categories`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `message` | A sentence |

@@ -61,8 +61,8 @@ All can be left out: what is absent is left to a wider place, and then to the mo
 
 | Setting | Value |
 |---|---|
-| `texture` | The pictures that take the place of all those of the material: see below |
-| `pattern` | How long the pattern of the texture is, in metres, from 0.001 to 1000, to the millimetre. It is said apart from the texture, and stays when another one is put in its place |
+| `texture` | Pictures that take the place of those of the material, but for its opacity and what it emits: see [below](#a-texture) |
+| `pattern` | How long the pattern of the texture is, in metres, from 0.001 to 1000, to the millimetre: see [below](#the-length-of-a-pattern). It is said apart from the texture, and stays when another one is put in its place |
 | `tint` | A colour as it is seen, `#rrggbb` in sRGB. It takes the place of the colour of the material, and keeps the pattern of its picture: see [below](#a-tint) |
 | `roughness`, `metallic` | From 0 to 1, to the thousandth. It takes the place of the number of the material and of its picture: the whole of the material has this one |
 | `hidden` | `true`. `false` says nothing |
@@ -85,6 +85,7 @@ says.
 - **In a picture that holds several materials side by side**, the average is still that of the whole
   picture: a part that wears a light corner of it is lighter than the tint, and one that wears a dark
   corner is darker.
+- Under a texture, the picture is the one of that texture, and so is its average.
 
 Glass takes the colour of its tint, and stays glass whatever its metal is set to. The opacity, the holes
 and what a material emits are not changed by these settings.
@@ -107,6 +108,45 @@ read from that one.
   the texture is not changed. The others are worn.
 
 How the files that go together are told: [`textures.md`](textures.md#the-files-that-go-together).
+
+What is drawn of it:
+
+- **Its colour, its normals, its roughness, its metal and its occlusion** take the place of those of the
+  material, with what the material multiplied them by. A `roughness` or a `metallic` that is set still
+  wins over its picture.
+- **What it has no picture for stays as the model says**: the colour, the roughness, the metal, each
+  with its own picture. The bumps and the occlusion of the model leave all the same: they were made
+  for the pictures that are gone. Glass keeps its own metal.
+- **The opacity of the model stays**, with its own coordinates: it cuts the shape, and a leaf stays a
+  leaf. So does what the material emits.
+- `height`, `emissive` and `opacity` are kept with the texture, and not drawn. The layers are not
+  drawn yet either.
+- **If one of the pictures that are drawn cannot be read, none is worn**: the part is as it was opened,
+  and the file is said.
+
+### The length of a pattern
+
+**With a `pattern`, the picture is that long on the part**, whatever tool made the model:
+
+1. **Along the texture coordinates of the model, when they are even**: a metre of the part is as much
+   of them, within a quarter and in every direction, on at least half of the surface. Their length is
+   measured once, when the model is read.
+2. **Along the three axes of the part, otherwise**: when it has no coordinates, when they are all at one
+   point, as those of a palette are, or when they are stretched. Each side gets the picture from the
+   axis it faces, upright. A side that faces two of them almost as much, from 37 to 53 degrees, gets
+   both, mixed.
+
+**Without a `pattern`**, the picture is laid with the coordinates of the model as they are. On a part that
+has none, it is a metre long.
+
+Why the coordinates come first: whoever made them laid the picture along the part. On the legs of the
+demo chair, which go out as a star, a wood follows each leg with its coordinates, and goes across most
+of them along the axes. Why not always: a length measured on coordinates that are stretched is right
+nowhere. The three axes are right on any shape, for the price of the direction of the grain and of a
+soft seam where a shape turns.
+
+What this costs: a part whose coordinates are even on a little more than half of its surface has a
+wrong length on the rest of it, and two parts of one model may be laid in two ways.
 
 ## The layers
 

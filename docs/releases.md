@@ -23,7 +23,9 @@ when the version being prepared reaches `main`, `next` gives its betas. A channe
 says so and changes nothing. A draft is never given.
 
 `ka update` ([command line](cli.md)) and `tools/install.sh` follow the same rule, tested on the
-cases of `tools/channel-cases.txt`.
+cases of `tools/channel-cases.txt`. Both ask GitHub without an account, through `curl`, and read a
+hundred releases at a time, a thousand at most. The files of a release keep their names: the versions
+already installed look for them.
 
 ## Accepting a version
 

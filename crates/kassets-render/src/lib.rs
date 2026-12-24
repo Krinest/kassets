@@ -9,7 +9,8 @@
 //! 3. [`Renderer::draw`] draws a [`Request`] of it, in a texture given by the caller. Turning the
 //!    camera costs only this one.
 //!
-//! [`Scene::wear`] puts the changes of the model on a scene, for the price of some numbers.
+//! [`Scene::wear`] puts the changes of the model on a scene, for the price of some numbers. A
+//! [`Wardrobe`] does the same with their textures, which it reads in the background.
 //!
 //! A window draws with [`Renderer::follow`], which also takes an [`Outline`], and asks what is under
 //! its pointer with [`Renderer::ask`].
@@ -37,6 +38,7 @@ mod sending;
 mod shot;
 mod studio;
 pub mod thumbnails;
+mod wardrobe;
 mod wearing;
 
 pub use camera::{Camera, FIELD_OF_VIEW, View};
@@ -54,3 +56,4 @@ pub use request::{Background, Filter, Light, Request};
 pub use scene::Scene;
 pub use shot::{EyeLevel, LONGEST_SIDE, SIDE, Viewpoint};
 pub use thumbnails::{Thumbnail, Thumbnails};
+pub use wardrobe::{Dressed, Wardrobe, Wrong};

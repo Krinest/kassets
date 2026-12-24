@@ -27,7 +27,16 @@ pub const HEIGHT: f32 = 46.0;
 
 gpui_kit::assets::icon_assets!(
     Lucide,
-    [Sun, Focus, Box, Clapperboard, LayoutGrid, LayoutList]
+    [
+        Sun,
+        Focus,
+        Box,
+        Clapperboard,
+        LayoutGrid,
+        LayoutList,
+        Star,
+        StarFill
+    ]
 );
 
 /// How wide the view is for the views to stand side by side, and for the numbers of the eye level to

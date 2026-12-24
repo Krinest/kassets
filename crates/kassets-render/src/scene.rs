@@ -1,5 +1,8 @@
 //! A model on the graphics card.
 
+use std::sync::Arc;
+
+use kassets_core::changes::Worn;
 use kassets_core::glam::Vec3;
 use kassets_core::model::Wrap;
 use kassets_core::{Finding, FindingKind};
@@ -9,10 +12,12 @@ use crate::camera;
 use crate::gpu::with_memory;
 use crate::lighting::{self, Lighting};
 use crate::offscreen::extent;
+use crate::pipelines::Layouts;
 use crate::pixels::{Kind, Pixels};
-use crate::prepared::{LookKind, PLACE_FLOATS, Prepared, ROLES};
+use crate::prepared::{Coordinates, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES};
 use crate::renderer::Common;
 use crate::sending::{Steps, Stop, wait};
+use crate::wardrobe::{Dressed, Outfit};
 use crate::wearing::{Change, Changed};
 use crate::{Error, PieceKey};
 
@@ -26,6 +31,10 @@ pub struct Scene {
     pub(crate) pieces: Vec<Piece>,
     pub(crate) shapes: Vec<Option<Shape>>,
     pub(crate) materials: Vec<Material>,
+    /// Those of the model.
+    pub(crate) pictures: Vec<wgpu::TextureView>,
+    /// What came of its textures the last time, and of which arrivals. None when they changed since.
+    pub(crate) dressed: Option<(u64, Dressed)>,
     /// Where each piece is, in the same order.
     pub(crate) places: wgpu::Buffer,
     /// What each of them has in place of what its material says.
@@ -53,6 +62,10 @@ pub(crate) struct Piece {
     pub corners: [Vec3; 8],
     pub center: Vec3,
     pub mirrored: bool,
+    pub coordinates: Coordinates,
+    /// The texture it should wear, and the one it is drawn with until that one is there.
+    pub asked: Option<Worn>,
+    pub worn: Option<Arc<Outfit>>,
     /// Then nothing of it is there, neither its shadow nor a place to click.
     pub is_hidden: bool,
 }
@@ -65,6 +78,8 @@ pub(crate) struct Shape {
 
 pub(crate) struct Material {
     pub values: wgpu::BindGroup,
+    /// What it was made from.
+    pub look: Look,
     pub kind: LookKind,
     pub double_sided: bool,
 }
@@ -97,7 +112,7 @@ impl Samplers {
         Self(pairs.map(sampler).collect())
     }
 
-    fn get(&self, wrap: [Wrap; 2]) -> &wgpu::Sampler {
+    pub fn get(&self, wrap: [Wrap; 2]) -> &wgpu::Sampler {
         let [u, v] = wrap.map(|wrap| match wrap {
             Wrap::Repeat => 0,
             Wrap::Mirror => 1,
@@ -150,35 +165,20 @@ impl Scene {
                     pixels.width, pixels.height
                 )));
             }
-            let texture = with_memory(device, || texture(device, pixels, first))?;
-            for (level, bytes) in (0_u32..).zip(&pixels.levels[first..]) {
-                let size = pixels.size(first + level as usize);
-                steps.level(&texture, level, size, bytes)?;
-                memory += bytes.len() as u64;
-            }
-            pictures.push(texture.create_view(&Default::default()));
+            let (picture, bytes) = send(device, &mut steps, pixels, first)?;
+            memory += bytes;
+            pictures.push(picture);
         }
         let materials = with_memory(device, || {
             let looks = prepared.materials.iter();
             looks
                 .map(|look| {
-                    let values = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("material"),
-                        contents: bytemuck::bytes_of(&look.values),
-                        usage: wgpu::BufferUsages::UNIFORM,
-                    });
-                    let mut resources = vec![values.as_entire_binding()];
-                    for (picture, _) in &look.pictures {
-                        let view = &pictures[*picture];
-                        resources.push(wgpu::BindingResource::TextureView(view));
-                    }
-                    for (_, wrap) in &look.pictures {
-                        let sampler = samplers.get(*wrap);
-                        resources.push(wgpu::BindingResource::Sampler(sampler));
-                    }
-                    debug_assert_eq!(resources.len(), 1 + 2 * ROLES);
+                    let own = look.pictures.each_ref();
+                    let maps =
+                        own.map(|(picture, wrap)| (&pictures[*picture], samplers.get(*wrap)));
                     Material {
-                        values: bind(device, "material", &layouts.material, resources),
+                        values: material(device, layouts, &look.values, maps),
+                        look: look.clone(),
                         kind: look.kind,
                         double_sided: look.double_sided,
                     }
@@ -224,6 +224,9 @@ impl Scene {
             corners: piece.corners,
             center: piece.center,
             mirrored: prepared.places[piece.key.part][15] < 0.0,
+            coordinates: piece.coordinates,
+            asked: None,
+            worn: None,
             is_hidden: false,
         });
         let (center, radius, ground) = match &prepared.bounds {
@@ -239,6 +242,8 @@ impl Scene {
             pieces: pieces.collect(),
             shapes,
             materials,
+            pictures,
+            dressed: None,
             places,
             changed: Changed::new(buffer, changes),
             center,
@@ -315,6 +320,41 @@ pub(crate) fn bind(
         layout,
         entries: &entries,
     })
+}
+
+/// The numbers of a material and its pictures, in the order of the shader.
+pub(crate) fn material(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    values: &LookValues,
+    maps: [(&wgpu::TextureView, &wgpu::Sampler); ROLES],
+) -> wgpu::BindGroup {
+    let values = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("material"),
+        contents: bytemuck::bytes_of(values),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let mut resources = vec![values.as_entire_binding()];
+    resources.extend(maps.map(|(view, _)| wgpu::BindingResource::TextureView(view)));
+    resources.extend(maps.map(|(_, sampler)| wgpu::BindingResource::Sampler(sampler)));
+    bind(device, "material", &layouts.material, resources)
+}
+
+/// Sends a picture from its level `first` on. Gives how many bytes it takes too.
+pub(crate) fn send(
+    device: &wgpu::Device,
+    steps: &mut Steps,
+    pixels: &Pixels,
+    first: usize,
+) -> Result<(wgpu::TextureView, u64), Stop> {
+    let texture = with_memory(device, || texture(device, pixels, first))?;
+    let mut memory = 0;
+    for (level, bytes) in (0_u32..).zip(&pixels.levels[first..]) {
+        let size = pixels.size(first + level as usize);
+        steps.level(&texture, level, size, bytes)?;
+        memory += bytes.len() as u64;
+    }
+    Ok((texture.create_view(&Default::default()), memory))
 }
 
 /// The room for a picture from its level `first` on.

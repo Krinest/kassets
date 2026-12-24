@@ -352,20 +352,25 @@ impl Folder {
 
     /// The bytes of a file of the folder, if it has no more than `most`.
     pub fn read(&self, path: &Path, most: u64) -> Result<Vec<u8>, FolderError> {
-        let file = File::open(self.locate(path)?)?;
-        let size = file.metadata()?.len();
-        if size > most {
-            return Err(FolderError::TooLarge { size, most });
-        }
-        let mut bytes = Vec::new();
-        // Asked for in one piece: a machine that does not have it says so, and is not stopped.
-        let size = usize::try_from(size).unwrap_or(usize::MAX);
-        let room = bytes.try_reserve_exact(size);
-        room.map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
-        // The file may grow while it is read.
-        file.take(most).read_to_end(&mut bytes)?;
-        Ok(bytes)
+        read_at_most(&self.locate(path)?, most)
     }
+}
+
+/// The bytes of a file that was located, if it has no more than `most`.
+pub(crate) fn read_at_most(real: &Path, most: u64) -> Result<Vec<u8>, FolderError> {
+    let file = File::open(real)?;
+    let size = file.metadata()?.len();
+    if size > most {
+        return Err(FolderError::TooLarge { size, most });
+    }
+    let mut bytes = Vec::new();
+    // Asked for in one piece: a machine that does not have it says so, and is not stopped.
+    let size = usize::try_from(size).unwrap_or(usize::MAX);
+    let room = bytes.try_reserve_exact(size);
+    room.map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    // The file may grow while it is read.
+    file.take(most).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// A folder that is not entered.
