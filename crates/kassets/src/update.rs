@@ -1,14 +1,14 @@
-//! `ka update`: the only command that uses the network, through `gh` while the repository is
-//! private (`docs/releases.md`).
+//! `ka update`: the only command that uses the network, through `curl` and without an account
+//! (`docs/releases.md`).
 
 mod version;
 
 use std::cmp::Reverse;
-use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use kassets_core::settings::{Channel, Settings};
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,14 @@ use crate::output::{self, Code, Failure, shown};
 use version::{Version, choose};
 
 const REPOSITORY: &str = "Krinest/kassets";
+/// The releases of one page, the most that GitHub gives, and the pages that are read at most.
+/// Without an account, GitHub answers 60 questions an hour to an address that many may share.
+const PAGE: usize = 100;
+const MOST_PAGES: usize = 10;
+/// In bytes: nothing longer is downloaded.
+const MOST_LIST: u64 = 16 << 20;
+const MOST_SUM: u64 = 4 << 10;
+const MOST_ARCHIVE: u64 = 256 << 20;
 /// How many subjects of what changed are said.
 const MOST_CHANGES: usize = 12;
 
@@ -210,26 +218,30 @@ fn update(options: &Options, world: World) -> Result<Update, Failure> {
 }
 
 /// The releases that can be installed: published, and named as a version.
-fn releases(gh: &Path) -> Result<Vec<Release>, Failure> {
+fn releases(curl: &Path) -> Result<Vec<Release>, Failure> {
     #[derive(Deserialize)]
     struct Listed {
         tag_name: String,
         draft: bool,
         body: Option<String>,
     }
-    let path = format!("repos/{REPOSITORY}/releases?per_page=100");
-    let listed = run_gh(
-        gh,
-        &["api".into(), path.into()],
-        "the releases cannot be read",
-    )?;
-    let listed: Vec<Listed> = serde_json::from_slice(&listed.stdout).map_err(|error| {
-        let what = format!("the releases cannot be read: {error}");
-        Failure::of_kind(Code::ModelErrors, "gh", None, what)
-    })?;
+    let doing = "the releases cannot be read";
+    let mut all = Vec::new();
+    for page in 1..=MOST_PAGES {
+        let url = format!(
+            "https://api.github.com/repos/{REPOSITORY}/releases?per_page={PAGE}&page={page}"
+        );
+        let listed = fetch(curl, &url, MOST_LIST, None, doing)?;
+        let listed: Vec<Listed> = serde_json::from_slice(&listed)
+            .map_err(|error| not_given(format!("{doing}: {error}")))?;
+        let last = listed.len() < PAGE;
+        all.extend(listed);
+        if last {
+            break;
+        }
+    }
     Ok(parsed(
-        listed
-            .into_iter()
+        all.into_iter()
             .filter(|release| !release.draft)
             .map(|release| (release.tag_name, release.body.unwrap_or_default())),
     ))
@@ -274,27 +286,96 @@ fn changes(
     (subjects, more)
 }
 
-/// `gh`, with its arguments apart: no shell reads them.
-fn run_gh(gh: &Path, args: &[OsString], doing: &str) -> Result<Output, Failure> {
-    let failed = |what: String| Failure::of_kind(Code::ModelErrors, "gh", None, what);
-    let output = Command::new(gh).args(args).output().map_err(|error| {
-        failed(match error.kind() {
-            io::ErrorKind::NotFound => {
-                "gh is needed: install it from https://cli.github.com, then run `gh auth login`"
-                    .into()
-            }
-            _ => format!("gh does not start: {error}"),
+/// The kind keeps the word it had when `gh` was what asked GitHub.
+fn not_given(what: String) -> Failure {
+    Failure::of_kind(Code::ModelErrors, "gh", None, what)
+}
+
+/// What GitHub gives at `url`, or nothing when it is written in the file `to`. No token is sent,
+/// even when there is one: the result is the same for everybody.
+fn fetch(
+    curl: &Path,
+    url: &str,
+    most: u64,
+    to: Option<&Path>,
+    doing: &str,
+) -> Result<Vec<u8>, Failure> {
+    let mut command = Command::new(curl);
+    command
+        .args(["--silent", "--show-error", "--fail", "--location"])
+        .args(["--proto", "=https", "--proto-redir", "=https"])
+        .args(["--max-redirs", "5", "--connect-timeout", "15"])
+        // Under 1 kB/s for 30 seconds, it stops.
+        .args(["--speed-limit", "1000", "--speed-time", "30"])
+        .args(["--max-filesize", &most.to_string()])
+        // On the standard output, before what is asked.
+        .args(["--dump-header", "-"]);
+    if let Some(to) = to {
+        command.arg("--output").arg(to);
+    }
+    let output = command.arg(url).output().map_err(|error| {
+        not_given(match error.kind() {
+            io::ErrorKind::NotFound => "curl is needed: install it, then try again".into(),
+            _ => format!("curl does not start: {error}"),
         })
     })?;
+    let (headers, body) = answer(&output.stdout);
     if output.status.success() {
-        return Ok(output);
+        return Ok(body.to_vec());
+    }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    if let Some(minutes) = minutes_to_wait(&headers, now.unwrap_or_default().as_secs()) {
+        let s = if minutes == 1 { "" } else { "s" };
+        return Err(not_given(format!(
+            "{doing}: GitHub was asked too many questions from this address, try again in {minutes} minute{s}"
+        )));
     }
     let said = String::from_utf8_lossy(&output.stderr);
     let said = said.lines().find(|line| !line.trim().is_empty());
-    Err(failed(format!(
-        "{doing}: {}. Is gh signed in with an account that can read {REPOSITORY} (`gh auth login`)?",
-        said.unwrap_or("gh failed").trim_end_matches('.')
-    )))
+    let said = said.unwrap_or("curl failed");
+    Err(not_given(match output.status.code() {
+        // No address, no connection, too slow, or cut.
+        Some(5 | 6 | 7 | 28 | 35 | 52 | 56) => {
+            format!("{doing}: GitHub cannot be reached ({said})")
+        }
+        _ => format!("{doing}: {said}"),
+    }))
+}
+
+/// The headers of the last answer, and what follows them: a proxy and a redirection answer first.
+fn answer(output: &[u8]) -> (String, &[u8]) {
+    let (mut headers, mut rest) = (&[][..], output);
+    while rest.starts_with(b"HTTP/") {
+        let Some(end) = rest.windows(4).position(|four| four == b"\r\n\r\n") else {
+            break;
+        };
+        (headers, rest) = (&rest[..end], &rest[end + 4..]);
+    }
+    (String::from_utf8_lossy(headers).into_owned(), rest)
+}
+
+/// When GitHub refuses because it was asked too much, how long it says to wait. `tools/install.sh`
+/// holds the same rule.
+fn minutes_to_wait(headers: &str, now: u64) -> Option<u64> {
+    let status = headers.split_whitespace().nth(1)?;
+    if !matches!(status, "403" | "429") {
+        return None;
+    }
+    let number = |wanted: &str| {
+        headers.lines().find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            let found = name.eq_ignore_ascii_case(wanted);
+            found.then(|| value.trim().parse::<u64>().ok()).flatten()
+        })
+    };
+    let seconds = match (number("retry-after"), number("x-ratelimit-remaining")) {
+        (Some(seconds), _) => seconds,
+        // The count starts again each hour: more would come from a clock that is wrong.
+        (None, Some(0)) => number("x-ratelimit-reset")?.saturating_sub(now).min(3600),
+        _ if status == "429" => 60,
+        _ => return None,
+    };
+    Some(seconds.div_ceil(60).max(1))
 }
 
 /// A folder beside the file to replace, removed whatever happens.
@@ -323,7 +404,7 @@ impl Drop for Staging {
 
 /// Puts `version` in the place of `file`, in one step, once it is checked. A window that is open
 /// keeps the file it was started from.
-fn install(gh: &Path, file: &Path, version: Version) -> Result<(), Failure> {
+fn install(curl: &Path, file: &Path, version: Version) -> Result<(), Failure> {
     let unwritable = |path: &Path, error: io::Error| {
         let what = format!("it cannot be replaced, so nothing is changed: {error}");
         Failure::of_kind(Code::ModelErrors, "not_writable", Some(path), what)
@@ -335,22 +416,12 @@ fn install(gh: &Path, file: &Path, version: Version) -> Result<(), Failure> {
 
     let archive = format!("kassets-{version}-x86_64-linux.tar.gz");
     let sum = format!("{archive}.sha256");
-    let tag = format!("v{version}");
-    let args: [&OsStr; 11] = [
-        "release".as_ref(),
-        "download".as_ref(),
-        tag.as_ref(),
-        "-R".as_ref(),
-        REPOSITORY.as_ref(),
-        "-D".as_ref(),
-        staged.as_ref(),
-        "-p".as_ref(),
-        archive.as_ref(),
-        "-p".as_ref(),
-        sum.as_ref(),
-    ];
+    let from = format!("https://github.com/{REPOSITORY}/releases/download/v{version}");
     let doing = format!("{version} cannot be downloaded");
-    run_gh(gh, &args.map(OsString::from), &doing)?;
+    for (name, most) in [(&sum, MOST_SUM), (&archive, MOST_ARCHIVE)] {
+        let to = staged.join(name);
+        fetch(curl, &format!("{from}/{name}"), most, Some(&to), &doing)?;
+    }
 
     let damaged = |what: &str| {
         let what = format!("{version} {what}: nothing is changed");
