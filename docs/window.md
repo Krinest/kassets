@@ -315,6 +315,12 @@ The camera never goes under the ground, which is at the lowest point of the mode
 A part is an object of the model, or one of the materials of an object. An object that holds nothing
 and has one material is one part with it.
 
+The first row is the whole model: `Whole model`, with its name beside, in the list and under it. When
+the model has a single object at its root, that object has no row, for it is the whole model under
+another name: what it holds, its materials too, comes right under the first row. What a trial or a
+variant says of that object is still drawn, the whole model shows it and gives it back, and the
+command line names the object as before.
+
 | | Mouse | Keys |
 |---|---|---|
 | Choose a part | Click on it, or on its row | P, then ↑ ↓, Home, End |

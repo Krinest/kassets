@@ -821,6 +821,10 @@ def glides(binary, folder, home, environment, mouse, theme=""):
         turn("tab-1100", 1100, 700, 0)
         screen(environment, WIDTH, HEIGHT, 1)
         turn("tab", WIDTH, HEIGHT, 0)
+        # The list from its top: the whole model, with no second row of its name.
+        window.key("p")
+        window.key("Home")
+        window.shot(f"glide-whole{theme}")
 
 
 def history(binary, folder, home, environment, mouse, theme=""):

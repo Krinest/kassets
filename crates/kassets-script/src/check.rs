@@ -302,11 +302,10 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
                 Taken::Numbers(vec![within(number, *unit, *min, *max, what)?])
             } else {
                 let list = value.as_table().ok_or_else(wrong)?;
-                let count = length_of(list, what, bench)?;
+                let count = length_of(list, what, bench, |count| bench.read_points(count, what))?;
                 if count == 0 {
                     return Err(Said::failed(format!("{what} is an empty list")));
                 }
-                bench.read_points(count, what)?;
                 let mut numbers = Vec::with_capacity(count);
                 for at in 1..=count {
                     if at % AT_ONCE == 0 {
@@ -375,8 +374,7 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
         }
         Kind::Rings => {
             let list = value.as_table().ok_or_else(wrong)?;
-            let count = length_of(list, what, bench)?;
-            bench.read_points(count, what)?;
+            let count = length_of(list, what, bench, |count| bench.read_points(count, what))?;
             let mut rings: Vec<Vec<_>> = Vec::with_capacity(count);
             let mut points = 0;
             for at in 1..=count {
@@ -425,12 +423,13 @@ pub fn each_of<T>(
     bench: &Bench,
     mut each: impl FnMut(usize, Value) -> Result<T, Said>,
 ) -> Result<Vec<T>, Said> {
-    let count = length_of(list, what, bench)?;
-    if count > most {
-        let what = format!("{what} has {count} things: {most} at most");
-        return Err(Said::failed(what));
-    }
-    bench.keep(count.saturating_mul(size_of::<T>()))?;
+    let count = length_of(list, what, bench, |count| {
+        if count > most {
+            let what = format!("{what} has {count} things: {most} at most");
+            return Err(Said::failed(what));
+        }
+        bench.keep(count.saturating_mul(size_of::<T>()))
+    })?;
     let mut all = Vec::with_capacity(count);
     for at in 1..=count {
         if at % AT_ONCE == 0 {
@@ -449,8 +448,7 @@ fn points_of(
     what: &str,
     bench: &Bench,
 ) -> Result<Vec<[f64; 4]>, Said> {
-    let count = length_of(list, what, bench)?;
-    bench.read_points(count, what)?;
+    let count = length_of(list, what, bench, |count| bench.read_points(count, what))?;
     let mut points = Vec::with_capacity(count);
     for at in 1..=count {
         if at % AT_ONCE == 0 {
@@ -498,10 +496,17 @@ fn item(list: &Table, at: usize) -> Result<Value, Said> {
 }
 
 /// How many things a list holds. One that also holds something by a name is no list: what is under
-/// that name would be lost in silence.
-fn length_of(list: &Table, what: &str, bench: &Bench) -> Result<usize, Said> {
+/// that name would be lost in silence. `is_allowed` refuses a length before the things are looked at:
+/// ten million of them take seconds.
+fn length_of(
+    list: &Table,
+    what: &str,
+    bench: &Bench,
+    is_allowed: impl FnOnce(usize) -> Result<(), Said>,
+) -> Result<usize, Said> {
     is_plain(list, what)?;
     let count = list.raw_len();
+    is_allowed(count)?;
     for (seen, pair) in list.pairs::<Value, Value>().enumerate() {
         if seen % AT_ONCE == 0 {
             bench.go_on()?;

@@ -315,7 +315,7 @@ pub fn sentence(what: &str) -> String {
     whole
 }
 
-/// The page, over the whole of the picture. Its words are selected to be copied.
+/// The page, over the whole of the picture.
 pub fn page(page: &Page, cx: &mut Context<ModelView>) -> impl IntoElement {
     let (glyph, button) = match &page.act {
         Act::Again => {
@@ -337,13 +337,17 @@ pub fn page(page: &Page, cx: &mut Context<ModelView>) -> impl IntoElement {
             (Icon::Lucide("code"), run)
         }
     };
-    div().absolute().inset_0().bg(palette(cx).bg).child(
-        EmptyState::new("not-shown", glyph, page.title.clone())
-            .line(page.file.clone())
-            .line(page.why.clone())
-            .selectable()
-            .action(button),
-    )
+    let said = EmptyState::new("not-shown", glyph, page.title.clone())
+        .line(page.file.clone())
+        .line(page.why.clone())
+        .action(button);
+    let said = match page.act {
+        // What is wrong is passed on, or looked up.
+        Act::Again => said.selectable(),
+        Act::Trust(..) => said,
+    };
+    let place = div().absolute().inset_0();
+    place.bg(palette(cx).bg).child(said)
 }
 
 /// The card of the mockup that floats over a picture.
