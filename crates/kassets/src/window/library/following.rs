@@ -218,7 +218,7 @@ impl Library {
             return;
         }
         let due = mem::take(&mut self.following.due);
-        let known = match due.is_whole {
+        let known: Vec<PathBuf> = match due.is_whole {
             true => self
                 .rows
                 .paths()
