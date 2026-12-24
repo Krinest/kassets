@@ -22,7 +22,7 @@ use gpui_kit::{
 use super::changing::eye;
 use super::{ModelView, moment};
 use crate::window::choice::How;
-use crate::window::parts::Said;
+use crate::window::parts::{Said, WHOLE};
 
 const WIDTH: f32 = 300.0;
 pub const HEAD: f32 = 46.0;
@@ -414,6 +414,7 @@ impl ModelView {
         let rows: Rc<[(usize, TreeNode)]> = rows.map(|part| (part, node(part))).collect();
         let chosen: Rc<HashSet<usize>> = Rc::new(self.parts.chosen().iter().copied().collect());
         let hidden = self.trials.hidden();
+        let faint = palette(cx).faint;
         let on = self.parts.on();
         let on = on.and_then(|on| rows.iter().position(|(part, _)| *part == on));
 
@@ -432,7 +433,13 @@ impl ModelView {
             let (part, _) = there[at];
             let name = tree.get(part).map(|it| it.name.clone());
             let is_hidden = hidden.contains(&part);
-            let mut row = TreeRow::new(("part", part), name.unwrap_or_default())
+            let name = name.unwrap_or_default();
+            // The first one is seen as the whole model, with its name beside.
+            let (name, of) = match part {
+                0 => (WHOLE.into(), Some(name)),
+                _ => (name, None),
+            };
+            let mut row = TreeRow::new(("part", part), name)
                 .cut_middle()
                 .selected(chosen.contains(&part))
                 .faint(is_hidden)
@@ -443,6 +450,18 @@ impl ModelView {
                         let _ = view.update(cx, |view, cx| view.choose_part(part, how, cx));
                     }
                 });
+            if let Some(of) = of {
+                row = row.trailing(
+                    div()
+                        .max_w(px(150.0))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(px(12.0))
+                        .text_color(faint)
+                        .child(of),
+                );
+            }
             // The whole model is never hidden.
             if part > 0 {
                 let view = view.clone();
@@ -499,12 +518,22 @@ impl ModelView {
                 .on_click(cx.listener(|view, _, _, cx| view.widen(cx)))
         });
         let name = div()
-            .flex_1()
             .min_w_0()
             .text_size(px(13.5))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(colors.text)
-            .child(CutText::new("part-name", said.name));
+            .text_color(colors.text);
+        // The name of the model takes what `Whole model` leaves, which is never cut.
+        let name = match said.of {
+            Some(_) => name.flex_none().child(said.name),
+            None => name.flex_1().child(CutText::new("part-name", said.name)),
+        };
+        let of = said.of.map(|of| {
+            line(div())
+                .flex_1()
+                .min_w_0()
+                .ml(px(4.0))
+                .child(CutText::new("part-model", of))
+        });
         let head = div()
             .flex()
             .flex_col()
@@ -519,6 +548,7 @@ impl ModelView {
                     .gap(px(2.0))
                     .min_h(px(26.0))
                     .child(name)
+                    .children(of)
                     .children(holder)
                     .children(self.hide_button(cx)),
             )

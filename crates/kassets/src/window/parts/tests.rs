@@ -205,6 +205,7 @@ fn what_is_chosen_is_said() {
     };
     let expected = |name: &str, place: Option<&str>, what: &str, holder: Option<&str>| Said {
         name: name.into(),
+        of: None,
         place: place.map(SharedString::from),
         what: what.into(),
         holder: holder.map(SharedString::from),
@@ -218,9 +219,13 @@ fn what_is_chosen_is_said() {
     let place = Some("frame / leg#2");
     let iron = expected("Iron", place, "Iron · 1 object", Some("leg#2"));
     assert_eq!(said(IRON), iron);
-    let frame = expected("frame", None, "4 parts", Some("stool"));
+    let frame = expected("frame", None, "4 parts", Some("Whole model"));
     assert_eq!(said(FRAME), frame);
-    assert_eq!(said(WHOLE), expected("stool", None, "5 parts", None));
+    let whole = Said {
+        of: Some("stool".into()),
+        ..expected("Whole model", None, "5 parts", None)
+    };
+    assert_eq!(said(WHOLE), whole);
 }
 
 #[test]
@@ -324,7 +329,11 @@ fn a_model_with_one_root_has_no_second_row_of_its_name() {
     let levels: Vec<usize> = parts.tree.parts.iter().map(|part| part.level).collect();
     assert_eq!(levels, [1, 1, 2, 1]);
     parts.choose(0, How::Alone);
-    assert_eq!(parts.said().unwrap().name, "Whole model");
+    let said = parts.said().unwrap();
+    assert_eq!(
+        (said.name.as_ref(), said.of.as_deref()),
+        ("Whole model", Some("stool"))
+    );
     // What is in it is in no object that is not listed.
     parts.choose(2, How::Alone);
     let said = parts.said().unwrap();
