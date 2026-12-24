@@ -1,0 +1,389 @@
+//! The list follows the opened folder: what other tools put in it comes in the list, what they take
+//! away leaves it, and what they save has a new picture.
+//!
+//! What the watch says is taken in together, one group after the other: the names of a group are
+//! prepared away from the window, which puts them in the list in one step. When some of it was not
+//! said, or nothing is, the whole folder is compared with the list in the same way.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::fs;
+use std::io;
+use std::mem;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use gpui_design_system::motion::PANEL;
+use gpui_kit::{Context, SharedString, Task};
+use kassets_core::watch::{Changes, Unwatched};
+use kassets_core::{Folder, is_model};
+
+use super::again::PATIENCE;
+use super::{Library, Page};
+use crate::window::choice::How;
+use crate::window::rows::Row;
+
+/// More than this at once come and go without being animated.
+const FEW: usize = 20;
+
+/// The model that is no longer in the folder leaves the list this long after another one is chosen:
+/// the second of two clicks is still on the same row.
+const A_MOMENT: Duration = Duration::from_millis(600);
+
+/// The least time between two comparisons with the disk that the window asks by coming back.
+const BETWEEN: Duration = Duration::from_secs(5);
+
+/// What is known of the folder that is not in the list yet. Dropped with the folder.
+#[derive(Default)]
+pub struct Following {
+    due: Due,
+    /// What was due is being prepared.
+    working: Option<Task<()>>,
+    /// The models that are not there any more, and when they leave the list: a tool may save by
+    /// taking a file away and writing another one.
+    absent: BTreeMap<PathBuf, Instant>,
+    leaving: Option<Task<()>>,
+    /// When the whole folder was last compared as the window came back, and the next time.
+    compared: Option<Instant>,
+    comparing: Option<Task<()>>,
+    /// The opened folder itself is not there.
+    is_gone: bool,
+    unwatched: Option<Unwatched>,
+}
+
+/// The models to put in the list, and those to take out of it.
+#[derive(Default)]
+struct Due {
+    added: BTreeSet<PathBuf>,
+    removed: BTreeSet<PathBuf>,
+    /// All of them have to be looked for.
+    is_whole: bool,
+}
+
+impl Due {
+    fn is_empty(&self) -> bool {
+        !self.is_whole && self.added.is_empty() && self.removed.is_empty()
+    }
+}
+
+impl Following {
+    /// The whole list is compared with the disk next. The folder was just [listed
+    /// again](Library::list_again).
+    pub(super) fn look_at_all(&mut self) {
+        self.due.is_whole = true;
+    }
+}
+
+/// What the disk says.
+struct Found {
+    came: Vec<Row>,
+    gone: Vec<PathBuf>,
+    /// What could not be listed, when all was looked for. None when the folder is not there.
+    whole: Option<Option<(Vec<PathBuf>, bool)>>,
+}
+
+impl Found {
+    /// `known` are the models of the list, when all is looked for.
+    fn of(folder: &Folder, due: Due, known: &HashSet<PathBuf>) -> Self {
+        let row = |path: PathBuf| Row::of(folder.root(), path);
+        if !due.is_whole {
+            return Self {
+                came: due.added.into_iter().map(row).collect(),
+                gone: due.removed.into_iter().collect(),
+                whole: None,
+            };
+        }
+        // A disk that is away does not empty the list.
+        if !folder.root().is_dir() {
+            return Self {
+                came: Vec::new(),
+                gone: Vec::new(),
+                whole: Some(None),
+            };
+        }
+        let models = folder.models();
+        let is_sure = models.unread.is_empty() && !models.cut;
+        let listed: HashSet<&PathBuf> = models.files.iter().collect();
+        let gone = known.iter().filter(|path| {
+            let is_away = || {
+                let about = fs::symlink_metadata(path);
+                about.is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+            };
+            !listed.contains(path) && (is_sure || is_away())
+        });
+        let gone = gone.cloned().collect();
+        let came = models.files.into_iter();
+        let came = came.filter(|path| !known.contains(path));
+        Self {
+            came: came.map(row).collect(),
+            gone,
+            whole: Some(Some((models.unread, models.cut))),
+        }
+    }
+}
+
+impl Library {
+    /// What the watch says of the models and of their pictures.
+    pub(super) fn follow_changes(&mut self, changes: &Changes, cx: &mut Context<Self>) {
+        self.following.unwatched = self.following.unwatched.or(changes.unwatched);
+        if changes.gone {
+            // Its models did not leave it one by one: they stay in the list.
+            self.following.is_gone = true;
+            return cx.notify();
+        }
+        if let Some(pictures) = &self.pictures
+            && !changes.changed.is_empty()
+        {
+            let changed: Vec<PathBuf> = changes.changed.iter().cloned().collect();
+            pictures.look_again(&changed);
+        }
+        let due = &mut self.following.due;
+        for path in changes.added.iter().filter(|path| is_model(path)) {
+            due.removed.remove(path);
+            due.added.insert(path.clone());
+        }
+        for path in changes.removed.iter().filter(|path| is_model(path)) {
+            due.added.remove(path);
+            due.removed.insert(path.clone());
+        }
+        self.catch_up(cx);
+    }
+
+    /// Compares the whole list with the disk as the window comes back, for a folder that does not
+    /// tell its changes.
+    pub(super) fn compare_soon(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let next = self.following.compared.map(|last| last + BETWEEN);
+        if let Some(next) = next.filter(|next| *next > now) {
+            let wait = cx.background_executor().timer(next - now);
+            self.following.comparing.get_or_insert_with(|| {
+                cx.spawn(async move |library, cx| {
+                    wait.await;
+                    // The window may be closed.
+                    let _ = library.update(cx, |library, cx| {
+                        library.following.comparing = None;
+                        library.compare_soon(cx);
+                        library.look_again();
+                    });
+                })
+            });
+            return;
+        }
+        self.following.compared = Some(now);
+        self.list_again(cx);
+        self.renew_pictures();
+        self.following.look_at_all();
+        self.catch_up(cx);
+    }
+
+    /// Any file of the folder may have come, gone or changed: every picture is looked at again, those
+    /// in sight first.
+    pub(super) fn renew_pictures(&mut self) {
+        if let Page::Open(open) = &self.page
+            && let Some(folder) = &open.folder
+            && let Some(pictures) = &mut self.pictures
+        {
+            pictures.open(folder);
+        }
+    }
+
+    /// Puts in the list what is due, once every model is read and what was due before is there.
+    pub(super) fn catch_up(&mut self, cx: &mut Context<Self>) {
+        let Page::Open(open) = &self.page else {
+            return;
+        };
+        let Some(folder) = open.folder.clone().filter(|_| open.is_whole) else {
+            return;
+        };
+        if self.following.working.is_some() || self.following.due.is_empty() {
+            return;
+        }
+        let due = mem::take(&mut self.following.due);
+        let known = match due.is_whole {
+            true => self
+                .rows
+                .paths()
+                .into_iter()
+                .map(|(_, path)| path)
+                .collect(),
+            false => Vec::new(),
+        };
+        // One that is there again is said to have come.
+        let absent = self.following.absent.keys().cloned().collect::<Vec<_>>();
+        let find = cx.background_executor().spawn(async move {
+            let mut known: HashSet<PathBuf> = known.into_iter().collect();
+            for path in &absent {
+                known.remove(path);
+            }
+            Found::of(&folder, due, &known)
+        });
+        self.following.working = Some(cx.spawn(async move |library, cx| {
+            let found = find.await;
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| library.caught_up(found, cx));
+        }));
+    }
+
+    fn caught_up(&mut self, found: Found, cx: &mut Context<Self>) {
+        self.following.working = None;
+        match found.whole {
+            Some(None) => {
+                self.following.is_gone = true;
+                // It is looked for when the window comes back.
+                self.again.is_blind = true;
+            }
+            Some(Some((unread, is_cut))) => {
+                self.unread = unread;
+                self.is_cut = is_cut;
+                if mem::take(&mut self.following.is_gone)
+                    && let Some(folder) = self.folder().cloned()
+                {
+                    // Its watch ended with it.
+                    self.following.unwatched = None;
+                    self.again.is_blind = false;
+                    self.again.follow(&folder);
+                }
+            }
+            None => {}
+        }
+        if !found.gone.is_empty() {
+            self.miss(found.gone, cx);
+        }
+        if !found.came.is_empty() {
+            self.welcome(found.came, cx);
+        }
+        cx.notify();
+        self.catch_up(cx);
+    }
+
+    /// These models are not there any more. They leave the list if they do not come back soon.
+    fn miss(&mut self, gone: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if let Some(pictures) = &mut self.pictures {
+            pictures.without(&gone);
+        }
+        let due = cx.background_executor().now() + PATIENCE;
+        for path in gone {
+            self.following.absent.entry(path).or_insert(due);
+        }
+        self.wait_for_absent(cx);
+    }
+
+    /// These models came, or came back.
+    fn welcome(&mut self, mut came: Vec<Row>, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let is_few = came.len() <= FEW;
+        for row in &mut came {
+            row.arrived = is_few.then_some(now);
+            self.following.absent.remove(&row.place.path);
+        }
+        if let Some(pictures) = &self.pictures {
+            let paths: Vec<_> = came.iter().map(|row| row.place.path.clone()).collect();
+            pictures.also(&paths);
+        }
+        if !self.rows.add(came) {
+            return;
+        }
+        self.say_count(cx);
+        if self.rows.chosen().is_none() {
+            self.show(0, How::Alone, cx);
+        }
+        self.models_changed();
+    }
+
+    /// Another model is chosen: the one before leaves the list, if it is no longer in the folder.
+    pub(super) fn let_go(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.rows.lost_behind().map(ToOwned::to_owned) else {
+            return;
+        };
+        let due = cx.background_executor().now() + A_MOMENT;
+        self.following.absent.entry(path).or_insert(due);
+        self.wait_for_absent(cx);
+    }
+
+    fn wait_for_absent(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let next = self.following.absent.values().min();
+        self.following.leaving = next.map(|next| {
+            let wait = cx
+                .background_executor()
+                .timer(next.saturating_duration_since(now));
+            cx.spawn(async move |library, cx| {
+                wait.await;
+                // The window may be closed.
+                let _ = library.update(cx, Self::depart);
+            })
+        });
+    }
+
+    /// Those that were waited for enough fade, then leave.
+    fn depart(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let absent = &mut self.following.absent;
+        let due = absent.iter().filter(|(_, due)| **due <= now);
+        let due: Vec<PathBuf> = due.map(|(path, _)| path.clone()).collect();
+        let is_few = due.len() <= FEW;
+        let mut out = Vec::new();
+        for path in due {
+            if is_few && self.rows.fade(&path, now) {
+                absent.insert(path, now + PANEL);
+            } else {
+                absent.remove(&path);
+                out.push(path);
+            }
+        }
+        if !out.is_empty() {
+            self.take_away(&out, cx);
+        }
+        self.wait_for_absent(cx);
+        cx.notify();
+    }
+
+    fn take_away(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        let (order, before) = (self.rows.order(), self.rows.chosen().cloned());
+        let left = self.rows.remove(paths);
+        self.list.lose(&order, &left, self.rows.chosen_number());
+        if self.rows.chosen() != before.as_ref() && self.tabs.is_library() {
+            // It was one of several, and the keys go to another one.
+            self.list.leave_chosen();
+            self.show_chosen(cx);
+        }
+        self.say_count(cx);
+        self.models_changed();
+    }
+
+    /// Whether a model that is still shown is no longer in the folder.
+    pub(super) fn is_lost(&self, row: &Row) -> bool {
+        let is_whole = matches!(&self.page, Page::Open(open) if open.is_whole);
+        is_whole && self.rows.is_lost(&row.place)
+    }
+
+    /// Whether nothing is made for a model, which may be on its way back.
+    pub(super) fn is_absent(&self, row: &Row) -> bool {
+        row.is_lost || self.following.absent.contains_key(&row.place.path)
+    }
+
+    /// What is said under the list.
+    pub(super) fn foot(&self) -> Option<SharedString> {
+        if let Some(notice) = self.notice {
+            return Some(notice.into());
+        }
+        let followed = match self.following.unwatched {
+            _ if self.following.is_gone => Some("The folder is not there any more."),
+            None => None,
+            Some(Unwatched::Limit) => Some(
+                "Too many folders to be watched: what changes is seen when you come back to this \
+                 window.",
+            ),
+            Some(Unwatched::Network) => Some(
+                "A folder on the network: what changes is seen when you come back to this window.",
+            ),
+            Some(Unwatched::Failed(_)) => Some(
+                "The folder is not watched: what changes is seen when you come back to this window.",
+            ),
+        };
+        let missing = self.missing();
+        match (missing, followed) {
+            (Some(missing), Some(followed)) => Some(format!("{missing} {followed}").into()),
+            (missing, followed) => missing.or(followed.map(Into::into)),
+        }
+    }
+}

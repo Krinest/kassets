@@ -7,21 +7,21 @@ use super::super::again::PATIENCE;
 use super::*;
 use crate::window::tests::difference;
 
-fn saved(path: &Path) -> Changes {
+pub(super) fn saved(path: &Path) -> Changes {
     Changes {
         changed: [path.to_owned()].into(),
         ..Changes::default()
     }
 }
 
-fn came(path: &Path) -> Changes {
+pub(super) fn came(path: &Path) -> Changes {
     Changes {
         added: [path.to_owned()].into(),
         ..Changes::default()
     }
 }
 
-fn left(path: &Path) -> Changes {
+pub(super) fn left(path: &Path) -> Changes {
     Changes {
         removed: [path.to_owned()].into(),
         ..Changes::default()
@@ -30,7 +30,7 @@ fn left(path: &Path) -> Changes {
 
 impl Bench {
     /// The watch says this.
-    fn changed(&mut self, changes: &Changes) {
+    pub(super) fn changed(&mut self, changes: &Changes) {
         self.library
             .update(&mut self.cx, |library, cx| library.changed(changes, cx));
         self.cx.run_until_parked();
@@ -43,12 +43,12 @@ impl Bench {
         })
     }
 
-    fn is_gone(&self) -> bool {
+    pub(super) fn is_gone(&self) -> bool {
         self.library
             .read_with(&self.cx, |library, cx| library.view.read(cx).is_gone())
     }
 
-    fn holds_an_error(&self) -> bool {
+    pub(super) fn holds_an_error(&self) -> bool {
         self.read(|library| library.again.held.is_some())
     }
 

@@ -2,6 +2,7 @@
 //! are real ones too: a test asks for their answers itself, as they must not wake its scheduler.
 
 mod again;
+mod following;
 mod grid;
 mod line;
 

@@ -2,9 +2,9 @@
 """Opens the real window in a compositor without a screen, on a folder of models, chooses another
 one with a key, moves it with a false mouse and a false keyboard, shows its sizes and what it looks
 like from eye level, and closes it. Opens a model in a tab, goes back to the library and closes the
-tab. Saves a texture again while its model is looked at. Shows the pictures of a list and of a grid.
-Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
-machine with a screen.
+tab. Saves a texture again while its model is looked at. Puts a model in the folder and takes it
+away. Shows the pictures of a list and of a grid. Then opens the window again on what it has to say
+without a folder. On CI only: it never runs on a machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
 """
@@ -302,6 +302,7 @@ def turn(binary, folder, home, environment, sway):
                 fail(f"{name} is not as it was")
 
     saved_again(binary, folder, home, environment)
+    followed(binary, folder, home, environment)
 
     # A box under 50 cm, which stands beside a can.
     small = pathlib.Path(home, "small")
@@ -436,6 +437,38 @@ def saved_again(binary, folder, home, environment):
         # Said once it did not come back for a while.
         time.sleep(8)
         window.shot("saved-gone")
+        window.is_idle()
+
+
+def followed(binary, folder, home, environment):
+    """Another tool puts a model in the opened folder, then takes it away."""
+
+    def listed(picture):
+        wide, pixels = picture
+        rows = range(0, len(pixels), wide * 3)
+        return b"".join(pixels[row : row + COLUMN * 3] for row in rows)
+
+    opened = pathlib.Path(home, "followed")
+    opened.mkdir()
+    for at, name in enumerate(["bench", "crate", "table"]):
+        box(opened / f"{name}.gltf", 0.4 + at * 0.3, 0.5, 0.4)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model("follow-before")
+        # Its picture may have been the last thing to come.
+        before = window.shot("follow-before")
+        new = opened / "shelf.gltf"
+        box(new, 0.3, 1.2, 0.3)
+        time.sleep(3)
+        came = window.shot("follow-came")
+        if listed(came) == listed(before):
+            fail("a model that comes in the folder is not in the list")
+        window.is_idle()
+        new.unlink()
+        # It leaves once it did not come back for a while.
+        time.sleep(8)
+        left = window.shot("follow-left")
+        if listed(left) != listed(before):
+            fail("a model taken out of the folder is still in the list")
         window.is_idle()
 
 

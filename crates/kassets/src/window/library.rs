@@ -4,6 +4,7 @@
 mod again;
 mod filing;
 mod finding;
+mod following;
 mod line;
 mod listing;
 #[cfg(test)]
@@ -33,6 +34,7 @@ use kassets_render::{Loaded, Loader};
 use self::again::Again;
 use self::filing::Filing;
 use self::finding::{Find, Finding};
+use self::following::Following;
 use self::listing::List;
 use super::choice::How;
 use super::item::ROW;
@@ -59,6 +61,7 @@ pub struct Library {
     view: Entity<ModelView>,
     loader: Loader,
     again: Again,
+    following: Following,
     /// The file that keeps the last folder.
     state: Option<PathBuf>,
     page: Page,
@@ -204,6 +207,7 @@ impl Library {
             view,
             loader,
             again: Again::default(),
+            following: Following::default(),
             state,
             page: Page::NoFolder,
             tabs: OpenTabs::default(),
@@ -300,6 +304,7 @@ impl Library {
         self.notice = None;
         self.takes_focus = true;
         self.again.leave();
+        self.following = Following::default();
         self.tabs.close_all();
         let pose = self.tabs.pose(LIBRARY);
         self.view.update(cx, |view, cx| view.clear(pose, cx));
@@ -387,6 +392,7 @@ impl Library {
         }
         self.say_count(cx);
         self.read_categories(cx);
+        self.catch_up(cx);
         cx.notify();
     }
 
@@ -404,6 +410,7 @@ impl Library {
     /// The keys are on another model of the library.
     fn show_chosen(&mut self, cx: &mut Context<Self>) {
         self.view.update(cx, |view, _| view.expect_another());
+        self.let_go(cx);
         self.ask(cx);
     }
 
@@ -712,7 +719,7 @@ impl Library {
         } else {
             self.models(width, cx)
         };
-        let foot = self.notice.map(SharedString::from).or(self.missing());
+        let foot = self.foot();
         let is_said = foot.is_some();
         let foot = div()
             .id("foot")

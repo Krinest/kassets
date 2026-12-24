@@ -9,7 +9,7 @@ use async_channel::{Receiver, Sender};
 use gpui_design_system::{SelectOption, Toast, quoted_title, toast};
 use gpui_kit::{App, AsyncApp, Context, SharedString, WeakEntity, Window};
 use kassets_core::Folder;
-use kassets_core::categories::{Categories, Change};
+use kassets_core::categories::{Categories, Change, Rules};
 use kassets_core::project::{self, Done, ProjectError};
 
 use super::Library;
@@ -45,6 +45,8 @@ enum Ask {
     Move(Move),
     /// Takes the last change back.
     Undo,
+    /// These are the models now, each with its number.
+    Follow(Vec<(usize, PathBuf)>),
 }
 
 struct Move {
@@ -57,28 +59,37 @@ struct Move {
 
 pub struct Known {
     categories: Categories,
-    /// The rank of each model in the categories, by its number.
-    ranks: Arc<[usize]>,
+    /// The rank of each model in the categories, by its number. None for one that left the folder.
+    ranks: Arc<[Option<usize>]>,
     /// The categories as they are offered, in the same order.
     options: Vec<SelectOption>,
 }
 
 impl Known {
     /// `models` are all those of the folder, each with its number.
-    fn read(folder: &Folder, mut models: Vec<(usize, PathBuf)>) -> Result<Self, ProjectError> {
-        let rules = project::read(folder)?;
+    fn read(folder: &Folder, models: Vec<(usize, PathBuf)>) -> Result<Self, ProjectError> {
+        Ok(Self::with(folder, models, project::read(folder)?))
+    }
+
+    /// The same rules, on other models.
+    fn follow(&self, folder: &Folder, models: Vec<(usize, PathBuf)>) -> Self {
+        Self::with(folder, models, self.categories.rules().clone())
+    }
+
+    fn with(folder: &Folder, mut models: Vec<(usize, PathBuf)>, rules: Rules) -> Self {
         models.sort_by(|one, other| one.1.cmp(&other.1));
-        let mut ranks = vec![0; models.len()];
+        let most = models.iter().map(|(number, _)| number + 1).max();
+        let mut ranks = vec![None; most.unwrap_or_default()];
         for (rank, (number, _)) in models.iter().enumerate() {
-            ranks[*number] = rank;
+            ranks[*number] = Some(rank);
         }
         let below = |path: &Path| path.strip_prefix(folder.root()).unwrap_or(path).to_owned();
         let models = models.iter().map(|(_, path)| below(path)).collect();
         let categories = Categories::new(folder.root(), models, rules);
-        Ok(Self::of(categories, ranks.into()))
+        Self::of(categories, ranks.into())
     }
 
-    fn of(categories: Categories, ranks: Arc<[usize]>) -> Self {
+    fn of(categories: Categories, ranks: Arc<[Option<usize>]>) -> Self {
         let options = categories.list().iter().map(|category| {
             let name = shown(&category.name);
             // No name is taken for another part of the list.
@@ -91,8 +102,13 @@ impl Known {
         }
     }
 
-    fn name(&self, model: usize) -> &str {
-        &self.categories.of(self.ranks[model]).name
+    fn rank(&self, model: usize) -> Option<usize> {
+        *self.ranks.get(model)?
+    }
+
+    /// None for a model that has just come, or that left the folder.
+    fn name(&self, model: usize) -> Option<&str> {
+        Some(&self.categories.of(self.rank(model)?).name)
     }
 
     /// What `ka categories move` does: the file is read again first, and what was changed in it
@@ -101,7 +117,8 @@ impl Known {
         let rules = project::read(folder).map_err(of_file)?;
         let is_first = rules.is_empty();
         let before = self.categories.with(rules);
-        let ranks: Vec<usize> = asked.models.iter().map(|one| self.ranks[*one]).collect();
+        let ranks = asked.models.iter().filter_map(|one| self.rank(*one));
+        let ranks: Vec<usize> = ranks.collect();
         let change = before.move_to(&ranks, &asked.to);
         let change = change.map_err(|refusal| refusal.to_string())?;
         let kept = project::keep(folder, &change).map_err(of_file)?;
@@ -187,8 +204,8 @@ impl Filing {
             Some(coming.to.as_str())
         };
         let names = models.iter();
-        let names = names.map(|model| coming(*model).unwrap_or_else(|| known.name(*model)));
-        let names: HashSet<&str> = names.collect();
+        let names = names.map(|model| coming(*model).or_else(|| known.name(*model)));
+        let names = names.collect::<Option<HashSet<&str>>>()?;
         let mut list = known.categories.list().iter();
         let (at, word) = match names.iter().next() {
             Some(name) if names.len() == 1 => {
@@ -232,6 +249,15 @@ impl Library {
             }
         })
         .detach();
+    }
+
+    /// Models came in the folder or left it: they are filed again, after the changes that were asked
+    /// for. To call each time those of the list are not the same.
+    pub(super) fn models_changed(&self) {
+        if let Some(asks) = &self.filing.asks {
+            // Nobody listens when `kassets.toml` was not understood.
+            let _ = asks.try_send(Ask::Follow(self.rows.paths()));
+        }
     }
 
     fn known(
@@ -369,6 +395,14 @@ async fn file(
         let (folder, before) = (folder.clone(), known.clone());
         let background = cx.background_executor();
         let (is_undo, filed) = match ask {
+            Ask::Follow(models) => {
+                let follow = async move { before.follow(&folder, models) };
+                known = Arc::new(background.spawn(follow).await);
+                let now = Ok(known.clone());
+                // The window may be closed.
+                let _ = library.update(cx, |library, cx| library.known(round, now, cx));
+                continue;
+            }
             Ask::Move(asked) => {
                 let change = async move { before.change(&folder, &asked) };
                 (false, background.spawn(change).await)
