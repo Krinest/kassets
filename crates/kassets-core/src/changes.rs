@@ -1,0 +1,246 @@
+//! What is changed on a model during a trial: the differences only, never the model.
+//!
+//! [`Changes`] is the data: a few settings for each place of the model, by its names. [`Places`]
+//! finds these places in a model as it was read, and gives a [`Looks`]: what each piece looks like
+//! now. [`Trial`] is what a hand does with it, with its history. [`text`] writes it and reads it
+//! back; `docs/changes.md` says it for whoever reads such a file.
+//!
+//! # Which one wins
+//!
+//! For each setting apart, the most precise place that says something: the material of one object,
+//! then the object, then the nearest object that holds it, then the material wherever it is, then
+//! the whole model. An object wins over a material because it is in one place, and is changed to
+//! stand out of the rest.
+//!
+//! To hide is not a value that wins: what is inside something hidden is hidden, and is found again
+//! as it was.
+
+mod looks;
+pub mod text;
+mod trial;
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use glam::Vec3;
+
+pub use looks::{Look, Looks, Piece, Places};
+pub use trial::Trial;
+
+/// What a change is on, by the names `ka inspect` gives. They are ordered from the widest to the
+/// most precise.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Target {
+    Model,
+    /// A material wherever it is: a [`Model::material_key`](crate::Model::material_key), or an
+    /// empty text for the surfaces that have none.
+    Material(String),
+    /// An object and all it holds: a [`Model::part_path`](crate::Model::part_path).
+    Object(String),
+    /// A material on the surfaces of one object, without what that object holds.
+    MaterialOf {
+        object: String,
+        material: String,
+    },
+}
+
+/// A colour as it is seen: sRGB, eight bits for each of red, green and blue. It takes the place of
+/// the colour of the material, and keeps the pattern of its picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Tint(pub [u8; 3]);
+
+impl Tint {
+    /// The nearest one to a colour of a material, which is linear. None when it is out of what a
+    /// screen shows.
+    pub fn of_linear(color: Vec3) -> Option<Self> {
+        let shown = |light: f32| {
+            let light = f64::from(light);
+            let value = if light <= 0.003_130_8 {
+                light * 12.92
+            } else {
+                1.055 * light.powf(1.0 / 2.4) - 0.055
+            };
+            (value * 255.0).round() as u8
+        };
+        let color = color.to_array();
+        let inside = color.iter().all(|light| (0.0..=1.0).contains(light));
+        inside.then(|| Self(color.map(shown)))
+    }
+
+    /// As the materials of a model hold their colours.
+    pub fn linear(self) -> Vec3 {
+        Vec3::from(self.0.map(|value| {
+            let value = f64::from(value) / 255.0;
+            let light = if value <= 0.040_45 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            };
+            light as f32
+        }))
+    }
+
+    /// `#8a5a3c`, whatever the case.
+    pub fn parse(text: &str) -> Option<Self> {
+        let digits = text.strip_prefix('#')?;
+        if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let [_, red, green, blue] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+        Some(Self([red, green, blue]))
+    }
+}
+
+impl fmt::Display for Tint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let [red, green, blue] = self.0;
+        write!(f, "#{red:02x}{green:02x}{blue:02x}")
+    }
+}
+
+/// How rough or how metallic, from 0 to 1, to the thousandth: finer is not seen, and a slider would
+/// write useless digits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Share(u16);
+
+impl Share {
+    /// None out of 0 to 1, and for what is not a number.
+    pub fn new(value: f32) -> Option<Self> {
+        let inside = (0.0..=1.0).contains(&value);
+        inside.then(|| Self((f64::from(value) * 1000.0).round() as u16))
+    }
+
+    pub fn get(self) -> f32 {
+        self.exact() as f32
+    }
+
+    fn exact(self) -> f64 {
+        f64::from(self.0) / 1000.0
+    }
+}
+
+/// What a place says of a setting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Said<T> {
+    /// As the model says, whatever a wider place says.
+    AsOpened,
+    To(T),
+}
+
+impl<T> Said<T> {
+    /// None for what the model says.
+    pub fn value(self) -> Option<T> {
+        match self {
+            Self::AsOpened => None,
+            Self::To(value) => Some(value),
+        }
+    }
+}
+
+/// One setting, and what is said of it.
+///
+/// Roughness and metal take the place of the number of the material, which multiplies its picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Setting {
+    Tint(Said<Tint>),
+    Roughness(Said<Share>),
+    Metallic(Said<Share>),
+}
+
+impl Setting {
+    /// The same setting, as the model says it.
+    pub fn as_opened(self) -> Self {
+        match self {
+            Self::Tint(_) => Self::Tint(Said::AsOpened),
+            Self::Roughness(_) => Self::Roughness(Said::AsOpened),
+            Self::Metallic(_) => Self::Metallic(Said::AsOpened),
+        }
+    }
+}
+
+/// What one place says. What is absent is left to the wider ones, and then to the model.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Settings {
+    pub tint: Option<Said<Tint>>,
+    pub roughness: Option<Said<Share>>,
+    pub metallic: Option<Said<Share>>,
+    pub hidden: bool,
+}
+
+impl Settings {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// What is said of the same setting as this one.
+    pub fn like(&self, setting: Setting) -> Option<Setting> {
+        match setting {
+            Setting::Tint(_) => self.tint.map(Setting::Tint),
+            Setting::Roughness(_) => self.roughness.map(Setting::Roughness),
+            Setting::Metallic(_) => self.metallic.map(Setting::Metallic),
+        }
+    }
+
+    pub fn with(mut self, setting: Setting) -> Self {
+        match setting {
+            Setting::Tint(tint) => self.tint = Some(tint),
+            Setting::Roughness(roughness) => self.roughness = Some(roughness),
+            Setting::Metallic(metallic) => self.metallic = Some(metallic),
+        }
+        self
+    }
+
+    /// Without what is said of the same setting as this one.
+    pub fn without(mut self, setting: Setting) -> Self {
+        match setting {
+            Setting::Tint(_) => self.tint = None,
+            Setting::Roughness(_) => self.roughness = None,
+            Setting::Metallic(_) => self.metallic = None,
+        }
+        self
+    }
+
+    /// What is said here, and by a wider place where nothing is.
+    fn over(self, wider: Self) -> Self {
+        Self {
+            tint: self.tint.or(wider.tint),
+            roughness: self.roughness.or(wider.roughness),
+            metallic: self.metallic.or(wider.metallic),
+            hidden: self.hidden || wider.hidden,
+        }
+    }
+}
+
+/// The changes of a model, by place. Those of a place the model does not have stay here, and wait
+/// for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// None says nothing.
+    by_target: BTreeMap<Target, Settings>,
+}
+
+impl Changes {
+    pub fn is_empty(&self) -> bool {
+        self.by_target.is_empty()
+    }
+
+    /// From the widest place to the most precise, then by name.
+    pub fn iter(&self) -> impl Iterator<Item = (&Target, &Settings)> {
+        self.by_target.iter()
+    }
+
+    pub fn get(&self, target: &Target) -> Settings {
+        self.by_target.get(target).copied().unwrap_or_default()
+    }
+
+    /// All that a place says, as it is given. The whole model is never hidden: there would be
+    /// nothing left to choose.
+    pub fn put(&mut self, target: Target, mut settings: Settings) {
+        settings.hidden &= target != Target::Model;
+        if settings.is_empty() {
+            self.by_target.remove(&target);
+        } else {
+            self.by_target.insert(target, settings);
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! Reading, model, variants and checks: no GPU, no window.
 
 pub mod categories;
+pub mod changes;
 mod checks;
 pub mod facts;
 mod fbx;
