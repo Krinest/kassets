@@ -717,6 +717,8 @@ fn the_sizes_are_those_of_inspect(cx: &mut TestAppContext) {
 fn an_eye_level_view_gives_the_picture_of_the_command_line(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open(cx);
     // The line of the three fields takes its height from the picture.
+    // GPUI tells of a focus that leaves only in an active window.
+    cx.update(|window, _| window.activate_window());
     cx.simulate_resize(around(760.0, 200.0 + bar::HEIGHT));
     cx.simulate_keystrokes("e");
     settle(&mut cx);
@@ -790,6 +792,8 @@ fn an_eye_level_view_gives_the_picture_of_the_command_line(cx: &mut TestAppConte
 #[gpui_kit::test]
 fn the_distance_is_kept_when_the_model_changes(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open(cx);
+    // GPUI tells of a focus that leaves only in an active window.
+    cx.update(|window, _| window.activate_window());
     cx.simulate_resize(around(760.0, 200.0 + bar::HEIGHT));
     cx.simulate_keystrokes("e");
     settle(&mut cx);
@@ -835,6 +839,8 @@ fn the_distance_is_kept_when_the_model_changes(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_digit_typed_in_a_field_does_not_change_the_view(cx: &mut TestAppContext) {
     let (_, view, mut cx) = open(cx);
+    // GPUI tells of a focus that leaves only in an active window.
+    cx.update(|window, _| window.activate_window());
     cx.simulate_resize(around(760.0, 200.0 + bar::HEIGHT));
     cx.simulate_keystrokes("e");
     settle(&mut cx);
