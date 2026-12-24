@@ -90,6 +90,15 @@ and the code is 0. The size that is judged is the
 output, and each model is judged in the size its file says. A folder under the one given that cannot be read, or a folder too large or too
 deep, is said too, without changing the code.
 
+The [variants](variants.md) of the models that are checked are read too, and listed once for the whole
+folder. A part that a variant says and that the model does not have any more is a warning of the model,
+`part_gone`, with the name of the variant and, when one is likely, the part that may be it. It is what to
+run after a model was exported again. A variant whose model should be among those checked and is not
+there is said, and so is a file of variant that is not understood, whatever model it may be for: once
+each, and neither changes the code nor counts as a model. A model checked alone has its variants only.
+Trials are not looked at. In text, and on the error output, the parts gone of a model and the files of
+variants stop after 40, with how many more there are.
+
 In text, a model that is right has no line. Those with errors come first, as they are found, then
 those with warnings, then the count of the three. A folder of game assets holds many files that are
 an animation without a mesh: they have one line together, with their number. They count as warnings,
@@ -357,6 +366,11 @@ is too large for the model), `animation_only` (the file holds an animation and n
 | `counts` | `models`, then `errors`, `warnings` and `right`: each model counts once, under the worst it has |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
 | `not_corrected` | Why the sizes corrected by the project are not known, or `null`: every model is then judged as its file says. No model has a finding for it |
+| `unread_variants` | As for `inspect`: `file` (from the root of the project) and `message` |
+| `variants_without_model` | The variants whose model is missing from what was checked: `name`, `file` (from the root of the project) and `model` (from the opened folder) |
+
+The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
+message names the variant, and `place` is the part.
 
 With a model that has errors, the `error` of the document is still `null`: the command did what was
 asked.

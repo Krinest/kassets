@@ -1,11 +1,13 @@
 //! What the commands say of the variants of a model: the list of `inspect`, and the one that
 //! `render` is asked for.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::env;
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use kassets_core::changes::{Changes, Lost, Places, Target, lost};
+use kassets_core::folder::FolderError;
 use kassets_core::trials::Trials;
 use kassets_core::variants::{Summary, VARIANTS, Variant, VariantError, Variants};
 use kassets_core::{Folder, facts, state};
@@ -121,13 +123,8 @@ pub fn of_model(folder: &Folder, real: &Path, places: &Places) -> OfModel {
             return of_model;
         }
     };
-    let root = Folder::open(variants.root()).ok();
-    let from_root = |path: &Path| match &root {
-        Some(root) => facts::relative(root, path),
-        None => path.to_string_lossy().into_owned(),
-    };
     let unread = listed.unread.into_iter().map(|(path, why)| Unread {
-        file: from_root(&path),
+        file: from_root(&variants, &path),
         message: why.to_string(),
     });
     of_model.unread.extend(unread);
@@ -150,7 +147,7 @@ pub fn of_model(folder: &Folder, real: &Path, places: &Places) -> OfModel {
             Err(VariantError::NotThere) => continue,
             Err(why) => {
                 of_model.unread.push(Unread {
-                    file: format!("{VARIANTS}/{}{ENDING}", summary.file),
+                    file: file_of(&summary.file),
                     message: why.to_string(),
                 });
                 continue;
@@ -175,6 +172,119 @@ pub fn of_model(folder: &Folder, real: &Path, places: &Places) -> OfModel {
         });
     }
     of_model
+}
+
+/// A variant whose model is not there any more.
+#[derive(Serialize)]
+pub struct WithoutModel {
+    pub name: String,
+    /// The file of the variant, from the root of the project.
+    pub file: String,
+    /// Where its model was, from the opened folder.
+    pub model: String,
+}
+
+/// The variants of the project of a folder, listed once for all the models that are checked.
+#[derive(Default)]
+pub struct OfFolder {
+    variants: Option<Variants>,
+    /// By the real path of their model.
+    of_models: HashMap<PathBuf, Vec<Summary>>,
+    /// Those of the models that are not in the opened folder, where they should be.
+    pub without_model: Vec<WithoutModel>,
+    /// The files that are not understood, by their path from the root of the project.
+    unread: BTreeMap<String, String>,
+}
+
+impl OfFolder {
+    /// Only the first lines of each file are read, and no model is.
+    pub fn list(folder: &Folder) -> Self {
+        let mut of_folder = Self::default();
+        let listed = Variants::of(folder).and_then(|variants| {
+            let listed = variants.list()?;
+            Ok((variants, listed))
+        });
+        let (variants, listed) = match listed {
+            Ok(listed) => listed,
+            Err(why) => {
+                of_folder
+                    .unread
+                    .insert(VARIANTS.to_owned(), why.to_string());
+                return of_folder;
+            }
+        };
+        for (path, why) in &listed.unread {
+            let file = from_root(&variants, path);
+            of_folder.unread.insert(file, why.to_string());
+        }
+        if listed.cut {
+            let why = "there are too many files: some were not seen";
+            of_folder.unread.insert(VARIANTS.to_owned(), why.to_owned());
+        }
+        for summary in listed.variants {
+            if let Ok(real) = fs::canonicalize(&summary.model) {
+                of_folder.of_models.entry(real).or_default().push(summary);
+                continue;
+            }
+            // Only a model that was to be found among those checked is missed.
+            let is_inside = summary.model.starts_with(folder.root());
+            let found = folder.locate(&summary.model);
+            if is_inside && matches!(found, Err(FolderError::NotFound)) {
+                of_folder.without_model.push(WithoutModel {
+                    file: file_of(&summary.file),
+                    model: facts::relative(folder, &summary.model),
+                    name: summary.name,
+                });
+            }
+        }
+        of_folder.variants = Some(variants);
+        of_folder
+    }
+
+    /// The variants of a model, with their changes. One that is not understood is noted.
+    pub fn open(&mut self, model: &Path) -> Vec<(Summary, Variant)> {
+        let mut open = Vec::new();
+        let Some(variants) = &self.variants else {
+            return open;
+        };
+        // A model without any variant asks nothing of the disk.
+        if self.of_models.is_empty() {
+            return open;
+        }
+        let real = fs::canonicalize(model).ok();
+        let of_model = real.and_then(|real| self.of_models.get(&real));
+        for summary in of_model.into_iter().flatten() {
+            match variants.open(&summary.file) {
+                Ok(variant) => open.push((summary.clone(), variant)),
+                // Removed meanwhile.
+                Err(VariantError::NotThere) => {}
+                Err(why) => {
+                    self.unread.insert(file_of(&summary.file), why.to_string());
+                }
+            }
+        }
+        open
+    }
+
+    /// The files that are not understood, each one once.
+    pub fn unread(&mut self) -> Vec<Unread> {
+        let unread = std::mem::take(&mut self.unread).into_iter();
+        unread
+            .map(|(file, message)| Unread { file, message })
+            .collect()
+    }
+}
+
+/// The path of the file of a variant from the root of the project.
+fn file_of(file: &str) -> String {
+    format!("{VARIANTS}/{file}{ENDING}")
+}
+
+fn from_root(variants: &Variants, path: &Path) -> String {
+    match Folder::open(variants.root()) {
+        Ok(root) => facts::relative(&root, path),
+        Err(_) => path.to_string_lossy().into_owned(),
+    }
 }
 
 /// The variant of a model that was asked for, by its name or by its file, with or without
