@@ -39,6 +39,8 @@ means a file that is broken, or made to do harm.
 
 `Limits` holds those that a caller can change.
 
+A script has its own limits, and its own doors: see [how it is closed in](closed-scripts.md).
+
 ## FBX
 
 The library that reads FBX is written in C. It checks the bounds of what it reads and takes its
@@ -68,6 +70,8 @@ Started by hand, on CI. It starts from the small files of the tests and from the
 gh workflow run try --ref <branch> -f action=fuzz -f format=all -f minutes=5
 ```
 
-The Rust code and the C library are both watched by AddressSanitizer. A file that fails is printed in
+`-f format=script` runs made-up scripts, from those of the tests of `kassets-script`.
+
+The Rust code, the C library and Luau are watched by AddressSanitizer. A file that fails is printed in
 the log in base64, when it is small. It becomes a test, under a name that says what is wrong, before
 the fix.

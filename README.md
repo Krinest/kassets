@@ -45,6 +45,7 @@ desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype.
 - [How textures are found](docs/textures.md)
 - [Zones: choosing a piece the file does not tell apart, and where it fails](docs/zones.md)
 - [Broken and hostile files: the limits, the fuzzing](docs/hostile-files.md)
+- [Scripts: how one is closed in, and what is not bounded](docs/closed-scripts.md)
 - [How to work in this repository](AGENTS.md)
 - [Versions and betas](docs/releases.md)
 

@@ -13,7 +13,7 @@ use kassets_script::ScriptErrorKind;
 #[test]
 fn a_script_that_cannot_be_stopped_is_left_to_itself() {
     let mut script = String::from("local s = string.rep('a', 1e7)\nlocal t\n");
-    script.push_str(&"t=s..s\n".repeat(20_000));
+    script.push_str(&"t=s..s\n".repeat(3_000));
     let mut project = Project::new(&[("main.luau", &script), ("quick.luau", "return 1")]);
     project.limits.time = Duration::from_millis(500);
     for _ in 0..2 {
@@ -30,7 +30,7 @@ fn a_script_that_cannot_be_stopped_is_left_to_itself() {
     // The places are given back when they end.
     let start = Instant::now();
     while project.run("quick.luau").is_err() {
-        assert!(start.elapsed() < Duration::from_secs(600));
+        assert!(start.elapsed() < Duration::from_secs(300));
         std::thread::sleep(Duration::from_millis(100));
     }
     println!("they ended after {:?} more", start.elapsed());

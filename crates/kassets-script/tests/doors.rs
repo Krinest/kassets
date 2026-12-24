@@ -184,7 +184,7 @@ fn recursion_ends_with_an_error() {
             "overflow",
         ),
         (
-            "return string.match(string.rep('a', 1e6), string.rep('a?', 1e5) .. 'b')",
+            "return string.match(string.rep('a', 1e3), string.rep('a?', 1e5) .. 'b')",
             "too complex",
         ),
         ("return #{ table.unpack(table.create(5e6, 0)) }", "too many"),

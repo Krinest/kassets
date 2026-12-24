@@ -8,7 +8,7 @@ action=$1 package=$2 name=${3:-}
 case "$action" in
   build) cargo build --locked --release -p "$package" --bins ;;
   test)
-    [ -n "$name" ] || exec cargo test --no-fail-fast --locked -p "$package"
+    [ -n "$name" ] || exec cargo test --locked -p "$package"
     all=$(cargo test --locked -p "$package" -- --list --format terse | sed -n 's/: test$//p')
     # A test that has exactly this name runs alone, even when the name of another contains it.
     mapfile -t chosen < <(NAME=$name awk '
