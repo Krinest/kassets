@@ -20,7 +20,9 @@ impl Pose {
         let aim = Aim {
             target: camera.target.to_array(),
             distance: camera.distance,
-            back: Some((self.free.back.0, self.free.back.1.to_array())).filter(|_| self.has_sizes),
+            back: self
+                .has_sizes
+                .then_some((self.free.back.0, self.free.back.1.to_array())),
         };
         let usual = EyeLevel::default();
         let changed = |value: f32, usual: f32| (value != usual).then_some(value);
@@ -29,7 +31,7 @@ impl Pose {
             view: name(self.free.named),
             yaw: by_hand(camera.yaw),
             pitch: by_hand(camera.pitch),
-            aim: Some(aim).filter(|_| is_by_hand && self.file == *file),
+            aim: (is_by_hand && self.file == *file).then_some(aim),
             light: Some(self.light.target()),
             has_sizes: self.has_sizes,
             is_at_eye_level: self.is_at_eye_level,
