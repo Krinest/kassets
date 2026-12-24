@@ -50,7 +50,8 @@ two more of the chair, 384 x 384: `chosen.png` and `chosen-base.png`. `changes.r
 keeps `changed.png`, the chair with two tints, a metal and a hidden armrest. `worn.rs` gives textures to parts, and keeps `dressed.png`, the
 chair with a wood on its legs and bumps on its seat. `layers.rs` measures each mask against what the
 core says of the same points, and keeps `layered.png`, the chair with dust, dirt, patches and worn
-edges. The other tests measure what
+edges. `specks.rs` compares a picture that repeats with a box whose tiles are true squares, each of one
+colour. The other tests measure what
 they are about in the picture: a height, a colour, the share of flat pixels.
 
 A renderer takes seconds to make with lavapipe, so these tests share one, except those about devices.
@@ -74,6 +75,14 @@ A renderer takes seconds to make with lavapipe, so these tests share one, except
 
 What is waited for is made in the background: the pipelines, the pictures, and the edges and hollows
 of the chair, which take most of it here.
+
+## What is drawn otherwise without a card
+
+Textures are filtered along the side they are seen from (anisotropy, 8 times) on a card only. Lavapipe
+23.2 has a defect there: where this filter mixes two levels of a texture, it reads some pixels far from
+their place, and a repeated picture has specks of a wrong colour. With `anisotropy_clamp` at 1 they are
+gone, and the pictures are those of lavapipe 25.2, which leaves the filter out by itself. A texture seen
+from its side is thus a little softer in a picture made without a card.
 
 ## Rules
 

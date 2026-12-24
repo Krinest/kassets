@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Says what CI has to build for the changes between two commits: none, core or all.
+# Says what CI has to build for the changes between two commits: none or all.
 #   tools/ci-scope.sh <base> <head>
 # Only what is known to be harmless is left out: a path that no line below names builds everything.
 set -euo pipefail
@@ -13,7 +13,6 @@ scope=none
 while IFS= read -r path; do
   case "$path" in
     '') ;;
-    crates/kassets-core/*) scope=core ;;
     crates/*) echo all; exit ;;
     docs/*|*.md|LICENSE) ;;
     *) echo all; exit ;;
