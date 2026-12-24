@@ -38,11 +38,14 @@ local function cushion(pad: Pad, bend: (number, number, number) -> (number, numb
 		then { 0, 0.0015, 0.004, 0.009, 0.018, 0.031, 0.043, 0.048, 0.050, 0.052, 0.054, 0.056, 0.060, 0.067, 0.078, 0.110, 0.150, 0.190 }
 		else { 0, 0.012, 0.052, 0.110, 0.180 }
 	for _, inside in insides do
-		local y = pad.thick + 0.020 * (1 - math.exp(-(inside / 0.017) ^ 0.8))
-		if pad.fine then
-			y -= 0.0085 * math.exp(-((inside - seam) / 0.0032) ^ 2) + 0.0035 * math.exp(-((inside - seam) / 0.012) ^ 2)
+		-- A small pad has no room for the last ones.
+		if 2 * inside < math.min(pad.width, pad.depth) - 0.01 then
+			local y = pad.thick + 0.020 * (1 - math.exp(-(inside / 0.017) ^ 0.8))
+			if pad.fine then
+				y -= 0.0085 * math.exp(-((inside - seam) / 0.0032) ^ 2) + 0.0035 * math.exp(-((inside - seam) / 0.012) ^ 2)
+			end
+			table.insert(panel, ring(inside, y))
 		end
-		table.insert(panel, ring(inside, y))
 	end
 
 	local band = {}
@@ -125,7 +128,7 @@ local function mechanism(s: Settings)
 	local bar = ka.swept({
 		{ 0, under - 0.049, -0.070 },
 		{ 0, under - 0.058, atz - 0.063, 0.080 },
-		{ 0, aty + lowy, atz + lowz - 0.010, 0.200 },
+		{ 0, aty + lowy, atz + lowz - 0.010, 0.120 },
 		{ 0, aty + topy, atz + topz - 0.010 },
 	}, { side = { 1, 0, 0 }, width = { 0.090, 0.090, 0.078, 0.068 }, height = { 0.020, 0.017, 0.014, 0.013 }, round = 0.006, ends = 0.006 })
 	table.insert(things, bar:paint(paint))
