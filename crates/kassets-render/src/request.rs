@@ -1,6 +1,6 @@
 //! What a picture is made of, besides the model.
 
-use crate::Camera;
+use crate::{Beside, Camera};
 
 /// Describes a picture. The same request on the same model gives the same picture, in the window
 /// and on the command line.
@@ -14,6 +14,8 @@ pub struct Request {
     pub shadow: bool,
     /// Lines on the ground every 10 cm, stronger every metre.
     pub grid: bool,
+    /// Something of a known size, with its own shadow. The model is drawn as without it.
+    pub beside: Option<Beside>,
     pub width: u32,
     pub height: u32,
 }
@@ -28,6 +30,7 @@ impl Request {
             textures: Filter::Smooth,
             shadow: true,
             grid: false,
+            beside: None,
             width,
             height,
         }

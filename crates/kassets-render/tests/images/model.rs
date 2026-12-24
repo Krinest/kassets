@@ -8,8 +8,8 @@ use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 use kassets_core::model::{Bounds, Channel, Material, Surface, Transparency};
 use kassets_core::{Folder, Limits, Model, read_model};
 use kassets_render::{
-    Background, COLOR_FORMAT, Camera, Error, EyeLevel, Filter, Gpu, Picture, Prepared, Renderer,
-    Request, View, Viewpoint,
+    Background, Beside, COLOR_FORMAT, Camera, Error, EyeLevel, Filter, Gpu, Picture, Prepared,
+    Reference, Renderer, Request, View, Viewpoint,
 };
 
 use crate::compare::{self, Difference};
@@ -613,6 +613,81 @@ fn materials() -> Model {
         }),
     ];
     made
+}
+
+#[test]
+fn what_is_beside_a_model_does_not_change_it() {
+    for (side, reference) in [(1.0, Reference::Person), (0.1, Reference::Can)] {
+        let low = Vec3::new(-0.5, 0.0, -0.5) * side;
+        let block = block(low, Vec3::new(0.5, 1.0, 0.5) * side);
+        let prepared = prepare(&model([(block, grey(0.5))]));
+        let model = prepared.bounds.unwrap();
+        let beside = Beside::of(&model);
+        assert_eq!(beside.reference, reference);
+        let around = model.and(beside.bounds());
+        let camera = Camera::framing(&around, 10.0, 15.0, 1.5);
+        let alone = Request::new(camera, 360, 240);
+        let with = |shown: f32, shadow: bool| Request {
+            beside: Some(Beside { shown, ..beside }),
+            shadow,
+            ..alone
+        };
+        let bare = Request {
+            shadow: false,
+            ..alone
+        };
+        let shape = Request {
+            background: Background::Transparent,
+            ..bare
+        };
+        let requests = [
+            alone,
+            with(0.0, true),
+            with(0.5, true),
+            with(1.0, true),
+            bare,
+            with(1.0, false),
+            shape,
+            alone,
+        ];
+        let pictures = draw_each(&prepared, requests);
+        let [alone, gone, half, there, bare, no_shadow, shape, after] = &pictures[..] else {
+            unreachable!()
+        };
+        assert_eq!(largest_difference(alone, gone), 0);
+        // Nothing of it is left once it is gone.
+        assert_eq!(largest_difference(alone, after), 0);
+
+        let pixels = |picture: &Picture| picture.rgba.as_chunks::<4>().0.to_vec();
+        let changed = |one: &Picture, other: &Picture| {
+            let pairs = pixels(one).into_iter().zip(pixels(other));
+            let differ = |(a, b): ([u8; 4], [u8; 4])| (0..4).any(|i| a[i].abs_diff(b[i]) > 2);
+            pairs.map(differ).collect::<Vec<bool>>()
+        };
+        let count = |changed: &[bool]| changed.iter().filter(|changed| **changed).count();
+        let figure = changed(bare, no_shadow);
+        let all = changed(alone, there);
+        assert!(count(&figure) > 1000, "{reference:?}: {}", count(&figure));
+        // Its shadow on the ground is its own.
+        let more = count(&all) - count(&figure);
+        assert!(more > 300, "{reference:?}: {more} pixels of shadow");
+        // Neither of them is on the model.
+        let whole = pixels(shape).into_iter().map(|pixel| pixel[3] == 255);
+        let on_model = whole.zip(&all).filter(|(whole, all)| *whole && **all);
+        assert_eq!(on_model.count(), 0, "{reference:?}");
+
+        // Half there, it is between the two pictures.
+        let (from, to) = (pixels(alone), pixels(there));
+        for ((from, to), half) in from.iter().zip(&to).zip(pixels(half)) {
+            for channel in 0..3 {
+                let (from, to) = (from[channel], to[channel]);
+                let within = from.min(to).saturating_sub(3)..=from.max(to).saturating_add(3);
+                assert!(within.contains(&half[channel]), "{reference:?}");
+            }
+        }
+        assert!(largest_difference(alone, half) > 10);
+        assert!(largest_difference(there, half) > 10);
+    }
 }
 
 #[test]

@@ -3,10 +3,10 @@
 
 use std::time::{Duration, Instant};
 
-use gpui_design_system::motion::{COVER, HOVER, Motion};
+use gpui_design_system::motion::{COVER, HOVER, Motion, PANEL};
 use kassets_core::glam::Vec3;
 use kassets_core::model::Bounds;
-use kassets_render::{Camera, Light, View};
+use kassets_render::{Beside, Camera, EyeLevel, FIELD_OF_VIEW, Light, View};
 
 /// The distance after one step closer, for a distance of 1.
 const CLOSER: f32 = 0.87;
@@ -17,16 +17,22 @@ const FARTHEST: f32 = 20.0;
 const ASIDE: f32 = 2.0;
 /// The least height of the eye above the ground.
 const ABOVE_GROUND: f32 = 0.01;
+/// How much farther the camera goes for the lines of the sizes and their labels to have room.
+const ROOM: f32 = 1.12;
+/// The height that the eyes gain when the camera turns up by a radian, at one metre of the model.
+const RISE: f32 = 0.4;
 
 /// Something done to a [`Pose`], by the mouse, a key or a button.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
-    /// The camera goes around the model: to its right, then up, in degrees.
+    /// The camera goes around the model: to its right, then up, in degrees. At eye level, up is
+    /// the height of the eyes.
     Turn(f32, f32),
-    /// The model goes to the right, then up, in shares of the height of the picture.
+    /// The model goes to the right, then up, in shares of the height of the picture. Not at eye
+    /// level: the eyes look at the middle of the model.
     Move(f32, f32),
     /// The camera comes closer, toward a point of the picture: from its middle to the right, then
-    /// up, in shares of its height.
+    /// up, in shares of its height. At eye level, toward the model.
     Closer {
         steps: f32,
         toward: [f32; 2],
@@ -36,14 +42,19 @@ pub enum Act {
     /// The whole model is in the middle again, from the same side.
     Centre,
     Look(View),
+    /// Someone looks at the model, or no longer.
+    EyeLevel,
+    Eyes(EyeLevel),
+    /// The sizes of the model and something beside it, or no longer.
+    Sizes,
 }
 
 impl Act {
     /// How long it takes when it is not the hand that leads it.
     pub fn duration(self) -> Duration {
         match self {
-            Self::Turn(..) | Self::Move(..) | Self::Closer { .. } => HOVER,
-            Self::Light(_) | Self::Centre | Self::Look(_) => COVER,
+            Self::Turn(..) | Self::Move(..) | Self::Closer { .. } | Self::Eyes(_) => HOVER,
+            Self::Light(_) | Self::Centre | Self::Look(_) | Self::EyeLevel | Self::Sizes => COVER,
         }
     }
 }
@@ -56,14 +67,78 @@ pub struct Moment {
     pub is_calm: bool,
 }
 
+/// One of the three numbers of the eye level: its limits, the step of its buttons and its decimals.
+pub struct Scale {
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+    pub decimals: usize,
+}
+
+pub const HEIGHT: Scale = Scale {
+    min: 0.1,
+    max: 10.0,
+    step: 0.1,
+    decimals: 2,
+};
+pub const DISTANCE: Scale = Scale {
+    min: 0.3,
+    max: 100.0,
+    step: 0.5,
+    decimals: 2,
+};
+pub const FIELD: Scale = Scale {
+    min: 10.0,
+    max: 120.0,
+    step: 5.0,
+    decimals: 0,
+};
+
+impl Scale {
+    /// The number as it is written.
+    pub fn written(&self, value: f32) -> f64 {
+        let by = 10_f64.powi(self.decimals as i32);
+        (f64::from(value) * by).round() / by
+    }
+
+    fn within(&self, value: f32) -> f32 {
+        value.clamp(self.min as f32, self.max as f32)
+    }
+}
+
+/// The camera held by a view or by the hand, away from the eye level.
+#[derive(Clone, Copy, Debug)]
+struct Free {
+    camera: Camera,
+    /// The view that is chosen. None once the camera is moved by hand.
+    named: Option<View>,
+    /// What was done to see what is beside the model too: the distance multiplied, and the target
+    /// moved.
+    back: (f32, Vec3),
+}
+
+/// Someone who looks at the model.
+#[derive(Clone, Copy, Debug)]
+struct Eyes {
+    /// Before they are rounded, for slow moves of the mouse to add up.
+    values: EyeLevel,
+    yaw: f32,
+    named: Option<View>,
+}
+
 /// The camera and the light, still or on their way.
 #[derive(Clone, Debug)]
 pub struct Pose {
     bounds: Bounds,
     /// The width of the picture over its height.
     aspect: f32,
-    /// The view that is chosen. None once the camera is moved by hand.
-    named: Option<View>,
+    free: Free,
+    /// Kept from a model to another, and while nobody looks.
+    eyes: Eyes,
+    is_at_eye_level: bool,
+    has_sizes: bool,
+    /// How much of the sizes is there.
+    sizes: Motion,
     from: Camera,
     goal: Camera,
     /// From `from`, 0, to `goal`, 1.
@@ -87,7 +162,19 @@ impl Default for Pose {
         Self {
             bounds,
             aspect: 1.0,
-            named: Some(view),
+            free: Free {
+                camera,
+                named: Some(view),
+                back: (1.0, Vec3::ZERO),
+            },
+            eyes: Eyes {
+                values: EyeLevel::default(),
+                yaw: camera.yaw,
+                named: Some(view),
+            },
+            is_at_eye_level: false,
+            has_sizes: false,
+            sizes: Motion::settled(0.0),
             from: camera,
             goal: camera,
             way: Motion::settled(1.0),
@@ -98,10 +185,12 @@ impl Default for Pose {
 }
 
 impl Pose {
-    /// Frames another model at once: from the view that is chosen, or else from the same side.
+    /// Frames another model at once: from the view that is chosen, or else from the same side. The
+    /// eyes stay where they are.
     pub fn show(&mut self, bounds: Bounds) {
         self.bounds = bounds;
-        self.goal = self.framed();
+        self.frame();
+        self.goal = self.wanted();
         self.way = Motion::settled(1.0);
     }
 
@@ -111,13 +200,58 @@ impl Pose {
             return;
         }
         self.aspect = aspect;
-        if self.named.is_some() {
-            self.goal = self.framed();
+        if self.free.named.is_some() {
+            self.frame();
+            self.goal = self.wanted();
         }
     }
 
     pub fn named(&self) -> Option<View> {
-        self.named
+        match self.is_at_eye_level {
+            true => self.eyes.named,
+            false => self.free.named,
+        }
+    }
+
+    pub fn is_at_eye_level(&self) -> bool {
+        self.is_at_eye_level
+    }
+
+    /// The numbers of the eye level, as they are written: `ka render`, given what is read in the
+    /// window, draws the same.
+    pub fn eyes(&self) -> EyeLevel {
+        let EyeLevel {
+            height,
+            distance,
+            field_of_view,
+        } = self.eyes.values;
+        EyeLevel {
+            height: HEIGHT.written(height) as f32,
+            distance: DISTANCE.written(distance) as f32,
+            field_of_view: FIELD.written(field_of_view) as f32,
+        }
+    }
+
+    pub fn has_sizes(&self) -> bool {
+        self.has_sizes
+    }
+
+    /// How much of the sizes is there, from 0 to 1.
+    pub fn sizes(&self, now: Instant) -> f32 {
+        self.sizes.value(now)
+    }
+
+    /// What is beside the model, with its sizes.
+    pub fn beside(&self, now: Instant) -> Option<Beside> {
+        let shown = self.sizes(now);
+        (shown > 0.0).then(|| Beside {
+            shown,
+            ..Beside::of(&self.bounds)
+        })
+    }
+
+    pub fn bounds(&self) -> &Bounds {
+        &self.bounds
     }
 
     pub fn camera(&self, now: Instant) -> Camera {
@@ -135,7 +269,9 @@ impl Pose {
             distance: between(from.distance.ln(), to.distance.ln()).exp(),
             field_of_view: between(from.field_of_view, to.field_of_view),
         };
-        self.keep_above_ground(&mut camera);
+        // The eyes of someone may be lower than what is kept for a large model.
+        let lowest = self.lowest().min(from.eye().y).min(to.eye().y);
+        keep_above(lowest, &mut camera);
         camera
     }
 
@@ -148,28 +284,47 @@ impl Pose {
 
     /// Whether another picture is needed after this one.
     pub fn is_moving(&self, now: Instant) -> bool {
-        self.way.is_running(now) || self.light.is_running(now)
+        self.way.is_running(now) || self.light.is_running(now) || self.sizes.is_running(now)
     }
 
-    /// The camera stays where it is now.
+    /// The camera stays where it is now. At eye level it goes on: it is not held by the hand, but
+    /// by the three numbers.
     pub fn stop(&mut self, now: Instant) {
-        if self.way.is_running(now) {
-            self.goal = self.camera(now);
+        if self.way.is_running(now) && !self.is_at_eye_level {
+            let mut camera = self.camera(now);
+            // On its way back from the eye level: the model stays as large in the picture.
+            let seen = |field: f32| (field.to_radians() / 2.0).tan();
+            if camera.field_of_view != FIELD_OF_VIEW {
+                camera.distance *= seen(camera.field_of_view) / seen(FIELD_OF_VIEW);
+                camera.field_of_view = FIELD_OF_VIEW;
+                keep_above(self.lowest(), &mut camera);
+            }
+            self.goal = camera;
             self.way = Motion::settled(1.0);
-            self.named = None;
+            self.free.camera = camera;
+            self.free.named = None;
         }
     }
 
     /// Does it over that time: none when the hand leads.
     pub fn act(&mut self, act: Act, over: Duration, at: Moment) {
         match act {
+            Act::Light(degrees) => self.turn_light(degrees, over, at),
+            Act::EyeLevel => self.change_level(over, at),
+            Act::Sizes => self.change_sizes(over, at),
+            _ if self.is_at_eye_level => self.act_at_eye_level(act, over, at),
             Act::Look(view) => {
-                self.named = Some(view);
+                self.free.named = Some(view);
+                self.frame();
                 self.travel(over, at);
             }
-            Act::Centre => self.travel(over, at),
-            Act::Light(degrees) => self.turn_light(degrees, over, at),
+            Act::Centre => {
+                self.frame();
+                self.travel(over, at);
+            }
             Act::Turn(..) | Act::Move(..) | Act::Closer { .. } => self.step(act, over, at),
+            // Kept for when someone looks.
+            Act::Eyes(values) => self.eyes.values = within(values),
         }
     }
 
@@ -180,6 +335,85 @@ impl Pose {
         // Two presses of a key are two steps, however fast.
         let to = self.light.target() + degrees;
         self.light.animate(to, over, at.now, at.is_calm);
+    }
+
+    /// Goes to the eye level from the side that is seen, or back to where the camera was.
+    fn change_level(&mut self, over: Duration, at: Moment) {
+        self.is_at_eye_level = !self.is_at_eye_level;
+        if self.is_at_eye_level {
+            self.eyes.yaw = self.free.camera.yaw;
+            // Nobody looks from right above, where the front is at the bottom of the picture.
+            self.eyes.named = match self.free.named {
+                Some(View::Top) => Some(View::Front),
+                named => named,
+            };
+        }
+        self.travel(over, at);
+    }
+
+    /// The camera steps back for what is beside the model to be seen, or comes forward again. What
+    /// was done by hand meanwhile stays.
+    fn change_sizes(&mut self, over: Duration, at: Moment) {
+        self.has_sizes = !self.has_sizes;
+        let to = f32::from(u8::from(self.has_sizes));
+        let fade = over.min(PANEL);
+        self.sizes.animate(to, fade, at.now, at.is_calm);
+        if self.free.named.is_some() {
+            self.frame();
+        } else {
+            let now = &self.free.camera;
+            let mut camera = *now;
+            let mut back = (1.0, Vec3::ZERO);
+            if self.has_sizes {
+                let framed = self.framed(now.yaw, now.pitch);
+                camera.target = framed.target;
+                camera.distance = framed.distance.max(now.distance);
+                back = (camera.distance / now.distance, camera.target - now.target);
+            } else {
+                camera.distance /= self.free.back.0;
+                camera.target = self.near_the_model(camera.target - self.free.back.1);
+            }
+            keep_above(self.lowest(), &mut camera);
+            self.free.camera = camera;
+            self.free.back = back;
+        }
+        self.travel(over, at);
+    }
+
+    fn act_at_eye_level(&mut self, act: Act, over: Duration, at: Moment) {
+        let mut eyes = self.eyes;
+        let mut is_travel = false;
+        match act {
+            Act::Turn(across, above) => {
+                eyes.yaw += across;
+                eyes.values.height += above.to_radians() * eyes.values.distance * RISE;
+                if across != 0.0 {
+                    eyes.named = None;
+                }
+            }
+            Act::Closer { steps, .. } => eyes.values.distance *= CLOSER.powf(steps),
+            Act::Eyes(values) => eyes.values = values,
+            Act::Look(View::Top) | Act::Move(..) | Act::Centre => return,
+            Act::Look(view) => {
+                eyes.yaw = Camera::named(view, &self.bounds, self.aspect).yaw;
+                eyes.named = Some(view);
+                is_travel = true;
+            }
+            Act::Light(_) | Act::EyeLevel | Act::Sizes => unreachable!("done by its own"),
+        }
+        eyes.values = within(eyes.values);
+        self.eyes = eyes;
+        if is_travel {
+            return self.travel(over, at);
+        }
+        let goal = self.wanted();
+        if over.is_zero() && self.way.is_running(at.now) {
+            // It is still coming: it arrives where the hand leads.
+            self.goal = goal;
+        } else if goal != self.goal {
+            self.go(goal, over, at);
+            self.is_travel = false;
+        }
     }
 
     /// Moves the camera by hand.
@@ -203,7 +437,7 @@ impl Pose {
                 goal.target -= (right * across + up * above) * seen * goal.distance;
             }
             Act::Closer { steps, toward } => {
-                let radius = self.radius();
+                let radius = radius(&self.around());
                 // A view may be farther than that, in a narrow window.
                 let nearest = (radius * NEAREST).min(goal.distance);
                 let farthest = (radius * FARTHEST).max(goal.distance);
@@ -213,20 +447,21 @@ impl Pose {
                 goal.target += right * across + up * above;
                 goal.distance = distance;
             }
-            Act::Light(_) | Act::Centre | Act::Look(_) => unreachable!("not a step"),
+            _ => unreachable!("not a step"),
         }
         goal.target = self.near_the_model(goal.target);
-        self.keep_above_ground(&mut goal);
+        keep_above(self.lowest(), &mut goal);
         if goal != self.goal {
-            self.named = None;
+            self.free.camera = goal;
+            self.free.named = None;
             self.go(goal, over, at);
             self.is_travel = false;
         }
     }
 
-    /// Goes to where the model is framed.
+    /// Goes to where the camera has to be.
     fn travel(&mut self, over: Duration, at: Moment) {
-        let goal = self.framed();
+        let goal = self.wanted();
         if goal == self.goal {
             return;
         }
@@ -244,40 +479,98 @@ impl Pose {
         self.way.animate(1.0, over, at.now, at.is_calm);
     }
 
-    fn framed(&self) -> Camera {
-        // The same as `ka render --view`: nothing is changed in it.
-        if let Some(view) = self.named {
-            return Camera::named(view, &self.bounds, self.aspect);
+    fn wanted(&self) -> Camera {
+        if !self.is_at_eye_level {
+            return self.free.camera;
         }
-        let Camera { yaw, pitch, .. } = self.goal;
-        let mut camera = Camera::framing(&self.bounds, yaw, pitch, self.aspect);
-        self.keep_above_ground(&mut camera);
+        // The same as `ka render --view eye-level`.
+        let eyes = self.eyes();
+        Camera::at_eye_level(
+            &self.bounds,
+            self.eyes.yaw,
+            eyes.height,
+            eyes.distance,
+            eyes.field_of_view,
+        )
+    }
+
+    /// Puts the whole model in the middle: from the view that is chosen, or else from the same
+    /// side.
+    fn frame(&mut self) {
+        let Camera { yaw, pitch, .. } = self.free.camera;
+        let mut camera = match self.free.named {
+            // The same as `ka render --view`: nothing is changed in it.
+            Some(view) => Camera::named(view, &self.bounds, self.aspect),
+            None => Camera::framing(&self.bounds, yaw, pitch, self.aspect),
+        };
+        let mut back = (1.0, Vec3::ZERO);
+        if self.has_sizes {
+            let framed = self.framed(camera.yaw, camera.pitch);
+            back = (
+                framed.distance / camera.distance,
+                framed.target - camera.target,
+            );
+            camera = framed;
+        }
+        if self.free.named.is_none() {
+            keep_above(self.lowest(), &mut camera);
+        }
+        self.free.camera = camera;
+        self.free.back = back;
+    }
+
+    /// The model with what is beside it.
+    fn framed(&self, yaw: f32, pitch: f32) -> Camera {
+        let mut camera = Camera::framing(&self.around(), yaw, pitch, self.aspect);
+        camera.distance *= ROOM;
         camera
     }
 
-    fn middle(&self) -> Vec3 {
-        self.bounds.min + self.bounds.size() / 2.0
-    }
-
-    /// From the middle of the model to its corners. A point has one too.
-    fn radius(&self) -> f32 {
-        (self.bounds.size().length() / 2.0).max(1e-4)
+    /// The box of all that is there.
+    fn around(&self) -> Bounds {
+        match self.has_sizes {
+            true => self.bounds.and(Beside::of(&self.bounds).bounds()),
+            false => self.bounds,
+        }
     }
 
     fn near_the_model(&self, target: Vec3) -> Vec3 {
-        let (middle, far) = (self.middle(), Vec3::splat(self.radius() * ASIDE));
+        let around = self.around();
+        let (middle, far) = (middle(&around), Vec3::splat(radius(&around) * ASIDE));
         let mut target = target.clamp(middle - far, middle + far);
         target.y = target.y.max(self.bounds.min.y);
         target
     }
 
-    /// Raises the eye, around the target, when it is in the ground.
-    fn keep_above_ground(&self, camera: &mut Camera) {
-        let lowest = self.bounds.min.y + self.radius() * ABOVE_GROUND;
-        let sine = (lowest - camera.target.y) / camera.distance;
-        let least = sine.clamp(-1.0, 1.0).asin().to_degrees();
-        camera.pitch = camera.pitch.max(least);
+    /// The least height of the eye.
+    fn lowest(&self) -> f32 {
+        self.bounds.min.y + radius(&self.bounds) * ABOVE_GROUND
     }
+}
+
+/// The numbers brought back to their limits.
+fn within(eyes: EyeLevel) -> EyeLevel {
+    EyeLevel {
+        height: HEIGHT.within(eyes.height),
+        distance: DISTANCE.within(eyes.distance),
+        field_of_view: FIELD.within(eyes.field_of_view),
+    }
+}
+
+fn middle(bounds: &Bounds) -> Vec3 {
+    bounds.min + bounds.size() / 2.0
+}
+
+/// From the middle of the model to its corners. A point has one too.
+fn radius(bounds: &Bounds) -> f32 {
+    (bounds.size().length() / 2.0).max(1e-4)
+}
+
+/// Raises the eye to that height, around the target, when it is lower.
+fn keep_above(lowest: f32, camera: &mut Camera) {
+    let sine = (lowest - camera.target.y) / camera.distance;
+    let least = sine.clamp(-1.0, 1.0).asin().to_degrees();
+    camera.pitch = camera.pitch.max(least);
 }
 
 #[cfg(test)]
@@ -509,6 +802,131 @@ mod tests {
         }
     }
 
+    fn eyes(height: f32, distance: f32, field_of_view: f32) -> EyeLevel {
+        EyeLevel {
+            height,
+            distance,
+            field_of_view,
+        }
+    }
+
+    #[test]
+    fn leaving_the_eye_level_comes_back_to_where_the_camera_was() {
+        for by_hand in [false, true] {
+            let (mut pose, at) = pose(chair());
+            if by_hand {
+                pose.act(Act::Turn(40.0, 10.0), Duration::ZERO, at);
+                pose.act(Act::Move(0.2, 0.1), Duration::ZERO, at);
+            }
+            let (before, named) = (pose.camera(at.now), pose.named());
+            pose.act(Act::EyeLevel, COVER, at);
+            assert!(pose.is_at_eye_level() && pose.is_moving(at.now));
+            let at = after(at, COVER);
+            let usual = Camera::at_eye_level(&chair(), before.yaw, 1.6, 3.0, 60.0);
+            assert_eq!(pose.camera(at.now), usual);
+            assert_eq!(pose.named(), named);
+
+            pose.act(Act::Turn(90.0, 10.0), Duration::ZERO, at);
+            assert_ne!(pose.camera(at.now), usual);
+            pose.act(Act::EyeLevel, COVER, at);
+            assert_eq!(pose.camera(at.now + COVER), before);
+            assert_eq!(pose.named(), named);
+        }
+    }
+
+    #[test]
+    fn the_hand_holds_the_three_numbers_at_eye_level() {
+        let (mut pose, at) = pose(chair());
+        pose.act(Act::EyeLevel, Duration::ZERO, at);
+        // Slow moves add up, although the numbers are written with two decimals.
+        for _ in 0..100 {
+            pose.act(Act::Turn(0.0, 0.1), Duration::ZERO, at);
+        }
+        let raised = 1.6 + 10_f32.to_radians() * 3.0 * RISE;
+        assert!((pose.eyes().height - raised).abs() < 0.006);
+        assert_eq!(pose.eyes().distance, 3.0);
+        let toward = [0.3, 0.3];
+        pose.act(Act::Closer { steps: 1.0, toward }, Duration::ZERO, at);
+        assert_eq!(pose.eyes().distance, 2.61);
+        pose.act(Act::Move(0.4, 0.4), Duration::ZERO, at);
+        let camera = pose.camera(at.now);
+        assert_eq!(camera.target, middle(&chair()));
+        assert!((camera.eye().y - pose.eyes().height).abs() < 1e-5);
+
+        // Nothing goes past the limits, whoever asks.
+        pose.act(Act::Eyes(eyes(-3.0, 0.0, 500.0)), Duration::ZERO, at);
+        assert_eq!(pose.eyes(), eyes(0.1, 0.3, 120.0));
+        pose.act(Act::Eyes(eyes(1.65, 4.2, 47.0)), Duration::ZERO, at);
+        assert_eq!(pose.eyes(), eyes(1.65, 4.2, 47.0));
+    }
+
+    #[test]
+    fn a_hand_that_grabs_on_the_way_does_not_jump() {
+        let (mut pose, at) = pose(chair());
+        pose.act(Act::EyeLevel, COVER, at);
+        let at = after(at, COVER / 4);
+        let there = pose.camera(at.now);
+        pose.stop(at.now);
+        pose.act(Act::Turn(1.0, 0.0), Duration::ZERO, at);
+        assert!((pose.camera(at.now).distance - there.distance).abs() < 1e-3);
+        assert!((pose.camera(at.now).yaw - there.yaw).abs() < 1.0);
+        let at = after(at, COVER);
+        assert_eq!(pose.camera(at.now).field_of_view, 60.0);
+
+        // On the way back, the camera is held with its own field of view.
+        pose.act(Act::EyeLevel, COVER, at);
+        let at = after(at, COVER / 4);
+        pose.stop(at.now);
+        assert_eq!(pose.camera(at.now).field_of_view, FIELD_OF_VIEW);
+    }
+
+    #[test]
+    fn the_camera_steps_back_for_the_reference_and_comes_forward_again() {
+        // Whether a box is whole in the picture.
+        let holds = |camera: &Camera, bounds: &Bounds| {
+            let [right, up, back] = camera.axes();
+            let high = (camera.field_of_view.to_radians() / 2.0).tan();
+            (0..8).all(|corner| {
+                let pick = |axis: usize| [bounds.min, bounds.max][corner >> axis & 1][axis];
+                let away = Vec3::new(pick(0), pick(1), pick(2)) - camera.eye();
+                let depth = -away.dot(back) * high;
+                away.dot(up).abs() < depth && away.dot(right).abs() < depth * 1.6
+            })
+        };
+        for bounds in models() {
+            for by_hand in [false, true] {
+                let (mut pose, at) = pose(bounds);
+                if by_hand {
+                    pose.act(Act::Turn(200.0, 10.0), Duration::ZERO, at);
+                }
+                let before = pose.camera(at.now);
+                assert_eq!(pose.beside(at.now), None);
+                pose.act(Act::Sizes, COVER, at);
+                let at = after(at, COVER);
+                assert!(!pose.is_moving(at.now));
+                let beside = pose.beside(at.now).unwrap();
+                assert_eq!(beside.shown, 1.0);
+                let seen = pose.camera(at.now);
+                assert!(holds(&seen, &bounds), "{bounds:?}");
+                assert!(holds(&seen, &beside.bounds()), "{bounds:?}");
+                assert_eq!(pose.bounds(), &bounds);
+
+                pose.act(Act::Sizes, COVER, at);
+                let at = after(at, COVER);
+                assert_eq!(pose.beside(at.now), None);
+                let last = pose.camera(at.now);
+                if by_hand {
+                    let radius = radius(&bounds);
+                    let apart = last.target.distance(before.target);
+                    assert!(apart < radius * 1e-2 + 1e-4, "{bounds:?}: {apart}");
+                    assert!((last.distance / before.distance - 1.0).abs() < 1e-3);
+                } else {
+                    assert_eq!(last, before);
+                }
+            }
+        }
+    }
+
     /// Numbers that look like chance, the same at each run.
     struct Dice(u32);
 
@@ -529,13 +947,19 @@ mod tests {
             let (mut pose, mut at) = pose(bounds);
             for _ in 0..2000 {
                 let toward = [dice.between(-0.8, 0.8), dice.between(-0.5, 0.5)];
-                let act = match dice.between(0.0, 5.0) as u32 {
+                let act = match dice.between(0.0, 6.0) as u32 {
                     0 | 1 => Act::Turn(dice.between(-200.0, 200.0), dice.between(-90.0, 90.0)),
                     2 => Act::Move(dice.between(-0.6, 0.6), dice.between(-0.6, 0.6)),
                     3 => Act::Closer {
                         steps: dice.between(-8.0, 8.0),
                         toward,
                     },
+                    5 if dice.between(0.0, 1.0) < 0.6 => Act::EyeLevel,
+                    5 => Act::Eyes(EyeLevel {
+                        height: dice.between(-1.0, 12.0),
+                        distance: dice.between(-1.0, 120.0),
+                        field_of_view: dice.between(0.0, 150.0),
+                    }),
                     _ if dice.between(0.0, 1.0) < 0.3 => Act::Centre,
                     _ => Act::Look(View::ALL[dice.between(0.0, 5.99) as usize]),
                 };
@@ -552,7 +976,7 @@ mod tests {
                     assert!((-90.0..=90.0).contains(&camera.pitch), "{camera:?}");
                     // The top of the picture is never toward the ground.
                     assert!(camera.axes()[1].y >= -1e-6, "{act:?}: {camera:?}");
-                    let aside = (camera.target - pose.middle()).abs().max_element();
+                    let aside = (camera.target - middle(&bounds)).abs().max_element();
                     assert!(aside <= radius * ASIDE + error, "{act:?}: {camera:?}");
                     at = after(at, Duration::from_millis(dice.between(0.0, 90.0) as u64));
                 }
