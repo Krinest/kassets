@@ -148,7 +148,8 @@ fn the_piece_under_a_point_is_the_one_that_is_seen() {
     with(&prepared, |renderer, scene| {
         let check = |renderer: &mut Renderer, request: &Request| {
             let picture = renderer.picture(scene, request).unwrap();
-            let shown = |x: u32, y: u32| glow(pixel(&picture, x, y));
+            let color = |x: u32, y: u32| pixel(&picture, x, y);
+            let is_near = |a: [u8; 4], b: [u8; 4]| (0..3).all(|at| a[at].abs_diff(b[at]) <= 12);
             let mut found = [0; 4];
             for (x, y) in (0..72)
                 .step_by(3)
@@ -156,12 +157,12 @@ fn the_piece_under_a_point_is_the_one_that_is_seen() {
             {
                 let near = |at: u32, size: u32| at.saturating_sub(1)..=(at + 1).min(size - 1);
                 let mut around = near(y, 72).flat_map(|y| near(x, 96).map(move |x| (x, y)));
-                // Not on the edge of a shape, where a pixel has several.
-                if around.any(|(a, b)| shown(a, b) != shown(x, y)) {
+                // Not on the edge of a shape nor in a narrow gap, where a pixel mixes several.
+                if around.any(|(a, b)| !is_near(color(a, b), color(x, y))) {
                     continue;
                 }
                 let at = [x as f32 + 0.3, y as f32 + 0.8];
-                let expected = shown(x, y);
+                let expected = glow(color(x, y));
                 assert_eq!(
                     ask(renderer, scene, request, at),
                     expected.map(piece),
