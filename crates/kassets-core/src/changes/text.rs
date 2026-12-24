@@ -6,13 +6,14 @@
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
+use std::ops::Range;
 use std::path::Path;
+use std::{fmt, mem};
 
 use toml_edit::{Array, ArrayOfTables, Decor, DocumentMut, InlineTable, Item, Table, Value};
 
 use super::{
-    Changes, Layer, LayerId, Layers, Length, Mask, Said, Setting, Settings, Share, Target,
+    Changes, Giving, Layer, LayerId, Layers, Length, Mask, Said, Setting, Settings, Share, Target,
     TextureFile, Tint, Worn,
 };
 use crate::Role;
@@ -126,14 +127,115 @@ pub struct Unknown {
     others: Vec<Table>,
 }
 
+impl Read {
+    /// Gives a part to another one, as [`Changes::given`], with all that is not known here: what is
+    /// beside the changes of the part, and the changes of something in it. Two keys that are not
+    /// known and that both parts have stay each where it is. False when nothing is on that part.
+    pub(crate) fn give(&mut self, giving: &Giving) -> bool {
+        let before = self.changes.clone();
+        let stay = self.changes.give(giving);
+        let mut is_touched = self.changes != before;
+
+        let layers = mem::take(&mut self.unknown.layers);
+        let mut moved = Vec::new();
+        for (place, table) in layers {
+            match giving.target(&place.0) {
+                Some(to) if !stay.contains(&place) => moved.push(((to, place.1), table)),
+                _ => {
+                    self.unknown.layers.insert(place, table);
+                }
+            }
+        }
+        for (place, table) in moved {
+            // Two layers that say the same are one: that of the part that is there.
+            self.unknown.layers.entry(place).or_insert(table);
+        }
+
+        let tables = &mut self.unknown.by_target;
+        let moves = tables.keys();
+        let moves = moves.filter_map(|from| Some((from.clone(), giving.target(from)?)));
+        for (from, to) in moves.collect::<Vec<_>>() {
+            is_touched = true;
+            let mut given = tables.remove(&from).unwrap_or_default();
+            // What is known is said there too, for a comment not to go on another value.
+            let there = tables.entry(to).or_insert_with_key(|to| {
+                let mut there = Table::new();
+                put_settings(&mut there, &before.get(to));
+                there
+            });
+            join(there, &mut given);
+            if given.iter().any(|(key, _)| key != ON) {
+                tables.insert(from, given);
+            }
+        }
+
+        for table in &mut self.unknown.others {
+            is_touched |= rename(table, giving).is_some();
+        }
+        is_touched
+    }
+}
+
+/// Puts in a table what it does not have of another one, with its comments. What both have, and is
+/// not the same, stays in the second.
+fn join(there: &mut Table, given: &mut Table) {
+    let keys: Vec<String> = given.iter().map(|(key, _)| key.to_owned()).collect();
+    for key in keys {
+        if !there.contains_key(&key) {
+            if let Some((key, item)) = given.remove_entry(&key) {
+                there.insert_formatted(&key, item);
+            }
+        } else if said_of(there, &key) == said_of(given, &key) {
+            given.remove(&key);
+        }
+    }
+    let comments = above(given);
+    if comments.contains('#') {
+        let comments = comments + &above(there);
+        there.decor_mut().set_prefix(comments);
+        given.decor_mut().clear();
+    }
+}
+
+/// What is written under a key.
+fn said_of(table: &Table, key: &str) -> Option<String> {
+    Some(table.get(key)?.to_string().trim().to_owned())
+}
+
+/// The lines before a table, with its comments.
+fn above(table: &Table) -> String {
+    let above = table.decor().prefix().and_then(|raw| raw.as_str());
+    above.unwrap_or_default().to_owned()
+}
+
+/// The new names of a change whose place is not understood. None when they stay.
+fn rename(change: &mut Table, giving: &Giving) -> Option<()> {
+    let on = change.get_mut(ON)?.as_table_like_mut()?;
+    let name = |key| on.get(key).and_then(Item::as_str);
+    let (object, material) = giving.names(name(OBJECT), name(MATERIAL))?;
+    for (key, name) in [(OBJECT, object), (MATERIAL, material)] {
+        if let (Some(name), Some(value)) = (name, on.get_mut(key).and_then(Item::as_value_mut)) {
+            let decor = value.decor().clone();
+            *value = name.into();
+            *value.decor_mut() = decor;
+        }
+    }
+    Some(())
+}
+
 impl Unknown {
-    /// The text under a key that whoever keeps the file put beside the changes.
+    /// What whoever keeps the file put under a key beside the changes.
+    pub(crate) fn item(&self, key: &str) -> Option<&Item> {
+        self.document.get(key)
+    }
+
+    /// The same, when it is a text.
     pub(crate) fn own(&self, key: &str) -> Option<&str> {
-        self.document.get(key)?.as_str()
+        self.item(key)?.as_str()
     }
 
     /// Whether nothing else than these keys would be written with it, without a change.
-    pub(crate) fn holds_only(&self, own: &[(&str, &str)]) -> bool {
+    pub(crate) fn holds_only(&self, own: &[(&str, Value)]) -> bool {
         let is_own = |key: &str| key == VERSION_KEY || own.iter().any(|(it, _)| *it == key);
         let document = compose(&Changes::default(), self);
         document.iter().all(|(key, _)| is_own(key))
@@ -269,21 +371,51 @@ pub(crate) fn number_of(changes: &Changes) -> String {
     number.digits()
 }
 
-/// The same as [`write`], with keys and texts of whoever keeps the file, each on one line and
-/// before all but the version.
+/// The same as [`write`], with the keys of whoever keeps the file, each on one line and before all
+/// but the version.
 pub(crate) fn write_whole(
     changes: &Changes,
     unknown: &Unknown,
-    own: &[(&str, &str)],
+    own: &[(&str, Value)],
 ) -> Result<String, TextError> {
     let mut document = compose(changes, unknown);
     let mut keys = vec![VERSION_KEY];
-    for (key, text) in own {
-        put(&mut document, key, Some(on_one_line(text)));
+    for (key, value) in own {
+        put(&mut document, key, Some(value.clone()));
         keys.push(key);
     }
     first(&mut document, &keys);
     in_limits(&document)
+}
+
+/// A text that was read, with other values under keys that are beside the changes. No other byte
+/// changes. A key that is not there goes on the line before the first of them, which is.
+pub(crate) fn with_values(text: &str, own: &[(&str, Value)]) -> Result<String, TextError> {
+    let document = toml_text::parse(text).map_err(|_| TextError::NoThread)?;
+    let place = |key: &str| document.get(key)?.as_value()?.span();
+    let not_found = || {
+        let first = own.first().map_or("", |it| it.0);
+        TextError::NotUnderstood(format!("`{first}` has no place in it"))
+    };
+    let first = own.first().and_then(|it| place(it.0));
+    let start = first.ok_or_else(not_found)?.start;
+    let line = text[..start].rfind('\n').map_or(0, |end| end + 1);
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+    for &(key, ref value) in own {
+        let value = value.to_string();
+        let value = value.trim();
+        edits.push(match place(key) {
+            Some(place) => (place, value.to_owned()),
+            None => (line..line, format!("{key} = {value}{end}")),
+        });
+    }
+    edits.sort_by_key(|(place, _)| place.start);
+    let mut new = text.to_owned();
+    for (place, value) in edits.into_iter().rev() {
+        new.replace_range(place, &value);
+    }
+    Ok(new)
 }
 
 /// Left to itself, the library writes a text that holds a line break on several lines.
@@ -421,25 +553,18 @@ fn target(on: Option<&Item>) -> Result<Target, &'static str> {
             _ => return Err(WRONG),
         }
     }
-    match (object, material) {
-        (Some(object), Some(material)) => Ok(Target::MaterialOf { object, material }),
-        (Some(object), None) => Ok(Target::Object(object)),
-        (None, Some(material)) => Ok(Target::Material(material)),
-        (None, None) => Err(WRONG),
-    }
+    Target::of_names(object, material).ok_or(WRONG)
 }
 
 fn on(target: &Target) -> Value {
-    let (object, material) = match target {
-        Target::Model => return ON_MODEL.into(),
-        Target::Material(material) => (None, Some(material)),
-        Target::Object(object) => (Some(object), None),
-        Target::MaterialOf { object, material } => (Some(object), Some(material)),
-    };
+    if *target == Target::Model {
+        return ON_MODEL.into();
+    }
+    let (object, material) = target.names();
     let names = [(OBJECT, object), (MATERIAL, material)];
     let names = names
         .into_iter()
-        .filter_map(|(key, name)| Some((key, name?.as_str())));
+        .filter_map(|(key, name)| Some((key, name?)));
     names.collect::<InlineTable>().into()
 }
 

@@ -159,7 +159,7 @@ fn a_variant_is_kept_and_read_again() {
     let kept = home.keep(" Blue seat ", &rougher(0.35));
     assert!(kept.file.starts_with("blue-seat-") && kept.file.len() == 14);
     let text = format!(
-        "version = 1\nname = \"Blue seat\"\nmodel = \"seats/chair.glb\"\ncontent = \"{CONTENT}\"\n\
+        "version = 1\nname = \"Blue seat\"\nmodel = \"seats/chair.glb\"\ncontent = \"{CONTENT}\"\nsize = 7\n\
          \n[[change]]\non = {{ material = \"Metal\" }}\nroughness = 0.35\n"
     );
     assert_eq!(home.text(&kept), text);

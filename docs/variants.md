@@ -14,6 +14,7 @@ version = 1
 name = "Blue seat"
 model = "seats/chair_02.glb"
 content = "ed7002b439e9ac845f22357d822bac1444730fbdb6016d3ec9432297b9ec9f73"
+size = 7
 
 [[change]]
 on = { object = "chair/seat", material = "Fabric" }
@@ -27,6 +28,7 @@ tint = "#3f6a8c"
 | `name` | Any text of 1 to 120 characters on one line. Spaces around it do not count, and `é` is the same however it is stored |
 | `model` | The path of the model from the root of the project, with `/` between the folders. It does not leave the project |
 | `content` | A number made from the content of the model: [see below](#content-the-number-of-the-model). It may be absent |
+| `size` | The bytes of the file of the model then. It may be absent |
 | `[[change]]` | [The changes](changes.md), to the letter. There may be none |
 
 **One file for each, and no list of them**: two people who each keep a variant write two files, and
@@ -68,6 +70,37 @@ does not count. Pictures never do: a model whose texture was painted again is th
 It is written when the variant is kept, or kept over, and never by itself: after an export, it is the
 one of the model that was judged. A rename and a copy leave it as it is.
 
+`size` goes with it: the bytes of the file of the model, alone for a `.gltf` too. It saves from
+reading the models that cannot be the one that is looked for.
+
+## A model that is not there any more
+
+Its variants stay. The models of the project that have the same `content` are told, wherever they are
+and whatever their name:
+
+- those of the same `size` are read, and no other;
+- for a variant without `size`, those of the same name are read first, then the others from the
+  smallest, 1 GiB in all. It is said when some were not read.
+
+Nothing is changed by that. **The variants of a model go to another one together**, when it is asked,
+found or chosen by hand: `model`, `content` and `size` become those of that one, and no other byte
+changes. Their [trials](changes.md#where-a-trial-is-kept) go with them, and so does the one of the
+model as opened, unless the other model has its own: it then stays, and is said.
+
+## Several files at once
+
+A [part that is given](changes.md#a-part-that-is-gone) is given in all the variants and all the trials
+of the model that say it, and a model in all of its own.
+
+- **All of them, or none.** Each file is compared, to the byte, with what was read of it, and all the
+  new ones are written beside. Only then do they take their places, one after the other. When one
+  cannot, those before it are put back, and it is said if one of them cannot be.
+- After a crash in the middle, each file is whole, the one of before or the new one. To give again
+  does the rest.
+- It can be taken back, to the byte, as long as none of these files was written since. Otherwise
+  nothing is done and it is said.
+- One that is not understood is left as it is, and said.
+
 ## Textures
 
 The paths of the pictures go from the root of the project too. One from elsewhere on the disk is
@@ -95,7 +128,7 @@ as when another one is put in its place.
 ## How it is written
 
 - What is not known is kept, with the comments, as [for the changes](changes.md#how-it-is-written).
-  `version`, `name`, `model` and `content` come first. The ends of lines stay `\r\n` where they are.
+  `version`, `name`, `model`, `content` and `size` come first. The ends of lines stay `\r\n` where they are.
 - A rename changes the name and no other byte.
 - **The file is compared, to the byte, with what was read of it** just before it is written over,
   renamed or removed. When it is not the same, nothing is done and it is said.

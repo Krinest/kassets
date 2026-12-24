@@ -15,6 +15,7 @@ pub mod model;
 mod own_file;
 pub mod project;
 pub mod report;
+mod rewrite;
 mod roles;
 pub mod search;
 pub mod settings;

@@ -12,7 +12,7 @@ use std::io::{self, BufRead, BufReader, Read as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use toml_edit::DocumentMut;
+use toml_edit::{DocumentMut, Value};
 
 use crate::changes::Changes;
 use crate::changes::text::{self, MOST_BYTES, TextError, Unknown, Wrong};
@@ -155,6 +155,9 @@ impl From<TextError> for TrialError {
     }
 }
 
+/// The model of a trial, and its variant.
+type Heading = (String, Option<String>);
+
 /// What a trial is made on.
 #[derive(Clone, Copy)]
 struct Of<'a> {
@@ -171,10 +174,40 @@ struct Start {
 }
 
 /// A file that is understood.
-struct Found {
-    bytes: Vec<u8>,
-    read: text::Read,
+pub(crate) struct Found {
+    pub bytes: Vec<u8>,
+    pub read: text::Read,
     from: String,
+}
+
+impl Found {
+    /// The folder the paths of its pictures go from.
+    pub fn from(&self) -> &str {
+        &self.from
+    }
+
+    /// The number of the changes of its variant when it began.
+    pub fn base(&self) -> Option<&str> {
+        self.read.unknown.own(BASE)
+    }
+
+    /// The same file once what was read is changed, with this number of the changes of its variant.
+    pub fn written(&self, base: Option<&str>) -> Result<Vec<u8>, TextError> {
+        let unknown = &self.read.unknown;
+        let own = [MODEL, FOLDER, VARIANT].map(|key| (key, unknown.own(key)));
+        let own = own.into_iter().chain([(BASE, base)]);
+        let own = own.filter_map(|(key, text)| Some((key, text::on_one_line(text?))));
+        let own: Vec<(&str, Value)> = own.collect();
+        Ok(text::write_whole(&self.read.changes, unknown, &own)?.into_bytes())
+    }
+
+    /// The same file once its model has another path. No other byte changes.
+    pub fn with_model(&self, model: &str) -> Result<Vec<u8>, TextError> {
+        let text = str::from_utf8(&self.bytes);
+        let text = text.map_err(|_| TextError::NotUnderstood("it is not UTF-8".into()))?;
+        let new = text::with_values(text, &[(MODEL, text::on_one_line(model))])?;
+        Ok(new.into_bytes())
+    }
 }
 
 impl Trials {
@@ -285,23 +318,10 @@ impl Trials {
     /// trial, and of its variant, are. One of a later version is listed too.
     pub fn list(&self, folder: &Folder) -> io::Result<Listed> {
         let mut listed = Listed::default();
-        let entries = match fs::read_dir(&self.folder) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(listed),
-            entries => entries?,
-        };
         // When they cannot be read, none is there to be opened.
         let variants = Variants::of(folder).ok();
-        for entry in entries {
-            let file = entry?.path();
-            // Neither those that were set aside, nor those being written.
-            if file.extension() != Some(OsStr::new("toml")) {
-                continue;
-            }
-            let is_named_after = |(model, variant): &(String, Option<String>)| {
-                let variant = variant.as_deref();
-                self.file_of(Of { model, variant }) == file
-            };
-            match heading_of(&file).filter(is_named_after) {
+        for (file, heading) in self.headings()? {
+            match heading {
                 Some((model, variant)) => {
                     let path = PathBuf::from(model);
                     if path.starts_with(folder.root()) {
@@ -324,6 +344,62 @@ impl Trials {
         listed.models.sort();
         listed.unread.sort();
         Ok(listed)
+    }
+
+    /// The files that may be trials, and the model and the variant of each. None for one that does
+    /// not say them, or that has not the name they give.
+    fn headings(&self) -> io::Result<Vec<(PathBuf, Option<Heading>)>> {
+        let mut headings = Vec::new();
+        let entries = match fs::read_dir(&self.folder) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(headings),
+            entries => entries?,
+        };
+        for entry in entries {
+            let file = entry?.path();
+            // Neither those that were set aside, nor those being written.
+            if file.extension() != Some(OsStr::new("toml")) {
+                continue;
+            }
+            let is_named_after = |(model, variant): &Heading| {
+                let variant = variant.as_deref();
+                self.file_of(Of { model, variant }) == file
+            };
+            let heading = heading_of(&file).filter(is_named_after);
+            headings.push((file, heading));
+        }
+        Ok(headings)
+    }
+
+    /// The files of the trials of a model, by the path they say, and the variant of each. That of
+    /// the model as opened is the first.
+    pub(crate) fn of_model(&self, model: &str) -> io::Result<Vec<(PathBuf, Option<String>)>> {
+        let all = self.headings()?.into_iter();
+        let of_model = all.filter_map(|(file, heading)| {
+            let (of, variant) = heading?;
+            (of == model).then_some((file, variant))
+        });
+        let mut of_model: Vec<_> = of_model.collect();
+        of_model.sort_by(|(_, a), (_, b)| a.cmp(b));
+        Ok(of_model)
+    }
+
+    /// The file of a trial, there or not.
+    pub(crate) fn path_of(&self, model: &str, variant: Option<&str>) -> PathBuf {
+        self.file_of(Of { model, variant })
+    }
+
+    /// What a file that [`Self::of_model`] gives holds. None when it is not there any more.
+    pub(crate) fn found(
+        file: &Path,
+        model: &str,
+        variant: Option<&str>,
+    ) -> Result<Option<Found>, TrialError> {
+        find(file, Of { model, variant })
+    }
+
+    /// No other window writes a trial as long as what is given is held.
+    pub(crate) fn lock(&self) -> io::Result<File> {
+        lock_folder(&self.folder)
     }
 
     fn file_of(&self, of: Of<'_>) -> PathBuf {
@@ -436,12 +512,12 @@ impl TrialFile {
             _ => on_disk.base.clone(),
         };
         let mut own = vec![
-            (MODEL, self.model.as_str()),
-            (FOLDER, on_disk.from.as_str()),
+            (MODEL, text::on_one_line(&self.model)),
+            (FOLDER, text::on_one_line(&on_disk.from)),
         ];
         if let Some(variant) = &self.variant {
-            own.push((VARIANT, variant.as_str()));
-            own.extend(base.as_deref().map(|base| (BASE, base)));
+            own.push((VARIANT, text::on_one_line(variant)));
+            own.extend(base.as_deref().map(|base| (BASE, text::on_one_line(base))));
         }
         let is_nothing = is_start && on_disk.unknown.holds_only(&own);
         // The variant may have come to say what its trial does: the file has to go.
@@ -556,7 +632,7 @@ pub(crate) fn bytes_of(path: &Path) -> io::Result<Option<Vec<u8>>> {
 }
 
 /// The model and the variant a file says it is of, from its first lines.
-fn heading_of(file: &Path) -> Option<(String, Option<String>)> {
+fn heading_of(file: &Path) -> Option<Heading> {
     if !fs::metadata(file).ok()?.is_file() {
         return None;
     }

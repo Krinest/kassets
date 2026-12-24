@@ -246,7 +246,22 @@ impl Places {
         })
     }
 
-    fn object(&self, path: &str) -> Option<usize> {
+    /// The path of the highest object that is not there, of those a path goes through. None when all
+    /// of them are.
+    pub(super) fn first_gone<'a>(&self, path: &'a str) -> Option<&'a str> {
+        let (mut at, mut end) = (0, 0);
+        for step in path.split('/') {
+            end += step.len();
+            match self.steps[at].get(step) {
+                Some(part) => at = part + 1,
+                None => return Some(&path[..end]),
+            }
+            end += 1;
+        }
+        None
+    }
+
+    pub(super) fn object(&self, path: &str) -> Option<usize> {
         let mut at = None;
         for step in path.split('/') {
             let under = at.map_or(0, |part: usize| part + 1);
@@ -256,7 +271,7 @@ impl Places {
     }
 
     /// None when there is none of that name, and `Some(None)` for no material.
-    fn material(&self, key: &str) -> Option<Option<usize>> {
+    pub(super) fn material(&self, key: &str) -> Option<Option<usize>> {
         if key.is_empty() {
             return Some(None);
         }
@@ -264,18 +279,31 @@ impl Places {
     }
 
     pub(super) fn target_of(&self, piece: Piece) -> Target {
+        let material = piece.material.map(|material| self.keys[material].clone());
+        Target::MaterialOf {
+            object: self.path_of(piece.part),
+            material: material.unwrap_or_default(),
+        }
+    }
+
+    pub(super) fn path_of(&self, part: usize) -> String {
         let mut steps = Vec::new();
-        let mut at = Some(piece.part);
+        let mut at = Some(part);
         while let Some(part) = at {
             steps.push(self.names[part].as_str());
             at = self.parents[part];
         }
         steps.reverse();
-        let material = piece.material.map(|material| self.keys[material].clone());
-        Target::MaterialOf {
-            object: steps.join("/"),
-            material: material.unwrap_or_default(),
-        }
+        steps.join("/")
+    }
+
+    /// The last step of the path of each part.
+    pub(super) fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    pub(super) fn keys(&self) -> &[String] {
+        &self.keys
     }
 
     pub(super) fn parents(&self) -> &[Option<usize>] {
@@ -308,7 +336,7 @@ impl Places {
     }
 
     /// The materials of a part.
-    fn worn(&self, part: usize) -> &[Option<usize>] {
+    pub(super) fn worn(&self, part: usize) -> &[Option<usize>] {
         self.meshes[part].map_or(&[], |mesh| &self.worn[mesh])
     }
 
