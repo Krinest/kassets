@@ -3,10 +3,10 @@
 This is a design. Of it, the [functions](#the-functions), which [give a model](#in-the-code), the
 [writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes) and [the list of the trusted
 projects](#the-list-of-the-trusted-projects) are built. So are [the settings in a variant and in a
-trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka inspect`, `render`,
-`validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window shows such
-a model](window.md#a-model-made-by-a-script), changes [its settings](window.md#its-settings) and shows [its
-text](window.md#the-script-beside-its-model), which is only read. The rest of the window is in
+trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka api`, `inspect`,
+`render`, `validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window
+shows such a model](window.md#a-model-made-by-a-script), changes [its settings](window.md#its-settings) and shows
+[its text](window.md#the-script-beside-its-model), which is only read. The rest of the window is in
 [its mockup](mockups/scripts/README.md), which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
@@ -276,7 +276,9 @@ too, even when the script fails: scripts, textures, and those that were not foun
 to know that the model is no longer the right one.
 
 - **One table says every function** (`api.rs`): what it takes, its options, their units and limits, and a
-  sentence for each. The check comes from it, and `ka api` will.
+  sentence for each, with the mistakes that are easily made and a script that uses it. The check comes from it,
+  and so does all that `ka api` says. A test compares it with what the interpreter gives to a script, both
+  ways. Others run every script and every mistake it shows.
 - A part that is there twice is two parts that share their shapes. One that is mirrored holds mirrored shapes
   and is not itself mirrored: many tools turn such an object inside out.
 - A part has one surface for each material, in the order they are first met.
@@ -315,7 +317,8 @@ Ten settings:
 
 The figures are those of the tests, but for the width of 0.806 m, which is of the reader of the mockup: that one
 cuts round things a little otherwise. The tests also run the three scripts of this page with each setting at its
-lowest and at its highest. Those scripts were checked by the `luau-analyze` of Luau 0.751, in strict mode.
+lowest and at its highest. The CI checks those scripts, and those that `ka api` shows, against [its
+types](#in-an-editor), in strict mode.
 
 ## Closed in
 
@@ -545,11 +548,11 @@ beside its model](window.md#the-script-beside-its-model), to be read. In short, 
 | `ka export --all [--check \| --trust]` | Writes again those that are out of date. `--check` only says them, with the code 1 |
 | `ka trust [<folder>] [--remove]` | [See above](#when-it-runs) |
 
-`ka api` comes from one table in the code. The functions, their check, the text, the JSON and the types are
-made from it, so none can say something else.
+`ka api` comes from [one table in the code](#in-the-code). The functions, their check, the text, the JSON and the
+types are made from it, so none can say something else.
 
-`inspect`, `render`, `validate`, `export` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole. `inspect`
-does not say the exports yet.
+`api`, `inspect`, `render`, `validate`, `export` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole.
+`inspect` does not say the exports yet.
 
 **From nothing to a chair**, for an agent who never saw Kassets:
 
@@ -571,9 +574,49 @@ error: chair.luau:78: there is no setting "widht": "width"?
 Under `--json` it has `line` and `file`. The code is 1, as for a file that cannot be shown. A value of `--set` that
 the script does not take is a wrong command: the code is 2.
 
-**In an editor**, `ka api --luau` gives the types of `ka` for the tools that read Luau, and `--!strict` then
-finds the errors before a run. The format of such a file for a given editor is not verified. The crate that
-builds Luau for `mlua` (`luau0-src` 0.24.1) does not hold its type checker: Kassets itself checks when it runs.
+### In an editor
+
+`ka api --luau` writes the types of `ka` for the tools that read Luau. They then find errors before a run, and
+complete the names:
+
+```
+ka api --luau >ka.d.luau
+luau-lsp analyze --platform=standard --definitions=ka.d.luau chair.luau
+```
+
+[`luau-lsp`](https://github.com/JohnnyMorganz/luau-lsp) works in several editors. There, the file goes in
+the setting `luau-lsp.types.definitionFiles`, and `luau-lsp.platform.type` is `standard`. The file is written
+again after an update of Kassets. A script needs none of it, and Kassets reads neither.
+
+What a value may be has a name, for the functions one writes: `Shape`, `Part`, `Thing` (one or the other),
+`Material`, `Setting`, `Model`, `Colour`, `Path`, `Point`, `Way`, `Ring`, `Axis`, `Detail`, `Settings` (what
+`make` is given) and `Values` (what `:make` is given).
+
+| `--!strict` finds | Only a run finds |
+|---|---|
+| A function, an option or a picture that does not exist: `ka.bxo`, `{ rond = 0.1 }` | A number out of its limits, a radius that has no room |
+| What is missing: `ka.box(1, 1)`, a setting without `min` | A point with too few numbers: a list of Luau has no length |
+| A value of another kind, a word that is not one of the list: `:turn("up", 90)` | A colour that is not one, a file that is not there |
+| A function of a part on a shape, `.move` for `:move` | `print`, `os` and what else Luau has and [a script has not](closed-scripts.md#the-doors) |
+| What is no list where one is asked for | Something else than a shape or a part in the list of `ka.part` |
+| `make` or the function of `:warp` that gives back something else | **`s.widht`**, unless the settings are given a type |
+
+**The names of the settings are texts given to a function, and no type can be made from them** that both checkers
+of Luau read. So `s` may hold anything, until one says what it holds:
+
+```lua
+make = function(s: { width: number, arms: boolean })
+```
+
+`s.widht` is then found, and `s.arms * 2` too. Nothing says that this type and the settings are the same: a run
+does. Two more things to know: a list that is filled with shapes and with parts is written
+`local things: { Thing } = {}`, and options are written where they are given: the new checker refuses those that
+were kept in a variable, right or not.
+
+**The CI checks with `luau-lsp`, and not with the `luau-analyze` of Luau**: that one takes no file of
+definitions in 0.748, the version that Kassets is built with. `tools/luau-lsp.sh` takes version 1.71.0,
+which holds Luau 0.750, by its number and its SHA-256. The scripts are checked by both of its checkers of types,
+the old one and the new one, as an editor may use either.
 
 ## Export
 
