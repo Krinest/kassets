@@ -1,0 +1,327 @@
+//! What `ka validate` does of a script: it is run as it is written, with the settings of each of its
+//! variants, then with each setting at its limits, each choice and each switch, one at a time.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use kassets_core::changes::{Choices, Places};
+use kassets_core::facts::Facts;
+use kassets_core::{Finding, FindingKind, Model};
+use kassets_script::{
+    Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Sleeping,
+};
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::output::{self, Failure, shown};
+use crate::render::part_gone;
+use crate::script::{Script, json, limits, typed};
+use crate::variants::{self, OfFolder};
+
+/// How long all the runs of one script may take, but for the first: it may have a thousand settings,
+/// and each run its five seconds.
+pub const LONGEST: Duration = Duration::from_secs(60);
+
+/// Their number too: each may leave an error.
+const MOST_TRIES: usize = 10_000;
+
+/// A setting, or a variant, that gives no model.
+#[derive(Serialize)]
+pub struct Broken {
+    /// The name of the variant whose settings were given. None for a setting that was tried.
+    pub variant: Option<String>,
+    pub setting: Option<String>,
+    pub value: Option<Value>,
+    pub error: output::Error,
+    /// `with width = 0.7`, for a sentence.
+    #[serde(skip)]
+    with: String,
+}
+
+impl Broken {
+    pub fn message(&self) -> String {
+        format!("{}: {}", self.with, self.error.message())
+    }
+}
+
+/// What there is to say of a script that gives a model as it is written.
+#[derive(Default)]
+pub struct Tried {
+    pub findings: Vec<Finding>,
+    pub broken: Vec<Broken>,
+    /// The runs that ended, without the first.
+    pub count: usize,
+}
+
+struct Tries<'a> {
+    script: &'a Script,
+    start: Instant,
+    longest: Duration,
+    tried: Tried,
+    /// Why nothing more is tried.
+    over: Option<String>,
+}
+
+pub fn check(
+    script: &Script,
+    of_folder: &mut OfFolder,
+    longest: Duration,
+) -> Result<Tried, Failure> {
+    // Before it is run: a variant that is not understood is said all the same.
+    let variants = of_folder.open(script.path());
+    let made = script.run(&Asked::default());
+    let (made, _) = made.map_err(|error| script.failure(error))?;
+    let mut tries = Tries {
+        script,
+        start: Instant::now(),
+        longest,
+        tried: Tried {
+            findings: findings(script, &made)?,
+            ..Tried::default()
+        },
+        over: None,
+    };
+    let places = Places::of(&made.reading.model);
+    let mut sleeping = Sleeping::default();
+    sleeping.saw(&Choices::default(), &places);
+    let mut left = 0;
+    for (summary, variant) in &variants {
+        let name = variants::called(summary, variant);
+        let kept = variant.changes.choices();
+        if !kept.is_empty() {
+            let asked = Asked {
+                kept: kept.clone(),
+                ..Asked::default()
+            };
+            let with = format!("in the variant {name}");
+            match tries.run(&asked, &with) {
+                Some(Ok(made)) => {
+                    sleeping.saw(kept, &Places::of(&made.reading.model));
+                    let unmet = made.unmet.iter().map(|unmet| Finding {
+                        kind: FindingKind::SettingUnmet,
+                        place: String::new(),
+                        what: format!("{with}, {}", shown(&unmet.to_string())),
+                        count: 1,
+                    });
+                    tries.tried.findings.extend(unmet);
+                }
+                Some(Err(error)) => tries.tried.broken.push(Broken {
+                    variant: Some(variant.name.clone()),
+                    setting: None,
+                    value: None,
+                    error,
+                    with,
+                }),
+                None => {}
+            }
+        }
+        // It may run the script again.
+        if tries.is_over() {
+            left += 1;
+            continue;
+        }
+        let known = script.known(&mut sleeping, &places, &variant.changes);
+        let gone = variants::gone(&places, &known, &variant.changes);
+        let gone = gone.into_iter().map(|gone| gone_in(&name, gone));
+        tries.tried.findings.extend(gone);
+    }
+
+    for (setting, value) in others(&made.settings) {
+        let asked = Asked {
+            settings: [(setting.name.clone(), value.clone())].into(),
+            ..Asked::default()
+        };
+        let with = format!("with {} = {}", setting.name, typed(&value));
+        match tries.run(&asked, &with) {
+            Some(Ok(_)) => {}
+            Some(Err(error)) => tries.tried.broken.push(Broken {
+                variant: None,
+                setting: Some(setting.name.clone()),
+                value: Some(json(&setting.kind, &value)),
+                error,
+                with,
+            }),
+            None => left += 1,
+        }
+    }
+    let mut tried = tries.tried;
+    if let Some(why) = tries.over.filter(|_| left > 0) {
+        let what = match left {
+            1 => "1 value of the settings was not tried".to_owned(),
+            count => format!("{count} values of the settings were not tried"),
+        };
+        tried.findings.push(Finding {
+            kind: FindingKind::NotTried,
+            place: String::new(),
+            what: format!("{what}: {why}"),
+            count: 1,
+        });
+    }
+    Ok(tried)
+}
+
+impl Tries<'_> {
+    fn is_over(&mut self) -> bool {
+        if self.over.is_none() {
+            if self.start.elapsed() >= self.longest {
+                self.over = Some(format!("they took {} s already", self.longest.as_secs()));
+            } else if self.tried.count == MOST_TRIES {
+                self.over = Some(format!("no more than {MOST_TRIES} are"));
+            }
+        }
+        self.over.is_some()
+    }
+
+    /// Runs the script, and adds what is found then only. None when it is not run any more.
+    fn run(&mut self, asked: &Asked, with: &str) -> Option<Result<Made, output::Error>> {
+        if self.is_over() {
+            return None;
+        }
+        let made = match self.script.run(asked) {
+            Ok((made, _)) => made,
+            // The script is not at fault, and the next run would do the same.
+            Err(ScriptError {
+                kind: ScriptErrorKind::NotRun,
+                what,
+                ..
+            }) => {
+                self.over = Some(what);
+                return None;
+            }
+            Err(error) => {
+                self.tried.count += 1;
+                return Some(Err(self.script.failure(error).into_error()));
+            }
+        };
+        self.tried.count += 1;
+        let found = match findings(self.script, &made) {
+            Ok(found) => found,
+            Err(failure) => return Some(Err(failure.into_error())),
+        };
+        for mut finding in found {
+            let mut known = self.tried.findings.iter();
+            if !known.any(|it| it.kind == finding.kind && it.place == finding.place) {
+                finding.what = format!("{with}, {}", finding.what);
+                self.tried.findings.push(finding);
+            }
+        }
+        Some(Ok(made))
+    }
+}
+
+/// A part that a variant says and that the model does not have.
+pub fn gone_in(variant: &str, gone: variants::Gone) -> Finding {
+    let mut finding = part_gone(gone);
+    finding.place = shown(&finding.place);
+    let what = shown(&finding.what);
+    finding.what = format!("in the variant {variant}, {what}");
+    finding
+}
+
+fn findings(script: &Script, made: &Made) -> Result<Vec<Finding>, Failure> {
+    let mut findings = Facts::of(script.given(), &made.reading, script.folder())?.findings;
+    findings.extend(same_names(&made.reading.model));
+    Ok(findings)
+}
+
+/// The parts that only their order tells apart: a change on one of them goes to another when the
+/// script gives them otherwise.
+fn same_names(model: &Model) -> Vec<Finding> {
+    // The first of each name, and how many there are.
+    let mut names: HashMap<_, (usize, usize)> = HashMap::new();
+    for (at, part) in model.parts.iter().enumerate() {
+        let of_name = names.entry((part.parent, part.name.as_str()));
+        of_name.or_insert((at, 0)).1 += 1;
+    }
+    let several = names.into_values().filter(|(_, count)| *count > 1);
+    let mut several: Vec<_> = several.collect();
+    several.sort_unstable();
+    let finding = |(first, count)| Finding {
+        kind: FindingKind::SameName,
+        place: model.part_path(first),
+        what: format!("{count} parts have this name here: only their order tells them apart"),
+        count: 1,
+    };
+    several.into_iter().map(finding).collect()
+}
+
+/// The values to try beside those that are written: the limits, the other words, the other side of a
+/// switch.
+fn others(settings: &[Chosen]) -> impl Iterator<Item = (&Setting, Given)> {
+    settings.iter().flat_map(|chosen| {
+        let setting = &chosen.setting;
+        let mut values = match &setting.kind {
+            SettingKind::Switch => vec![Given::Switch(true), Given::Switch(false)],
+            SettingKind::Choice(words) => words.iter().cloned().map(Given::Word).collect(),
+            kind => {
+                let (min, max) = limits(kind);
+                min.into_iter().chain(max).map(Given::Number).collect()
+            }
+        };
+        values.dedup();
+        values.retain(|value| *value != setting.written);
+        values.into_iter().map(move |value| (setting, value))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    /// A script of two settings, whose lowest width breaks it.
+    fn script() -> (tempfile::TempDir, Script) {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("thing.luau");
+        let text = "return ka.model({ version = 1, settings = {
+            ka.length('width', 1, { min = 0.5, max = 2 }),
+            ka.whole('feet', 4, { min = 3, max = 4 }),
+            ka.choice('base', 'a', { 'a', 'b', 'c' }),
+            ka.switch('arms', true),
+        }, make = function(s)
+            assert(s.width > 0.5, 'too narrow')
+            return ka.part('thing', { ka.box(s.width, 1, 1) })
+        end })";
+        fs::write(&path, text).unwrap();
+        let script = Script::named(&path, None).unwrap();
+        (folder, script)
+    }
+
+    #[test]
+    fn each_setting_is_tried_at_its_limits_one_at_a_time() {
+        let (_folder, script) = script();
+        let (made, _) = script.run(&Asked::default()).unwrap();
+        let all = others(&made.settings);
+        let all: Vec<_> = all
+            .map(|(setting, value)| format!("{}={}", setting.name, typed(&value)))
+            .collect();
+        let wanted = [
+            "width=0.5",
+            "width=2",
+            "feet=3",
+            "base=b",
+            "base=c",
+            "arms=false",
+        ];
+        assert_eq!(all, wanted);
+        let tried = check(&script, &mut OfFolder::default(), LONGEST).unwrap();
+        assert_eq!((tried.count, tried.broken.len()), (6, 1));
+        let message = tried.broken[0].message();
+        assert!(message.starts_with("with width = 0.5: ") && message.contains("too narrow"));
+        assert!(tried.findings.is_empty(), "{:?}", tried.findings);
+    }
+
+    #[test]
+    fn what_was_not_tried_in_time_is_said() {
+        let (_folder, script) = script();
+        let tried = check(&script, &mut OfFolder::default(), Duration::ZERO).unwrap();
+        assert_eq!((tried.count, tried.broken.len()), (0, 0));
+        let [finding] = tried.findings.as_slice() else {
+            panic!("{:?}", tried.findings)
+        };
+        assert_eq!(finding.kind, FindingKind::NotTried);
+        let what = "6 values of the settings were not tried: they took 0 s already";
+        assert_eq!(finding.what, what);
+    }
+}

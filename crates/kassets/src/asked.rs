@@ -1,0 +1,201 @@
+//! A model as a command asks for it: a file, or what a script makes with some settings, and the
+//! changes of a variant or of a trial. What is to be drawn or exported is opened here.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use clap::{Args, ValueEnum};
+use kassets_core::changes::{Changes, Known, Places};
+use kassets_core::scripts::is_script;
+use kassets_core::solids::Detail;
+use kassets_core::variants::Variant;
+use kassets_core::{Folder, Limits, Reading};
+use kassets_script::Sleeping;
+
+use crate::inspect::{open, read};
+use crate::output::{self, Failure};
+use crate::script::Script;
+use crate::variants;
+
+/// What only a script takes.
+#[derive(Args)]
+pub struct Making {
+    /// With a script, the value of one of its settings, as `ka inspect` lists them. It may be given
+    /// several times
+    #[arg(long = "set", value_name = "NAME=VALUE", value_parser = setting)]
+    settings: Vec<(String, String)>,
+    /// With a script, how round what is round is made [default: fine]
+    #[arg(long)]
+    detail: Option<DetailName>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum DetailName {
+    Fine,
+    Light,
+}
+
+fn setting(text: &str) -> Result<(String, String), String> {
+    match text.split_once('=') {
+        None | Some(("", _)) => Err("a setting is NAME=VALUE".to_owned()),
+        Some((_, "")) => Err("it has no value".to_owned()),
+        Some((name, value)) => Ok((name.to_owned(), value.to_owned())),
+    }
+}
+
+impl Making {
+    /// Apart from the script, which says what its settings take.
+    fn check(&self, model: &Path) -> Result<(), Failure> {
+        let is_given = |given: bool, option: &str| {
+            if given && !is_script(model) {
+                let what =
+                    format!("{option} goes with a script: the shape of a file does not change");
+                return Err(Failure::usage_of(model, what));
+            }
+            Ok(())
+        };
+        is_given(!self.settings.is_empty(), "--set")?;
+        is_given(self.detail.is_some(), "--detail")?;
+        for (at, (name, _)) in self.settings.iter().enumerate() {
+            if name == "detail" {
+                let what = "the detail is no setting: --detail fine or --detail light gives it";
+                return Err(Failure::usage(what));
+            }
+            if self.settings[..at].iter().any(|(before, _)| before == name) {
+                return Err(Failure::usage(format!("--set gives {name:?} twice")));
+            }
+        }
+        Ok(())
+    }
+
+    fn typed(&self) -> BTreeMap<String, String> {
+        self.settings.iter().cloned().collect()
+    }
+
+    fn detail(&self) -> Detail {
+        match self.detail {
+            None | Some(DetailName::Fine) => Detail::Fine,
+            Some(DetailName::Light) => Detail::Light,
+        }
+    }
+}
+
+pub struct Asked<'a> {
+    /// The model, as it was given. A script that is named here is run.
+    pub model: &'a Path,
+    /// `--folder`.
+    pub folder: Option<&'a Path>,
+    pub making: &'a Making,
+    /// `--variant`, by its name or by its file.
+    pub variant: Option<&'a str>,
+    /// What is tried on the model, or on the variant.
+    pub trial: bool,
+}
+
+/// The model, before its changes are put on it.
+pub struct Opened {
+    /// Where its files are read from, and where the paths of the changes go from.
+    pub folder: Folder,
+    /// Its real path.
+    pub real: PathBuf,
+    /// With the settings of the changes, and those that were typed over them.
+    pub reading: Reading,
+    pub variant: Option<Variant>,
+    pub changes: Changes,
+    /// The parts that the settings of a script take away: the changes on them are not lost.
+    pub known: Known,
+    /// The files a script used, itself included. Those of a file are in its model.
+    pub used: Vec<PathBuf>,
+}
+
+impl Asked<'_> {
+    /// What is not right in the changes is said on the error output, and is no failure.
+    pub fn open(&self, limits: &Limits) -> Result<Opened, Failure> {
+        self.making.check(self.model)?;
+        if !is_script(self.model) {
+            let (folder, real) = open(self.model, self.folder)?;
+            let (reading, _) = read(&folder, self.model, &real, limits)?;
+            let (variant, changes) = self.changes(&folder, &real)?;
+            return Ok(Opened {
+                folder,
+                real,
+                reading,
+                variant,
+                changes,
+                known: Known::default(),
+                used: Vec::new(),
+            });
+        }
+        let script = Script::named(self.model, self.folder)?;
+        let (folder, real) = (script.folder().clone(), script.path().to_owned());
+        let (variant, changes) = self.changes(&folder, &real)?;
+        let asked = kassets_script::Asked {
+            kept: changes.choices().clone(),
+            typed: self.making.typed(),
+            detail: self.making.detail(),
+            ..Default::default()
+        };
+        let made = script.run(&asked);
+        let (made, files) = made.map_err(|error| script.failure(error))?;
+        for unmet in &made.unmet {
+            self.warn(&unmet.to_string());
+        }
+        let places = Places::of(&made.reading.model);
+        let known = script.known(&mut Sleeping::default(), &places, &changes);
+        Ok(Opened {
+            folder,
+            real,
+            reading: made.reading,
+            variant,
+            changes,
+            known,
+            used: files.scripts.into_iter().chain(files.textures).collect(),
+        })
+    }
+
+    /// Of the variant, of the trial, or of the trial of the variant.
+    fn changes(&self, folder: &Folder, real: &Path) -> Result<(Option<Variant>, Changes), Failure> {
+        let variant = self.variant;
+        let variant = variant.map(|given| variants::named(folder, self.model, real, given));
+        let variant = variant.transpose()?;
+        for wrong in variant.iter().flat_map(|variant| &variant.wrong) {
+            let file = self.model.to_string_lossy();
+            output::message_line("warning", Some(&file), Some("variant"), &wrong.to_string());
+        }
+        if !self.trial {
+            let changes = variant.as_ref().map(|it| it.changes.clone());
+            return Ok((variant, changes.unwrap_or_default()));
+        }
+        let trials = variants::trials()
+            .ok_or_else(|| Failure::usage("--trial: neither XDG_STATE_HOME nor HOME"))?;
+        let opened = match &variant {
+            Some(variant) => trials.open_on(folder, variant),
+            None => trials.open(folder, real),
+        };
+        let opened = opened.map_err(|error| Failure::unreadable(self.model, error.to_string()))?;
+        if let Some(aside) = &opened.set_aside {
+            let to = aside.file.display();
+            self.warn(&format!("{}. It is set aside: {to}", aside.why));
+        } else if let Some(variant) = &variant {
+            if opened.changes == variant.changes {
+                self.warn("nothing is tried on this variant");
+            }
+        } else if opened.changes.is_empty() {
+            self.warn("nothing is changed on this model");
+        }
+        if opened.has_moved {
+            self.warn("the variant was changed by something else since its trial began");
+        }
+        for wrong in &opened.wrong {
+            self.warn(&wrong.to_string());
+        }
+        Ok((variant, opened.changes))
+    }
+
+    /// Says something of the changes.
+    pub fn warn(&self, what: &str) {
+        let place = if self.trial { "trial" } else { "variant" };
+        let file = self.model.to_string_lossy();
+        output::message_line("warning", Some(&file), Some(place), what);
+    }
+}

@@ -1,0 +1,15 @@
+settings (10)
+  Seat
+    width        0.5 m    0.42 to 0.7 m
+    depth        0.476 m  0.4 to 0.56 m
+    height       0.418 m  0.38 to 0.54 m  From the ground to under the seat
+  Back
+    back_height  0.54 m   0.34 to 0.76 m  How high the back is
+    lean         9°       0 to 22°
+  Armrests
+    arms         true     true or false
+    arm_height   0.222 m  0.16 to 0.28 m
+  Stand
+    base         star     star or legs
+    feet         5        4 to 7          How many casters the star has
+    wheel        0.055 m  0.04 to 0.07 m

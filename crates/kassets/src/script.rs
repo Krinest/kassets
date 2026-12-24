@@ -1,0 +1,267 @@
+//! A script, as the commands run it: the one that was named, or one of a project whose scripts may
+//! run. What is wrong with it is said by its line.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::slice;
+
+use kassets_core::Folder;
+use kassets_core::changes::{Changes, Known, Places};
+use kassets_core::trust::Runnable;
+use kassets_script::{
+    Asked, Chosen, Files, Given, Limits, Made, ScriptError, ScriptErrorKind, SettingKind, Sleeping,
+    Stop, model, plain,
+};
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::inspect::open;
+use crate::output::{Code, Failure, shown};
+
+/// How many words of a choice the text says.
+const MOST_WORDS: usize = 8;
+
+pub struct Script {
+    runnable: Runnable,
+    /// As it was given to the command.
+    given: PathBuf,
+}
+
+impl Script {
+    /// The one that is named on the command line: naming it is asking for it to run.
+    pub fn named(given: &Path, folder: Option<&Path>) -> Result<Self, Failure> {
+        let (opened, real) = open(given, folder)?;
+        let runnable = Runnable::named(&opened, &real);
+        let runnable = runnable.map_err(|error| Failure::unreadable(given, error.to_string()))?;
+        Ok(Self::of(runnable, given))
+    }
+
+    /// `given` names it in the messages.
+    pub fn of(runnable: Runnable, given: &Path) -> Self {
+        Self {
+            runnable,
+            given: given.to_owned(),
+        }
+    }
+
+    /// The root of its project: what it may read, and where the paths go from.
+    pub fn folder(&self) -> &Folder {
+        self.runnable.folder()
+    }
+
+    /// Its real path.
+    pub fn path(&self) -> &Path {
+        self.runnable.path()
+    }
+
+    pub fn given(&self) -> &Path {
+        &self.given
+    }
+
+    /// Runs it, and gives its model with the files it used.
+    pub fn run(&self, asked: &Asked) -> Result<(Made, Files), ScriptError> {
+        let mut files = Files::default();
+        let (limits, stop) = (Limits::default(), Stop::default());
+        let made = model(&self.runnable, asked, &limits, &stop, &mut files)?;
+        Ok((made, files))
+    }
+
+    /// The parts that some changes say, that the shown model does not have, and that come back with
+    /// other settings. It is run to know it, when one is missing.
+    pub fn known(&self, sleeping: &mut Sleeping, shown: &Places, changes: &Changes) -> Known {
+        let (limits, stop) = (Limits::default(), Stop::default());
+        let changes = slice::from_ref(changes);
+        sleeping.known_for(&self.runnable, shown, changes, &limits, &stop)
+    }
+
+    pub fn failure(&self, error: ScriptError) -> Failure {
+        let (code, kind) = match error.kind {
+            // Only the script itself is a file that cannot be read. One that it asks for is on a line
+            // of it, to be corrected there.
+            ScriptErrorKind::Unreadable if error.line.is_none() => (Code::Unreadable, "unreadable"),
+            ScriptErrorKind::Unreadable => (Code::ModelErrors, "unreadable"),
+            ScriptErrorKind::NotUnderstood => (Code::ModelErrors, "not_luau"),
+            ScriptErrorKind::Failed => (Code::ModelErrors, "script_failed"),
+            ScriptErrorKind::Refused => (Code::Usage, "usage"),
+            ScriptErrorKind::TooMuchMemory => (Code::ModelErrors, "too_large"),
+            ScriptErrorKind::TooLong => (Code::ModelErrors, "too_long"),
+            ScriptErrorKind::Stopped | ScriptErrorKind::NotRun => (Code::ModelErrors, "not_run"),
+        };
+        let file = self.named_from_here(&error.file);
+        Failure::of_kind(code, kind, Some(&file), error.what).on_line(error.line)
+    }
+
+    /// A script of the project, given by its path from the root, as it is found from the current
+    /// folder.
+    fn named_from_here(&self, file: &Path) -> PathBuf {
+        let real = self.folder().root().join(file);
+        if real == self.path() {
+            return self.given.clone();
+        }
+        let from = self.path().parent().unwrap_or(self.path());
+        let here = self.given.parent().unwrap_or(Path::new(""));
+        let asked = if here.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            here
+        };
+        // Beside a link, there is nothing of what is beside the script.
+        if fs::canonicalize(asked).is_ok_and(|asked| asked == from) {
+            let mut up = here.to_owned();
+            for at in from.ancestors() {
+                if let Ok(rest) = real.strip_prefix(at) {
+                    return up.join(rest);
+                }
+                up.push("..");
+            }
+        }
+        real
+    }
+}
+
+/// A setting as `inspect` writes it in JSON: described in `docs/cli.md`.
+#[derive(Serialize)]
+pub struct SettingFacts {
+    name: String,
+    kind: &'static str,
+    value: Value,
+    min: Option<Value>,
+    max: Option<Value>,
+    unit: Option<&'static str>,
+    choices: Option<Vec<String>>,
+    group: Option<String>,
+    note: Option<String>,
+    is_read: bool,
+}
+
+impl From<&Chosen> for SettingFacts {
+    fn from(chosen: &Chosen) -> Self {
+        let setting = &chosen.setting;
+        let (kind, unit) = match &setting.kind {
+            SettingKind::Length { .. } => ("length", Some("m")),
+            SettingKind::Angle { .. } => ("angle", Some("degrees")),
+            SettingKind::Number { .. } => ("number", None),
+            SettingKind::Whole { .. } => ("whole", None),
+            SettingKind::Switch => ("switch", None),
+            SettingKind::Choice(_) => ("choice", None),
+        };
+        let (min, max) = limits(&setting.kind);
+        let number = |limit: f64| json(&setting.kind, &Given::Number(limit));
+        Self {
+            name: setting.name.clone(),
+            kind,
+            value: json(&setting.kind, &chosen.value),
+            min: min.map(number),
+            max: max.map(number),
+            unit,
+            choices: match &setting.kind {
+                SettingKind::Choice(all) => Some(all.clone()),
+                _ => None,
+            },
+            group: setting.group.clone(),
+            note: setting.note.clone(),
+            is_read: chosen.is_read,
+        }
+    }
+}
+
+pub fn limits(kind: &SettingKind) -> (Option<f64>, Option<f64>) {
+    match *kind {
+        SettingKind::Length { min, max }
+        | SettingKind::Angle { min, max }
+        | SettingKind::Number { min, max } => (Some(min), Some(max)),
+        SettingKind::Whole { min, max } => (min, max),
+        SettingKind::Switch | SettingKind::Choice(_) => (None, None),
+    }
+}
+
+/// The value of a setting in JSON. A whole number is written as one.
+pub fn json(kind: &SettingKind, value: &Given) -> Value {
+    /// Every whole number is exact up to there.
+    const LARGEST: f64 = (1_u64 << 53) as f64;
+    match value {
+        Given::Number(number)
+            if matches!(kind, SettingKind::Whole { .. })
+                && number.fract() == 0.0
+                && number.abs() <= LARGEST =>
+        {
+            Value::from(*number as i64)
+        }
+        Given::Number(number) => Value::from(*number),
+        Given::Switch(value) => Value::from(*value),
+        Given::Word(word) => Value::from(word.as_str()),
+    }
+}
+
+/// The value of a setting as `--set` takes it.
+pub fn typed(value: &Given) -> String {
+    match value {
+        Given::Number(number) => plain(*number),
+        Given::Switch(value) => value.to_string(),
+        Given::Word(word) => word.clone(),
+    }
+}
+
+/// The rows of the settings in the text of `inspect`: the title of a group, or the cells of a
+/// setting.
+pub enum Row {
+    Group(String),
+    Setting(Vec<String>),
+}
+
+pub fn rows(settings: &[&Chosen]) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let mut last = None;
+    for chosen in settings {
+        let setting = &chosen.setting;
+        let group = setting.group.as_deref();
+        if let Some(group) = group.filter(|_| group != last) {
+            rows.push(Row::Group(shown(group)));
+        }
+        last = group;
+        let inside = if group.is_some() { "  " } else { "" };
+        let mut takes = takes(&setting.kind);
+        if !chosen.is_read {
+            takes.push_str("; not read");
+        }
+        rows.push(Row::Setting(vec![
+            format!("{inside}{}", shown(&setting.name)),
+            shown(&format!("{}{}", typed(&chosen.value), unit(&setting.kind))),
+            shown(&takes),
+            shown(setting.note.as_deref().unwrap_or_default()),
+        ]));
+    }
+    rows
+}
+
+fn unit(kind: &SettingKind) -> &'static str {
+    match kind {
+        SettingKind::Length { .. } => " m",
+        SettingKind::Angle { .. } => "°",
+        _ => "",
+    }
+}
+
+/// What a setting takes, in a few words.
+fn takes(kind: &SettingKind) -> String {
+    let unit = unit(kind);
+    match kind {
+        SettingKind::Switch => "true or false".to_owned(),
+        SettingKind::Choice(words) if words.len() > MOST_WORDS => {
+            let more = words.len() - MOST_WORDS;
+            format!("{} or {more} more", words[..MOST_WORDS].join(", "))
+        }
+        SettingKind::Choice(words) => match words.split_last() {
+            Some((last, before)) if !before.is_empty() => {
+                format!("{} or {last}", before.join(", "))
+            }
+            _ => words.concat(),
+        },
+        _ => match limits(kind) {
+            (Some(min), Some(max)) => format!("{} to {}{unit}", plain(min), plain(max)),
+            (Some(min), None) => format!("{}{unit} at least", plain(min)),
+            (None, Some(max)) => format!("{}{unit} at most", plain(max)),
+            (None, None) => "a whole number".to_owned(),
+        },
+    }
+}
