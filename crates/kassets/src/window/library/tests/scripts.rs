@@ -36,7 +36,9 @@ pub(super) fn scripts(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench
     bench.calm(true);
     let folder = bench.folder("opened", &[]);
     for (name, text) in files {
-        fs::write(folder.join(name), text).unwrap();
+        let file = folder.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
     }
     // As the list gives its paths.
     let folder = fs::canonicalize(folder).unwrap();
@@ -54,13 +56,13 @@ pub(super) fn trusted(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench
 }
 
 impl Bench {
-    fn is_asked_to_run(&self) -> bool {
+    pub(super) fn is_asked_to_run(&self) -> bool {
         let title = self.told().unwrap_or_default();
         title.starts_with("Run ")
     }
 
     /// What is said over the last model of a script that does not give one any more.
-    fn wrong(&self) -> Option<(String, String)> {
+    pub(super) fn wrong(&self) -> Option<(String, String)> {
         self.library.read_with(&self.cx, |library, cx| {
             let wrong = library.view.read(cx).wrong()?;
             Some((wrong.title.to_string(), wrong.what.to_string()))
@@ -75,7 +77,7 @@ impl Bench {
         })
     }
 
-    fn chosen_pieces(&self) -> Vec<kassets_render::PieceKey> {
+    pub(super) fn chosen_pieces(&self) -> Vec<kassets_render::PieceKey> {
         self.library
             .read_with(&self.cx, |library, cx| library.view.read(cx).parts.pieces())
     }

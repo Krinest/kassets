@@ -577,6 +577,14 @@ impl Loaded {
     fn made_of(&self) -> &MadeOf {
         &self.held().1
     }
+
+    /// The scripts that the one of this model read while it ran, by their real paths, itself aside.
+    pub fn scripts(&self) -> Vec<PathBuf> {
+        let made_of = self.made_of();
+        let files = made_of.files.files().filter(|file| is_script(file));
+        let root = made_of.folder.root();
+        files.map(|file| root.join(file)).collect()
+    }
 }
 
 impl Key {

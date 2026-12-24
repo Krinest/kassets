@@ -5,9 +5,9 @@ This is a design. Of it, the [functions](#the-functions), which [give a model](#
 projects](#the-list-of-the-trusted-projects) are built. So are [the settings in a variant and in a
 trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka inspect`, `render`,
 `validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window shows such
-a model](window.md#a-model-made-by-a-script), as its script is written: neither its settings nor its text are there
-yet. The rest of the window is in
-[its mockup](mockups/scripts/README.md), which runs the scripts of this page.
+a model](window.md#a-model-made-by-a-script), as its script is written, and [its
+text](window.md#the-script-beside-its-model), which is only read: its settings are not there yet. The rest of the
+window is in [its mockup](mockups/scripts/README.md), which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
 is what it gives. A GLB or an FBX is what it exports: a consequence, linked to it, never the subject. A
@@ -513,7 +513,8 @@ knows.
 
 ## The window
 
-The [mockup](mockups/scripts/README.md) shows it, and says why. In short:
+The [mockup](mockups/scripts/README.md) shows it, and says why. [The script is there
+beside its model](window.md#the-script-beside-its-model), to be read. In short, with what is still to come:
 
 - **`Parts | Script`, at the top of the panel** (`Ctrl E`). The same model, the same view; a dot on the side
   that has something not saved or not kept.
@@ -699,12 +700,14 @@ A script that takes too long is said after half a second, with `Stop`.
 
 ## What the kit lacks
 
-Read in the sources of `gpui-design-system` v0.4.0-beta.75 and `gpui-component` 1.1.0.
+Read in the sources of `gpui-design-system` v0.4.0-beta.75 and `gpui-component` 1.1.0. **The kit has its
+`CodeEditor` since**, with all that is asked below, and Kassets gives it the colours of Luau, which it reads
+itself (`window/view/luau.rs`): no tree-sitter. This is why it was asked for.
 
 **There already**: the slider, the number, the switch, the choice in segments, the groups, the list in a
 popover, the question, the message with `Undo`, and the inks of code (`Syntax`).
 
-**Missing: an editor of code.** `gpui-component` has one (`input::Editor` and its state): numbers of lines,
+**Missing then: an editor of code.** `gpui-component` has one (`input::Editor` and its state): numbers of lines,
 colours by tree-sitter with a feature for Lua, search, folds, diagnostics, marks on lines, read only. The kit
 does not use it and only takes that library for its charts, so it is wrapped rather than written again. In a
 generic form, it must:
@@ -719,9 +722,5 @@ generic form, it must:
 | Say whether it differs from a text given as the saved one | |
 | Leave with `Escape` | `Tab` writes a tab, so the keyboard needs a way out |
 
-Not verified: how its colours by tree-sitter for Lua take the types of Luau, for which `tree-sitter-luau`
-exists; and whether two libraries of widgets in one window agree on focus and keys. It is the first thing to
-try, in a pull request of the kit.
-
-**Also missing**: a panel that goes from one width to another when its content changes. Everything else is a
-matter of putting together.
+**Not of the kit**: a panel that goes from one width to another when its content changes, which the window does
+itself. Everything else is a matter of putting together.

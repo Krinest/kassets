@@ -315,8 +315,9 @@ pub fn sentence(what: &str) -> String {
     whole
 }
 
-/// The page, over the whole of the picture.
-pub fn page(page: &Page, cx: &mut Context<ModelView>) -> impl IntoElement {
+/// The page, over the whole of the picture. `can_read` when it is about a script whose text is not
+/// beside.
+pub fn page(page: &Page, can_read: bool, cx: &mut Context<ModelView>) -> impl IntoElement + use<> {
     let (glyph, button) = match &page.act {
         Act::Again => {
             let again = Button::secondary("read-again", "Try again");
@@ -341,6 +342,14 @@ pub fn page(page: &Page, cx: &mut Context<ModelView>) -> impl IntoElement {
         .line(page.file.clone())
         .line(page.why.clone())
         .action(button);
+    let said = match can_read {
+        true => said.action(
+            Button::secondary("read-it", "Read it")
+                .tooltip("Its text, without running it (Ctrl E)")
+                .on_click(cx.listener(|view, _, window, cx| view.turn_over(window, cx))),
+        ),
+        false => said,
+    };
     let said = match page.act {
         // What is wrong is passed on, or looked up.
         Act::Again => said.selectable(),
