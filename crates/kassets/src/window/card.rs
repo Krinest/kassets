@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::{AppContext, Bounds, Context, Pixels, Task, Window};
 use kassets_render::{
-    Beside, Companion, Error, Light, Outline, Prepared, Renderer, Request, Scene,
+    Answer, Beside, Companion, Error, Light, Outline, Prepared, Question, Renderer, Request, Scene,
 };
 
+use super::controls::Click;
 use super::shared::{Shared, Shown};
 use super::view::ModelView;
 use crate::output::message_line;
@@ -35,7 +36,9 @@ pub struct Card {
     not_beside: Option<Beside>,
     texture: Option<((u32, u32), Box<dyn Shown>)>,
     /// What was last drawn: the same is not drawn again. None while its light is not the exact one.
-    drawn: Option<(u64, Request)>,
+    drawn: Option<(u64, Request, Outline)>,
+    /// What is under a click, on its way. One at a time.
+    question: Option<(Question, Click)>,
 }
 
 /// A model on its way. Dropped, it is given up at its next step.
@@ -70,6 +73,7 @@ impl Card {
             not_beside: None,
             texture: None,
             drawn: None,
+            question: None,
         }
     }
 
@@ -243,8 +247,11 @@ impl Card {
     }
 
     /// Whether this picture has to be drawn: it is not the one that is there.
-    pub fn is_new(&self, id: u64, request: &Request) -> bool {
-        self.drawn != Some((id, *request))
+    pub fn is_new(&self, id: u64, request: &Request, outline: &Outline) -> bool {
+        let is_it = |(drawn, asked, marked): &(u64, Request, Outline)| {
+            *drawn == id && asked == request && marked == outline
+        };
+        !self.drawn.as_ref().is_some_and(is_it)
     }
 
     /// Draws a model that is there. The time the card was waited for, when it is measured.
@@ -252,9 +259,10 @@ impl Card {
         &mut self,
         id: u64,
         request: &Request,
+        outline: &Outline,
         window: &mut Window,
     ) -> Result<Duration, String> {
-        self.drawn = Some((id, *request));
+        self.drawn = Some((id, *request, outline.clone()));
         let scene = self.scenes.iter().find(|(there, _)| *there == id);
         let (Some((_, scene)), Some(renderer)) = (scene, &mut self.renderer) else {
             return Ok(Duration::ZERO);
@@ -269,7 +277,7 @@ impl Card {
         let start = Instant::now();
         let mut is_exact = false;
         texture.draw(window, &mut |view| {
-            is_exact = renderer.follow(scene, request, &Outline::default(), view)?;
+            is_exact = renderer.follow(scene, request, outline, view)?;
             Ok(())
         })?;
         if !is_exact {
@@ -288,6 +296,44 @@ impl Card {
         );
         message_line("picture", None, None, &what);
         Ok(given.elapsed())
+    }
+
+    /// Asks what is under a click, at this pixel of a picture of a model that is there.
+    pub fn ask(&mut self, id: u64, request: &Request, at: [f32; 2], click: Click) {
+        let scene = self.scenes.iter().find(|(there, _)| *there == id);
+        let (Some((_, scene)), Some(renderer)) = (scene, &self.renderer) else {
+            return;
+        };
+        match renderer.ask(scene, request, at) {
+            Ok(question) => self.question = Some((question, click)),
+            Err(error) => message_line("warning", None, None, &error.to_string()),
+        }
+        // The time of a test goes by faster than the one of a card.
+        #[cfg(test)]
+        let _ = (self.shared.device()).poll(wgpu::PollType::wait_indefinitely());
+    }
+
+    /// Whether a question is on its way.
+    pub fn is_asked(&self) -> bool {
+        self.question.is_some()
+    }
+
+    /// What was under the click that was asked about. None as long as the card has not said it.
+    pub fn answer(&mut self) -> Option<(Answer, Click)> {
+        // Nothing may be asked of a lost device.
+        if self.is_lost() {
+            self.question = None;
+        }
+        let (question, click) = self.question.as_ref()?;
+        let (answer, click) = (question.answer()?, *click);
+        self.question = None;
+        match answer {
+            Ok(answer) => Some((answer, click)),
+            Err(error) => {
+                message_line("warning", None, None, &error.to_string());
+                None
+            }
+        }
     }
 
     pub fn paint(&self, window: &mut Window, bounds: Bounds<Pixels>) -> Result<(), String> {

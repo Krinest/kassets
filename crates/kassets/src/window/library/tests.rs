@@ -78,7 +78,7 @@ fn bench_at(
     let mut built = None;
     let window = cx.open_window(size(px(1000.0), px(600.0)), |window, cx| {
         let view = cx.new(|cx| {
-            let mut view = ModelView::new(current, cx);
+            let mut view = ModelView::new(current, window, cx);
             view.coarse = COARSE;
             view
         });

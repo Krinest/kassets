@@ -1,0 +1,308 @@
+use kassets_core::facts::{MaterialFacts, PartFacts, Roles};
+
+use super::*;
+
+/// What is said of a model with these objects, each by its path and with the keys of its materials.
+/// An object comes after the one that holds it, as in a real one.
+fn facts(objects: &[(&str, &[&str])]) -> Facts {
+    let parts = objects.iter().map(|(path, worn)| {
+        let (parent, step) = match path.rsplit_once('/') {
+            Some((parent, step)) => (Some(parent.to_owned()), step),
+            None => (None, *path),
+        };
+        PartFacts {
+            path: (*path).to_owned(),
+            name: name_in(step),
+            parent,
+            triangles: 12,
+            materials: worn.iter().map(|key| (*key).to_owned()).collect(),
+            is_partly_bare: false,
+        }
+    });
+    let mut keys: Vec<&str> = Vec::new();
+    for key in objects.iter().flat_map(|(_, worn)| worn.iter()) {
+        if !keys.contains(key) {
+            keys.push(key);
+        }
+    }
+    Facts {
+        size_m: None,
+        triangles: 12 * objects.len(),
+        parts: parts.collect(),
+        materials: keys.into_iter().map(material).collect(),
+        textures: Vec::new(),
+        findings: Vec::new(),
+    }
+}
+
+fn name_in(key: &str) -> String {
+    key.split('#').next().unwrap_or_default().to_owned()
+}
+
+fn material(key: &str) -> MaterialFacts {
+    MaterialFacts {
+        key: key.to_owned(),
+        name: name_in(key),
+        base_color: [1.0; 3],
+        metallic: 0.0,
+        roughness: 0.5,
+        opacity: 1.0,
+        transparency: "opaque",
+        alpha_cutoff: None,
+        transmission: 0.0,
+        emissive: [0.0; 3],
+        double_sided: false,
+        textures: Roles {
+            base_color: None,
+            metallic: None,
+            roughness: None,
+            normal: None,
+            occlusion: None,
+            opacity: None,
+            emissive: None,
+        },
+    }
+}
+
+fn tree(objects: &[(&str, &[&str])]) -> Arc<Tree> {
+    Arc::new(Tree::of(&"stool".into(), &facts(objects)))
+}
+
+fn shown_parts(objects: &[(&str, &[&str])]) -> Parts {
+    let mut parts = Parts::default();
+    parts.show(tree(objects), false);
+    parts
+}
+
+const STOOL: [(&str, &[&str]); 5] = [
+    ("frame", &[]),
+    ("frame/leg", &["Wood"]),
+    ("frame/leg#2", &["Wood", "Iron"]),
+    ("frame/leg#2/foot", &["Rubber"]),
+    ("cushion", &["Red"]),
+];
+
+// The rows of its list.
+const WHOLE: usize = 0;
+const FRAME: usize = 1;
+const LEG: usize = 2;
+const OTHER_LEG: usize = 3;
+const WOOD: usize = 4;
+const IRON: usize = 5;
+const FOOT: usize = 6;
+const CUSHION: usize = 7;
+
+fn piece(part: usize, material: usize) -> Option<PieceKey> {
+    Some(PieceKey {
+        part,
+        material: Some(material),
+    })
+}
+
+fn names(parts: &Parts) -> Vec<&str> {
+    let rows = parts.rows().into_iter();
+    rows.filter_map(|row| parts.tree.get(row))
+        .map(|part| part.name.as_ref())
+        .collect()
+}
+
+#[test]
+fn an_object_of_one_material_is_one_part() {
+    let parts = shown_parts(&STOOL);
+    let expected = [
+        "stool", "frame", "leg", "leg#2", "Wood", "Iron", "foot", "cushion",
+    ];
+    assert_eq!(names(&parts), expected);
+    let levels: Vec<usize> = parts.tree.parts.iter().map(|part| part.level).collect();
+    assert_eq!(levels, [1, 1, 2, 2, 3, 3, 3, 1]);
+    assert_eq!(parts.tree.count(), 5);
+    let foot = Target::MaterialOf {
+        object: "frame/leg#2/foot".to_owned(),
+        material: "Rubber".to_owned(),
+    };
+    assert_eq!(parts.tree.parts[FOOT].target, foot);
+}
+
+#[test]
+fn a_second_click_takes_what_contains_it() {
+    let mut parts = shown_parts(&STOOL);
+    let mut click = |piece| {
+        parts.click(piece, How::Alone);
+        parts.chosen().to_vec()
+    };
+    let iron = piece(2, 1);
+    for expected in [IRON, OTHER_LEG, FRAME, WHOLE, IRON] {
+        assert_eq!(click(iron), [expected]);
+    }
+    // Elsewhere, it starts again.
+    assert_eq!(click(iron), [OTHER_LEG]);
+    assert_eq!(click(piece(1, 0)), [LEG]);
+    assert_eq!(click(piece(1, 0)), [FRAME]);
+    assert_eq!(click(piece(4, 3)), [CUSHION]);
+    assert_eq!(click(piece(4, 3)), [WHOLE]);
+    assert_eq!(click(None), [0_usize; 0]);
+
+    // The key does the same.
+    parts.choose(FOOT, How::Alone);
+    for expected in [OTHER_LEG, FRAME, WHOLE, WHOLE] {
+        parts.widen();
+        assert_eq!(parts.chosen(), [expected]);
+    }
+}
+
+#[test]
+fn what_holds_nothing_more_is_skipped() {
+    let mut parts = shown_parts(&[
+        ("scene", &[]),
+        ("scene/group", &[]),
+        ("scene/group/ball", &["Glass"]),
+    ]);
+    let ball = piece(2, 0);
+    parts.click(ball, How::Alone);
+    assert_eq!(parts.chosen(), [3]);
+    // There is only one thing to see: nothing contains it.
+    assert_eq!(parts.holder(), None);
+    parts.click(ball, How::Alone);
+    assert_eq!(parts.chosen(), [3]);
+}
+
+#[test]
+fn several_parts_are_chosen() {
+    let mut parts = shown_parts(&STOOL);
+    parts.click(piece(1, 0), How::Alone);
+    parts.click(piece(2, 1), How::Also);
+    assert_eq!(parts.chosen(), [LEG, IRON]);
+    let both: Vec<PieceKey> = piece(1, 0).into_iter().chain(piece(2, 1)).collect();
+    assert_eq!(parts.pieces(), both);
+    let said = parts.said().unwrap();
+    assert_eq!(said.name, "2 chosen");
+    assert_eq!(said.what, "2 parts");
+    assert_eq!((said.place, said.holder), (None, None));
+    // Beside the model, by mistake.
+    parts.click(None, How::Also);
+    assert_eq!(parts.chosen(), [LEG, IRON]);
+    parts.click(piece(1, 0), How::Also);
+    assert_eq!(parts.chosen(), [IRON]);
+
+    // In the list, from the last one that was chosen alone or with Ctrl.
+    parts.choose(LEG, How::Alone);
+    parts.choose(IRON, How::UpTo);
+    assert_eq!(parts.chosen(), [LEG, OTHER_LEG, WOOD, IRON]);
+    // Those of the leg are counted once.
+    assert_eq!(parts.pieces().len(), 4);
+    parts.choose(FRAME, How::UpTo);
+    assert_eq!(parts.chosen(), [LEG, FRAME]);
+    assert_eq!(parts.on(), Some(FRAME));
+}
+
+#[test]
+fn what_is_chosen_is_said() {
+    let mut parts = shown_parts(&STOOL);
+    assert_eq!(parts.said(), None);
+    let mut said = |part| {
+        parts.choose(part, How::Alone);
+        parts.said().unwrap()
+    };
+    let expected = |name: &str, place: Option<&str>, what: &str, holder: Option<&str>| Said {
+        name: name.into(),
+        place: place.map(SharedString::from),
+        what: what.into(),
+        holder: holder.map(SharedString::from),
+    };
+    let leg = expected("leg", Some("frame"), "Wood · 2 objects", Some("frame"));
+    assert_eq!(said(LEG), leg);
+    let place = Some("frame / leg#2");
+    let iron = expected("Iron", place, "Iron · 1 object", Some("leg#2"));
+    assert_eq!(said(IRON), iron);
+    let frame = expected("frame", None, "4 parts", Some("stool"));
+    assert_eq!(said(FRAME), frame);
+    assert_eq!(said(WHOLE), expected("stool", None, "5 parts", None));
+}
+
+#[test]
+fn a_model_of_two_hundred_parts_is_searched() {
+    let mut paths = Vec::new();
+    for shelf in 1..=20 {
+        paths.push(format!("shelf {shelf}"));
+        paths.extend((1..=10).map(|book| format!("shelf {shelf}/book {book}")));
+    }
+    let objects: Vec<(&str, &[&str])> = paths
+        .iter()
+        .map(|path| {
+            let worn: &[&str] = match path.contains('/') {
+                true => &["Paper"],
+                false => &[],
+            };
+            (path.as_str(), worn)
+        })
+        .collect();
+    let mut parts = shown_parts(&objects);
+    assert_eq!(parts.tree.count(), 200);
+    assert!(parts.is_many());
+    // It comes folded.
+    assert_eq!(parts.rows().len(), 21);
+
+    parts.search("Book 7 shelf 12");
+    assert_eq!(parts.found(), Some(1));
+    assert_eq!(names(&parts), ["book 7"]);
+    parts.search("shelf 12");
+    assert_eq!(parts.found(), Some(11));
+    parts.search("no such thing");
+    assert_eq!(names(&parts), [""; 0]);
+
+    // The row of what is chosen in the view is in the list: its shelf is unfolded, alone.
+    parts.click(piece(1, 0), How::Alone);
+    assert_eq!((parts.words(), parts.found()), ("", None));
+    assert_eq!(parts.rows().len(), 31);
+    let on = parts.on().unwrap();
+    assert!(parts.rows().contains(&on));
+    let shelf = parts.holder().unwrap();
+    assert_eq!(parts.unfolded(shelf), Some(true));
+    parts.fold(shelf, false);
+    assert_eq!(parts.rows().len(), 21);
+
+    let few = shown_parts(&STOOL);
+    assert!(!few.is_many());
+    assert_eq!(few.rows().len(), 8);
+}
+
+#[test]
+fn the_choice_holds_when_the_model_is_read_again() {
+    let mut parts = shown_parts(&STOOL);
+    parts.choose(IRON, How::Alone);
+    parts.choose(LEG, How::Also);
+    parts.choose(CUSHION, How::Also);
+    parts.fold(OTHER_LEG, false);
+    // One more at the start, and one less.
+    let mut objects = STOOL[..4].to_vec();
+    objects.insert(0, ("back", &["Wood"]));
+    parts.show(tree(&objects), true);
+    assert_eq!(parts.chosen(), [IRON + 1, LEG + 1]);
+    assert_eq!(parts.unfolded(OTHER_LEG + 1), Some(false));
+
+    // An object that was one part with its material now has two.
+    parts.choose(LEG + 1, How::Alone);
+    objects[2].1 = &["Iron", "Rubber"];
+    parts.show(tree(&objects), true);
+    assert_eq!(parts.chosen(), [0_usize; 0]);
+
+    parts.choose(FRAME, How::Alone);
+    parts.show(tree(&STOOL), false);
+    assert_eq!(parts.on(), None);
+}
+
+#[test]
+fn parts_of_the_same_name_or_without_one_are_told_apart() {
+    let mut facts = facts(&[("#1", &["#1"]), ("#2", &["Wood", "Wood#2"])]);
+    facts.parts[1].is_partly_bare = true;
+    let mut parts = Parts::default();
+    parts.show(Arc::new(Tree::of(&"stool".into(), &facts)), false);
+    let expected = ["stool", "#1", "#2", "Wood", "Wood#2", "No material"];
+    assert_eq!(names(&parts), expected);
+    let bare = PieceKey {
+        part: 1,
+        material: None,
+    };
+    parts.click(Some(bare), How::Alone);
+    assert_eq!(parts.said().unwrap().what, "No material · 1 object");
+}

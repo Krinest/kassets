@@ -265,7 +265,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Move | Drag with the right or the middle button, or with Shift | Shift ← → ↑ ↓ |
 | Closer, further | Wheel, toward the pointer | + − |
 | Turn the light | Drag with Ctrl | L, Shift L |
-| Centre: the whole model, from the same side | Double click | 0 |
+| Centre: the whole model, from the same side | Double click beside the model | 0 |
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
 | Eye level, or back to where the camera was | The bar | E |
 | Sizes, with something of a known size beside the model | The bar | S |
@@ -275,6 +275,38 @@ the window changes size. Once the model is turned, moved or brought closer by ha
 and the camera keeps its distance.
 
 The camera never goes under the ground, which is at the lowest point of the model.
+
+## The parts
+
+A part is an object of the model, or one of the materials of an object. An object that holds nothing
+and has one material is one part with it.
+
+| | Mouse | Keys |
+|---|---|---|
+| Choose a part | Click on it, or on its row | P, then ↑ ↓, Home, End |
+| Choose what contains it, up to the whole model | Click again at the same place | U |
+| One more, or one less | Ctrl and click | |
+| All those on the way, in the list | Shift and click | Shift and the same keys |
+| Fold or unfold an object | The arrow of its row | ← → |
+| Nothing chosen | Click beside the model | Escape |
+| Show the list, or put it away | The first part chosen; the cross | P; Escape when nothing is chosen |
+
+What is chosen has an outline, fainter where something hides it, and its row is in sight in the list.
+A part is seen through the holes of a texture, and so is a click. A mouse that moves by less than 4 px
+while it is held is a click: past that it turns the model, or its light with Ctrl.
+
+The list comes at the right with the first part chosen, over the picture. The model does not move: the
+second click lands where the first one did. Under the list is what is chosen: its name, the objects
+it is in, its material and on how many objects of the model that one is.
+
+Of a model of more than 24 parts, the objects come folded and the list has a search, which looks in
+the names of the objects and of the materials. Escape goes from it to the list.
+
+Two parts of the same name are told apart as in [`changes.md`](changes.md): `leg` and `leg#2`. One
+without a name is `#1`.
+
+What is chosen is of the model that is shown. It holds when that one is saved by another tool, for the
+parts that keep their names, and goes away with another model.
 
 ## Eye level
 
