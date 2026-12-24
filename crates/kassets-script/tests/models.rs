@@ -207,7 +207,7 @@ fn a_wrong_name_proposes_the_right_one() {
         (
             "return ka.box(1, 1, 1):turn('w', 1)",
             2,
-            "\"x\", \"y\", \"z\"",
+            "the axis of :turn is \"w\": \"x\"?",
         ),
         (
             "return ka.material('a', { texture = { colour = './a.png' } })",
@@ -489,7 +489,12 @@ fn a_script_that_asks_for_itself_is_an_error() {
     let error = Project::new(&[("main.luau", itself)])
         .model("main.luau")
         .unwrap_err();
-    assert_error(&error, ScriptErrorKind::Failed, Some(2), "overflow");
+    assert_error(
+        &error,
+        ScriptErrorKind::Failed,
+        Some(2),
+        "one makes itself?",
+    );
 }
 
 fn painted(texture: &str) -> String {

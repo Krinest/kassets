@@ -34,6 +34,8 @@ const MOST_THINGS: usize = 100_000;
 const MOST_PARTS: u64 = 100_000;
 /// Parts inside each other.
 const DEEPEST: usize = 100;
+/// Models made inside each other. Luau stops at some more, without a word that helps.
+const DEEPEST_MODELS: usize = 50;
 const MOST_SETTINGS: usize = 1_000;
 const MOST_CHOICES: usize = 1_000;
 /// Luau keeps their functions in a place that is not large.
@@ -742,9 +744,16 @@ pub fn part_of_model(
         values: Rc::clone(&values),
         detail,
     };
+    let making_now = bench.making.get();
+    if making_now == DEEPEST_MODELS {
+        let what = format!("more than {DEEPEST_MODELS} models make each other: one makes itself?");
+        return Err(Said::failed(what));
+    }
+    bench.making.set(making_now + 1);
     let around = bench.detail.replace(detail);
     let made = making.make.call::<Value>(settings);
     bench.detail.set(around);
+    bench.making.set(making_now);
     let made = made.map_err(|error| Said::of(&error))?;
     let part = held::<Part>(&made).ok_or_else(|| {
         let is = kind_of(&made);

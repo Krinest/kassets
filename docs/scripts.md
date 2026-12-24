@@ -509,8 +509,8 @@ not tried. Writing them ourselves is a few hundred lines, and is the plan.
 
 **The script itself costs little.** The chair takes 2 ms a run with the interpreter of Luau 0.751 on the
 machine this was written on, most of it in 284,000 points that go through `:warp`. That is without the
-making of the shapes: in the tests of the CI, which are little optimised, the seat takes 20 ms (4,480
-triangles, made then warped), and the star 3 ms. The whole chair was not measured.
+making of the shapes: in the tests of the CI, which are little optimised, the seat takes 25 ms (4,608
+triangles, made then warped), and the star 4 ms. The whole chair was not measured.
 
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,

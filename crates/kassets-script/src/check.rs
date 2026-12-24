@@ -30,6 +30,8 @@ pub struct Bench {
     pub most_triangles: u64,
     /// Those that are made follow it.
     pub detail: Cell<Detail>,
+    /// How many models are being made, one for the other.
+    pub making: Cell<usize>,
     /// By their names.
     pub looks: RefCell<BTreeMap<String, Rc<Look>>>,
     pub is_over: Arc<AtomicBool>,
@@ -43,6 +45,7 @@ impl Bench {
             most_triangles: budget.triangles,
             budget: RefCell::new(budget),
             detail: Cell::new(detail),
+            making: Cell::default(),
             looks: RefCell::default(),
             is_over,
             shaping: Cell::default(),
