@@ -40,6 +40,8 @@ held only the last model asked for waits. The last models seen are kept within a
 their real path, date and size, and by the opened folder. Whoever draws never frees a model: that
 takes time too.
 
+How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.md).
+
 ## Words
 
 | Word | Meaning |

@@ -4,6 +4,7 @@ mod compare;
 mod model;
 mod scene;
 mod shapes;
+mod thumbnail;
 
 use std::time::Instant;
 

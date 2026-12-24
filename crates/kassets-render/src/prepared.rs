@@ -44,6 +44,15 @@ pub struct Prepared {
     pub findings: Vec<Finding>,
 }
 
+/// How far the pictures of a model are read.
+#[derive(Clone, Copy)]
+struct Detail {
+    /// The longest side that is kept.
+    longest: u32,
+    /// How many are decoded at once.
+    at_once: usize,
+}
+
 /// So that what draws one takes it alone, or in what a [`Loader`](crate::Loader) gives.
 impl AsRef<Prepared> for Prepared {
     fn as_ref(&self) -> &Prepared {
@@ -120,12 +129,30 @@ impl Prepared {
     /// `limits` holds for the files of the pictures, one by one, and for the memory of all of them
     /// together once decoded.
     pub fn new(folder: &Folder, model: &Model, limits: &Limits) -> Self {
+        let whole = Detail {
+            longest: u32::MAX,
+            at_once: 8,
+        };
+        Self::with(folder, model, limits, whole)
+    }
+
+    /// The same for a small picture, away from the eyes: textures are kept no longer than this on
+    /// a side, and most of the processor is left to the others.
+    pub(crate) fn small(folder: &Folder, model: &Model, limits: &Limits, longest: u32) -> Self {
+        let small = Detail {
+            longest,
+            at_once: 2,
+        };
+        Self::with(folder, model, limits, small)
+    }
+
+    fn with(folder: &Folder, model: &Model, limits: &Limits, detail: Detail) -> Self {
         let mut findings = Vec::new();
         let mut materials = model.materials.clone();
         // The one of the surfaces that have none.
         materials.push(Material::default());
 
-        let (pictures, known) = pictures(folder, model, &materials, limits, &mut findings);
+        let (pictures, known) = pictures(folder, model, &materials, limits, detail, &mut findings);
         let looks = materials
             .iter()
             .map(|material| look(material, &known, &mut findings))
@@ -447,6 +474,7 @@ fn pictures(
     model: &Model,
     materials: &[Material],
     limits: &Limits,
+    detail: Detail,
     findings: &mut Vec<Finding>,
 ) -> (Vec<Pixels>, Known) {
     let with_opacity: HashSet<usize> = materials
@@ -492,13 +520,13 @@ fn pictures(
             let Some(file) = files.get(index) else { break };
             if let Ok(file) = file {
                 // Each index is taken once.
-                let _ = done[index].set(file.decode(&wanted[index].1));
+                let _ = done[index].set(file.decode(&wanted[index].1, detail.longest));
             }
         }
     };
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     std::thread::scope(|scope| {
-        for _ in 1..workers.min(files.len()).min(8) {
+        for _ in 1..workers.min(files.len()).min(detail.at_once) {
             scope.spawn(work);
         }
         work();
@@ -576,10 +604,11 @@ impl<'a> File<'a> {
         Ok(Self { bytes, header })
     }
 
-    fn decode(&self, kinds: &[Kind]) -> Result<Vec<Pixels>, String> {
+    fn decode(&self, kinds: &[Kind], longest: u32) -> Result<Vec<Pixels>, String> {
         let rgba = pixels::decode(&self.bytes, &self.header)?;
         let (width, height) = (self.header.width, self.header.height);
-        let make = |&kind: &Kind| Pixels::new(width, height, rgba.clone(), kind);
+        let make =
+            |&kind: &Kind| Pixels::new(width, height, rgba.clone(), kind).no_longer_than(longest);
         Ok(kinds.iter().map(make).collect())
     }
 }

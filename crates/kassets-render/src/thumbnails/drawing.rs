@@ -1,0 +1,177 @@
+//! Makes the thumbnail of a model with the device of the window.
+//!
+//! The window and the thumbnails share one device. A second one would never be in the way, but it
+//! costs its own memory on the card, for all the time the window is open. With one, two things keep
+//! an image of the interface from being late:
+//!
+//! - the card takes what it is given in order, so it is given small pieces, one at a time
+//!   ([`Renderer::behind`]);
+//! - wgpu may be used by several threads, but holds a lock while a thread waits for the card, and
+//!   showing an image needs that lock: nothing here waits in wgpu ([`crate::gpu::until`]).
+
+use std::fs::File;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
+use std::sync::mpsc::{self, TryRecvError};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use kassets_core::facts::Facts;
+use kassets_core::{FindingKind, Folder, Limits, ReadErrorKind, Sources, read_with_sources};
+
+use super::{HEIGHT, Made, Maker, Reason, Thumbnail, WIDTH};
+use crate::gpu::until;
+use crate::{COLOR_FORMAT, Camera, Error, Picture, Prepared, Renderer, Request, View};
+
+/// The longest side a texture is kept at. A tile shows most of the model, and a part of a texture
+/// may cover it: this is more than twice the width of a thumbnail.
+const LONGEST: u32 = 1024;
+
+/// The device that draws the windows now, given by whoever has it.
+pub(super) type Device = Arc<Mutex<Option<(wgpu::Device, wgpu::Queue)>>>;
+
+pub(super) struct Drawing {
+    limits: Limits,
+    device: Device,
+    /// It holds some 100 MB of the card: only while there is something to draw.
+    renderer: Option<(wgpu::Device, Renderer)>,
+}
+
+impl Drawing {
+    pub fn new(limits: Limits, device: Device) -> Self {
+        Self {
+            limits,
+            device,
+            renderer: None,
+        }
+    }
+
+    fn given(&self) -> Option<(wgpu::Device, wgpu::Queue)> {
+        let given = self.device.lock().unwrap_or_else(PoisonError::into_inner);
+        given.clone()
+    }
+
+    /// Whether the device still does what it is asked. One that is lost makes nothing, and says it
+    /// only of what is read back.
+    fn has_device(&self) -> bool {
+        let Some((device, _)) = self.given() else {
+            return false;
+        };
+        let answers = || {
+            let _scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("is there a device"),
+                size: 4,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            let (sender, receiver) = mpsc::channel();
+            buffer.map_async(wgpu::MapMode::Read, .., move |result| {
+                let _ = sender.send(result.is_ok());
+            });
+            until(&device, || match receiver.try_recv() {
+                Err(TryRecvError::Empty) => None,
+                told => Some(told == Ok(true)),
+            })
+        };
+        catch_unwind(AssertUnwindSafe(answers)).is_ok_and(|answer| answer.unwrap_or(false))
+    }
+
+    fn draw(&mut self, prepared: &Prepared, request: &Request) -> Result<Picture, Error> {
+        let Some((device, queue)) = self.given() else {
+            return Err(Error::Device("there is none now".to_owned()));
+        };
+        if self.renderer.as_ref().is_some_and(|(of, _)| *of != device) {
+            self.renderer = None;
+        }
+        // What is wrong here is not told to the window as an error of its own.
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let drawn = (|| {
+            if self.renderer.is_none() {
+                let renderer = Renderer::new(&device, &queue, COLOR_FORMAT)?.behind();
+                self.renderer = Some((device.clone(), renderer));
+            }
+            let (_, renderer) = self.renderer.as_mut().expect("it was just made");
+            let scene = renderer.upload(prepared)?;
+            renderer.picture(&scene, request)
+        })();
+        let wrong = pollster::block_on(scope.pop());
+        // The model is no longer used: its memory is given back now, not with the next one.
+        let _ = device.poll(wgpu::PollType::Poll);
+        match wrong {
+            Some(error) if drawn.is_ok() => Err(Error::Unsupported(error.to_string())),
+            _ => drawn,
+        }
+    }
+}
+
+impl Maker for Drawing {
+    fn make(&mut self, folder: &Folder, path: &Path, go_on: &dyn Fn() -> bool) -> Made {
+        let mut sources = Sources::default();
+        let reading = match read_with_sources(folder, path, &self.limits, &mut sources) {
+            Ok(reading) => reading,
+            Err(error) => {
+                let what = if error.place.is_empty() {
+                    error.what
+                } else {
+                    format!("{}: {}", error.place, error.what)
+                };
+                // A file that is not given now, for its rights or for a disk that is away, may be
+                // given later without any change that shows.
+                let opens = |file: &Path| file.is_file() && File::open(file).is_ok();
+                let all_open = opens(path) && sources.files.iter().all(|file| opens(file));
+                if error.kind == ReadErrorKind::Unreadable && !all_open {
+                    return Made::Failed(what);
+                }
+                return Made::Right(Thumbnail::unshown(Reason::Unreadable, &what), sources);
+            }
+        };
+        if !go_on() {
+            return Made::GivenUp;
+        }
+        if reading.model.bounds().is_none() {
+            let findings = Facts::of(path, &reading, folder).map(|facts| facts.findings);
+            let findings = findings.unwrap_or_default();
+            let said = findings.iter().find_map(|finding| match finding.kind {
+                FindingKind::AnimationOnly => Some((Reason::AnimationOnly, &finding.what)),
+                FindingKind::NothingShown => Some((Reason::NothingShown, &finding.what)),
+                _ => None,
+            });
+            let (reason, what) = match said {
+                Some((reason, what)) => (reason, what.as_str()),
+                None => (Reason::NothingShown, "nothing is shown"),
+            };
+            return Made::Right(Thumbnail::unshown(reason, what), sources);
+        }
+        let prepared = Prepared::small(folder, &reading.model, &self.limits, LONGEST);
+        drop(reading);
+        let Some(bounds) = prepared.bounds else {
+            return Made::Failed("nothing is shown".to_owned());
+        };
+        if !go_on() {
+            return Made::GivenUp;
+        }
+        let aspect = WIDTH as f32 / HEIGHT as f32;
+        let camera = Camera::named(View::ThreeQuarters, &bounds, aspect);
+        let request = Request::new(camera, WIDTH, HEIGHT);
+        // wgpu panics when it asks a device that was just lost whether it is done.
+        let drawn = catch_unwind(AssertUnwindSafe(|| self.draw(&prepared, &request)));
+        let what = match drawn {
+            Ok(Ok(picture)) => {
+                return Made::Right(Thumbnail::Picture(Arc::new(picture)), sources);
+            }
+            Ok(Err(error)) => error.to_string(),
+            Err(_) => "Kassets failed while drawing it".to_owned(),
+        };
+        // It may be what fills the card, or hold a device that is gone.
+        self.renderer = None;
+        if self.has_device() {
+            Made::Failed(what)
+        } else {
+            Made::DeviceLost
+        }
+    }
+
+    fn rest(&mut self) {
+        self.renderer = None;
+    }
+}

@@ -19,7 +19,7 @@ use crate::shapes::{block, map, model, prepare, quad, sphere, texture, wide_text
 /// A grey that is lit is lighter than this.
 const BLACK: u8 = 40;
 
-fn chair() -> Prepared {
+pub fn chair() -> Prepared {
     let folder = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
     let limits = Limits::default();
     let opened = Folder::open(&folder).unwrap();
@@ -39,7 +39,7 @@ fn renderer(gpu: &Gpu) -> Renderer {
 /// one.
 static SHARED: LazyLock<Mutex<Renderer>> = LazyLock::new(|| Mutex::new(renderer(&gpu())));
 
-fn draw(prepared: &Prepared, request: &Request) -> Picture {
+pub fn draw(prepared: &Prepared, request: &Request) -> Picture {
     let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
     draw_with(&mut shared, prepared, request)
 }
@@ -61,7 +61,7 @@ fn draw_with(renderer: &mut Renderer, prepared: &Prepared, request: &Request) ->
     renderer.picture(&scene, request).unwrap()
 }
 
-fn three_quarters(bounds: Option<Bounds>, width: u32, height: u32) -> Request {
+pub fn three_quarters(bounds: Option<Bounds>, width: u32, height: u32) -> Request {
     let aspect = width as f32 / height as f32;
     let camera = Camera::named(View::ThreeQuarters, &bounds.unwrap(), aspect);
     Request::new(camera, width, height)

@@ -1,8 +1,11 @@
 //! A target that is drawn on without a window, then read back.
 
+use std::sync::mpsc::{self, TryRecvError};
+
 use image::codecs::png::PngEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 
+use crate::gpu::until;
 use crate::{Error, Gpu};
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -153,19 +156,18 @@ impl Picture {
         );
         queue.submit([encoder.finish()]);
 
-        let (sender, receiver) = std::sync::mpsc::channel();
+        let (sender, receiver) = mpsc::channel();
         buffer.map_async(wgpu::MapMode::Read, .., move |result| {
             // The receiver is gone only when this function already failed.
             let _ = sender.send(result);
         });
         let failed = |error: &dyn std::fmt::Display| Error::Read(error.to_string());
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|error| failed(&error))?;
-        receiver
-            .recv()
-            .map_err(|error| failed(&error))?
-            .map_err(|error| failed(&error))?;
+        until(device, || match receiver.try_recv() {
+            Err(TryRecvError::Empty) => None,
+            told => Some(told),
+        })?
+        .map_err(|error| failed(&error))?
+        .map_err(|error| failed(&error))?;
         let mapped = buffer
             .get_mapped_range(..)
             .map_err(|error| failed(&error))?;
