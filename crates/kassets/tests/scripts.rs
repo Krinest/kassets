@@ -1,0 +1,733 @@
+//! The commands on the model of a script, through the real binary: the demo chair, and small scripts
+//! written here.
+
+mod common;
+// The comparison of the renderer's tests, and the pictures they keep.
+#[path = "../../kassets-render/tests/images/compare.rs"]
+#[allow(dead_code)]
+mod compare;
+
+use std::fs;
+use std::path::Path;
+use std::process::Output;
+
+use kassets_core::Folder;
+use kassets_core::changes::{Changes, Choices, Given, Said, Settings, Target, Tint};
+use kassets_core::variants::Variants;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use common::{command, demo, document, gltf, run, text};
+
+/// A bench whose arms go away, and whose settings are of every kind.
+const BENCH: &str = r##"local wood = ka.material("wood", { tint = "#cdb48a" })
+
+return ka.model({
+	version = 1,
+	settings = {
+		ka.length("width", 1.2, { min = 0.6, max = 2, group = "Seat", note = "From arm to arm" }),
+		ka.angle("lean", 5, { min = 0, max = 20, group = "Seat" }),
+		ka.number("share", 0.5, { min = 0.1, max = 1 }),
+		ka.whole("boards", 4, { min = 2 }),
+		ka.switch("arms", true),
+		ka.length("arm_height", 0.2, { min = 0.1, max = 0.3 }),
+		ka.choice("base", "2", { "2", "true", "block" }),
+	},
+	make = function(s)
+		local things = { ka.part("seat", { ka.box(s.width, 0.04 * s.share, 0.4):paint(wood) }) }
+		if s.arms then
+			table.insert(things, ka.part("arm", { ka.box(0.05, s.arm_height, 0.4):paint(wood) }))
+		end
+		local _ = s.lean + s.boards
+		table.insert(things, ka.part("base_" .. s.base, { ka.box(0.1, 0.4, 0.1):paint(wood) }))
+		return ka.part("bench", things)
+	end,
+})
+"##;
+
+/// A script whose `make` is written, over one setting: `width`, from 0.4 to 0.7.
+fn with_make(make: &str) -> String {
+    format!(
+        "return ka.model({{ version = 1,\nsettings = {{ ka.length('width', 0.5, {{ min = 0.4, max = 0.7 }}) }},\nmake = function(s)\n{make}\nend }})\n"
+    )
+}
+
+/// One that is right.
+fn right() -> String {
+    with_make("return ka.part('thing', { ka.box(s.width, 1, 1) })")
+}
+
+fn project(files: &[(&str, &str)]) -> TempDir {
+    let project = TempDir::new().unwrap();
+    for (name, content) in files {
+        let path = project.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, content).unwrap();
+    }
+    project
+}
+
+/// The scripts of the documents, beside the textures of the demo.
+fn workshop() -> TempDir {
+    let project = TempDir::new().unwrap();
+    let copy = |from: &Path, to: &Path| {
+        fs::create_dir_all(to).unwrap();
+        for file in fs::read_dir(from).unwrap() {
+            let file = file.unwrap();
+            fs::copy(file.path(), to.join(file.file_name())).unwrap();
+        }
+    };
+    copy(&demo().join("../../docs/scripts"), project.path());
+    copy(&demo().join("textures"), &project.path().join("textures"));
+    project
+}
+
+/// The command in a home that lasts.
+fn run_in(home: &TempDir, from: &Path, args: &[&str]) -> Output {
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    command(binary, from, home).args(args).output().unwrap()
+}
+
+#[track_caller]
+fn ended(output: &Output, code: i32) {
+    let said = text(&output.stderr);
+    let found = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(code), "{said}\n{found}");
+}
+
+/// What a wrong command says, on one line.
+#[track_caller]
+fn refused(from: &Path, args: &[&str], code: i32) -> String {
+    let output = run(from, args);
+    ended(&output, code);
+    let said = text(&output.stderr);
+    println!("{said}");
+    assert!(output.stdout.is_empty(), "{}", text(&output.stdout));
+    said
+}
+
+fn keep(project: &Path, script: &str, name: &str, changes: &Changes) {
+    let folder = Folder::open(project).unwrap();
+    let model = folder.root().join(script);
+    let variants = Variants::of(&folder).unwrap();
+    variants.keep(&model, name, changes).unwrap();
+}
+
+/// Changes that hold these settings, and a tint on each of these objects.
+fn changes(settings: &[(&str, Given)], tinted: &[&str]) -> Changes {
+    let mut choices = Choices::default();
+    for (name, value) in settings {
+        choices.put(name, Some(value.clone()), &[]);
+    }
+    let mut changes = Changes::default();
+    changes.put_choices(choices);
+    for object in tinted {
+        let tint = Settings {
+            tint: Some(Said::To(Tint([0, 0, 220]))),
+            ..Settings::default()
+        };
+        changes.put(Target::Object((*object).into()), tint);
+    }
+    changes
+}
+
+#[test]
+fn render_draws_a_script_with_a_setting() {
+    let project = workshop();
+    let from = project.path();
+    // From where the kept picture is drawn: the camera of the chair that was modelled.
+    let glb = demo().join("chair.glb");
+    let small = ["--size", "384x384", "--driver", "software", "--json"];
+    let mut args = vec!["render", glb.to_str().unwrap(), "--output", "glb.png"];
+    args.extend(small);
+    let output = run(from, &args);
+    ended(&output, 0);
+    let camera = document(&output)["camera"].to_string();
+
+    let draw = |output: &str, more: &[&str]| {
+        let mut args = vec!["render", "chair.luau", "--output", output];
+        args.extend(["--camera", &camera]);
+        args.extend(small);
+        args.extend(more);
+        let done = run(from, &args);
+        ended(&done, 0);
+        let report = document(&done);
+        assert_eq!(report["findings"], json!([]));
+        assert_eq!(report["drawing_findings"], json!([]));
+        compare::read(&from.join(output)).unwrap()
+    };
+    compare::assert_looks_like_the_kept("scripted", &draw("star.png", &[]));
+    let legs = draw("legs.png", &["--set", "base=legs"]);
+    compare::assert_looks_like_the_kept("scripted-legs", &legs);
+
+    // Several at once, and the name of the picture is the one of the script.
+    let args = [
+        "render",
+        "chair.luau",
+        "--set",
+        "arms=false",
+        "--set",
+        "width=0.62",
+        "--detail",
+        "light",
+        "--size",
+        "64x64",
+        "--driver",
+        "software",
+    ];
+    let output = run(from, &args);
+    ended(&output, 0);
+    assert_eq!(text(&output.stdout), "chair.png: 64 x 64\n");
+}
+
+#[test]
+fn a_script_that_is_named_is_run() {
+    // Its texture and the script it asks for are in the project, above its folder.
+    let project = project(&[
+        ("kassets.toml", ""),
+        (
+            "furniture/stool.luau",
+            "local feet = require('../parts/feet')\n\
+             return ka.model({ version = 1, make = function()\n\
+             return ka.part('stool', { feet:make({}) }) end })",
+        ),
+        (
+            "parts/feet.luau",
+            "local wood = ka.material('wood', { texture = { color = '../woods/oak.png' } })\n\
+             return ka.model({ version = 1, make = function()\n\
+             return ka.part('feet', { ka.box(1, 1, 1):paint(wood) }) end })",
+        ),
+        ("woods/oak.png", "not read here"),
+    ]);
+    let home = TempDir::new().unwrap();
+    let from = project.path().join("furniture");
+    let inspected = run_in(&home, &from, &["inspect", "stool.luau", "--json"]);
+    ended(&inspected, 0);
+    let found = document(&inspected);
+    assert_eq!(found["model"], "furniture/stool.luau");
+    assert_eq!(found["parts"][1]["path"], "stool/feet");
+    assert_eq!(found["textures"][0]["path"], "woods/oak.png");
+    assert_eq!(found["size_m"]["height"], 1.0);
+
+    ended(&run_in(&home, &from, &["validate", "stool.luau"]), 0);
+    // Nothing is remembered, and nothing is written.
+    assert_eq!(fs::read_dir(home.path()).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(&from).unwrap().count(), 1);
+    // Another one of the same project is not run by the way.
+    let output = run_in(&home, project.path(), &["validate", ".", "--json"]);
+    ended(&output, 0);
+    assert_eq!(document(&output)["counts"]["models"], 0);
+}
+
+#[test]
+fn a_folder_that_is_not_trusted_runs_nothing_and_says_it() {
+    let glb = gltf(json!([{"name": "thing", "mesh": 0}]), json!({}));
+    let project = project(&[
+        ("chair.gltf", &glb),
+        // It would be an error if it were run.
+        (
+            "tables/broken.luau",
+            "error('it runs')\nreturn ka.model({})",
+        ),
+        // What another script uses is no model.
+        ("tables/helper.luau", "error('it runs')"),
+        ("stool.luau", &right()),
+    ]);
+    let (from, home) = (project.path(), TempDir::new().unwrap());
+    let root = fs::canonicalize(from).unwrap();
+    let root = root.to_str().unwrap();
+
+    let output = run_in(&home, from, &["validate", "."]);
+    ended(&output, 0);
+    let report = text(&output.stdout);
+    println!("{report}");
+    assert!(!report.contains("it runs"), "{report}");
+    let said = format!("not run: 2 scripts, as the project {root} is not trusted");
+    assert!(report.contains(&said), "{report}");
+    assert!(report.contains(&format!("`ka trust {root}`")), "{report}");
+    assert!(report.contains("`--trust`"), "{report}");
+    // The rest is read as before.
+    assert!(report.contains("1 model: 0 with errors"), "{report}");
+
+    let output = run_in(&home, from, &["validate", ".", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    assert_eq!(found["counts"]["models"], 1);
+    let not_run = json!({
+        "scripts": ["stool.luau", "tables/broken.luau"], "project": root, "why": null,
+    });
+    assert_eq!(found["scripts_not_run"], not_run);
+    let said = text(&output.stderr);
+    assert!(
+        said.contains("warning: ") && said.contains("ka trust"),
+        "{said}"
+    );
+    assert!(!home.path().join("kassets").exists());
+
+    // For this time only.
+    let output = run_in(&home, from, &["validate", ".", "--trust", "--json"]);
+    ended(&output, 1);
+    let found = document(&output);
+    assert_eq!(found["scripts_not_run"], Value::Null);
+    let names = found["models"].as_array().unwrap().iter();
+    let names: Vec<_> = names.map(|it| it["model"].as_str().unwrap()).collect();
+    assert_eq!(names, ["chair.gltf", "stool.luau", "tables/broken.luau"]);
+    let error = &found["models"][2]["error"];
+    assert_eq!(error["file"], "./tables/broken.luau");
+    assert_eq!(
+        (&error["line"], &error["message"]),
+        (&json!(1), &json!("it runs"))
+    );
+    ended(&run_in(&home, from, &["validate", "."]), 0);
+
+    // From now on, from a folder of the project too.
+    let output = run_in(&home, from, &["trust"]);
+    ended(&output, 0);
+    assert!(text(&output.stdout).contains(root), "{output:?}");
+    ended(&run_in(&home, from, &["validate", "."]), 1);
+    let output = run_in(&home, from, &["trust", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    assert_eq!(found["action"], "unchanged");
+    assert_eq!(found["projects"], json!([root]));
+
+    let output = run_in(&home, home.path(), &["trust", root, "--remove", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    assert_eq!(found["action"], "removed");
+    assert_eq!(found["projects"], json!([root]));
+    ended(&run_in(&home, from, &["validate", "."]), 0);
+    let output = run_in(&home, from, &["trust", "--remove", "--json"]);
+    ended(&output, 0);
+    assert_eq!(document(&output)["action"], "unchanged");
+}
+
+#[test]
+fn a_project_that_is_never_trusted_says_why() {
+    // The home is the root of the project of this folder.
+    let home = project(&[("kassets.toml", ""), ("models/stool.luau", &right())]);
+    let from = home.path().join("models");
+    let output = run_in(&home, &from, &["trust", "--json"]);
+    ended(&output, 2);
+    let error = &document(&output)["error"];
+    assert_eq!(error["kind"], "not_trusted");
+    let why = error["message"].as_str().unwrap();
+    assert!(why.contains("is the home folder"), "{why}");
+
+    // What would be refused is not proposed.
+    let output = run_in(&home, &from, &["validate", "."]);
+    ended(&output, 0);
+    let report = text(&output.stdout);
+    println!("{report}");
+    assert!(report.contains("is the home folder"), "{report}");
+    assert!(!report.contains("ka trust"), "{report}");
+    assert!(report.contains("`--trust`"), "{report}");
+    ended(&run_in(&home, &from, &["validate", ".", "--trust"]), 0);
+
+    ended(&run_in(&home, &from, &["trust", "./nowhere"]), 3);
+}
+
+#[test]
+fn inspect_lists_the_settings_and_their_limits() {
+    let project = workshop();
+    let from = project.path();
+    let output = run(from, &["inspect", "chair.luau"]);
+    ended(&output, 0);
+    let report = text(&output.stdout);
+    println!("{report}");
+    let settings = report.split("\n\n").find(|it| it.starts_with("settings"));
+    assert_eq!(
+        settings.unwrap(),
+        include_str!("kept/settings.txt").trim_end()
+    );
+    for said in [
+        "\nparts (12)\n",
+        "chair",
+        "textures: 12 found",
+        "triangles  35660",
+    ] {
+        assert!(report.contains(said), "{said}: {report}");
+    }
+
+    fs::write(
+        from.join("bench.luau"),
+        BENCH.replace("(\"arms\", true)", "(\"arms\", false)"),
+    )
+    .unwrap();
+    let output = run(from, &["inspect", "bench.luau", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    let expected: Value = serde_json::from_str(include_str!("kept/settings.json")).unwrap();
+    assert_eq!(found["settings"], expected);
+    assert_eq!(found["correction"], Value::Null);
+    // The one that the script did not ask for is said in the text too.
+    let report = text(&run(from, &["inspect", "bench.luau"]).stdout);
+    let line = report.lines().find(|it| it.contains("arm_height")).unwrap();
+    assert!(line.contains("not read"), "{report}");
+
+    // A file has none.
+    let output = run(&demo(), &["inspect", "chair.glb", "--json"]);
+    assert_eq!(document(&output)["settings"], Value::Null);
+}
+
+#[test]
+fn validate_finds_the_limit_that_breaks_the_script() {
+    let breaks = "if s.width > 0.6 then\nerror('too wide')\nend\n\
+                  return ka.part('thing', { ka.box(s.width, 1, 1) })";
+    let project = project(&[("wide.luau", &with_make(breaks)), ("right.luau", &right())]);
+    let from = project.path();
+
+    let output = run(from, &["validate", "wide.luau", "--json"]);
+    ended(&output, 1);
+    let found = document(&output);
+    println!("{found:#}");
+    let model = &found["models"][0];
+    // As it is written, it is a model.
+    assert_eq!(model["error"], Value::Null);
+    assert_eq!(model["tried"], 2);
+    let broken = json!([{
+        "variant": null,
+        "setting": "width",
+        "value": 0.7,
+        "error": {
+            "kind": "script_failed", "file": "wide.luau", "place": null, "line": 5,
+            "message": "too wide",
+        },
+    }]);
+    assert_eq!(model["broken"], broken);
+    assert_eq!(found["counts"]["errors"], 1);
+    let said = text(&output.stderr);
+    let line = "error: wide.luau:5: with width = 0.7: too wide\n";
+    assert_eq!(said, line);
+
+    let output = run(from, &["validate", "wide.luau"]);
+    ended(&output, 1);
+    let report = text(&output.stdout);
+    println!("{report}");
+    let lines = "error: wide.luau\n  wide.luau:5: with width = 0.7: too wide\n";
+    assert!(report.starts_with(lines), "{report}");
+
+    ended(&run(from, &["validate", "right.luau"]), 0);
+
+    // The other choices and the other side of a switch, one at a time.
+    let base = BENCH.replace(
+        "local _ = s.lean",
+        "if s.base == \"block\" or not s.arms or s.lean == 20 or s.boards == 2 then error(\"no\") end\n\t\tlocal _ = s.lean",
+    );
+    fs::write(from.join("bench.luau"), base).unwrap();
+    let output = run(from, &["validate", "bench.luau", "--json"]);
+    ended(&output, 1);
+    let found = document(&output);
+    let broken = found["models"][0]["broken"].as_array().unwrap().iter();
+    let broken: Vec<_> = broken
+        .map(|it| (it["setting"].as_str().unwrap(), it["value"].clone()))
+        .collect();
+    let wanted = [
+        ("lean", json!(20.0)),
+        ("boards", json!(2)),
+        ("arms", json!(false)),
+        ("base", json!("block")),
+    ];
+    assert_eq!(broken, wanted);
+}
+
+#[test]
+fn the_demo_chair_holds_at_all_its_limits() {
+    let project = workshop();
+    let output = run(project.path(), &["validate", ".", "--trust"]);
+    ended(&output, 0);
+    let report = text(&output.stdout);
+    println!("{report}");
+    assert_eq!(
+        report,
+        "3 models: 0 with errors, 0 with warnings, 3 right\n"
+    );
+}
+
+#[test]
+fn two_parts_of_one_name_in_one_place_are_said() {
+    let make = "local leg = ka.part('leg', { ka.box(0.1, 1, 0.1) })\n\
+                return ka.part('table', { leg, leg:move(1, 0, 0), leg:move(2, 0, 0), ka.part('top', { leg }) })";
+    let project = project(&[("table.luau", &with_make(make))]);
+    let output = run(project.path(), &["validate", "table.luau", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    let findings = json!([{
+        "kind": "same_name", "place": "table/leg", "count": 1,
+        "message": "3 parts have this name here: only their order tells them apart",
+    }]);
+    assert_eq!(found["models"][0]["findings"], findings);
+    assert_eq!(found["counts"]["warnings"], 1);
+}
+
+#[test]
+fn an_error_gives_its_line_in_text_and_in_json() {
+    let project = workshop();
+    let from = project.path();
+    let chair = fs::read_to_string(from.join("chair.luau")).unwrap();
+    let wrong = chair.replacen("width = s.width * 0.88", "width = s.widht * 0.88", 1);
+    let line = wrong.lines().position(|it| it.contains("s.widht")).unwrap() + 1;
+    fs::write(from.join("chair.luau"), wrong).unwrap();
+
+    let what = "there is no setting \"widht\": \"width\"?";
+    let commands: [&[&str]; 2] = [&["inspect", "chair.luau"], &["render", "chair.luau"]];
+    for args in commands {
+        let said = refused(from, args, 1);
+        assert_eq!(said, format!("error: chair.luau:{line}: {what}\n"));
+        let output = run(from, &[args, &["--json"]].concat());
+        ended(&output, 1);
+        let error = json!({
+            "kind": "script_failed", "file": "chair.luau", "place": null, "line": line,
+            "message": what,
+        });
+        assert_eq!(document(&output)["error"], error);
+    }
+    let output = run(from, &["validate", "chair.luau"]);
+    ended(&output, 1);
+    let report = text(&output.stdout);
+    let said = format!("error: chair.luau\n  chair.luau:{line}: {what}\n");
+    assert!(report.starts_with(&said), "{report}");
+
+    // The script that is wrong may be another one: it is named from the current folder.
+    fs::write(from.join("chair.luau"), chair).unwrap();
+    let caster = fs::read_to_string(from.join("caster.luau")).unwrap();
+    fs::write(from.join("caster.luau"), format!("{caster} )")).unwrap();
+    let above = from.parent().unwrap();
+    let name = from.file_name().unwrap().to_str().unwrap();
+    let said = refused(above, &["inspect", &format!("{name}/chair.luau")], 1);
+    assert!(
+        said.starts_with(&format!("error: {name}/caster.luau:")),
+        "{said}"
+    );
+
+    // An error without a line has a null one, that of a file too.
+    let output = run(from, &["inspect", "gone.luau", "--json"]);
+    ended(&output, 3);
+    let error = &document(&output)["error"];
+    assert_eq!(
+        (&error["kind"], &error["line"]),
+        (&json!("unreadable"), &Value::Null)
+    );
+    assert_eq!(error["file"], "gone.luau");
+}
+
+#[test]
+fn a_script_that_takes_too_much_is_an_error() {
+    let project = project(&[
+        ("endless.luau", "while true do end\nreturn ka.model({})"),
+        (
+            "greedy.luau",
+            "local all = {}\nfor i = 1, 1e9 do all[i] = { i } end\nreturn ka.model({})",
+        ),
+        ("words.luau", "this is not Luau, but ka.model({})"),
+        ("text.luau", "return 'ka'"),
+    ]);
+    for (script, kind) in [
+        ("endless.luau", "too_long"),
+        ("greedy.luau", "too_large"),
+        ("words.luau", "not_luau"),
+        ("text.luau", "script_failed"),
+    ] {
+        let output = run(project.path(), &["inspect", script, "--json"]);
+        ended(&output, 1);
+        assert_eq!(document(&output)["error"]["kind"], kind, "{script}");
+    }
+}
+
+#[test]
+fn a_value_that_a_setting_does_not_take_is_a_wrong_command() {
+    let project = project(&[("bench.luau", BENCH)]);
+    let from = project.path();
+    let small = ["--size", "16x16", "--driver", "software", "--force"];
+    for (given, what) in [
+        (
+            &["widht=1"][..],
+            "bench.luau: there is no setting \"widht\": \"width\"?",
+        ),
+        (
+            &["width=3"],
+            "the setting \"width\" is 3: from 0.6 to 2 metres",
+        ),
+        (
+            &["width=0,7"],
+            "the setting \"width\" is \"0,7\": a number is asked for, as 0.7",
+        ),
+        (
+            &["width=70cm"],
+            "the setting \"width\" is \"70cm\": a number is asked for",
+        ),
+        (&["width=1e400"], "the setting \"width\" is infinite"),
+        (&["width=nan"], "the setting \"width\" is not a number"),
+        (
+            &["width=true"],
+            "the setting \"width\" is \"true\": a number is asked for",
+        ),
+        (
+            &["boards=2.5"],
+            "the setting \"boards\" is 2.5: a whole number",
+        ),
+        (
+            &["arms=no"],
+            "the setting \"arms\" is \"no\": true or false is asked for",
+        ),
+        (&["base=3"], "one of \"2\", \"true\", \"block\""),
+        (&["width="], "has no value"),
+        (&["width"], "NAME=VALUE"),
+        (&["=1"], "NAME=VALUE"),
+        (&["width=1", "width=1.1"], "gives \"width\" twice"),
+        (&["detail=light"], "--detail"),
+    ] {
+        let mut args = vec!["render", "bench.luau"];
+        args.extend(small);
+        args.extend(given.iter().flat_map(|it| ["--set", it]));
+        let said = refused(from, &args, 2);
+        assert!(said.starts_with("error: "), "{said}");
+        assert!(said.contains(what), "{what}: {said}");
+    }
+    // A choice that looks like a number or a switch is a word.
+    for given in [
+        "base=true",
+        "base=2",
+        "width=.7",
+        "boards=1e1",
+        "arms=false",
+    ] {
+        let mut args = vec!["render", "bench.luau", "--set", given];
+        args.extend(small);
+        ended(&run(from, &args), 0);
+    }
+
+    // They go with a script.
+    let glb = demo().join("chair.glb");
+    let glb = glb.to_str().unwrap();
+    for more in [["--set", "width=1"], ["--detail", "light"]] {
+        let mut args = vec!["render", glb];
+        args.extend(more);
+        let said = refused(from, &args, 2);
+        assert!(said.contains("goes with a script"), "{said}");
+    }
+}
+
+#[test]
+fn the_detail_that_is_asked_for_is_the_one_of_the_script() {
+    let make = "if s.detail == 'light' then error('light') end\n\
+                return ka.part('thing', { ka.box(s.width, 1, 1) })";
+    let project = project(&[("thing.luau", &with_make(make))]);
+    let small = ["--size", "16x16", "--driver", "software", "--force"];
+    for (more, code) in [
+        (&[][..], 0),
+        (&["--detail", "fine"], 0),
+        (&["--detail", "light"], 1),
+        (&["--detail", "rough"], 2),
+    ] {
+        let mut args = vec!["render", "thing.luau"];
+        args.extend(small);
+        args.extend(more);
+        ended(&run(project.path(), &args), code);
+    }
+}
+
+#[test]
+fn a_variant_gives_its_settings_to_the_script() {
+    let project = project(&[("bench.luau", BENCH)]);
+    let from = project.path();
+    let block = [
+        ("base", Given::Word("block".into())),
+        ("arms", Given::Switch(false)),
+    ];
+    // The arm sleeps, and the shelf was never there.
+    keep(
+        from,
+        "bench.luau",
+        "Block",
+        &changes(&block, &["bench/arm"]),
+    );
+    let old = [("width", Given::Number(9.0)), ("depth", Given::Number(1.0))];
+    keep(from, "bench.luau", "Old", &changes(&old, &["bench/shelf"]));
+
+    let draw = |more: &[&str]| {
+        let mut args = vec!["render", "bench.luau", "--output", "bench.png", "--force"];
+        args.extend(["--size", "128x128", "--driver", "software", "--json"]);
+        args.extend(more);
+        let output = run(from, &args);
+        ended(&output, 0);
+        let picture = fs::read(from.join("bench.png")).unwrap();
+        (picture, document(&output), text(&output.stderr))
+    };
+    let (as_kept, report, said) = draw(&["--variant", "Block"]);
+    let (as_set, ..) = draw(&["--set", "base=block", "--set", "arms=false"]);
+    assert!(as_kept == as_set, "the same model, drawn twice");
+    assert_eq!(report["variant"]["name"], "Block");
+    // Its arm only sleeps.
+    assert_eq!(report["drawing_findings"], json!([]), "{said}");
+    // What is typed comes over what was kept.
+    let (over, ..) = draw(&["--variant", "Block", "--set", "arms=true"]);
+    assert!(over != as_kept);
+
+    let (as_kept, report, said) = draw(&["--variant", "Old"]);
+    println!("{said}");
+    let (as_set, ..) = draw(&["--set", "width=2"]);
+    assert!(as_kept == as_set, "the nearest limit");
+    assert!(
+        said.contains("the setting \"width\" is 9: from 0.6 to 2 metres. 2 is used"),
+        "{said}"
+    );
+    assert!(said.contains("there is no setting \"depth\""), "{said}");
+    assert_eq!(report["drawing_findings"][0]["kind"], "part_gone");
+
+    let found = document(&run(from, &["inspect", "bench.luau", "--json"]));
+    let lost = |at: usize| found["variants"][at]["lost"].as_array().unwrap().len();
+    assert_eq!((lost(0), lost(1)), (0, 1), "{found:#}");
+
+    let found = document(&run(from, &["validate", "bench.luau", "--json"]));
+    let findings = found["models"][0]["findings"].as_array().unwrap().iter();
+    let kinds: Vec<_> = findings.map(|it| it["kind"].as_str().unwrap()).collect();
+    assert_eq!(
+        kinds,
+        ["setting_unmet", "setting_unmet", "part_gone"],
+        "{found:#}"
+    );
+}
+
+#[test]
+fn nothing_of_a_script_acts_on_the_terminal() {
+    let red = "\u{1b}[31mred";
+    let acts =
+        "ka.length('width', 0.5, { min = 0.4, max = 0.7, group = 'a\\27[31mb', note = 'c\\nd' })";
+    let settings = right().replace("ka.length('width', 0.5, { min = 0.4, max = 0.7 })", acts);
+    let name = format!("{red}.luau");
+    let project = project(&[
+        ("says.luau", "error('\\27[31mred')\nreturn ka.model({})"),
+        (&name, "error('a\\nb')\nreturn ka.model({})"),
+        ("settings.luau", &settings),
+    ]);
+    let commands: [&[&str]; 6] = [
+        &["inspect", "says.luau"],
+        &["inspect", &name],
+        &["inspect", "settings.luau"],
+        &["validate", &name],
+        &["validate", "."],
+        &["validate", ".", "--trust"],
+    ];
+    for args in commands {
+        let output = run(project.path(), args);
+        let all = text(&output.stdout) + &text(&output.stderr);
+        println!("{all}");
+        assert!(!all.contains('\u{1b}'), "{args:?}: {all:?}");
+        assert!(!all.is_empty());
+    }
+}
+
+#[test]
+fn a_picture_never_takes_the_place_of_a_texture_of_a_script() {
+    let make = "ka.material('wood', { texture = { color = './wood.png' } })\n\
+                return ka.part('thing', { ka.box(s.width, 1, 1) })";
+    let project = project(&[("thing.luau", &with_make(make)), ("wood.png", "a picture")]);
+    let args = ["render", "thing.luau", "--output", "wood.png", "--force"];
+    let said = refused(project.path(), &args, 2);
+    assert!(said.contains("never written over"), "{said}");
+    assert_eq!(
+        fs::read(project.path().join("wood.png")).unwrap(),
+        b"a picture"
+    );
+}

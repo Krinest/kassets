@@ -42,12 +42,28 @@ pub struct Error {
     /// As it was given to the command.
     file: Option<String>,
     place: Option<String>,
+    /// Of a script.
+    line: Option<u32>,
     message: String,
 }
 
 impl Error {
-    pub fn place(&self) -> &str {
-        self.place.as_deref().unwrap_or_default()
+    /// Where it is, for whoever knows the model: the place in its file, or the line of a script,
+    /// which may not be the one that was run.
+    pub fn place(&self) -> String {
+        match self.line {
+            Some(_) => self.file_and_line().unwrap_or_default(),
+            None => self.place.clone().unwrap_or_default(),
+        }
+    }
+
+    /// `chair.luau:78`, as editors take it.
+    fn file_and_line(&self) -> Option<String> {
+        let file = self.file.as_ref()?;
+        Some(match self.line {
+            Some(line) => format!("{file}:{line}"),
+            None => file.clone(),
+        })
     }
 
     pub fn message(&self) -> &str {
@@ -56,8 +72,8 @@ impl Error {
 
     /// Says it on the error output.
     pub fn say(&self) {
-        let (file, place) = (self.file.as_deref(), self.place.as_deref());
-        message_line("error", file, place, &self.message);
+        let (file, place) = (self.file_and_line(), self.place.as_deref());
+        message_line("error", file.as_deref(), place, &self.message);
     }
 }
 
@@ -76,6 +92,12 @@ impl Failure {
     #[cfg(test)]
     pub fn code(&self) -> Code {
         self.code
+    }
+
+    /// The same failure, on a line of its file.
+    pub fn on_line(mut self, line: Option<u32>) -> Self {
+        self.error.line = line;
+        self
     }
 
     pub fn into_error(self) -> Error {
@@ -113,6 +135,7 @@ impl Failure {
             kind,
             file,
             place: None,
+            line: None,
             message,
         };
         Self {

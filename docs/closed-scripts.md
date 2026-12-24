@@ -5,7 +5,7 @@ A script in Luau may come with a project that somebody else made. `kassets-scrip
 lists, tables under names. Whatever is written in it, it does that or it fails.
 
 It takes a `Runnable`, which only [the check of the trusted projects](scripts.md#the-list-of-the-trusted-projects)
-gives. Nothing calls it yet but its tests.
+gives. The commands run it through that check: [`ka inspect`, `render` and `validate`](cli.md#a-script).
 
 ## What bounds it
 

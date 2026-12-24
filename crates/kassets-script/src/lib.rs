@@ -38,6 +38,7 @@ pub use files::Files;
 pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose};
 pub use sleeping::Sleeping;
 pub use value::Value;
+pub use words::plain;
 
 use check::Bench;
 use error::Said;
@@ -108,6 +109,9 @@ pub struct Asked {
     /// The values of the settings that are not as the script says, by their names. They come over
     /// those that were kept. One that the script does not take is an error.
     pub settings: BTreeMap<String, Given>,
+    /// The same as someone types them, `0.7` or `true`: the kind of the setting says how each is read.
+    /// They come over all the others.
+    pub typed: BTreeMap<String, String>,
     pub detail: Detail,
 }
 
@@ -117,6 +121,7 @@ impl Default for Asked {
         Self {
             kept: Choices::default(),
             settings: BTreeMap::new(),
+            typed: BTreeMap::new(),
             detail: Detail::Fine,
         }
     }
@@ -381,11 +386,11 @@ impl Ran<'_> {
         };
         let settings: Vec<&Setting> = making.settings.iter().map(|it| &**it).collect();
         let (mut given, unmet) = settings::met(&settings, &asked.kept);
-        for (name, value) in asked.settings {
-            let at = making.settings.iter().position(|it| it.name == name);
-            let at = at.ok_or_else(|| things::no_setting(&making.settings, &name))?;
-            given.push((at, value));
-        }
+        let over = settings::asked(&settings, asked.settings, asked.typed);
+        given.extend(over.map_err(|why| Said {
+            kind: ScriptErrorKind::Refused,
+            ..Said::failed(why)
+        })?);
         let detail = self.bench.detail.get();
         let (part, values) = library::part_of_model(self.bench, &making, given, detail)?;
         let assembling = Instant::now();

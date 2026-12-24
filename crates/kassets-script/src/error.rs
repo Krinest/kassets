@@ -24,6 +24,9 @@ pub enum ScriptErrorKind {
     /// It ran into an error, was given a wrong value, or gave back something else than what is asked
     /// for.
     Failed,
+    /// A setting does not take the value that was asked for, or there is no such setting: whoever ran
+    /// the script is to be told, as the script is not at fault.
+    Refused,
     /// Or more triangles than allowed.
     TooMuchMemory,
     TooLong,
