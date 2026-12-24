@@ -189,29 +189,51 @@ def turn(binary, folder, home, environment, sway):
         if window.shot("released") != turned:
             fail("the model still turns once the mouse is released")
 
-        # Twice the pixels for each length: the picture stays sharp, which is for the eye to see.
-        window.ask("output", "*", "scale", "2")
-        window.shot("scale-2")
-        window.ask("output", "*", "scale", "1")
+    # Twice the pixels for each length, as on a dense screen. Without a folder given, the last one
+    # opens again.
+    screen(environment, WIDTH * 2, HEIGHT * 2, 2)
+    with Kassets(binary, folder, environment) as window:
+        window.model("scale-2", 2)
+        # As many pixels as the screen has: with those of the interface, it would be blurred.
+        drawn = [line for line in window.said() if line.startswith("picture: ")]
+        width = (WIDTH - COLUMN) * 2
+        if not drawn or f" {width} x " not in drawn[-1]:
+            fail(f"the model is not drawn in the {width} pixels of the screen: {drawn[-1:]}")
+    screen(environment, WIDTH, HEIGHT, 1)
 
-    # Without a folder given, the last one opens again. In the light theme of a desktop.
+    # In the light theme of a desktop.
     colors = pathlib.Path(home, "omarchy/current/theme/colors.toml")
     colors.parent.mkdir(parents=True)
     colors.write_text(LIGHT)
     system = pathlib.Path(OS_RELEASE).read_bytes()
-    subprocess.run(["sudo", "tee", "-a", OS_RELEASE], input=b"ID=omarchy\n", check=True, stdout=subprocess.DEVNULL)
+    write(b"ID=omarchy\n", "-a")
     try:
         with Kassets(binary, folder, environment) as window:
             window.model("library-light")
-            window.ask("output", "*", "mode", "--custom", "1100x700@60Hz")
+            screen(environment, 1100, 700, 1)
             window.model("library-1100")
-            window.ask("output", "*", "mode", "--custom", f"{WIDTH}x{HEIGHT}@60Hz")
     finally:
-        subprocess.run(["sudo", "tee", OS_RELEASE], input=system, check=True, stdout=subprocess.DEVNULL)
+        screen(environment, WIDTH, HEIGHT, 1)
+        write(system)
 
     state.write_text('last_folder = "/media/disk/workshop"\n')
     with Kassets(binary, folder, environment) as window:
         window.shot("gone")
+
+
+def write(system, *options):
+    """Says to the machine of the CI which desktop it has."""
+    command = ["sudo", "tee", *options, OS_RELEASE]
+    subprocess.run(command, input=system, check=True, stdout=subprocess.DEVNULL)
+
+
+def ask(environment, *words):
+    return subprocess.check_output(["swaymsg", *words], env=environment, text=True)
+
+
+def screen(environment, width, height, scale):
+    ask(environment, "output", "*", "mode", "--custom", f"{width}x{height}@60Hz")
+    ask(environment, "output", "*", "scale", str(scale))
 
 
 class Kassets:
@@ -225,11 +247,14 @@ class Kassets:
     def __enter__(self):
         start = time.monotonic()
         environment = self.environment | {"KASSETS_TIMES": "1"}
-        self.process = subprocess.Popen(self.command, env=environment)
+        self.log = pathlib.Path(self.environment["HOME"], "window.log")
+        with open(self.log, "w") as errors:
+            self.process = subprocess.Popen(self.command, env=environment, stderr=errors)
         try:
             until("the window", 30, lambda: self.ticks() and self.is_open())
         except BaseException:
             self.process.kill()
+            print("\n".join(self.said()))
             raise
         print(f"the window is there after {time.monotonic() - start:.1f} s")
         return self
@@ -244,9 +269,13 @@ class Kassets:
                 print("closed")
         finally:
             self.process.kill()
+            print("\n".join(self.said()))
+
+    def said(self):
+        return self.log.read_text().splitlines()
 
     def ask(self, *words):
-        return subprocess.check_output(["swaymsg", *words], env=self.environment, text=True)
+        return ask(self.environment, *words)
 
     def is_open(self):
         def is_in(node):
@@ -291,12 +320,12 @@ class Kassets:
         assert len(pixels) == wide * high * 3
         return wide, pixels
 
-    def model(self, name):
+    def model(self, name, scale=1):
         """The same, once a model is in the picture: it is far from the grey of the studio."""
 
         def there():
             picture = self.shot(name)
-            seen = [red for _, red in reds(picture, COLUMN + 1)]
+            seen = [red for _, red in reds(picture, COLUMN * scale + 1)]
             usual = max(set(seen), key=seen.count)
             share = sum(abs(red - usual) > 40 for red in seen) / len(seen)
             print(f"{name}: {share:.1%} of the picture is not its background")
