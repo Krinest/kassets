@@ -856,8 +856,8 @@ def kept(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"kept-part{theme}")
         click(mouse, WIDTH - PANEL + 160, metal)
         mouse.move(WIDTH - 1, HEIGHT - 1)
-        until("the trial on the disk", 20, lambda: list(trials.glob("*.toml")))
         window.shot(f"kept-dot{theme}")
+        until("the trial on the disk", 20, lambda: list(trials.glob("*.toml")))
         # What is said of the folder is written a moment after it.
         time.sleep(3)
         window.crash()
