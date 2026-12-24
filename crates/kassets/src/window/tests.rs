@@ -1,6 +1,8 @@
 //! The view, driven by a false mouse in a window of GPUI that has no screen. The pictures are real
 //! ones: they are drawn by a device of their own, in textures of the format of the window's.
 
+mod parts;
+
 use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::BufReader;
@@ -157,6 +159,7 @@ fn named(prepared: Prepared) -> Model {
         name: "chair".into(),
         file: "chair.glb".into(),
         ready: Arc::new(prepared),
+        parts: Arc::default(),
         notice: None,
     }
 }
@@ -206,13 +209,21 @@ fn open_with(
     coarse: u32,
     cx: &mut TestAppContext,
 ) -> (Screen, Entity<ModelView>, VisualTestContext) {
+    open_model(named(model), coarse, cx)
+}
+
+fn open_model(
+    model: Model,
+    coarse: u32,
+    cx: &mut TestAppContext,
+) -> (Screen, Entity<ModelView>, VisualTestContext) {
     let screen = Screen::default();
     screen.plug_a_card();
     let current = screen.current();
     let window = cx.open_window(around(200.0, 150.0), |window, cx| {
-        let mut view = ModelView::new(current, cx);
+        let mut view = ModelView::new(current, window, cx);
         view.coarse = coarse;
-        view.show(named(model), cx);
+        view.show(model, cx);
         window.focus(&view.focus, cx);
         view
     });
@@ -339,9 +350,11 @@ fn a_still_view_draws_nothing(cx: &mut TestAppContext) {
 
     // The window has its own reasons to be drawn: the picture that is there is shown again.
     redraw(&mut cx);
-    cx.simulate_mouse_down(at(100.0, 75.0), MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(at(100.0, 75.0), MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_up(at(100.0, 75.0), MouseButton::Left, Modifiers::none());
+    // On the background: nothing is chosen.
+    cx.simulate_mouse_down(at(3.0, 3.0), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(at(3.0, 3.0), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(at(3.0, 3.0), MouseButton::Left, Modifiers::none());
+    settle(&mut cx);
     assert!(screen.paints.get() > paints);
     assert_eq!(state(&view, &cx).1, 1);
     assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0);
@@ -519,6 +532,18 @@ fn many_moves_of_the_mouse_give_one_picture(cx: &mut TestAppContext) {
     assert_eq!(more, draws + 1);
 }
 
+fn double_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_click(at, Modifiers::none());
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+}
+
 /// What a thing done on the picture changes: the side it is seen from, the target, the distance
 /// and the light.
 fn changed(before: (Camera, Light), after: (Camera, Light)) -> [bool; 4] {
@@ -606,16 +631,9 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
                         ..ScrollEvent::default()
                     });
                 })],
+                // Beside the model.
                 Mouse::DoubleClick => vec![effect(&what, &mut |cx| {
-                    cx.simulate_click(middle, Modifiers::none());
-                    cx.simulate_event(MouseDownEvent {
-                        button: MouseButton::Left,
-                        position: middle,
-                        modifiers: Modifiers::none(),
-                        click_count: 2,
-                        first_mouse: false,
-                    });
-                    cx.simulate_mouse_up(middle, MouseButton::Left, Modifiers::none());
+                    double_click(at(20.0, 20.0), cx);
                 })],
                 Mouse::Button => {
                     let buttons: &[&'static str] = match name {

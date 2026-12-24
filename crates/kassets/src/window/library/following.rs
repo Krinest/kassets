@@ -335,9 +335,8 @@ impl Library {
     }
 
     fn take_away(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        let (order, before) = (self.rows.order(), self.rows.chosen().cloned());
-        let left = self.rows.remove(paths);
-        self.list.lose(&order, &left, self.rows.chosen_number());
+        let before = self.rows.chosen().cloned();
+        self.rows.remove(paths);
         if self.rows.chosen() != before.as_ref() && self.tabs.is_library() {
             // It was one of several, and the keys go to another one.
             self.list.leave_chosen();
