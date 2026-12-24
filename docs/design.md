@@ -25,7 +25,8 @@ a layer, never notions of the code.
 4. **One picture.** The window and the command line render through the same request: the same model,
    variant, camera and light give the same image.
 5. **Real sizes.** The camera works in metres. Two objects shown at the same scale keep their real
-   ratio.
+   ratio. A file that says a wrong unit is [corrected](kassets-toml.md#scale) by the project, once, where
+   the model is read.
 6. **The window never waits.** Reading, decoding and indexing happen away from the interface. When
    several models are asked for, the last one wins.
 7. **A file is not trusted.** A broken or hostile model gives an error that says where, never a
@@ -37,8 +38,8 @@ a layer, never notions of the code.
 How rule 6 is kept: the `Loader` of `kassets-render` reads and prepares with a fixed number of
 threads. What is no longer wanted is given up as soon as it can be, and when all the threads are
 held only the last model asked for waits. The last models seen are kept within a limit in bytes, by
-their real path, date and size, by those of the files they use, and by the opened folder. Whoever draws never frees a model: that
-takes time too.
+their real path, date and size, by those of the files they use, by what the project says of their
+size, and by the opened folder. Whoever draws never frees a model: that takes time too.
 
 The card is shared with the window, which waits behind whatever is asked of it. So an `Uploader` of
 `kassets-render` sends a model from another thread, 8 MB at a time, waits for the card between two
@@ -95,7 +96,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 
 | What | Where |
 |---|---|
-| Categories, rules of the project | In the project: [`kassets.toml`](kassets-toml.md) |
+| Categories, sizes that are corrected | In the project: [`kassets.toml`](kassets-toml.md) |
 | Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
 | Views | In the project, in the `kassets/` folder |
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |

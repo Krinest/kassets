@@ -5,6 +5,8 @@ use std::path::Path;
 
 use kassets_core::facts::{self, Facts};
 use kassets_core::folder::Models;
+use kassets_core::project;
+use kassets_core::sizes::Sizes;
 use kassets_core::{Finding, FindingKind, Folder, Limits, read_model};
 use serde::Serialize;
 
@@ -18,6 +20,8 @@ struct Validation {
     counts: Counts,
     /// Whether every folder was looked into.
     complete: bool,
+    /// Why the sizes corrected in `kassets.toml` are not known.
+    not_corrected: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -54,12 +58,13 @@ pub fn run(path: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failu
 
 fn one(path: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> {
     let (folder, real) = open(path, folder)?;
-    let findings = match check(&folder, path) {
+    let mut report = Report::new(json);
+    let sizes = report.sizes(&folder);
+    let findings = match check(&folder, path, sizes.as_ref()) {
         // The path given itself: there is nothing to report on.
         Err(failure) if failure.is_unreadable() => return Err(failure),
         checked => checked,
     };
-    let mut report = Report::new(json);
     report.add(facts::relative(&folder, &real), path, findings);
     Ok(report.end(Vec::new()))
 }
@@ -69,10 +74,11 @@ fn all(path: &Path, json: bool) -> Result<Code, Failure> {
     let folder = Folder::open(path).map_err(|e| Failure::unreadable(path, e.to_string()))?;
     let found = folder.models();
     let mut report = Report::new(json);
+    let sizes = report.sizes(&folder);
     for file in &found.files {
         let name = facts::relative(&folder, file);
         let given = path.join(&name);
-        let findings = check(&folder, file).map_err(|failure| failure.of(&given));
+        let findings = check(&folder, file, sizes.as_ref()).map_err(|failure| failure.of(&given));
         report.add(name, &given, findings);
     }
     let unseen = unseen(&folder, &found);
@@ -104,8 +110,10 @@ pub fn unseen(folder: &Folder, found: &Models) -> Vec<String> {
     unseen
 }
 
-fn check(folder: &Folder, file: &Path) -> Result<Vec<Finding>, Failure> {
+fn check(folder: &Folder, file: &Path, sizes: Option<&Sizes>) -> Result<Vec<Finding>, Failure> {
     let reading = read_model(folder, file, &Limits::default())?;
+    let size = sizes.and_then(|sizes| sizes.of(&folder.locate(file).ok()?));
+    let (reading, _) = reading.corrected(Ok(size));
     Ok(Facts::of(file, &reading, folder)?.findings)
 }
 
@@ -119,6 +127,7 @@ struct Report {
     /// The models that are an animation and nothing else: they are too many to be listed.
     animations: usize,
     counts: Counts,
+    not_corrected: Option<String>,
 }
 
 impl Report {
@@ -130,7 +139,21 @@ impl Report {
             warnings: String::new(),
             animations: 0,
             counts: Counts::default(),
+            not_corrected: None,
         }
+    }
+
+    /// The sizes that are corrected, read once for all the models. When they are not known, it is
+    /// said once, and each model is judged in the size its file says.
+    fn sizes(&mut self, folder: &Folder) -> Option<Sizes> {
+        let error = match project::sizes(folder) {
+            Ok(sizes) => return Some(sizes),
+            Err(error) => error.to_string(),
+        };
+        let what = format!("{error}. No size is corrected");
+        output::message_line("warning", Some(project::FILE), None, &what);
+        self.not_corrected = Some(error);
+        None
     }
 
     /// `given` names the model in the messages.
@@ -199,6 +222,7 @@ impl Report {
                 models: self.models,
                 counts: self.counts,
                 complete: unseen.is_empty(),
+                not_corrected: self.not_corrected,
             };
             return output::print_document(&validation, code);
         }

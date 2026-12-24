@@ -537,3 +537,41 @@ fn a_real_model_is_read_and_measured() {
     assert_eq!(error.file, gone);
     assert_eq!(error.what, "the file is not found");
 }
+
+#[test]
+fn a_model_is_read_again_when_its_correction_changes() {
+    let home = tempfile::tempdir().unwrap();
+    let demo = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
+    let model = home.path().join("chair.glb");
+    fs::copy(demo.join("chair_simple.glb"), &model).unwrap();
+    let folder = Folder::open(home.path()).unwrap();
+    let (wake, woken) = mpsc::channel();
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let loader = Loader::new(Limits::default(), LARGE, wake).unwrap();
+    let read = || {
+        loader.ask_again(&folder, &model);
+        woken.recv_timeout(TOO_LONG).unwrap();
+        loader.take().unwrap().unwrap_or_else(|e| panic!("{e}"))
+    };
+    let height = |loaded: &Loaded| loaded.facts.size_m.unwrap().height;
+    let kept = |text: &str| fs::write(home.path().join("kassets.toml"), text).unwrap();
+
+    let as_said = read();
+    kept("[scale]\n\"./\" = 2\n");
+    let corrected = read();
+    assert!((height(&corrected) / height(&as_said) - 2.0).abs() < 1e-3);
+    let size = corrected.prepared.bounds.unwrap().size().y;
+    assert!((f64::from(size) - height(&corrected)).abs() < 1e-5);
+    // Another change of the file is none of the model.
+    kept("[categories]\n\"./\" = \"Seats\"\n\n[scale]\n\"./\" = 2\n");
+    assert!(Arc::ptr_eq(&read().0, &corrected.0));
+
+    // Damaged, the model is still there, and it is said.
+    kept("[scale]\n\"./\" = 0\n");
+    let damaged = read();
+    assert_eq!(height(&damaged), height(&as_said));
+    let mut findings = damaged.facts.findings.iter();
+    assert!(findings.any(|finding| finding.kind == FindingKind::NotCorrected));
+}

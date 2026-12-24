@@ -9,6 +9,9 @@ The one `ka render` gives without options: three quarters view, usual light and 
 384 x 288: a tile of the largest grid, 185 x 139, on a screen of scale 2. Whoever shows it smaller
 reduces it. Textures are read whole, then kept up to 1024 pixels on a side.
 
+The model has the size its file says, also when the project [corrects it](kassets-toml.md#scale): framed
+whole and without a ruler, it gives the same picture. So a correction makes none again.
+
 ## In what order
 
 1. The models in sight, the last ones asked for first. A new request takes the place of the one before.

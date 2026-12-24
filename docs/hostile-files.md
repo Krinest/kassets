@@ -14,6 +14,7 @@ means a file that is broken, or made to do harm.
 | Values in the JSON of a glTF | 2,000,000 | A list of 100,000 objects needs about ten each. At worst 1.6 GiB once parsed, by estimate |
 | Lists inside each other in that JSON | 128 | The one of the JSON library |
 | `kassets.toml` | 8 MiB | Some hundred thousand rules. Parsed, it takes many times its size |
+| A factor of [`[scale]`](kassets-toml.md#scale) | From 0.000001 to 1000000, and no part farther than a file may put it | A micrometre taken for a metre, or the contrary |
 | Values inside each other in that file, and in those Kassets keeps for itself | 200 | Far more than any file has. The TOML library lets through some 6,000, under 80 names each: each is read with a stack of 64 MiB, of its own, so that a refused one ends nothing |
 | Triangles shown | 50 million | A mesh counts each time it is used |
 | Objects inside each other | 1,000 | A skeleton goes to some tens |

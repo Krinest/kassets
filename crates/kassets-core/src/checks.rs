@@ -22,10 +22,10 @@ pub(crate) fn of(model: &Model, size: Option<Size>) -> Vec<Finding> {
         Some(size) => {
             let longest = size.width.max(size.depth).max(size.height);
             if longest < SMALLEST {
-                let what = "the model is under a centimetre";
+                let what = "the model is under a centimetre: if its unit is wrong, `ka size set` corrects it";
                 findings.add(FindingKind::TooSmall, "", what);
             } else if longest > BIGGEST {
-                let what = "the model is over a kilometre";
+                let what = "the model is over a kilometre: if its unit is wrong, `ka size set` corrects it";
                 findings.add(FindingKind::TooBig, "", what);
             }
         }

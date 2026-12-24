@@ -27,6 +27,11 @@ use glam::{Affine2, Mat4, Vec2, Vec3, Vec4};
 /// Farther than this, in metres, a place is a mistake. The square of it is still a number.
 pub(crate) const FARTHEST: f32 = 1e12;
 
+/// Whether all of a place is near enough to be right.
+fn is_near(world: &Mat4) -> bool {
+    world.to_cols_array().iter().all(|v| v.abs() <= FARTHEST)
+}
+
 /// Objects inside each other. No tool goes near it.
 pub(crate) const DEEPEST: u32 = 1_000;
 
@@ -334,6 +339,26 @@ impl Model {
     }
 }
 
+impl Model {
+    /// Makes the whole model so many times as large, around the origin. False, and nothing is
+    /// changed, when it would be larger than a file may say.
+    pub(crate) fn scale(&mut self, factor: f64) -> bool {
+        let scale = Mat4::from_scale(Vec3::splat(factor as f32));
+        let worlds: Vec<Mat4> = self.parts.iter().map(|part| scale * part.world).collect();
+        if !worlds.iter().all(is_near) {
+            return false;
+        }
+        for (part, world) in self.parts.iter_mut().zip(worlds) {
+            part.world = world;
+            // The others follow the one that holds them.
+            if part.parent.is_none() {
+                part.local = scale * part.local;
+            }
+        }
+        true
+    }
+}
+
 impl Mesh {
     pub fn triangle_count(&self) -> usize {
         self.surfaces.iter().map(|s| s.triangles.len()).sum()
@@ -419,7 +444,7 @@ pub(crate) fn tree(raw: Vec<RawPart>) -> Result<Vec<Part>, usize> {
             Some(parent) => parts[parent].world * part.local,
             None => part.local,
         };
-        if !world.to_cols_array().iter().all(|v| v.abs() <= FARTHEST) {
+        if !is_near(&world) {
             return Err(index);
         }
         new_index[index] = Some(parts.len());

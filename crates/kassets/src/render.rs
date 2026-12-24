@@ -12,14 +12,14 @@ use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
 use kassets_core::trials::Trials;
-use kassets_core::{Finding, FindingKind, Folder, Limits, Model, read_model, state};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model, state};
 use kassets_render::{
     Background, COLOR_FORMAT, Camera, Driver, Error, EyeLevel, Filter, Gpu, LONGEST_SIDE, Light,
     Prepared, Renderer, Request, SIDE, View, Viewpoint, Wardrobe,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::inspect::{counted, open};
+use crate::inspect::{counted, open, read};
 use crate::output::{self, Code, Failure, shown};
 
 /// Larger than this, a file is not the description of a camera.
@@ -198,7 +198,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let model = &options.model;
     let (folder, real) = open(model, options.folder.as_deref())?;
     let limits = Limits::default();
-    let reading = read_model(&folder, model, &limits)?;
+    let (reading, _) = read(&folder, model, &real, &limits)?;
     let findings = Facts::of(model, &reading, &folder)?.findings;
     if let Destination::File(path) = &destination {
         never_a_source(path, &real, &reading.model)?;
