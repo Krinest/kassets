@@ -726,7 +726,8 @@ def history(binary, folder, home, environment, mouse, theme=""):
             act()
             until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
 
-        # The chair: the bookcase comes first in the list.
+        # The chair: the bookcase comes first in the list. A click before the list is read is lost.
+        window.model(f"undo-first{theme}")
         click(mouse, COLUMN - 150, 182)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.model(f"undo-closed{theme}")
