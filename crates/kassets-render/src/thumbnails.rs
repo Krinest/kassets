@@ -497,6 +497,7 @@ impl Shared {
                 continue;
             }
             let is_found = found.is_some();
+            let shapes = state.shapes;
             let known = state.known.entry(job.path.clone()).or_default();
             known.step = if is_found {
                 Step::Done(job.round)
@@ -504,7 +505,6 @@ impl Shared {
                 Step::ToMake
             };
             let mut old = None;
-            let shapes = state.shapes;
             if let Some(Some((version, thumbnail))) = found {
                 known.version = Some(Arc::new(version));
                 // The one that is there may be of another version.
