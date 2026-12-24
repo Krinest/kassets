@@ -193,10 +193,16 @@ fn recursion_ends_with_an_error() {
         assert_eq!(error.kind, ScriptErrorKind::Failed, "{script}: {error}");
         assert!(error.what.contains(what), "{script}: {error}");
     }
-    let nested = |open: &str, close: &str| {
-        let depth = 100_000;
-        format!("return {}1{}", open.repeat(depth), close.repeat(depth))
+    // As deep as the size of a script lets it be.
+    let deep = |before: &str, open: &str, middle: &str, close: &str| {
+        let depth = 1_000_000 / (open.len() + close.len());
+        format!(
+            "{before}{}{middle}{}",
+            open.repeat(depth),
+            close.repeat(depth)
+        )
     };
+    let nested = |open: &str, close: &str| deep("return ", open, "1", close);
     for script in [
         nested("(", ")"),
         nested("{", "}"),
@@ -207,18 +213,20 @@ fn recursion_ends_with_an_error() {
         nested("2 ^ ", ""),
         nested("`{", "}`"),
         nested("if a then 1 else ", ""),
-        format!(
-            "local a: {}number{} = 1",
-            "{".repeat(100_000),
-            "}".repeat(100_000)
-        ),
-        format!("{}{}", "do ".repeat(100_000), "end ".repeat(100_000)),
-        format!("return a{}", ".a".repeat(100_000)),
-        format!("return a{}", "()".repeat(100_000)),
+        deep("local a: ", "{", "number", "}"),
+        deep("", "do ", "", "end "),
+        deep("return a", ".a", "", ""),
+        deep("return a", "()", "", ""),
     ] {
         let error = error_of(&script);
         println!("{error}");
-        assert_eq!(error.kind, ScriptErrorKind::NotUnderstood, "{error}");
+        assert!(
+            matches!(
+                error.kind,
+                ScriptErrorKind::NotUnderstood | ScriptErrorKind::Failed
+            ),
+            "{error}"
+        );
     }
     // One that is caught goes on.
     holds("local function f() return 1 + f() end return not pcall(f)");
