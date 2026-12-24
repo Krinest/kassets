@@ -22,6 +22,7 @@ pub mod sisters;
 mod sources;
 pub mod state;
 mod textures;
+pub mod trials;
 #[cfg(target_os = "linux")]
 pub mod watch;
 pub mod zones;
