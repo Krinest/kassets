@@ -322,8 +322,13 @@ fn a_bent_open_skin_keeps_its_outside() {
     assert!(asked <= points + 16, "{asked}");
     // The volume of a closed one says its outside: nothing more is asked, but the middle
     // of the other end.
-    let (made, asked) = calls(&dome(Open::None), &|_| true);
-    assert!(volume(&seen(&made)) > 0.0);
+    let mut asked = 0;
+    let bend = |[x, y, z]: [f64; 3]| {
+        asked += 1;
+        Ok::<_, Refusal>([x, y + 0.2 * x * x, z])
+    };
+    let made = dome(Open::None).warped(&mut Budget::default(), bend);
+    assert!(volume(&seen(&made.unwrap())) > 0.0);
     assert_eq!(asked, points + 1);
 }
 
