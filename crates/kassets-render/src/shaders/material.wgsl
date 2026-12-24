@@ -8,7 +8,7 @@ struct Vertex {
 }
 
 // Where a part is: the rows of its matrix, then those of its normals. The last number of the first
-// of those is -1 for a mirrored part.
+// of those is -1 for a mirrored part. The last number of the two others is for `layers.wgsl`.
 struct Place {
     @location(4) x: vec4<f32>,
     @location(5) y: vec4<f32>,
@@ -40,8 +40,12 @@ struct Material {
     lightness: f32,
     // One of the maps of the texture that is worn, from 1. 0 without one.
     worn: u32,
-    maps: array<Map, 7>,
+    // Those of the seven pictures, then how a texture is laid with the coordinates of the model.
+    maps: array<Map, 8>,
 }
+
+// The last of the maps.
+const OWN: u32 = 7u;
 
 @group(1) @binding(0) var<uniform> look: Material;
 @group(1) @binding(1) var base_color_map: texture_2d<f32>;
@@ -114,6 +118,20 @@ fn mixed(picture: texture_2d<f32>, uv: vec2<f32>, wrap: vec2<u32>) -> vec4<f32> 
     return mix(mix(a, b, share.x), mix(c, d, share.x), share.y);
 }
 
+// Where a picture of this size is read when it is to be sharp.
+fn sharpened(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, size: vec2<f32>, sharp: bool) -> vec2<f32> {
+    if !sharp {
+        return uv;
+    }
+    // Each pixel of the texture is flat, and only its edge is mixed with the next one, over the
+    // width of one pixel of the picture: sharp, and without stairs. When the pixels of the texture
+    // are the smaller ones, nothing is changed.
+    let at = uv * size;
+    let width = clamp((abs(dx) + abs(dy)) * size, vec2(1e-5), vec2(1.0));
+    let edge = floor(at + 0.5);
+    return (edge + clamp((at - edge) / width, vec2(-0.5), vec2(0.5))) / size;
+}
+
 // A picture at a point, and how that point changes from a pixel to the next.
 fn sampled(
     picture: texture_2d<f32>,
@@ -124,18 +142,9 @@ fn sampled(
     wrap: vec2<u32>,
     sharp: bool,
 ) -> vec4<f32> {
-    var uv = at;
     let size = vec2<f32>(textureDimensions(picture));
     let across = max(length(dx * size), length(dy * size));
-    if sharp {
-        // Each pixel of the texture is flat, and only its edge is mixed with the next one, over
-        // the width of one pixel of the picture: sharp, and without stairs. When the pixels of the
-        // texture are the smaller ones, nothing is changed.
-        let at = uv * size;
-        let width = clamp((abs(dx) + abs(dy)) * size, vec2(1e-5), vec2(1.0));
-        let edge = floor(at + 0.5);
-        uv = (edge + clamp((at - edge) / width, vec2(-0.5), vec2(0.5))) / size;
-    }
+    let uv = sharpened(at, dx, dy, size, sharp);
     if across <= 1.0 {
         // Mixed here and not by the sampler: lavapipe blurs what comes close when a sampler is
         // also asked to filter a texture seen from its side.
@@ -240,13 +249,14 @@ struct Matter {
 }
 
 // A tint takes the place of the colour, and is as light or as dark as the picture is there, against
-// the whole of it: the mean of what is seen is the tint. See `docs/changes.md`.
-fn tinted(tint: vec3<f32>, seen: vec3<f32>) -> vec3<f32> {
-    if look.lightness <= 0.0 {
+// the whole of it, whose lightness is `mean`: the mean of what is seen is the tint. 0 is for no
+// picture. See `docs/changes.md`.
+fn tinted(tint: vec3<f32>, seen: vec3<f32>, mean: f32) -> vec3<f32> {
+    if mean <= 0.0 {
         return tint;
     }
     let lightness = dot(seen, vec3(0.2126, 0.7152, 0.0722));
-    return min(tint * (lightness / look.lightness), vec3(1.0));
+    return min(tint * (lightness / mean), vec3(1.0));
 }
 
 // The bumps of the texture that is worn.
@@ -299,7 +309,7 @@ fn matter(piece: u32, uvs: Uvs, laid: Laid) -> Matter {
     let change = changes[piece];
     var color = look.base_color.rgb * seen;
     if change.tint.w > 0.0 {
-        color = tinted(change.tint.rgb, seen);
+        color = tinted(change.tint.rgb, seen, look.lightness);
     }
     return Matter(
         color,

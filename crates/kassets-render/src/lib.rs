@@ -10,7 +10,8 @@
 //!    camera costs only this one.
 //!
 //! [`Scene::wear`] puts the changes of the model on a scene, for the price of some numbers. A
-//! [`Wardrobe`] does the same with their textures, which it reads in the background.
+//! [`Wardrobe`] does the same with their textures and their layers, which it makes ready in the
+//! background.
 //!
 //! A window draws with [`Renderer::follow`], which also takes an [`Outline`], and asks what is under
 //! its pointer with [`Renderer::ask`].
@@ -23,8 +24,10 @@
 
 mod camera;
 mod gpu;
+mod layers;
 mod lighting;
 mod loader;
+mod near;
 mod offscreen;
 mod parts;
 mod pipelines;

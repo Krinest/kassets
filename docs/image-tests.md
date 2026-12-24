@@ -48,7 +48,9 @@ kept: `chair.png`, 384 x 384, and `materials.png`, 384 x 256, with metal and pla
 rough, glass, bumps and holes. `parts.rs` asks what is under a point and draws outlines, and keeps
 two more of the chair, 384 x 384: `chosen.png` and `chosen-base.png`. `changes.rs` changes parts, and
 keeps `changed.png`, the chair with two tints, a metal and a hidden armrest. `worn.rs` gives textures to parts, and keeps `dressed.png`, the
-chair with a wood on its legs and bumps on its seat. The other tests measure what
+chair with a wood on its legs and bumps on its seat. `layers.rs` measures each mask against what the
+core says of the same points, and keeps `layered.png`, the chair with dust, dirt, patches and worn
+edges. The other tests measure what
 they are about in the picture: a height, a colour, the share of flat pixels.
 
 A renderer takes seconds to make with lavapipe, so these tests share one, except those about devices.
@@ -61,6 +63,17 @@ A renderer takes seconds to make with lavapipe, so these tests share one, except
 | The chair sent to the card | 0.9 s |
 | Its first picture, with its shadows | 6.5 s |
 | The next ones, with another camera | 1.4 s |
+
+`how_long_an_image_with_layers_takes` does the same for the layers, on every part of the chair at 1280 x 800:
+
+| Layers | An image, on CI | Until the first whole one |
+|---|---|---|
+| None | 0.65 s | |
+| One, a colour | 0.96 s | 0.34 s |
+| Five, with two pictures each and the five masks | 1.03 s | 4.1 s |
+
+What is waited for is made in the background: the pipelines, the pictures, and the edges and hollows
+of the chair, which take most of it here.
 
 ## Rules
 
