@@ -18,7 +18,7 @@ use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::SystemTime;
 use std::{fs, io, mem, thread};
 
@@ -81,6 +81,9 @@ struct State {
     running: Vec<Key>,
     /// The first one goes first.
     seen: VecDeque<(Key, Loaded)>,
+    /// The last one that was given. Whoever shows it still holds it, even when it is too large to be
+    /// kept: it is not read again for them.
+    given: Option<(Key, Weak<Held>)>,
     closed: bool,
 }
 
@@ -288,6 +291,9 @@ impl Shared {
                 state.running.retain(|running| *running != key);
                 if let Some(Ok(loaded)) = &result {
                     state.keep(&key, loaded, wanted, self.memory);
+                    if wanted {
+                        state.given = Some((key.clone(), Arc::downgrade(&loaded.0)));
+                    }
                 }
                 if wanted {
                     state.want = Want::Nothing;
@@ -335,10 +341,19 @@ impl State {
     }
 
     fn see_again(&mut self, key: &Key) -> Option<Loaded> {
-        let at = self.seen.iter().position(|(seen, _)| seen == key)?;
-        let entry = self.seen.remove(at)?;
-        let loaded = entry.1.clone();
-        self.seen.push_back(entry);
+        let loaded = match self.seen.iter().position(|(seen, _)| seen == key) {
+            Some(at) => {
+                let entry = self.seen.remove(at)?;
+                let loaded = entry.1.clone();
+                self.seen.push_back(entry);
+                loaded
+            }
+            None => {
+                let given = self.given.as_ref().filter(|(given, _)| given == key);
+                Loaded(given?.1.upgrade()?)
+            }
+        };
+        self.given = Some((key.clone(), Arc::downgrade(&loaded.0)));
         Some(loaded)
     }
 

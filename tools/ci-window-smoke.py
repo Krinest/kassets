@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Opens the real window in a compositor without a screen, on a folder of models, chooses another one
 with a key, moves it with a false mouse and a false keyboard, shows its sizes and what it looks like
-from eye level, and closes it. Then opens it again on what it has to say without a folder. On CI only: it never runs on a machine with a screen.
+from eye level, and closes it. Then opens it again on what it has to say without a folder. On CI
+only: it never runs on a machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
 """
@@ -188,6 +189,7 @@ def turn(binary, folder, home, environment, sway):
         drawn = len(window.drawn())
         window.key("Down")
         window.key("End")
+        subprocess.check_call(["grim", folder / "loading.png"], env=environment)
         until("another picture", 60, lambda: len(window.drawn()) > drawn)
         second = window.model("next")
         changed = difference(first, second, COLUMN + 1)
@@ -284,10 +286,73 @@ def turn(binary, folder, home, environment, sway):
         screen(environment, WIDTH, HEIGHT, 1)
         write(system)
 
+    # What is said of a model that is not whole, then of one that cannot be read.
+    broken = pathlib.Path(home, "broken")
+    incomplete(broken)
+    whole = (MODELS / "demo/chair_simple.glb").read_bytes()
+    (broken / "seats").mkdir()
+    (broken / "seats/stool.glb").write_bytes(whole[: len(whole) // 2])
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, broken) as window:
+        until("the plate", 60, window.drawn)
+        window.shot("missing")
+        window.key("Down")
+        window.shot("unreadable")
+        window.is_idle()
+        window.key("Up")
+        # The notice, which unfolds.
+        mouse.move(COLUMN + 60, 28)
+        mouse.left(1)
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot("missing-unfolded")
+
     state.write_text('last_folder = "/media/disk/workshop"\n')
     mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment) as window:
         window.shot("gone")
+
+
+def incomplete(folder):
+    """Writes a model made for this: a plate whose two pictures are not there."""
+    folder.mkdir()
+    corners = [(-1, 0, 1), (1, 0, 1), (1, 1, -1), (-1, 1, -1)]
+    data = b"".join(struct.pack("<3f", *corner) for corner in corners)
+    data += struct.pack("<8f", 0, 1, 1, 1, 1, 0, 0, 0)
+    data += struct.pack("<6H", 0, 1, 2, 0, 2, 3)
+    (folder / "plate.bin").write_bytes(data)
+    surface = {"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "indices": 2, "material": 0}
+    material = {
+        "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
+        "normalTexture": {"index": 1},
+    }
+    document = {
+        "asset": {"version": "2.0"},
+        "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [surface]}],
+        "materials": [material],
+        "textures": [{"source": 0}, {"source": 1}],
+        "images": [{"uri": "maps/plate_color.png"}, {"uri": "maps/plate_normal.png"}],
+        "accessors": [
+            {
+                "bufferView": 0,
+                "componentType": 5126,
+                "count": 4,
+                "type": "VEC3",
+                "min": [-1, 0, -1],
+                "max": [1, 1, 1],
+            },
+            {"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC2"},
+            {"bufferView": 2, "componentType": 5123, "count": 6, "type": "SCALAR"},
+        ],
+        "bufferViews": [
+            {"buffer": 0, "byteLength": 48},
+            {"buffer": 0, "byteOffset": 48, "byteLength": 32},
+            {"buffer": 0, "byteOffset": 80, "byteLength": 12},
+        ],
+        "buffers": [{"byteLength": len(data), "uri": "plate.bin"}],
+    }
+    (folder / "plate.gltf").write_text(json.dumps(document))
 
 
 def box(path, width, height, depth):

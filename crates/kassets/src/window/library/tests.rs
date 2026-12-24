@@ -1,11 +1,13 @@
 //! The library in a window of GPUI that has no screen, on real folders. The threads of the loader
 //! are real ones too: a test asks for their answers itself, as they must not wake its scheduler.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
+use std::sync::mpsc::{self, Receiver as Answers};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Instant, SystemTime};
 
@@ -13,10 +15,12 @@ use gpui_design_system::Identity;
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{TestAppContext, VisualTestContext, size};
-use kassets_core::Limits;
-use kassets_render::View;
+use kassets_core::facts::Facts;
+use kassets_core::{Limits, ReadError, ReadErrorKind, read_model};
+use kassets_render::{Prepared, Ready, View};
 use tempfile::TempDir;
 
+use super::super::card::SEEN;
 use super::super::tests::{Screen, demo};
 use super::*;
 
@@ -28,6 +32,11 @@ struct Bench {
 
 /// A window of 1000 x 600 without a folder.
 fn bench(cx: &mut TestAppContext) -> Bench {
+    let loader = Loader::new(Limits::default(), 1 << 30, || {}).unwrap();
+    bench_with(loader, cx)
+}
+
+fn bench_with(loader: Loader, cx: &mut TestAppContext) -> Bench {
     let home = tempfile::tempdir().unwrap();
     let state = home.path().join("state/kassets/state.toml");
     let screen = Screen::default();
@@ -37,7 +46,6 @@ fn bench(cx: &mut TestAppContext) -> Bench {
     let mut built = None;
     let window = cx.open_window(size(px(1000.0), px(600.0)), |window, cx| {
         let view = cx.new(|cx| ModelView::new(current, cx));
-        let loader = Loader::new(Limits::default(), 1 << 30, || {}).unwrap();
         let library = cx.new(|cx| Library::new(view, loader, Some(state), cx));
         bind_keys(&library, cx);
         built = Some(library.clone());
@@ -105,7 +113,26 @@ impl Bench {
 
     fn told(&self) -> Option<String> {
         self.library.read_with(&self.cx, |library, cx| {
-            library.view.read(cx).told().map(str::to_owned)
+            let page = library.view.read(cx).told()?;
+            Some(format!("{}\n{}\n{}", page.title, page.file, page.why))
+        })
+    }
+
+    /// The name of the model that is in the picture.
+    fn shown(&self) -> Option<String> {
+        self.library.read_with(&self.cx, |library, cx| {
+            let model = library.view.read(cx).shown()?;
+            Some(model.name.to_string())
+        })
+    }
+
+    fn mark(&self, name: &str) -> Option<Mark> {
+        self.read(|library| {
+            let mut rows = (0..library.rows.len()).filter_map(|index| library.rows.get(index));
+            let row = rows
+                .find(|row| row.name == name)
+                .expect("it is in the list");
+            library.rows.mark(&row.place)
         })
     }
 
@@ -128,6 +155,21 @@ impl Bench {
     fn press(&mut self, key: &str) {
         self.cx.update(|window, cx| window.press(key, cx));
         self.settle();
+    }
+
+    /// The same, and no time goes by.
+    fn tap(&mut self, key: &str) {
+        self.cx.update(|window, cx| window.press(key, cx));
+        self.cx.run_until_parked();
+    }
+
+    /// Lets some time go by, and gives the window its next image.
+    fn pass(&mut self, milliseconds: u64) {
+        let time = Duration::from_millis(milliseconds);
+        self.cx.executor().advance_clock(time);
+        self.cx.run_until_parked();
+        self.cx.update(|window, cx| window.simulate_next_frame(cx));
+        self.cx.run_until_parked();
     }
 
     fn click(&mut self, id: &str) {
@@ -331,20 +373,367 @@ fn opening_another_folder_stops_the_reading_of_the_first(cx: &mut TestAppContext
     assert!(say.try_send(found(&slow, ["late.glb".to_owned()])).is_err());
 }
 
+/// What the reader does with a model, once the test has said it.
+#[derive(Clone, Copy)]
+enum End {
+    /// Gives a chair.
+    Give,
+    Fail(ReadErrorKind),
+}
+
+#[derive(Default)]
+struct Gates {
+    ends: Mutex<HashMap<String, End>>,
+    opened: Condvar,
+}
+
+/// A loader whose reader stops at each model until the test lets it go.
+struct Reader {
+    gates: Arc<Gates>,
+    /// The names of the models whose reading begins.
+    begun: Answers<String>,
+    woken: Answers<()>,
+}
+
+/// For a test that fails to end.
+const TOO_LONG: Duration = Duration::from_secs(60);
+
+fn reader() -> (Loader, Reader) {
+    let gates = Arc::new(Gates::default());
+    let (begin, begun) = mpsc::channel();
+    let (wake, woken) = mpsc::channel();
+    let doors = gates.clone();
+    let read = move |_: &Folder, path: &Path, _: &dyn Fn() -> bool| {
+        let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+        // The test may be over.
+        let _ = begin.send(name.clone());
+        let ends = doors.ends.lock().unwrap();
+        let shut = |ends: &mut HashMap<String, End>| !ends.contains_key(&name);
+        let (ends, _) = (doors.opened)
+            .wait_timeout_while(ends, TOO_LONG, shut)
+            .unwrap();
+        let end = ends.get(&name).copied();
+        drop(ends);
+        Some(match end? {
+            End::Give => Ok(chair()),
+            End::Fail(kind) => Err(ReadError {
+                file: path.to_owned(),
+                kind,
+                place: "meshes[2]".to_owned(),
+                what: "it is cut".to_owned(),
+            }),
+        })
+    };
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let loader = Loader::with_reader(1 << 30, wake, read).unwrap();
+    let reader = Reader {
+        gates,
+        begun,
+        woken,
+    };
+    (loader, reader)
+}
+
+fn chair() -> Ready {
+    let (folder, limits) = (Folder::open(demo()).unwrap(), Limits::default());
+    let path = demo().join("chair_simple.glb");
+    let reading = read_model(&folder, &path, &limits).unwrap();
+    Ready {
+        prepared: Prepared::new(&folder, &reading.model, &limits),
+        facts: Facts::of(&path, &reading, &folder).unwrap(),
+    }
+}
+
+impl Reader {
+    fn open(&self, name: &str, end: End) {
+        let mut ends = self.gates.ends.lock().unwrap();
+        ends.insert(name.to_owned(), end);
+        self.gates.opened.notify_all();
+    }
+
+    /// Waits until the reading of this model begins.
+    fn begins(&self, name: &str) {
+        assert_eq!(self.begun.recv_timeout(TOO_LONG).as_deref(), Ok(name));
+    }
+
+    /// Waits for an answer and gives it to the window, which has not worked on it yet.
+    fn answers(&self, bench: &mut Bench) {
+        self.woken.recv_timeout(TOO_LONG).expect("no answer comes");
+        bench.library.update(&mut bench.cx, Library::answered);
+    }
+
+    fn answers_and_settles(&self, bench: &mut Bench) {
+        self.answers(bench);
+        bench.settle();
+    }
+}
+
 #[gpui_kit::test]
-fn a_model_that_fails_is_said_and_the_next_one_is_shown(cx: &mut TestAppContext) {
-    let mut bench = bench(cx);
-    let folder = bench.folder("opened", &["a.glb"]);
-    fs::copy(demo().join("chair_simple.glb"), folder.join("b.glb")).unwrap();
+fn only_the_last_choice_is_shown(cx: &mut TestAppContext) {
+    let (loader, reader) = reader();
+    let mut bench = bench_with(loader, cx);
+    let names: Vec<_> = (0..10).map(|index| format!("m{index}.glb")).collect();
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let folder = bench.folder("opened", &names);
     bench.open(&folder);
-    bench.wait("the reason", |bench| bench.told().is_some());
-    let why = bench.told().unwrap();
-    assert!(why.starts_with("This model cannot be read: "), "{why}");
-    assert_eq!(bench.draws(), 0);
+    reader.begins("m0");
+    for index in 1..10 {
+        bench.tap("down");
+        // Then all the readers are held.
+        if index < 3 {
+            reader.begins(&format!("m{index}"));
+        }
+    }
+    assert_eq!(bench.chosen(), Some(folder.join("m9.glb")));
+
+    // The answers come in disorder, and the models between were never read.
+    reader.open("m1", End::Give);
+    reader.begins("m9");
+    assert_eq!(bench.shown(), None);
+    reader.open("m0", End::Fail(ReadErrorKind::Damaged));
+    reader.open("m9", End::Give);
+    reader.answers_and_settles(&mut bench);
+    assert_eq!(bench.shown().as_deref(), Some("m9"));
+    assert_eq!(bench.draws(), 1);
+    reader.open("m2", End::Give);
+    bench.settle();
+    assert_eq!(bench.shown().as_deref(), Some("m9"));
+    assert_eq!((bench.told(), bench.mark("m0")), (None, None));
+    assert!(reader.begun.try_recv().is_err() && reader.woken.try_recv().is_err());
+}
+
+#[gpui_kit::test]
+fn a_slow_model_blocks_nothing(cx: &mut TestAppContext) {
+    let (loader, reader) = reader();
+    let mut bench = bench_with(loader, cx);
+    // One picture for a move and not twenty: they are slow without a card.
+    bench.cx.update(|_, cx| cx.set_reduce_motion(true));
+    let folder = bench.folder("opened", &["a.glb", "b.glb", "c.glb"]);
+    bench.open(&folder);
+    reader.begins("a");
+    // Nothing is there yet: that it comes is said in the middle.
+    assert!(bench.sees("coming"));
+    reader.open("a", End::Give);
+    reader.answers_and_settles(&mut bench);
+    assert_eq!(bench.shown().as_deref(), Some("a"));
+    assert!(!bench.sees("coming"));
+
+    bench.tap("down");
+    reader.begins("b");
+    bench.pass(100);
+    assert!(!bench.sees("coming"), "it blinks");
+    bench.pass(30);
+    bench.pass(30);
+    assert!(bench.sees("coming"));
+
+    // The one before is still there, and can be turned. The list answers.
+    assert_eq!(bench.shown().as_deref(), Some("a"));
+    let draws = bench.draws();
+    bench.press("4");
+    assert!(bench.draws() > draws);
+    bench.press("down");
+    assert_eq!(bench.chosen(), Some(folder.join("c.glb")));
+    reader.begins("c");
+    bench.press("up");
+    assert_eq!(bench.chosen(), Some(folder.join("b.glb")));
+
+    reader.open("b", End::Give);
+    reader.answers_and_settles(&mut bench);
+    assert_eq!(bench.shown().as_deref(), Some("b"));
+    assert!(!bench.sees("coming"));
+    let named = |library: &Library, cx: &App| library.view.read(cx).pose.named();
+    let named = bench.library.read_with(&bench.cx, named);
+    assert_eq!(named, Some(View::Back));
+    // Its reader would hold the end of the test.
+    reader.open("c", End::Give);
+}
+
+#[gpui_kit::test]
+fn a_model_that_fails_leaves_the_window_usable(cx: &mut TestAppContext) {
+    let (loader, reader) = reader();
+    let mut bench = bench_with(loader, cx);
+    let folder = bench.folder("opened", &["seats/a.glb", "seats/b.glb"]);
+    reader.open("a", End::Fail(ReadErrorKind::Damaged));
+    reader.open("b", End::Give);
+    bench.open(&folder);
+    reader.answers_and_settles(&mut bench);
+    // Which file, where in it, why, and what to do.
+    let said = bench.told().unwrap();
+    let expected = "a cannot be read\nseats/a.glb\nmeshes[2]: it is cut. Copy it again";
+    assert!(said.starts_with(expected), "{said}");
+    assert!(bench.sees("not-shown"));
+    assert_eq!((bench.shown(), bench.draws()), (None, 0));
 
     bench.press("down");
+    reader.answers_and_settles(&mut bench);
+    assert_eq!(bench.shown().as_deref(), Some("b"));
+    assert!(bench.told().is_none() && !bench.sees("not-shown"));
+    // The list still says which one it is.
+    assert_eq!(bench.mark("a"), Some(Mark::Unreadable));
+    assert_eq!(bench.mark("b"), None);
+
+    // It is exported again meanwhile.
+    bench.press("up");
+    reader.answers_and_settles(&mut bench);
+    assert!(bench.sees("not-shown"));
+    reader.open("a", End::Give);
+    bench.click("read-again");
+    reader.answers_and_settles(&mut bench);
+    assert_eq!(bench.shown().as_deref(), Some("a"));
+    assert_eq!((bench.told(), bench.mark("a")), (None, None));
+}
+
+#[gpui_kit::test]
+fn the_memory_of_the_models_seen_is_bounded(cx: &mut TestAppContext) {
+    let (loader, reader) = reader();
+    let mut bench = bench_with(loader, cx);
+    let names = ["a", "b", "c", "d", "e", "f", "g"];
+    let files = names.map(|name| format!("{name}.glb"));
+    let files: Vec<_> = files.iter().map(String::as_str).collect();
+    let folder = bench.folder("opened", &files);
+    for name in names {
+        reader.open(name, End::Give);
+    }
+    bench.open(&folder);
+    let seen = |bench: &Bench| {
+        bench.library.read_with(&bench.cx, |library, cx| {
+            library.view.read(cx).card().unwrap().seen()
+        })
+    };
+    let mut most = 0;
+    for (index, name) in names.into_iter().enumerate() {
+        if index > 0 {
+            bench.press("down");
+        }
+        reader.begins(name);
+        reader.answers_and_settles(&mut bench);
+        assert_eq!(bench.shown().as_deref(), Some(name));
+        let (count, memory) = seen(&bench);
+        assert!(memory <= SEEN, "{memory} bytes for {count} models");
+        most = most.max(count);
+    }
+    assert!((1..6).contains(&most), "{most} models on the card");
+    assert_eq!(seen(&bench).0, most);
+
+    // One of those comes back at once: it is neither read nor sent.
+    bench.tap("up");
+    reader.answers(&mut bench);
+    assert_eq!(bench.shown().as_deref(), Some("f"));
+    // One that has left the card is sent again, and not read.
+    bench.press("home");
+    reader.answers(&mut bench);
+    assert_eq!(bench.shown().as_deref(), Some("f"));
+    bench.settle();
+    assert_eq!(bench.shown().as_deref(), Some("a"));
+    assert!(reader.begun.try_recv().is_err());
+}
+
+/// Chosen, left, then chosen again before the other one was read.
+#[gpui_kit::test]
+fn a_model_chosen_again_does_not_blink(cx: &mut TestAppContext) {
+    let (loader, reader) = reader();
+    let mut bench = bench_with(loader, cx);
+    // One picture for a move and not twenty: they are slow without a card.
+    bench.cx.update(|_, cx| cx.set_reduce_motion(true));
+    let folder = bench.folder("opened", &["a.glb", "b.glb"]);
+    reader.open("a", End::Give);
+    bench.open(&folder);
+    reader.begins("a");
+    reader.answers_and_settles(&mut bench);
+    bench.press("4");
+    let draws = bench.draws();
+
+    bench.tap("down");
+    reader.begins("b");
+    bench.tap("up");
+    reader.answers(&mut bench);
+    for _ in 0..20 {
+        bench.pass(16);
+        assert!(!bench.sees("coming"));
+    }
+    assert_eq!(bench.shown().as_deref(), Some("a"));
+    assert_eq!(bench.draws(), draws);
+    reader.open("b", End::Give);
+}
+
+/// As with a key held down.
+#[gpui_kit::test]
+fn a_model_about_to_be_there_is_seen_on_the_way(cx: &mut TestAppContext) {
+    let (loader, reader) = reader();
+    let mut bench = bench_with(loader, cx);
+    let folder = bench.folder("opened", &["a.glb", "b.glb", "c.glb"]);
+    reader.open("b", End::Give);
+    bench.open(&folder);
+    reader.begins("a");
+    bench.tap("down");
+    reader.begins("b");
+    // It is read, and not sent yet.
+    reader.answers(&mut bench);
+    assert_eq!(bench.shown(), None);
+    bench.tap("down");
+    reader.begins("c");
+    assert_eq!(bench.shown().as_deref(), Some("b"));
+
+    // The one that is chosen is still waited for.
+    bench.settle();
+    assert!(bench.sees("coming"));
+    reader.open("c", End::Give);
+    reader.answers_and_settles(&mut bench);
+    assert_eq!(bench.shown().as_deref(), Some("c"));
+    reader.open("a", End::Give);
+}
+
+/// A triangle, with a picture that is not there.
+const NO_PICTURE: &str = r#"{
+    "asset": { "version": "2.0" },
+    "nodes": [{ "mesh": 0 }],
+    "meshes": [{ "primitives": [{
+        "attributes": { "POSITION": 0, "TEXCOORD_0": 1 }, "material": 0
+    }] }],
+    "materials": [{ "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } }],
+    "textures": [{ "source": 0 }],
+    "images": [{ "uri": "maps/paint.png" }],
+    "accessors": [
+        { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+          "min": [0, 0, 0], "max": [1, 1, 0] },
+        { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2" }
+    ],
+    "bufferViews": [
+        { "buffer": 0, "byteLength": 36 },
+        { "buffer": 0, "byteOffset": 36, "byteLength": 24 }
+    ],
+    "buffers": [{ "byteLength": 60, "uri": "triangle.bin" }]
+}"#;
+
+#[gpui_kit::test]
+fn a_model_without_its_textures_is_shown_and_says_so(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let folder = bench.folder("opened", &["plate.gltf"]);
+    fs::write(folder.join("plate.gltf"), NO_PICTURE).unwrap();
+    let corners = [0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+    let values = corners.into_iter().chain([0.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
+    let bytes: Vec<u8> = values.flat_map(f32::to_le_bytes).collect();
+    fs::write(folder.join("triangle.bin"), bytes).unwrap();
+    bench.open(&folder);
     bench.wait("the picture", |bench| bench.draws() > 0);
+    bench.settle();
     assert_eq!(bench.told(), None);
+    assert_eq!(bench.mark("plate"), Some(Mark::Incomplete));
+    let notice = bench.library.read_with(&bench.cx, |library, cx| {
+        library.view.read(cx).shown().unwrap().notice.clone()
+    });
+    let notice = notice.unwrap();
+    assert_eq!(notice.title, "1 texture not found");
+    assert_eq!(notice.paths, ["maps/paint.png"]);
+
+    // What is done on it is not done on the picture.
+    let draws = bench.draws();
+    bench.click("notice");
+    let is_unfolded = |library: &Library, cx: &App| library.view.read(cx).is_unfolded();
+    assert!(bench.library.read_with(&bench.cx, is_unfolded));
+    assert_eq!(bench.draws(), draws);
 }
 
 #[gpui_kit::test]

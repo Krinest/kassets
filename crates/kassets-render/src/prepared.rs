@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use bevy_mikktspace::{Geometry as MikkGeometry, TangentSpace, generate_tangents};
 use kassets_core::glam::{Mat3, Mat4, Vec2, Vec3};
@@ -33,6 +33,8 @@ const CHECKER: usize = 2;
 /// A model ready to be sent to a graphics card, with [`Renderer::upload`](crate::Renderer::upload).
 /// It can be sent again when the device was lost.
 pub struct Prepared {
+    /// Not the same for two of them, even of the same file.
+    pub id: u64,
     pub(crate) shapes: Vec<Shape>,
     pub(crate) places: Vec<[f32; PLACE_FLOATS]>,
     pub(crate) pieces: Vec<Piece>,
@@ -162,6 +164,7 @@ impl Prepared {
         }
         let places = model.parts.iter().map(place).collect();
         Self {
+            id: next(),
             shapes,
             places,
             pieces,
@@ -193,6 +196,7 @@ impl Prepared {
             mesh: Some(0),
         };
         Self {
+            id: next(),
             pieces: vec![Piece {
                 part: 0,
                 shape: 0,
@@ -207,6 +211,11 @@ impl Prepared {
             findings: Vec::new(),
         }
     }
+}
+
+fn next() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// What a material has in place of the pictures it does not name.

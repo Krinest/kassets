@@ -9,6 +9,17 @@
 
 The list has the keyboard when a folder opens, and Tab goes from it to the picture.
 
+The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
+the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
+ready in time are seen on the way, and the others are given up.
+
+A model that cannot be read has a page in place of its picture: which file, where in it, why, and what
+to do about it. Its mark in the list stays while the folder is open, until it is read.
+
+A model without some of its textures is shown with a grey checker in their place, and marked in the
+list too. A notice over the picture unfolds to the paths that were looked for, and to what else there
+is to know of the model.
+
 ## The picture
 
 What is done on the picture of a model. The keys work from the picture, its bar and the list, which
@@ -61,8 +72,20 @@ Someone of 1.75 m stands beside the model, or a drink can of 11.5 cm when the mo
 It is not a part of the model: it is not in its sizes nor in its triangles. The camera steps back
 for both to be seen, but not at eye level, where the numbers hold it.
 
+The figure is made in the background like the model, and comes with it when another one is chosen.
+
 The lines and the figure are of the window: `ka render` makes the picture of the model alone.
 
 ## Keyboards
 
 The digits of a French keyboard work without Shift, but for 6, whose key is the minus.
+
+## The times
+
+With `KASSETS_TIMES=1` in the environment, the window writes on the error output:
+
+- `picture: 1960 x 1508 in 4.10 ms, 0.60 of them in the interface`: a picture of the model, once the
+  card has drawn it, and the part of that time that the thread of the window gave to it;
+- `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
+  first picture, the longest time during which the window could not have answered. What is only spent
+  to measure is left out.

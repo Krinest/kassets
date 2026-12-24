@@ -40,6 +40,14 @@ held only the last model asked for waits. The last models seen are kept within a
 their real path, date and size, and by the opened folder. Whoever draws never frees a model: that
 takes time too.
 
+The card is shared with the window, which waits behind whatever is asked of it. So an `Uploader` of
+`kassets-render` sends a model from another thread, 8 MB at a time, waits for the card between two
+steps without holding what the window needs, and gives up there once the model is no longer wanted.
+The light of a model is found there too, a few directions at a time: its first picture costs no more
+than the next ones. The card keeps the model that is shown and, within 512 MB, the last ones before
+it. When it has no memory left, those leave first, then the one that is shown; a model that does not
+fit alone is said not to.
+
 ## Words
 
 | Word | Meaning |
