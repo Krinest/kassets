@@ -10,10 +10,11 @@ use std::time::SystemTime;
 
 use gpui_design_system::color::mix;
 use gpui_design_system::motion::HOVER;
+use gpui_design_system::popover::Toggle;
 use gpui_design_system::{
-    Button, CutText, Icon, Popover, ScrollArea, Segmented, Toast, Toggle, Type, changed, enter,
-    fade, follow_theme, hoverable, icon, look, palette, presence, presence_of, pressable,
-    text_input, tipped, toast,
+    Button, CutText, Icon, Popover, ScrollArea, Segmented, Toast, Type, changed, enter, fade,
+    follow_theme, hoverable, icon, look, palette, presence, presence_of, pressable, text_input,
+    tipped, toast,
 };
 use gpui_kit::base::input::{Input, InputEvent, InputState};
 use gpui_kit::{
@@ -479,26 +480,33 @@ impl Library {
                 Err(_) => Err("no answer".to_owned()),
             };
             // The window may be closed.
-            let _ = library.update(cx, |library, cx| {
-                library.exporting.is_asking = false;
-                match answer {
-                    // They changed their mind.
-                    Ok(None) => return,
-                    Ok(into) => {
-                        library.exporting.form.into = into;
-                        library.exporting.form.notice = None;
-                    }
-                    Err(error) => {
-                        let what = format!("no folder chooser: {error}");
-                        message_line("warning", None, None, &what);
-                        library.exporting.form.notice = Some(NO_CHOOSER);
-                    }
-                }
-                library.aim(cx);
-                cx.notify();
-            });
+            let _ = library.update(cx, |library, cx| library.export_folder_chosen(answer, cx));
         })
         .detach();
+    }
+
+    /// The desktop answered: no path when they changed their mind.
+    pub(super) fn export_folder_chosen(
+        &mut self,
+        answer: Result<Option<PathBuf>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.exporting.is_asking = false;
+        let form = &mut self.exporting.form;
+        match answer {
+            Ok(None) => return,
+            Ok(into) => {
+                form.into = into;
+                form.notice = None;
+            }
+            Err(error) => {
+                let what = format!("no folder chooser: {error}");
+                message_line("warning", None, None, &what);
+                form.notice = Some(NO_CHOOSER);
+            }
+        }
+        self.aim(cx);
+        cx.notify();
     }
 
     /// Exports what is kept. What is only tried is kept first, as `Keep` does, and its name is asked
@@ -538,7 +546,7 @@ impl Library {
     }
 
     /// Makes again those that are chosen, each as its record says.
-    fn export_again(&mut self, is_it: impl Fn(&Row) -> bool, cx: &mut Context<Self>) {
+    pub(super) fn export_again(&mut self, is_it: impl Fn(&Row) -> bool, cx: &mut Context<Self>) {
         let (Some(folder), Some(script)) = (self.folder(), &self.exporting.of) else {
             return;
         };
@@ -552,7 +560,7 @@ impl Library {
         self.work(orders, None, cx);
     }
 
-    fn stop_exports(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn stop_exports(&mut self, cx: &mut Context<Self>) {
         if let Some(work) = &self.exporting.work {
             work.is_stopped.store(true, Ordering::Relaxed);
             cx.notify();
@@ -641,7 +649,7 @@ impl Library {
                 None => why.clone(),
             }
         });
-        let count = failed.len();
+        let (count, made) = (failed.len(), done.len());
         let failed = failed.into_iter();
         let failed = failed.filter_map(|(record, why)| Some((record?, why)));
         self.exporting.failed.extend(failed);
@@ -680,12 +688,15 @@ impl Library {
                 }
                 Toast::success(title).detail(detail).keyed(DONE)
             }
-            _ => {
-                let title = match files.len() {
-                    all if all == total => format!("{total} files exported"),
-                    some => format!("Stopped: {some} of {total} files exported"),
+            _ if made < total => {
+                let title = match made {
+                    0 => "Nothing was exported".to_owned(),
+                    _ => format!("{made} of {total} files exported"),
                 };
-                let said = Toast::success(title).keyed(DONE);
+                Toast::notice(title).detail("It was stopped.").keyed(DONE)
+            }
+            _ => {
+                let said = Toast::success(format!("{total} files exported")).keyed(DONE);
                 match briefly(&lost) {
                     Some(lost) => said.detail(lost),
                     None => said,

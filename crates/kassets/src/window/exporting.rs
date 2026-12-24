@@ -254,6 +254,10 @@ impl Wanted {
         let usual = origins.exports.root().join(usual);
         let folder = self.into.as_deref().or(usual.parent()).unwrap_or(&usual);
         let path = match &self.name {
+            // Nobody has to type the end of the name.
+            Some(name) if Path::new(name).extension().is_none() => {
+                folder.join(format!("{name}.glb"))
+            }
             Some(name) => folder.join(name),
             None => folder.join(usual.file_name().unwrap_or_default()),
         };

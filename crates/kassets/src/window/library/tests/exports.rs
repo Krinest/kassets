@@ -4,7 +4,7 @@
 use kassets_core::exports::{Checked, Export, Exports, Place};
 
 use super::keeping::the_only;
-use super::scripts::{a_box, trusted};
+use super::scripts::{a_box, scripts, trusted};
 use super::*;
 
 /// A part of the model of [`a_box`].
@@ -42,6 +42,19 @@ impl Bench {
     fn exports(&mut self) {
         self.click("export-pill");
         self.click("export-do");
+    }
+}
+
+impl Bench {
+    /// The desktop gives this folder for the export.
+    fn goes_in(&mut self, folder: PathBuf) {
+        self.click("export-folder");
+        assert!(self.cx.did_prompt_for_paths());
+        self.cx.simulate_path_prompt_response(|options| {
+            assert!(options.directories && !options.files && !options.multiple);
+            Some(vec![folder])
+        });
+        self.settle();
     }
 }
 
@@ -199,4 +212,144 @@ fn an_export_is_undone(cx: &mut TestAppContext) {
     assert_eq!(all_of(&folder), before);
     let last = bench.toasts().pop().unwrap();
     assert!(last.starts_with("Nothing was undone | "), "{last}");
+}
+
+#[gpui_kit::test]
+fn an_export_goes_where_it_is_told(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(cx);
+    let out = folder.join("out");
+    fs::create_dir(&out).unwrap();
+    bench.click("export-pill");
+    assert_eq!(bench.label("export-place"), "Beside its script");
+
+    // No window of the desktop chooses one: the usual place stays, and it is said.
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.export_folder_chosen(Err("no portal".to_owned()), cx);
+    });
+    bench.settle();
+    let notice = bench.label("export-notice");
+    assert!(
+        notice.starts_with("No window to choose a folder"),
+        "{notice}"
+    );
+    assert_eq!(bench.label("export-place"), "Beside its script");
+
+    // Out of the project, nothing would say that it is out of date.
+    let before = all_of(&folder);
+    let away = folder.parent().unwrap().to_owned();
+    bench.goes_in(away);
+    let why = bench.label("export-place");
+    assert!(why.starts_with("It is out of the project"), "{why}");
+    bench.click("export-do");
+    assert_eq!(all_of(&folder), before);
+
+    bench.goes_in(out.clone());
+    assert!(!bench.sees("export-notice"));
+    assert_eq!(bench.label("export-place"), "In out");
+    // A name is typed, and Enter exports.
+    bench.click("export-file");
+    bench.press("ctrl-a");
+    bench.write("seat.fbx");
+    let why = bench.label("export-place");
+    assert!(why.starts_with("FBX is not written yet"), "{why}");
+    bench.press("enter");
+    assert_eq!(all_of(&folder), before);
+    bench.press("ctrl-a");
+    bench.write("seat");
+    assert_eq!(bench.label("export-place"), "In out");
+    bench.press("enter");
+    assert!(out.join("seat.glb").exists());
+    assert_eq!(bench.toasts(), ["seat.glb exported | In out"]);
+    assert!(!bench.sees("export-do"), "the list is still open");
+
+    // All as usual the next time, and Escape leaves it.
+    bench.click("export-pill");
+    assert_eq!(bench.label("export-place"), "Beside its script");
+    bench.press("escape");
+    assert!(!bench.sees("export-do"));
+}
+
+#[gpui_kit::test]
+fn one_that_fails_does_not_stop_the_others(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(cx);
+    let out = folder.join("out");
+    fs::create_dir(&out).unwrap();
+    bench.click("export-pill");
+    bench.goes_in(out.clone());
+    bench.click("export-do");
+    bench.exports();
+    bench.click("export-pill");
+    bench.click("export-detail-light");
+    bench.click("export-do");
+    bench.save(&folder.join("stool.luau"), &a_box("2"));
+    bench.wait_for_width(2.0);
+    assert_eq!(bench.exporting(), "Export, 3 out of date");
+    let looks = bench.looks();
+
+    // Stopped before the first of them: nothing is written.
+    let before = all_of(&folder);
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.export_again(|_| true, cx);
+        library.stop_exports(cx);
+    });
+    bench.settle();
+    assert_eq!(all_of(&folder), before);
+    let last = bench.toasts().pop().unwrap();
+    assert_eq!(last, "Nothing was exported | It was stopped.");
+    assert_eq!(bench.exporting(), "Export, 3 out of date");
+
+    let allow = |mode| fs::set_permissions(&out, fs::Permissions::from_mode(mode)).unwrap();
+    allow(0o555);
+    bench.click("export-pill");
+    bench.click("export-all");
+    allow(0o755);
+    let last = bench.toasts().pop().unwrap();
+    assert!(
+        last.starts_with("1 of 3 files were not exported | stool.glb: "),
+        "{last}"
+    );
+    assert_eq!(bench.exporting(), "Export, 1 out of date");
+    for name in ["stool.glb", "stool-light.glb"] {
+        assert!((width_of(&folder.join(name)) - 2.0).abs() < 1e-4);
+    }
+    let made = records(&folder);
+    let late = made
+        .iter()
+        .find(|(it, _)| it.file == "out/stool.glb")
+        .unwrap();
+    let id = late.0.record.clone();
+    let why = bench.label(&format!("export-said-{id}"));
+    assert!(why.starts_with("Not exported: "), "{why}");
+    bench.click(&format!("export-again-{id}"));
+    assert_eq!(bench.exporting(), "Export");
+    assert_eq!(bench.looks(), looks);
+    bench.press("escape");
+
+    // Those that were asked for together are taken back together.
+    bench.press("ctrl-z");
+    assert_eq!(bench.exporting(), "Export, 1 out of date");
+    bench.press("ctrl-z");
+    assert_eq!(all_of(&folder), before);
+    assert_eq!(bench.exporting(), "Export, 3 out of date");
+}
+
+#[gpui_kit::test]
+fn only_a_script_that_runs_has_the_button(cx: &mut TestAppContext) {
+    let (mut bench, folder) = scripts(&[("stool.luau", &a_box("1"))], cx);
+    fs::copy(demo().join("chair.glb"), folder.join("chair.glb")).unwrap();
+    bench.open(&folder);
+    bench.wait("the chair", |bench| bench.shown().is_some());
+    bench.settle();
+    assert_eq!(bench.shown().as_deref(), Some("chair"));
+    assert!(!bench.sees("export-pill"));
+    bench.press("down");
+    bench.settle();
+    assert!(bench.sees("run-scripts"));
+    assert!(!bench.sees("export-pill"));
+    bench.click("run-scripts");
+    bench.settle();
+    assert_eq!(bench.exporting(), "Export");
+    bench.press("up");
+    bench.settle();
+    assert!(!bench.sees("export-pill"));
 }
