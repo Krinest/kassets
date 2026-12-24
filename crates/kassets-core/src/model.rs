@@ -51,9 +51,11 @@ pub struct Model {
     pub animated: bool,
 }
 
-/// An object of the model. One without a mesh only holds others together.
+/// An object of the model. One without a mesh only holds others together, or is a point to put
+/// something at.
 ///
-/// What holds nothing to show (a light, a camera, a bone, an empty) is not a part.
+/// In the file of another tool, what holds nothing to show (a light, a camera, a bone, an empty) is
+/// not a part. In one that Kassets wrote it is such a point.
 #[derive(Clone, Debug)]
 pub struct Part {
     /// Empty when the file gives none. Not unique: see [`Model::part_path`].
@@ -105,7 +107,7 @@ pub struct Surface {
     pub triangles: Vec<[u32; 3]>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Material {
     /// Empty when the file gives none. Not unique: see [`Model::material_key`].
     pub name: String,
@@ -424,9 +426,13 @@ pub(crate) struct RawPart {
     pub mesh: Option<usize>,
 }
 
-/// The tree of the parts, or the index of the first one whose place is not a number.
-pub(crate) fn tree(raw: Vec<RawPart>) -> Result<Vec<Part>, usize> {
-    let mut shows: Vec<bool> = raw.iter().map(|part| part.mesh.is_some()).collect();
+/// The tree of the parts, or the index of the first one whose place is not a number. `with_points`
+/// keeps those that show nothing.
+pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<Vec<Part>, usize> {
+    let mut shows: Vec<bool> = raw
+        .iter()
+        .map(|part| with_points || part.mesh.is_some())
+        .collect();
     for (index, part) in raw.iter().enumerate().rev() {
         if let (true, Some(parent)) = (shows[index], part.parent) {
             shows[parent] = true;

@@ -129,12 +129,14 @@ when another category is looked at, and when one of them goes to another categor
 
 ## The line over the picture
 
-It says the name of the model that is chosen, its folder and its category, or how many are chosen. It
+It says the name of the model that is chosen, its folder, the variant it wears and its category, or how
+many are chosen. It
 is there in the library and in the tab of a model.
 
 | | Mouse | Keys |
 |---|---|---|
 | Copy the path of the folder | Click on it | |
+| Look at [a variant](#keeping-it-as-a-variant), or wear it | The list at the left of the category | |
 | Change the category | The list at the right: one that is there, or a new name | C opens it, then ↑ ↓, Enter, Escape |
 | Favourite | The star | F |
 | Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
@@ -224,7 +226,7 @@ one shown before it. The keyboard goes with it, to the list or to the picture, a
 of the tabs when it is there.
 
 A model gets a tab by its first change too, and its tab then has a dot: see
-[what is tried is kept](#what-is-tried-is-kept).
+[what is tried is not lost](#what-is-tried-is-not-lost).
 
 Each tab keeps its camera, its light, its sizes and its eye level. The three numbers of the eyes are
 of the tab too: they are where its camera is, which nothing done in another tab moves. A new tab
@@ -252,7 +254,8 @@ A category that is not there any more is `All`.
 
 The window has the size it had. Its place on the screen is for the desktop to say.
 
-What was tried on its models comes back too: see [what is tried is kept](#what-is-tried-is-kept).
+What was tried on its models comes back too: see
+[what is tried is not lost](#what-is-tried-is-not-lost).
 
 Nothing moves at the start, and nothing is asked. The list is there first, and of the models only the
 one that is shown is read. A tab whose file is gone stays, and says it. The list goes back to its
@@ -476,7 +479,7 @@ why in its tooltip. One that is put on the model and cannot be read is said once
 |---|---|---|
 | Undo, redo | The two arrows at the bottom of the panel | Ctrl Z; Ctrl Shift Z or Ctrl Y |
 | One setting as the model says | The arrow at the end of its line | Delete, on its line |
-| All as opened | The third button at the bottom of the panel | |
+| All as opened, or as [the variant](#keeping-it-as-a-variant) was kept | The third button at the bottom of the panel | |
 | See the model as it was opened | `Before`, in the bar, held | B, held; Space or Enter held on `Before` |
 
 **One gesture is one step**, from the press to the release, whatever it says on the way. Each model has
@@ -485,7 +488,8 @@ still on a control ends the gesture first. What is done again stays so until som
 changed. All as opened is one step like another, and asks nothing.
 
 The keys are for the history while the panel is open, or in the tab of a model, once something was
-tried on it; else they are for [the categories](#the-categories). In a field they are for its text.
+tried on it; else they are for what was [kept](#keeping-it-as-a-variant) and for
+[the categories](#the-categories). In a field they are for its text.
 What a step changes is chosen, when the panel is open and the choice does not show all of it.
 
 **The arrow of a setting** is there once it is not as the model says, for what is chosen: with several
@@ -496,14 +500,61 @@ everywhere goes back alone. Its place is kept without it, so nothing moves when 
 is seen again as long as it is held, without the outline, and with no fade between the two. It lets go
 when the window loses the focus or another model is shown.
 
-## What is tried is kept
+## Keeping it, as a variant
 
-A trial belongs to its model, not to a tab nor to the window. It is written on the disk a moment after
-each gesture, [in a file of its own](changes.md#where-a-trial-is-kept), and it is there again with its
-model: in another tab, after another folder, at the next start, and after a crash. Quitting asks
-nothing. A model waits two seconds at most for its trial, which is put on it later if it comes
-later. Its history is not written: at the next start, or once another folder was opened, there is
-nothing to undo, and `All as opened` takes everything back.
+What is tried is in the project once it is asked for, and not before. It is then a
+[variant](variants.md): the changes under a name, in a file of the project. The model is never
+touched.
+
+| | Mouse | Keys |
+|---|---|---|
+| Keep it | `Keep`, at the bottom of the panel | Ctrl S |
+| Keep a changed variant under another name | `As new`, beside it | Ctrl Shift S |
+| Go back to what is kept | The third button at the bottom of the panel | |
+| Look at a variant | Its line, in the list over the picture | ↑ ↓ |
+| Wear it | Click on its line | Enter |
+| Undo what was kept | `Undo`, in the message; the first arrow of the panel | Ctrl Z, as long as the folder is open |
+
+`Keep` is there as soon as something is not kept. **The first time, it asks for a name**, in the place
+of the buttons: Enter keeps, Escape gives up. The model is then as it was opened again, and it wears
+the variant. On a variant that was changed, `Keep` writes over it and asks nothing; `As new` leaves
+it as it was kept and asks for the name of another one. A name that is there already, whatever its
+case and its accents, makes the button say `Replace`: it writes over that one.
+
+**What is not kept has a dot**: on the tab, on the model in the list and in the grid, on the name over
+the picture and in the list of the variants. The model on which something is tried is called `Not
+kept` there, and `As opened` otherwise.
+
+**The name over the picture**, at the left of the category, is there once the model has a variant. It
+opens the list of the others, with their pictures as they are seen now. The one that is pointed at is
+worn, and leaves nothing behind: another one, Escape or a click elsewhere gives back what was there.
+The model and each of its variants have their own trial: going from one to another loses nothing.
+
+**A texture from elsewhere** is copied in the project when it is kept, and the message says where. When
+its file is not there any more, nothing is kept and it is said. A variant that somebody else wrote
+with a texture from elsewhere wears it where it is; the next `Keep` over it copies it, and says it.
+
+**Undoing** puts the file of the variant back to the byte, or removes it when it was a new one, with
+the textures that only it had brought. What was tried is there again, not kept, with its history. When
+something else wrote the file since, nothing is done and it is said. What was kept and the changes of
+the categories are undone in the order they were done, once nothing of the trial is left to undo.
+
+**When it cannot be written**, because the disk is read-only, full or gone, what is tried stays as it
+is, it is said, and the name is not to be typed again.
+
+**What another writes** among the variants is in the list at once. The one that is worn is seen as
+they wrote it, unless something is tried on it: the trial then stays, and `Keep` refuses to write over
+theirs; `As new` keeps it beside.
+
+## What is tried is not lost
+
+A trial belongs to its model, or to one of its variants, not to a tab nor to the window. It is written
+on the disk a moment after each gesture, [in a file of its own](changes.md#where-a-trial-is-kept) out
+of the project, and it is there again with its model: in another tab, after another folder, at the
+next start, and after a crash. Quitting asks nothing. A model waits two seconds at most for its trial,
+which is put on it later if it comes later. Its history is not written: at the next start, or once
+another folder was opened, there is nothing to undo, and `All as opened`, or `All as kept` on a
+variant, takes everything back.
 
 **The first change gives the model a tab**, behind what is looked at. A dot in the place of its cross
 says that something is not kept, and the cross is there again under the pointer or the keyboard. The

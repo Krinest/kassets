@@ -8,6 +8,8 @@ use std::{env, fs};
 use image::codecs::png::PngEncoder;
 use image::codecs::tga::TgaEncoder;
 use image::{ExtendedColorType, ImageBuffer, ImageEncoder, ImageFormat, Rgba};
+use kassets_core::changes::{Places, text};
+use kassets_core::export::as_seen;
 use kassets_core::glam::{Affine2, Mat4, Quat, Vec2, Vec3};
 use kassets_core::glb::{self, Options, Pictures, WriteError, Written};
 use kassets_core::model::{
@@ -395,13 +397,44 @@ fn files(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     found
 }
 
-fn models() -> [(&'static str, Model); 5] {
+/// The demo chair with changes, as it is exported.
+fn changed() -> Model {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/demo");
+    let folder = Folder::open(&folder).unwrap();
+    let chair = demo("chair.glb");
+    let changes = r##"
+version = 1
+
+[[change]]
+on = { material = "painted_metal" }
+texture = { color = "textures/fabric_basecolor.png", roughness = "textures/fabric_roughness.png", normal = "textures/fabric_normal.png" }
+pattern = 0.1
+
+[[change]]
+on = { material = "plastic" }
+tint = "#a03020"
+
+[[change]]
+on = { object = "chair/frame/seat" }
+tint = "#2e5e8c"
+roughness = 0.4
+"##;
+    let changes = text::read(changes).unwrap().changes;
+    let looks = Places::of(&chair).looks(&changes);
+    assert_eq!(looks.waiting(), []);
+    let seen = as_seen(&chair, &looks, &folder, &Limits::default()).unwrap();
+    assert_eq!(seen.lost, [] as [String; 0]);
+    seen.model
+}
+
+fn models() -> [(&'static str, Model); 6] {
     [
         ("chair", demo("chair.glb")),
         ("chair_simple", demo("chair_simple.glb")),
         ("chair_fbx", demo("chair.fbx")),
         ("thousand", thousand()),
         ("apart", apart()),
+        ("changed", changed()),
     ]
 }
 

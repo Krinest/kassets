@@ -2,7 +2,7 @@
 //!
 //! What is read again from it is the same model. What cannot be is said in [`Written::lost`].
 
-mod disk;
+pub(crate) mod disk;
 mod geometry;
 mod materials;
 mod pictures;
@@ -182,13 +182,6 @@ fn build(model: &Model, pictures: Pictures, folder: &str) -> Result<Document, Wr
     for (node, children) in nodes.iter_mut().zip(children) {
         if !children.is_empty() {
             node.insert("children".into(), json!(children));
-        } else if !node.contains_key("mesh") {
-            let name = node.get("name").and_then(Value::as_str).unwrap_or_default();
-            let what = format!(
-                "the part {} shows nothing: it is not read again",
-                quoted(name)
-            );
-            materials.images.lost.push(what);
         }
     }
 

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use deunicode::deunicode;
 use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
 use crate::changes::text::TextError;
 use crate::{folder, project, trials};
@@ -243,7 +244,7 @@ impl Files {
 
 /// One of the folders where Kassets writes, if it is there. One that a link leads to is refused: it
 /// is not known what is there.
-fn folder_in(root: &Path, name: &str) -> Result<Option<PathBuf>, KeptError> {
+pub(crate) fn folder_in(root: &Path, name: &str) -> Result<Option<PathBuf>, KeptError> {
     let path = root.join(name);
     match fs::canonicalize(&path) {
         Ok(real) if real != path => Err(KeptError::Link(path)),
@@ -277,18 +278,27 @@ pub(crate) fn or_no_folder<T, E>(
     folders: &[&str],
     work: impl FnOnce() -> Result<T, E>,
 ) -> Result<T, E> {
+    let new = not_there(root, folders);
+    let done = work();
+    if done.is_err() {
+        remove_empty(&new);
+    }
+    done
+}
+
+/// The folder of Kassets and those given, the outer ones first, but for those that are there.
+pub(crate) fn not_there(root: &Path, folders: &[&str]) -> Vec<PathBuf> {
     let folders = [FOLDER].into_iter().chain(folders.iter().copied());
     let folders = folders.map(|name| root.join(name));
     let is_new = |folder: &PathBuf| fs::symlink_metadata(folder).is_err();
-    let new: Vec<PathBuf> = folders.filter(is_new).collect();
-    let done = work();
-    if done.is_err() {
-        for folder in new.iter().rev() {
-            // Only an empty one goes away.
-            let _ = fs::remove_dir(folder);
-        }
+    folders.filter(is_new).collect()
+}
+
+/// Takes away folders that [`not_there`] gave, unless something is in them.
+pub(crate) fn remove_empty(folders: &[PathBuf]) {
+    for folder in folders.iter().rev() {
+        let _ = fs::remove_dir(folder);
     }
-    done
 }
 
 /// The start of a file that is no link.
@@ -329,6 +339,12 @@ pub fn name_of(text: &str) -> Option<String> {
     is_name.then_some(name)
 }
 
+/// A name without what the eye does not tell apart: its case and its accents.
+pub fn folded(name: &str) -> String {
+    let letters = name.nfd().filter(|letter| !is_combining_mark(*letter));
+    letters.flat_map(char::to_lowercase).collect()
+}
+
 /// The letters and the digits of a name, without accents, for the name of a file.
 pub(crate) fn slug(name: &str, by_default: &str) -> String {
     let plain = deunicode(name).to_ascii_lowercase();
@@ -356,6 +372,12 @@ fn drawn() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn neither_the_case_nor_the_accents_tell_two_names_apart() {
+        assert_eq!(folded("\u{c9}t\u{e9} BLEU"), folded("e\u{301}te bleu"));
+        assert_ne!(folded("Blue"), folded("Blue 2"));
+    }
 
     #[test]
     fn a_file_is_named_after_the_letters_and_digits_of_a_name() {

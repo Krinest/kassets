@@ -83,7 +83,7 @@ impl Layer {
     }
 
     /// None when it changes nothing. How large the pattern is says nothing without a texture.
-    fn look(&self) -> Option<LayerLook> {
+    pub(crate) fn look(&self) -> Option<LayerLook> {
         let look = Look::of(self.settings.clone(), Arc::default());
         let says = look.texture.is_some()
             || look.tint.is_some()

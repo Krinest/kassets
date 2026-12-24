@@ -11,7 +11,8 @@ use std::time::Duration;
 use kassets_core::Folder;
 use kassets_core::changes::Changes;
 use kassets_core::changes::text::Wrong;
-use kassets_core::trials::{Listed, SetAside, TrialError, TrialFile, Trials};
+use kassets_core::trials::{Listed, Opened, SetAside, TrialError, TrialFile, Trials};
+use kassets_core::variants::Variant;
 
 use super::back::lock;
 use crate::output::message_line;
@@ -20,8 +21,44 @@ use crate::output::message_line;
 /// hold it.
 const AT_THE_END: Duration = Duration::from_secs(2);
 
-/// The opened folder, and a model in it.
-type Key = (PathBuf, PathBuf);
+/// The opened folder, a model in it, and the file of the variant.
+type Key = (PathBuf, PathBuf, Option<String>);
+
+/// What a trial is made on.
+#[derive(Clone, Debug)]
+pub struct Place {
+    /// The opened one.
+    pub folder: Folder,
+    pub model: PathBuf,
+    /// As the window knows it. None for the model as it was opened.
+    pub variant: Option<Arc<Variant>>,
+}
+
+impl Place {
+    fn key(&self) -> Key {
+        let (model, variant) = self.name();
+        (self.folder.root().to_owned(), model, variant)
+    }
+
+    fn open(&self, trials: &Trials) -> Result<Opened, TrialError> {
+        match &self.variant {
+            Some(variant) => trials.open_on(&self.folder, variant),
+            None => trials.open(&self.folder, &self.model),
+        }
+    }
+
+    /// What tells it from the others of its folder.
+    pub fn name(&self) -> (PathBuf, Option<String>) {
+        let variant = self.variant.as_ref().map(|it| it.file.clone());
+        (self.model.clone(), variant)
+    }
+
+    /// What is seen without a trial.
+    pub fn as_kept(&self) -> Changes {
+        let variant = self.variant.as_ref();
+        variant.map(|it| it.changes.clone()).unwrap_or_default()
+    }
+}
 
 pub struct Disk {
     trials: Trials,
@@ -32,7 +69,7 @@ pub struct Disk {
     next: AtomicU64,
 }
 
-/// What is known of the trial of a model.
+/// What is known of a trial.
 #[derive(Default)]
 struct Held {
     /// None until the file is read, and when it cannot be.
@@ -47,7 +84,7 @@ struct Held {
 struct Given {
     /// Another one for each gift.
     number: u64,
-    folder: Folder,
+    place: Place,
     changes: Changes,
     /// The user throws the trial away, whatever is in the file.
     is_thrown: bool,
@@ -67,14 +104,9 @@ pub struct Read {
 }
 
 pub struct Written {
-    pub folder: Folder,
-    pub model: PathBuf,
+    pub place: Place,
     pub heard: Heard,
     pub result: Result<(), TrialError>,
-}
-
-fn key(folder: &Folder, model: &Path) -> Key {
-    (folder.root().to_owned(), model.to_owned())
 }
 
 impl Disk {
@@ -87,17 +119,17 @@ impl Disk {
         }
     }
 
-    /// What is to be written of a model, in place of what was given before.
-    pub fn give(&self, folder: &Folder, model: &Path, changes: Changes) {
-        self.put(folder, model, changes, false);
+    /// What is to be written of a trial, in place of what was given before.
+    pub fn give(&self, place: Place, changes: Changes) {
+        self.put(place, changes, false);
     }
 
-    /// The trial of a model is thrown away. One that another window has written stays: whether there
+    /// A trial is thrown away. One that another window has written stays: whether there
     /// is one.
-    pub fn throw(&self, folder: &Folder, model: &Path) -> bool {
+    pub fn throw(&self, place: Place) -> bool {
         let is_disputed = {
             let mut held = lock(&self.held);
-            let key = key(folder, model);
+            let key = place.key();
             let is_disputed = held.get(&key).is_some_and(|held| held.is_disputed);
             if is_disputed {
                 held.remove(&key);
@@ -105,41 +137,42 @@ impl Disk {
             is_disputed
         };
         if !is_disputed {
-            self.put(folder, model, Changes::default(), true);
+            let changes = place.as_kept();
+            self.put(place, changes, true);
         }
         is_disputed
     }
 
-    fn put(&self, folder: &Folder, model: &Path, changes: Changes, is_thrown: bool) {
+    fn put(&self, place: Place, changes: Changes, is_thrown: bool) {
         let mut held = lock(&self.held);
-        let held = held.entry(key(folder, model)).or_default();
+        let held = held.entry(place.key()).or_default();
         held.given = Some(Given {
             number: self.next.fetch_add(1, Ordering::Relaxed),
-            folder: folder.clone(),
+            place,
             changes,
             is_thrown,
         });
     }
 
     /// What the file holds is not what the window goes on from.
-    pub fn dispute(&self, folder: &Folder, model: &Path) {
-        if let Some(held) = lock(&self.held).get_mut(&key(folder, model)) {
+    pub fn dispute(&self, place: &Place) {
+        if let Some(held) = lock(&self.held).get_mut(&place.key()) {
             held.is_disputed = true;
         }
     }
 
-    /// The trial of a model. What waits to be written is written first, and is the trial when it
+    /// A trial. What waits to be written is written first, and is the trial when it
     /// cannot be.
-    pub fn read(&self, folder: &Folder, model: &Path) -> Result<Read, TrialError> {
+    pub fn read(&self, place: &Place) -> Result<Read, TrialError> {
         let _turn = lock(&self.turn);
-        let key = key(folder, model);
+        let key = place.key();
         let written = self.write_one(&key, false);
         let heard = written.map(|written| written.heard).unwrap_or_default();
         let given = lock(&self.held).get(&key).and_then(|it| it.given.clone());
         if let Some(Given { changes, .. }) = given {
             return Ok(Read { changes, heard });
         }
-        let opened = self.trials.open(folder, model);
+        let opened = place.open(&self.trials);
         let mut held = lock(&self.held);
         let held = held.entry(key).or_default();
         held.file = None;
@@ -155,9 +188,9 @@ impl Disk {
     }
 
     /// The one of the other window, in place of what waits here.
-    pub fn read_other(&self, folder: &Folder, model: &Path) -> Result<Read, TrialError> {
-        lock(&self.held).remove(&key(folder, model));
-        self.read(folder, model)
+    pub fn read_other(&self, place: &Place) -> Result<Read, TrialError> {
+        lock(&self.held).remove(&place.key());
+        self.read(place)
     }
 
     /// Writes all that waits. What cannot be written waits for the next time.
@@ -173,9 +206,9 @@ impl Disk {
     }
 
     /// The one of this window, in place of what another has written.
-    pub fn write_over(&self, folder: &Folder, model: &Path) -> Option<Written> {
+    pub fn write_over(&self, place: &Place) -> Option<Written> {
         let _turn = lock(&self.turn);
-        self.write_one(&key(folder, model), true)
+        self.write_one(&place.key(), true)
     }
 
     fn write_one(&self, key: &Key, is_over: bool) -> Option<Written> {
@@ -201,8 +234,7 @@ impl Disk {
             }
         }
         Some(Written {
-            folder: given.folder,
-            model: key.1.clone(),
+            place: given.place,
             heard,
             result,
         })
@@ -220,7 +252,7 @@ impl Disk {
             Some(file) => file,
             // It could not be read before.
             None => {
-                let opened = self.trials.open(&given.folder, &key.1)?;
+                let opened = given.place.open(&self.trials)?;
                 let file = Arc::new(opened.file);
                 if let Some(held) = lock(&self.held).get_mut(key) {
                     held.file = Some(file.clone());
@@ -229,13 +261,18 @@ impl Disk {
                     wrong: opened.wrong,
                     set_aside: opened.set_aside,
                 };
-                let is_other = !opened.changes.is_empty() && opened.changes != given.changes;
+                let is_as_kept = opened.changes == given.place.as_kept();
+                let is_other = !is_as_kept && opened.changes != given.changes;
                 if is_other && !is_over && !given.is_thrown {
                     return Err(TrialError::Changed);
                 }
                 file
             }
         };
+        if let Some(variant) = &given.place.variant {
+            // It may have been kept over since the file was read.
+            file.stands_on(variant);
+        }
         file.give(given.changes.clone());
         match is_over {
             true => file.write_over(),
@@ -251,7 +288,7 @@ impl Disk {
         lock(&self.held).retain(|_, held| held.given.is_some());
     }
 
-    /// The models of a folder that have a trial.
+    /// The trials of a folder.
     pub fn list(&self, folder: &Folder) -> Listed {
         self.trials.list(folder).unwrap_or_else(|error| {
             let what = format!("the trials are not listed: {error}");
@@ -286,7 +323,7 @@ impl Written {
     /// Where there is no window to say it.
     pub fn say(&self) {
         if let Err(error) = &self.result {
-            say(&self.model, error);
+            say(&self.place.model, error);
         }
     }
 }
@@ -302,6 +339,7 @@ mod tests {
     use std::time::Instant;
 
     use kassets_core::changes::{Settings, Target};
+    use kassets_core::variants::Variants;
     use tempfile::TempDir;
 
     use super::*;
@@ -317,14 +355,18 @@ mod tests {
     }
 
     /// A folder with a model, and the state folder beside it.
-    fn home() -> (TempDir, Folder, PathBuf) {
+    fn home() -> (TempDir, Place) {
         let home = tempfile::tempdir().unwrap();
         let models = home.path().join("models");
         fs::create_dir(&models).unwrap();
         fs::write(models.join("chair.glb"), "not a model").unwrap();
         let folder = Folder::open(&models).unwrap();
-        let model = folder.root().join("chair.glb");
-        (home, folder, model)
+        let place = Place {
+            model: folder.root().join("chair.glb"),
+            variant: None,
+            folder,
+        };
+        (home, place)
     }
 
     fn disk(home: &TempDir) -> Disk {
@@ -333,72 +375,99 @@ mod tests {
 
     #[test]
     fn what_waits_is_read_before_the_disk() {
-        let (home, folder, model) = home();
+        let (home, place) = home();
         // The folder of the trials cannot be made.
         fs::write(home.path().join("state"), "a file").unwrap();
         let one = disk(&home);
-        one.give(&folder, &model, hidden("leg"));
+        one.give(place.clone(), hidden("leg"));
         assert!(one.write()[0].result.is_err());
-        assert_eq!(one.read(&folder, &model).unwrap().changes, hidden("leg"));
+        assert_eq!(one.read(&place).unwrap().changes, hidden("leg"));
         // It is written once it can be.
         fs::remove_file(home.path().join("state")).unwrap();
         assert!(one.write()[0].result.is_ok());
         assert!(one.write().is_empty());
         let other = disk(&home);
-        assert_eq!(other.read(&folder, &model).unwrap().changes, hidden("leg"));
+        assert_eq!(other.read(&place).unwrap().changes, hidden("leg"));
     }
 
     #[test]
     fn a_trial_that_was_not_read_is_not_covered() {
-        let (home, folder, model) = home();
+        let (home, place) = home();
         let one = disk(&home);
-        one.give(&folder, &model, hidden("leg"));
+        one.give(place.clone(), hidden("leg"));
         assert!(one.write()[0].result.is_ok());
 
         let two = disk(&home);
-        two.give(&folder, &model, hidden("seat"));
+        two.give(place.clone(), hidden("seat"));
         for _ in 0..2 {
             let written = two.write();
             assert!(matches!(written[0].result, Err(TrialError::Changed)));
         }
-        assert_eq!(
-            disk(&home).read(&folder, &model).unwrap().changes,
-            hidden("leg")
-        );
-        assert!(two.write_over(&folder, &model).unwrap().result.is_ok());
-        assert_eq!(
-            disk(&home).read(&folder, &model).unwrap().changes,
-            hidden("seat")
-        );
+        assert_eq!(disk(&home).read(&place).unwrap().changes, hidden("leg"));
+        assert!(two.write_over(&place).unwrap().result.is_ok());
+        assert_eq!(disk(&home).read(&place).unwrap().changes, hidden("seat"));
         // It is thrown away without being read.
         let three = disk(&home);
-        assert!(!three.throw(&folder, &model));
+        assert!(!three.throw(place.clone()));
         assert!(three.write()[0].result.is_ok());
-        assert!(three.list(&folder).models.is_empty());
+        assert!(three.list(&place.folder).models.is_empty());
+    }
+
+    #[test]
+    fn a_trial_goes_once_its_variant_is_kept_over() {
+        let (home, mut place) = home();
+        let variants = Variants::of(&place.folder).unwrap();
+        let blue = variants.keep(&place.model, "Blue", &hidden("leg")).unwrap();
+        place.variant = Some(Arc::new(blue));
+        let one = disk(&home);
+        one.give(place.clone(), hidden("seat"));
+        assert!(one.write()[0].result.is_ok());
+        assert_eq!(one.read(&place).unwrap().changes, hidden("seat"));
+        // The one of the model as opened is another.
+        let opened = Place {
+            variant: None,
+            ..place.clone()
+        };
+        assert!(one.read(&opened).unwrap().changes.is_empty());
+
+        let before = place.clone();
+        let blue = place.variant.as_ref().unwrap();
+        let over = variants.keep_over(blue, &hidden("seat")).unwrap();
+        place.variant = Some(Arc::new(over));
+        one.give(place.clone(), hidden("seat"));
+        assert!(one.write()[0].result.is_ok());
+        assert!(one.list(&place.folder).models.is_empty());
+
+        // The variant is taken back, and what was tried on it is there again.
+        one.give(before.clone(), hidden("seat"));
+        assert!(one.write()[0].result.is_ok());
+        assert_eq!(one.list(&place.folder).models.len(), 1);
+        let read = disk(&home).read(&before).unwrap();
+        assert_eq!(read.changes, hidden("seat"));
     }
 
     #[test]
     fn a_gift_is_never_taken_for_another() {
-        let (home, folder, model) = home();
+        let (home, place) = home();
         let disk = disk(&home);
         let number = || {
             let held = lock(&disk.held);
-            held[&key(&folder, &model)].given.as_ref().unwrap().number
+            held[&place.key()].given.as_ref().unwrap().number
         };
-        disk.give(&folder, &model, hidden("leg"));
+        disk.give(place.clone(), hidden("leg"));
         let first = number();
         // What was known is dropped, while the first may still be on its way to the disk.
-        disk.dispute(&folder, &model);
-        assert!(disk.throw(&folder, &model));
-        disk.give(&folder, &model, hidden("seat"));
+        disk.dispute(&place);
+        assert!(disk.throw(place.clone()));
+        disk.give(place.clone(), hidden("seat"));
         assert_ne!(number(), first);
     }
 
     #[test]
     fn a_disk_that_does_not_answer_does_not_hold_the_end() {
-        let (home, folder, model) = home();
+        let (home, place) = home();
         let disk = Arc::new(disk(&home));
-        disk.give(&folder, &model, hidden("leg"));
+        disk.give(place.clone(), hidden("leg"));
         let turn = lock(&disk.turn);
         let start = Instant::now();
         disk.clone().end_within(Duration::from_millis(50));

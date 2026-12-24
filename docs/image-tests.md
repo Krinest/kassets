@@ -50,7 +50,8 @@ two more of the chair, 384 x 384: `chosen.png` and `chosen-base.png`. `changes.r
 keeps `changed.png`, the chair with two tints, a metal and a hidden armrest. `worn.rs` gives textures to parts, and keeps `dressed.png`, the
 chair with a wood on its legs and bumps on its seat. `layers.rs` measures each mask against what the
 core says of the same points, and keeps `layered.png`, the chair with dust, dirt, patches and worn
-edges. `specks.rs` compares a picture that repeats with a box whose tiles are true squares, each of one
+edges. `export.rs` draws a model with its changes beside the GLB it is exported to, and keeps
+`exported.png`, the two chairs side by side. `specks.rs` compares a picture that repeats with a box whose tiles are true squares, each of one
 colour. `solids.rs` draws the shapes of a [script](scripts.md#the-shapes), and keeps `solids.png`, `seat.png` and
 `star.png`. The other tests measure what
 they are about in the picture: a height, a colour, the share of flat pixels.

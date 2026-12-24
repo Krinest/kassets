@@ -31,6 +31,9 @@ tint = "#3f6a8c"
 | `size` | The bytes of the file of the model then. It may be absent |
 | `[[change]]` | [The changes](changes.md), to the letter. There may be none |
 
+[The window](window.md#keeping-it-as-a-variant) makes them with `Keep`, at the foot of the panel of the
+parts, and lists those of a model over its picture.
+
 **One file for each, and no list of them**: two people who each keep a variant write two files, and
 Git has nothing to join.
 
@@ -135,7 +138,9 @@ changes then say the copy.
   when they are all there. When one of them is missing, nothing is copied and the variant is not kept.
 - They are among the textures of the project, to be chosen for another model. They are not looked at
   [for the pictures of a model](textures.md): to keep a variant changes no model.
-- Nothing removes them, as another branch may use them.
+- Nothing removes them, as another branch may use them. The one exception is a `Keep` that is undone:
+  the copies it had just made go with it, when they are as they were copied and nothing else in the
+  project, nor what is tried in the window, has them.
 
 A variant written by hand may name a picture from elsewhere. It is worn where it is, and copied the
 next time the variant is kept over. What is not known in a texture goes away when it is copied,
@@ -154,6 +159,8 @@ as when another one is put in its place.
 - Nothing is written out of `kassets/`, whose folders are made with the first thing that is kept. No
   link is followed there, neither for a folder nor for a variant.
 - A variant that is deleted can be put back, to the byte, unless another file took its place.
+- One that was just kept can be taken back, to the byte too, unless its file was written since: it is
+  as it was before, or is not there when it was new.
 - After a crash, a hidden file or folder may stay beside, `.blue-seat-8s6p.toml.…` or `.copy-…`. It
   is never read, and can be removed.
 

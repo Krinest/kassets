@@ -11,7 +11,9 @@ them, in both themes. Looks at a model glide beside the panel of the parts, and 
 what was tried, and shows the model as it was opened. Points at a texture of the folder, leaves it,
 then chooses it and measures its pattern, in both themes. Puts layers over a part, names them, says
 where they are, carries one under the other and hides it, in both themes. Kills the window while
-something is tried on a model, finds it again, and closes its tab, in both themes.
+something is tried on a model, finds it again, and closes its tab, in both themes. Keeps what is
+tried under a name, over it and as a new one, points at a variant in the list, and takes one back, in
+both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -398,6 +400,11 @@ def kept_dark(binary, folder, home, environment, mouse):
 
 
 @scene
+def variants_dark(binary, folder, home, environment, mouse):
+    variants(binary, folder, home, environment, mouse)
+
+
+@scene
 def textures_dark(binary, folder, home, environment, mouse):
     textures(binary, folder, home, environment, mouse)
 
@@ -546,6 +553,12 @@ def history_light(binary, folder, home, environment, mouse):
 def kept_light(binary, folder, home, environment, mouse):
     with light(home):
         kept(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def variants_light(binary, folder, home, environment, mouse):
+    with light(home):
+        variants(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -906,6 +919,112 @@ def kept(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"kept-left{theme}")
         if not list(trials.glob("*.toml")):
             fail("the trial went away with its tab")
+
+
+def variants(binary, folder, home, environment, mouse, theme=""):
+    """Keeps what is tried on a chair as two variants, wears them from their list, takes one back."""
+    opened = models_with_parts(home)
+    files = opened / "kassets/variants"
+    metal, roughness, tint = (HEIGHT - BAR - FOOT - 27 - 34 * row for row in range(3))
+    line, foot = WIDTH - PANEL + 160, HEIGHT - BAR - FOOT // 2
+    # The name over the view, at the left of the category, and the rows of its list.
+    pill, over = WIDTH - 250, TABS + LINE // 2
+    rows = [TABS + LINE + 22 + 46 * row for row in range(3)]
+    until_kept = lambda count: until(
+        f"{count} variants", 20, lambda: len(list(files.glob("*.toml"))) == count
+    )
+
+    def types(held, *words):
+        """What asks for a name, then what is typed there, in one go: see `Kassets.type`."""
+        keys = [word for key in held for word in ("-M", key)]
+        keys += ["-k", "s"] + [word for key in held for word in ("-m", key)]
+        command = ["wtype", "-s", "500", *keys, "-s", "800", *words]
+        return subprocess.Popen(command, env=environment)
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        window.model(f"variant-first{theme}")
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model(f"variant-closed{theme}")
+        window.key("Return")
+        window.shot(f"variant-tab{theme}")
+        drawn_by("the outline", lambda: click(mouse, WIDTH // 2, 420))
+        window.shot(f"variant-nothing{theme}")
+        click(mouse, line, tint)
+        window.shot(f"variant-colour{theme}")
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 114))
+        window.key("Escape")
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"variant-trying{theme}")
+        if (opened / "kassets").exists():
+            fail("something is in the project before it was asked for")
+
+        keyboard = types(["ctrl"], "Blue seat", "-s", "6000", "-k", "Return", "-s", "500")
+        time.sleep(4)
+        window.glance(f"variant-naming{theme}")
+        keyboard.wait()
+        until_kept(1)
+        time.sleep(1)
+        window.glance(f"variant-kept{theme}")
+        # The message is over the sliders, for four seconds.
+        time.sleep(5)
+
+        drawn_by("the metal", lambda: click(mouse, line, metal))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"variant-changed{theme}")
+        types(["ctrl", "shift"], "Metal seat", "-s", "500", "-k", "Return", "-s", "500").wait()
+        until_kept(2)
+        time.sleep(5)
+        drawn_by("the roughness", lambda: click(mouse, line, roughness))
+        mouse.move(WIDTH // 2, 120)
+        worn = window.shot(f"variant-second{theme}")
+
+        click(mouse, pill, over)
+        # The small pictures are made meanwhile, one after the other.
+        time.sleep(20)
+        window.glance(f"variant-list{theme}")
+        drawn_by("the variant pointed at", lambda: mouse.move(pill - 100, rows[1]))
+        time.sleep(2)
+        window.glance(f"variant-pointed{theme}")
+        drawn_by("the variant that is left", lambda: window.key("Escape"))
+        mouse.move(WIDTH // 2, 120)
+        again = window.shot(f"variant-left{theme}")
+        share = difference(worn, again, COLUMN + 1)
+        print(f"after the list: {share:.1%} of the picture changed")
+        if share > 0:
+            fail("what is only pointed at leaves something behind")
+
+        # Over it, by the button, then taken back.
+        before = {path: path.read_bytes() for path in files.glob("*.toml")}
+        now = lambda: {path: path.read_bytes() for path in files.glob("*.toml")}
+        click(mouse, WIDTH - 35, foot)
+        until("the variant that is written over", 20, lambda: now() != before)
+        time.sleep(1)
+        window.key("z", "ctrl")
+        until("the variant as it was", 20, lambda: now() == before)
+        window.shot(f"variant-undone{theme}")
+        window.is_idle()
+
+        screen(environment, 1100, 700, 1)
+        window.shot(f"variant-1100{theme}")
+        # The false mouse counts in shares of the screen.
+        click(mouse, (pill - WIDTH + 1100) * WIDTH // 1100, over * HEIGHT // 700)
+        time.sleep(3)
+        window.glance(f"variant-1100-list{theme}")
+        window.key("Escape")
+        keyboard = types(["ctrl", "shift"], "blue seat", "-s", "6000", "-k", "Escape", "-s", "500")
+        time.sleep(4)
+        window.glance(f"variant-1100-replace{theme}")
+        keyboard.wait()
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"variant-wide{theme}")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
 def changes(binary, folder, home, environment, mouse, theme=""):
@@ -1620,6 +1739,7 @@ GROUPS = {
         broken,
         gone,
         kept_dark,
+        variants_dark,
         textures_dark,
         textures_light,
         layers_dark,
@@ -1644,6 +1764,7 @@ GROUPS = {
         changes_light,
         history_light,
         kept_light,
+        variants_light,
         long_folders_light,
     ],
 }
