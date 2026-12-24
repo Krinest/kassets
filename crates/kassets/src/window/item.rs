@@ -31,7 +31,7 @@ const ROW_PICTURE: (f32, f32) = (48.0, 36.0);
 pub const GAP: f32 = 2.0;
 /// Around the picture of a tile.
 const PAD: f32 = 5.0;
-/// Of a tile under its picture: two lines of a name.
+/// Of a tile under its picture: two lines of a name, or one and what tells it from the same name.
 const UNDER: f32 = 48.0;
 
 /// A name goes to its second line after one of these.
@@ -116,6 +116,10 @@ impl Item<'_> {
         let current = SharedString::from(format!("{id}-current"));
         let current = fade(current, self.is_current && is_tile, PANEL, window, cx);
         let mut said = self.row.name.to_string();
+        if let Some(apart) = &self.row.apart {
+            said.push_str(", ");
+            said.push_str(apart);
+        }
         if self.row.is_lost {
             said.push_str(", not in the folder any more");
         }
@@ -242,6 +246,16 @@ impl Item<'_> {
     fn tile(&self, id: &str, tiles: Tiles, window: &mut Window, cx: &mut App) -> AnyElement {
         let (width, height) = tiles.picture;
         let picture = self.place(id, size(px(width), px(height)), px(6.0), true, window, cx);
+        let has_apart = self.row.apart.is_some();
+        let id_apart = SharedString::from(format!("{id}-apart"));
+        let share = fade(id_apart.clone(), has_apart, HOVER, window, cx);
+        // Cut in its middle: where the folders differ is at its start, and the format at its end.
+        let apart = self.row.apart.clone().map(|apart| {
+            div()
+                .text_color(palette(cx).mute)
+                .opacity(share)
+                .child(CutText::new(id_apart, apart))
+        });
         div()
             .size_full()
             .p(px(PAD))
@@ -255,14 +269,15 @@ impl Item<'_> {
                     .ui_text()
                     .text_size(px(12.0))
                     .line_height(px(16.5))
-                    .child(self.name(id, true, window, cx)),
+                    .child(self.name(id, !has_apart, window, cx))
+                    .children(apart),
             )
             .into_any_element()
     }
 
     /// The name, cut before its end when it has no room, and then whole in its tooltip. A tile has
-    /// two lines for it.
-    fn name(&self, id: &str, is_tile: bool, window: &mut Window, cx: &mut App) -> AnyElement {
+    /// two lines for it, unless another model has the same name.
+    fn name(&self, id: &str, is_two: bool, window: &mut Window, cx: &mut App) -> AnyElement {
         let colors = palette(cx);
         let name = &self.row.name;
         // The letters that are found stand out from the rest of the name.
@@ -278,7 +293,7 @@ impl Item<'_> {
             .when(self.row.is_lost, |named| named.line_through());
         let Some(query) = self.query else {
             let cut = CutText::new(id, name.clone());
-            let cut = if is_tile { cut.two_lines() } else { cut };
+            let cut = if is_two { cut.two_lines() } else { cut };
             return named.child(cut).into_any_element();
         };
         let found = HighlightStyle {
@@ -287,7 +302,7 @@ impl Item<'_> {
             ..HighlightStyle::default()
         };
         let marks = query.marks(name);
-        let (text, marks) = match is_tile {
+        let (text, marks) = match is_two {
             true => breakable(name, &marks),
             false => (name.to_string(), marks),
         };
@@ -295,7 +310,7 @@ impl Item<'_> {
         let text = StyledText::new(text).with_highlights(marks);
         // The kit cuts a plain text only.
         let line = div().id(id).overflow_hidden();
-        let line = match is_tile {
+        let line = match is_two {
             true => line.line_clamp(2).text_ellipsis(),
             false => line.whitespace_nowrap().text_ellipsis_middle(),
         };

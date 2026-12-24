@@ -120,6 +120,12 @@ impl Bench {
         self.bounds(&format!("model-{}", path.display()))
     }
 
+    /// What the tile of a model says under its name.
+    pub(super) fn apart(&mut self, file: &Path) -> Option<String> {
+        let id = format!("model-{}-apart", file.display());
+        self.sees(&id).then(|| self.label(&id))
+    }
+
     fn is_grid(&self) -> bool {
         self.read(|library| library.widths.is_grid())
     }
@@ -469,4 +475,74 @@ fn a_picture_that_comes_fades_in(cx: &mut TestAppContext) {
     easel.allow(2);
     bench.wait_for_pictures("the others", |bench| shown(bench) == 3);
     assert_eq!(frames(&mut bench), 0);
+}
+
+#[gpui_kit::test]
+fn two_models_of_the_same_name_are_told_apart_in_the_grid(cx: &mut TestAppContext) {
+    let (mut bench, _easel) = easel_bench(None, cx);
+    let files = ["Chair.fbx", "chair.glb", "new/door.glb", "old/door.glb"];
+    let folder = bench.folder("opened", &files);
+    let [first, second, new, old] = files.map(|file| folder.join(file));
+    bench.open(&folder);
+    // A row has its folder and its format already.
+    assert_eq!(bench.apart(&first), None);
+    bench.press("g");
+    for (file, said) in [
+        (&first, "FBX"),
+        (&second, "GLB"),
+        (&new, "new"),
+        (&old, "old"),
+    ] {
+        assert_eq!(bench.apart(file).as_deref(), Some(said));
+    }
+    let label = bench.label(&format!("model-{}", old.display()));
+    assert_eq!(label, "door, old");
+    // No tile is higher for it, and what it says is in it.
+    let tile = bench.bounds(&format!("model-{}", old.display()));
+    let said = bench.bounds(&format!("model-{}-apart", old.display()));
+    assert!(said.bottom() <= tile.bottom(), "{said:?} in {tile:?}");
+
+    // The others are still in the folder when they are not found.
+    bench.press("ctrl-f");
+    bench.write("old");
+    assert_eq!(bench.names(), ["door"]);
+    assert_eq!(bench.apart(&old).as_deref(), Some("old"));
+
+    // In the order of the list: by name, then by path.
+    let said = |files: &[&str]| {
+        let root = Path::new("/models");
+        let mut rows = Rows::default();
+        rows.add(
+            files
+                .iter()
+                .map(|file| Row::of(root, root.join(file)))
+                .collect(),
+        );
+        let rows = (0..rows.len()).filter_map(|index| rows.get(index)?.apart.clone());
+        rows.map(|apart| apart.to_string()).collect::<Vec<_>>()
+    };
+    // Both, only for the one that needs it.
+    assert_eq!(
+        said(&["a/door.fbx", "a/door.glb", "b/door.glb"]),
+        ["FBX", "a · GLB", "b"]
+    );
+    assert_eq!(
+        said(&["a/doors/door.glb", "b/doors/door.glb", "c/door.glb"]),
+        ["a/doors", "b/doors", "c"]
+    );
+    // One of them directly in the opened folder.
+    assert_eq!(said(&["a/door.glb", "door.glb"]), ["a", "models"]);
+}
+
+#[gpui_kit::test]
+fn a_name_that_is_alone_says_nothing_more(cx: &mut TestAppContext) {
+    let (mut bench, _easel) = easel_bench(None, cx);
+    let folder = bench.folder("opened", &["chair.glb", "old/chair_02.glb"]);
+    bench.open(&folder);
+    bench.press("g");
+    for (file, name) in [("chair.glb", "chair"), ("old/chair_02.glb", "chair_02")] {
+        let file = folder.join(file);
+        assert_eq!(bench.apart(&file), None);
+        assert_eq!(bench.label(&format!("model-{}", file.display())), name);
+    }
 }
