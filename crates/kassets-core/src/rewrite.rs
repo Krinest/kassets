@@ -5,13 +5,13 @@
 //! before it are put back. A machine that stops in the middle leaves each file whole, the one of
 //! before or the new one.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
 use tempfile::TempPath;
 
-use crate::{project, trials};
+use crate::{own_file, project};
 
 /// A file as it is before, and as it is after. None is without a file.
 #[derive(Clone, Debug)]
@@ -54,7 +54,7 @@ impl Step {
 
     /// A date says less than what the file holds. A link is not what was read.
     fn is_as_read(&self) -> Result<(), Why> {
-        let is_same = !self.path.is_symlink() && trials::bytes_of(&self.path)? == self.before;
+        let is_same = !self.path.is_symlink() && holds(&self.path, self.before.as_deref())?;
         is_same.then_some(()).ok_or(Why::Changed)
     }
 
@@ -83,13 +83,35 @@ impl Step {
     }
 }
 
+/// Whether a file holds these bytes, or is not there when it is None. No more is read than it takes to
+/// know it: a model that was exported may be large.
+fn holds(path: &Path, bytes: Option<&[u8]>) -> io::Result<bool> {
+    // Before it is opened: a pipe would wait for ever.
+    match fs::metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(bytes.is_none()),
+        Err(error) => return Err(error),
+        Ok(known) if !known.is_file() => {
+            let what = format!("{} is not a file", path.display());
+            return Err(own_file::invalid(what));
+        }
+        Ok(_) => {}
+    }
+    let Some(bytes) = bytes else {
+        return Ok(false);
+    };
+    let mut there = Vec::new();
+    let most = bytes.len() as u64 + 1;
+    File::open(path)?.take(most).read_to_end(&mut there)?;
+    Ok(there == bytes)
+}
+
 /// Does all the steps, or none of them.
 pub fn all(steps: &[Step]) -> Result<(), Stopped> {
     all_with(steps, |_| {})
 }
 
 /// `meanwhile` is what happens just before a file takes its place: nothing, but for a test.
-fn all_with(steps: &[Step], mut meanwhile: impl FnMut(&Path)) -> Result<(), Stopped> {
+pub(crate) fn all_with(steps: &[Step], mut meanwhile: impl FnMut(&Path)) -> Result<(), Stopped> {
     let stopped = |step: &Step, why| Stopped {
         path: step.path.clone(),
         why,

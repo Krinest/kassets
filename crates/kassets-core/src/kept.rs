@@ -9,7 +9,7 @@ use std::fmt;
 use std::fs::{self, File, Permissions};
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Read as _};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use deunicode::deunicode;
 use unicode_normalization::UnicodeNormalization;
@@ -192,6 +192,18 @@ impl Files {
         Err(io::Error::from(io::ErrorKind::AlreadyExists).into())
     }
 
+    /// A name that no file has, as [`Self::add`] makes it, for one that is written with others.
+    pub fn free(&self, name: &str) -> Result<String, KeptError> {
+        let slug = slug(name, self.by_default);
+        for _ in 0..TRIES {
+            let file = format!("{slug}-{}", drawn());
+            if fs::symlink_metadata(self.path_of(&file)?).is_err() {
+                return Ok(file);
+            }
+        }
+        Err(io::Error::from(io::ErrorKind::AlreadyExists).into())
+    }
+
     /// Writes over a file that is still as it was read. `meanwhile` is what happens just before:
     /// nothing, but for a test.
     pub fn replace(
@@ -240,6 +252,22 @@ impl Files {
             Err(error) => Err(error.error.into()),
         }
     }
+}
+
+/// A path that a file says, from the root of the project and with `/` between the folders. None when it
+/// may leave it.
+pub(crate) fn inside(written: &str) -> Option<String> {
+    let steps = Path::new(written).components().map(|step| match step {
+        Component::Normal(name) => name.to_str(),
+        _ => None,
+    });
+    let steps: Option<Vec<&str>> = steps.collect();
+    steps.filter(|it| !it.is_empty()).map(|it| it.join("/"))
+}
+
+/// The path of a file of the project, as [`inside`] gives it.
+pub(crate) fn path_in(root: &Path, path: &Path) -> Option<String> {
+    inside(path.strip_prefix(root).ok()?.to_str()?)
 }
 
 /// One of the folders where Kassets writes, if it is there. One that a link leads to is refused: it

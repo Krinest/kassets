@@ -4,9 +4,10 @@ This is a design. Of it, the [functions](#the-functions), which [give a model](#
 [writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes) and [the list of the trusted
 projects](#the-list-of-the-trusted-projects) are built. So are [the settings in a variant and in a
 trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka inspect`, `render`,
-`validate` and `trust`. [The window shows such a model](window.md#a-model-made-by-a-script), as its script is
-written, and [its text](window.md#the-script-beside-its-model), which is only read: its settings are not there
-yet. The rest of the window is in [its mockup](mockups/scripts/README.md), which runs the scripts of this page.
+`validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window shows such
+a model](window.md#a-model-made-by-a-script), as its script is written, and [its
+text](window.md#the-script-beside-its-model), which is only read: its settings are not there yet. The rest of the
+window is in [its mockup](mockups/scripts/README.md), which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
 is what it gives. A GLB or an FBX is what it exports: a consequence, linked to it, never the subject. A
@@ -105,7 +106,7 @@ picture that is not there is an error, on the line of its material, with the nam
 
 ### An export, and what it was made from
 
-Each export has a file of its own, as a variant has. Two people who each export write two files.
+Each export has a file of its own, as a variant has: its record. Two people who each export write two files.
 
 ```toml
 version = 1
@@ -115,26 +116,55 @@ variant = "meeting-room-4k2p"
 detail = "fine"
 made = "5b1e…"
 content = "c07a…"
+size = 48212
+sources = [
+  "furniture/caster.luau",
+  "furniture/chair.luau",
+  "furniture/textures/fabric_basecolor.png",
+]
+
+[settings]
+width = 0.62
 ```
 
 | Key | Value |
 |---|---|
 | `file` | Where it was written, from the root of the project. The format is its extension |
-| `script`, `variant` | What it was made from. Without `variant`, the model as written |
-| `[settings]` | Those given on the command line, when there are |
+| `script`, `variant` | What it was made from. A variant is said by its file, without `.toml`. Without `variant`, the model as written |
+| `[settings]` | Those given on the command line, when there are, as [a variant says them](#the-settings-in-a-file) |
 | `detail` | `fine` or `light` |
-| `made` | A number made from all that went in: the scripts, the textures, the settings and the changes of the variant, the detail, and the version of the shapes of Kassets |
+| `made` | A number made from all that went in: the scripts, the textures, the settings and the changes of the variant, the detail, and the version of the shapes of Kassets and of its writing |
 | `content` | The SHA-256 of the written file, to find it once it was moved |
+| `size` | The bytes of that file: only those of this size are read to find it |
+| `sources` | The files that went in, by path: the scripts, their textures, and those of the project that the variant puts on. One that the script looked for and did not find is there too |
+
+What Kassets does not know in a record stays when it is written again, and so do the comments. One of a
+later `version` is not read, and not touched.
 
 - **It is out of date when `made` is no longer the same.** Only what is saved and kept counts: a text that
   is being written changes no export. Dates are not looked at, as Git does not keep them.
+- **No script is run to know it**: `sources` says what to read again. A file that comes later and that the script
+  never looked for went in nothing.
+- `made` is the same on another machine: it holds no whole path. The name of a variant does not count, only
+  what it changes. When Git changes the ends of the lines of a script on another system, it is another file, and
+  its exports are out of date there: `*.luau text eol=lf` in `.gitattributes` avoids it.
+- Two things are not seen: a texture of a variant that is out of the project, which is said when it is
+  exported, and a link of the project that now leads to another file.
 - **It is never written again by itself.** It is said, and one click or `ka export --all` does it.
 - **Nothing of the project is written in the exported file**, only that Kassets wrote it. glTF has a place for it (`extras`), and FBX too. But it is
   lost by the next tool that writes the file, and a file that is given away would tell the paths of a
   project.
 - An export is under its script, not in `All`: the same chair would be there three times. Its file without
   its record is a file as another.
-- By default it is beside the script: `chair.glb`, `chair-meeting-room-light.glb`.
+- By default it is beside the script: `chair.glb`, `chair-meeting-room-light.glb`. Its name does not say the settings
+  of `--set`: an export with others is not written over without `--to`.
+- **Only the export of the same script and variant is written over**, and only while its file is the one that was
+  written. The model of somebody, the export of another variant, or a file that was changed since are left, and
+  it is said. So is a name that only differs from another by its case.
+- **The file is written, then its record**: both, or none. When the second cannot be, the file of before comes back. A
+  machine that stops between the two leaves a record that says another content: exporting the same again mends it.
+- One that was moved is found by its `content`, and its record follows it with `--all`. When several files hold it,
+  or none does, it is said and nothing is guessed.
 - `ka export --to` can write out of the project. It then leaves no record, as the path would be the one of
   a machine: nothing says that such a file is out of date.
 
@@ -324,7 +354,7 @@ once every link is followed, to the letter.
 |---|---|
 | A link to a trusted project | The same project |
 | A folder of a trusted project | The same project, whatever was put there, a clone of another repository too |
-| That folder, opened, when it has a `kassets.toml`, a `kassets/variants/`, a `kassets/views/` or a `.git` of its own | Another project: it is asked |
+| That folder, opened, when it has a `kassets.toml`, a `kassets/variants/`, a `kassets/views/`, a `kassets/exports/` or a `.git` of its own | Another project: it is asked |
 | The folder around a trusted project | Another project. When something of Kassets comes there, it becomes the root, and it is asked |
 | A project that was moved | Asked again |
 | **Another folder that comes at the same path** | **Trusted.** What a project holds changes all the time, and nothing in it says that it is still the same one. `ka trust --remove` works on a folder that is gone |
@@ -510,14 +540,14 @@ beside its model](window.md#the-script-beside-its-model), to be read. In short, 
 | `ka render <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file |
 | `ka validate <script or folder> [--trust]` | Runs it as written, then each setting at its limits, each choice and each switch, one at a time |
 | `ka export <script> [--to <file>] [--set …] [--variant …] [--detail …]` | Writes the file and its record |
-| `ka export --all [--check]` | Writes again those that are out of date. `--check` only says them, with the code 1 |
+| `ka export --all [--check \| --trust]` | Writes again those that are out of date. `--check` only says them, with the code 1 |
 | `ka trust [<folder>] [--remove]` | [See above](#when-it-runs) |
 
 `ka api` comes from one table in the code. The functions, their check, the text, the JSON and the types are
 made from it, so none can say something else.
 
-`inspect`, `render`, `validate` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole. `inspect` does not
-say the exports yet, as there are none.
+`inspect`, `render`, `validate`, `export` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole. `inspect`
+does not say the exports yet.
 
 **From nothing to a chair**, for an agent who never saw Kassets:
 
@@ -553,8 +583,8 @@ best, so it does not wait for the rest.
 
 **The writing of a GLB is there**: `kassets_core::glb::write` takes any model, says what the file does not hold
 as the model does, and does not replace a file that Kassets did not write. `kassets_core::export::as_seen` puts
-the changes of a variant or a trial on the model before: see [below](#a-model-with-its-changes). What is missing
-is the command, the record and the button.
+the changes of a variant or a trial on the model before: see [below](#a-model-with-its-changes). So is
+[the command](cli.md#export), with the pictures inside the file. What is missing is the button, and FBX.
 
 | | GLB | FBX |
 |---|---|---|
