@@ -6,6 +6,7 @@ mod search;
 mod size;
 mod update;
 mod validate;
+mod variants;
 mod window;
 
 use std::ffi::OsString;

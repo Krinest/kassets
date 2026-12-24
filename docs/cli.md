@@ -14,7 +14,7 @@ ka categories reset <category> | --all
 ka size [--folder <path>] [--json]
 ka size set <model or folder>... --factor <n> | --width | --depth | --height <length>
 ka size reset <model or folder>...
-ka render <model> [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>] [--trial]
+ka render <model> [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>] [--variant <name or file>] [--trial]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
 ka --version
 ```
@@ -61,6 +61,13 @@ A list stops after 40 rows and says how many more there are.
 When the project [corrects the size](kassets-toml.md#scale) of the model, the size is the corrected one,
 and the factor is said with the line of `kassets.toml` it comes from. The project is found from the opened
 folder up. So do `validate` and `render`.
+
+The [variants](variants.md) of the model are listed last, by name: the file of each, how many places it
+changes, how many parts it says that the model does not have any more, and whether a trial is
+[kept](changes.md#where-a-trial-is-kept) on it. Each of those parts is under it, with the part that may
+be it when one is likely. A model without a variant has no line. The project is found from the opened
+folder up. A file of variant that is not understood is a warning, whatever model it is for, and does not
+stop the rest.
 
 ## `validate`
 
@@ -166,7 +173,8 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--view <name>` | `three-quarters` (default), `front`, `back`, `left`, `right`, `top`: the whole model from that side. `eye-level`: from the eyes of someone |
 | `--eye-height <m>`, `--distance <m>`, `--fov <degrees>` | With `--view eye-level`: the eyes above the ground (1.6), the model that far on the ground (3), the field of view from bottom to top (60) |
 | `--camera <json or file>` | The exact camera, instead of `--view`: the `camera` object that `--json` gives, or a file that holds it |
-| `--trial` | With the changes tried on the model in the window, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
+| `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
+| `--trial` | With the changes tried on the model in the window, or on the variant with `--variant`, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
 | `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close |
 | `--grid` | Lines on the ground every 10 cm |
@@ -181,6 +189,26 @@ it: both are said.
 
 The eyes of `eye-level` are turned as `three-quarters`. The `camera` of `--json`, given back to `--camera` with
 the same other options, gives the same bytes on the same adapter.
+
+### A variant
+
+`--variant` draws the model as the window shows the variant: the same textures, tints and layers. It takes
+a name or a file, and only a variant of this model:
+
+- **What ends with `.toml` and is a file of one** is that file, and nothing else.
+- Otherwise it is compared with the names, and with the files without their `.toml`. A name is taken as
+  it is written: spaces around it do not count, and `é` is the same however it is stored.
+
+When it is two variants, two of one name or a name that is the file of another, the command is wrong:
+the message gives `--variant <file>.toml` for each, to be copied. When it is none, the message says some
+of those that the model has.
+
+A part that a variant says and that the model does not have any more is a finding of the drawing,
+`part_gone`, with the part that may be it when one is likely. The picture is made all the same.
+
+With `--trial`, what is drawn is the trial of this variant, and never the one of the model. Without one,
+the variant is drawn and a warning says it. So does one when the variant was changed by something else
+since the trial began.
 
 ## `update`
 
@@ -246,7 +274,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `render`: `not_understood`, about the file of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `message` | A sentence |
@@ -273,6 +301,14 @@ texture coordinates to put it with), `too_small` (the longest side is under 1 cm
 1 km), `not_corrected` (the size is the one the file says: `kassets.toml` is not understood, or its factor
 is too large for the model), `animation_only` (the file holds an animation and no mesh) and
 `nothing_shown` (no triangle, for another reason).
+
+`inspect` also has:
+
+| Field | |
+|---|---|
+| `variants` | By name: `name`, `file` (as `--variant` takes it), `changes` (how many places), `lost` and `has_trial`. Empty without any |
+| `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
+| `unread_variants` | The files of variants that are not understood, for any model: `file` (from the root of the project) and `message` |
 
 ### `validate`
 
@@ -329,9 +365,10 @@ After a change, they are what they became, with:
 | `file` | The file written, as it was given, or the name chosen |
 | `width`, `height` | In pixels |
 | `camera` | The camera used: `target` (x, y and z in metres), `yaw` and `pitch` (degrees; yaw 0 is in front, 90 on the side of +X), `distance` (metres), `field_of_view` (degrees, from bottom to top) |
+| `variant` | The one that was drawn: `name` and `file`. `null` without `--variant` |
 | `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
 | `findings` | Those of the model, as for `inspect` |
-| `drawing_findings` | What could not be drawn as the model says, in the same form |
+| `drawing_findings` | What could not be drawn as the model says, in the same form. `part_gone`: the variant says a part that the model does not have |
 
 ### `update`
 

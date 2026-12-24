@@ -1,6 +1,5 @@
 //! `ka render`: a picture of a model, without a window.
 
-use std::env;
 use std::fs::{self, File, Permissions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -11,8 +10,8 @@ use kassets_core::changes::{Looks, MOST_LAYERS, Places, TextureFile};
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
-use kassets_core::trials::Trials;
-use kassets_core::{Finding, FindingKind, Folder, Limits, Model, state};
+use kassets_core::variants::Variant;
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model};
 use kassets_render::{
     Background, COLOR_FORMAT, Camera, Driver, Error, EyeLevel, Filter, Gpu, LONGEST_SIDE, Light,
     Prepared, Renderer, Request, SIDE, View, Viewpoint, Wardrobe,
@@ -21,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::inspect::{counted, open, read};
 use crate::output::{self, Code, Failure, shown};
+use crate::variants;
 
 /// Larger than this, a file is not the description of a camera.
 const LARGEST_CAMERA: u64 = 64 * 1024;
@@ -58,7 +58,10 @@ pub struct Options {
     /// The exact camera: the `camera` that `--json` gives, or a file that holds it
     #[arg(long, value_name = "JSON OR FILE")]
     camera: Option<String>,
-    /// With the changes that are kept of the model: those tried in the window
+    /// With a variant of the model, by its name or by its file
+    #[arg(long, value_name = "NAME OR FILE", allow_hyphen_values = true)]
+    variant: Option<String>,
+    /// With the changes tried in the window on the model, or on the variant
     #[arg(long)]
     trial: bool,
     /// [default: studio]
@@ -168,11 +171,20 @@ struct Report {
     width: u32,
     height: u32,
     camera: CameraValues,
+    /// The one that was drawn.
+    variant: Option<Named>,
     adapter: Adapter,
     /// Those of the model, as `inspect` says them.
     findings: Vec<Finding>,
     /// What could not be drawn as the model says.
     drawing_findings: Vec<Finding>,
+}
+
+#[derive(Serialize)]
+struct Named {
+    name: String,
+    /// The name of its file, as `--variant` takes it.
+    file: String,
 }
 
 #[derive(Serialize)]
@@ -200,6 +212,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let limits = Limits::default();
     let (reading, _) = read(&folder, model, &real, &limits)?;
     let findings = Facts::of(model, &reading, &folder)?.findings;
+    let variant = options.variant.as_deref();
+    let variant = variant
+        .map(|given| variants::named(&folder, model, &real, given))
+        .transpose()?;
     if let Destination::File(path) = &destination {
         never_a_source(path, &real, &reading.model)?;
     }
@@ -226,16 +242,25 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     }
     request.grid = options.grid;
 
-    let looks = options
-        .trial
-        .then(|| tried(&folder, model, &real, &reading.model, &destination))
+    let changed = (options.trial || variant.is_some())
+        .then(|| {
+            let asked = Asked {
+                folder: &folder,
+                given: model,
+                real: &real,
+                variant: variant.as_ref(),
+                trial: options.trial,
+            };
+            changed(&asked, &reading.model, &destination)
+        })
         .transpose()?;
     let (gpu, driver) = device(options.driver)?;
     let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).map_err(not_drawn)?;
     let mut scene = renderer.upload(&prepared).map_err(not_drawn)?;
     let mut drawing_findings = prepared.findings.clone();
     drawing_findings.extend(scene.findings.iter().cloned());
-    if let Some(looks) = &looks {
+    if let Some((looks, gone)) = &changed {
+        drawing_findings.extend(gone.iter().cloned());
         let wardrobe = Wardrobe::new(&renderer.uploader(), limits, 0, || {});
         let wardrobe = wardrobe.map_err(|error| {
             let what = format!("the textures cannot be read: {error}");
@@ -274,6 +299,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         width,
         height,
         camera: camera.into(),
+        variant: variant.map(|variant| Named {
+            file: format!("{}.toml", variant.file),
+            name: variant.name,
+        }),
         adapter: Adapter {
             driver,
             version: format!("{} {}", gpu.adapter.driver, gpu.adapter.driver_info),
@@ -290,34 +319,68 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     })
 }
 
-/// The model with its trial. What is not right in it is said, and the rest is drawn.
-fn tried(
-    folder: &Folder,
-    given: &Path,
-    real: &Path,
+/// What is asked to be seen on the model.
+struct Asked<'a> {
+    folder: &'a Folder,
+    /// The model, as it was given.
+    given: &'a Path,
+    real: &'a Path,
+    variant: Option<&'a Variant>,
+    trial: bool,
+}
+
+/// The model with a variant, a trial, or the trial of a variant, and the parts of a variant that
+/// it does not have. What is not right in them is said, and the rest is drawn.
+fn changed(
+    asked: &Asked,
     model: &Model,
     destination: &Destination,
-) -> Result<Looks, Failure> {
-    let state = state::path(
-        env::var_os("XDG_STATE_HOME").as_deref(),
-        env::var_os("HOME").as_deref(),
-    );
-    let state = state.ok_or_else(|| Failure::usage("--trial: neither XDG_STATE_HOME nor HOME"))?;
-    let opened = Trials::beside(&state).open(folder, real);
-    let opened = opened.map_err(|error| Failure::unreadable(given, error.to_string()))?;
+) -> Result<(Looks, Vec<Finding>), Failure> {
+    let Asked {
+        folder,
+        given,
+        real,
+        variant,
+        trial,
+    } = *asked;
     let file = given.to_string_lossy();
-    let warn = |what: &str| output::message_line("warning", Some(&file), Some("trial"), what);
-    if let Some(aside) = &opened.set_aside {
-        let to = aside.file.display();
-        warn(&format!("{}. It is set aside: {to}", aside.why));
-    } else if opened.changes.is_empty() {
-        warn("nothing is changed on this model");
+    let place = if trial { "trial" } else { "variant" };
+    let warn = |what: &str| output::message_line("warning", Some(&file), Some(place), what);
+    for wrong in variant.iter().flat_map(|variant| &variant.wrong) {
+        output::message_line("warning", Some(&file), Some("variant"), &wrong.to_string());
     }
-    for wrong in &opened.wrong {
-        warn(&wrong.to_string());
-    }
+    let changes = if trial {
+        let trials = variants::trials()
+            .ok_or_else(|| Failure::usage("--trial: neither XDG_STATE_HOME nor HOME"))?;
+        let opened = match variant {
+            Some(variant) => trials.open_on(folder, variant),
+            None => trials.open(folder, real),
+        };
+        let opened = opened.map_err(|error| Failure::unreadable(given, error.to_string()))?;
+        if let Some(aside) = &opened.set_aside {
+            let to = aside.file.display();
+            warn(&format!("{}. It is set aside: {to}", aside.why));
+        } else if let Some(variant) = variant {
+            if opened.changes == variant.changes {
+                warn("nothing is tried on this variant");
+            }
+        } else if opened.changes.is_empty() {
+            warn("nothing is changed on this model");
+        }
+        if opened.has_moved {
+            warn("the variant was changed by something else since its trial began");
+        }
+        for wrong in &opened.wrong {
+            warn(&wrong.to_string());
+        }
+        opened.changes
+    } else {
+        variant
+            .map(|variant| variant.changes.clone())
+            .unwrap_or_default()
+    };
     let places = Places::of(model);
-    let looks = places.looks(&opened.changes);
+    let looks = places.looks(&changes);
     if let Destination::File(path) = destination {
         let worn = places.pieces().flat_map(|piece| {
             let look = looks.of(piece);
@@ -327,7 +390,11 @@ fn tried(
         let files = worn.flat_map(|worn| worn.files().values().cloned().collect::<Vec<_>>());
         never_worn(path, folder, files)?;
     }
-    if !looks.waiting().is_empty() {
+    // Those of a variant are said one by one, with what they may be.
+    let mut gone = Vec::new();
+    if variant.is_some() {
+        gone.extend(variants::gone(&places, &changes).into_iter().map(part_gone));
+    } else if !looks.waiting().is_empty() {
         let count = looks.waiting().len();
         warn(&format!(
             "{count} of its changes are for places the model does not have"
@@ -339,7 +406,20 @@ fn tried(
             "{count} of its parts have more than {MOST_LAYERS} layers: the lowest ones are not drawn"
         ));
     }
-    Ok(looks)
+    Ok((looks, gone))
+}
+
+fn part_gone(gone: variants::Gone) -> Finding {
+    let mut what = "the model does not have it any more: what is set on it is not drawn".to_owned();
+    if let Some(likely) = &gone.likely {
+        what.push_str(&format!(". It may be {}", likely.words()));
+    }
+    Finding {
+        kind: FindingKind::PartGone,
+        place: gone.part.words(),
+        what,
+        count: 1,
+    }
 }
 
 fn viewpoint(options: &Options) -> Result<Viewpoint, Failure> {
