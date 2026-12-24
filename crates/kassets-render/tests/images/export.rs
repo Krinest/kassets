@@ -67,24 +67,35 @@ fn an_exported_chair_looks_like_the_chair_with_its_changes() {
     wooden.pattern = pattern(0.1);
     wooden.metallic = share(0.0);
     changes.put(Target::Material("painted_metal".to_owned()), wooden);
-    // Over the picture of a texture that is worn, with its bumps.
-    let mut padded = texture_of([(Role::Colour, "wood.png"), (Role::Normal, "bumps.png")]);
+    let request = three_quarters(prepared.bounds, 192, 256);
+    let both = |changes: &Changes| {
+        let (wanted, dressed) = closet.draw((&chair, &prepared), changes, &request);
+        assert_eq!(dressed.wrong, []);
+        let (again, lost) = exported(&closet, &chair, changes);
+        assert_eq!(lost, [] as [String; 0]);
+        let found = draw(&prepare(&again), &request);
+        let far = Difference::between(&wanted, &found).unwrap();
+        println!("the exported chair: {far}");
+        (beside(&wanted, &found), far)
+    };
+    // Over the picture of a texture that is worn.
+    let seat = Target::Object("chair/frame/seat".to_owned());
+    let mut padded = texture_of([(Role::Colour, "wood.png")]);
     padded.pattern = pattern(0.05);
     padded.tint = tint([46, 94, 140]);
     padded.roughness = share(0.4);
-    changes.put(Target::Object("chair/frame/seat".to_owned()), padded);
-
-    let request = three_quarters(prepared.bounds, 192, 256);
-    let (wanted, dressed) = closet.draw((&chair, &prepared), &changes, &request);
-    assert_eq!(dressed.wrong, []);
-    let (again, lost) = exported(&closet, &chair, &changes);
-    assert_eq!(lost, [] as [String; 0]);
-    let found = draw(&prepare(&again), &request);
-    let far = Difference::between(&wanted, &found).unwrap();
-    println!("the exported chair: {far}");
+    changes.put(seat.clone(), padded.clone());
+    let (_, smooth) = both(&changes);
+    // The same, with bumps. On a cushion that is round, those of a file are turned by the tangents
+    // of its corners, as in every tool, and those that are worn here by each triangle.
+    let bumped = texture_of([(Role::Colour, "wood.png"), (Role::Normal, "bumps.png")]);
+    padded.texture = bumped.texture;
+    changes.put(seat, padded);
+    let (pictures, bumped) = both(&changes);
     // On the left what the window shows, on the right the file.
-    compare::assert_looks_like_the_kept("exported", &beside(&wanted, &found));
-    assert!(far.is_tolerated(), "{far}");
+    compare::assert_looks_like_the_kept("exported", &pictures);
+    assert!(smooth.is_tolerated(), "{smooth}");
+    assert!(bumped.largest <= 8, "{bumped}");
 }
 
 /// What lays a texture otherwise, or holds it otherwise: each beside what is exported of it.
@@ -97,6 +108,8 @@ fn small_exports_look_like_their_changes() {
     ];
     let closet = Closet::new(files);
     let shape = || block(Vec3::new(-0.2, 0.0, -0.3), Vec3::new(0.4, 0.5, 0.3));
+    // The coordinates of its sides are not stretched: see `docs/scripts.md`, on bumps.
+    let even = || block(Vec3::new(-0.2, 0.0, -0.2), Vec3::new(0.2, 0.4, 0.2));
     let bare = || Surface {
         uv_sets: Vec::new(),
         ..shape()
@@ -183,7 +196,7 @@ fn small_exports_look_like_their_changes() {
         ),
         (
             "both, turned",
-            shape(),
+            even(),
             pictured(turned),
             upright,
             both(pattern(0.3)),

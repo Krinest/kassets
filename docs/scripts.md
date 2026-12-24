@@ -486,6 +486,10 @@ What a file cannot hold is said, each in a sentence:
 | A texture with a length of its own on a material with holes | It is laid as the holes: the two are one picture |
 | A roughness that is worn over a metal laid another way, or the contrary | The mean of the one of the model, unless it is the same everywhere |
 
+Bumps are lit a little apart in two places. A file turns them by the tangents of the corners, as every tool
+does, and Kassets turns those of a texture that is worn by the coordinates of each triangle: the two differ on
+a round shape with few triangles, and where the coordinates are slanted.
+
 ### What an FBX asks
 
 Its format is not published. It is known from [what Blender's authors
