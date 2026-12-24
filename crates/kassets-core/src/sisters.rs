@@ -7,6 +7,7 @@
 use std::collections::btree_map;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsString;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::folder::listing_of;
@@ -48,6 +49,60 @@ pub struct Group<'a> {
     pub files: Vec<&'a Path>,
 }
 
+/// What is chosen at once: a colour, with the files that go with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Set {
+    /// The one of its colour.
+    pub file: PathBuf,
+    /// The name of that file, without the word that says it is a colour.
+    pub name: String,
+    /// Each with what it is for, the colour included.
+    pub files: BTreeMap<Role, PathBuf>,
+}
+
+impl Set {
+    fn of(file: &Path, files: BTreeMap<Role, PathBuf>) -> Option<Self> {
+        let is_its_colour = files
+            .get(&Role::Colour)
+            .is_some_and(|colour| colour == file);
+        is_its_colour.then(|| Self {
+            file: file.to_owned(),
+            name: name_of(file),
+            files,
+        })
+    }
+}
+
+/// The name of a texture, from the file of its colour.
+pub fn name_of(file: &Path) -> String {
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+    let name = file.file_name().and_then(|name| name.to_str());
+    let told = name.and_then(Told::of);
+    let Some(told) = told.filter(|told| told.role == Some(Role::Colour)) else {
+        return stem.into_owned();
+    };
+    // Where each word is, as it is written.
+    let mut words: Vec<Range<usize>> = Vec::new();
+    let mut is_in_word = false;
+    for (at, c) in stem.char_indices() {
+        let end = at + c.len_utf8();
+        match (is_separator(c), is_in_word) {
+            (false, true) => words.last_mut().expect("it has begun").end = end,
+            (false, false) => words.push(at..end),
+            _ => {}
+        }
+        is_in_word = !is_separator(c);
+    }
+    let Some(said) = words.get(told.at) else {
+        return stem.into_owned();
+    };
+    let (Some(first), Some(last)) = (said.first(), said.last()) else {
+        return stem.into_owned();
+    };
+    let before = stem[..first.start].trim_end_matches(is_separator);
+    format!("{before}{}", &stem[last.end..])
+}
+
 struct Named {
     path: PathBuf,
     told: Option<Told>,
@@ -60,6 +115,8 @@ struct Told {
     thing: String,
     /// None for what is known and not read.
     role: Option<Role>,
+    /// Which words of the name say the role.
+    at: Range<usize>,
     /// The word for the role, when it could be a part of the name.
     doubtful: Option<&'static str>,
     /// `red`, `02`, `var1`: the word after the role.
@@ -131,6 +188,39 @@ impl Textures {
         let folder = file.parent().and_then(|folder| self.folders.get(folder));
         let beside: Vec<&Named> = folder.into_iter().flat_map(BTreeMap::values).collect();
         together(file, &beside)
+    }
+
+    /// All that can be chosen, by folder, then by name. What is no colour is only there with the
+    /// colour it goes with: a normal map alone is not one.
+    pub fn sets(&self) -> Vec<Set> {
+        let mut sets = Vec::new();
+        for files in self.folders.values() {
+            let mut by_thing: BTreeMap<&str, Vec<&Named>> = BTreeMap::new();
+            for named in files.values() {
+                if let Some(told) = &named.told {
+                    by_thing.entry(&told.thing).or_default().push(named);
+                }
+            }
+            for named in files.values() {
+                // Of a folder of thousands, only these have something to say of it.
+                let beside: Vec<&Named> = match &named.told {
+                    Some(told) => {
+                        let thing = told.thing.as_str();
+                        // The letter after `_`: all that begins with the name and `_` is before.
+                        let (first, end) = (format!("{thing}_"), format!("{thing}`"));
+                        let longer = by_thing.range(first.as_str()..end.as_str());
+                        let own = by_thing.get(thing).into_iter();
+                        own.chain(longer.map(|(_, all)| all))
+                            .flatten()
+                            .copied()
+                            .collect()
+                    }
+                    None => Vec::new(),
+                };
+                sets.extend(Set::of(&named.path, together(&named.path, &beside)));
+            }
+        }
+        sets
     }
 }
 
@@ -264,13 +354,16 @@ impl Told {
         if variant.is_some_and(|word| !is_variant(word, role)) {
             return None;
         }
-        let (thing, end) = words.split_at(words.len() - length);
+        // Only the end was taken away: they are counted from the start of the name.
+        let at = words.len() - length..words.len();
+        let (thing, end) = words.split_at(at.start);
         let thing = without_marks(thing, &mut sizes).join("_");
         let doubtful = DOUBTFUL.into_iter().find(|word| end == [*word]);
         sizes.sort_unstable();
         (!thing.is_empty()).then_some(Self {
             thing,
             role,
+            at,
             doubtful,
             variant: variant.map(str::to_owned),
             sizes,

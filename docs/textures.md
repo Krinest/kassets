@@ -92,6 +92,9 @@ is chosen.
 
 For a file from elsewhere on the disk, the names beside it are read, and nothing else.
 
+In the window, those that go together are one texture, known by its colour and named as it is without
+the word for it: `old_planks`. A file that is no colour and has none is not proposed there.
+
 ## Files that Git LFS did not download
 
 A picture that is only the pointer of Git LFS is reported as missing, with the command to run

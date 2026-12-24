@@ -38,7 +38,14 @@ gpui_kit::assets::icon_assets!(
         EyeOff,
         CornerLeftUp,
         Star,
-        StarFill
+        StarFill,
+        RotateCcwClock,
+        Redo2,
+        RotateCcw,
+        Undo2,
+        ArrowLeft,
+        ChevronRight,
+        Image
     ]
 );
 
@@ -59,6 +66,11 @@ pub struct Folded {
 }
 
 impl Folded {
+    /// Whether a button more has to be small.
+    pub fn has_no_room(self) -> bool {
+        self.views
+    }
+
     /// In a view of this width.
     pub fn of(width: f32) -> Self {
         Self {
@@ -175,7 +187,7 @@ pub fn bar(
     view: &Entity<ModelView>,
     (tab, pose): (Id, &Pose),
     focus: &FocusHandle,
-    has_model: bool,
+    (has_model, before): (bool, Option<AnyElement>),
     folded: Folded,
     window: &mut Window,
     cx: &mut App,
@@ -255,6 +267,7 @@ pub fn bar(
         .child(views)
         .child(choice("eye-level", &EYE_CONTROL, is_at_eye_level))
         .child(div().flex_1())
+        .children(before)
         .child(choice("sizes", &SIZES_CONTROL, pose.has_sizes()))
         .child(button("turn-light", "sun", &LIGHT_CONTROL, true))
         // The eyes always look at the middle.

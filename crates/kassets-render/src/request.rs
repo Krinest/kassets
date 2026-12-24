@@ -16,6 +16,9 @@ pub struct Request {
     pub grid: bool,
     /// Something of a known size, with its own shadow. The model is drawn as without it.
     pub beside: Option<Beside>,
+    /// How far to the right the picture is slid, in shares of its height. The camera does not move:
+    /// the same is seen from the same place.
+    pub aside: f32,
     pub width: u32,
     pub height: u32,
 }
@@ -31,6 +34,7 @@ impl Request {
             shadow: true,
             grid: false,
             beside: None,
+            aside: 0.0,
             width,
             height,
         }

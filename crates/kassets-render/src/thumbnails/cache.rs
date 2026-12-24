@@ -22,7 +22,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageEncoder};
 use kassets_core::{Folder, Sources, pictures_named};
 
-use super::{HEIGHT, Reason, Thumbnail, VERSION, WIDTH};
+use super::{HEIGHT, Reason, TEXTURE, Thumbnail, VERSION, WIDTH};
 use crate::{Picture, pixels};
 
 /// Of a JPEG: nothing is seen of the loss at this size.
@@ -45,6 +45,8 @@ pub struct Cache {
     folder: PathBuf,
     limit: u64,
     clock: Box<dyn Fn() -> SystemTime + Send + Sync>,
+    /// The sizes of the pictures that are written there, in pixels.
+    is_right: fn((u32, u32)) -> bool,
     /// The program that runs. A model that could not be shown is tried again by another one, which
     /// may read more.
     program: Stamp,
@@ -237,8 +239,18 @@ impl Cache {
             folder,
             limit,
             clock: Box::new(clock),
+            is_right: |size| size == (WIDTH, HEIGHT),
             program: program.map_or(Stamp::GONE, |program| Stamp::of(&program)),
             held: Mutex::new(None),
+        }
+    }
+
+    /// The same folder, limit and cleaning, for the pictures of textures: they have the shape of
+    /// what they show.
+    pub(super) fn of_textures(self) -> Self {
+        Self {
+            is_right: |(width, height)| width.max(height) <= TEXTURE,
+            ..self
         }
     }
 
@@ -282,7 +294,7 @@ impl Cache {
             Kept::Unshown(thumbnail) if !shown => return Some((version, Some(thumbnail))),
             Kept::Picture(_) if !shown => return Some((version, None)),
             Kept::Unshown(thumbnail) => thumbnail,
-            Kept::Picture(jpeg) => Thumbnail::Picture(Arc::new(decoded(jpeg)?)),
+            Kept::Picture(jpeg) => Thumbnail::Picture(Arc::new(decoded(jpeg, self.is_right)?)),
         };
         let now = (self.clock)();
         let used = about.modified().ok()?;
@@ -592,15 +604,15 @@ fn encoded(picture: &Picture) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-fn decoded(jpeg: &[u8]) -> Option<Picture> {
+fn decoded(jpeg: &[u8], is_right: fn((u32, u32)) -> bool) -> Option<Picture> {
     let header = pixels::header(jpeg, false).ok()?;
     // Known before a pixel is decoded.
-    if (header.width, header.height) != (WIDTH, HEIGHT) {
+    if !is_right((header.width, header.height)) {
         return None;
     }
     Some(Picture {
-        width: WIDTH,
-        height: HEIGHT,
+        width: header.width,
+        height: header.height,
         rgba: pixels::decode(jpeg, &header).ok()?,
     })
 }
