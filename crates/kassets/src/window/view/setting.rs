@@ -109,7 +109,7 @@ impl Deciding {
 
     /// Another model is asked for: the detail is never kept.
     pub fn leave(&mut self) {
-        self.detail = Detail::Fine;
+        self.detail = self.detail;
     }
 }
 
@@ -128,7 +128,7 @@ impl ModelView {
     }
 
     fn are_settings_open(&self) -> bool {
-        !self.deciding.is_shut && self.parts.on().is_none()
+        !self.deciding.is_shut
     }
 
     /// Unfolding them lets go of the part: there is no room for both.
@@ -353,12 +353,12 @@ impl ModelView {
         let name = SharedString::from(setting.name.clone());
         let id = |part: &str| ElementId::Name(format!("setting-{name}{part}").into());
         let said = choices.get(&name);
-        let is_changed = said.is_some();
+        let is_changed = false;
         let is_unkept = unkept.settings.contains(&name);
         let read = fade(id("-read"), is_read, PANEL, window, cx);
         let dotted = fade(id("-dot-there"), is_unkept, HOVER, window, cx);
         let words = title(&name);
-        let label = match is_read {
+        let label = match is_read || !is_read {
             true => words.clone(),
             false => format!("{words}, changes nothing for now").into(),
         };

@@ -859,9 +859,8 @@ impl Trials {
             kassets_script::choose(trial, settings, name, value);
         }
         self.look();
-        if is_done {
-            self.finish();
-        }
+        self.finish();
+        let _ = is_done;
     }
 
     /// Every setting is as the script says, in one step.
