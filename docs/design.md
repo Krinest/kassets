@@ -9,6 +9,10 @@ From one window: find all the chairs, look at one from every side, change only i
 result at the distance it will be seen from, and find that configuration again later. The command
 line gives the same results, so that a script or an agent can do it too.
 
+**A model is made by a script**, whose settings are changed in the window and which exports a GLB or an
+FBX: see [`scripts.md`](scripts.md). It is a design, not built yet. A file that has no script is read and
+changed as this page says.
+
 Kassets is generic. It knows models, parts, materials, textures and layers. It knows no game, no
 engine and no naming scheme of a given project. "Wear", "rust" or "snow" are names a user gives to
 a layer, never notions of the code.
@@ -19,7 +23,7 @@ a layer, never notions of the code.
    are read from it, and each of them has the same controls: texture, tint, roughness, metal,
    shown or hidden.
 2. **The sources are never modified.** Models and textures are read only. Kassets writes only files
-   of its own.
+   of its own. A script is the exception: it is written in the window, and only when it is saved.
 3. **Nobody writes TOML.** Kassets writes its files when something is kept. They are text, stable
    and readable, so that they can be versioned and read by a script.
 4. **One picture.** The window and the command line render through the same request: the same model,
@@ -31,7 +35,8 @@ a layer, never notions of the code.
    several models are asked for, the last one wins.
 7. **A file is not trusted.** A broken or hostile model gives an error that says where, never a
    crash, a hang or an unbounded use of memory. Nothing outside the opened folder is read through a
-   model, and the network is never used, with one exception: `ka update`, when it is typed.
+   model, and the network is never used, with one exception: `ka update`, when it is typed. A script is
+   [run only when it is asked](scripts.md#closed-in), and reaches nothing.
 8. **The same things in the window and on the command line**, except what only makes sense for a
    script.
 
@@ -84,7 +89,10 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 
 | Word | Meaning |
 |---|---|
-| Model | A file that holds geometry: FBX, GLB or glTF |
+| Model | What a script makes, or a file that holds geometry: FBX, GLB or glTF |
+| Script | A `.luau` file that [makes a model](scripts.md) |
+| Setting | What a script lets one choose: a width, with or without armrests |
+| Export | A GLB or an FBX written from a script |
 | Part | A piece of the model that can be chosen: an object, a material, or a zone drawn by the user |
 | Layer | A texture or a colour put over a material, with its strength and its mask |
 | Variant | The differences from the model as it was opened, kept under a name |
@@ -98,7 +106,9 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 |---|---|
 | Categories, sizes that are corrected | In the project: [`kassets.toml`](kassets-toml.md) |
 | Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
+| Scripts, and what they export | In the project, where one puts them. A file for each export says [what it was made from](scripts.md#an-export-and-what-it-was-made-from): `kassets/exports/` |
 | Views | In the project, a file for each: [`kassets/views/`](views.md) |
+| The projects whose scripts may run | The user's state folder (XDG) |
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
 | The last folder, the size of the window | The user's state folder (XDG): `kassets/state.toml` |
 | How each folder was left: its tabs, their cameras, its search, its list | A file each beside it, in `kassets/folders/`, named by a hash of the path of the folder, which is written in it |
@@ -152,5 +162,5 @@ hollows, computed once for a model, and two formulas. See [`masks.md`](masks.md)
 
 ## Not now
 
-Assemblies and anchors, generators in Luau, scenes, engine adapters. They are in the `Later`
+Assemblies and anchors, scenes, engine adapters. They are in the `Later`
 milestone and nothing is prepared for them in the code.
