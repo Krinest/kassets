@@ -185,6 +185,8 @@ fn a_model_that_is_not_cut_does_not_move(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_part_chosen_in_the_list_is_outlined_in_the_view(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_boxes(cx);
+    // The list keeps the height of a row over the controls.
+    cx.simulate_resize(around(1560.0, 440.0));
     press("p", &mut cx);
     let before = screen.picture();
     // It is behind the side of the box that holds it.

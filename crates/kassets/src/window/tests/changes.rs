@@ -65,18 +65,19 @@ fn moved(one: &Picture, other: &Picture) -> Vec<usize> {
 /// The list of a picture as low as these keeps few rows: one that is out of it is clicked in a
 /// higher window, which then takes its size back.
 fn click_row(row: usize, cx: &mut VisualTestContext) {
-    let is_seen = cx.update(|window, _| {
+    let (is_seen, before) = cx.update(|window, _| {
         let found = window.try_find(("part", row));
-        found.is_some_and(|row| row.visible())
+        let is_seen = found.is_some_and(|row| row.visible());
+        (is_seen, window.viewport_size())
     });
     if !is_seen {
-        cx.simulate_resize(around(1500.0, 700.0));
+        cx.simulate_resize(size(before.width, px(740.0)));
         settle(cx);
     }
     cx.update(|window, cx| window.click(("part", row), cx));
     settle(cx);
     if !is_seen {
-        cx.simulate_resize(around(1500.0, 400.0));
+        cx.simulate_resize(before);
         settle(cx);
     }
 }
@@ -184,6 +185,9 @@ fn several_parts_take_the_same_value(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_hidden_part_is_found_again(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_boxes(cx);
+    // The list keeps the height of a row over the controls.
+    cx.simulate_resize(around(1560.0, 440.0));
+    settle(&mut cx);
     let before = screen.picture();
     click_at(ON_LEFT, Modifiers::none(), &mut cx);
     press("h", &mut cx);

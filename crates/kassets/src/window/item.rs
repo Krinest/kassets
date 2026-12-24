@@ -84,6 +84,8 @@ pub struct Item<'a> {
     pub picture: Option<Shown>,
     /// It is among those chosen.
     pub is_chosen: bool,
+    /// Something is tried on it.
+    pub is_tried: bool,
     /// It is the one that is shown, where the keys are.
     pub is_current: bool,
 }
@@ -127,6 +129,9 @@ impl Item<'_> {
         if self.row.is_favourite {
             said.push_str(", favourite");
         }
+        if self.is_tried {
+            said.push_str(", changes not kept");
+        }
         let element = div()
             .id(SharedString::from(id))
             .role(Role::ListItem)
@@ -162,6 +167,20 @@ impl Item<'_> {
         fade(id, self.row.is_favourite, HOVER, window, cx)
     }
 
+    /// The dot of a model something is tried on, as its tab has it, and how much of it is there.
+    fn dot(&self, id: &str, window: &mut Window, cx: &mut App) -> Option<Div> {
+        let id = SharedString::from(format!("{id}-tried"));
+        let there = fade(id, self.is_tried, HOVER, window, cx);
+        (there > 0.0).then(|| {
+            div()
+                .flex_none()
+                .size(px(6.0))
+                .rounded_full()
+                .bg(palette(cx).text)
+                .opacity(there)
+        })
+    }
+
     fn line(&self, id: &str, window: &mut Window, cx: &mut App) -> AnyElement {
         let colors = palette(cx);
         let size = size(px(ROW_PICTURE.0), px(ROW_PICTURE.1));
@@ -185,6 +204,7 @@ impl Item<'_> {
         });
         let picture = self.place(id, size, px(5.0), false, window, cx);
         let left = if picture.is_some() { 6.0 } else { 10.0 };
+        let dot = self.dot(id, window, cx);
         // The star takes the place of the format.
         let starred = self.starred(id, window, cx);
         let star = (starred > 0.0).then(|| {
@@ -234,6 +254,7 @@ impl Item<'_> {
                     .items_center()
                     .gap(px(8.0))
                     .children(mark)
+                    .children(dot)
                     .child(div().relative().child(format).children(star)),
             )
             .into_any_element()
@@ -443,6 +464,10 @@ impl Item<'_> {
                 .child(icon(glyph).size(px(12.0)).text_color(color))
         };
         let badges = is_tile.then(|| {
+            let dot = self.dot(id, window, cx).map(|dot| {
+                let around = div().size(px(20.0)).rounded_full().bg(colors.card);
+                around.flex().items_center().justify_center().child(dot)
+            });
             let is_incomplete = self.mark == Some(Mark::Incomplete);
             let mark = is_incomplete.then(|| badge(Icon::Warning, colors.wait));
             let starred = self.starred(id, window, cx);
@@ -453,6 +478,7 @@ impl Item<'_> {
                 .right(px(5.0))
                 .flex()
                 .gap(px(4.0))
+                .children(dot)
                 .children(mark)
                 .children((starred > 0.0).then_some(star))
         });

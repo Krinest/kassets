@@ -2,6 +2,7 @@
 
 mod changing;
 mod history;
+mod kept;
 mod panel;
 mod stacking;
 mod texturing;
@@ -11,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::{HOVER, PANEL};
-use gpui_design_system::{fade, keys_held, palette};
+use gpui_design_system::{enter, fade, keys_held, palette, space};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     App, Bounds, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, InteractiveElement,
@@ -39,6 +40,7 @@ use super::trials::Trials;
 use crate::output::message_line;
 use changing::Changing;
 use history::Comparing;
+use kept::{Waits, end_gestures};
 use panel::Panel;
 use stacking::Stacking;
 use texturing::Texturing;
@@ -110,6 +112,7 @@ pub struct ModelView {
     panel: Panel,
     changing: Changing,
     stacking: Stacking,
+    waits: Waits,
     texturing: Texturing,
     /// The model is seen as it was opened, as long as something holds it.
     comparing: Comparing,
@@ -190,6 +193,7 @@ impl ModelView {
             panel: Panel::new(window, cx),
             changing: Changing::new(cx),
             stacking: Stacking::new(cx),
+            waits: Waits::default(),
             texturing: Texturing::new(window, cx),
             comparing: Comparing::new(cx),
             click: None,
@@ -838,6 +842,7 @@ impl Render for ModelView {
             (self.outlined.1, self.pointed.1) = (0.0, 0.0);
         }
         let hidden = self.all_hidden(window, cx);
+        let waits = self.waits(window, cx);
         let panel = self.panel(window, cx);
         let before = self.before_button(window, cx);
         let prepare = {
@@ -856,6 +861,7 @@ impl Render for ModelView {
                 #[cfg(test)]
                 view.update(cx, |this, _| this.said.clone_from(&overlay.said));
                 overlay.paint(bounds, window, cx);
+                end_gestures(view.clone(), window);
                 if is_held {
                     follow_everywhere(view, window);
                 }
@@ -877,6 +883,22 @@ impl Render for ModelView {
             div().absolute().inset_0().opacity(gone).child(gone_card)
         });
         let notice = shown.and_then(|model| model.notice.clone());
+        let notice = notice.map(|notice| {
+            let card = said::notice("notice", &notice, self.is_unfolded, Self::unfold, cx);
+            enter(("notice-of", self.over), 0, card)
+        });
+        let is_said = notice.is_some() || waits.is_some();
+        let notices = is_said.then(|| {
+            div()
+                .absolute()
+                .top(space::MD)
+                .left(space::MD)
+                .flex()
+                .flex_col()
+                .gap(space::SM)
+                .children(notice)
+                .children(waits)
+        });
         let picture = div()
             .relative()
             .flex_1()
@@ -905,10 +927,7 @@ impl Render for ModelView {
                     .child(picture.size_full()),
             )
             .children(self.page.as_ref().map(|page| said::page(page, cx)))
-            .children(notice.map(|notice| {
-                let notice = said::notice(self.over, &notice, self.is_unfolded, cx);
-                div().opacity(1.0 - late).child(notice)
-            }))
+            .children(notices.map(|notices| div().opacity(1.0 - late).child(notices)))
             .children(gone)
             .children(hidden)
             .children((said > 0.0).then(|| {

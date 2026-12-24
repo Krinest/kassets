@@ -220,6 +220,9 @@ A model has one tab: opened again, that one is shown. Closing the tab that is sh
 one shown before it. The keyboard goes with it, to the list or to the picture, and stays on the row
 of the tabs when it is there.
 
+A model gets a tab by its first change too, and its tab then has a dot: see
+[what is tried is kept](#what-is-tried-is-kept).
+
 Each tab keeps its camera, its light, its sizes and its eye level. The three numbers of the eyes are
 of the tab too: they are where its camera is, which nothing done in another tab moves. A new tab
 starts with those of the library.
@@ -245,6 +248,8 @@ A folder that is opened again is as it was left, at the next start of the window
 A category that is not there any more is `All`.
 
 The window has the size it had. Its place on the screen is for the desktop to say.
+
+What was tried on its models comes back too: see [what is tried is kept](#what-is-tried-is-kept).
 
 Nothing moves at the start, and nothing is asked. The list is there first, and of the models only the
 one that is shown is read. A tab whose file is gone stays, and says it. The list goes back to its
@@ -405,7 +410,7 @@ A new layer is over the others, at half its strength, and changes nothing until 
 or a colour. Its name is asked for as it comes. Without one it is called `Layer 1`, or the first number
 that is free. A name that is emptied stays what it was.
 
-**What a layer does not say is what is under it**: `as below` stands in place of the value, and the
+**What a layer does not say is what is under it**: `below` stands in place of the value, and the
 arrow at the end of a line leaves the setting to what is under it again. The first texture of the
 page, `No texture`, does the same.
 
@@ -482,8 +487,39 @@ everywhere goes back alone. Its place is kept without it, so nothing moves when 
 is seen again as long as it is held, without the outline, and with no fade between the two. It lets go
 when the window loses the focus or another model is shown.
 
-What is changed stays with its model as long as the folder is open: another model can be looked at
-meanwhile. When the file is saved by another tool, each change finds its part by its names.
+## What is tried is kept
+
+A trial belongs to its model, not to a tab nor to the window. It is written on the disk a moment after
+each gesture, [in a file of its own](changes.md#where-a-trial-is-kept), and it is there again with its
+model: in another tab, after another folder, at the next start, and after a crash. Quitting asks
+nothing. A model waits two seconds at most for its trial, which is put on it later if it comes
+later. Its history is not written: at the next start, or once another folder was opened, there is
+nothing to undo, and `All as opened` takes everything back.
+
+**The first change gives the model a tab**, behind what is looked at. A dot in the place of its cross
+says that something is not kept, and the cross is there again under the pointer or the keyboard. The
+same dot is on the model in the list and in the grid.
+
+**Closing that tab asks**, whichever way it is closed, with a picture of the model as it is now:
+
+| | What it does |
+|---|---|
+| `Close and leave it`, or Enter | The tab goes, the trial stays with the model |
+| `Cancel`, or Escape | Nothing |
+| `Throw away` | The trial goes too, for good |
+
+**A file saved by another tool** takes its trial back: each change finds its part by its names. Those
+of a part that is not in the file any more are not lost. They are said over the picture, in a line
+that unfolds on their places and what was changed there, and they come back with the part. A model
+that is renamed or moved does not find its trial again; the file of the trial stays.
+
+**What cannot be written is said once**, and stops nothing: the trial goes on in the window, and each
+change tries again, as the end of the window does, which waits two seconds for the disk at most. What
+is not understood in the file of a trial is said too.
+
+**Two windows on one folder** do not cover each other. When the other one has changed the trial of the
+same model, this one says it and writes nothing of it until one of the two is chosen: `Keep this one`
+or `Take the other`. Without an answer, the one on the disk stays.
 
 ## Eye level
 

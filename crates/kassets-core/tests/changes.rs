@@ -1291,6 +1291,32 @@ fn layers_are_added_named_carried_hidden_and_removed() {
 }
 
 #[test]
+fn a_piece_is_as_opened_when_nothing_is_said_of_it() {
+    let places = Places::of(&chair());
+    let is_as_opened = |trial: &Trial, part, of| {
+        let looks = places.looks(trial.changes());
+        looks.is_as_opened(piece(part, of))
+    };
+    let mut trial = Trial::default();
+    assert!(is_as_opened(&trial, LEG, METAL));
+    trial.set(&places, &[material("Metal")], &tint([10, 20, 30]));
+    assert!(!is_as_opened(&trial, LEG, METAL));
+    assert!(is_as_opened(&trial, CHAIR, WOOD));
+    assert!(trial.undo());
+    assert!(is_as_opened(&trial, LEG, METAL));
+
+    // A layer counts before it changes anything, and hidden too.
+    let on = [object("chair")];
+    let id = trial.add_layer(&places, &on, "Dust").unwrap();
+    assert!(!is_as_opened(&trial, LEG, METAL));
+    assert!(is_as_opened(&trial, LAMP, METAL));
+    trial.change_layer(&places, &on, id, &LayerChange::Hidden(true));
+    assert!(!is_as_opened(&trial, LEG, METAL));
+    trial.remove_layer(&places, &on, id);
+    assert!(is_as_opened(&trial, LEG, METAL));
+}
+
+#[test]
 fn the_layers_of_every_place_add_up_in_order() {
     let places = Places::of(&chair());
     let mut trial = Trial::default();

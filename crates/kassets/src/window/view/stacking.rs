@@ -11,9 +11,9 @@ use gpui_design_system::{
     TreeRow, fade, palette,
 };
 use gpui_kit::{
-    AnyElement, App, Context, DispatchPhase, Div, ElementId, FocusHandle, InteractiveElement,
-    IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseUpEvent, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, Task, Window, canvas, div, px,
+    AnyElement, App, Context, Div, ElementId, FocusHandle, InteractiveElement, IntoElement,
+    KeyDownEvent, Modifiers, MouseButton, ParentElement, SharedString, StatefulInteractiveElement,
+    Styled, Task, Window, div, px,
 };
 use kassets_core::changes::{LayerId, MOST_LAYERS, Target};
 
@@ -388,7 +388,6 @@ impl ModelView {
             .pb(px(8.0))
             .child(self.stack_head(window, cx))
             .child(rows)
-            .child(end_of_drag(cx))
     }
 
     /// What adds a layer, and what the rows do not say.
@@ -563,7 +562,7 @@ impl ModelView {
     }
 
     /// The button came up, wherever it did: the list keeps the keyboard of a drag for itself.
-    fn let_go_of_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn let_go_of_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !mem::take(&mut self.stacking.is_pressed) {
             return;
         }
@@ -612,21 +611,4 @@ fn ringed(
             let frame = div().absolute().inset_0().rounded(radius::ROW);
             frame.border_2().border_color(colors.text.opacity(ring))
         }))
-}
-
-/// Hears the button that comes up anywhere, over what a drag puts on the window too.
-fn end_of_drag(cx: &Context<ModelView>) -> impl IntoElement + use<> {
-    let view = cx.weak_entity();
-    let end = canvas(
-        |_, _, _| {},
-        move |_, (), window, _| {
-            window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture {
-                    // The view may be closed.
-                    let _ = view.update(cx, |view, cx| view.let_go_of_layer(window, cx));
-                }
-            });
-        },
-    );
-    end.absolute().size_0()
 }
