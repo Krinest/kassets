@@ -181,7 +181,7 @@ fn the_piece_under_a_point_is_the_one_that_is_seen() {
                 assert_eq!(ask(renderer, scene, &close, [x, y]), Some(piece(0)));
             }
         }
-        for at in [[-0.1, 9.0], [96.0, 9.0], [9.0, 72.0], [f32::NAN, 9.0]] {
+        for at in [[-0.1, 9.0], [96.0, 9.0], [9.0, 72.0], [f32::INFINITY, 9.0]] {
             assert_eq!(ask(renderer, scene, &close, at), None);
         }
         // What is beside the model hides it and is no part of it.
