@@ -2,44 +2,43 @@
 //! models that were opened from it, each alone in its tab.
 
 mod finding;
+mod listing;
 #[cfg(test)]
 mod tests;
 
 use std::io;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use async_channel::Receiver;
-use gpui_design_system::motion::{HOVER, Motion, PANEL};
+use gpui_design_system::motion::PANEL;
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
-    Button, EmptyState, Icon, ListRow, PulsingLabel, Skeleton, Tabs, Type, fade, icon, meta,
-    palette, presence, pressable, tint, tipped,
+    Button, EmptyState, Icon, PulsingLabel, Skeleton, Split, Tabs, Type, fade, icon, look, palette,
+    presence, pressable, tipped,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, AnyWindowHandle, App, AppContext, ClickEvent, Context, Entity, FocusHandle,
-    FontWeight, InteractiveElement, IntoElement, KeyBinding, ParentElement, PathPromptOptions,
-    Render, Role, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, actions,
-    div, px,
+    AnyElement, AnyWindowHandle, App, AppContext, Context, Entity, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, KeyBinding, ParentElement, PathPromptOptions, Render, Role,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, actions, div, px,
 };
 use kassets_core::folder::Models;
 use kassets_core::{Folder, state};
 use kassets_render::Loader;
 
-use self::finding::{Find, Finding, pieces};
-use super::list::{Asked, LongList, ROW};
+use self::finding::{Find, Finding};
+use self::listing::List;
+use super::item::ROW;
+use super::pictures::Pictures;
 use super::rows::{Mark, Row, Rows};
 use super::said::{self, Model, Page as Said};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::view::{Left, ModelView, Retry};
+use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
 
 actions!(kassets, [OpenFolder, NextTab, PreviousTab, CloseTab]);
-
-/// The width of the column.
-const COLUMN: f32 = 300.0;
 
 /// What is found within this time is shown at once: the list is not sorted again for each folder,
 /// and a small one is there whole.
@@ -57,7 +56,11 @@ pub struct Library {
     /// Around the row of the tabs, which keeps the keyboard once it has it.
     strip: FocusHandle,
     rows: Rows,
-    list: LongList,
+    list: List,
+    /// None when they cannot be made: there is then only the list, without any.
+    pictures: Option<Pictures>,
+    /// How wide the list is.
+    widths: Widths,
     finding: Finding,
     /// How many models there are in the list.
     count: Entity<PulsingLabel>,
@@ -157,6 +160,7 @@ impl Library {
     pub fn new(
         view: Entity<ModelView>,
         loader: Loader,
+        pictures: Option<Pictures>,
         state: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -173,7 +177,9 @@ impl Library {
             tabs: OpenTabs::default(),
             strip: cx.focus_handle(),
             rows: Rows::default(),
-            list: LongList::new("models", "Models", cx),
+            list: List::new(cx),
+            widths: Widths::new(pictures.is_some()),
+            pictures,
             finding: Finding::new(window, cx),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
             is_used: false,
@@ -247,6 +253,9 @@ impl Library {
             _reading: reading,
         });
         self.rows = Rows::default();
+        if let Some(pictures) = &mut self.pictures {
+            pictures.leave();
+        }
         self.finding.leave();
         self.list.back_to_the_top();
         self.is_used = false;
@@ -282,7 +291,12 @@ impl Library {
         let mut found = Vec::new();
         for news in news {
             match news {
-                News::Opened(folder) => open.folder = Some(folder),
+                News::Opened(folder) => {
+                    if let Some(pictures) = &mut self.pictures {
+                        pictures.open(&folder);
+                    }
+                    open.folder = Some(folder);
+                }
                 News::Refused(error) => {
                     // It is the last news: what follows them stops by itself.
                     self.page = Page::Refused(open.path.clone(), error);
@@ -313,14 +327,9 @@ impl Library {
             row.arrived = Some(now);
         }
         let is_used = self.is_used || self.list.scrolled() > 0.0;
-        let first = self.list.first();
-        let in_sight = self.rows.get(first).filter(|_| is_used);
-        let in_sight = in_sight.map(|row| row.place.clone());
         self.rows.add(found);
-        if let Some(place) = in_sight
-            && let Some(index) = self.rows.index_of(&place)
-        {
-            self.list.came_before(index - first);
+        if !is_used {
+            self.list.back_to_the_top();
         }
         self.say_count(cx);
         if self.rows.chosen().is_none() {
@@ -334,6 +343,10 @@ impl Library {
             return;
         };
         open.is_whole = true;
+        if let Some(pictures) = &self.pictures {
+            let paths = self.rows.all().map(|row| row.place.path.clone());
+            pictures.in_folder(&paths.collect::<Vec<_>>());
+        }
         self.say_count(cx);
         cx.notify();
     }
@@ -353,12 +366,15 @@ impl Library {
     }
 
     /// Asks for the model of the tab that is shown, even if it was read before.
-    fn ask(&self, cx: &mut Context<Self>) {
+    fn ask(&mut self, cx: &mut Context<Self>) {
         let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
             return;
         };
         self.loader.ask(folder, &row.place.path);
         let name = row.name.clone();
+        if let Some(pictures) = &mut self.pictures {
+            pictures.wait();
+        }
         self.view.update(cx, |view, cx| view.expect(name, cx));
     }
 
@@ -376,9 +392,9 @@ impl Library {
             return;
         }
         self.is_used = true;
+        self.list.bring_chosen();
         self.show(index, cx);
-        let now = cx.background_executor().now();
-        self.list.bring(index, now, cx.reduce_motion());
+        cx.notify();
     }
 
     /// Opens the chosen model in a tab, or shows the one it has already.
@@ -419,6 +435,9 @@ impl Library {
         let id = self.tabs.shown();
         let pose = self.tabs.pose(id).clone();
         self.view.update(cx, |view, _| view.turn_to(id, pose));
+        if self.tabs.is_library() {
+            self.list.come_back();
+        }
         self.ask(cx);
         self.give_keys(window, cx);
         cx.notify();
@@ -436,12 +455,23 @@ impl Library {
         window.focus(&focus, cx);
     }
 
+    /// The loader has an answer, or a picture of the list changes.
+    pub fn woken(&mut self, cx: &mut Context<Self>) {
+        self.answered(cx);
+        if self.pictures.is_some() && self.tabs.is_library() {
+            cx.notify();
+        }
+    }
+
     /// The loader has an answer.
     pub fn answered(&mut self, cx: &mut Context<Self>) {
         // Nothing when another one was asked for meanwhile.
         let Some(answer) = self.loader.take() else {
             return;
         };
+        if let Some(pictures) = &mut self.pictures {
+            pictures.go_on();
+        }
         // It may be of the folder that was there before.
         let (Some(folder), Some(row)) = (self.folder(), self.wanted()) else {
             return;
@@ -581,7 +611,13 @@ impl Library {
         })
     }
 
-    fn column(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// `width` is its own from the start, also while it comes or its line moves.
+    fn column(
+        &mut self,
+        width: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let colors = palette(cx);
         let head = div()
             .flex_none()
@@ -592,7 +628,8 @@ impl Library {
             .h(px(46.0))
             .pl(px(8.0))
             .pr(px(8.0))
-            .child(self.folder_button(window, cx));
+            .child(self.folder_button(window, cx))
+            .children(self.turn_button(cx));
         let find = self.find_line(cx);
         let nothing = self.nothing_found(cx);
         let list = if self.rows.total() == 0 {
@@ -612,22 +649,7 @@ impl Library {
             });
             div().children(ghosts).into_any_element()
         } else {
-            self.animate_arrivals(window, cx);
-            let rows = cx.processor(|this, range: Range<usize>, window, cx| {
-                let rows = range.filter_map(|index| this.row(index, window, cx));
-                rows.collect::<Vec<_>>()
-            });
-            let library = cx.weak_entity();
-            let on_ask = move |asked, window: &mut Window, cx: &mut App| {
-                // It is what is drawn: it is there.
-                let _ = library.update(cx, |this, cx| match asked {
-                    Asked::Choose(index) => this.choose(index, cx),
-                    Asked::Open => this.open_chosen(window, cx),
-                });
-            };
-            let (count, chosen) = (self.rows.len(), self.rows.chosen_index());
-            self.list
-                .element(count, chosen, rows, Box::new(on_ask), window, cx)
+            self.models(width, cx)
         };
         let foot = self.notice.map(SharedString::from).or(self.missing());
         let is_said = foot.is_some();
@@ -651,13 +673,11 @@ impl Library {
             .child(div().flex_1().min_w_0().child(foot.unwrap_or_default()));
         div()
             .flex_none()
-            .w(px(COLUMN))
+            .w(px(width))
             .h_full()
             .flex()
             .flex_col()
             .bg(colors.side)
-            .border_r_1()
-            .border_color(colors.line)
             .child(head)
             .child(find)
             .child(
@@ -669,6 +689,74 @@ impl Library {
                     .children(nothing),
             )
             .child(presence("foot-shown", is_said, foot))
+    }
+
+    /// The list and the picture, and the line between them that is dragged.
+    fn panes(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let colors = palette(cx);
+        // The list slides away when a tab takes its place, and is not there behind it.
+        let is_library = self.tabs.is_library();
+        let share = fade("column", is_library, PANEL, window, cx);
+        let room = f32::from(window.viewport_size().width);
+        let width = self.widths.in_window(room);
+        let column = (is_library || share > 0.0).then(|| self.column(width, window, cx));
+        if column.is_none()
+            && let Some(pictures) = &mut self.pictures
+        {
+            pictures.in_sight(Vec::new());
+            pictures.end(window);
+        }
+        if is_library && share >= 1.0 {
+            let library = cx.weak_entity();
+            let pane = div().size_full().overflow_hidden().bg(colors.side);
+            return Split::new("library", "Width of the list", px(self.widths.given()))
+                .min(px(widths::LEAST))
+                .max(px(self.widths.most(room)))
+                .usual(px(self.widths.usual(room)))
+                .pane(pane.children(column))
+                .rest(self.view.clone())
+                .on_resize(move |change, _, cx| {
+                    // It is what is drawn: it is there.
+                    let _ = library.update(cx, |this, cx| this.resize(change, cx));
+                })
+                .into_any_element();
+        }
+        // The names are those of the kit's: what is in them stays what it was.
+        div()
+            .id("library")
+            .size_full()
+            .flex()
+            .overflow_hidden()
+            .child(
+                div()
+                    .id("library-pane")
+                    .relative()
+                    .flex_none()
+                    .w(px(width * share))
+                    .h_full()
+                    .overflow_hidden()
+                    .children(column.map(|column| {
+                        let place = div().absolute().top_0().right_0().h_full();
+                        place.child(column)
+                    })),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(look().border * share)
+                    .h_full()
+                    .bg(colors.line),
+            )
+            .child(
+                div()
+                    .id("library-rest")
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .overflow_hidden()
+                    .child(self.view.clone()),
+            )
+            .into_any_element()
     }
 
     /// The row of the tabs. It is there with the library alone too: the picture does not move down
@@ -751,91 +839,6 @@ impl Library {
         let around = div().id("folder-around").min_w_0().child(element);
         tipped(around, "Open another folder (Ctrl O)", 30.0, window, cx)
     }
-
-    /// Rows that have just come are fading in: one more image.
-    fn animate_arrivals(&self, window: &mut Window, cx: &App) {
-        let first = self.list.first();
-        let height = f32::from(window.viewport_size().height);
-        let mut in_sight = first..first + (height / ROW) as usize + 1;
-        let arrives = |index| {
-            let row: Option<&Row> = self.rows.get(index);
-            row.is_some_and(|row| arrival(row, cx).1)
-        };
-        if in_sight.any(arrives) {
-            window.request_animation_frame();
-        }
-    }
-
-    fn row(
-        &mut self,
-        index: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        #[cfg(test)]
-        {
-            self.built += 1;
-        }
-        let row = self.rows.get(index)?;
-        let place = row.place.clone();
-        let colors = palette(cx);
-        let mark = self.rows.mark(&place).map(|mark| match mark {
-            Mark::Unreadable => colors.fail,
-            Mark::Incomplete => colors.wait,
-        });
-        // The letters that are found stand out from the rest of the name.
-        let ink = match self.rows.query() {
-            Some(_) => colors.mute,
-            None => colors.text,
-        };
-        let ink = tint("name-ink", ink, HOVER, window, cx);
-        let id = SharedString::from(format!("model-{}", place.path.to_string_lossy()));
-        let element = ListRow::new(id, row.name.clone())
-            // Without a mark, the name starts where the row does.
-            .leading_wide(div())
-            .decorate(move |element| {
-                let element = element.h(px(ROW)).py(px(0.0)).pl(px(0.0));
-                element.text_color(ink)
-            })
-            .when_some(row.folder.clone(), ListRow::line)
-            .when_some(self.rows.query(), |element, query| {
-                element.pieces(pieces(&row.name, &query.marks(&row.name)))
-            })
-            .trailing(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .children(mark.map(|color| {
-                        let mark = icon(Icon::Warning);
-                        mark.flex_none().size(px(14.0)).text_color(color)
-                    }))
-                    .child(meta(row.format, cx)),
-            )
-            .selected(self.rows.chosen() == Some(&place))
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                // Others may have come before it since it was drawn.
-                if let Some(index) = this.rows.index_of(&place) {
-                    this.choose(index, cx);
-                }
-                if event.click_count() == 2 {
-                    this.open_chosen(window, cx);
-                }
-            }));
-        let (shown, _) = arrival(row, cx);
-        Some(div().opacity(shown).child(element).into_any_element())
-    }
-}
-
-/// How much of a row is there, and whether it is still coming.
-fn arrival(row: &Row, cx: &App) -> (f32, bool) {
-    let Some(arrived) = row.arrived else {
-        return (1.0, false);
-    };
-    let mut motion = Motion::settled(0.0);
-    motion.play(0.0, 1.0, Duration::ZERO, PANEL, arrived, cx.reduce_motion());
-    let now = cx.background_executor().now();
-    (motion.value(now), motion.is_running(now))
 }
 
 /// The folder is opened anyway when this fails: it is only not found again at the next start.
@@ -854,6 +857,9 @@ fn text(path: &Path) -> SharedString {
 impl Render for Library {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = palette(cx);
+        if let Some(pictures) = &mut self.pictures {
+            pictures.begin();
+        }
         if std::mem::take(&mut self.takes_focus) {
             let focus = self.list.focus.clone();
             // Once the list is there.
@@ -865,37 +871,11 @@ impl Render for Library {
         if let Some(blank) = blank {
             return whole.child(blank);
         }
-        // The list slides away when a tab takes its place, and is not there behind it.
-        let is_library = self.tabs.is_library();
-        let share = fade("column", is_library, PANEL, window, cx);
-        let column = (is_library || share > 0.0).then(|| {
-            div()
-                .relative()
-                .flex_none()
-                .w(px(COLUMN * share))
-                .h_full()
-                .overflow_hidden()
-                .child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .right_0()
-                        .h_full()
-                        .child(self.column(window, cx)),
-                )
-        });
         whole
             // Those of the search and of the picture, but for what the list or the tabs have already
             // taken.
             .on_key_down(cx.listener(Self::key))
             .child(self.strip(cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .children(column)
-                    .child(div().flex_1().min_w_0().child(self.view.clone())),
-            )
+            .child(div().flex_1().min_h_0().child(self.panes(window, cx)))
     }
 }

@@ -4,6 +4,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui_kit::SharedString;
@@ -91,6 +92,8 @@ pub struct Rows {
     query: Option<Query>,
     /// Where those that are found are in `list`, the best first.
     found: Option<Vec<usize>>,
+    /// The number of each model of the list, which it keeps wherever it goes.
+    order: Rc<[usize]>,
     alone: Vec<(String, usize)>,
     chosen: Option<Place>,
     /// Those with nothing to say have none.
@@ -132,14 +135,16 @@ impl Rows {
         self.alone.clear();
         let Some(query) = &self.query else {
             self.found = None;
+            self.order = self.list.iter().map(|row| row.number).collect();
             return;
         };
         #[cfg(test)]
         {
             self.searches += 1;
         }
-        let numbers = self.index.numbers(query).into_iter();
-        let found: Vec<usize> = numbers.map(|number| self.places[number]).collect();
+        self.order = self.index.numbers(query).into_iter().collect();
+        let places = self.order.iter().map(|number| self.places[*number]);
+        let found: Vec<usize> = places.collect();
         if found.is_empty() {
             self.alone = self.count_alone();
         }
@@ -197,6 +202,16 @@ impl Rows {
             None => index,
         };
         self.list.get(at)
+    }
+
+    /// The number of each model of the list, in its order.
+    pub fn order(&self) -> Rc<[usize]> {
+        self.order.clone()
+    }
+
+    /// Every model, found or not.
+    pub fn all(&self) -> impl Iterator<Item = &Row> {
+        self.list.iter()
     }
 
     /// None when it is not in the list, or not found.

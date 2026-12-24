@@ -2,7 +2,7 @@
 """Opens the real window in a compositor without a screen, on a folder of models, chooses another
 one with a key, moves it with a false mouse and a false keyboard, shows its sizes and what it looks
 like from eye level, and closes it. Opens a model in a tab, goes back to the library and closes the
-tab. Then opens the window again on what it has to say without a folder. On CI only: it never runs
+tab. Shows the pictures of a list and of a grid. Then opens the window again on what it has to say without a folder. On CI only: it never runs
 on a machine with a screen.
 
     tools/ci-window-smoke.py <binary> <folder of the pictures>
@@ -20,9 +20,9 @@ import tempfile
 import time
 
 WIDTH, HEIGHT = 1280, 800
-# The column of the models, at the left of the picture, the bar under it, and the row of the tabs
-# over both, with its line.
-COLUMN = 300
+# The column of the models with its line, at the left of the picture, the bar under it, and the row of
+# the tabs over both, with its line.
+COLUMN = 321
 BAR = 46
 TABS = 35
 MODELS = pathlib.Path(__file__).resolve().parent.parent / "assets"
@@ -295,6 +295,20 @@ def turn(binary, folder, home, environment, sway):
         window.key("s")
         window.shot("sizes-can")
 
+    # A list with its pictures, then the grid of the same models.
+    many = pathlib.Path(home, "many")
+    shelf(many)
+    with Kassets(binary, folder, environment, many) as window:
+        listed = window.shot("list-pictures")
+        window.key("g")
+        grid = window.shot("grid")
+        window.is_idle()
+        # Where the list stops, there are now other models.
+        changed = difference(listed, grid, COLUMN + 1)
+        print(f"the grid: {changed:.1%} of the rest changed")
+        if changed < 0.2:
+            fail("the key does not give a grid")
+
     # Twice the pixels for each length, as on a dense screen.
     screen(environment, WIDTH * 2, HEIGHT * 2, 2)
     with Kassets(binary, folder, environment, MODELS) as window:
@@ -319,6 +333,10 @@ def turn(binary, folder, home, environment, sway):
             screen(environment, 1100, 700, 1)
             mouse.move(WIDTH - 1, HEIGHT - 1)
             window.model("library-1100")
+        # The picture has its least width: its views are in a menu.
+        with Kassets(binary, folder, environment, many) as window:
+            window.key("g")
+            window.shot("grid-light-1100")
     finally:
         screen(environment, WIDTH, HEIGHT, 1)
         write(system)
@@ -390,6 +408,20 @@ def incomplete(folder):
         "buffers": [{"byteLength": len(data), "uri": "plate.bin"}],
     }
     (folder / "plate.gltf").write_text(json.dumps(document))
+
+
+def shelf(folder):
+    """Writes models to fill a grid: boxes of all sizes, one without a shape, and one cut short."""
+    names = ["box", "crate_wide", "shelf_low_with_a_long_name_01", "shelf_low_with_a_long_name_02"]
+    names += [f"pillar_{size}" for size in ["short", "tall", "very_tall"]]
+    names += [f"storage/plank_{size:02}" for size in range(1, 12)]
+    for at, name in enumerate(names):
+        path = folder / f"{name}.gltf"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        box(path, 0.3 + at % 4 * 0.4, 0.2 + at % 3 * 0.6, 0.3 + at % 5 * 0.2)
+    empty = {"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{}]}
+    (folder / "null_anchor.gltf").write_text(json.dumps(empty))
+    (folder / "damaged.glb").write_bytes(b"glTF")
 
 
 def box(path, width, height, depth):
@@ -544,7 +576,8 @@ class Kassets:
 
     def shot(self, name):
         """What the screen shows once nothing moves: its width, and its pixels."""
-        until("the end of the drawing", 60, lambda: self.used(1) < 0.02)
+        # The small pictures of the list are drawn by the processor.
+        until("the end of the drawing", 240, lambda: self.used(1) < 0.02)
         subprocess.check_call(["grim", self.folder / f"{name}.png"], env=self.environment)
         raw = subprocess.check_output(["grim", "-t", "ppm", "-"], env=self.environment)
         kind, size, _, pixels = raw.split(b"\n", 3)

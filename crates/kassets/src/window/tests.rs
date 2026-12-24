@@ -945,3 +945,29 @@ fn a_digit_typed_in_a_field_does_not_change_the_view(cx: &mut TestAppContext) {
     settle(&mut cx);
     assert!(view.read_with(&cx, |view, _| !view.pose.is_at_eye_level()));
 }
+
+#[gpui_kit::test]
+fn the_views_are_in_a_menu_when_there_is_no_room(cx: &mut TestAppContext) {
+    let (_, view, mut cx) = open(cx);
+    let find = |id: &'static str, cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.try_find(id).map(|found| found.bounds()))
+    };
+    let named = |cx: &VisualTestContext| view.read_with(cx, |view, _| view.pose.named());
+    // The least that the list leaves to the picture.
+    cx.simulate_resize(around(330.0, 200.0));
+    settle(&mut cx);
+    assert!(find("view-back", &mut cx).is_none());
+    click("view", &mut cx);
+    click("view-back", &mut cx);
+    assert_eq!(named(&cx), Some(View::Back));
+    // The numbers go to the next line, and the buttons have their place.
+    click("eye-level", &mut cx);
+    for id in ["eye-height-text", "eye-field-text", "sizes", "centre"] {
+        let bounds = find(id, &mut cx).expect(id);
+        assert!(bounds.right() <= px(330.0), "{id}: {bounds:?}");
+    }
+
+    cx.simulate_resize(around(760.0, 200.0));
+    settle(&mut cx);
+    assert!(find("view-back", &mut cx).is_some());
+}

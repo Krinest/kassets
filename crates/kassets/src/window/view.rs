@@ -14,7 +14,7 @@ use gpui_kit::{
 };
 use kassets_render::{Beside, Error, Request};
 
-use super::bar::bar;
+use super::bar::{Folded, bar};
 use super::beat::{Beat, PERIOD};
 use super::card::{Card, Sent, is_measured};
 use super::controls::{self, Hand};
@@ -469,6 +469,11 @@ impl ModelView {
         cx.notify();
     }
 
+    /// What the bar does with the width that the last image gave to the picture.
+    fn folded(&self) -> Folded {
+        Folded::of(self.hand.picture.size.width.into())
+    }
+
     /// Finds where the camera is for this image, and lays out what is over the picture.
     fn prepare(
         &mut self,
@@ -476,6 +481,9 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Overlay {
+        if Folded::of(bounds.size.width.into()) != self.folded() {
+            window.request_animation_frame();
+        }
         self.hand.picture = bounds;
         self.now = moment(cx).now;
         let (width, height) = pixels(bounds, window);
@@ -637,6 +645,7 @@ impl Render for ModelView {
                 (self.tab, &self.pose),
                 &self.fields,
                 self.shown.is_some(),
+                self.folded(),
                 window,
                 cx,
             ))

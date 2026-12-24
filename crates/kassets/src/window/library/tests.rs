@@ -1,6 +1,8 @@
 //! The library in a window of GPUI that has no screen, on real folders. The threads of the loader
 //! are real ones too: a test asks for their answers itself, as they must not wake its scheduler.
 
+mod grid;
+
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::fs;
@@ -19,9 +21,8 @@ use gpui_kit::{
     size,
 };
 use kassets_core::facts::Facts;
-use kassets_core::search::Query;
 use kassets_core::{Limits, ReadError, ReadErrorKind, read_model};
-use kassets_render::{Camera, Light, Prepared, Ready, View};
+use kassets_render::{Camera, Light, Prepared, Ready, Thumbnails, View};
 use tempfile::TempDir;
 
 use super::super::card::SEEN;
@@ -41,16 +42,22 @@ fn bench(cx: &mut TestAppContext) -> Bench {
 }
 
 fn bench_with(loader: Loader, cx: &mut TestAppContext) -> Bench {
+    bench_of(loader, None, cx)
+}
+
+/// With pictures, when there is something to make them.
+fn bench_of(loader: Loader, thumbnails: Option<Thumbnails>, cx: &mut TestAppContext) -> Bench {
     let home = tempfile::tempdir().unwrap();
     let state = home.path().join("state/kassets/state.toml");
     let screen = Screen::default();
     screen.plug_a_card();
     let current = screen.current();
+    let pictures = thumbnails.map(|thumbnails| Pictures::new(thumbnails, screen.current()));
     cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
     let mut built = None;
     let window = cx.open_window(size(px(1000.0), px(600.0)), |window, cx| {
         let view = cx.new(|cx| ModelView::new(current, cx));
-        let library = cx.new(|cx| Library::new(view, loader, Some(state), window, cx));
+        let library = cx.new(|cx| Library::new(view, loader, pictures, Some(state), window, cx));
         bind_keys(&library, window.window_handle(), cx);
         built = Some(library.clone());
         Root::new(library, window, cx)
@@ -1241,23 +1248,6 @@ fn a_long_list_is_searched_without_being_built(cx: &mut TestAppContext) {
     // Once the field is empty, the chosen one is in sight again.
     bench.press("escape");
     assert!(bench.sees(&format!("model-{}", last.display())));
-}
-
-#[test]
-fn a_name_is_cut_where_its_letters_are_found() {
-    let name = "My_Office_Chair_02";
-    let marks = Query::new("chair office").unwrap().marks(name);
-    let expected = [
-        ("My_", false),
-        ("Office", true),
-        ("_", false),
-        ("Chair", true),
-        ("_02", false),
-    ];
-    assert_eq!(
-        pieces(name, &marks),
-        expected.map(|(piece, is_marked)| (piece.to_owned(), is_marked))
-    );
 }
 
 /// A folder of chairs, the first of which is shown.

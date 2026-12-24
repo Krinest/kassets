@@ -1,15 +1,12 @@
 //! The search over the list: its field, the keys that go to it and those that leave it, and what is
 //! offered when nothing is found.
 
-use std::ops::Range;
 use std::path::Path;
 
 use gpui_design_system::{
     Button, SearchField, Type, enter, follow_theme, keys_held, palette, quoted_title,
 };
-use gpui_kit::base::input::{
-    InputEvent, InputState, MoveDown, MovePageDown, MovePageUp, MoveUp, SelectAll,
-};
+use gpui_kit::base::input::{InputEvent, InputState, SelectAll};
 use gpui_kit::{
     AnyElement, AppContext, Context, Div, Entity, FocusHandle, Focusable, FontWeight,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Role, SharedString,
@@ -79,6 +76,11 @@ impl Finding {
 }
 
 impl Library {
+    /// Whether the keyboard is on the field.
+    pub(super) fn is_finding(&self, window: &Window, cx: &Context<Self>) -> bool {
+        self.finding.has_keys(window, cx)
+    }
+
     /// The next image gives the keyboard to the field, which is in the tab of the library.
     pub fn find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(LIBRARY, window, cx);
@@ -120,11 +122,8 @@ impl Library {
         self.is_used = false;
         if self.rows.chosen().is_none() {
             self.show(0, cx);
-        } else if self.rows.query().is_none()
-            && let Some(index) = self.rows.chosen_index()
-        {
-            let now = cx.background_executor().now();
-            self.list.bring(index, now, true);
+        } else if self.rows.query().is_none() {
+            self.list.bring_chosen();
         }
         self.say_count(cx);
         cx.notify();
@@ -147,16 +146,6 @@ impl Library {
         }
     }
 
-    /// Moves in the list from the field.
-    fn step(&mut self, key: &str, cx: &mut Context<Self>) {
-        cx.stop_propagation();
-        let (chosen, count) = (self.rows.chosen_index(), self.rows.len());
-        let to = self.list.asked(key, chosen, count);
-        if let Some(to) = to.filter(|to| chosen != Some(*to)) {
-            self.choose(to, cx);
-        }
-    }
-
     /// A key that what has the keyboard did not take.
     pub(super) fn key(
         &mut self,
@@ -167,7 +156,7 @@ impl Library {
         let pressed = &event.keystroke;
         let held = pressed.modifiers;
         let is_plain = !(held.control || held.alt || held.platform);
-        if self.finding.has_keys(window, cx) {
+        if self.is_finding(window, cx) {
             // What is typed is for the field, which keeps Escape while it holds something.
             if is_plain && pressed.key == "escape" {
                 cx.stop_propagation();
@@ -180,7 +169,15 @@ impl Library {
             cx.stop_propagation();
             return self.find(window, cx);
         }
+        let is_alone = is_plain && !held.shift && !is_typed && !keys_held(cx);
+        if is_alone && pressed.key == "g" && self.turn(window, cx) {
+            return cx.stop_propagation();
+        }
         let is_in_list = self.list.focus.is_focused(window);
+        if is_alone && pressed.key == "enter" && is_in_list && self.rows.chosen_index().is_some() {
+            cx.stop_propagation();
+            return self.open_chosen(window, cx);
+        }
         if is_plain && pressed.key == "escape" && is_in_list && !self.rows.text().is_empty() {
             cx.stop_propagation();
             return self.look_for("", window, cx);
@@ -191,6 +188,7 @@ impl Library {
     /// The field, and the count of what is in the list.
     pub(super) fn find_line(&self, cx: &mut Context<Self>) -> Div {
         let field = SearchField::new("search", &self.finding.input, "Search the models");
+        let field = field.placeholder("Search").moves(&self.list.keys);
         div()
             .flex_none()
             .flex()
@@ -199,12 +197,7 @@ impl Library {
             .pl(px(8.0))
             .pr(px(16.0))
             .pb(px(8.0))
-            // Before the field, which would keep them for a text of several lines.
-            .capture_action(cx.listener(|this, _: &MoveUp, _, cx| this.step("up", cx)))
-            .capture_action(cx.listener(|this, _: &MoveDown, _, cx| this.step("down", cx)))
-            .capture_action(cx.listener(|this, _: &MovePageUp, _, cx| this.step("pageup", cx)))
-            .capture_action(cx.listener(|this, _: &MovePageDown, _, cx| this.step("pagedown", cx)))
-            .child(div().flex_1().min_w_0().child(field.placeholder("Search")))
+            .child(div().flex_1().min_w_0().child(field))
             .child(
                 div()
                     .flex_none()
@@ -285,21 +278,4 @@ fn cut(word: &str) -> String {
         Some((end, _)) => format!("{}…", &word[..end]),
         None => word.to_owned(),
     }
-}
-
-/// A name in pieces, each with whether it is marked.
-pub(super) fn pieces(name: &str, marks: &[Range<usize>]) -> Vec<(String, bool)> {
-    let mut pieces = Vec::new();
-    let mut at = 0;
-    for mark in marks {
-        if at < mark.start {
-            pieces.push((name[at..mark.start].to_owned(), false));
-        }
-        pieces.push((name[mark.clone()].to_owned(), true));
-        at = mark.end;
-    }
-    if at < name.len() {
-        pieces.push((name[at..].to_owned(), false));
-    }
-    pieces
 }

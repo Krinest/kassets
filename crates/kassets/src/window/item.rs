@@ -1,0 +1,457 @@
+//! One model in the list: a row, or a tile of the grid. It is told what to show and knows nothing of
+//! the others.
+
+use std::ops::Range;
+use std::time::{Duration, Instant};
+
+use gpui_design_system::color::mix;
+use gpui_design_system::motion::{ENTER, HOVER, Motion, PANEL};
+use gpui_design_system::theme::radius;
+use gpui_design_system::{
+    CutText, Icon, ProgressRing, Type, fade, icon, meta, palette, selectable, tint, tipped,
+    tipped_when_cut,
+};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::{
+    AnyElement, App, ClickEvent, FontWeight, HighlightStyle, InteractiveElement, IntoElement,
+    ObjectFit, ParentElement, Pixels, Role, SharedString, StatefulInteractiveElement, Styled,
+    StyledImage, StyledText, Window, div, img, px, size,
+};
+use kassets_core::search::Query;
+use kassets_render::thumbnails::Reason;
+
+use super::pictures::Shown;
+use super::rows::{Mark, Row};
+
+/// The height of a row, and the picture in it.
+pub const ROW: f32 = 46.0;
+const ROW_PICTURE: (f32, f32) = (48.0, 36.0);
+
+/// Between two tiles.
+pub const GAP: f32 = 2.0;
+/// Around the picture of a tile.
+const PAD: f32 = 5.0;
+/// Of a tile under its picture: two lines of a name.
+const UNDER: f32 = 48.0;
+
+/// A name goes to its second line after one of these.
+const SEPARATORS: [char; 5] = ['_', '-', '.', '/', ' '];
+/// Lets a line end there, and is not seen.
+const BREAK: char = '\u{200b}';
+
+/// The tiles of a grid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tiles {
+    /// The least width of one, from which the list finds how many a line has.
+    pub least: f32,
+    /// The size of the picture in one.
+    picture: (f32, f32),
+}
+
+impl Tiles {
+    /// Those of a grid as wide.
+    pub fn of(width: f32) -> Self {
+        let least = (104.0 + 0.058 * width).clamp(130.0, 182.0);
+        let columns = ((width + GAP) / (least + GAP)).floor().max(1.0);
+        let wide = (width - GAP * (columns - 1.0)) / columns - 2.0 * PAD;
+        // By steps: the tiles do not move at each pixel when the grid is made wider.
+        let high = (wide * 0.75 / 8.0).round() * 8.0;
+        Self {
+            least,
+            picture: (wide, high),
+        }
+    }
+
+    pub fn height(&self) -> f32 {
+        self.picture.1 + UNDER
+    }
+}
+
+/// How wide the picture of a model is.
+pub fn picture_width(tiles: Option<Tiles>) -> f32 {
+    tiles.map_or(ROW_PICTURE.0, |tiles| tiles.picture.0)
+}
+
+pub struct Item<'a> {
+    pub row: &'a Row,
+    /// What is looked for: its letters stand out in the name.
+    pub query: Option<&'a Query>,
+    pub mark: Option<Mark>,
+    /// None when there are no pictures at all.
+    pub picture: Option<Shown>,
+    /// It is among those chosen.
+    pub is_chosen: bool,
+    /// It is the one that is shown, where the keys are.
+    pub is_current: bool,
+}
+
+/// The words for a model that has no picture.
+fn words(reason: Reason) -> Option<&'static str> {
+    match reason {
+        Reason::AnimationOnly => Some("Animation only"),
+        Reason::NothingShown => Some("No shape"),
+        // Its mark says it.
+        Reason::Unreadable => None,
+    }
+}
+
+impl Item<'_> {
+    /// A tile when there are `tiles`, else a row.
+    pub fn draw(
+        self,
+        tiles: Option<Tiles>,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let colors = palette(cx);
+        let id = format!("model-{}", self.row.place.path.to_string_lossy());
+        let inside = match tiles {
+            Some(tiles) => self.tile(&id, tiles, window, cx),
+            None => self.line(&id, window, cx),
+        };
+        let is_tile = tiles.is_some();
+        let current = SharedString::from(format!("{id}-current"));
+        let current = fade(current, self.is_current && is_tile, PANEL, window, cx);
+        let element = div()
+            .id(SharedString::from(id))
+            .role(Role::ListItem)
+            .aria_label(self.row.name.clone())
+            .aria_selected(self.is_chosen)
+            .relative()
+            .w_full()
+            .h(px(tiles.map_or(ROW, |tiles| tiles.height())))
+            .rounded(radius::LIST_ROW)
+            .cursor_pointer()
+            .on_click(on_click)
+            .child(inside);
+        let frame = |width: f32, color| {
+            let frame = div().absolute().inset_0().rounded(radius::LIST_ROW);
+            frame.border(px(width)).border_color(color)
+        };
+        selectable(element, self.is_chosen, move |element, hover, chosen| {
+            element
+                .bg(mix(colors.hover.opacity(hover), colors.sel, chosen))
+                .when(is_tile && chosen > 0.0, |element| {
+                    element.child(frame(1.5, colors.focus_line.opacity(chosen)))
+                })
+                .when(current > 0.0, |element| {
+                    element.child(frame(2.0, colors.text.opacity(current)))
+                })
+        })
+        .into_any_element()
+    }
+
+    fn line(&self, id: &str, window: &mut Window, cx: &mut App) -> AnyElement {
+        let colors = palette(cx);
+        let size = size(px(ROW_PICTURE.0), px(ROW_PICTURE.1));
+        let why = match &self.picture {
+            Some(Shown::Unshown(reason, _)) => words(*reason),
+            _ => None,
+        };
+        let folder = self.row.folder.as_ref();
+        let under = match (why, folder) {
+            (Some(why), Some(folder)) => Some(format!("{why} · {folder}").into()),
+            (Some(why), None) => Some(SharedString::from(why)),
+            (None, folder) => folder.cloned(),
+        };
+        let is_marked = self.picture.is_none()
+            || self.mark != Some(Mark::Unreadable)
+            || matches!(self.picture, Some(Shown::Picture(..)));
+        let mark = self.mark.filter(|_| is_marked).map(|mark| {
+            let color = match mark {
+                Mark::Unreadable => colors.fail,
+                Mark::Incomplete => colors.wait,
+            };
+            let mark = icon(Icon::Warning).flex_none().size(px(14.0));
+            mark.text_color(color)
+        });
+        let picture = self.place(id, size, px(5.0), false, window, cx);
+        let left = if picture.is_some() { 6.0 } else { 10.0 };
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .gap(px(10.0))
+            .pl(px(left))
+            .pr(px(10.0))
+            .children(picture)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .ui_text()
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .line_height(px(18.0))
+                            .child(self.name(id, false, window, cx)),
+                    )
+                    .children(under.map(|under| {
+                        div()
+                            .text_size(px(12.0))
+                            .line_height(px(16.0))
+                            .text_color(colors.mute)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(under)
+                    })),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .children(mark)
+                    .child(meta(self.row.format, cx)),
+            )
+            .into_any_element()
+    }
+
+    fn tile(&self, id: &str, tiles: Tiles, window: &mut Window, cx: &mut App) -> AnyElement {
+        let (width, height) = tiles.picture;
+        let picture = self.place(id, size(px(width), px(height)), px(6.0), true, window, cx);
+        div()
+            .size_full()
+            .p(px(PAD))
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .children(picture)
+            .child(
+                div()
+                    .px(px(3.0))
+                    .ui_text()
+                    .text_size(px(12.0))
+                    .line_height(px(16.5))
+                    .child(self.name(id, true, window, cx)),
+            )
+            .into_any_element()
+    }
+
+    /// The name, cut before its end when it has no room, and then whole in its tooltip. A tile has
+    /// two lines for it.
+    fn name(&self, id: &str, is_tile: bool, window: &mut Window, cx: &mut App) -> AnyElement {
+        let colors = palette(cx);
+        let name = &self.row.name;
+        // The letters that are found stand out from the rest of the name.
+        let ink = match self.query {
+            Some(_) => colors.mute,
+            None => colors.text,
+        };
+        let ink = tint("name-ink", ink, HOVER, window, cx);
+        let id = SharedString::from(format!("{id}-name"));
+        let named = div().text_color(ink).font_weight(FontWeight::MEDIUM);
+        let Some(query) = self.query else {
+            let cut = CutText::new(id, name.clone());
+            let cut = if is_tile { cut.two_lines() } else { cut };
+            return named.child(cut).into_any_element();
+        };
+        let found = HighlightStyle {
+            color: Some(colors.acc),
+            font_weight: Some(FontWeight::SEMIBOLD),
+            ..HighlightStyle::default()
+        };
+        let marks = query.marks(name);
+        let (text, marks) = match is_tile {
+            true => breakable(name, &marks),
+            false => (name.to_string(), marks),
+        };
+        let marks = marks.into_iter().map(|mark| (mark, found));
+        let text = StyledText::new(text).with_highlights(marks);
+        // The kit cuts a plain text only.
+        let line = div().id(id).overflow_hidden();
+        let line = match is_tile {
+            true => line.line_clamp(2).text_ellipsis(),
+            false => line.whitespace_nowrap().text_ellipsis_middle(),
+        };
+        let line = tipped_when_cut(line.child(text), name.clone(), window, cx);
+        named.child(line).into_any_element()
+    }
+
+    /// The place of the picture, and what is in it. None when there are no pictures.
+    fn place(
+        &self,
+        id: &str,
+        size: gpui_kit::Size<Pixels>,
+        corner: Pixels,
+        is_tile: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        let colors = palette(cx);
+        let shown = self.picture.as_ref()?;
+        let is_being_made = matches!(
+            shown,
+            Shown::Awaited {
+                is_being_made: true
+            }
+        );
+        let ring = SharedString::from(format!("{id}-making"));
+        let making = fade(ring.clone(), is_being_made, HOVER, window, cx);
+        let (image, share) = match shown {
+            Shown::Picture(image, came) => {
+                let (share, is_coming) = since(*came, ENTER, cx);
+                if is_coming {
+                    window.request_animation_frame();
+                }
+                (Some(image.clone()), share)
+            }
+            _ => (None, 0.0),
+        };
+        let (reason, what) = match shown {
+            Shown::Unshown(reason, what) => (Some(*reason), Some(what.clone())),
+            _ => (None, None),
+        };
+        let is_unreadable =
+            reason == Some(Reason::Unreadable) || self.mark == Some(Mark::Unreadable);
+        let (glyph, color) = match reason {
+            _ if is_unreadable => (Icon::Warning, colors.fail),
+            Some(Reason::AnimationOnly) => (Icon::Lucide("clapperboard"), colors.faint),
+            _ => (Icon::Lucide("box"), colors.faint),
+        };
+        let side = if is_tile { 22.0 } else { 15.0 };
+        // What is under the picture until it is whole.
+        let empty = (share < 1.0).then(|| {
+            div()
+                .size_full()
+                .rounded(corner)
+                .bg(colors.card2)
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(6.0))
+                .child(
+                    icon(glyph)
+                        .flex_none()
+                        .size(px(side))
+                        .text_color(color.opacity(1.0 - making)),
+                )
+                .children(reason.and_then(words).filter(|_| is_tile).map(|words| {
+                    div()
+                        .ui_text()
+                        .text_size(px(11.0))
+                        .text_color(colors.mute)
+                        .child(words)
+                }))
+        });
+        let ring = (making > 0.0).then(|| {
+            let ring = ProgressRing::unknown(ring).size(px(if is_tile { 20.0 } else { 16.0 }));
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .opacity(making)
+                .child(ring.label("Making the picture"))
+        });
+        let image = image.map(|image| {
+            img(image)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                // It is as good as in the shape of its place.
+                .object_fit(ObjectFit::Fill)
+                .rounded(corner)
+                .opacity(share)
+        });
+        // A row says it at its end.
+        let is_incomplete = is_tile && self.mark == Some(Mark::Incomplete);
+        let mark = is_incomplete.then(|| {
+            div()
+                .absolute()
+                .top(px(5.0))
+                .right(px(5.0))
+                .size(px(20.0))
+                .rounded_full()
+                .bg(colors.card)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(Icon::Warning).size(px(12.0)).text_color(colors.wait))
+        });
+        let place = div()
+            .id(SharedString::from(format!("{id}-picture")))
+            .relative()
+            .flex_none()
+            .w(size.width)
+            .h(size.height)
+            .children(empty)
+            .children(image)
+            .children(ring)
+            .children(mark);
+        Some(match what {
+            Some(what) => {
+                let height = f32::from(size.height);
+                tipped(place, what, height, window, cx).into_any_element()
+            }
+            None => place.into_any_element(),
+        })
+    }
+}
+
+/// How much is there of what came then, and whether it is still coming.
+pub fn since(came: Option<Instant>, duration: Duration, cx: &App) -> (f32, bool) {
+    let Some(came) = came else {
+        return (1.0, false);
+    };
+    let mut motion = Motion::settled(0.0);
+    motion.play(0.0, 1.0, Duration::ZERO, duration, came, cx.reduce_motion());
+    let now = cx.background_executor().now();
+    (motion.value(now), motion.is_running(now))
+}
+
+/// A name that may go to a second line after a separator, and where its marks are then.
+fn breakable(name: &str, marks: &[Range<usize>]) -> (String, Vec<Range<usize>>) {
+    let mut text = String::with_capacity(name.len());
+    // Where each byte that begins a letter went.
+    let mut places = vec![0; name.len() + 1];
+    for (at, letter) in name.char_indices() {
+        places[at] = text.len();
+        text.push(letter);
+        if SEPARATORS.contains(&letter) {
+            text.push(BREAK);
+        }
+    }
+    places[name.len()] = text.len();
+    let marks = marks
+        .iter()
+        .map(|mark| places[mark.start]..places[mark.end]);
+    let marks = marks.collect();
+    (text, marks)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_broken_where_its_letters_are_still_marked() {
+        let name = "Old_Chaise_Été-02";
+        let marks = Query::new("chaise 02").unwrap().marks(name);
+        let (text, marks) = breakable(name, &marks);
+        assert_eq!(text.replace(BREAK, ""), name);
+        assert_eq!(text.matches(BREAK).count(), 3);
+        let marked: Vec<&str> = marks.into_iter().map(|mark| &text[mark]).collect();
+        let marked = marked.join("|").replace(BREAK, "");
+        assert!(marked.contains("Chaise") && marked.ends_with("02"));
+    }
+
+    #[test]
+    fn a_grid_has_tiles_of_a_size_that_is_seen() {
+        for (width, columns) in [(400.0, 3), (640.0, 4), (900.0, 5), (1500.0, 8)] {
+            let tiles = Tiles::of(width);
+            let (wide, high) = tiles.picture;
+            let line = (wide + 2.0 * PAD + GAP) * columns as f32 - GAP;
+            assert!((line - width).abs() < 0.1, "{width}: {line}");
+            assert!(wide + 2.0 * PAD >= tiles.least);
+            // Within the rounding, the shape of a thumbnail.
+            assert!((high - wide * 0.75).abs() <= 4.0);
+        }
+    }
+}
