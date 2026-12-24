@@ -145,7 +145,7 @@ pub fn swept(bar: &Bar, detail: Detail, budget: &mut Budget) -> Result<Solid, Re
     let ends = not_negative(format_args!("the rounding of the ends"), bar.ends)?;
     let ends = if ends < SMALLEST { 0.0 } else { ends };
     let of_ends = [bar.widths, bar.heights]
-        .iter()
+        .into_iter()
         .flat_map(|sizes| [sizes[0], sizes[sizes.len() - 1]]);
     let room = of_ends.fold(f64::MAX, f64::min) / 2.0;
     if ends > room + 1e-9 {
