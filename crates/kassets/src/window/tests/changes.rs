@@ -62,9 +62,23 @@ fn moved(one: &Picture, other: &Picture) -> Vec<usize> {
     moved.map(|(at, _)| at).collect()
 }
 
+/// The list of a picture as low as these keeps few rows: one that is out of it is clicked in a
+/// higher window, which then takes its size back.
 fn click_row(row: usize, cx: &mut VisualTestContext) {
+    let is_seen = cx.update(|window, _| {
+        let found = window.try_find(("part", row));
+        found.is_some_and(|row| row.visible())
+    });
+    if !is_seen {
+        cx.simulate_resize(around(1200.0, 700.0));
+        settle(cx);
+    }
     cx.update(|window, cx| window.click(("part", row), cx));
     settle(cx);
+    if !is_seen {
+        cx.simulate_resize(around(1200.0, 400.0));
+        settle(cx);
+    }
 }
 
 fn ctrl() -> Modifiers {
