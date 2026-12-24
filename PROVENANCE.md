@@ -41,6 +41,8 @@ and under which licence. `tools/private-check.sh` refuses one that is not listed
 | `crates/kassets-render/tests/images/kept/layered.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/materials.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/scene.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
+| `crates/kassets-render/tests/images/kept/scripted-legs.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
+| `crates/kassets-render/tests/images/kept/scripted.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/seat.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/solids.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/star.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |

@@ -1,6 +1,6 @@
 //! The scripts of a project: how one is read and run, and how it asks for another.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -9,8 +9,12 @@ use kassets_core::Folder;
 use kassets_core::folder::FolderError;
 use mlua::{Lua, MultiValue, Result, Table, Value};
 
+use crate::check::Bench;
 use crate::error::{Said, ScriptErrorKind};
+use crate::files::Used;
 use crate::given;
+use crate::library::{self, Desk};
+use crate::words::quoted;
 
 /// How a script asks for another one, by its path from the folder it is in.
 const ASK: &str = "require";
@@ -34,25 +38,48 @@ pub struct Scripts {
     paths: RefCell<Vec<PathBuf>>,
     /// The rank of those that gave their value. None while one runs.
     known: RefCell<HashMap<PathBuf, Option<usize>>>,
+    bench: Rc<Bench>,
+    used: Used,
+    /// The models that were made.
+    models: Rc<Cell<usize>>,
 }
 
 impl Scripts {
-    pub fn new(lua: &Lua, folder: Folder, given: Table) -> Result<Rc<Self>> {
+    pub fn new(
+        lua: &Lua,
+        folder: Folder,
+        given: Table,
+        bench: Rc<Bench>,
+        used: Used,
+    ) -> Result<Rc<Self>> {
         lua.set_named_registry_value(GIVEN, given)?;
         lua.set_named_registry_value(GIVEN_BACK, lua.create_table()?)?;
-        Ok(Rc::new(Self {
+        let scripts = Self {
             folder,
             paths: RefCell::default(),
             known: RefCell::default(),
-        }))
+            bench,
+            used,
+            models: Rc::default(),
+        };
+        scripts.desk(scripts.folder.root()).give_methods(lua)?;
+        Ok(Rc::new(scripts))
+    }
+
+    /// What the functions of the scripts of a folder work with.
+    fn desk(&self, from: &Path) -> Rc<Desk> {
+        Rc::new(Desk {
+            bench: Rc::clone(&self.bench),
+            folder: self.folder.clone(),
+            used: self.used.clone(),
+            from: from.into(),
+            models: Rc::clone(&self.models),
+        })
     }
 
     /// Runs one by its path, and gives what it gives back.
     pub fn run(self: &Rc<Self>, lua: &Lua, path: &Path) -> Result<Value> {
-        let path = self
-            .folder
-            .locate(path)
-            .map_err(|error| unread(&error, None))?;
+        let path = self.folder.locate(path).map_err(|error| unread(&error))?;
         self.value_of(lua, path)
     }
 
@@ -77,7 +104,13 @@ impl Scripts {
         }
         let folder = from.parent().unwrap_or(from);
         let path = self.folder.find(folder, &name);
-        let path = path.map_err(|error| unread(&error, Some(&name)))?;
+        let path = path.map_err(|refused| {
+            let why = library::why_not(&self.folder, &self.used, folder, &name, &refused);
+            Said {
+                kind: ScriptErrorKind::Unreadable,
+                ..Said::failed(format!("{}: {why}", quoted(&name)))
+            }
+        })?;
         self.value_of(lua, path)
     }
 
@@ -102,6 +135,7 @@ impl Scripts {
             return Err(Said::failed(what).into());
         }
         self.paths.borrow_mut().push(path.clone());
+        self.used.script(&path);
         self.known.borrow_mut().insert(path.clone(), None);
         let value = self.value(lua, rank, &path);
         // One that failed is read again if it is asked for again: it is no circle.
@@ -115,11 +149,13 @@ impl Scripts {
 
     fn value(self: &Rc<Self>, lua: &Lua, rank: usize, path: &Path) -> Result<Value> {
         let source = self.folder.read(path, MOST_BYTES);
-        let source = source.map_err(|error| unread(&error, None))?;
+        let source = source.map_err(|error| unread(&error))?;
         let own = given::globals_of_its_own(lua, &lua.named_registry_value(GIVEN)?)?;
         let (scripts, from) = (Rc::clone(self), path.to_owned());
         let ask = move |lua: &Lua, written: Value| scripts.asked(lua, &from, &written);
         own.raw_set(ASK, lua.create_function(ask)?)?;
+        let desk = self.desk(path.parent().unwrap_or(path));
+        own.raw_set(library::NAME, desk.library(lua)?)?;
         let script = given::load(lua, source, &format!("=@{rank}"), Some(own));
         let script = script.map_err(|error| Said::not_understood(rank, &error))?;
         let mut values: MultiValue = script.call(())?;
@@ -137,14 +173,9 @@ impl Scripts {
     }
 }
 
-/// `name` is what another script asked for.
-fn unread(error: &FolderError, name: Option<&str>) -> Said {
+fn unread(error: &FolderError) -> Said {
     Said {
         kind: ScriptErrorKind::Unreadable,
-        at: None,
-        what: match name {
-            Some(name) => format!("{name:?}: {error}"),
-            None => error.to_string(),
-        },
+        ..Said::failed(error.to_string())
     }
 }
