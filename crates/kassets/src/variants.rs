@@ -247,9 +247,11 @@ fn none_of_it(
     }
     if !unread.is_empty() {
         let count = unread.len();
-        what.push_str(&format!(
-            ". {count} files of variants are not understood: `ka inspect` says them"
-        ));
+        let files = match count {
+            1 => "1 file of a variant is not understood: `ka inspect` says it".to_owned(),
+            _ => format!("{count} files of variants are not understood: `ka inspect` says them"),
+        };
+        what.push_str(&format!(". {files}"));
     }
     Failure::usage_of(model, what)
 }
