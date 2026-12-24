@@ -149,7 +149,12 @@ impl ModelView {
         self.chose(cx);
     }
 
-    fn turn_panel(&mut self, is_open: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn turn_panel(
+        &mut self,
+        is_open: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.panel.is_open = is_open;
         if is_open {
             window.focus(&self.panel.focus, cx);

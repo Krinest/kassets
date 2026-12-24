@@ -114,7 +114,7 @@ impl Variants {
 
 /// `Blue 2` is before `Blue 10`.
 fn in_order(name: &str) -> Vec<(String, u64)> {
-    let mut order = vec![(String::new(), 0)];
+    let mut order = vec![(String::new(), 0_u64)];
     for letter in folded(name).chars() {
         let Some((words, number)) = order.last_mut() else {
             break;
