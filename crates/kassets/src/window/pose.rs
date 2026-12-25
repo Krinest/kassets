@@ -2,6 +2,7 @@
 //! nothing of a window. The time is given to them.
 
 mod aside;
+mod company;
 mod kept;
 
 use std::time::{Duration, Instant};
@@ -13,6 +14,7 @@ use kassets_core::model::Bounds;
 use kassets_render::{Beside, Camera, EyeLevel, FIELD_OF_VIEW, Light, View};
 
 use aside::Aside;
+pub use company::Company;
 
 /// The distance after one step closer, for a distance of 1.
 const CLOSER: f32 = 0.87;
@@ -159,6 +161,7 @@ pub struct Pose {
     aside: Aside,
     /// Whether all of the model was in the picture before a hand changed its shape.
     was_whole: Option<bool>,
+    company: Option<Company>,
 }
 
 /// Of use once a model is shown.
@@ -194,6 +197,7 @@ impl Default for Pose {
             light: Motion::settled(Light::default().yaw),
             aside: Aside::default(),
             was_whole: None,
+            company: None,
         }
     }
 }
@@ -452,7 +456,8 @@ impl Pose {
             let mut camera = *now;
             let mut back = (1.0, Vec3::ZERO);
             if self.has_sizes {
-                let framed = self.framed(now.yaw, now.pitch, self.aspect);
+                let aspect = self.part_of(self.aspect);
+                let framed = self.framed(now.yaw, now.pitch, aspect);
                 camera.target = framed.target;
                 camera.distance = framed.distance.max(now.distance);
                 back = (camera.distance / now.distance, camera.target - now.target);
@@ -600,10 +605,11 @@ impl Pose {
     /// The same for a picture of that shape, and what is done in it for what is beside the model.
     fn framed_in(&self, aspect: f32) -> (Camera, (f32, Vec3)) {
         let Camera { yaw, pitch, .. } = self.free.camera;
+        let (both, aspect) = (self.both(), self.part_of(aspect));
         let mut camera = match self.free.named {
             // The same as `ka render --view`: nothing is changed in it.
-            Some(view) => Camera::named(view, &self.bounds, aspect),
-            None => Camera::framing(&self.bounds, yaw, pitch, aspect),
+            Some(view) => Camera::named(view, &both, aspect),
+            None => Camera::framing(&both, yaw, pitch, aspect),
         };
         let mut back = (1.0, Vec3::ZERO);
         if self.has_sizes {
@@ -629,9 +635,10 @@ impl Pose {
 
     /// The box of all that is there.
     fn around(&self) -> Bounds {
-        match self.has_sizes {
+        // The other model is what tells the size: nobody stands beside the two.
+        match self.has_sizes && self.company.is_none() {
             true => self.bounds.and(Beside::of(&self.bounds).bounds()),
-            false => self.bounds,
+            false => self.both(),
         }
     }
 

@@ -28,8 +28,11 @@ wrong in a script, reads why, and goes to the line of another one, in both theme
 settings that are tried in the text of their script, but for one that is computed, and saves it, in
 both themes. Goes from a line of a script to the parts it makes, and from parts to their lines, in
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
-another one in a folder and takes it back, in both themes. Chooses the parts that
-are the same as one, hides them and takes that back, in both themes.
+another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
+one, hides them and takes that back, in both themes. Compares a model with another one beside it,
+then under a curtain that is dragged, and with one of its variants, in both themes. Reads the texts
+of three scripts that are gone, makes one again, gives another up and takes that back, in both
+themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -545,6 +548,17 @@ def inscribed_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def compared_dark(binary, folder, home, environment, mouse):
+    compared(binary, folder, home, environment, mouse)
+
+
+@scene
+def compared_light(binary, folder, home, environment, mouse):
+    with light(home):
+        compared(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def script_side_dark(binary, folder, home, environment, mouse):
     script_side(binary, folder, home, environment, mouse)
 
@@ -608,6 +622,17 @@ def same_dark(binary, folder, home, environment, mouse):
 def same_light(binary, folder, home, environment, mouse):
     with light(home):
         same(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def lost_text_dark(binary, folder, home, environment, mouse):
+    lost_text(binary, folder, home, environment, mouse)
+
+
+@scene
+def lost_text_light(binary, folder, home, environment, mouse):
+    with light(home):
+        lost_text(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1970,6 +1995,102 @@ def shapes(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+def compared(binary, folder, home, environment, mouse, theme=""):
+    """Compares a chair with a bookcase, beside it then under a curtain, then with its variant."""
+    opened = pathlib.Path(home, "compared")
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    for name in ["chair.luau", "caster.luau"]:
+        shutil.copy(ASSETS / "demo" / name, opened / name)
+    bookcase(opened / "bookcase.gltf", 5, 8)
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    before = {path: path.read_bytes() for path in opened.glob("*.*") if path.is_file()}
+    # The line of the comparison is over the bar.
+    ways, middle = HEIGHT - BAR - 23, COLUMN + (WIDTH - COLUMN) // 2
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        def chosen_by(key):
+            """Opens the list and chooses the line that a key goes to, in one go as in a field."""
+            command = ["wtype", "-s", "500", "-k", "x", "-s", "1500", "-k", key, "-s", "1000"]
+            subprocess.check_call([*command, "-k", "Return", "-s", "500"], env=environment)
+
+        window.model(f"compare-first{theme}")
+        for _ in range(2):
+            window.key("Down")
+        alone = window.model(f"compare-alone{theme}")
+        listed = ["wtype", "-s", "500", "-k", "x", "-s", "4000", "-k", "Escape", "-s", "500"]
+        keyboard = subprocess.Popen(listed, env=environment)
+        time.sleep(3)
+        window.glance(f"compare-list{theme}")
+        keyboard.wait()
+        drawn_by("the bookcase", lambda: chosen_by("End"))
+        beside = window.shot(f"compare-beside{theme}")
+        window.is_idle()
+        changed = difference(alone, beside, COLUMN + 1)
+        print(f"another model beside it: {changed:.1%} of the picture changed")
+        if changed < 0.05:
+            fail("the other model is not there")
+        window.key("s")
+        window.shot(f"compare-sizes{theme}")
+        window.key("s")
+        window.key("p")
+        window.shot(f"compare-panel{theme}")
+        window.key("p")
+
+        window.shot(f"compare-beside-again{theme}")
+        drawn_by("the curtain", lambda: click(mouse, COLUMN + 100, ways))
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        curtain = window.shot(f"compare-curtain{theme}")
+        carry(mouse, (middle, 200), (middle - 150, 200))
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        dragged = window.shot(f"compare-dragged{theme}")
+        changed = difference(curtain, dragged, COLUMN + 1)
+        print(f"a curtain that is dragged: {changed:.1%} of the picture changed")
+        if changed < 0.01:
+            fail("the line does not follow the hand")
+        window.is_idle()
+
+        # The list is walked: the bookcase stays.
+        click(mouse, COLUMN + 40, ways)
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"compare-walked{theme}")
+        screen(environment, 1100, 700, 1)
+        window.shot(f"compare-1100{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.key("Down")
+        window.shot(f"compare-walked-back{theme}")
+        window.key("x")
+        left = window.shot(f"compare-left{theme}")
+        changed = difference(alone, left, COLUMN + 1)
+        print(f"without the other model again: {changed:.2%} of the picture changed")
+        if changed > 0.01:
+            fail("the model does not come back to where it was")
+
+        # Without its arms, beside the chair as it is written.
+        window.key("Return")
+        window.key("p")
+        window.shot(f"compare-tab{theme}")
+        arms = 163 + 3 * 26 + 5 * 31 + 15
+        drawn_by("a chair without arms", lambda: click(mouse, WIDTH - PANEL + 115, arms))
+        mouse.move(WIDTH // 2, 120)
+        window.names(["ctrl"], "Without arms", "-s", "500", "-k", "Return", "-s", "500").wait()
+        # The message is over the panel, for four seconds.
+        time.sleep(6)
+        drawn_by("the chair as written", lambda: chosen_by("Home"))
+        window.shot(f"compare-variant{theme}")
+        window.is_idle()
+        if any(path.read_bytes() != bytes for path, bytes in before.items()):
+            fail("a comparison changes a file")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 def scripts(binary, folder, home, environment, mouse, theme=""):
     """The first model that a script makes, then what is wrong with some."""
     opened = pathlib.Path(home, "workshop")
@@ -2348,6 +2469,69 @@ def new_script(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"new-undone{theme}")
         if not chair.exists():
             fail("the other script went with it")
+
+
+def lost_text(binary, folder, home, environment, mouse, theme=""):
+    """Texts that were not saved, and whose scripts are gone."""
+    opened = pathlib.Path(home, "lost")
+    (opened / "seats").mkdir(parents=True)
+    (opened / "leg.luau").write_text(LEG)
+    (opened / "stool.luau").write_text(STOOL)
+    texts = pathlib.Path(home, "kassets/texts")
+    texts.mkdir(parents=True, exist_ok=True, mode=0o700)
+    texts.chmod(0o700)
+    typed = STOOL.replace("wide = 0.4", "wide = 0.7")
+
+    def keep(script):
+        """What a window leaves of a text that is not saved: see `kassets_core::unsaved`."""
+        path = os.path.realpath(opened / script)
+        number = 0xCBF29CE484222325
+        for byte in path.encode():
+            number = (number ^ byte) * 0x100000001B3 % 2**64
+        lines = {"script": path, "model": path, "base": "0", "text": typed}
+        # A text of JSON is one of TOML.
+        said = "".join(f"{key} = {json.dumps(value)}\n" for key, value in lines.items())
+        with open(os.open(texts / f"{number:016x}.toml", os.O_CREAT | os.O_WRONLY, 0o600), "w") as file:
+            file.write("version = 1\n" + said)
+
+    for script in ["arm.luau", "seats/chair.luau", "tables/desk.luau"]:
+        keep(script)
+    chair = opened / "seats/chair.luau"
+    # The two buttons at the head of what is over the window, from its right side.
+    give_up, save = (WIDTH - 200, 66), (WIDTH - 118, 66)
+    # The button of a message.
+    act = (WIDTH - 300, HEIGHT - 48)
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.shot(f"lost-said{theme}")
+        window.is_idle()
+        click(mouse, *act)
+        window.shot(f"lost-seen{theme}")
+        window.is_idle()
+        # The keyboard is on the list.
+        window.key("Down")
+        window.shot(f"lost-second{theme}")
+        click(mouse, *save)
+        until("the script made again", 20, chair.exists)
+        if chair.read_text() != typed:
+            fail("the script is not made again as it was typed")
+        # The next text takes its place.
+        time.sleep(1)
+        window.glance(f"lost-saved{theme}")
+        click(mouse, *give_up)
+        time.sleep(1)
+        window.glance(f"lost-given-up{theme}")
+        if len(list(texts.glob("*.toml"))) != 1:
+            fail("a text that is saved, or given up, is still kept")
+        click(mouse, *act)
+        time.sleep(1)
+        window.glance(f"lost-back{theme}")
+        if len(list(texts.glob("*.toml"))) != 2:
+            fail("the text that was given up does not come back")
+        window.key("Escape")
+        window.shot(f"lost-left{theme}")
+        if (opened / "arm.luau").exists() or (opened / "tables").exists():
+            fail("a script is made that nobody saved")
 
 
 def typing(binary, folder, home, environment, mouse, theme=""):
@@ -3090,6 +3274,7 @@ GROUPS = {
         settings_dark,
         shapes_dark,
         inscribed_dark,
+        compared_dark,
         thousands,
         long_folders_dark,
         list_and_grid,
@@ -3100,6 +3285,7 @@ GROUPS = {
         lines_dark,
         new_script_dark,
         same_dark,
+        lost_text_dark,
     ],
     "light": [
         library_light,
@@ -3114,6 +3300,7 @@ GROUPS = {
         settings_light,
         shapes_light,
         inscribed_light,
+        compared_light,
         kept_light,
         variants_light,
         both_sides_light,
@@ -3126,6 +3313,7 @@ GROUPS = {
         lines_light,
         new_script_light,
         same_light,
+        lost_text_light,
     ],
 }
 

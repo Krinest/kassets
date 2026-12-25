@@ -9,6 +9,7 @@ mod exports;
 mod filing;
 mod finding;
 mod following;
+mod guests;
 mod inscribing;
 mod kept;
 mod line;
@@ -22,8 +23,10 @@ mod starting;
 mod tests;
 mod unsaved;
 mod variants;
+mod waiting;
 mod written;
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -58,11 +61,13 @@ use self::exports::Exporting;
 use self::filing::Filing;
 use self::finding::{Find, Finding};
 use self::following::Following;
+use self::guests::Guests;
 use self::kept::Kept;
 use self::listing::List;
 use self::setting::Making;
 use self::starting::Starting;
 use self::variants::{Listing, Varying};
+use self::waiting::Waiting;
 use super::choice::How;
 use super::item::ROW;
 use super::pictures::Pictures;
@@ -71,7 +76,7 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, Save, StopRun, TakeBack, Trouble,
+    Ask, Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, Save, StopRun, TakeBack, Trouble,
     WriteSettings,
 };
 use super::widths::{self, Widths};
@@ -128,10 +133,14 @@ pub struct Library {
     making: Making,
     /// The variants of the models, and what can be taken back.
     varying: Varying,
+    /// What the model is compared with.
+    guests: Guests,
     /// The files made from the script that is looked at.
     exporting: Exporting,
     /// The script that is about to be started.
     starting: Starting,
+    /// The texts whose script is gone.
+    waiting: Waiting,
     /// The categories, at the left of the list.
     column: Column,
     toasts: Entity<ToastStack>,
@@ -156,6 +165,7 @@ pub struct Library {
     _run: Subscription,
     _stop: Subscription,
     _room: Subscription,
+    _guests: Subscription,
     _active: Subscription,
     _changed: Subscription,
     _sized: Subscription,
@@ -187,8 +197,8 @@ enum News {
     /// The folder, and how it was left.
     Opened(Folder, Option<Box<FolderState>>),
     Refused(io::Error),
-    /// The texts that are not saved.
-    Typed(Typed),
+    /// The texts that are not saved, and the scripts of them that are gone.
+    Typed(Typed, BTreeSet<PathBuf>),
     /// The models something is tried on.
     Tried(Listed),
     /// Their variants.
@@ -234,7 +244,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             let _ = window.update(cx, |_, window, cx| {
                 let _ = library.update(cx, |library, cx| {
                     // What is asked comes first.
-                    if !library.kept.is_asked() {
+                    if !library.kept.is_asked() && !library.waiting.is_open() {
                         act(library, window, cx);
                     }
                 });
@@ -366,6 +376,9 @@ impl Library {
         let room = cx.subscribe_in(&view, window, |this, _, _: &NeedsRoom, window, cx| {
             this.open_chosen(window, cx);
         });
+        let guests = cx.subscribe(&view, |this, _, asked: &Ask, cx| {
+            this.guest_asked(asked, cx);
+        });
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.came_back(cx);
@@ -403,8 +416,10 @@ impl Library {
             kept: Kept::default(),
             making: Making::default(),
             varying: Varying::default(),
+            guests: Guests::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
+            waiting: Waiting::new(cx),
             column: Column::new(cx),
             toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
@@ -424,6 +439,7 @@ impl Library {
             _run: run,
             _stop: stop,
             _room: room,
+            _guests: guests,
             _active: active,
             _changed: changed,
             _sized: sized,
@@ -464,10 +480,11 @@ impl Library {
                 return;
             }
             // Before any script runs: it runs with them.
-            if let Some(texts) = &texts
-                && say.send(News::Typed(texts.list(&folder))).await.is_err()
-            {
-                return;
+            if let Some(texts) = &texts {
+                let (listed, gone) = texts.list(&folder);
+                if say.send(News::Typed(listed, gone)).await.is_err() {
+                    return;
+                }
             }
             if let Some(disk) = &disk
                 && say.send(News::Tried(disk.list(&folder))).await.is_err()
@@ -532,8 +549,10 @@ impl Library {
         self.kept.leave();
         self.making.leave();
         self.varying.leave();
+        self.guests.leave();
         self.exporting.leave();
         self.starting.leave();
+        self.leave_waiting(cx);
         self.column.leave();
         self.back.leave();
         self.list.back_to_the_top();
@@ -572,7 +591,7 @@ impl Library {
         let mut found = Vec::new();
         let mut before = None;
         let mut tried = Listed::default();
-        let mut typed = Typed::default();
+        let mut typed = (Typed::default(), BTreeSet::new());
         let mut varied = None;
         for news in news {
             match news {
@@ -585,7 +604,7 @@ impl Library {
                     self.again.follow(&folder);
                     open.folder = Some(folder);
                 }
-                News::Typed(listed) => typed = listed,
+                News::Typed(listed, gone) => typed = (listed, gone),
                 News::Tried(listed) => tried = listed,
                 News::Varied(listing) => varied = Some(listing),
                 News::Filed(filed) => {
@@ -695,6 +714,10 @@ impl Library {
         let Some(row) = self.wanted().filter(|_| self.folder().is_some()) else {
             return;
         };
+        let row = row.clone();
+        // A variant of the list is one of its model.
+        let model = self.rows.find(&row.place.path).cloned();
+        self.guests.look_at(model.as_ref().unwrap_or(&row));
         let (path, name) = (row.place.path.clone(), row.name.clone());
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
@@ -1082,6 +1105,7 @@ impl Library {
         let left = if is_library { room - width } else { whole };
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
+        self.offer_guests(cx);
         let column = (is_library || share > 0.0).then(|| self.models_pane(width, cx));
         if column.is_none()
             && let Some(pictures) = &mut self.pictures
@@ -1223,6 +1247,7 @@ impl Render for Library {
             return whole
                 .child(blank)
                 .child(self.toasts.clone())
+                .child(self.waiting_texts(window, cx))
                 .into_any_element();
         }
         let whole = whole
@@ -1239,6 +1264,7 @@ impl Render for Library {
             .child(self.toasts.clone());
         // Beside the rest: its keys are not for the list nor for the picture.
         let all = div().size_full().child(whole).child(self.leaving(cx));
+        let all = all.child(self.waiting_texts(window, cx));
         all.into_any_element()
     }
 }

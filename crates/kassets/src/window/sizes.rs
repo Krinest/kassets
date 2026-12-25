@@ -65,6 +65,10 @@ pub struct Framing {
     picture: Vec2,
     across: f32,
     free: f32,
+    /// The columns it has of a picture that two models share.
+    part: Option<[f32; 2]>,
+    /// How much of what is beside the model is there.
+    reference: f32,
 }
 
 impl Framing {
@@ -77,6 +81,22 @@ impl Framing {
             picture,
             across: across * picture.y,
             free: picture.x - taken,
+            part: None,
+            reference: 1.0,
+        }
+    }
+
+    pub fn within(self, part: [f32; 2]) -> Self {
+        Self {
+            part: Some(part),
+            ..self
+        }
+    }
+
+    pub fn without_reference(self, left: f32) -> Self {
+        Self {
+            reference: left,
+            ..self
         }
     }
 }
@@ -86,6 +106,7 @@ impl Framing {
 pub struct Overlay {
     lines: Vec<([Vec2; 2], f32)>,
     labels: Vec<AnyElement>,
+    part: Option<[f32; 2]>,
     /// What the labels say.
     #[cfg(test)]
     pub said: Vec<String>,
@@ -102,8 +123,16 @@ impl Overlay {
         cx: &mut App,
     ) -> Self {
         let colors = palette(cx);
-        let mut overlay = Self::default();
-        let free = Vec2::new(framing.free, framing.picture.y);
+        let mut overlay = Self {
+            part: framing.part,
+            ..Self::default()
+        };
+        let [first, last] = framing.part.unwrap_or([0.0, framing.free]);
+        let (start, free) = (
+            Vec2::new(first, 0.0),
+            Vec2::new(last.min(framing.free), framing.picture.y),
+        );
+        let mask = overlay.mask(picture);
         for (index, mark) in marks(framing, model, beside).into_iter().enumerate() {
             let shown = mark.shown * beside.shown;
             if shown <= 0.0 {
@@ -134,10 +163,12 @@ impl Overlay {
             let half = Vec2::new(taken.width.into(), taken.height.into()) / 2.0;
             let apart = half.dot(mark.out.abs()) + LABEL_APART;
             let edge = half + LABEL_APART;
-            let middle = (mark.at + mark.out * apart).min(free - edge).max(edge);
+            let middle = (mark.at + mark.out * apart)
+                .min(free - edge)
+                .max(start + edge);
             let corner = middle - half;
             let origin = picture.origin + point(px(corner.x), px(corner.y));
-            window.with_content_mask(Some(ContentMask { bounds: picture }), |window| {
+            window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
                 label.prepaint_at(origin, window, cx);
             });
             overlay.labels.push(label);
@@ -145,8 +176,20 @@ impl Overlay {
         overlay
     }
 
+    /// What may be painted of it.
+    fn mask(&self, picture: Bounds<Pixels>) -> Bounds<Pixels> {
+        let Some([first, last]) = self.part else {
+            return picture;
+        };
+        Bounds {
+            origin: picture.origin + point(px(first), px(0.0)),
+            size: size(px((last - first).max(0.0)), picture.size.height),
+        }
+    }
+
     pub fn paint(mut self, picture: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        window.with_content_mask(Some(ContentMask { bounds: picture }), |window| {
+        let mask = self.mask(picture);
+        window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
             let mut stroke = |line: &[Vec2; 2], width, color: Hsla| {
                 let [from, to] = line.map(|at| picture.origin + point(px(at.x), px(at.y)));
                 let mut path = PathBuilder::stroke(px(width));
@@ -216,7 +259,11 @@ fn marks(framing: &Framing, model: &model::Bounds, beside: &Beside) -> Vec<Mark>
         label: length(f64::from(height)),
         at: top.unwrap_or_default(),
         out: Vec2::NEG_Y,
-        shown: if top.is_some() { 1.0 } else { 0.0 },
+        shown: if top.is_some() {
+            framing.reference
+        } else {
+            0.0
+        },
     });
     marks
 }

@@ -153,6 +153,7 @@ impl Pose {
 
     /// Is beside the same thing as another pose, at once.
     pub fn share_room(&mut self, other: &Self) {
+        self.share_company(other);
         let taken = other.aside.taken;
         self.cover(taken, (taken > 0.0) != (self.aside.taken > 0.0));
         self.jump();
@@ -245,14 +246,19 @@ impl Pose {
         let [right, up, back] = camera.axes();
         let eye = camera.eye();
         let seen = (camera.field_of_view.to_radians() / 2.0).tan();
-        let across = self.aside.home;
+        let (both, aspect) = (self.both(), self.part_of(self.aspect));
+        let across = if self.is_beside() {
+            0.0
+        } else {
+            self.aside.home
+        };
         (0..8).all(|corner| {
-            let pick = |axis: usize| [self.bounds.min, self.bounds.max][corner >> axis & 1][axis];
+            let pick = |axis: usize| [both.min, both.max][corner >> axis & 1][axis];
             let away = Vec3::new(pick(0), pick(1), pick(2)) - eye;
             let half = -away.dot(back) * seen;
             half > 0.0
                 && away.dot(up).abs() <= half
-                && (away.dot(right) + 2.0 * across * half).abs() <= half * self.aspect
+                && (away.dot(right) + 2.0 * across * half).abs() <= half * aspect
         })
     }
 
@@ -283,8 +289,26 @@ impl Pose {
         Some([first, last])
     }
 
+    /// The same for two models beside each other: what is between them is in the middle of what is
+    /// left, wherever the hand puts them.
+    fn aim_beside(&self) -> (f32, f32) {
+        let Some([start, end]) = self.left() else {
+            return (0.0, 1.0);
+        };
+        let is_held = self.is_at_eye_level || self.aside.place == Place::Held;
+        let distance = |aspect| self.framed_in(aspect).0.distance;
+        let back = match is_held {
+            true => 1.0,
+            false => distance(end - start) / distance(self.aside.aspect),
+        };
+        ((start + end) / 2.0, back)
+    }
+
     /// How far to the right the picture has to be, and by how much the distance is multiplied.
     fn aim(&self) -> (f32, f32) {
+        if self.is_beside() {
+            return self.aim_beside();
+        }
         let home = (self.aside.home, 1.0);
         let Some([start, end]) = self.left().filter(|_| self.aside.is_moved()) else {
             return home;

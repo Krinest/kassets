@@ -26,7 +26,7 @@ fn keep(file: &Path, name: &str, share: f32) -> Variant {
 }
 
 /// The variants of one model of the folder, by name.
-fn those_of(file: &Path) -> Vec<Variant> {
+pub(super) fn those_of(file: &Path) -> Vec<Variant> {
     let model = fs::canonicalize(file).unwrap();
     let mut all = variants(file);
     all.retain(|it| it.model == model);
@@ -34,7 +34,7 @@ fn those_of(file: &Path) -> Vec<Variant> {
 }
 
 /// The element of a variant in the library.
-fn tile(file: &Path, variant: &Variant) -> String {
+pub(super) fn tile(file: &Path, variant: &Variant) -> String {
     format!("{}#{}", element(file), variant.file)
 }
 
@@ -43,7 +43,7 @@ fn element(file: &Path) -> String {
 }
 
 /// Three models, the first two with variants, and a window on them.
-fn seats(cx: &mut TestAppContext) -> (Bench, [PathBuf; 3]) {
+pub(super) fn seats(cx: &mut TestAppContext) -> (Bench, [PathBuf; 3]) {
     cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
     let home = tempfile::tempdir().unwrap();
     let folder = home.path().join("opened");

@@ -25,7 +25,7 @@ pub(super) fn typing(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
 }
 
 /// What is written of the texts in the state folder.
-fn kept_texts(state: &Path) -> Vec<PathBuf> {
+pub(super) fn kept_texts(state: &Path) -> Vec<PathBuf> {
     let entries = fs::read_dir(state.with_file_name("texts"));
     let entries = entries.into_iter().flatten();
     let paths = entries.map(|entry| entry.unwrap().path());
@@ -34,7 +34,7 @@ fn kept_texts(state: &Path) -> Vec<PathBuf> {
 
 impl Bench {
     /// Another window on a folder, whose state is the one of `home`.
-    fn starts_scripts(home: TempDir, folder: &Path, cx: &mut TestAppContext) -> Self {
+    pub(super) fn starts_scripts(home: TempDir, folder: &Path, cx: &mut TestAppContext) -> Self {
         let trust = Trust::of(
             Some(home.path().join("state").as_os_str()),
             Some(home.path().as_os_str()),
@@ -95,7 +95,7 @@ impl Bench {
     }
 
     /// Nothing is awaited of the scripts any more.
-    fn is_done(&mut self) {
+    pub(super) fn is_done(&mut self) {
         self.wait("the last run", |bench| {
             bench.read(|library| !library.is_awaiting() && !library.loader.is_awaited())
         });
