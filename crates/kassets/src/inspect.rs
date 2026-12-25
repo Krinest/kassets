@@ -509,7 +509,7 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
         let part = &parts[at];
         let materials: Vec<_> = part.materials.iter().map(|key| shown(key)).collect();
         let mut row = vec![
-            format!("{}{}", "  ".repeat(depth.min(DEEPEST)), own_name(part)),
+            format!("{}{}", "  ".repeat(depth.min(DEEPEST)), with_label(part)),
             part.triangles.to_string(),
             materials.join(", "),
         ];
@@ -561,7 +561,12 @@ fn what_is_said(
         let held = children[at].iter();
         let held = held.map(|&child| (last_step(&parts[child]), says[child]));
         let held: Vec<(&str, usize)> = held.collect();
-        let row = (part.triangles, part.same_corners, &part.materials);
+        let row = (
+            &part.label,
+            part.triangles,
+            part.same_corners,
+            &part.materials,
+        );
         let new = known.len();
         says[at] = *known.entry((group_of[at], row, held)).or_insert(new);
     }
@@ -610,6 +615,14 @@ fn own_name(part: &PartFacts) -> String {
         .replace("~1", "/")
         .replace("~0", "~");
     shown(&step)
+}
+
+fn with_label(part: &PartFacts) -> String {
+    let name = own_name(part);
+    match &part.label {
+        Some(label) => format!("{name} \"{}\"", shown(label)),
+        None => name,
+    }
 }
 
 fn material(material: &MaterialFacts, sides_differ: bool) -> Vec<String> {
@@ -702,6 +715,7 @@ mod tests {
         let part = PartFacts {
             path: "stool".into(),
             name: "stool".into(),
+            label: None,
             parent: None,
             triangles: 12,
             same_corners: Some(0),

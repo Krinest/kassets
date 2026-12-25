@@ -1563,3 +1563,167 @@ end })
     ended(&output, 1);
     assert_eq!(document(&output)["error"]["kind"], "too_large");
 }
+
+/// Two lamps, the first of them with this label.
+fn lamps(label: &str) -> String {
+    format!(
+        "\
+local iron = ka.material('iron', {{ tint = '#3a3d40' }})
+local lamp = ka.model({{ version = 1, make = function()
+	return ka.part('lamp', {{ ka.box(0.1, 1, 0.1):paint(iron) }})
+end }})
+return ka.model({{ version = 1, make = function()
+	return ka.part('room', {{
+		lamp:make():named('lamp_1', {{ label = '{label}' }}),
+		lamp:make():move(2, 0, 0):named('lamp_2'),
+	}})
+end }})
+"
+    )
+}
+
+/// The parts that have a label, with it.
+fn labels(found: &Value) -> Vec<(&str, &str)> {
+    let parts = found["parts"].as_array().unwrap().iter();
+    let own = parts.filter_map(|it| Some((it["path"].as_str()?, it["label"].as_str()?)));
+    own.collect()
+}
+
+#[test]
+fn a_new_label_keeps_the_changes() {
+    let project = project(&[
+        ("room.luau", &lamps("Lamp by the door")),
+        ("kassets.toml", ""),
+    ]);
+    let from = project.path();
+    let tinted = changes(&[], &["room/lamp_1"]);
+    keep(from, "room.luau", "Blue", &tinted);
+    let asked = ["room.luau", "--variant", "Blue"];
+    let before = inspected(from, &asked);
+    assert_eq!(labels(&before), [("room/lamp_1", "Lamp by the door")]);
+    let worn = |lamp: usize| &before["parts"][lamp]["materials"];
+    assert_ne!(worn(1), worn(2));
+
+    fs::write(from.join("room.luau"), lamps("Lampe de l’entrée")).unwrap();
+    let mut after = inspected(from, &asked);
+    assert_eq!(labels(&after), [("room/lamp_1", "Lampe de l’entrée")]);
+    assert_eq!(after["variants"][0]["lost"], json!([]));
+    // Nothing else is said otherwise.
+    after["parts"][1]["label"] = before["parts"][1]["label"].clone();
+    assert_eq!(after, before);
+}
+
+#[test]
+fn two_labels_may_be_the_same() {
+    let script = "\
+local lamp = ka.part('lamp', { ka.box(0.1, 1, 0.1) })
+return ka.model({ version = 1, make = function()
+	return ka.part('room', {
+		lamp:named('lamp_1', { label = 'By the door' }),
+		lamp:move(2, 0, 0):named('lamp_2', { label = 'By the door' }),
+		lamp:move(4, 0, 0):named('lamp_3', { label = 'By the bed' }),
+		lamp:move(6, 0, 0):named('lamp_4'),
+	})
+end })
+";
+    let project = project(&[("room.luau", script)]);
+    let found = inspected(project.path(), &["room.luau"]);
+    let expected = [
+        ("room/lamp_1", "By the door"),
+        ("room/lamp_2", "By the door"),
+        ("room/lamp_3", "By the bed"),
+    ];
+    assert_eq!(labels(&found), expected);
+    assert_eq!(found["parts"][4].get("label"), Some(&Value::Null));
+    assert_eq!(found["findings"], json!([]));
+
+    // One that is the same and says the same has no row. Another label is something to say.
+    let report = text(&run(project.path(), &["inspect", "room.luau"]).stdout);
+    let expected = [
+        "room 0",
+        "lamp_1 \"By the door\" 12 ×4: lamp_2, lamp_3, lamp_4",
+        "lamp_3 \"By the bed\" 12",
+        "lamp_4 12",
+    ];
+    assert_eq!(rows_of_parts(&report)[2..], expected, "{report}");
+}
+
+#[test]
+fn a_label_goes_with_its_name() {
+    let script = "\
+local lamp = ka.model({ version = 1, make = function()
+	return ka.part('lamp', { ka.box(0.1, 1, 0.1) })
+end })
+local given = ka.model({ version = 1, make = function()
+	return lamp:make():named('given', { label = 'Given' })
+end })
+return ka.model({ version = 1, make = function()
+	local one = lamp:make():named('one', { label = 'First' })
+	return ka.part('room', {
+		one,
+		ka.part('moved', { one:move(2, 0, 0) }),
+		ka.part('turned', { one:turn('y', 90):move(4, 0, 0) }),
+		ka.part('mirrored', { one:mirror('x'):move(6, 0, 0) }),
+		one:named('other'):move(8, 0, 0),
+		one:named('two', { label = 'Second' }):move(10, 0, 0),
+		given:make():move(12, 0, 0),
+		ka.point('plug'):named('plug', { label = 'Where it is plugged' }),
+	})
+end })
+";
+    let project = project(&[("room.luau", script)]);
+    let found = inspected(project.path(), &["room.luau"]);
+    // A copy that is named again is another one: the label of the first would lie.
+    let expected = [
+        ("room/one", "First"),
+        ("room/moved/one", "First"),
+        ("room/turned/one", "First"),
+        ("room/mirrored/one", "First"),
+        ("room/two", "Second"),
+        ("room/given", "Given"),
+        ("room/plug", "Where it is plugged"),
+    ];
+    assert_eq!(labels(&found), expected);
+}
+
+#[test]
+fn a_label_follows_the_part_that_a_variant_leaves() {
+    let script = "\
+local lamp = ka.part('lamp', { ka.box(0.1, 1, 0.1) })
+return ka.model({ version = 1, make = function()
+	return ka.part('room', {
+		lamp:named('lamp', { label = 'By the door' }),
+		lamp:move(2, 0, 0):named('lamp', { label = 'By the bed' }),
+	})
+end })
+";
+    let project = project(&[("room.luau", script), ("kassets.toml", "")]);
+    let from = project.path();
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    let mut one_less = Changes::default();
+    one_less.put(Target::Object("room/lamp".into()), hidden);
+    keep(from, "room.luau", "One less", &one_less);
+    let found = inspected(from, &["room.luau", "--variant", "One less"]);
+    assert_eq!(labels(&found), [("room/lamp", "By the bed")]);
+}
+
+/// One label of 900 bytes, on 20,000 parts.
+#[test]
+fn the_labels_count_with_the_paths() {
+    let script = "\
+return ka.model({ version = 1, make = function()
+	local one = ka.point('p'):named('p', { label = string.rep('灯', 300) })
+	return ka.part('points', table.create(20000, one))
+end })
+";
+    let project = project(&[("points.luau", script)]);
+    let output = run(project.path(), &["inspect", "points.luau", "--json"]);
+    ended(&output, 1);
+    let error = &document(&output)["error"];
+    assert_eq!(error["kind"], "too_large", "{error}");
+    let said = error["message"].as_str().unwrap();
+    assert!(said.contains("labels"), "{said}");
+}

@@ -25,15 +25,24 @@ pub struct MadeOf {
     /// For each part of the model, the ranks of those that gave it: the last one first, then those
     /// whose part it gave back as it was. None for a part that is no occurrence.
     pub parts: Vec<Option<Arc<[usize]>>>,
+    /// For each part of the model, the text to read beside its name.
+    pub labels: Vec<Option<Arc<str>>>,
 }
 
 impl MadeOf {
     /// That of the model once changes are put on it, from what each part became.
-    pub fn left(mut self, became: &[Option<usize>]) -> Self {
-        // They keep their order, and the zones come after all of them.
-        let parts = self.parts.into_iter().zip(became);
-        let left = parts.filter(|(_, became)| became.is_some());
-        self.parts = left.map(|(given_by, _)| given_by).collect();
-        self
+    pub fn left(self, became: &[Option<usize>]) -> Self {
+        Self {
+            sources: self.sources,
+            parts: left_of(self.parts, became),
+            labels: left_of(self.labels, became),
+        }
     }
+}
+
+/// They keep their order, and the zones come after all of them.
+fn left_of<T>(parts: Vec<T>, became: &[Option<usize>]) -> Vec<T> {
+    let parts = parts.into_iter().zip(became);
+    let left = parts.filter(|(_, became)| became.is_some());
+    left.map(|(part, _)| part).collect()
 }

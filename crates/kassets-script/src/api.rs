@@ -1022,13 +1022,23 @@ pub const FUNCTIONS: &[Function] = &[
         on: On::Part,
         group: Group::Things,
         takes: &[needed("name", Kind::Name, "The new one")],
-        options: &[],
+        options: &[may(
+            "label",
+            Kind::Text,
+            "What is read beside the name, 300 letters at most. No change holds on to it",
+        )],
         gives: Gives::Part,
         says: "The same part under another name, for a copy.",
-        errors: &[mistake(
-            "ka.box(1, 1, 1):named(\"lid\")",
-            "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\"",
-        )],
+        errors: &[
+            mistake(
+                "ka.box(1, 1, 1):named(\"lid\")",
+                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\"",
+            ),
+            mistake(
+                "ka.point(\"lamp\"):named(\"lamp_1\", { label = \"\" })",
+                "\"label\" of :named is \"\": it is empty",
+            ),
+        ],
         example: PARTS_EXAMPLE,
         does: library::named,
     },

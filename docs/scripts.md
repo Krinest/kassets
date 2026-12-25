@@ -270,7 +270,7 @@ two. What is done is done in the order it is written.
 | `:move(x, y, z)`, `:turn(axis, degrees)`, `:mirror(axis)` | Placed otherwise, around the origin |
 | `:paint(material)`, on a shape | |
 | `:warp(function)`, on a shape | Each point goes where the function says |
-| `:named(name)`, on a part | The same under another name, for a copy |
+| `:named(name, { label })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
   corner rounded by 4 mm. It is what makes a thing look made rather than drawn. That of the first and of
@@ -394,7 +394,7 @@ to know that the model is no longer the right one.
 - Two parts that were made apart share their mesh too when it is
   [the same to the last bit](assemblies.md#one-mesh-for-one-source): a `:make` in a loop gives one mesh.
 - `Made::made_of` says the calls to `:make` that gave each part, which its copies keep:
-  [what an assembly is made of](assemblies.md#what-it-is-made-of) comes from it.
+  [what an assembly is made of](assemblies.md#what-it-is-made-of) comes from it. It holds the labels too.
 - A part has one surface for each material, in the order they are first met.
 
 | What | At most |
@@ -815,6 +815,7 @@ inside the file. **So is [that of an FBX](#what-an-fbx-asks)**, with its picture
 | A tint over a picture | [A new picture](#a-model-with-its-changes) | A new picture |
 | Layers | Not at first, and it is said before the export | The same |
 | [Zones](zones.md) | An object of their own. Their soft edge is lost, and it is said | The same |
+| [Labels](assemblies.md#the-label) | Not written, and it is said | The same |
 
 An export is made from what is saved and kept. When something is not, the button says `Save and export` or
 `Keep and export`: a file whose script exists nowhere could never be made again. When both wait it says the first,

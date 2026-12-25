@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::iter;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use kassets_core::changes::Tint;
 use kassets_core::folder::FolderError;
@@ -391,6 +392,7 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
                 place: Place::HERE,
                 content: Rc::new(content),
                 named: None,
+                label: None,
                 given_by: None,
             },
         );
@@ -403,14 +405,23 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
 
 pub fn named(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let part = held::<Part>(&call.this).ok_or_else(lost)?;
-    desk.bench.keep(ONE)?;
+    let label = call.text("label");
+    if let Some(label) = label.filter(|label| label.trim().is_empty()) {
+        let label = quoted(label);
+        let what = format!("\"label\" of :named is {label}: it is empty");
+        return Err(Said::failed(what));
+    }
+    desk.bench.keep(ONE + label.map_or(0, str::len))?;
     let name = call.text("name").unwrap_or_default().into();
+    // Without one, that of the part is not kept: it was said of the other name.
+    let label: Option<Arc<str>> = label.map(Arc::from);
     let named = Some(desk.bench.calls(lua)?);
     give(
         lua,
         Part {
             name,
             named,
+            label,
             ..part
         },
     )

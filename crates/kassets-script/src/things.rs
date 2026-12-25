@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use kassets_core::Role;
 use kassets_core::changes::Tint;
@@ -40,6 +41,14 @@ pub struct Part {
     pub content: Rc<Content>,
     /// Where it was given another name, which makes a copy of it.
     pub named: Option<Calls>,
+    /// What is read beside the name it was given with.
+    pub label: Option<Arc<str>>,
+    pub given_by: GivenBy,
+}
+
+/// What is said of a part, and that the model does not hold.
+pub struct Noted {
+    pub label: Option<Arc<str>>,
     pub given_by: GivenBy,
 }
 

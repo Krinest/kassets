@@ -194,6 +194,8 @@ made of (3)
   street.luau:5   10     street.luau:16
 ```
 
+The [label](assemblies.md#the-label) of a part comes after its name, between quotes: `lamp_1 "Lamp by the door"`.
+
 Two parts of one name in one place are [a warning](#validate), as for `validate`.
 
 | Option | |
@@ -207,9 +209,9 @@ and its triangles without an export. The variant and the light detail are said u
 
 With `--variant`, the model is the one that [`export`](#export) writes: with the settings of the variant and its
 changes, without what is hidden nor the materials that nothing wears any more. Its [zones](zones.md) are parts like the
-others, inside their object. What a file does not hold, as the
-layers, is a warning, and so is a part that the variant says and that the model does not have any more. A model that is
-a file is said with its variant in the same way.
+others, inside their object. What a file does not hold, as the layers or the labels, is a warning, and so is a part
+that the variant says and that the model does not have any more. A model that is a file is said with its variant in
+the same way.
 
 ### The same corners
 
@@ -252,8 +254,8 @@ The first of them says how many they are, itself included, and names the others:
 another part. One that is as in a mirror from the first is `(mirrored)`.
 
 - One that is beside the first has no row of its own when it would only say the same: as many triangles, the same
-  materials, and the same names in what it holds. What it holds is counted with it, and not named again. The number
-  of `parts` is still the one of the model.
+  materials, the same label or none, and the same names in what it holds. What it holds is counted with it, and not
+  named again. The number of `parts` is still the one of the model.
 - More than 40 names are cut, as a list is.
 - The column is there only when some are the same.
 - With `--variant`, they are those of the model without its changes, less what is hidden: one that is painted
@@ -840,8 +842,8 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 - `--to chair.fbx` writes the pictures too, in `chair_textures/` beside it: the two go together. A picture there that
   somebody changed is left, and nothing is written. Those of an export of before stay.
 - Another end than `.glb` or `.fbx` is a wrong command. So is a model that is already a file.
-- What the model holds and the file does not, as the layers, is a warning. A part that the variant says and that the
-  model does not have any more is one too.
+- What the model holds and the file does not, as the layers or the [labels](assemblies.md#the-label), is a warning. A
+  part that the variant says and that the model does not have any more is one too.
 - A [zone](zones.md#how-it-is-written-in-a-file) is an object of its name inside the one it is on, with its own material. Its soft edge
   is lost, and it is said.
 
@@ -1053,7 +1055,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `meshes` | How many meshes these are in. One without a triangle, or that no part shows, does not count |
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
 | `same` | [The parts that are the same](#the-objects-that-are-the-same): `groups`, each a list of two parts or more, with their `path` and `mirrored` (from the first of the group, which never is), and `complete` (`false` when a limit was reached: others may be the same). A part that is alone is in no group |
-| `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys), `source` (the place in `sources` of the model that gave it, or `null` for a part that `:make` did not give) |
+| `parts` | `path` (identifies the part, after another export too), `name`, `label` (the text that a script gives [to read beside the name](assemblies.md#the-label), or `null`), `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys), `source` (the place in `sources` of the model that gave it, or `null` for a part that `:make` did not give) |
 | `parts[].box` | The box around its own triangles, in its own coordinates and unit: `min` and `max`, each `[x, y, z]`. `null` without any |
 | `sources` | What a script is made of, itself first: see below. `null` for a file |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
