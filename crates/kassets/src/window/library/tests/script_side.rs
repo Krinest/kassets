@@ -58,18 +58,18 @@ impl Bench {
         })
     }
 
-    fn panel(&mut self) -> Bounds<Pixels> {
+    pub(super) fn panel(&mut self) -> Bounds<Pixels> {
         self.cx
             .update(|window, _| window.find("parts-panel").bounds())
     }
 
-    fn resize(&mut self, width: f32, height: f32) {
+    pub(super) fn resize(&mut self, width: f32, height: f32) {
         self.cx.simulate_resize(size(px(width), px(height)));
         self.settle();
     }
 
     /// The two sides of the box of the model, in the picture.
-    fn sides(&self) -> (f32, f32) {
+    pub(super) fn sides(&self) -> (f32, f32) {
         self.library.read_with(&self.cx, |library, cx| {
             let view = library.view.read(cx);
             let (camera, aside) = view.pose.seen(cx.background_executor().now());
@@ -261,12 +261,14 @@ fn a_file_without_a_script_has_no_switch(cx: &mut TestAppContext) {
         bench.shown().as_deref() == Some("chair_simple")
     });
     bench.settle();
-    assert!(bench.sees("parts-panel") && !bench.sees("panel-side-script"));
+    // There is no room beside the list for the panel to come by itself.
+    assert!(!bench.sees("parts-panel"));
     bench.press("ctrl-e");
     assert!(!bench.is_on_script());
     assert_eq!(bench.tabs().1, 0);
     // In its tab, where there is room, there is none either.
     bench.press("enter");
+    assert!(bench.sees("parts-panel") && !bench.sees("panel-side-script"));
     bench.press("ctrl-e");
     assert!(bench.sees("parts-panel") && !bench.is_on_script());
 }
@@ -277,7 +279,6 @@ fn the_panel_leaves_room_for_the_model_at_1100_pixels(cx: &mut TestAppContext) {
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.resize(1100.0, 700.0);
     bench.press("enter");
-    bench.press("p");
     assert_eq!(bench.panel().size.width, px(300.0));
     let looks = bench.looks();
     bench.press("ctrl-e");

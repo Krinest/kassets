@@ -132,6 +132,12 @@ impl Pose {
         self.glide(PANEL, at);
     }
 
+    /// The model comes with what covers the picture: it is beside it at once.
+    pub fn come_beside(&mut self, taken: f32) {
+        self.cover(taken, true);
+        self.jump();
+    }
+
     /// Another part is chosen: a model that the hand put under the panel comes out of it.
     pub fn look_again(&mut self, at: Moment) {
         if self.cover(self.aside.taken, true) {

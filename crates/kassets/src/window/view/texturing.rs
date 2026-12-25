@@ -440,7 +440,7 @@ impl ModelView {
     /// Something was read in the background: a texture that is worn, or a picture of the page.
     pub fn woken(&mut self, cx: &mut Context<Self>) {
         let is_waiting = self.card.as_ref().is_some_and(|card| card.is_waiting());
-        if is_waiting || self.panel.is_open() {
+        if is_waiting || self.has_panel() {
             cx.notify();
         }
     }
