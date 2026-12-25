@@ -2,7 +2,7 @@
 //! user a moment after the last key, and go to the project only by `Save`, which `Undo` takes back.
 //! Closing the tab of a model asks what becomes of its own.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
@@ -13,8 +13,9 @@ use gpui_design_system::{DiffLine, DiffLines, Toast, Type, palette, toast};
 use gpui_kit::{
     App, AppContext, Context, Div, ParentElement, SharedString, Styled, Window, div, px,
 };
+use kassets_core::folder::FolderError;
 use kassets_core::scripts::MOST_BYTES;
-use kassets_core::typed::{Line, NotSaved, Saved, changed, save};
+use kassets_core::typed::{Line, NotSaved, Saved, changed, is_gone, save, save_again};
 use kassets_core::unsaved::{Listed, Text, Unsaved};
 use kassets_core::{Folder, project};
 
@@ -86,14 +87,19 @@ impl Texts {
         refused
     }
 
-    /// Those of the project of a folder.
-    pub fn list(&self, folder: &Folder) -> Listed {
-        let listed = Folder::open(project::root_of(folder));
-        let listed = listed.and_then(|project| self.unsaved.list(&project));
+    /// Those of the project of a folder, and the scripts of them that are gone.
+    pub fn list(&self, folder: &Folder) -> (Listed, BTreeSet<PathBuf>) {
+        let listed = Folder::open(project::root_of(folder)).and_then(|project| {
+            let listed = self.unsaved.list(&project)?;
+            let scripts = listed.texts.iter().map(|text| &text.script);
+            let gone = scripts.filter(|script| is_gone(&project, script)).cloned();
+            let gone = gone.collect();
+            Ok((listed, gone))
+        });
         listed.unwrap_or_else(|error| {
             let what = format!("the texts that are not saved are not listed: {error}");
             message_line("warning", None, None, &what);
-            Listed::default()
+            Default::default()
         })
     }
 
@@ -131,30 +137,45 @@ fn say(script: &Path, why: &str) {
 pub struct SavedScript {
     script: PathBuf,
     draft: Draft,
-    /// What the file held.
-    before: Arc<str>,
+    /// What the file held. None when it was gone.
+    before: Option<Arc<str>>,
     saved: Saved,
 }
 
-/// Writes the text of a script in its file. For the background.
+/// Makes the file of a script again, over nothing. For the background.
+pub fn write_again(folder: &Folder, script: &Path, draft: Draft) -> Result<SavedScript, NotSaved> {
+    let project = Folder::open(project::root_of(folder)).map_err(NotSaved::Io)?;
+    let saved = save_again(&project, script, &draft.text)?;
+    Ok(SavedScript {
+        script: script.to_owned(),
+        draft,
+        before: None,
+        saved,
+    })
+}
+
+/// Writes the text of a script in its file, which is made again when it is gone. For the background.
 fn write_script(folder: &Folder, script: &Path, draft: Draft) -> Result<SavedScript, NotSaved> {
     // The project may be above the folder that is opened, as for a run.
-    let folder = Folder::open(project::root_of(folder)).map_err(NotSaved::Io)?;
+    let project = Folder::open(project::root_of(folder)).map_err(NotSaved::Io)?;
+    if matches!(project.locate(script), Err(FolderError::NotFound)) {
+        return write_again(folder, script, draft);
+    }
     let before = match &draft.base {
         Base::Read(text) => text.clone(),
         // Nobody looked at it since the start.
         Base::Known(_) => {
-            let bytes = folder.read(script, MOST_BYTES).map_err(NotSaved::File)?;
+            let bytes = project.read(script, MOST_BYTES).map_err(NotSaved::File)?;
             let text = String::from_utf8(bytes).ok();
             let text = text.filter(|text| draft.base.is(text));
             text.ok_or(NotSaved::Changed)?.into()
         }
     };
-    let saved = save(&folder, script, &before, &draft.text)?;
+    let saved = save(&project, script, &before, &draft.text)?;
     Ok(SavedScript {
         script: script.to_owned(),
         draft,
-        before,
+        before: Some(before),
         saved,
     })
 }
@@ -275,7 +296,11 @@ pub fn lines_of(lost: &[Lost], cx: &App) -> Div {
 
 impl Library {
     /// The texts that waited since the last window.
-    pub(super) fn texts_listed(&mut self, listed: Listed, cx: &mut Context<Self>) {
+    pub(super) fn texts_listed(
+        &mut self,
+        (listed, gone): (Listed, BTreeSet<PathBuf>),
+        cx: &mut Context<Self>,
+    ) {
         for why in &listed.unread {
             message_line("warning", None, None, &format!("a text not saved: {why}"));
         }
@@ -292,6 +317,7 @@ impl Library {
         }
         self.view
             .update(cx, |view, cx| view.restore_drafts(listed.texts, cx));
+        self.wait_without_script(gone, cx);
         self.mark_unsaved(cx);
     }
 
@@ -310,8 +336,15 @@ impl Library {
         // The models that were made are of other texts.
         self.making.saved();
         let pose = self.view.read(cx).pose.clone();
-        for (_, draft) in &changed {
-            let Some(draft) = draft else { continue };
+        for (script, draft) in &changed {
+            let Some(draft) = draft else {
+                self.waits_no_more(script, cx);
+                continue;
+            };
+            if draft.model == *script && self.waiting.has(script) {
+                // It is seen with the others that wait: a tab would have no model.
+                continue;
+            }
             let known = self.file_of(&draft.model);
             let row = known.and_then(|file| self.kept.row(&file));
             // What is looked at stays, and so does the keyboard.
@@ -418,7 +451,7 @@ impl Library {
     }
 
     /// Whether all of them are.
-    fn scripts_saved(
+    pub(super) fn scripts_saved(
         &mut self,
         written: Vec<Result<SavedScript, (PathBuf, NotSaved)>>,
         cx: &mut Context<Self>,
@@ -510,9 +543,13 @@ impl Library {
         let mut left = Vec::new();
         for (one, done) in done {
             let Err(why) = done else {
-                self.view.update(cx, |view, cx| {
-                    view.was_taken_back(&one.script, (&one.before, &one.draft), cx);
+                self.view.update(cx, |view, cx| match &one.before {
+                    Some(before) => view.was_taken_back(&one.script, (before, &one.draft), cx),
+                    None => view.waits_again(&one.script, &one.draft, cx),
                 });
+                if one.before.is_none() {
+                    self.waits(one.script, cx);
+                }
                 continue;
             };
             let title = format!("{} is left as it is", name_of(&one.script));

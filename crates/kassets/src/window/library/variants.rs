@@ -34,6 +34,7 @@ use super::setting::Artist;
 use super::shots::Shots;
 use super::starting::Started;
 use super::unsaved::SavedScript;
+use super::waiting::GivenUp;
 use super::written::{Disk, Place, Read};
 use super::{Library, kept};
 use crate::output::{message_line, shown};
@@ -116,6 +117,8 @@ pub(super) enum Done {
     /// A variant was renamed, copied or deleted.
     Acted(Box<Acted>),
     Started(Box<Started>),
+    /// The text of a script that is gone.
+    GivenUp(Box<GivenUp>),
 }
 
 /// The small picture of a variant.
@@ -702,14 +705,7 @@ impl Library {
     pub(super) fn say_last(&mut self, cx: &mut Context<Self>) {
         let last = match self.varying.steps.last() {
             Some(Done::Kept(last)) => Some(last.1.to()),
-            Some(
-                Done::Filed
-                | Done::Saved(_)
-                | Done::Exported(_)
-                | Done::Started(_)
-                | Done::Acted(_),
-            )
-            | None => None,
+            _ => None,
         };
         self.view.update(cx, |view, cx| {
             view.trials.just_kept = last;
@@ -723,6 +719,12 @@ impl Library {
         self.say_last(cx);
     }
 
+    /// The text of a script that is gone is given up.
+    pub(super) fn gave_up(&mut self, last: GivenUp, cx: &mut Context<Self>) {
+        self.varying.steps.push(Done::GivenUp(Box::new(last)));
+        self.say_last(cx);
+    }
+
     /// A change of the categories is the last thing that was done, or no longer is.
     pub(super) fn filed_one(&mut self, is_one: bool, cx: &mut Context<Self>) {
         match is_one {
@@ -733,7 +735,7 @@ impl Library {
     }
 
     /// Takes back the last thing that was done: a variant that was kept, files that were exported, a
-    /// script that was started, or a change of the categories.
+    /// script that was started, a text that was given up, or a change of the categories.
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
         if self.varying.is_busy || self.kept.is_saving {
             return;
@@ -744,6 +746,7 @@ impl Library {
             Some(Done::Exported(last)) => self.take_exports_back(last, cx),
             Some(Done::Acted(last)) => self.take_act_back(last, cx),
             Some(Done::Started(last)) => self.take_script_back(last, cx),
+            Some(Done::GivenUp(last)) => self.bring_back(*last, cx),
             // Asked for without one too: some are not known yet.
             Some(Done::Filed) | None => self.unfile(cx),
         }

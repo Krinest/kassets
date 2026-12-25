@@ -20,7 +20,7 @@ use kassets_core::typed::{Typed, shown as as_shown, written};
 use kassets_core::unsaved::{self, number_of};
 
 use super::super::ModelView;
-use super::name_of;
+use super::{NOT_FOUND, name_of};
 
 /// The model follows what is typed this long after the last key.
 const REST: Duration = Duration::from_millis(250);
@@ -359,6 +359,22 @@ impl ModelView {
             ..now
         };
         typing.put(script, (draft.text != *before).then_some(draft));
+        cx.notify();
+    }
+
+    /// The text of a script that is gone is to be saved again, as it was typed.
+    pub fn waits_again(&mut self, script: &Path, draft: &Draft, cx: &mut Context<Self>) {
+        self.take_draft(script, cx);
+        if let Some(sheet) = self.scripting.sheets.get_mut(script) {
+            sheet.disk = Err(NOT_FOUND.into());
+        }
+        let typing = &mut self.scripting.typing;
+        let draft = Draft {
+            is_disputed: false,
+            ..typing.draft(script).unwrap_or(draft).clone()
+        };
+        typing.put(script, Some(draft));
+        self.scripting.read_again();
         cx.notify();
     }
 

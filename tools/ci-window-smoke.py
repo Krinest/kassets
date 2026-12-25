@@ -28,9 +28,11 @@ wrong in a script, reads why, and goes to the line of another one, in both theme
 settings that are tried in the text of their script, but for one that is computed, and saves it, in
 both themes. Goes from a line of a script to the parts it makes, and from parts to their lines, in
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
-another one in a folder and takes it back, in both themes. Chooses the parts that
-are the same as one, hides them and takes that back, in both themes. Compares a model with another
-one beside it, then under a curtain that is dragged, and with one of its variants, in both themes.
+another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
+one, hides them and takes that back, in both themes. Compares a model with another one beside it,
+then under a curtain that is dragged, and with one of its variants, in both themes. Reads the texts
+of three scripts that are gone, makes one again, gives another up and takes that back, in both
+themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -615,6 +617,17 @@ def same_dark(binary, folder, home, environment, mouse):
 def same_light(binary, folder, home, environment, mouse):
     with light(home):
         same(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def lost_text_dark(binary, folder, home, environment, mouse):
+    lost_text(binary, folder, home, environment, mouse)
+
+
+@scene
+def lost_text_light(binary, folder, home, environment, mouse):
+    with light(home):
+        lost_text(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -2376,6 +2389,69 @@ def new_script(binary, folder, home, environment, mouse, theme=""):
             fail("the other script went with it")
 
 
+def lost_text(binary, folder, home, environment, mouse, theme=""):
+    """Texts that were not saved, and whose scripts are gone."""
+    opened = pathlib.Path(home, "lost")
+    (opened / "seats").mkdir(parents=True)
+    (opened / "leg.luau").write_text(LEG)
+    (opened / "stool.luau").write_text(STOOL)
+    texts = pathlib.Path(home, "kassets/texts")
+    texts.mkdir(parents=True, exist_ok=True, mode=0o700)
+    texts.chmod(0o700)
+    typed = STOOL.replace("wide = 0.4", "wide = 0.7")
+
+    def keep(script):
+        """What a window leaves of a text that is not saved: see `kassets_core::unsaved`."""
+        path = os.path.realpath(opened / script)
+        number = 0xCBF29CE484222325
+        for byte in path.encode():
+            number = (number ^ byte) * 0x100000001B3 % 2**64
+        lines = {"script": path, "model": path, "base": "0", "text": typed}
+        # A text of JSON is one of TOML.
+        said = "".join(f"{key} = {json.dumps(value)}\n" for key, value in lines.items())
+        with open(os.open(texts / f"{number:016x}.toml", os.O_CREAT | os.O_WRONLY, 0o600), "w") as file:
+            file.write("version = 1\n" + said)
+
+    for script in ["arm.luau", "seats/chair.luau", "tables/desk.luau"]:
+        keep(script)
+    chair = opened / "seats/chair.luau"
+    # The two buttons at the head of what is over the window, from its right side.
+    give_up, save = (WIDTH - 200, 66), (WIDTH - 118, 66)
+    # The button of a message.
+    act = (WIDTH - 300, HEIGHT - 48)
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.shot(f"lost-said{theme}")
+        window.is_idle()
+        click(mouse, *act)
+        window.shot(f"lost-seen{theme}")
+        window.is_idle()
+        # The keyboard is on the list.
+        window.key("Down")
+        window.shot(f"lost-second{theme}")
+        click(mouse, *save)
+        until("the script made again", 20, chair.exists)
+        if chair.read_text() != typed:
+            fail("the script is not made again as it was typed")
+        # The next text takes its place.
+        time.sleep(1)
+        window.glance(f"lost-saved{theme}")
+        click(mouse, *give_up)
+        time.sleep(1)
+        window.glance(f"lost-given-up{theme}")
+        if len(list(texts.glob("*.toml"))) != 1:
+            fail("a text that is saved, or given up, is still kept")
+        click(mouse, *act)
+        time.sleep(1)
+        window.glance(f"lost-back{theme}")
+        if len(list(texts.glob("*.toml"))) != 2:
+            fail("the text that was given up does not come back")
+        window.key("Escape")
+        window.shot(f"lost-left{theme}")
+        if (opened / "arm.luau").exists() or (opened / "tables").exists():
+            fail("a script is made that nobody saved")
+
+
 def typing(binary, folder, home, environment, mouse, theme=""):
     """A script that is typed in, and what becomes of its text."""
     opened = pathlib.Path(home, "typed")
@@ -3126,6 +3202,7 @@ GROUPS = {
         lines_dark,
         new_script_dark,
         same_dark,
+        lost_text_dark,
     ],
     "light": [
         library_light,
@@ -3152,6 +3229,7 @@ GROUPS = {
         lines_light,
         new_script_light,
         same_light,
+        lost_text_light,
     ],
 }
 

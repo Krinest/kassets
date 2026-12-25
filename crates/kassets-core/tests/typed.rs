@@ -5,7 +5,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 
 use kassets_core::Folder;
-use kassets_core::typed::{Line, NotSaved, changed, save, shown, written};
+use kassets_core::typed::{Line, NotSaved, changed, is_gone, save, save_again, shown, written};
 use tempfile::TempDir;
 
 /// A project with one script.
@@ -151,4 +151,98 @@ fn a_script_that_cannot_be_written_is_said_and_stays() {
     let refused = save(&project.folder, &project.script, "a", &large).unwrap_err();
     assert!(matches!(refused, NotSaved::TooLarge), "{refused}");
     assert_eq!(project.text(), "a");
+}
+
+#[test]
+fn a_script_that_is_gone_is_made_again_and_taken_back() {
+    let project = project("a");
+    let root = project.folder.root();
+    assert!(!is_gone(&project.folder, &project.script));
+    fs::remove_file(&project.script).unwrap();
+    assert!(is_gone(&project.folder, &project.script));
+    // To the byte, and as any new file.
+    let saved = save_again(&project.folder, &project.script, "a\r\nb").unwrap();
+    assert_eq!(project.text(), "a\r\nb");
+    assert!(!is_gone(&project.folder, &project.script));
+    saved.undo().unwrap();
+    assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+
+    // The folders that are missing come, and go, with it. One that was there stays.
+    fs::create_dir(root.join("seats")).unwrap();
+    let deep = root.join("seats/old/tall/chair.luau");
+    let saved = save_again(&project.folder, &deep, "a").unwrap();
+    assert_eq!(fs::read_to_string(&deep).unwrap(), "a");
+    saved.undo().unwrap();
+    assert_eq!(fs::read_dir(root.join("seats")).unwrap().count(), 0);
+
+    // One where something else was put since stays too.
+    let saved = save_again(&project.folder, &deep, "a").unwrap();
+    fs::write(root.join("seats/old/notes.txt"), "mine").unwrap();
+    saved.undo().unwrap();
+    assert!(root.join("seats/old/notes.txt").exists() && !root.join("seats/old/tall").exists());
+
+    // What was written in it since is not taken away.
+    let saved = save_again(&project.folder, &deep, "a").unwrap();
+    fs::write(&deep, "theirs").unwrap();
+    let refused = saved.undo().unwrap_err();
+    assert!(matches!(refused, NotSaved::Changed), "{refused}");
+    assert_eq!(fs::read_to_string(&deep).unwrap(), "theirs");
+}
+
+#[test]
+fn a_script_is_not_made_again_over_something() {
+    let project = project("a");
+    let root = project.folder.root();
+    let again = |script: &PathBuf| save_again(&project.folder, script, "b").unwrap_err();
+    // It came back, with what it held or not.
+    assert!(matches!(again(&project.script), NotSaved::Taken));
+    assert_eq!(project.text(), "a");
+
+    // Links: to a file, to nothing, and in the place of its folder.
+    let outside = root.with_file_name("outside");
+    fs::create_dir(&outside).unwrap();
+    for target in [&project.script, &outside.join("none.luau")] {
+        let link = root.join("link.luau");
+        symlink(target, &link).unwrap();
+        assert!(is_gone(&project.folder, &link));
+        assert!(matches!(again(&link), NotSaved::Taken));
+        assert!(link.is_symlink());
+        fs::remove_file(link).unwrap();
+    }
+    symlink(&outside, root.join("seats")).unwrap();
+    let below = root.join("seats/old/chair.luau");
+    assert!(matches!(again(&below), NotSaved::Taken));
+    // A file, where its folder was.
+    let below = root.join("chair.luau/arm.luau");
+    assert!(matches!(again(&below), NotSaved::Taken));
+    // A folder of its name.
+    let folder = root.join("arm.luau");
+    fs::create_dir(&folder).unwrap();
+    again(&folder);
+    assert!(folder.is_dir());
+
+    // Out of the project, by its path.
+    for script in [
+        outside.join("chair.luau"),
+        root.join("../outside/chair.luau"),
+    ] {
+        let refused = again(&script);
+        assert!(matches!(refused, NotSaved::File(_)), "{refused}");
+    }
+    assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+    assert_eq!(project.text(), "a");
+}
+
+#[test]
+fn a_script_that_cannot_be_made_again_leaves_no_folder() {
+    let project = project("a");
+    let root = project.folder.root();
+    let large = "a".repeat((1 << 20) + 1);
+    let deep = root.join("seats/chair.luau");
+    let refused = save_again(&project.folder, &deep, &large).unwrap_err();
+    assert!(matches!(refused, NotSaved::TooLarge), "{refused}");
+    // Its name is too long for the disk, once its folder is made.
+    let long = root.join(format!("seats/{}.luau", "a".repeat(300)));
+    save_again(&project.folder, &long, "a").unwrap_err();
+    assert!(!root.join("seats").exists());
 }
