@@ -22,7 +22,8 @@ that it uses, at a line that is wrong, and in a narrow window, in both themes. T
 kills the window and finds the text again, closes its tab, lets another tool write the file, keeps
 the text and saves it, in both themes. Keeps three shapes of a script as variants, sees them in
 their list, and closes its tab on a fourth, in both themes. Exports a script, keeps what is tried
-for it, takes that back, and looks at forty exports of one script, in both themes.
+for it, takes that back, and looks at forty exports of one script, in both themes. Types what is
+wrong in a script, reads why, and goes to the line of another one, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -535,6 +536,17 @@ def typing_dark(binary, folder, home, environment, mouse):
 def typing_light(binary, folder, home, environment, mouse):
     with light(home):
         typing(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def wrong_dark(binary, folder, home, environment, mouse):
+    wrong(binary, folder, home, environment, mouse)
+
+
+@scene
+def wrong_light(binary, folder, home, environment, mouse):
+    with light(home):
+        wrong(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1814,9 +1826,10 @@ def exports(binary, folder, home, environment, mouse, theme=""):
     metal = HEIGHT - BAR - FOOT - 27
 
     with Kassets(binary, folder, environment, opened) as window:
-        # The row of the script, once the list is whole: a key is lost while the window is busy.
+        # The row of the script, once the list is whole: a key is lost while the window is busy. The
+        # exports are not in it.
         window.shot(f"export-opened{theme}")
-        click(mouse, CATEGORIES + 150, 352)
+        click(mouse, CATEGORIES + 150, 182)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.model(f"export-none{theme}")
         window.is_idle()
@@ -1856,7 +1869,7 @@ def exports(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"export-undone{theme}")
         window.key("w", "ctrl")
         window.shot(f"export-closed{theme}")
-        click(mouse, CATEGORIES + 150, 352)
+        click(mouse, CATEGORIES + 150, 182)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.key("End")
         time.sleep(2)
@@ -2049,6 +2062,79 @@ def typing(binary, folder, home, environment, mouse, theme=""):
         # The message goes away by itself.
         time.sleep(10)
         window.is_idle()
+
+
+def wrong(binary, folder, home, environment, mouse, theme=""):
+    """What is said of a script that is wrong, beside its text and over its model."""
+    opened = pathlib.Path(home, "wrong")
+    opened.mkdir()
+    stool, leg = opened / "stool.luau", opened / "leg.luau"
+    stool.write_text(STOOL)
+    leg.write_text(LEG)
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    beside = WIDTH - SCRIPT
+    # The message, over the foot of the panel.
+    message = HEIGHT - BAR - FOOT - 18
+
+    def away():
+        mouse.move(beside // 2, HEIGHT - 1)
+
+    def last(letter):
+        """Another last letter on the line of the caret."""
+        keys = ["-k", "End", "-s", "100", "-k", "BackSpace", "-s", "100", letter, "-s", "500"]
+        subprocess.check_call(["wtype", "-s", "500", *keys], env=environment)
+        time.sleep(2)
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.key("Down")
+        window.key("e", "ctrl")
+        for y in range(420, 600, 12):
+            click(mouse, beside // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run beside the text")
+        away()
+        until("the stool", 60, window.drawn)
+        window.key("e", "ctrl")
+        window.key("e", "ctrl")
+        right = window.shot(f"wrong-before{theme}")
+
+        last("x")
+        typed = window.shot(f"wrong-typed{theme}")
+        changed = difference(right, typed, beside)
+        print(f"a text that is wrong: {changed:.1%} of the panel changed")
+        if changed < 0.01:
+            fail("what is wrong is not said beside the text")
+        click(mouse, WIDTH - 23, message)
+        away()
+        window.shot(f"wrong-whole{theme}")
+        window.key("e", "ctrl")
+        window.shot(f"wrong-parts{theme}")
+        window.key("e", "ctrl")
+        last("4")
+        window.shot(f"wrong-right{theme}")
+
+        leg.write_text(LEG.replace("ka.box", "ka.bax"))
+        time.sleep(3)
+        other = window.shot(f"wrong-other{theme}")
+        click(mouse, beside + 150, message)
+        away()
+        gone_to = window.shot(f"wrong-line{theme}")
+        changed = difference(other, gone_to, beside)
+        print(f"the line in the other script: {changed:.1%} of the panel changed")
+        if changed < 0.02:
+            fail("the message does not open the script that is wrong")
+        leg.write_text(LEG)
+        time.sleep(3)
+
+        # It is stopped after five seconds: it is looked at before.
+        stool.write_text("while true do end\n" + STOOL)
+        time.sleep(2)
+        window.glance(f"wrong-runs{theme}")
+        time.sleep(6)
+        window.shot(f"wrong-long{theme}")
 
 
 def blue():
@@ -2502,6 +2588,7 @@ GROUPS = {
         same_name_dark,
         script_side_dark,
         typing_dark,
+        wrong_dark,
     ],
     "light": [
         library_light,
@@ -2521,6 +2608,7 @@ GROUPS = {
         long_folders_light,
         script_side_light,
         typing_light,
+        wrong_light,
     ],
 }
 

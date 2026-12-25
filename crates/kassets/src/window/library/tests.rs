@@ -6,6 +6,7 @@ mod back;
 mod column;
 mod exports;
 mod favourites;
+mod filed;
 mod folder;
 mod following;
 mod grid;
@@ -19,6 +20,7 @@ mod scripts;
 mod settings;
 mod settings_kept;
 mod typing;
+mod wrong;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;

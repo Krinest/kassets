@@ -25,6 +25,9 @@ ready in time are seen on the way, and the others are given up.
 With several chosen, the picture is the one of the model the keys are on, and that one is opened by
 Enter. The others stay chosen meanwhile.
 
+A file that a script exported is not in the list, nor in a category, nor found by a search: it is [under
+its script](#exporting-a-script).
+
 ## The categories
 
 They are a column at the left of the list, each with how many models it has. `All` is over them, then
@@ -77,7 +80,8 @@ of the favourites by it: they stay chosen. A favourite has a star in the list an
 They are personal: nothing is written in the opened folder. Each change is written at once, alone, in
 the [state of the folder](design.md#where-things-are-kept). So two windows on one folder do not undo
 what the other did, but each only sees it once it opens the folder again. A favourite whose model is
-not in the folder is neither shown nor counted, and is one again when the model is back.
+not in the folder, or is now the export of a script, is neither shown nor counted, and is one again when
+the model is back.
 
 ## The list and the grid
 
@@ -182,7 +186,9 @@ pictures.
 - It runs again when its file, another script it uses or a texture is saved, by any editor. The camera, the
   chosen part, what is compared and what is tried stay.
 - **An error takes nothing away.** The last model it gave stays, under the line of the script that is wrong and
-  why. With none to show, they are in the place of the picture. These words can be selected and copied.
+  why. With none to show, they are in the place of the picture. These words can be selected and copied, and a
+  click on the place, `chair.luau:12`, opens the script there. With the text beside, the picture only says
+  `This is the last model it gave`: [the rest is under the text](#where-it-is-wrong).
 - An error of a script is said at once, without the five seconds a file is given.
 - A script that does not call `ka.model` any more leaves the list once another model is looked at and it is
   saved again, or the folder opened again.
@@ -238,6 +244,8 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 | Undo and redo in the text | The two arrows at its foot | Ctrl Z; Ctrl Shift Z |
 | Back to the text of the file | `As saved`, the round arrow | |
 | Save it | `Save` | Ctrl S |
+| Go to the line that is wrong | The message at the foot of the text, or the line over the picture | Tab, then Enter |
+| Read the whole message | The arrow at its end | Tab, then Enter |
 | Open it elsewhere | `Open in your editor` | |
 
 - **It is the same model, looked at in the same way.** The camera, the part that is chosen and what is tried do
@@ -286,6 +294,19 @@ saved keeps the tab open. A text belongs to the model it was typed beside.
 user](scripts.md#a-text-that-is-not-saved) a moment after the last key, and is there again at the next start, after
 a crash too.
 
+#### Where it is wrong
+
+**The line is red, and why is at the foot of the text**, on one line, always at the same place: under the line it
+would push the text while one types. It says the number of the line, with the name of the script when it is another
+one that is wrong. A click goes there, in the tab of that script, with the keyboard. The arrow shows it whole, to
+be read and copied.
+
+**While one types, a wrong text is normal.** The message comes once the hand rests, stays from a key to the next
+as long as the text is wrong, and goes as soon as it is right. Nothing takes the caret away.
+
+**`Stop`, after half a second**, is at the foot of the picture, for what is typed too. The text and the caret stay
+where they are, and the message says the line where it was stopped.
+
 ## Exporting a script
 
 `Export` is at the end of the line over the picture, for a script of a project whose scripts run. A file has no
@@ -313,6 +334,11 @@ not saved. A text is then written as `Save` does, and nothing is exported when i
 `Save and export`, and a line over it says that what is tried is kept too.
 What is tried is then kept as `Keep` does, with its name asked when it has none, and exported after. Escape in place
 of the name keeps nothing and exports nothing; the text is saved by then.
+
+The file of an export is not in the list of the models: its script is, and leads to it. It comes in the list as
+soon as [its record does not say so any more](scripts.md#an-export-and-what-it-was-made-from), and leaves it
+when it does again. The tab it was opened in stays, without its star and its category. So does the picture when
+it was the only one chosen, until another model is; among several, it is not chosen any more.
 
 Nothing moves in the picture meanwhile: the script is run apart, and gives way to a model that is looked at.
 

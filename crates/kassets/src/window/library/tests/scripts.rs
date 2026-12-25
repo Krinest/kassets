@@ -22,16 +22,21 @@ pub(super) fn a_box(width: &str) -> String {
     )
 }
 
-/// A folder with these scripts, whose project is not trusted.
-pub(super) fn scripts(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
-    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
-    let home = tempfile::tempdir().unwrap();
+/// Runs the scripts of the projects that are trusted in this home.
+pub(super) fn running(home: &TempDir) -> Loader {
     let trust = Trust::of(
         Some(home.path().join("state").as_os_str()),
         Some(home.path().as_os_str()),
     );
     let scripts = Scripts::new(trust);
-    let loader = Loader::with_scripts(Limits::default(), 1 << 30, scripts, || {}).unwrap();
+    Loader::with_scripts(Limits::default(), 1 << 30, scripts, || {}).unwrap()
+}
+
+/// A folder with these scripts, whose project is not trusted.
+pub(super) fn scripts(files: &[(&str, &str)], cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    let home = tempfile::tempdir().unwrap();
+    let loader = running(&home);
     let mut bench = bench_at(home, loader, None, cx);
     bench.calm(true);
     let folder = bench.folder("opened", &[]);

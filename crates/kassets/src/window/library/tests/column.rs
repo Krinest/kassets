@@ -10,7 +10,7 @@ use super::*;
 
 impl Bench {
     /// The categories that are in the column, each with its count.
-    fn categories(&mut self) -> Vec<(String, usize)> {
+    pub(super) fn categories(&mut self) -> Vec<(String, usize)> {
         let all = self.read(|library| {
             let counts = library.rows.counts().categories.iter();
             let kinds = library.filing.shelf.list().iter().zip(counts);

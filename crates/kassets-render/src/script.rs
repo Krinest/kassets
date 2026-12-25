@@ -237,6 +237,12 @@ impl Scripts {
         trusted.map(drop).map_err(|error| error.to_string())
     }
 
+    /// Whether the scripts of the project of a folder may run. It asks the disk.
+    pub fn may_run(&self, folder: &Folder) -> bool {
+        let answer = self.0.trust.as_ref().map(|trust| trust.ask(folder));
+        matches!(answer, Some(Answer::Trusted(_)))
+    }
+
     /// Reads a model, from a file or from a script, in the size it says. None when `go_on` said no
     /// on the way, or when a small picture has to wait.
     pub(crate) fn read(

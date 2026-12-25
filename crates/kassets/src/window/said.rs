@@ -1,17 +1,18 @@
 //! What is said of a model over its picture, or in its place: that it comes, what is missing from
 //! it, and why it cannot be shown.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
-    Button, EmptyState, Icon, ProgressRing, Type, Unfolding, icon, palette, space, text_region,
+    Button, EmptyState, Icon, ProgressRing, Type, Unfolding, hoverable, icon, palette, space,
+    text_region,
 };
 use gpui_kit::base::SelectableText;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    App, Context, InteractiveElement, IntoElement, ParentElement, Pixels, SharedString,
+    App, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, div, px,
 };
 use kassets_core::facts::Facts;
@@ -40,6 +41,8 @@ const LONGEST_NAME: usize = 40;
 
 const OF_A_SCRIPT: &str = "A script makes its model by running. It reads the files of this folder and \
                            nothing else, writes none, and has no network.";
+
+const LAST: &str = "This is the last model it gave";
 
 const BY_HAND: &str = "It was stopped by hand.";
 
@@ -160,7 +163,10 @@ impl Notice {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Wrong {
     pub title: SharedString,
-    /// The script and its line.
+    /// The script that is wrong, from the root of the project.
+    pub file: PathBuf,
+    pub line: Option<u32>,
+    /// The two, as they are read.
     pub place: SharedString,
     pub what: SharedString,
 }
@@ -182,6 +188,8 @@ impl Wrong {
         };
         Self {
             title: format!("{stops}: this is the last model it gave").into(),
+            file: error.file.clone(),
+            line: error.line,
             place: match error.line {
                 Some(line) => format!("{file}:{line}").into(),
                 None => file.into(),
@@ -320,8 +328,12 @@ pub fn sentence(what: &str) -> String {
 }
 
 /// The page, over the whole of the picture. `can_read` when it is about a script whose text is not
-/// beside.
-pub fn page(page: &Page, can_read: bool, cx: &mut Context<ModelView>) -> impl IntoElement + use<> {
+/// beside, and `is_told` when what is wrong is said at the foot of that text.
+pub fn page(
+    page: &Page,
+    (can_read, is_told): (bool, bool),
+    cx: &mut Context<ModelView>,
+) -> impl IntoElement + use<> {
     let (glyph, button) = match &page.act {
         Act::Again => {
             let again = Button::secondary("read-again", "Try again");
@@ -344,8 +356,11 @@ pub fn page(page: &Page, can_read: bool, cx: &mut Context<ModelView>) -> impl In
     };
     let said = EmptyState::new("not-shown", glyph, page.title.clone())
         .line(page.file.clone())
-        .line(page.why.clone())
         .action(button);
+    let said = match is_told {
+        true => said,
+        false => said.line(page.why.clone()),
+    };
     let said = match can_read {
         true => said.action(
             Button::secondary("read-it", "Read it")
@@ -501,6 +516,60 @@ pub fn notice(
         .child(lines)
 }
 
+/// Says that the model is the last one its script gave, beside the text that says why.
+pub fn last_model(cx: &mut Context<ModelView>) -> impl IntoElement + use<> {
+    let colors = palette(cx);
+    let mark = icon(Icon::Warning).flex_none().size(px(13.0));
+    let next = icon(Icon::Next).flex_none().size(px(12.0));
+    let line = div()
+        .id("last-model")
+        .role(Role::Button)
+        .aria_label(format!("{LAST}. Go to what is wrong"))
+        .tab_index(0)
+        .flex()
+        .items_center()
+        .gap(space::SM)
+        .h(px(30.0))
+        .px(space::SM)
+        .rounded(radius::LIST_ROW)
+        .cursor_pointer()
+        .focus_visible(|line| line.bg(colors.hover))
+        .on_click(cx.listener(|view, _, window, cx| view.go_to_wrong(window, cx)))
+        .child(mark.text_color(colors.wait))
+        .child(div().min_w_0().child(LAST))
+        .child(next.text_color(colors.faint));
+    let line = hoverable(line, move |line, hover| {
+        line.bg(colors.hover.opacity(hover))
+    });
+    floating(cx)
+        .p(px(1.0))
+        // What is done on it is not done on the picture.
+        .occlude()
+        .child(line)
+}
+
+/// The script that is wrong and its line, which are gone to.
+fn place(wrong: &Wrong, cx: &mut Context<ModelView>) -> impl IntoElement + use<> {
+    let colors = palette(cx);
+    let place = div()
+        .id("wrong-place")
+        .role(Role::Button)
+        .aria_label(format!("Go to {}", wrong.place))
+        .tab_index(0)
+        .px(px(5.0))
+        .rounded(px(5.0))
+        .cursor_pointer()
+        .focus_visible(|place| place.bg(colors.hover))
+        .on_click(cx.listener(|view, _, window, cx| view.go_to_wrong(window, cx)))
+        .mono(11.5)
+        .child(wrong.place.clone());
+    let place = hoverable(place, move |place, hover| {
+        place.bg(colors.hover.opacity(hover))
+    });
+    // As wide as its words, which begin where those under them do.
+    div().flex().ml(px(-5.0)).child(place)
+}
+
 /// Why a script gives no model any more, over the last one: its line, then what is wrong there, to be
 /// copied.
 pub fn wrong(
@@ -520,7 +589,7 @@ pub fn wrong(
         .pr(space::SM)
         .max_h(px(240.0))
         .overflow_y_scroll()
-        .child(div().mono(11.5).child(wrong.place.clone()))
+        .child(place(wrong, cx))
         .child(
             text_region("wrong-what")
                 .text_size(px(12.0))
