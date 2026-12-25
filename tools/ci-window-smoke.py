@@ -2960,9 +2960,10 @@ def stays(environment):
     def count():
         return ask(environment, "-t", "get_inputs").count('"type": "keyboard"')
 
-    before = count()
+    # The one of the window before may still be on the seat, a moment after its end.
+    until("no keyboard", 20, lambda: count() == 0)
     keyboard = subprocess.Popen(["wtype", "-s", "3600000", "-k", "Shift_L"], env=environment)
-    until("the keyboard", 20, lambda: count() > before)
+    until("the keyboard", 20, count)
     return keyboard
 
 
