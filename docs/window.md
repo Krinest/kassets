@@ -5,6 +5,7 @@
 | | Mouse | Keys |
 |---|---|---|
 | Open a folder | The name of the folder | Ctrl O |
+| [Start a script](#starting-a-script) | `New script`, the sheet with a plus beside the search | Ctrl N, also from the tab of a model |
 | Another model | Click | ↑ ↓, Page Up, Page Down, Home, End |
 | The one beside, in the grid | Click | ← → |
 | Several: all those on the way | Shift and click | Shift and the same keys |
@@ -193,6 +194,23 @@ pictures.
 - A script that does not call `ka.model` any more leaves the list once another model is looked at and it is
   saved again, or the folder opened again.
 
+### Starting a script
+
+A model starts as a script. `New script` asks for its name under the button, and writes the file that [`ka
+new`](cli.md) writes: a stool, with three settings. A folder without a model offers it first, in the middle of the
+window.
+
+- **What is under the name is where the file goes.** A name goes in the folder of the category that is looked at,
+  when all its models are in the same one, else at the root of the opened folder. A path, `furniture/chair`, is from
+  that root: its folder has to be there. `.luau` is added.
+- What cannot be is said as it is typed: a file that is there already, a name that is hidden, a folder that is not
+  there. Nothing is ever written over, and a link leads nowhere out of the opened folder.
+- `Create`, or Enter, writes it. The script is chosen in the list, and its text is beside it with the keyboard. The
+  words of the search go, and so does the category when the script is not in it. Where a project is not trusted, the
+  text can be read, and it does not run before a yes.
+- **`Undo`, in the message, takes the file away as long as it is as it was written**, and Ctrl Z does the same out of
+  the text. Once something else is in it, it stays. What is typed in it and not saved comes first.
+
 ### Its settings
 
 They are over the list of the parts, in [the panel](#the-panel), each with the control that its limits allow:
@@ -354,7 +372,8 @@ closes.
 - One that nobody can tell is there with its reason and has no button: its file was changed by something else,
   is gone, or what it was made from is gone. It is not in the number.
 - **What the next one is made of**: the variant that is worn, `Fine` or `Light`, the name of the file and
-  its folder, beside the script until another one is chosen. A name without an end is given `.glb`. The folder is one of the
+  its folder, beside the script until another one is chosen. A name without an end is given `.glb`; one that ends with `.fbx`
+  makes an FBX, its pictures beside it. The folder is one of the
   project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
   name may be a path from there.
 - **What the file will not hold** of what is seen is said beside the button, before.

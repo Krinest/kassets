@@ -20,12 +20,13 @@ use crate::changes::text::{self, Read, TextError};
 use crate::changes::{Changes, Choices};
 use crate::content::{self, Number};
 use crate::folder::{FolderError, read_at_most};
+use crate::glb::disk::{Document, folder_of};
 use crate::glb::{self, WriteError};
 use crate::kept::{self, Files};
 use crate::rewrite::{self, Step, Stopped, Why};
 use crate::solids::Detail;
 use crate::variants::{Variant, VariantError, Variants};
-use crate::{Folder, Limits, Model, has_extension, project, trials};
+use crate::{Folder, Limits, Model, fbx, has_extension, is_fbx, project, trials};
 
 pub use crate::kept::KeptError;
 
@@ -46,6 +47,7 @@ const MADE: &str = "made";
 const CONTENT: &str = "content";
 const SIZE: &str = "size";
 const SOURCES: &str = "sources";
+const PICTURES: &str = "pictures";
 
 const FINE: &str = "fine";
 const LIGHT: &str = "light";
@@ -85,6 +87,8 @@ pub struct Export {
     content: String,
     size: Option<u64>,
     sources: BTreeSet<String>,
+    /// Those that are beside the file, from its folder. They are looked for where the file is now.
+    pictures: BTreeSet<String>,
     bytes: Vec<u8>,
 }
 
@@ -109,7 +113,7 @@ pub struct Listed {
 /// What there is to say of an export.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Checked {
-    /// Whether it would be made the same now. Else, why nobody can tell.
+    /// Whether it would be made the same now, and its pictures are there. Else, why nobody can tell.
     pub is_current: Result<bool, String>,
     pub place: Place,
 }
@@ -221,7 +225,7 @@ impl Undo {
 pub enum ExportError {
     Kept(KeptError),
     Model(WriteError),
-    /// The file does not end with `.glb`.
+    /// The file ends neither with `.glb` nor with `.fbx`.
     Format(String),
     /// Its folder is not there.
     Folder(PathBuf, io::Error),
@@ -231,6 +235,8 @@ pub enum ExportError {
     Foreign(String),
     /// Something else has written the file since it was exported.
     NotAsWritten(String),
+    /// A picture that is to be beside the file is there, and is not what was written.
+    Picture(String),
     /// Another file has the same name but for its case: many disks hold only one of them.
     Case(String),
     /// Several records say the same file.
@@ -257,10 +263,9 @@ impl fmt::Display for ExportError {
         match self {
             Self::Kept(error) => error.fmt(f),
             Self::Model(error) => error.fmt(f),
-            Self::Format(name) if has_extension(Path::new(name), "fbx") => {
-                f.write_str("FBX is not written yet, it comes with 0.5: the name ends with .glb")
+            Self::Format(_) => {
+                f.write_str("only GLB and FBX are written: the name ends with .glb or .fbx")
             }
-            Self::Format(_) => f.write_str("only GLB is written: the name ends with .glb"),
             Self::Folder(path, error) => write!(f, "the folder {}: {error}", path.display()),
             Self::Taken(by) => {
                 write!(f, "it is the export of {}", by.script)?;
@@ -278,6 +283,11 @@ impl fmt::Display for ExportError {
             Self::NotAsWritten(_) => f.write_str(
                 "something else has written it since it was exported: it is left. Take it away for \
                  it to be exported again",
+            ),
+            Self::Picture(path) => write!(
+                f,
+                "its picture {path} is there already, and is not the one that was written: it is \
+                 left. Take it away for the file to be exported"
             ),
             Self::Case(there) => write!(
                 f,
@@ -340,11 +350,22 @@ pub fn detail_word(detail: Detail) -> &'static str {
 
 /// Refuses a name whose format is not written.
 pub fn check_format(file: &Path) -> Result<(), ExportError> {
-    if has_extension(file, "glb") {
+    if ["glb", "fbx"].iter().any(|end| has_extension(file, end)) {
         Ok(())
     } else {
         Err(ExportError::Format(file.to_string_lossy().into_owned()))
     }
+}
+
+/// The model in the format of a file: a GLB holds its pictures, an FBX has them beside.
+fn document(file: &Path, model: &Model) -> Result<Document, ExportError> {
+    check_format(file)?;
+    let made = if is_fbx(file) {
+        fbx::document(model, &folder_of(file).unwrap_or_default())
+    } else {
+        glb::document(model)
+    };
+    made.map_err(ExportError::Model)
 }
 
 impl Exports {
@@ -408,9 +429,12 @@ impl Exports {
             .map(|it| (it.is_current, it.place))
             .unzip();
         self.find_moved(listed, &mut places, &mut contents);
-        let checked = current.into_iter().zip(places);
+        let checked = current.into_iter().zip(places).zip(&listed.exports);
         checked
-            .map(|(is_current, place)| Checked { is_current, place })
+            .map(|((is_current, place), export)| {
+                let checked = Checked { is_current, place };
+                self.with_pictures(export, checked)
+            })
             .collect()
     }
 
@@ -474,7 +498,29 @@ impl Exports {
             let mine = all.filter(|(export, _)| is_of_it(export));
             return mine.map(|(export, it)| (export.clone(), it)).collect();
         }
-        mine.into_iter().cloned().zip(checked).collect()
+        let mine = mine.into_iter().zip(checked);
+        mine.map(|(export, it)| (export.clone(), self.with_pictures(export, it)))
+            .collect()
+    }
+
+    /// An export that lacks one of its pictures is to be made again. They are looked for beside the
+    /// file, wherever it is now.
+    fn with_pictures(&self, export: &Export, checked: Checked) -> Checked {
+        let file = match &checked.place {
+            Place::There => &export.file,
+            Place::Moved(to) => to,
+            Place::Changed | Place::Several(_) | Place::Gone => return checked,
+        };
+        let file = self.whole(file);
+        let mut pictures = export.pictures.iter();
+        let is_whole = pictures.all(|picture| file.with_file_name(picture).is_file());
+        match checked.is_current {
+            Ok(true) if !is_whole => Checked {
+                is_current: Ok(false),
+                ..checked
+            },
+            _ => checked,
+        }
     }
 
     /// All but where a file went that is not in its place.
@@ -570,7 +616,7 @@ impl Exports {
             return;
         }
         let mut found: HashMap<String, BTreeSet<String>> = HashMap::new();
-        for model in models.files.iter().filter(|it| has_extension(it, "glb")) {
+        for model in models.files.iter().filter(|it| check_format(it).is_ok()) {
             // One that a link leads to is there twice.
             let Ok(real) = self.project.locate(model) else {
                 continue;
@@ -743,11 +789,14 @@ impl Exports {
         Ok((file.to_owned(), before))
     }
 
-    /// Writes a model and its record: both of them, or none. `before` is the export that it takes the
-    /// place of, wherever its file is now. A file is only replaced when it holds what was written there.
+    /// Writes a model, its pictures when they are beside it, and its record: all of them, or none.
+    /// `before` is the export that it takes the place of, wherever its file is now. A file is only
+    /// replaced when it holds what was written there.
     ///
-    /// The file takes its place first. A machine that stops between the two leaves a record that says
-    /// another content than the one of the file: to export the same again mends it.
+    /// The pictures take their places first, under names that hold a number of their content: those
+    /// of the file of before stay, as something else may use them. Then the file takes its own. A
+    /// machine that stops before the record leaves one that says another content than the one of the
+    /// file: to export the same again mends it.
     pub fn write(
         &self,
         origin: &Origin,
@@ -767,10 +816,21 @@ impl Exports {
         model: &Model,
         meanwhile: impl FnMut(&Path),
     ) -> Result<Written, ExportError> {
-        check_format(Path::new(file))?;
-        let (glb, lost) = glb::bytes(model).map_err(ExportError::Model)?;
-        let folders = kept::not_there(self.root(), &[EXPORTS]);
-        kept::or_no_folder(self.root(), &[EXPORTS], || {
+        let Document {
+            bytes,
+            beside,
+            lost,
+        } = document(Path::new(file), model)?;
+        // From the folder of the file, then from the root of the project.
+        let folder = folder_of(Path::new(file)).unwrap_or_default();
+        let pictures = beside.iter().map(|(name, _)| format!("{folder}/{name}"));
+        let pictures: BTreeSet<String> = pictures.collect();
+        let folder = Path::new(file).with_file_name(folder);
+        let folder = folder.to_str().ok_or(KeptError::NotUtf8)?;
+        let mut to_make = vec![EXPORTS];
+        to_make.extend((!beside.is_empty()).then_some(folder));
+        let folders = kept::not_there(self.root(), &to_make);
+        kept::or_no_folder(self.root(), &to_make, || {
             let _lock = self.lock()?;
             self.is_still(before, file)?;
             if let Some(other) = before.filter(|it| !origin.is_of(it)) {
@@ -780,7 +840,7 @@ impl Exports {
             let there = self.bytes_at(&path)?;
             match &there {
                 None => is_alone(&path)?,
-                Some(there) if *there == glb => {}
+                Some(there) if *there == bytes => {}
                 Some(there) => {
                     let mut number = Number::default();
                     number.add(there);
@@ -793,7 +853,7 @@ impl Exports {
                 }
             }
 
-            let text = text_of(origin, file, before, &glb)?;
+            let text = text_of(origin, file, before, &bytes, &pictures)?;
             let record = match before {
                 Some(before) => before.record.clone(),
                 None => {
@@ -803,18 +863,31 @@ impl Exports {
             };
             // Before it is there: what would not be read again is not written.
             let export = understood(&record, text.into_bytes())?;
-            let steps = [
+            let mut steps = Vec::with_capacity(beside.len() + 2);
+            for (name, picture) in beside {
+                let path = kept::make_folder(self.root(), folder)?.join(&name);
+                let there = self.bytes_at(&path)?;
+                if there.as_ref().is_some_and(|there| *there != picture) {
+                    return Err(ExportError::Picture(format!("{folder}/{name}")));
+                }
+                steps.push(Step {
+                    path,
+                    before: there,
+                    after: Some(picture),
+                });
+            }
+            steps.extend([
                 Step {
                     path,
                     before: there,
-                    after: Some(glb),
+                    after: Some(bytes),
                 },
                 Step {
                     path: self.files.path_of(&record)?,
                     before: before.map(|it| it.bytes.clone()),
                     after: Some(export.bytes.clone()),
                 },
-            ];
+            ]);
             let steps: Vec<Step> = steps
                 .into_iter()
                 .filter(|step| step.before != step.after)
@@ -1053,19 +1126,26 @@ fn text_of(
     origin: &Origin,
     file: &str,
     before: Option<&Export>,
-    glb: &[u8],
+    written: &[u8],
+    pictures: &BTreeSet<String>,
 ) -> Result<String, TextError> {
     let read = match before {
         Some(before) => text::read(utf8(&before.bytes)?)?,
         None => Read::default(),
     };
     let mut content = Number::default();
-    content.add(glb);
+    content.add(written);
     let is_same = before.is_some_and(|it| it.sources == origin.sources);
     let as_before = read.unknown.item(SOURCES).and_then(Item::as_value);
     let sources = match as_before.filter(|_| is_same) {
         Some(sources) => sources.clone(),
         None => one_by_line(&origin.sources),
+    };
+    let had_some = before.is_some_and(|it| !it.pictures.is_empty());
+    let listed = if pictures.is_empty() {
+        had_some.then(|| Array::new().into())
+    } else {
+        Some(one_by_line(pictures))
     };
     let word = |text: &str| Some(text::on_one_line(text));
     let own = [
@@ -1075,8 +1155,9 @@ fn text_of(
         (DETAIL, word(detail_word(origin.detail))),
         (MADE, word(&origin.made)),
         (CONTENT, word(&content.digits())),
-        (SIZE, i64::try_from(glb.len()).ok().map(Value::from)),
+        (SIZE, i64::try_from(written.len()).ok().map(Value::from)),
         (SOURCES, Some(sources)),
+        (PICTURES, listed),
     ];
     let own = own
         .into_iter()
@@ -1132,16 +1213,14 @@ fn understood(record: &str, bytes: Vec<u8>) -> Result<Export, TextError> {
         }
         Ok(number.to_owned())
     };
-    let sources = item(SOURCES).and_then(Item::as_array);
-    let sources = sources.and_then(|all| {
-        let all = all.iter().map(|it| it.as_str().and_then(kept::inside));
-        all.collect::<Option<BTreeSet<String>>>()
-    });
-    let sources = sources.ok_or_else(|| {
-        wrong(format!(
-            "`{SOURCES}` is not a list of paths from the project"
-        ))
-    });
+    let paths = |key: &str, from: &str| {
+        let paths = item(key).and_then(Item::as_array);
+        let paths = paths.and_then(|all| {
+            let all = all.iter().map(|it| it.as_str().and_then(kept::inside));
+            all.collect::<Option<BTreeSet<String>>>()
+        });
+        paths.ok_or_else(|| wrong(format!("`{key}` is not a list of paths from {from}")))
+    };
     Ok(Export {
         record: record.to_owned(),
         file: path(FILE)?,
@@ -1161,7 +1240,12 @@ fn understood(record: &str, bytes: Vec<u8>) -> Result<Export, TextError> {
         size: item(SIZE)
             .and_then(Item::as_integer)
             .and_then(|size| u64::try_from(size).ok()),
-        sources: sources?,
+        sources: paths(SOURCES, "the project")?,
+        // A GLB has none, nor has the record of an older Kassets.
+        pictures: match item(PICTURES) {
+            None => BTreeSet::new(),
+            Some(_) => paths(PICTURES, "the folder of the file")?,
+        },
         bytes,
     })
 }

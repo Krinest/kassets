@@ -804,6 +804,11 @@ impl Rows {
         true
     }
 
+    /// None is chosen any more: the one that was may leave the list.
+    pub fn choose_none(&mut self) {
+        self.choice = Choice::default();
+    }
+
     /// Chooses all that is in the list. Whether the keys are on another one.
     pub fn choose_all(&mut self) -> bool {
         self.change(|rows, choice| {

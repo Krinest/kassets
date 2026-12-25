@@ -242,6 +242,40 @@ fn the_count_says_what_is_out_of_date(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn an_fbx_is_listed_as_a_glb_is(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(cx);
+    let before = all_of(&folder);
+    let file = folder.join("stool.fbx");
+    bench.click("export-pill");
+    bench.click("export-file");
+    bench.press("ctrl-a");
+    bench.write("stool.fbx");
+    bench.press("enter");
+    assert_eq!(bench.toasts(), ["stool.fbx exported | In opened"]);
+    assert!((width_of(&file) - 1.0).abs() < 1e-4);
+    assert_eq!(bench.exporting(), "Export");
+
+    // It is out of date, and made again by a click, as a GLB.
+    bench.save(&folder.join("stool.luau"), &a_box("2"));
+    bench.wait_for_width(2.0);
+    assert_eq!(bench.exporting(), "Export, 1 out of date");
+    let record = records(&folder)[0].0.record.clone();
+    bench.click("export-pill");
+    bench.click(&format!("export-again-{record}"));
+    assert!((width_of(&file) - 2.0).abs() < 1e-4);
+    assert_eq!(bench.exporting(), "Export");
+    bench.press("escape");
+
+    // Both are undone.
+    bench.press("ctrl-z");
+    bench.press("ctrl-z");
+    bench.settle();
+    assert!(!file.exists());
+    bench.save(&folder.join("stool.luau"), &a_box("1"));
+    assert_eq!(all_of(&folder), before);
+}
+
+#[gpui_kit::test]
 fn an_export_is_undone(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(cx);
     let before = all_of(&folder);
@@ -309,10 +343,10 @@ fn an_export_goes_where_it_is_told(cx: &mut TestAppContext) {
     bench.click("export-file");
     assert!(bench.types_a_file(), "the field has not the keyboard");
     bench.press("ctrl-a");
-    bench.write("seat.fbx");
-    assert_eq!(bench.typed_file(), "seat.fbx");
+    bench.write("seat.obj");
+    assert_eq!(bench.typed_file(), "seat.obj");
     let why = bench.label("export-place");
-    assert!(why.starts_with("FBX is not written yet"), "{why}");
+    assert!(why.starts_with("Only GLB and FBX are written"), "{why}");
     bench.press("enter");
     assert_eq!(all_of(&folder), before);
     bench.press("ctrl-a");

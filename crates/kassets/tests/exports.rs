@@ -584,8 +584,8 @@ fn what_cannot_be_exported_is_said_before_the_script_runs() {
     fs::copy(demo().join("chair.glb"), workshop.at("chair.glb")).unwrap();
     let before = workshop.files();
     for (args, code, what) in [
-        (&["broken.luau", "--to", "a.fbx"][..], 2, "0.5"),
-        (&["broken.luau", "--to", "a.obj"], 2, "only GLB"),
+        (&["broken.luau", "--to", "a.fbx"][..], 1, "it runs"),
+        (&["broken.luau", "--to", "a.obj"], 2, "only GLB and FBX"),
         (&["broken.luau", "--to", "nowhere/a.glb"], 3, "nowhere"),
         (&["broken.luau", "--variant", "None"], 2, "no variant"),
         (&["chair.glb"], 2, "only the model of a script"),
@@ -717,4 +717,66 @@ fn an_export_made_before_in_a_folder_of_a_repository_is_found_there() {
     assert_eq!(workshop.exports_from("", &["furniture/stool.luau"]), first);
     assert_eq!(workshop.trusts_from("furniture"), first.0);
     assert_eq!(workshop.files(), before);
+}
+
+#[test]
+fn an_fbx_is_exported_with_its_pictures_beside() {
+    const FBX: &str = "furniture/stool.fbx";
+    let workshop = Workshop::new();
+    ended(&workshop.run(&["trust"]), 0);
+    let args = ["export", "furniture/stool.luau", "--to", FBX];
+    let output = workshop.run(&[&args[..], &["--json"]].concat());
+    ended(&output, 0);
+    let said = document(&output);
+    assert_eq!(said["file"], FBX);
+    assert_eq!(said["lost"], json!([]));
+    let (record, _) = workshop.record(FBX);
+    assert_eq!(said["record"], record);
+    let pictures = || {
+        let there = fs::read_dir(workshop.at("furniture/stool_textures")).unwrap();
+        there.count()
+    };
+    assert_eq!(pictures(), 1);
+
+    // It is read as any file, with the picture of the script.
+    let output = workshop.run(&["inspect", FBX, "--json"]);
+    ended(&output, 0);
+    let read = document(&output);
+    assert_eq!(read["findings"], json!([]));
+    assert_eq!(read["textures"].as_array().unwrap().len(), 1);
+    assert!((workshop.width(FBX) - 0.4).abs() < 1e-6);
+
+    // It is out of date and written again as a GLB is.
+    workshop.assert_state("up_to_date", 0);
+    workshop.put("furniture/textures/oak.png", picture([20, 200, 50]));
+    workshop.assert_state("out_of_date", 1);
+    assert_eq!(workshop.all(&[], 0)["written"], true);
+    workshop.assert_state("up_to_date", 0);
+
+    // Out of the project too, where a picture that somebody changed is named.
+    let outside = TempDir::new().unwrap();
+    let to = outside.path().join("stool.fbx");
+    let args = [
+        "export",
+        "furniture/stool.luau",
+        "--to",
+        to.to_str().unwrap(),
+    ];
+    ended(&workshop.run(&args), 0);
+    let folder = outside.path().join("stool_textures");
+    let beside = fs::read_dir(folder)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::write(&beside, "theirs").unwrap();
+    let refused = workshop.run(&args);
+    ended(&refused, 2);
+    let name = beside.file_name().unwrap().to_str().unwrap().to_owned();
+    assert!(text(&refused.stderr).contains(&name));
+    assert_eq!(fs::read(&beside).unwrap(), b"theirs");
+
+    let help = workshop.run(&["export", "--help"]);
+    assert!(text(&help.stdout).contains(".fbx"));
 }

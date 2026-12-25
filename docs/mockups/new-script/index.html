@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kassets mockup: a new script</title>
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;background:#3b3f46;color:#f2f3f5;font:13px/1.5 Geist,system-ui,sans-serif;font-feature-settings:"tnum";overflow:hidden}
+button,input{font:inherit;color:inherit}
+/* ---- outside of the window: the switch of the mockup */
+.mock{flex:none;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:8px 14px;background:#2c2f35;font-size:12px}
+.mock div{display:flex;flex-wrap:wrap;gap:2px}
+.mock button{border:0;background:none;padding:3px 8px;border-radius:5px;cursor:pointer;color:#d3d6db}
+.mock button:hover{background:#41454d}.mock button[aria-pressed=true]{background:#f2f3f5;color:#17181a}
+.stage{flex:1;min-height:0;overflow:auto;display:grid;place-items:center;padding:14px}
+/* ---- the window: every colour is a token of the kit */
+.win{--body:#0b0b0b;--bg:#141414;--rail:#101010;--side:#121212;--card:#1b1b1b;--card2:#222;--line:#262626;--line2:#303030;--hover:#212121;--sel:#262626;--text:#ececec;--mute:#a3a3a3;--faint:#8a8a8a;--acc:#ececec;--on-acc:#111;--field:#121212;--field-line:#2a2a2a;--focus-line:#3a3a3a;--wait:#f5a524;--fail:#f87171;--fail-bg:#362222;--shadow:#000;
+--ease:cubic-bezier(.215,.61,.355,1);--panel:280ms;--hov:140ms;
+position:relative;width:1280px;height:800px;display:flex;flex-direction:column;overflow:hidden;background:var(--bg);color:var(--text);font-size:13.5px;box-shadow:0 12px 40px #0005;user-select:none}
+.win.small{width:1100px;height:700px}
+.win[data-theme=light]{--body:#ebebea;--bg:#fbfbfa;--rail:#f2f2f1;--side:#f5f5f4;--card:#f4f4f3;--card2:#ebebea;--line:#e2e2e0;--line2:#d4d4d2;--hover:#ededec;--sel:#e5e5e3;--text:#171717;--mute:#4f4f4e;--faint:#636362;--acc:#1c1c1c;--on-acc:#fafafa;--field:#fdfdfd;--field-line:#dadad8;--focus-line:#b8b8b6;--wait:#8f5200;--fail:#b3261e;--fail-bg:#fbe7e5;--shadow:#0000004d}
+.win :focus{outline:none}.win :focus-visible{outline:2px solid var(--text);outline-offset:2px}
+svg.i{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:"Geist Mono",ui-monospace,monospace;font-size:11.5px}
+.tabs{flex:none;display:flex;height:40px;padding:0 8px;background:var(--rail);border-bottom:1px solid var(--line)}
+.tabs button{padding:0 12px;border:0;border-bottom:2px solid transparent;background:none;color:var(--faint);font-size:12.5px;cursor:pointer}
+.tabs [aria-selected=true]{color:var(--text);border-color:var(--acc)}
+.body{flex:1;min-height:0;display:flex}
+.cats{flex:none;width:168px;padding:0 8px;background:var(--rail);border-right:1px solid var(--line)}
+.models{flex:none;width:320px;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line)}
+.away .cats,.away .models{display:none}
+.head{flex:none;display:flex;align-items:center;gap:6px;height:46px}.models .head{padding:0 8px}
+.cat{display:flex;align-items:center;width:100%;height:28px;padding:0 9px;border:0;border-radius:7px;background:none;color:var(--mute);font-size:13px;cursor:pointer}
+.cat span:first-child{flex:1;text-align:left}.cat .mono,.count{color:var(--faint)}.cat[aria-selected=true]{background:var(--sel);color:var(--text)}
+.find{flex:1;display:flex;align-items:center;gap:7px;height:30px;padding:0 9px;border:1px solid var(--field-line);border-radius:8px;background:var(--field);color:var(--faint)}
+.icon{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:7px;background:none;color:var(--mute);cursor:pointer;transition:background var(--hov),color var(--hov)}
+.icon:hover,.icon[aria-expanded=true]{background:var(--hover);color:var(--text)}
+.rows{padding:0 8px}.rows h3{padding:0 10px;font-size:12.5px;line-height:32px;font-weight:600}
+.it{display:flex;align-items:center;gap:10px;width:100%;height:46px;padding:0 10px 0 6px;border:0;border-radius:8px;background:none;text-align:left;cursor:pointer}
+.it.new{animation:come var(--panel) var(--ease)}@keyframes come{from{opacity:0}}
+.it[aria-selected=true]{background:var(--sel)}.it i{width:48px;height:36px;border-radius:5px;background:var(--card2);display:grid;place-items:center;color:var(--faint)}
+.it b{flex:1;font-weight:500;font-size:13px}.it .mono{color:var(--faint)}
+.view{flex:1;min-width:0;display:flex;flex-direction:column}
+.who{flex:none;height:46px;padding:5px 16px;border-bottom:1px solid var(--line);line-height:18px}.who b{display:block;font-weight:600}.who .mono{color:var(--faint);font-size:11px}
+.two{flex:1;min-height:0;display:flex}
+.pic{flex:1;min-width:0;display:grid;place-items:center;background:#b0b2b5}.pic svg.model{width:46%;max-height:70%}
+.side{flex:none;width:42%;max-width:600px;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--side)}
+.side .seg{display:flex;gap:14px;align-items:center;height:46px;padding:0 14px;color:var(--faint);border-bottom:1px solid var(--line)}.side .seg b{color:var(--text);font-weight:500}
+.side pre{flex:1;overflow:auto;padding:10px 14px;font:12px/19px "Geist Mono",ui-monospace,monospace;user-select:text}
+.side pre:focus-visible{outline-offset:-2px}
+.say{flex:1;display:grid;place-content:center;justify-items:center;gap:6px;padding:32px;text-align:center;position:relative}
+.say>svg.i{width:32px;height:32px;color:var(--faint)}.say h2{font-size:15px;font-weight:500}.say p{color:var(--mute);font-size:13px;line-height:20px}
+.acts{display:flex;gap:8px;justify-content:center;margin-top:8px}
+.btn{height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--line2);background:transparent;font-size:13px;font-weight:500;cursor:pointer}
+.btn:hover{background:var(--hover)}.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}.btn:disabled{opacity:.38;cursor:default}
+.pop{position:absolute;z-index:12;width:300px;padding:12px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 40%,transparent);text-align:left;opacity:0;visibility:hidden;transform:translateY(6px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.pop.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+.pop label{display:block;font-size:12.5px;font-weight:500;margin-bottom:6px}
+.pop input{width:100%;height:30px;padding:0 9px;border:1px solid var(--focus-line);border-radius:7px;background:var(--field);font:12px "Geist Mono",ui-monospace,monospace}
+.pop .hint{margin-top:6px;color:var(--faint);font-size:12px;line-height:17px;overflow-wrap:anywhere}
+.fold{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows var(--panel) var(--ease),opacity var(--panel) var(--ease)}.fold.on{grid-template-rows:1fr;opacity:1}
+.fold p{overflow:hidden;color:var(--fail);font-size:12px;line-height:17px}.fold.on p{padding-top:6px}
+.pop .acts{justify-content:flex-end;margin-top:12px}
+.toast{position:absolute;right:16px;bottom:16px;z-index:11;width:330px;display:flex;align-items:center;gap:10px;padding:10px 10px 10px 13px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 24px color-mix(in srgb,var(--shadow) 40%,transparent);opacity:0;visibility:hidden;transform:translateY(8px);transition:opacity var(--panel) var(--ease),transform var(--panel) var(--ease),visibility 0s var(--panel)}
+.toast.on{opacity:1;visibility:visible;transform:none;transition-delay:0s}.toast div{flex:1}.toast b{display:block;font-weight:500;font-size:13px}.toast .mono{color:var(--faint)}
+@media (prefers-reduced-motion:reduce){.win *{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="mock"><div id="states"></div><div id="themes"></div><div id="sizes"></div></div>
+<div class="stage"><div class="win" id="win" data-theme="dark"></div></div>
+<script>
+const I={plus:'<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5M9 15h6M12 18v-6"/>',grid:'<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',folder:'<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',search:'<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',box:'<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/>',ok:'<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>'};
+const icon=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const START=`--!strict
+-- A stool: a seat, and as many legs as asked.
+
+local wood = ka.material(&quot;wood&quot;, { tint = &quot;#b08a5b&quot;, roughness = 0.6 })
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.length(&quot;width&quot;, 0.34, { min = 0.25, max = 0.50, note = &quot;How wide the seat is&quot; }),
+		ka.length(&quot;height&quot;, 0.45, { min = 0.30, max = 0.75 }),
+		ka.whole(&quot;legs&quot;, 3, { min = 3, max = 6 }),
+	},
+
+	make = function(s)
+		local radius, under = s.width / 2, s.height - 0.03
+		local seat = ka.turned({ { 0, under }, { radius, under, 0.005 }, { radius, s.height, 0.01 }, { 0, s.height } })
+		local leg = ka.swept(
+			{ { radius * 0.6, under + 0.01, 0 }, { radius * 0.9, 0, 0 } },
+			{ side = { 0, 0, 1 }, width = 0.03, height = 0.03, round = 0.008 }
+		)
+
+		local things = { ka.part(&quot;seat&quot;, { seat:paint(wood) }) }
+		for i = 1, s.legs do
+			table.insert(things, ka.part(&quot;leg_&quot; .. i, { leg:turn(&quot;y&quot;, i * 360 / s.legs):paint(wood) }))
+		end
+		return ka.part(&quot;stool&quot;, things)
+	end,
+})
+`;
+const STOOL='<svg class="model" viewBox="0 0 200 230"><g fill="none" stroke="#8a6943" stroke-width="13" stroke-linecap="round"><path d="M70 50 52 205M130 50l18 155M100 55v160"/></g><ellipse cx="100" cy="50" rx="74" ry="24" fill="#96734a"/><ellipse cx="100" cy="42" rx="74" ry="24" fill="#b98f61"/></svg>';
+const esc=t=>t.replace(/[&<"]/g,c=>({'&':'&amp;','<':'&lt;','"':'&quot;'})[c]);
+const FULL=['seats/bench.luau','seats/stool.luau','tables/desk.luau','lamp.luau'];
+const STATES={list:['The list',{}],asked:['The name',{open:1}],category:['In a category',{open:1,cat:'seats',typed:'chair'}],path:['A folder',{open:1,typed:'tables/round'}],taken:['Taken',{open:1,cat:'seats',typed:'stool'}],absent:['No such folder',{open:1,typed:'lamps/desk'}],ending:['Not a script',{open:1,typed:'chair.glb'}],made:['Written',{make:'seats/chair.luau'}],trust:['Not trusted',{make:'seats/chair.luau',locked:1}],empty:['Empty folder',{empty:1}],first:['A first script',{empty:1,open:1,typed:'chair'}]};
+let s={},theme='dark',size='wide',state='list';
+const $=q=>document.querySelector(q);
+const folderOf=p=>p.includes('/')?p.slice(0,p.lastIndexOf('/')):'';
+/* Where it goes, or why it cannot. */
+function look(typed){
+  const t=typed.trim(),into=s.cat||'';
+  if(!t||t.endsWith('/'))return{hint:'In '+(into||'workshop')};
+  const slash=t.includes('/'),name=t.split('/').pop(),at=slash?folderOf(t):into,hint='In '+(at||'workshop');
+  if(name.startsWith('.'))return{hint,why:'A name that begins with a dot is hidden: Kassets passes over it.'};
+  if(name.includes('.')&&!name.endsWith('.luau'))return{hint,why:`A script ends in .luau: write ${name.replace(/\.[^.]*$/,'')}.luau.`,soft:'luau'.startsWith(name.split('.').pop())};
+  const file=(at?at+'/':'')+name.replace(/\.luau$/,'')+'.luau';
+  if(at&&!['seats','tables'].includes(at))return{hint:file,why:`There is no folder "${at}": make it first.`};
+  if(s.files.includes(file))return{hint:file,why:'It is there already: it is left as it is. Give another name.'};
+  return{hint:file,file};
+}
+function draw(){
+  const w=$('#win'),cats=['All','seats','tables'],shown=s.files.filter(f=>!s.cat||folderOf(f)===s.cat);
+  w.dataset.theme=theme;w.className='win'+(size==='small'?' small':'')+(s.tab?' away':'');
+  const name=f=>f.split('/').pop().replace('.luau','');
+  const pop=`<div class="pop" id="pop" role="dialog" aria-label="New script"><label for="name">Name of the new script</label><input id="name" autocomplete="off" spellcheck="false" value="${esc(s.typed||'')}"><p class="hint mono" id="hint"></p><div class="fold" id="fold"><p id="why" role="alert"></p></div><div class="acts"><button class="btn primary" id="create">Create</button></div></div>`;
+  if(!s.files.length){
+    w.innerHTML=`<div class="say">${icon('folder')}<h2>No model in this folder</h2><p>~/workshop</p><p>A model is a script. FBX, GLB and glTF files are shown too.</p><div class="acts"><button class="btn primary" id="new" title="New script (Ctrl N)">New script</button><button class="btn">Open another folder</button></div>${pop}</div>`;
+  }else{
+    const groups=['','seats','tables'].map(g=>[g,shown.filter(f=>folderOf(f)===g).sort()]).filter(g=>g[1].length);
+    const locked=s.locked&&s.chosen===s.fresh;
+    w.innerHTML=`<div class="tabs" role="tablist"><button role="tab" id="lib" aria-selected="${!s.tab}">Library</button>${s.fresh?`<button role="tab" id="own" aria-selected="${!!s.tab}">${name(s.fresh)}</button>`:''}</div>
+<div class="body"><div class="cats"><div class="head"><b style="padding:0 9px;font-weight:500">workshop</b></div>${cats.map(c=>`<button class="cat" data-cat="${c==='All'?'':c}" aria-selected="${(s.cat||'')===(c==='All'?'':c)}"><span>${c}</span><span class="mono">${c==='All'?s.files.length:s.files.filter(f=>folderOf(f)===c).length}</span></button>`).join('')}</div>
+<div class="models"><div class="head"><div class="find">${icon('search')}Search</div><span class="mono count">${shown.length}</span><button class="icon" id="new" aria-label="New script" title="New script (Ctrl N)">${icon('plus')}</button><button class="icon" aria-label="Grid" title="Grid (G)">${icon('grid')}</button></div>
+<div class="rows">${groups.map(([g,of])=>(s.cat?'':`<h3>${g||'workshop'}</h3>`)+of.map(f=>`<button class="it${f===s.fresh?' new':''}" data-file="${f}" aria-selected="${f===s.chosen}"><i>${icon('box')}</i><b>${name(f)}</b><span class="mono">LUAU</span></button>`).join('')).join('')}</div></div>
+<div class="view"><div class="who"><b>${name(s.chosen)}</b><span class="mono">${folderOf(s.chosen)||'workshop'}</span></div><div class="two">${locked?`<div class="say"><h2>Run the scripts of workshop?</h2><p>${s.chosen} is a script: Kassets runs it to show its model.</p><div class="acts"><button class="btn primary" id="run">Run the scripts</button></div></div>`:`<div class="pic">${STOOL}</div>`}${s.tab?`<div class="side"><div class="seg">Parts <b>Script</b></div><pre tabindex="0" id="text">${START}</pre></div>`:''}</div></div></div>${pop}`;
+  }
+  w.insertAdjacentHTML('beforeend',`<div class="toast" id="toast" role="status">${icon('ok')}<div><b></b><span class="mono"></span></div><button class="btn" id="undo">Undo</button></div>`);
+  wire();
+}
+function wire(){
+  const on=(q,f)=>{const e=$(q);if(e)e.onclick=f};
+  on('#new',()=>s.open?shut():open());on('#create',create);on('#undo',undo);
+  on('#run',()=>{s.locked=0;draw();said()});on('#lib',()=>{s.tab=0;draw()});on('#own',()=>{s.tab=1;s.chosen=s.fresh;draw()});
+  document.querySelectorAll('[data-cat]').forEach(e=>e.onclick=()=>{s.cat=e.dataset.cat;s.open=0;draw()});
+  document.querySelectorAll('[data-file]').forEach(e=>e.onclick=()=>{s.chosen=e.dataset.file;draw()});
+  $('#name').oninput=e=>{s.typed=e.target.value;judge()};
+  $('#name').onkeydown=e=>{if(e.key==='Enter')create();if(e.key==='Escape')shut()};
+  judge();if(s.open)requestAnimationFrame(open);
+}
+function judge(){const l=look(s.typed||'');$('#hint').textContent=l.hint;const why=l.soft?'':l.why;if(why)$('#why').textContent=why;$('#fold').classList.toggle('on',!!why);$('#create').disabled=!l.file}
+/* Under its button, its right side with it. On the page of an empty folder, in the middle. */
+function open(){
+  s.open=1;const p=$('#pop'),b=$('#new').getBoundingClientRect(),w=p.offsetParent.getBoundingClientRect();
+  p.style.left=(s.files.length?b.right-w.left-300:(w.width-300)/2)+'px';p.style.top=b.bottom-w.top+8+'px';
+  p.classList.add('on');$('#new').setAttribute('aria-expanded','true');$('#name').focus();
+}
+function shut(){s.open=0;s.typed='';$('#pop').classList.remove('on');$('#new').removeAttribute('aria-expanded');$('#new').focus();$('#name').value='';judge()}
+function create(){const l=look(s.typed||'');if(!l.file){if(l.why){$('#why').textContent=l.why;$('#fold').classList.add('on')}return}make(l.file)}
+function make(file){
+  s.before=s.chosen;s.open=0;s.typed='';s.files.push(file);s.fresh=s.chosen=file;s.tab=1;
+  if(s.cat&&folderOf(file)!==s.cat)s.cat='';
+  draw();$('#text').focus();said();
+}
+function said(){const t=$('#toast');t.querySelector('b').textContent=s.fresh.split('/').pop()+' written';t.querySelector('.mono').textContent=s.fresh.includes('/')?s.fresh:'';requestAnimationFrame(()=>t.classList.add('on'))}
+function undo(){s.files=s.files.filter(f=>f!==s.fresh);s.chosen=s.before||s.files[0];s.fresh=null;s.tab=0;draw()}
+function show(k){state=k;const d=STATES[k][1];s={...d,files:d.empty?[]:[...FULL],chosen:d.empty?null:'seats/bench.luau'};draw();if(d.make)make(d.make);strip()}
+function strip(){
+  const row=(id,all,now,set)=>{$(id).innerHTML='';for(const[k,v]of all){const b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',k===now);b.onclick=()=>set(k);$(id).append(b)}};
+  row('#states',Object.entries(STATES).map(([k,v])=>[k,v[0]]),state,show);
+  row('#themes',[['dark','Dark'],['light','Light']],theme,k=>{theme=k;draw();strip()});
+  row('#sizes',[['wide','1280 x 800'],['small','1100 x 700']],size,k=>{size=k;draw();strip()});
+}
+addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='n'&&e.target.tagName!=='INPUT'){e.preventDefault();if(s.tab){s.tab=0;draw()}open()}});
+const asked=new URLSearchParams(location.hash.slice(1));theme=asked.get('theme')||theme;size=asked.get('size')||size;
+show(STATES[asked.get('state')]?asked.get('state'):'list');
+</script>
+</body>
+</html>
