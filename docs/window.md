@@ -360,9 +360,10 @@ wrote the file since. A file that cannot be written is said, and the text stays.
 `Take it`, which one undo of the text takes back, and `Keep mine`, which is then still to be saved. The file is
 read again just before each save, so this is asked too when nobody told the window.
 
-**Closing the tab of the model asks**, with the lines that would be lost: `Save`, `Do not save` or `Cancel`. When
-something is tried on the model too, there is no second question: the trial stays with it. A script that cannot be
-saved keeps the tab open. A text belongs to the model it was typed beside.
+**Closing the tab of the model asks**, with the lines that would be lost: `Save`, `Leave it`, `Do not save` or
+`Cancel`. When something is tried on the model too, it is [one question for both](#closing-a-tab): `Save and keep`,
+`Leave it` or `Throw away`. A script that cannot be saved keeps the tab open. A text belongs to the model it was
+typed beside.
 
 **Closing the window asks nothing.** A text is written [in the state folder of the
 user](scripts.md#a-text-that-is-not-saved) a moment after the last key, and is there again at the next start, after
@@ -501,7 +502,8 @@ one shown before it. The keyboard goes with it, to the list or to the picture, a
 of the tabs when it is there.
 
 A model gets a tab by its first change too, and its tab then has a dot: see
-[what is tried is not lost](#what-is-tried-is-not-lost).
+[what is tried is not lost](#what-is-tried-is-not-lost). Closing such a tab [asks](#closing-a-tab), and
+`Undo` brings it back at its place.
 
 Each tab keeps its camera, its light, its sizes and its eye level. The three numbers of the eyes are
 of the tab too: they are where its camera is, which nothing done in another tab moves. A new tab
@@ -965,17 +967,6 @@ variant, takes everything back.
 says that something is not kept, and the cross is there again under the pointer or the keyboard. The
 same dot is on the model in the list and in the grid.
 
-**Closing that tab asks**, whichever way it is closed, with a picture of the model as it is now, in the
-shape that its settings give. It counts what is not kept as the foot of the panel does: `1 part, 2
-settings`. The parts of a model that is not the one shown are not counted: it is then `some parts`. When a
-script is not saved either, the question is [about its text](#writing-it).
-
-| | What it does |
-|---|---|
-| `Close and leave it`, or Enter | The tab goes, the trial stays with the model |
-| `Cancel`, or Escape | Nothing |
-| `Throw away` | The trial goes too, for good |
-
 **A file saved by another tool** takes its trial back: each change finds its part by its names. Those
 of a part that is not in the file any more are not lost. They are said over the picture, in a line
 that unfolds on their places and what was changed there, and they come back with the part. A model
@@ -988,6 +979,32 @@ is not understood in the file of a trial is said too.
 **Two windows on one folder** do not cover each other. When the other one has changed the trial of the
 same model, this one says it and writes nothing of it until one of the two is chosen: `Keep this one`
 or `Take the other`. Without an answer, the one on the disk stays.
+
+### Closing a tab
+
+**It asks once for all that is not kept**, whichever way the tab is closed: what is tried on the model and on each
+of its variants, worn or not, each with its picture, in the shape that its settings give, and its name. The lines of
+[the scripts that are not saved](#writing-it) are there too. One trial is counted as the foot of the panel does:
+`1 part, 2 settings`. The parts of a model that is not the one shown are not counted: it is then `some parts`.
+
+| | What it does |
+|---|---|
+| `Keep`, or Enter | Each trial is written in its variant, and the scripts are saved |
+| `Leave it` | Nothing is written: all of it stays with the model, with its dot |
+| `Throw away` | The model and its variants are as they were kept, the scripts as they were saved |
+| `Cancel`, or Escape | The tab stays |
+
+- **What is tried on the model has no name yet**: it is typed under its picture. The name of a variant that is
+  there takes its place, and the button says `Replace`.
+- **A variant that something else wrote meanwhile is not written over.** What is tried on it is kept beside it,
+  under the name that is said: `Blue 2`. What waits for a variant that is gone makes it again.
+- When something cannot be written, the tab stays, with what is not kept.
+
+**`Undo` brings the tab back**, in the message or by `Ctrl Z` as long as nothing else is tried: at its place, seen
+from where it was, with all that was not kept, whatever was answered. It does nothing once something else is tried on
+the model.
+
+Closing the window asks nothing.
 
 ## Eye level
 

@@ -1,6 +1,6 @@
 //! The texts of the scripts that are typed and not saved: they are kept in the state folder of the
 //! user a moment after the last key, and go to the project only by `Save`, which `Undo` takes back.
-//! Closing the tab of a model asks what becomes of its own.
+//! [Closing](super::closing) the tab of a model asks what becomes of its own.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
@@ -24,7 +24,6 @@ use super::back::lock;
 use super::filing::DONE;
 use crate::output::{message_line, shown};
 use crate::window::said::sentence;
-use crate::window::tabs::Id;
 use crate::window::view::{Base, Draft, Save};
 
 /// How long the end of the window waits for the last texts.
@@ -142,6 +141,12 @@ pub struct SavedScript {
     saved: Saved,
 }
 
+impl SavedScript {
+    pub fn script(&self) -> &Path {
+        &self.script
+    }
+}
+
 /// Makes the file of a script again, over nothing. For the background.
 pub fn write_again(folder: &Folder, script: &Path, draft: Draft) -> Result<SavedScript, NotSaved> {
     let project = Folder::open(project::root_of(folder)).map_err(NotSaved::Io)?;
@@ -200,8 +205,8 @@ impl Lost {
     }
 }
 
-/// For the background.
-fn lost(folder: &Folder, drafts: Vec<(PathBuf, Draft)>) -> Vec<Lost> {
+/// What a tab would lose, by its drafts. For the background.
+pub fn lost(folder: &Folder, drafts: Vec<(PathBuf, Draft)>) -> Vec<Lost> {
     let most = match drafts.len() {
         1 => MOST_LINES,
         _ => MOST_OF_EACH,
@@ -235,14 +240,10 @@ pub fn name_of(script: &Path) -> SharedString {
 }
 
 /// What the question of a tab says of the texts it would lose.
-pub fn sentence_of(lost: &[Lost], is_tried: bool) -> String {
-    let what = match lost {
+pub fn sentence_of(lost: &[Lost]) -> String {
+    match lost {
         [one] => format!("What is typed in {} is not saved.", one.name),
         all => format!("What is typed in {} scripts is not saved.", all.len()),
-    };
-    match is_tried {
-        true => format!("{what} What is tried on the model stays with it."),
-        false => what,
     }
 }
 
@@ -570,54 +571,7 @@ impl Library {
         }
     }
 
-    /// The question of a tab whose texts are not saved. It is asked once its lines are known.
-    pub(super) fn ask_of_texts(&mut self, tab: Id, is_tried: bool, cx: &mut Context<Self>) {
-        let (Some(folder), Some(row)) = (self.folder().cloned(), self.tabs.row(tab).cloned())
-        else {
-            return;
-        };
-        let drafts = self.view.read(cx).drafts_of(&row.place.path);
-        let round = self.kept.round();
-        cx.spawn(async move |library, cx| {
-            let lost = cx.background_spawn(async move { lost(&folder, drafts) });
-            let lost = lost.await;
-            // The window may be closed.
-            let _ = library.update(cx, |library, cx| {
-                let is_there = library.tabs.row(tab).is_some() && !library.kept.is_asked();
-                if library.kept.round() == round && is_there {
-                    library.ask_with(tab, row, lost, is_tried, cx);
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// `Save`, before the tab is closed. It stays when something is not saved.
-    pub(super) fn save_and_leave(
-        &mut self,
-        (tab, model): (Id, PathBuf),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let drafts = self.view.read(cx).drafts_of(&model);
-        let handle = window.window_handle();
-        let close = move |_: &mut Self, is_done: bool, cx: &mut Context<Self>| {
-            if !is_done {
-                return;
-            }
-            let library = cx.weak_entity();
-            // The window is held while its library is.
-            cx.defer(move |cx| {
-                // It may be closed.
-                let _ = handle.update(cx, |_, window, cx| {
-                    let _ = library.update(cx, |library, cx| library.close_tab(tab, window, cx));
-                });
-            });
-        };
-        self.save_scripts(drafts, close, cx);
-    }
-
-    /// `Do not save`: the texts are those of the files again.
+    /// The texts are those of the files again.
     pub(super) fn throw_texts(
         &mut self,
         model: &Path,

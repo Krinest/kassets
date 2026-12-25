@@ -3,7 +3,7 @@
 
 use gpui_kit::{ClipboardItem, ElementId};
 use kassets_core::Role;
-use kassets_core::changes::{Appearance, Look, Said, Share, Target};
+use kassets_core::changes::{Appearance, Changes, Look, Said, Share, Target};
 use kassets_core::looks::{KeptLook, KeptLooks};
 use kassets_core::watch;
 
@@ -349,4 +349,26 @@ fn the_texture_inside_a_model_goes_with_its_look(cx: &mut TestAppContext) {
     dressed(&mut bench);
     assert_eq!(bench.seen_on(1)[0].texture.as_ref(), Some(&worn));
     assert!(difference(&before, &bench.screen.picture()) > 0.01);
+}
+
+#[gpui_kit::test]
+fn a_look_that_is_put_is_asked_about_when_its_tab_is_closed(cx: &mut TestAppContext) {
+    let (mut bench, [file, _]) = two_chairs(cx);
+    let project = content(file.parent().unwrap());
+    bench.press("p");
+    let (seat, back) = (bench.part(SEAT), bench.part(BACK));
+    bench.chooses(seat);
+    bench.press("ctrl-c");
+    bench.chooses(back);
+    bench.press("ctrl-v");
+    dressed(&mut bench);
+    let tried = bench.tried();
+    assert_ne!(tried, Changes::default());
+    bench.enters();
+    bench.press("ctrl-w");
+    assert!(bench.sees("leave-action"), "nothing is asked");
+    // Left, it is there the next time, and still only tried.
+    bench.click("leave-stay");
+    assert_eq!(bench.tried(), tried);
+    assert_eq!(content(file.parent().unwrap()), project);
 }
