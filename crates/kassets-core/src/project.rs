@@ -250,8 +250,18 @@ pub fn correct(
     Ok((Sizes::new(project.folder.root(), factors), done))
 }
 
-/// The line that the project has for the size of one model, before and after a change. None when there
-/// is no such line.
+/// A model or a folder that is given another size, by its real path.
+#[derive(Clone, Debug)]
+pub struct Resize {
+    pub path: PathBuf,
+    pub is_folder: bool,
+    /// So many times the size its files say, whatever corrects the folders it is in. None takes away
+    /// the line it has.
+    pub factor: Option<f64>,
+}
+
+/// The line that the project has for the size of a model or of a folder, before and after a change.
+/// None when there is no such line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Resized {
     pub place: String,
@@ -259,59 +269,67 @@ pub struct Resized {
     pub after: Option<f64>,
 }
 
-/// Gives a model, by its real path, so many times the size its file says, whatever corrects the folders
-/// it is in. It only has a line of its own when these give it another size. None takes that line away.
+/// Gives models and folders another size, in one writing. Each only has a line of its own when the
+/// folders it is in give it another size. What they were given comes back in the same order.
 pub fn resize(
     folder: &Folder,
-    model: &Path,
-    factor: Option<f64>,
-) -> Result<(Resized, Sizes, Done), ProjectError> {
-    say_size(folder, |sizes| {
-        let place = sizes.place(model, false).ok_or_else(|| {
-            let what = "the model is not in the project, or its name is not UTF-8";
-            ProjectError::Unwritable(io::Error::new(io::ErrorKind::InvalidInput, what))
-        })?;
-        let above = sizes.above(model).map_or(1.0, |above| above.factor);
-        Ok((place, factor.filter(|factor| *factor != above)))
+    asked: &[Resize],
+) -> Result<(Vec<Resized>, Sizes, Done), ProjectError> {
+    say_sizes(folder, |sizes| {
+        let line = |asked: &Resize| {
+            let place = sizes.place(&asked.path, asked.is_folder).ok_or_else(|| {
+                let name = asked.path.file_name().unwrap_or_default();
+                let what = format!("{name:?} is not in the project, or its name is not UTF-8");
+                ProjectError::Unwritable(io::Error::new(io::ErrorKind::InvalidInput, what))
+            })?;
+            let above = sizes.above(&asked.path).map_or(1.0, |above| above.factor);
+            Ok((place, asked.factor.filter(|factor| *factor != above)))
+        };
+        asked.iter().map(line).collect()
     })
 }
 
-/// Takes back what was changed. What something else has written since stays.
-pub fn take_size_back(
+/// Takes back what was changed, in one writing. What something else has written since stays.
+pub fn take_sizes_back(
     folder: &Folder,
-    kept: &Resized,
-) -> Result<(Resized, Sizes, Done), ProjectError> {
-    say_size(folder, |sizes| {
-        let now = sizes.get(&kept.place);
-        let factor = if now == kept.after { kept.before } else { now };
-        Ok((kept.place.clone(), factor))
+    kept: &[Resized],
+) -> Result<(Vec<Resized>, Sizes, Done), ProjectError> {
+    say_sizes(folder, |sizes| {
+        let line = |kept: &Resized| {
+            let now = sizes.get(&kept.place);
+            let factor = if now == kept.after { kept.before } else { now };
+            (kept.place.clone(), factor)
+        };
+        Ok(kept.iter().map(line).collect())
     })
 }
 
-fn say_size(
+fn say_sizes(
     folder: &Folder,
-    say: impl Fn(&Sizes) -> Result<(String, Option<f64>), ProjectError>,
-) -> Result<(Resized, Sizes, Done), ProjectError> {
+    say: impl Fn(&Sizes) -> Result<Vec<(String, Option<f64>)>, ProjectError>,
+) -> Result<(Vec<Resized>, Sizes, Done), ProjectError> {
     type Factors = BTreeMap<String, f64>;
-    let said = RefCell::new(None);
+    let said = RefCell::new(Vec::new());
     let change = |project: &Project, factors: &Factors| -> Result<Factors, ProjectError> {
         let sizes = Sizes::new(project.folder.root(), factors.clone());
-        let (place, after) = say(&sizes)?;
         let mut factors = factors.clone();
-        let before = match after {
-            Some(factor) => factors.insert(place.clone(), factor),
-            None => factors.remove(&place),
-        };
-        *said.borrow_mut() = Some(Resized {
-            place,
-            before,
-            after,
+        let lines = say(&sizes)?.into_iter().map(|(place, after)| {
+            let before = match after {
+                Some(factor) => factors.insert(place.clone(), factor),
+                None => factors.remove(&place),
+            };
+            Resized {
+                place,
+                before,
+                after,
+            }
         });
+        said.replace(lines.collect());
         Ok(factors)
     };
     let (project, factors, done) = rewrite(folder, change, || {})?;
-    let said = said.into_inner().expect("it was just said");
-    Ok((said, Sizes::new(project.folder.root(), factors), done))
+    let sizes = Sizes::new(project.folder.root(), factors);
+    Ok((said.into_inner(), sizes, done))
 }
 
 /// What the project the opened folder is in says of how its textures look from close. None when it

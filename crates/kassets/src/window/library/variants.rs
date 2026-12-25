@@ -143,7 +143,7 @@ pub(super) enum Done {
     Referred(Box<Referred>),
     /// The project says how its textures look.
     Pixels(Box<PixelsKept>),
-    /// The project gives another size to a model.
+    /// The project gives another size to a model, or to several at once.
     Sized(Box<SizeKept>),
     /// The text of a script that is gone.
     GivenUp(Box<GivenUp>),

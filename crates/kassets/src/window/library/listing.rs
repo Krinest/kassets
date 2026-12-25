@@ -9,7 +9,6 @@ use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
     Button, Carry, GroupHeading, Icon, KeyList, ListKeys, SplitChange, palette,
 };
-use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, ElementId, FocusHandle, InteractiveElement,
     IntoElement, Modifiers, MouseButton, MouseDownEvent, ParentElement, Pixels, ScrollHandle,
@@ -180,10 +179,10 @@ impl Library {
             true => list,
             false => {
                 let kinds = self.filing.shelf.list();
-                let is_of_models = self.rows.part() == Part::Variants;
-                let name = |at: usize| match is_of_models {
-                    true => self.rows.of_number(at).map(Row::said).unwrap_or_default(),
-                    false => shown(&kinds[at].name).into(),
+                let name = |at: usize| match self.rows.part() {
+                    Part::Variants => self.rows.of_number(at).map(Row::said).unwrap_or_default(),
+                    Part::Corrected => self.scaling.groups[at].clone(),
+                    _ => shown(&kinds[at].name).into(),
                 };
                 let names = groups.iter().map(|(at, _)| name(*at));
                 let names: Vec<SharedString> = names.collect();
@@ -319,18 +318,25 @@ impl Library {
         }
         let around = div().relative().w_full().opacity(share * (1.0 - left.0));
         let place = row.place.clone();
-        let around = around.when(variant.is_some(), |around| {
-            around.on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    if let Some(index) = this.rows.index_of(&place) {
-                        this.choose(index, How::Alone, cx);
-                        this.menu_of_chosen(event.position, window, cx);
-                    }
-                }),
-            )
+        let on_right = cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            let Some(index) = this.rows.index_of(&place) else {
+                return;
+            };
+            let is_chosen = this
+                .rows
+                .get(index)
+                .is_some_and(|it| this.rows.is_chosen(it));
+            // One of several is for all of them.
+            if !is_chosen || place.variant.is_some() {
+                this.choose(index, How::Alone, cx);
+            }
+            match place.variant.is_some() {
+                true => this.menu_of_chosen(event.position, window, cx),
+                false => this.open_model_menu(event.position, window, cx),
+            }
         });
+        let around = around.on_mouse_down(MouseButton::Right, on_right);
         // Said in full: after the item, its own place would be one line lower.
         let look = look.absolute().top_0().left_0().size_full();
         Some(around.child(element).child(look).into_any_element())

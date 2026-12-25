@@ -20,6 +20,7 @@ use kassets_core::scripts::is_script;
 use kassets_core::sizes::{factor_of_side, in_metres};
 use kassets_render::Growth;
 
+use super::scaling::Tried;
 use super::{ModelView, moment};
 use crate::output::length;
 use crate::window::number_in_place::{Asked, NumberField, NumberInPlace, OnAsked};
@@ -27,7 +28,7 @@ use crate::window::sizes::{Number, Numbers, times};
 
 /// The width, the depth and the height: the name of each number, what it is called, and the word that
 /// goes with its length.
-const SIDES: [(&str, &str, &str); 3] = [
+pub(super) const SIDES: [(&str, &str, &str); 3] = [
     ("size-width", "Width", "wide"),
     ("size-depth", "Depth", "deep"),
     ("size-height", "Height", "high"),
@@ -60,6 +61,8 @@ pub struct Sizing {
     is_sent: bool,
     /// The bounds of the pose were computed, and not read.
     is_guessed: bool,
+    /// The size that the row of the bar tries.
+    pub(super) tried: Option<Tried>,
 }
 
 struct Typed {
@@ -82,9 +85,17 @@ enum Said {
 }
 
 /// The three sides, in the order of their numbers.
-fn sides(bounds: &Bounds) -> [f64; 3] {
+pub(super) fn sides(bounds: &Bounds) -> [f64; 3] {
     let size = bounds.size();
     [size.x, size.z, size.y].map(f64::from)
+}
+
+/// The box of a model that is so many times larger, around its origin.
+pub(super) fn as_large(bounds: &Bounds, by: f32) -> Bounds {
+    Bounds {
+        min: bounds.min * by,
+        max: bounds.max * by,
+    }
 }
 
 impl Sizing {
@@ -95,6 +106,7 @@ impl Sizing {
             before: None,
             is_sent: false,
             is_guessed: false,
+            tried: None,
         }
     }
 
@@ -114,9 +126,20 @@ impl Sizing {
         self.is_sent
     }
 
+    /// What was tried is being written: the model that is shown stays as it is when it is one of them.
+    pub(super) fn keep_tried(&mut self, is_on_it: bool) {
+        self.tried = None;
+        self.is_sent |= is_on_it;
+    }
+
     /// Whether the bounds that the pose has were only computed. They are read from now on.
     pub fn was_guessed(&mut self) -> bool {
         std::mem::take(&mut self.is_guessed)
+    }
+
+    /// The pose has a model in the size that is tried on it.
+    pub(super) fn guesses(&mut self) {
+        self.is_guessed = true;
     }
 }
 
@@ -154,6 +177,8 @@ impl ModelView {
         let shown = self.shown.as_ref()?;
         let said = self.said_sides()?;
         let of_a_script = is_script(Path::new(&*shown.file));
+        // Meanwhile the size is typed there.
+        let is_tried = self.scaling.is_open();
         let (corrected, is_own) = match &shown.correction {
             Some(correction) => (correction.factor, correction.is_own()),
             None => (1.0, false),
@@ -216,7 +241,7 @@ impl ModelView {
                 aside: aside.then(|| times(corrected).into()),
                 tooltip: tooltip.into(),
                 focus: &stops[side],
-                is_closed: of_a_script,
+                is_closed: of_a_script || is_tried,
                 is_following: new.is_some(),
                 on_asked,
             };
@@ -370,6 +395,18 @@ impl ModelView {
         self.next.is_none() && self.shown.as_ref().is_some_and(|it| &*it.file == file)
     }
 
+    /// The model that is shown goes to the size that is tried on it, or back to the one that was read.
+    pub(super) fn follow_tried(&mut self, cx: &mut Context<Self>) {
+        let shown = self.shown.as_ref().filter(|_| self.next.is_none());
+        let factor = shown.and_then(|shown| {
+            let bounds = (*shown.ready).as_ref().bounds?;
+            Some(Tried::on(self.sizing.tried.as_ref(), bounds, shown).1)
+        });
+        if let Some(factor) = factor {
+            self.give_size(factor, cx);
+        }
+    }
+
     fn give_size(&mut self, factor: f64, cx: &mut Context<Self>) {
         let Some(before) = self.pose.factor.filter(|before| *before != factor) else {
             return;
@@ -378,14 +415,11 @@ impl ModelView {
             let bounds = (*shown.ready).as_ref().bounds?;
             Some((bounds, (factor / shown.factor()) as f32))
         });
-        let Some((Bounds { min, max }, by)) = drawn else {
+        let Some((bounds, by)) = drawn else {
             return;
         };
         // From the one that was read: back to its size, it has the very same bounds.
-        let bounds = Bounds {
-            min: min * by,
-            max: max * by,
-        };
+        let bounds = as_large(&bounds, by);
         self.pose
             .resize(bounds, (factor / before) as f32, moment(cx));
         self.pose.factor = Some(factor);

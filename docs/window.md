@@ -15,6 +15,7 @@ no script made are apart, in [`Files`](#the-files). In a folder without a script
 | Several: all those on the way | Shift and click | Shift and the same keys |
 | One more, or one less | Ctrl and click | |
 | All those of the list | | Ctrl A |
+| [`Size…`](#several-at-once) | The right button | The menu key, or Shift F10 |
 | Back to one | Click | Escape |
 | Open it in its own tab | Double click | Enter |
 | From the list to the grid, and back | The button beside the search | G |
@@ -49,7 +50,8 @@ looked at stays so: the list goes where it is. The rules of `kassets.toml` do no
 ## The categories
 
 They are a column at the left of the list, each with how many models it has. `All` is over them, then
-the [favourites](#the-favourites) when there are some, and the lists of both are cut by category. What
+the [favourites](#the-favourites) when there are some, and the lists of both are cut by category, then
+[`Corrected`](#those-that-are-corrected) when the project corrects a size. What
 is chosen in the column is what the list is about. [`Checks`](#checking-the-project) is just over them: its list
 is of what is wrong.
 
@@ -61,7 +63,7 @@ is of what is wrong.
 | Put models in a new category | Drag them on `New category`, then type its name | C, then its name |
 | Rename a category | Two clicks | F2 |
 | Merge a category into another | Drag it on the other, or give it the name of the other | F2, then that name |
-| `Rename`, `As the folders`, [`Limits…`](#the-limits-of-the-project) | The right button, on `All` too | The menu key, or Shift F10 |
+| `Rename`, `As the folders`, [`Limits…`](#the-limits-of-the-project), [`Size…`](#several-at-once) | The right button, on `All` too | The menu key, or Shift F10 |
 | Undo | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
 The models that are chosen are carried together, with how many they are. Another one is carried
@@ -1255,6 +1257,53 @@ It only goes with a model that would leave the picture, or be lost in it. Then a
 the model again, and a camera held by the hand stays, unless it had to move. At eye level, the eyes keep
 their height and their distance, and look at the new middle. A line that something else writes is followed
 in the same way, and a tab that was not shown comes back as it was left.
+
+### Several at once
+
+A folder, or several models, have their size corrected in a row of the bar. It opens from:
+
+- `Correct…`, over the picture of a model that is under a centimetre or over a kilometre;
+- `Size…`, in the menu of a model of the list, of those that are chosen together, or of a category, and in the one
+  of `×100` over the picture.
+
+| | Mouse | Keys |
+|---|---|---|
+| Open the row for what is chosen, or for the category in the column | `Size…` | Shift S |
+| For whom | The list at the start of the row | In the field: ↑ ↓ |
+| How many times, or a length | `×0.01` to `×100`; `Width`, `Depth`, `Height` for a length | `100`, `77 cm` |
+| See the others | Click on them in the list | In the list: ↑ ↓ |
+| Correct | `Correct 271` | Enter, from the field, the list or the picture |
+| Give up | The cross | Escape |
+| Undo | `Undo` of the message | Ctrl Z |
+
+- The row says for whom, what the files say, how many times that, what it gives, and how many models change. For
+  several, the lengths are those of the longest sides, from the least to the most.
+- **What is tried is seen, and not written.** The model takes its size at once, beside something of a known size, and so
+  does each one that is looked at next. Escape gives all back: the size, the view and what was chosen.
+- **For whom** is what is chosen, then each folder that it is in, up to the opened one. Folders that hold the same models
+  are one line, the highest. The row opens on what corrects the model already.
+- **A folder has one line in `kassets.toml`**, for those that are added later too, and **models have a line each**: the
+  row says which of the two it is. A category is a folder when one holds all its models and no other.
+- **A folder takes a factor, never a length**: its models would all have the same one. Several models take a length, and
+  each has its own factor.
+- A model that has its own line keeps it, as those of a folder inside that has one. They are not counted, and the row
+  says how many they are. Models that are chosen themselves are all corrected.
+- A [script](scripts.md) says its own size: it is not counted, and it is said when some are among them.
+- The sizes are those of the small pictures, which are made in the background. The row says how many are not known yet:
+  such a model takes a factor, and no length.
+- For one model whose size is strange, the row proposes a factor, and the highest folder where a quarter of the models
+  are as strange and none has an ordinary size. Not a folder where a size is not known yet. Nothing is written for it.
+- All of it is written at once, and is one step to undo. A line that something else has changed since stays.
+- When `kassets.toml` is not understood, the row does not open, and it is said why. When it cannot be written, the model
+  goes back to the size it had.
+- Another tab, or another change of a size, closes the row and keeps nothing. The model it is
+  [compared](#comparing-two-models) with only changes once it is written.
+
+### Those that are corrected
+
+`Corrected`, under `Favourites`, has the models whose size the project corrects, together by what corrects them: each
+folder with its factor, then those that have a line of their own. It is not there when there is none. A model that a
+line says to be as its file is not in it.
 
 ## Comparing two models
 

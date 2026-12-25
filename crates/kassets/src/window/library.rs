@@ -20,6 +20,7 @@ mod listing;
 mod looks;
 mod pixels;
 mod references;
+mod scaling;
 mod scripts;
 mod setting;
 mod shelf;
@@ -77,6 +78,7 @@ use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
 use self::references::Referring;
+use self::scaling::Scaling;
 use self::setting::Making;
 use self::sizing::Sizing;
 use self::starting::Starting;
@@ -92,8 +94,8 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    AboutLook, Ask, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnLimits, OnReference, OnView,
-    Resize, Retry, RunScripts, Save, StopRun, TakeBack, Trouble, WriteSettings,
+    AboutLook, Ask, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnLimits, OnReference, OnSizes,
+    OnView, Resize, Retry, RunScripts, Save, StopRun, TakeBack, Trouble, WriteSettings, size_keys,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -163,6 +165,8 @@ pub struct Library {
     pixels: pixels::Reading,
     /// What gives a model back as its file.
     sizing: Sizing,
+    /// The sizes of several models at once, and what corrects them.
+    scaling: Scaling,
     /// What the model is compared with.
     guests: Guests,
     /// The files made from the script that is looked at.
@@ -197,6 +201,7 @@ pub struct Library {
     _references: Subscription,
     _pixels: Subscription,
     _sizes: Subscription,
+    _several: Subscription,
     _save: Subscription,
     _write: Subscription,
     _take_back: Subscription,
@@ -278,6 +283,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         KeyBinding::new("ctrl-shift-s", KeepAsNew, None),
     ]);
     cx.bind_keys(number_in_place::keys());
+    cx.bind_keys(size_keys());
     let library = library.downgrade();
     let act = move |act: fn(&mut Library, &mut Window, &mut Context<Library>), cx: &mut App| {
         let library = library.clone();
@@ -420,6 +426,9 @@ impl Library {
         let sizes = cx.subscribe(&view, |this, _, asked: &Resize, cx| {
             this.resize_asked(asked, cx);
         });
+        let several = cx.subscribe_in(&view, window, |this, _, asked: &OnSizes, window, cx| {
+            this.sizes_asked(asked, window, cx);
+        });
         let save = cx.subscribe(&view, |this, _, asked: &Save, cx| {
             this.save_script(asked, cx);
         });
@@ -486,6 +495,7 @@ impl Library {
             referring: Referring::default(),
             pixels: pixels::Reading::default(),
             sizing: Sizing::new(cx),
+            scaling: Scaling::default(),
             guests: Guests::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
@@ -510,6 +520,7 @@ impl Library {
             _references: references,
             _pixels: pixels,
             _sizes: sizes,
+            _several: several,
             _save: save,
             _write: write,
             _take_back: take_back,
@@ -641,6 +652,7 @@ impl Library {
         self.limiting = Limiting::default();
         self.referring = Referring::default();
         self.pixels = pixels::Reading::default();
+        self.scaling.leave();
         self.guests.leave();
         self.exporting.leave();
         self.starting.leave();
@@ -781,6 +793,7 @@ impl Library {
         self.say_count(cx);
         self.sort_shapes(cx);
         self.read_categories(cx);
+        self.corrected_again(cx);
         self.catch_up(cx);
         // The folder may be another one than when it was typed.
         self.name_typed(cx);
@@ -866,10 +879,12 @@ impl Library {
         let Some(row) = self.rows.chosen_row().filter(|_| self.tabs.is_library()) else {
             return;
         };
+        let row = row.clone();
         if let Some(id) = self.tabs.of(&row.place.path) {
             return self.go(id, window, cx);
         }
-        let id = self.tabs.open(row.clone());
+        self.leave_sizes(cx);
+        let id = self.tabs.open(row);
         // It is what the library shows, or waits for: nothing is asked for, and nothing moves.
         let pose = self.view.update(cx, |view, cx| view.hand_over(id, cx));
         self.tabs.keep(LIBRARY, &pose);
@@ -896,6 +911,7 @@ impl Library {
 
     /// Another tab is shown than the one before.
     fn turn_to_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_sizes(cx);
         let id = self.tabs.shown();
         let pose = self.tabs.pose(id).clone();
         self.view.update(cx, |view, _| view.turn_to(id, pose));

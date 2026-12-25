@@ -214,6 +214,8 @@ pub enum Part {
     Models,
     /// Also those without a shape.
     Favourites,
+    /// Those whose size the project corrects, together by what corrects them.
+    Corrected,
     /// The variants, and not the models.
     Variants,
     /// By its place among the categories.
@@ -235,6 +237,7 @@ impl Part {
 pub struct Counts {
     pub models: usize,
     pub favourites: usize,
+    pub corrected: usize,
     pub variants: usize,
     pub categories: Vec<usize>,
     pub files: usize,
@@ -266,6 +269,8 @@ pub struct Rows {
     shapeless: HashSet<usize>,
     /// Whether their model is there or not.
     favourites: HashSet<PathBuf>,
+    /// What corrects the size of each model, by its number: the rank of its group in the list.
+    corrected: HashMap<usize, usize>,
     /// The variants of each model, by its path.
     named: HashMap<PathBuf, Vec<Named>>,
     /// The same as rows, those of a model one after the other, as they are looked for, and where each
@@ -298,8 +303,8 @@ pub struct Rows {
     order: Rc<[usize]>,
     /// Where each one is in `order`, by its number.
     shown: Vec<Option<usize>>,
-    /// The categories the list is cut in, or the numbers of the models when it is of variants, each
-    /// with how many rows it has.
+    /// The categories the list is cut in, the numbers of the models when it is of variants, or the ranks
+    /// of what corrects them, each with how many rows it has.
     groups: Vec<(usize, usize)>,
     counts: Counts,
     alone: Vec<(String, usize)>,
@@ -743,6 +748,21 @@ impl Rows {
         self.look_at(self.part);
     }
 
+    /// What corrects each model that the project corrects, by its number.
+    pub fn set_corrected(&mut self, corrected: HashMap<usize, usize>) {
+        self.corrected = corrected;
+        self.look_at(self.part);
+    }
+
+    pub fn is_corrected_by(&self, corrected: &HashMap<usize, usize>) -> bool {
+        self.corrected == *corrected
+    }
+
+    /// Whether the project corrects a model, found or not.
+    pub fn has_corrected(&self) -> bool {
+        !self.corrected.is_empty()
+    }
+
     /// The favourites that were kept. To call before any model is there.
     pub fn set_favourites(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
         self.favourites = paths.into_iter().collect();
@@ -894,6 +914,8 @@ impl Rows {
             let is_favourite = !is_aside && self.are_favourites(&[number]);
             counts.favourites += usize::from(is_favourite);
             let is_shapeless = self.shapeless.contains(&number);
+            let is_corrected = !is_shapeless && self.corrected.contains_key(&number);
+            counts.corrected += usize::from(is_corrected);
             if is_shapeless {
                 counts.shapeless += 1;
             } else if is_aside {
@@ -907,6 +929,7 @@ impl Rows {
             let is_in = match self.part {
                 Part::Models => !is_shapeless && !is_aside,
                 Part::Favourites => is_favourite,
+                Part::Corrected => is_corrected,
                 Part::Variants => false,
                 Part::Category(at) => !is_shapeless && !is_aside && category == Some(at),
                 Part::Files => !is_shapeless && is_aside && self.are_apart(),
@@ -948,7 +971,7 @@ impl Rows {
                 Part::Favourites => is_favourite,
                 Part::Category(at) => !is_shapeless && !is_aside && category == Some(at),
                 Part::Files => !is_shapeless && is_aside && self.are_apart(),
-                Part::Shapeless => false,
+                Part::Shapeless | Part::Corrected => false,
             };
             if is_in {
                 order.push(*number);
@@ -968,6 +991,15 @@ impl Rows {
             let groups = order
                 .chunk_by(|one, other| self.model_of(*one) == self.model_of(*other))
                 .map(|group| (self.model_of(group[0]), group.len()));
+            self.groups = groups.collect();
+        }
+        if self.part == Part::Corrected && !is_searched {
+            let rank = |number: &usize| self.corrected[number];
+            // By name in each.
+            order.sort_by_key(rank);
+            let groups = order
+                .chunk_by(|one, other| rank(one) == rank(other))
+                .map(|group| (rank(&group[0]), group.len()));
             self.groups = groups.collect();
         }
         self.shown = vec![None; self.places.len()];
@@ -1039,7 +1071,8 @@ impl Rows {
     }
 
     /// The categories the list is cut in, by their places, and how many models each has there. For
-    /// variants, it is cut in models, by their numbers.
+    /// variants, it is cut in models, by their numbers, and for those that are corrected, by the ranks that
+    /// [`Self::set_corrected`] was given.
     pub fn groups(&self) -> &[(usize, usize)] {
         &self.groups
     }
@@ -1093,6 +1126,18 @@ impl Rows {
     pub fn every(&self) -> Vec<(usize, PathBuf)> {
         let rows = self.list.iter().filter(|row| !row.is_export);
         rows.map(|row| (row.number, row.place.path.clone()))
+            .collect()
+    }
+
+    /// The models that have a size, with their numbers: neither those that left, nor the exports, nor the
+    /// files without a shape.
+    pub fn shaped(&self) -> Vec<(usize, PathBuf)> {
+        let rows = self
+            .list
+            .iter()
+            .filter(|row| !row.is_lost && !row.is_export);
+        rows.filter(|row| !self.shapeless.contains(&row.number))
+            .map(|row| (row.number, row.place.path.clone()))
             .collect()
     }
 
@@ -1182,6 +1227,24 @@ impl Rows {
             Some(number) => self.change(|_, choice| choice.choose(number, How::Alone, Vec::new)),
             None => false,
         }
+    }
+
+    /// What is chosen, to come back to it.
+    pub fn choice(&self) -> Choice {
+        self.choice.clone()
+    }
+
+    /// Chooses again what was chosen before, but for what left the list since. Whether the keys are on
+    /// another one.
+    pub fn choose_as(&mut self, before: &Choice) -> bool {
+        let is_there = before.on().is_some_and(|on| self.of_number(on).is_some());
+        is_there
+            && self.change(|rows, choice| {
+                *choice = before.clone();
+                if choice.count() > 1 {
+                    choice.keep(&rows.order);
+                }
+            })
     }
 
     /// None is chosen any more: the one that was may leave the list.
