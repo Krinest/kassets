@@ -1,0 +1,19 @@
+version = 1
+name = "Blue seat"
+model = "furniture/chair.fbx"
+content = "674af1318d9dea83d745ff63e8957f497105e71e5dc067bcf0e48851f764febd"
+size = 158924
+
+[[change]]
+on = { object = "chair_simple", material = "chair_simple" }
+texture = { color = "kassets/textures/weave-fa3ca52d0feae3d6/weave.png" }
+pattern = 0.1
+tint = "#3f6a8c"
+roughness = 0.35
+
+[[change.layer]]
+id = 1
+name = "Dust"
+strength = 0.4
+mask = "everywhere"
+tint = "#c8c8c8"

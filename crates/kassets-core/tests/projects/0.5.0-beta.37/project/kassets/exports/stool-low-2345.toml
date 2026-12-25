@@ -1,0 +1,11 @@
+version = 1
+file = "furniture/stool-low.glb"
+script = "furniture/stool.luau"
+variant = "low-2345"
+detail = "fine"
+made = "ccd15f03112540bfdb071fd1d38fd9e58796cb81aa81a4633f26086ca3fc96e7"
+content = "0f3cd3638eaae43c41ef2074091b13aff90353938817feb86f650566b3e21fb8"
+size = 48916
+sources = [
+  "furniture/stool.luau",
+]
