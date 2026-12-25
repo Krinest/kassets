@@ -122,8 +122,12 @@ pub fn pictures_named(folder: &Folder, model: &Path, names: &[String]) -> Vec<Pa
 /// Whether a model of the folder `here` may take a picture that it does not name. One that is kept
 /// with other models is theirs: `Material` is a name that models without anything in common share.
 fn may_take(folder: &Folder, here: &Path, picture: &Path) -> bool {
-    let _ = (folder, here, picture);
-    true
+    // Those beside the model and under its folder are its own, whatever else is there.
+    picture.starts_with(here)
+        || picture
+            .parent()
+            .and_then(|it| folder.nearest_with_a_model(it))
+            .is_none_or(|holder| here.starts_with(holder))
 }
 
 /// Whether a reading of this model that looked for these names would still choose among the same
