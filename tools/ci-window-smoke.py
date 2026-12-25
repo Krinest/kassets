@@ -1829,6 +1829,11 @@ def typing(binary, folder, home, environment, mouse, theme=""):
         window.key("e", "ctrl")
         time.sleep(1)
         window.shot(f"typing-again{theme}")
+        # The button of the exports, at the end of the line over the picture.
+        click(mouse, WIDTH - 50, TABS + LINE // 2)
+        mouse.move(beside // 2, HEIGHT - 1)
+        window.shot(f"typing-export{theme}")
+        window.key("Escape")
         window.key("w", "ctrl")
         window.shot(f"typing-closed{theme}")
         window.is_idle()

@@ -240,7 +240,7 @@ fn save_writes_the_text_and_nothing_else(cx: &mut TestAppContext) {
     let rights = fs::metadata(&file).unwrap().permissions();
     assert_eq!(rights.mode() & 0o777, 0o640);
 
-    assert_eq!(bench.toasts(), ["a.luau saved | a.luau"]);
+    assert_eq!(bench.toasts(), ["a.luau saved"]);
     assert!(!bench.is_unsaved(&file));
     assert!(kept_texts(&state_in(&bench.home)).is_empty());
     // The watch tells of it, and it is no news.

@@ -305,8 +305,9 @@ closes.
 The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
 when something tried is not kept, `Save and export` when a [text of the script](#writing-it), or of one it uses, is
 not saved. A text is then written as `Save` does, and nothing is exported when it cannot be. When both wait the word is
-`Save and export`, and a line over it says that what is tried is kept too. What is tried is then kept as `Keep` does, with its name asked when it has none, and
-exported after. Escape in place of the name keeps nothing and exports nothing.
+`Save and export`, and a line over it says that what is tried is kept too.
+What is tried is then kept as `Keep` does, with its name asked when it has none, and exported after. Escape in place
+of the name keeps nothing and exports nothing; the text is saved by then.
 
 Nothing moves in the picture meanwhile: the script is run apart, and gives way to a model that is looked at.
 

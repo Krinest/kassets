@@ -242,18 +242,21 @@ pub fn lines_of(lost: &[Lost], cx: &App) -> Div {
             None => line.clone().into(),
         }
     };
+    let is_several = lost.len() > 1;
     let of = |(at, lost): (usize, &Lost)| {
         let lines = lost.lines.iter().map(|line| match line {
             Line::Removed(line) => DiffLine::removed(cut(line)),
             Line::Added(line) => DiffLine::added(cut(line)),
         });
         let id = SharedString::from(format!("leave-lines-{at}"));
+        // The sentence says the only one.
+        let name = is_several.then(|| small(lost.name.to_string()));
         let more = (lost.more > 0).then(|| small(format!("and {} more", lost.more)));
         div()
             .flex()
             .flex_col()
             .gap(px(4.0))
-            .child(small(lost.name.to_string()))
+            .children(name)
             .child(DiffLines::new(id, lines))
             .children(more)
     };
@@ -445,16 +448,19 @@ impl Library {
             let root = self.folder().map(Folder::root);
             let place = root.and_then(|root| first.script.strip_prefix(root).ok());
             let place = place.unwrap_or(&first.script).to_string_lossy();
-            let detail = shown(&place);
+            // At the root it is the name, which is said.
+            let detail = place.contains('/').then(|| shown(&place));
             self.saved_some(done, cx);
             let library = cx.weak_entity();
-            let said =
-                Toast::success(title)
-                    .detail(detail)
-                    .action("Undo", move |_, cx: &mut App| {
-                        // The window may be closed.
-                        let _ = library.update(cx, Self::undo);
-                    });
+            let said = Toast::success(title);
+            let said = match detail {
+                Some(detail) => said.detail(detail),
+                None => said,
+            };
+            let said = said.action("Undo", move |_, cx: &mut App| {
+                // The window may be closed.
+                let _ = library.update(cx, Self::undo);
+            });
             toast(said.keyed(DONE), cx);
         }
         for (script, why) in &refused {
