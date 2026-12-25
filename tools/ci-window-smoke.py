@@ -708,6 +708,7 @@ def checks_light(binary, folder, home, environment, mouse):
         checks(binary, folder, home, environment, mouse, "-light")
 
 
+@scene
 def limits_dark(binary, folder, home, environment, mouse):
     limits(binary, folder, home, environment, mouse)
 
