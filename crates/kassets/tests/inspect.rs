@@ -14,8 +14,8 @@ use tempfile::TempDir;
 
 use common::{command, demo, document, gltf, run, text};
 use kassets_core::changes::{Changes, Said, Settings, Target, Tint};
-use kassets_core::glam::Mat4;
-use kassets_core::model::{Material, Mesh, Model, Part};
+use kassets_core::glam::{Mat4, Vec3};
+use kassets_core::model::{Material, Mesh, Model, Part, Surface};
 use kassets_core::solids::{Budget, Detail, cuboid};
 use kassets_core::trials::Trials;
 use kassets_core::variants::Variants;
@@ -578,4 +578,207 @@ fn the_memory_of_a_model_is_said() {
     let models = document(&output)["models"].clone();
     assert_eq!(models[0]["memory_bytes"], Value::Null, "{models:#}");
     assert_eq!(models[1]["memory_bytes"], expected);
+}
+
+/// Boxes in one mesh: the size of each, and where its middle is.
+fn boxes(all: &[([f64; 3], Vec3)]) -> Vec<Surface> {
+    let made = all.iter().map(|&(size, middle)| {
+        let budget = &mut Budget::default();
+        let solid = cuboid(size, 0.0, Detail::Fine, budget).unwrap();
+        let mut surface = solid.surface(None, budget).unwrap();
+        surface.material = Some(0);
+        surface.positions.iter_mut().for_each(|at| *at += middle);
+        surface
+    });
+    made.collect()
+}
+
+/// A post with an arm on two sides: no turn makes it its mirror.
+fn armrest() -> Vec<Surface> {
+    boxes(&[
+        ([0.1, 0.5, 0.1], Vec3::ZERO),
+        ([0.3, 0.1, 0.1], Vec3::new(0.2, 0.2, 0.0)),
+        ([0.1, 0.1, 0.2], Vec3::new(0.0, 0.0, 0.15)),
+    ])
+}
+
+fn leg() -> Vec<Surface> {
+    boxes(&[([0.05, 0.4, 0.05], Vec3::ZERO)])
+}
+
+fn at(x: f32, z: f32) -> Mat4 {
+    Mat4::from_translation(Vec3::new(x, 0.0, z))
+}
+
+/// Writes `chair.glb`, a chair of wood. Each piece has its name, the one that holds it, its place
+/// and its mesh. The first one, 0, is the chair.
+fn chair_of(meshes: Vec<Vec<Surface>>, pieces: &[(&str, usize, Mat4, usize)]) -> TempDir {
+    let mut model = a_box(false);
+    let meshes = meshes.into_iter().map(|surfaces| Mesh {
+        name: "piece".into(),
+        surfaces,
+    });
+    model.meshes = meshes.collect();
+    model.parts[0].name = "chair".into();
+    model.parts[0].mesh = None;
+    for &(name, parent, local, mesh) in pieces {
+        model.parts.push(Part {
+            name: name.into(),
+            rank: 1,
+            parent: Some(parent),
+            local,
+            world: model.parts[parent].world * local,
+            mesh: Some(mesh),
+        });
+    }
+    let folder = TempDir::new().unwrap();
+    let file = folder.path().join("chair.glb");
+    glb::write(&model, &file, &glb::Options::default()).unwrap();
+    folder
+}
+
+/// What the JSON says of the objects that are the same, and the rows of the parts in the text, with
+/// one space between their cells.
+fn same_in(folder: &Path) -> (Value, Vec<String>) {
+    let output = run(folder, &["inspect", "chair.glb", "--json"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let same = document(&output)["same"].clone();
+    let report = text(&run(folder, &["inspect", "chair.glb"]).stdout);
+    println!("{report}{same:#}");
+    let parts = report.split("\n\n").find(|it| it.starts_with("parts ("));
+    let words = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    (same, parts.unwrap().lines().map(words).collect())
+}
+
+#[test]
+fn inspect_says_the_objects_that_are_the_same() {
+    let mirror = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+    let turned = Mat4::from_rotation_y(0.3);
+    let back = boxes(&[([0.5, 0.6, 0.04], Vec3::ZERO)]);
+    let folder = chair_of(
+        vec![armrest(), back, leg()],
+        &[
+            ("arm_left", 0, at(-1.0, 0.0), 0),
+            ("arm_right", 0, at(1.0, 0.0) * mirror, 0),
+            ("back", 0, at(0.0, -1.0), 1),
+            ("leg_1", 0, at(-1.0, 1.0), 2),
+            ("leg_2", 0, at(0.0, 1.0) * turned, 2),
+            ("leg_3", 0, at(1.0, 1.0), 2),
+        ],
+    );
+    let (same, rows) = same_in(folder.path());
+    let expected = json!({
+        "groups": [
+            [
+                {"path": "chair/arm_left", "mirrored": false},
+                {"path": "chair/arm_right", "mirrored": true},
+            ],
+            [
+                {"path": "chair/leg_1", "mirrored": false},
+                {"path": "chair/leg_2", "mirrored": false},
+                {"path": "chair/leg_3", "mirrored": false},
+            ],
+        ],
+        "complete": true,
+    });
+    assert_eq!(same, expected);
+    // The count is the one of the model, and each name can be read.
+    let expected = [
+        "parts (7)",
+        "part triangles materials the same",
+        "chair 0",
+        "arm_left 36 wood ×2: arm_right (mirrored)",
+        "back 12 wood",
+        "leg_1 12 wood ×3: leg_2, leg_3",
+    ];
+    assert_eq!(rows, expected);
+}
+
+#[test]
+fn objects_that_are_alone_are_in_no_group() {
+    let twice = Mat4::from_scale(Vec3::splat(2.0));
+    let folder = chair_of(
+        vec![armrest(), leg()],
+        &[
+            ("arm", 0, at(-1.0, 0.0), 0),
+            ("leg", 0, at(0.0, 1.0), 1),
+            ("post", 0, at(1.0, 1.0) * twice, 1),
+        ],
+    );
+    let (same, rows) = same_in(folder.path());
+    assert_eq!(same, json!({"groups": [], "complete": true}));
+    let expected = [
+        "parts (4)",
+        "part triangles materials",
+        "chair 0",
+        "arm 36 wood",
+        "leg 12 wood",
+        "post 12 wood",
+    ];
+    assert_eq!(rows, expected);
+}
+
+#[test]
+fn a_copy_with_its_place_applied_is_in_the_group() {
+    let place = at(1.0, 0.5) * Mat4::from_rotation_y(0.7);
+    let mut applied = armrest();
+    for surface in &mut applied {
+        let points = surface.positions.iter_mut();
+        points.for_each(|at| *at = place.transform_point3(*at));
+        let normals = surface.normals.iter_mut();
+        normals.for_each(|normal| *normal = place.transform_vector3(*normal));
+    }
+    let folder = chair_of(
+        vec![armrest(), applied],
+        &[
+            ("arm", 0, at(-1.0, 0.0), 0),
+            ("arm_applied", 0, Mat4::IDENTITY, 1),
+        ],
+    );
+    let (same, rows) = same_in(folder.path());
+    let expected = json!([[
+        {"path": "chair/arm", "mirrored": false},
+        {"path": "chair/arm_applied", "mirrored": false},
+    ]]);
+    assert_eq!(same["groups"], expected);
+    assert_eq!(rows.last().unwrap(), "arm 36 wood ×2: arm_applied");
+}
+
+#[test]
+fn what_the_same_objects_hold_is_said_when_it_has_other_names() {
+    let wheel = boxes(&[([0.04, 0.1, 0.1], Vec3::ZERO)]);
+    let folder = chair_of(
+        vec![leg(), wheel],
+        &[
+            ("caster_1", 0, at(-1.0, 0.0), 0),
+            ("wheel", 1, at(0.1, 0.0), 1),
+            ("caster_2", 0, at(0.0, 0.0), 0),
+            ("wheel", 3, at(0.1, 0.0), 1),
+            ("caster_3", 0, at(1.0, 0.0), 0),
+            ("roller", 5, at(0.1, 0.0), 1),
+        ],
+    );
+    let (same, rows) = same_in(folder.path());
+    // The second would only say the first one again, the third one does not.
+    let expected = [
+        "caster_1 12 wood ×3: caster_2, caster_3",
+        "wheel 12 wood ×3: chair/caster_3/roller",
+        "caster_3 12 wood",
+        "roller 12 wood",
+    ];
+    assert_eq!(rows[3..], expected);
+
+    let paths = |group: &Value| {
+        let paths = group.as_array().unwrap().iter();
+        let paths = paths.map(|it| it["path"].as_str().unwrap().to_owned());
+        paths.collect::<Vec<_>>()
+    };
+    let casters = ["chair/caster_1", "chair/caster_2", "chair/caster_3"];
+    assert_eq!(paths(&same["groups"][0]), casters);
+    let wheels = [
+        "chair/caster_1/wheel",
+        "chair/caster_2/wheel",
+        "chair/caster_3/roller",
+    ];
+    assert_eq!(paths(&same["groups"][1]), wheels);
 }
