@@ -40,7 +40,7 @@ pub(crate) fn too_deep() -> String {
 }
 
 /// A model as it was opened. Parts, meshes, materials and textures name each other by their index.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Model {
     /// The tree of the parts, each one after its parent.
     pub parts: Vec<Part>,
@@ -56,7 +56,7 @@ pub struct Model {
 ///
 /// In the file of another tool, what holds nothing to show (a light, a camera, a bone, an empty) is
 /// not a part. In one that Kassets wrote it is such a point.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     /// Empty when the file gives none. Not unique: see [`Model::part_path`].
     pub name: String,
@@ -84,7 +84,7 @@ impl Part {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {
     pub name: String,
     /// One for each material. None when nothing of the mesh could be read.
@@ -92,7 +92,7 @@ pub struct Mesh {
 }
 
 /// The triangles of a mesh that have the same material. The lists of vertices have the same length.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Surface {
     /// None for a neutral material.
     pub material: Option<usize>,
@@ -210,7 +210,7 @@ pub enum Wrap {
 }
 
 /// A picture. It is not decoded here: what it holds is not known to be a picture.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Texture {
     /// Empty when the file gives none.
     pub name: String,
