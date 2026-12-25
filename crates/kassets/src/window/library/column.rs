@@ -1,4 +1,4 @@
-//! The column at the left of the list: every model, the favourites, the categories with their counts,
+//! The column at the left of the list: every model, the favourites, the variants, the categories with their counts,
 //! and what has no shape. One of them is chosen, and the list is about it. The categories are changed
 //! here: they take the models that are dropped on them, go one into another, and are renamed in
 //! place. What they are is said by [`Shelf`](super::shelf::Shelf), and every change goes through
@@ -38,6 +38,7 @@ const PLACE: f32 = 36.0;
 const NEW: &str = "New category";
 const FAVOURITES: &str = "Favourites";
 const ANIMATIONS: &str = "Animations";
+const VARIANTS: &str = "Variants";
 
 /// What can be chosen in the column. Those that are no categories have their own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -45,6 +46,8 @@ pub enum Entry {
     #[default]
     All,
     Favourites,
+    /// Those of every model, together by model.
+    Variants,
     /// By its id, which it keeps under another name.
     Category(usize),
     /// The files without a shape. Nothing is dropped there.
@@ -135,7 +138,9 @@ impl Library {
     pub fn chosen_category(&self) -> Option<&str> {
         match self.column.chosen {
             Entry::Category(id) => self.filing.shelf.get(id).map(|kind| kind.name.as_str()),
-            Entry::All | Entry::Favourites | Entry::Animations => self.column.awaited.as_deref(),
+            Entry::All | Entry::Favourites | Entry::Variants | Entry::Animations => {
+                self.column.awaited.as_deref()
+            }
         }
     }
 
@@ -154,6 +159,7 @@ impl Library {
     pub(super) fn chosen_name(&self) -> Option<&str> {
         match self.column.chosen {
             Entry::Favourites => Some(FAVOURITES),
+            Entry::Variants => Some(VARIANTS),
             Entry::Animations => Some(ANIMATIONS),
             _ => self.chosen_category(),
         }
@@ -189,6 +195,7 @@ impl Library {
         match self.column.chosen {
             Entry::All => Part::Models,
             Entry::Favourites => Part::Favourites,
+            Entry::Variants => Part::Variants,
             Entry::Animations => Part::Shapeless,
             Entry::Category(id) => match self.filing.shelf.index_of(id) {
                 Some(at) => Part::Category(at),
@@ -276,6 +283,13 @@ impl Library {
     /// The list is about every model once there is no favourite any more.
     pub(super) fn leave_no_favourite(&mut self, cx: &mut Context<Self>) {
         if self.column.chosen == Entry::Favourites && !self.rows.has_favourite() {
+            self.look_in(Entry::All, cx);
+        }
+    }
+
+    /// The same once there is no variant any more.
+    pub(super) fn leave_no_variant(&mut self, cx: &mut Context<Self>) {
+        if self.column.chosen == Entry::Variants && !self.rows.has_variant() {
             self.look_in(Entry::All, cx);
         }
     }
@@ -443,6 +457,10 @@ impl Library {
             let favourites = line(Entry::Favourites, FAVOURITES, counts.favourites);
             lines.push(("favourites".to_owned(), favourites));
         }
+        if counts.variants > 0 || self.column.chosen == Entry::Variants {
+            let variants = line(Entry::Variants, VARIANTS, counts.variants);
+            lines.push(("variants".to_owned(), variants));
+        }
         let kinds = self.filing.shelf.list().iter().enumerate();
         let kinds = kinds.filter_map(|(at, kind)| {
             let entry = Entry::Category(kind.id);
@@ -584,6 +602,7 @@ impl Library {
         let (id, glyph) = match entry {
             Entry::All => ("column-all".to_owned(), Some("layout-grid")),
             Entry::Favourites => ("column-favourites".to_owned(), Some("star")),
+            Entry::Variants => ("column-variants".to_owned(), Some("bookmark")),
             Entry::Category(id) => (format!("column-{id}"), None),
             Entry::Animations => ("column-animations".to_owned(), Some("clapperboard")),
         };
@@ -598,7 +617,7 @@ impl Library {
             None => row,
         };
         let kind = match entry {
-            Entry::All | Entry::Animations => return row.into_any_element(),
+            Entry::All | Entry::Variants | Entry::Animations => return row.into_any_element(),
             Entry::Favourites => {
                 let [asked, dropped] = [(); 2].map(|()| cx.weak_entity());
                 let place = CarryPlace::new(format!("{id}-place")).takes(

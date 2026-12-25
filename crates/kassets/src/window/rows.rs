@@ -45,6 +45,30 @@ impl Place {
             variant: None,
         }
     }
+
+    /// The same model with another of its variants, or none.
+    pub fn wearing(self, variant: Option<SharedString>) -> Self {
+        Self { variant, ..self }
+    }
+}
+
+impl Row {
+    /// What tells its element from the others.
+    pub fn id(&self) -> String {
+        let path = self.place.path.to_string_lossy();
+        match &self.place.variant {
+            Some(file) => format!("model-{path}#{file}"),
+            None => format!("model-{path}"),
+        }
+    }
+
+    /// Its name, and what tells it from another model of the same name.
+    pub fn said(&self) -> SharedString {
+        match &self.apart {
+            Some(apart) => format!("{} · {apart}", self.name).into(),
+            None => self.name.clone(),
+        }
+    }
 }
 
 /// The file without its extension.
@@ -512,17 +536,13 @@ impl Rows {
             let model = model.clone();
             for Named { file, name } in variants {
                 let number = self.number_variant(model.number, file);
-                let of = match &model.apart {
-                    Some(apart) => format!("{} · {apart}", model.name).into(),
-                    None => model.name.clone(),
-                };
                 all.push(Row {
                     place: Place {
                         variant: Some(file.clone()),
                         ..model.place.clone()
                     },
                     name: shown(name).into(),
-                    folder: Some(of),
+                    folder: Some(model.said()),
                     arrived: before.get(&number).copied().unwrap_or(now),
                     leaving: None,
                     is_favourite: false,

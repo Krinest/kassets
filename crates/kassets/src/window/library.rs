@@ -1,6 +1,7 @@
 //! The opened folder: its models in a column at the left, and the chosen one beside it. Then the
 //! models that were opened from it, each alone in its tab.
 
+mod acting;
 mod again;
 pub mod back;
 mod column;
@@ -14,6 +15,7 @@ mod listing;
 mod scripts;
 mod setting;
 mod shelf;
+mod shots;
 #[cfg(test)]
 mod tests;
 mod unsaved;
@@ -244,7 +246,10 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
                 // A change of a model that is in reach comes before the rest.
-                if !library.is_writing(window, cx) && !library.travel(Way::Undo, cx) {
+                // Unless a variant was renamed, copied or deleted since.
+                if !library.is_writing(window, cx)
+                    && (library.varying.is_last() || !library.travel(Way::Undo, cx))
+                {
                     library.undo(cx);
                 }
             },
@@ -347,6 +352,7 @@ impl Library {
         let changed = cx.observe(&view, |this, _, cx| {
             this.stir(cx);
             this.keep_trials(cx);
+            this.follow_worn(cx);
             this.keep_texts(cx);
             this.follow_settings(cx);
         });
@@ -643,6 +649,10 @@ impl Library {
         if !self.tabs.is_library() {
             return;
         }
+        if self.wear_chosen(cx) {
+            // Its model is there already.
+            return cx.notify();
+        }
         self.view.update(cx, |view, _| view.expect_another());
         self.let_go(cx);
         self.ask(cx);
@@ -733,7 +743,12 @@ impl Library {
         self.view.update(cx, |view, _| view.turn_to(id, pose));
         if self.tabs.is_library() {
             self.list.come_back();
+            self.follow_worn(cx);
+            if self.rows.chosen() != self.varying.on.as_ref() {
+                self.wear_chosen(cx);
+            }
         }
+        self.varying.naming = None;
         self.ask(cx);
         self.give_keys(window, cx);
         cx.notify();
@@ -1027,6 +1042,7 @@ impl Library {
                     .children(nothing),
             )
             .child(presence("foot-shown", is_said, foot))
+            .child(div().absolute().children(self.varying.menu.clone()))
     }
 
     /// The categories, the list and the picture, and the line between these two that is dragged.

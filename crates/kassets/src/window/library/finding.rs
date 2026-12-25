@@ -171,6 +171,7 @@ impl Library {
         self.finding.has_keys(window, cx)
             || self.view.read(cx).is_typed(window, cx)
             || self.column.is_naming()
+            || self.varying.naming.is_some()
             || keys_held(cx)
     }
 
@@ -184,7 +185,7 @@ impl Library {
         let pressed = &event.keystroke;
         let held = pressed.modifiers;
         let is_plain = !(held.control || held.alt || held.platform);
-        if self.column.is_naming() {
+        if self.column.is_naming() || self.varying.naming.is_some() {
             return;
         }
         if self.is_finding(window, cx) {
@@ -218,6 +219,9 @@ impl Library {
         if is_alone && pressed.key == "enter" && is_in_list && self.rows.chosen_index().is_some() {
             cx.stop_propagation();
             return self.open_chosen(window, cx);
+        }
+        if is_in_list && self.chosen_variant_key(event, window, cx) {
+            return cx.stop_propagation();
         }
         if is_in_list && pressed.key == "a" && held == Modifiers::control() {
             cx.stop_propagation();
