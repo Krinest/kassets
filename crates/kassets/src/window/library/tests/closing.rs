@@ -53,10 +53,19 @@ impl Bench {
         self.wears(None);
         self.tries(BACK, 0.75);
         let on_model = self.tried();
-        self.press("enter");
+        self.enters();
         assert_eq!(self.tabs().1, 1);
         self.rest();
         (blue, on_model, on_blue)
+    }
+
+    /// The model has the tab that is shown, wherever the keyboard is.
+    fn enters(&mut self) {
+        let library = self.library.clone();
+        self.cx.update(|window, cx| {
+            library.update(cx, |library, cx| library.open_chosen(window, cx));
+        });
+        self.settle();
     }
 
     /// Lets the messages go.
@@ -117,7 +126,7 @@ fn closing_a_tab_asks_for_each_trial(cx: &mut TestAppContext) {
     // The one that is not worn is asked for too, and what is thrown away is so for all.
     bench.tries(SEAT, 1.0);
     bench.wears(None);
-    bench.press("enter");
+    bench.enters();
     bench.press("ctrl-w");
     let red = variants(&file).remove(1);
     assert_eq!(bench.pictured(&red.file).as_deref(), Some("Red"));
@@ -278,7 +287,7 @@ fn a_variant_changed_elsewhere_is_kept_beside(cx: &mut TestAppContext) {
     let blue = the_only(&file);
     bench.tries(BACK, 0.25);
     let tried = bench.tried();
-    bench.press("enter");
+    bench.enters();
     let theirs = another_writes(&file, &blue);
     bench.variants_changed();
     let path = path_of(&file, &blue);

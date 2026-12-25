@@ -284,6 +284,19 @@ pub struct Step {
     moved: Option<Moved>,
 }
 
+/// What was tried and is given up, with its steps.
+pub struct Thrown {
+    pub of: Of,
+    trial: Trial,
+    moved: Option<Moved>,
+}
+
+impl Thrown {
+    pub fn changes(&self) -> &Changes {
+        self.trial.changes()
+    }
+}
+
 /// What a variant that is deleted takes with it.
 pub struct TakenOut {
     trial: Option<Trial>,
@@ -298,6 +311,11 @@ impl TakenOut {
 }
 
 impl Step {
+    /// What was tried then.
+    pub fn changes(&self) -> &Changes {
+        self.trial.changes()
+    }
+
     /// What was kept, which is worn since.
     pub fn to(&self) -> Of {
         Of::on(&self.from.file, &self.kept)
@@ -847,8 +865,35 @@ impl Trials {
         left
     }
 
+    /// What is tried there is given up. None when nothing is.
+    pub fn throw(&mut self, of: &Of) -> Option<Thrown> {
+        if self.worn().as_ref() == Some(of) {
+            self.finish();
+        }
+        let moved = self.moved.get(of).cloned();
+        let trial = self.by_worn.get(of).cloned()?;
+        self.forget_all_of(of);
+        self.see();
+        Some(Thrown {
+            of: of.clone(),
+            trial,
+            moved,
+        })
+    }
+
+    /// The same is tried again, with its steps.
+    pub fn bring(&mut self, thrown: Thrown) {
+        let Thrown { of, trial, moved } = thrown;
+        self.by_worn.insert(of.clone(), trial);
+        if let Some(moved) = moved {
+            self.ask(&of, moved);
+        }
+        self.changed.insert(of);
+        self.see();
+    }
+
     /// What was done on a variant is of no use any more.
-    fn forget_all_of(&mut self, of: &Of) {
+    pub fn forget_all_of(&mut self, of: &Of) {
         if self.worn().as_ref() == Some(of) {
             // What is only looked at is given up.
             self.finish();

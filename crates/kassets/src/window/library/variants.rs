@@ -28,6 +28,7 @@ use kassets_core::trials::TrialError;
 use kassets_core::variants::{Variant, VariantError, Variants};
 
 use super::acting::{Acted, Naming, On};
+use super::closing::Closed;
 use super::exports::Gone;
 use super::filing::DONE;
 use super::setting::Artist;
@@ -128,6 +129,8 @@ pub(super) enum Done {
     Viewed(Box<Viewed>),
     /// The text of a script that is gone.
     GivenUp(Box<GivenUp>),
+    /// A tab was closed, with what was not kept.
+    Closed(Box<Closed>),
 }
 
 /// A variant that something else took away.
@@ -274,24 +277,24 @@ impl Came {
 
 /// What is to be kept.
 #[derive(Clone)]
-struct Writing {
-    folder: Folder,
-    model: PathBuf,
+pub(super) struct Writing {
+    pub folder: Folder,
+    pub model: PathBuf,
     /// What it was tried on.
-    from: Of,
-    changes: Changes,
-    on: Option<Arc<Variant>>,
+    pub from: Of,
+    pub changes: Changes,
+    pub on: Option<Arc<Variant>>,
     /// The variant it takes the place of. None for a new one.
-    over: Option<Arc<Variant>>,
-    name: SharedString,
+    pub over: Option<Arc<Variant>>,
+    pub name: SharedString,
     /// The name was asked for.
-    is_named: bool,
-    then_export: bool,
+    pub is_named: bool,
+    pub then_export: bool,
 }
 
 impl Writing {
     /// For the background.
-    fn write(&self) -> Result<Variant, VariantError> {
+    pub fn write(&self) -> Result<Variant, VariantError> {
         let variants = Variants::of(&self.folder)?;
         match (&self.over, &self.on) {
             (Some(over), _) => variants.keep_over(over, &self.changes),
@@ -360,12 +363,13 @@ impl Varying {
         }
     }
 
-    /// Whether a variant was renamed, copied or deleted, or something was done to a view, and nothing
-    /// was tried since.
+    /// Whether a variant was renamed, copied or deleted, something was done to a view, or a tab was
+    /// closed with what was not kept, and nothing was tried since.
     pub fn is_last(&self) -> bool {
         let after = match self.steps.last() {
             Some(Done::Acted(last)) => last.after,
             Some(Done::Viewed(last)) => last.after,
+            Some(Done::Closed(last)) => last.after,
             _ => return false,
         };
         after == self.tries
@@ -416,6 +420,15 @@ impl Varying {
     /// A script was started.
     pub fn started(&mut self, last: Box<Started>) {
         self.steps.push(Done::Started(last));
+    }
+
+    /// Whether a trial waits on a model for a variant that is not there any more. It was said.
+    pub fn waits(&mut self, model: &Path, file: &str, is_waiting: bool) {
+        let key = (model.to_owned(), file.to_owned());
+        match is_waiting {
+            true => self.waiting.insert(key),
+            false => self.waiting.remove(&key),
+        };
     }
 
     /// Whether something may be written or taken back now. It is then said to be.
@@ -646,7 +659,7 @@ impl Library {
 
     /// What was tried on variants that are gone is written where it is now: on the model, or in its own
     /// file, where it waits.
-    fn were_left(&mut self, model: &Path, all: Vec<Left>, cx: &mut Context<Self>) {
+    pub(super) fn were_left(&mut self, model: &Path, all: Vec<Left>, cx: &mut Context<Self>) {
         let (Some(disk), Some(folder)) = (self.back.disk(), self.folder().cloned()) else {
             return;
         };
@@ -799,36 +812,36 @@ impl Library {
         .detach();
     }
 
-    fn written(&mut self, writing: Writing, kept: Arc<Variant>, cx: &mut Context<Self>) {
+    /// It is there now: what was tried is what the variant says.
+    pub(super) fn is_kept(
+        &mut self,
+        writing: &Writing,
+        kept: Arc<Variant>,
+        cx: &mut Context<Self>,
+    ) -> Step {
         self.varying.writes += 1;
         self.varying.now_has(&kept);
+        let (from, over) = (&writing.from, writing.over.clone());
+        self.view.update(cx, |view, cx| {
+            cx.notify();
+            view.trials.keep(from, &writing.changes, kept, over)
+        })
+    }
+
+    fn written(&mut self, writing: Writing, kept: Arc<Variant>, cx: &mut Context<Self>) {
+        let step = self.is_kept(&writing, kept.clone(), cx);
+        self.view.update(cx, |view, _| view.was_kept());
         let Writing {
-            model,
-            from,
-            changes,
-            over,
-            then_export,
-            ..
+            model, then_export, ..
         } = writing;
         let script = then_export.then(|| model.clone());
-        let step = self.view.update(cx, |view, cx| {
-            cx.notify();
-            view.was_kept();
-            view.trials.keep(&from, &changes, kept.clone(), over)
-        });
         self.varying.steps.push(Done::Kept(Box::new((model, step))));
         self.list_variants(cx);
         self.say_last(cx);
         toast::withdraw(REFUSED, cx);
-        let textures = kept.copied.iter().map(|copied| copied.folder() + "/");
-        let textures: Vec<String> = textures.collect();
-        let detail = match textures.is_empty() {
-            true => kept.path(),
-            false => format!("Copied in {}", textures.join(", ")),
-        };
         let library = cx.weak_entity();
         let said = Toast::success(format!("{} kept", shown(&kept.name)))
-            .detail(shown(&detail))
+            .detail(path_said(&kept))
             .action("Undo", move |_, cx: &mut App| {
                 // The window may be closed.
                 let _ = library.update(cx, Self::undo);
@@ -874,7 +887,8 @@ impl Library {
     }
 
     /// Takes back the last thing that was done: a variant or a view that was kept, files that were
-    /// exported, a script that was started, a text that was given up, or a change of the categories.
+    /// exported, a script that was started, a text that was given up, a tab that was closed, or a change
+    /// of the categories.
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
         if self.varying.is_busy || self.kept.is_saving {
             return;
@@ -887,6 +901,7 @@ impl Library {
             Some(Done::Started(last)) => self.take_script_back(last, cx),
             Some(Done::Viewed(last)) => self.take_view_back(last, cx),
             Some(Done::GivenUp(last)) => self.bring_back(*last, cx),
+            Some(Done::Closed(last)) => self.reopen(last, cx),
             // Asked for without one too: some are not known yet.
             Some(Done::Filed) | None => self.unfile(cx),
         }
@@ -933,23 +948,9 @@ impl Library {
     }
 
     fn taken_back(&mut self, last: Box<(PathBuf, Step)>, cx: &mut Context<Self>) {
-        self.varying.writes += 1;
         let (model, step) = *last;
-        let (kept, to) = (step.kept.clone(), step.to());
-        if step.before.is_none() {
-            self.varying.has_no_more(&kept);
-            // Nothing is tried on it any more.
-            if let (Some(disk), Some(place)) = (self.back.disk(), self.place_of(&model, &to, cx)) {
-                disk.give(place, kept.changes.clone());
-            }
-            self.kept.mark(&model, to.variant.as_deref(), false);
-        }
-        let is_shown = self.view.update(cx, |view, cx| {
-            cx.notify();
-            view.trials.take_back(step);
-            view.trials.worn().is_some_and(|worn| worn.file == to.file)
-        });
-        self.write_trials_soon(cx);
+        let kept = step.kept.clone();
+        let is_shown = self.give_back(&model, step, cx);
         self.list_variants(cx);
         if !is_shown {
             // Nothing else tells it.
@@ -957,6 +958,28 @@ impl Library {
             toast(Toast::notice(title).keyed(DONE), cx);
         }
         self.count_exports(cx);
+    }
+
+    /// The variant is as it was before it was kept, or not there: that is tried again. Whether its model
+    /// is the one that is shown.
+    pub(super) fn give_back(&mut self, model: &Path, step: Step, cx: &mut Context<Self>) -> bool {
+        self.varying.writes += 1;
+        let (kept, to) = (step.kept.clone(), step.to());
+        if step.before.is_none() {
+            self.varying.has_no_more(&kept);
+            // Nothing is tried on it any more.
+            if let (Some(disk), Some(place)) = (self.back.disk(), self.place_of(model, &to, cx)) {
+                disk.give(place, kept.changes.clone());
+            }
+            self.kept.mark(model, to.variant.as_deref(), false);
+        }
+        let is_shown = self.view.update(cx, |view, cx| {
+            cx.notify();
+            view.trials.take_back(step);
+            view.trials.worn().is_some_and(|worn| worn.file == to.file)
+        });
+        self.write_trials_soon(cx);
+        is_shown
     }
 
     fn say_not_undone(
@@ -1259,8 +1282,19 @@ fn names_of(unread: &[(PathBuf, String)]) -> impl Iterator<Item = String> {
     names.map(|name| name.to_string_lossy().into_owned())
 }
 
+/// Where a variant is, or the textures that were copied for it.
+pub(super) fn path_said(kept: &Variant) -> String {
+    let textures = kept.copied.iter().map(|copied| copied.folder() + "/");
+    let textures: Vec<String> = textures.collect();
+    let said = match textures.is_empty() {
+        true => kept.path(),
+        false => format!("Copied in {}", textures.join(", ")),
+    };
+    shown(&said)
+}
+
 /// What is tried stays as it is.
-fn say_not_kept(name: &SharedString, why: &VariantError, cx: &mut App) {
+pub(super) fn say_not_kept(name: &SharedString, why: &VariantError, cx: &mut App) {
     message_line(
         "warning",
         None,

@@ -94,6 +94,25 @@ impl Variant {
     }
 }
 
+/// `Blue 2` for `Blue`, or the next number that is free, and so for `Blue 2`. `taken` are the names
+/// that are not, [folded].
+pub fn next_name(name: &str, taken: &HashSet<String>) -> String {
+    let numbered = name.rsplit_once(' ').filter(|(_, number)| {
+        !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit())
+    });
+    let name = numbered.map_or(name, |(name, _)| name);
+    let mut rank = 2;
+    loop {
+        let end = format!(" {rank}");
+        let start: String = name.chars().take(LONGEST_NAME - end.len()).collect();
+        let free = start.trim_end().to_owned() + &end;
+        if !taken.contains(&folded(&free)) {
+            return free;
+        }
+        rank += 1;
+    }
+}
+
 /// The variants of a project, without their changes.
 #[derive(Debug, Default)]
 pub struct Listed {
@@ -379,22 +398,8 @@ impl Variants {
     /// `Blue 2`.
     pub fn free_name(&self, variant: &Variant) -> Result<String, VariantError> {
         let taken = self.beside(variant)?;
-        let taken: HashSet<String> = taken.iter().map(|it| folded(&it.name)).collect();
-        let name = variant.name.as_str();
-        let numbered = name.rsplit_once(' ').filter(|(_, number)| {
-            !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit())
-        });
-        let name = numbered.map_or(name, |(name, _)| name);
-        let mut rank = 2;
-        loop {
-            let end = format!(" {rank}");
-            let start: String = name.chars().take(LONGEST_NAME - end.len()).collect();
-            let free = start.trim_end().to_owned() + &end;
-            if !taken.contains(&folded(&free)) {
-                return Ok(free);
-            }
-            rank += 1;
-        }
+        let taken = taken.iter().map(|it| folded(&it.name)).collect();
+        Ok(next_name(&variant.name, &taken))
     }
 
     /// Whether no variant of the same model has this name, but for the one of the file `but`.
