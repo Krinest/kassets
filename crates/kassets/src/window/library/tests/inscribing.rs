@@ -21,6 +21,15 @@ impl Bench {
         self.rests();
     }
 
+    /// What the controls show, wherever the text is. None once they are not there.
+    fn shows(&mut self) -> Option<(f64, bool)> {
+        self.cx.update(|window, _| {
+            let width = window.try_find("setting-width-track")?;
+            let foot = window.try_find("setting-foot")?;
+            Some((width.numeric_value()?, foot.checked()?))
+        })
+    }
+
     fn last_toast(&self) -> String {
         self.toasts().pop().expect("something is said")
     }
@@ -69,6 +78,40 @@ fn the_settings_are_written_in_the_text(cx: &mut TestAppContext) {
     assert_eq!(bench.text(), STOOL);
     bench.wait_for_width_of_typed(1.0);
     assert!(!bench.is_unsaved(&folder.join("a.luau")));
+}
+
+#[gpui_kit::test]
+fn the_settings_that_leave_keep_what_was_tried(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    let tried = Some((bench.tries_two(), false));
+    assert_eq!(bench.shows(), tried);
+    bench.calm(false);
+    bench.click("settings-menu");
+    let write = SharedString::from("settings-write");
+    bench.cx.update(|window, cx| window.click(write, cx));
+    // The new model is not taken before it is waited for.
+    bench.wait("the text", |bench| {
+        bench.read(|library| !library.making.is_inscribing)
+    });
+    assert_eq!(bench.choices().len(), 0);
+    let mut images = 0;
+    while let Some(shown) = bench.shows() {
+        assert!(images < 60, "the settings do not leave");
+        assert_eq!(Some(shown), tried, "image {images}");
+        assert!(bench.sees("setting-width-back"), "image {images}");
+        images += 1;
+        bench.pass(16);
+    }
+    assert!(images > 3, "the settings fade out: {images}");
+    assert!(bench.is_on_script());
+
+    // Nor is the old value there for who comes back before the model.
+    bench.press("ctrl-e");
+    assert_eq!(bench.shows(), tried);
+    // The model says the same: nothing is tried any more.
+    bench.rests();
+    assert_eq!(bench.shows(), tried);
+    assert!(!bench.sees("setting-width-back"));
 }
 
 #[gpui_kit::test]
