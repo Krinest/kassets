@@ -11,12 +11,12 @@ use super::scripts::{a_box, scripts, trusted, workshop};
 use super::*;
 
 /// A script whose first line says how wide its box is.
-fn wide(width: &str) -> String {
+pub(super) fn wide(width: &str) -> String {
     format!("local wide = {width}\n{}", a_box("wide"))
 }
 
 /// The script of one box, shown with its text, where the keyboard is.
-fn typing(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn typing(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let (mut bench, folder) = trusted(&[("a.luau", text)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
@@ -58,12 +58,12 @@ impl Bench {
         })
     }
 
-    fn text(&mut self) -> String {
+    pub(super) fn text(&mut self) -> String {
         self.with_editor(|editor, _, cx| editor.text(cx).to_string())
     }
 
     /// Types another last letter on a line, and no time goes by.
-    fn types_at(&mut self, line: usize, letter: &str) {
+    pub(super) fn types_at(&mut self, line: usize, letter: &str) {
         self.with_editor(|editor, _, cx| editor.go_to_line(line, cx));
         self.cx.run_until_parked();
         for key in ["end", "backspace"] {
@@ -75,7 +75,7 @@ impl Bench {
     }
 
     /// The same on the first line, and the hand rests.
-    fn types(&mut self, letter: &str) {
+    pub(super) fn types(&mut self, letter: &str) {
         self.types_at(1, letter);
         self.settle();
     }
@@ -156,7 +156,7 @@ fn what_is_typed_is_seen_and_not_written(cx: &mut TestAppContext) {
 }
 
 impl Bench {
-    fn wait_for_width_of_typed(&mut self, width: f32) {
+    pub(super) fn wait_for_width_of_typed(&mut self, width: f32) {
         // The rest, then the run.
         self.settle();
         self.wait_for_width(width);

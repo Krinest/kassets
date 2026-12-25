@@ -105,6 +105,11 @@ impl Typing {
         self.resting.contains_key(script)
     }
 
+    /// Whether a hand types in any of them.
+    pub fn is_any_resting(&self) -> bool {
+        !self.resting.is_empty()
+    }
+
     pub fn draft(&self, script: &Path) -> Option<&Draft> {
         self.drafts.get(script)
     }
@@ -210,8 +215,13 @@ impl ModelView {
         let rest = cx.spawn(async move |view, cx| {
             cx.background_executor().timer(REST).await;
             // The view may be closed.
-            let _ = view.update(cx, |view, cx| view.take_draft(&rested, cx));
+            let _ = view.update(cx, |view, cx| {
+                view.take_draft(&rested, cx);
+                // What is wrong may have waited for that.
+                cx.notify();
+            });
         });
+        self.scripting.is_by_hand = true;
         self.scripting.typing.resting.insert(script, rest);
         // Its dot is there at once.
         cx.notify();

@@ -1,6 +1,6 @@
 //! The settings of a script, over the list of the parts: a control for each. What they say is tried,
-//! as the changes of a part are, and the model follows the hand. The panel has room for them or for
-//! the part that is chosen, never for both.
+//! as the changes of a part are, and the model follows the hand. They fold to their title when the
+//! panel is too low for them and the part that is chosen, unless a hand said otherwise.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -22,13 +22,13 @@ use kassets_render::With;
 use kassets_script::{Given, Setting};
 
 use super::ModelView;
-use super::changing::ink;
+use super::changing::{self, ink};
 use super::history::FOOT;
 use super::panel::{HEAD, ROW};
 use crate::output::shown;
 use crate::window::parts::Unkept;
 use crate::window::said::{self, MOST_LINES, Notice};
-use crate::window::settings::{Control, LINE, Line, Number, Settings, control, title, value};
+use crate::window::settings::{self, Control, LINE, Line, Number, Settings, control, title, value};
 
 /// The height of their title.
 const TITLE: f32 = 36.0;
@@ -37,10 +37,8 @@ const LABEL: f32 = 76.0;
 const FIELD: f32 = 118.0;
 /// The line of the detail, apart from the others.
 const DETAIL: f32 = 48.0;
-/// The least height they scroll in, and what they leave to the parts: so much, or this share.
-const LEAST: f32 = 150.0;
-const PARTS: f32 = 96.0;
-const PARTS_SHARE: f32 = 0.27;
+/// The lines between them, the list and the part.
+const EDGES: f32 = 2.0;
 /// How far out of sight the lines are drawn, for the next stops of the keyboard to be there.
 const AROUND: f32 = 3.0 * LINE;
 /// What is left of a setting that changes nothing for now.
@@ -58,8 +56,10 @@ pub struct Deciding {
     focus: FocusHandle,
     scroll: ScrollHandle,
     menu: Entity<Menu>,
-    /// Folded by hand: they are also as long as a part is chosen.
-    is_shut: bool,
+    /// Unfolded or folded by hand, for as long as the model is there.
+    by_hand: Option<bool>,
+    /// The part that is chosen leaves enough for them, if there is one.
+    has_room: bool,
     /// How the model is made to be looked at. It is of no trial.
     detail: Detail,
     /// Of the lines that are drawn: around each, and of its menu.
@@ -92,7 +92,8 @@ impl Deciding {
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             menu,
-            is_shut: false,
+            by_hand: None,
+            has_room: true,
             detail: Detail::Fine,
             lines: HashMap::new(),
             changed: 0,
@@ -109,6 +110,11 @@ impl Deciding {
         // The context of every field of GPUI Kit.
         let is_field = || window.context_stack().iter().any(|it| it.contains("Input"));
         self.has_keys(window, cx) && is_field()
+    }
+
+    /// Another model is there: nothing was folded by hand in it.
+    pub fn let_go(&mut self) {
+        self.by_hand = None;
     }
 
     /// Another model is asked for: the detail is never kept.
@@ -141,21 +147,51 @@ impl ModelView {
     }
 
     fn are_settings_open(&self) -> bool {
-        !self.deciding.is_shut && self.parts.on().is_none()
+        self.deciding.by_hand.unwrap_or(self.deciding.has_room)
     }
 
-    /// Unfolding them lets go of the part: there is no room for both.
     fn turn_settings(&mut self, is_open: bool, cx: &mut Context<Self>) {
-        self.deciding.is_shut = !is_open;
-        if is_open {
-            if self.parts.on().is_some() {
-                // It may only be there for the part.
-                self.panel.open();
-            }
-            self.parts.clear();
-            self.shut_textures(cx);
+        self.deciding.by_hand = Some(is_open);
+        if is_open && self.parts.on().is_some() {
+            // It may only be there for the part.
+            self.panel.open();
         }
         cx.notify();
+    }
+
+    /// What is under their title, down to the foot of the panel.
+    fn under_title(&self) -> f32 {
+        f32::from(self.hand.picture.size.height) - HEAD - FOOT - TITLE - EDGES
+    }
+
+    /// Whether they are still open once a part is chosen. Its height is known an image after it is.
+    fn make_room(&mut self, settings: f32) {
+        let room = self.under_title();
+        let had_room = self.deciding.has_room;
+        let has_room = |part| settings::has_room(room, settings, part, had_room);
+        self.deciding.has_room = match self.parts.on() {
+            None => true,
+            Some(on) => match self.changing.measured(on) {
+                Some(part) => has_room(part),
+                None => had_room && has_room(changing::SHORTEST),
+            },
+        };
+    }
+
+    /// The most that the controls of a part take while the settings are open beside it, by the height
+    /// of what is over them. None without settings, or when they are folded.
+    pub(super) fn beside_settings(&self, head: f32) -> Option<f32> {
+        let settings = &self.shown.as_ref()?.settings;
+        if settings.chosen.is_empty() || !self.are_settings_open() {
+            return None;
+        }
+        let least = (settings.height + DETAIL).min(settings::LEAST);
+        // Unfolded by hand where there is no room, they only leave a row to the list.
+        let list = match self.deciding.has_room {
+            true => settings::PARTS,
+            false => ROW + 12.0,
+        };
+        Some(self.under_title() - least - list - head)
     }
 
     /// What a control says. The model follows.
@@ -165,6 +201,8 @@ impl ModelView {
             return;
         };
         self.trials.choose(&settings.chosen, name, to, is_done);
+        // The outline of a part would hide what it changes.
+        self.changing.is_judged = true;
         cx.notify();
     }
 
@@ -208,11 +246,18 @@ impl ModelView {
             return None;
         }
         let colors = palette(cx);
+        self.make_room(settings.height + DETAIL);
         let is_open = self.are_settings_open();
         if !is_open && self.deciding.has_keys(window, cx) {
             self.panel.focus(window, cx);
         }
-        let height = self.settings_height(&settings);
+        // They get lower as the part comes.
+        let is_chosen = self.parts.on().is_some();
+        let part = fade("part-under-settings", is_chosen, PANEL, window, cx);
+        let part = part * self.changing.tall();
+        let list = self.parts.rows().len() as f32 * ROW + 12.0;
+        let needed = settings.height + DETAIL;
+        let height = settings::height(self.under_title(), needed, list, part);
         let body = self.setting_lines(&settings, height, window, cx);
         let block = div()
             .flex_none()
@@ -225,14 +270,6 @@ impl ModelView {
             .child(self.settings_title(&settings, is_open, window, cx))
             .child(presence("settings-body", is_open, body));
         Some(block)
-    }
-
-    /// They take what they need, and leave some rows to the parts.
-    fn settings_height(&self, settings: &Settings) -> f32 {
-        let room = f32::from(self.hand.picture.size.height) - HEAD - FOOT;
-        let parts = self.parts.rows().len() as f32 * ROW + 12.0;
-        let left = parts.min(PARTS.max(room * PARTS_SHARE));
-        (settings.height + DETAIL).min(LEAST.max(room - TITLE - left))
     }
 
     fn settings_title(
