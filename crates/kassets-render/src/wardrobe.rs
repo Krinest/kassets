@@ -161,6 +161,8 @@ type Fitted = Option<Arc<Vec<Drawn>>>;
 enum Edges {
     There,
     Waiting,
+    /// A hand is changing the model: they are not looked for, and nothing is said.
+    Held,
     /// And why.
     Missing(String),
 }
@@ -223,7 +225,8 @@ impl Wardrobe {
     /// background, in place of what the scene dressed before was waiting for. So are the edges and
     /// the hollows of the model, looked for once, when a layer first needs them: until then the other
     /// layers are drawn. The [`Prepared`](crate::Prepared) of the scene has to be there then, or these
-    /// layers are said to be missing.
+    /// layers are said to be missing. They are not looked for while the scene is
+    /// [held](Scene::hold).
     ///
     /// The files are those of this folder. Another one than the last time forgets them all.
     pub fn dress(&self, scene: &mut Scene, folder: &Folder, looks: &Looks) -> Dressed {
@@ -355,6 +358,7 @@ impl Wardrobe {
         let is_there = |slot: &&Arc<Slot>| !slot.is_given_up();
         let slot = match scene.near.as_ref().filter(is_there).cloned() {
             Some(slot) => slot,
+            None if scene.is_held => return vec![Edges::Held; scene.pieces.len()],
             None => {
                 let slot = Arc::new(Slot::default());
                 scene.near = Some(slot.clone());
@@ -584,9 +588,9 @@ impl Outfit {
         let look = &scene.materials[*of].look;
         let own = look.pictures.each_ref();
         let mut views =
-            own.map(|(picture, wrap)| (&scene.pictures[*picture], common.samplers.get(*wrap)));
-        views[NORMAL].0 = &scene.pictures[FLAT_NORMAL];
-        views[OCCLUSION].0 = &scene.pictures[WHITE];
+            own.map(|(picture, wrap)| (&scene.pictures[*picture].view, common.samplers.get(*wrap)));
+        views[NORMAL].0 = &scene.pictures[FLAT_NORMAL].view;
+        views[OCCLUSION].0 = &scene.pictures[WHITE].view;
         // A texture goes on past its sides, whatever the pictures of the model did.
         let repeated = common.samplers.get([Wrap::Repeat; 2]);
         for map in &maps {
@@ -692,6 +696,7 @@ impl State {
             };
             match edges {
                 Edges::Waiting if is_near(layer) => found.is_waiting = true,
+                Edges::Held if is_near(layer) => {}
                 Edges::Missing(why) if is_near(layer) => {
                     found.missing.insert(why.clone());
                 }

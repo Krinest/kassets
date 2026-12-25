@@ -98,6 +98,17 @@ pub fn main_rays(yaw: f32, pitch: f32, count: usize) -> impl Iterator<Item = Ray
     (0..count).map(ray)
 }
 
+/// Lets one direction of `step` bring the light of all of them, from the first that it takes on:
+/// those of the middle of each step, so that they stay spread as the others were.
+pub fn gather(rays: &mut [Ray], step: usize) {
+    let level = |ray: &Ray| ray.light * ray.to_light.y.abs();
+    let all: f32 = rays.iter().map(level).sum();
+    let few: f32 = rays.iter().skip(step / 2).step_by(step).map(level).sum();
+    for ray in rays {
+        ray.light *= all / few.max(1e-6);
+    }
+}
+
 fn threshold(index: usize) -> f32 {
     (index as f32 * 0.618_034 + 0.5).fract()
 }
@@ -204,6 +215,23 @@ mod tests {
                 let (few, all) = (lit(&few, normal), lit(&all, normal));
                 assert!((few - all).abs() < 0.02, "{count}: {few}, not {all}");
             }
+        }
+    }
+
+    #[test]
+    fn one_direction_of_four_brings_the_light_of_all() {
+        let all = rays(-42.0, 50.0);
+        let mut few = all.clone();
+        let (around, main) = few.split_at_mut(AROUND);
+        let (above, below) = around.split_at_mut(AROUND / 2);
+        for rays in [above, below, main] {
+            gather(rays, 4);
+        }
+        let few: Vec<_> = few.into_iter().skip(2).step_by(4).collect();
+        assert_eq!(few.len(), RAYS / 4);
+        for normal in [Vec3::Y, Vec3::Z, Vec3::X, Vec3::NEG_X, Vec3::NEG_Z] {
+            let (few, all) = (lit(&few, normal), lit(&all, normal));
+            assert!((few - all).abs() < 0.08, "{normal}: {few}, not {all}");
         }
     }
 

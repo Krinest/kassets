@@ -185,6 +185,66 @@ fn the_light_at_rest_is_the_exact_one() {
 }
 
 #[test]
+fn the_light_of_a_model_under_a_hand_waits_for_it_to_rest() {
+    // One whose exact light fits in an image, and one of which only a few directions do.
+    for twice in [2 * RAYS, 40] {
+        let mut studio = Studio::new(|triangles| triangles * twice / 2);
+        let exact = studio.exact();
+        studio.scene.lighting.state.take();
+        assert!(studio.scene.hold(true));
+        let light = studio.request.light;
+        (studio.scene).light_coarsely(&studio.renderer.common, light, &mut |_| true);
+        let few = RAYS / COARSE;
+        assert_eq!(studio.scene.lighting.asked.take(), studio.triangles * few);
+
+        // Nothing more is looked for, however long the hand stays.
+        let (held, is_last, asked) = studio.image();
+        assert!(is_last && asked == 0 && !studio.scene.has_exact_light());
+        assert!(studio.image() == (held.clone(), true, 0));
+        // Neither for a part that is hidden: its light is as coarse.
+        let hide = |studio: &mut Studio, hidden| {
+            studio.scene.wear_each(|_| Look {
+                hidden,
+                ..Look::default()
+            });
+        };
+        if twice > 40 {
+            for hidden in [true, false] {
+                hide(&mut studio, hidden);
+                let (_, is_last, asked) = studio.image();
+                assert!(is_last && asked <= studio.triangles * few);
+            }
+            assert!(studio.image() == (held.clone(), true, 0));
+        }
+
+        // At rest the others come, some at each image, and nothing moves before they are all there.
+        assert!(studio.scene.hold(false));
+        let mut asked = 0;
+        let mut images = 0;
+        let rest = loop {
+            let (picture, is_last, more) = studio.image();
+            (asked, images) = (asked + more, images + 1);
+            assert!(images < 100 && more <= studio.triangles * MAPS_AT_ONCE);
+            if is_last {
+                break picture;
+            }
+            assert!(picture == held);
+        };
+        assert_eq!(asked, studio.triangles * (RAYS - few));
+        assert!(images > 1 && studio.scene.has_exact_light());
+        assert!(rest == exact, "it is not the picture of `ka render`");
+
+        let (largest, mean, lighter) = difference(&exact, &held);
+        let _ = writeln!(
+            io::stderr(),
+            "under a hand: {largest} at most, {mean:.3} on the average, {lighter:+.3} lighter, \
+             {images} images to be exact"
+        );
+        assert!(mean < 1.5 && lighter.abs() < 0.5, "{mean} {lighter}");
+    }
+}
+
+#[test]
 fn what_is_beside_a_large_model_has_the_same_light() {
     let mut studio = Studio::new(|triangles| triangles * 5 / 2);
     studio.request.beside = Some(Beside::of(&studio.bounds));
