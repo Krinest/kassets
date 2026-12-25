@@ -80,6 +80,24 @@ fn the_lines_that_led_to_a_part_are_noted() {
 }
 
 #[test]
+fn parts_that_share_a_mesh_keep_their_own_lines() {
+    let twice = "\
+return ka.model({ version = 1, make = function()
+	local one = ka.part('box', { ka.box(1, 1, 1) })
+	local other = ka.part('box', { ka.box(1, 1, 1) })
+	return ka.part('boxes', { one, other:move(2, 0, 0) })
+end })
+";
+    let made = Project::new(&[("a.luau", twice)]).model("a.luau").unwrap();
+    let parts = &made.reading.model.parts;
+    assert_eq!(parts[1].mesh, parts[2].mesh);
+    for (part, line) in [(1, "a 2"), (2, "a 3")] {
+        assert_eq!(said(&made, made.lines.of_part(part)), [line]);
+        assert_eq!(said(&made, made.lines.of_shapes(part, None)), [line]);
+    }
+}
+
+#[test]
 fn the_lines_are_those_of_the_text_that_ran() {
     let (project, made) = stool();
     let folder = project.folder();
