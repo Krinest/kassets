@@ -17,7 +17,7 @@ AAAEAAUAAAAFAAEAAgADAAcAAgAHAAYAAAACAAYAAAAGAAQAAQAFAAcAAQAHAAMA";
 const STOOL: [f32; 3] = [0.45, 0.87, 0.4];
 const AS_ITS_FILE: [&str; 3] = ["45 cm", "40 cm", "87 cm"];
 
-fn write_box(path: &Path, [width, height, depth]: [f32; 3]) {
+pub(super) fn write_box(path: &Path, [width, height, depth]: [f32; 3]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let model = format!(
         r#"{{"asset": {{"version": "2.0"}}, "scene": 0, "scenes": [{{"nodes": [0]}}],
@@ -59,12 +59,12 @@ fn stool(name: &str, rules: Option<&str>, cx: &mut TestAppContext) -> (Bench, Pa
 
 impl Bench {
     /// What is read over the picture: the width, the depth, the height, then what is beside.
-    fn numbers(&self) -> Vec<String> {
+    pub(super) fn numbers(&self) -> Vec<String> {
         self.library
             .read_with(&self.cx, |library, cx| library.view.read(cx).said.clone())
     }
 
-    fn reads(&self, sides: [&str; 3]) {
+    pub(super) fn reads(&self, sides: [&str; 3]) {
         assert_eq!(self.numbers()[..3], sides.map(str::to_owned));
     }
 
@@ -85,14 +85,14 @@ impl Bench {
     }
 
     /// Something else writes in the project. The model is there, read again, and nothing moved yet.
-    fn project_says(&mut self, folder: &Path, text: &str) {
+    pub(super) fn project_says(&mut self, folder: &Path, text: &str) {
         let before = self.reading();
         fs::write(folder.join(FILE), text).unwrap();
         self.rules_change();
         self.wait("the other size", |bench| bench.reading() != before);
     }
 
-    fn has_said(&self, said: &str) {
+    pub(super) fn has_said(&self, said: &str) {
         let toasts = self.toasts();
         assert!(toasts.iter().any(|toast| toast == said), "{toasts:?}");
     }

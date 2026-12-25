@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
-# Every commit that is about to leave the machine is checked, not only the last one. One that this
-# remote already has on a branch left before, and was checked then, with the PROVENANCE.md of its time.
+# Every commit that is about to leave the machine is checked, not only the last one. One that a branch
+# of this remote has left before, and was checked then, with the PROVENANCE.md of its time.
 set -euo pipefail
+export GIT_NO_REPLACE_OBJECTS=1
+check=$(git rev-parse --show-toplevel)/tools/private-check.sh
 zero=0000000000000000000000000000000000000000
+# Asked to the remote: what is known here of its branches may be old.
+there=()
+heads=$(git ls-remote --heads "$2")
+while read -r sha _; do
+  if [ -n "$sha" ] && git cat-file -e "$sha" 2>/dev/null; then there+=("$sha"); fi
+done <<<"$heads"
 while read -r _ sha _ _; do
   [ "$sha" != "$zero" ] || continue
+  if [ "$(git cat-file -t "$sha")" = tag ]; then "$check" <(git cat-file tag "$sha"); fi
+  git rev-parse -q --verify "$sha^{commit}" >/dev/null || { echo "pre-push: $sha is not a commit" >&2; exit 1; }
   # On its own line: a failure inside a `for` would be lost, and nothing would be checked.
-  commits=$(git rev-list "$sha" --not --remotes="$1")
+  commits=$(git rev-list "$sha" --not "${there[@]}")
   for commit in $commits; do
     # Without those that a merge brings: they are in the list too when they have to be.
-    "$(git rev-parse --show-toplevel)/tools/private-check.sh" --range "$commit^!"
+    "$check" --range "$commit^!"
   done
 done
