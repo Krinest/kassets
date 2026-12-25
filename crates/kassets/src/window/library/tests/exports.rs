@@ -543,6 +543,16 @@ fn tab_goes_through_the_list_of_the_exports(cx: &mut TestAppContext) {
     assert_eq!(seen, stops);
     bench.press("shift-tab");
     assert_eq!(has_keys(&mut bench), "export-folder");
+
+    // What is done takes its button away, and not the keyboard.
+    for _ in 0..4 {
+        bench.press("shift-tab");
+    }
+    assert_eq!(has_keys(&mut bench), "export-all");
+    bench.press("enter");
+    bench.settle();
+    assert!(!bench.sees("export-all"));
+    assert_eq!(has_keys(&mut bench), "export-do");
     bench.press("escape");
     assert!(!bench.sees("export-do"));
 }
