@@ -148,9 +148,15 @@ fn the_models_that_were_seen_are_let_go_beyond_the_limit() {
 
     // What a real one counts for is what it takes, or the limit would mean nothing.
     let one = Reader::new(&folder, Limits::default(), LARGE);
-    let one = one.give(&name(0)).0.memory;
+    let one = one.give(&name(0));
     let geometry = bytes(size);
-    assert!((geometry..2 * geometry).contains(&one), "{one} bytes");
+    let lasting = one.0.memory;
+    assert!(
+        (geometry..2 * geometry).contains(&lasting),
+        "{lasting} bytes"
+    );
+    // With the pixels of the usual pictures, which each model counts.
+    let one = one.0.memory();
 
     // Three of them and a half.
     let limit = one * KEPT as u64 + one / 2;
@@ -159,7 +165,7 @@ fn the_models_that_were_seen_are_let_go_beyond_the_limit() {
     for at in 0..ALL {
         given.push(Arc::downgrade(&reader.give(&name(at)).0));
         let state = reader.loader.shared.lock();
-        let held: u64 = state.seen.iter().map(|(_, seen)| seen.0.memory).sum();
+        let held: u64 = state.seen.iter().map(|(_, seen)| seen.0.memory()).sum();
         assert_eq!(state.seen.len(), (at + 1).min(KEPT));
         assert_eq!(held, one * state.seen.len() as u64);
         assert!(held <= limit, "{held} bytes");
