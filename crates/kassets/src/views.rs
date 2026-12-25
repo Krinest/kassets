@@ -106,14 +106,9 @@ fn direction(text: &str) -> Result<f32, &'static str> {
         .ok_or("a direction is three-quarters, front, right, back, left or a number of degrees")
 }
 
-/// A direction as [`direction`] takes it.
+/// The side that a direction is on, or its degrees.
 fn direction_words(yaw: f32) -> String {
-    let mut names = TAKEN.into_iter();
-    let name = names.find(|name| {
-        let side = side(name).filter(|side| *side != Side::Top);
-        side.is_some_and(|side| side.yaw() == yaw)
-    });
-    name.map_or_else(|| format!("{yaw}°"), str::to_owned)
+    eyes::side(yaw).map_or_else(|| format!("{yaw}°"), str::to_owned)
 }
 
 /// A view as it is listed, with the words of its file.
@@ -432,6 +427,10 @@ mod tests {
     fn each_name_that_is_taken_is_a_side_or_the_eye_level() {
         for name in TAKEN {
             assert_eq!(side(name).is_none(), name == "eye-level", "{name}");
+            // The core gives them the same names.
+            if let Some(side) = side(name).filter(|side| *side != Side::Top) {
+                assert_eq!(eyes::side(side.yaw()), Some(name));
+            }
         }
         assert_eq!(Side::ThreeQuarters.yaw(), eyes::THREE_QUARTERS);
     }
@@ -443,6 +442,7 @@ mod tests {
             ("left", -90.0, "left"),
             ("90", 90.0, "right"),
             ("-12.5", -12.5, "-12.5°"),
+            ("175", 175.0, "back"),
         ] {
             assert_eq!(direction(text), Ok(yaw));
             assert_eq!(direction_words(yaw), words);

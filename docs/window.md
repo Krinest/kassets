@@ -993,6 +993,7 @@ model: it serves them all, a comparison, and `ka render --view`.
 **The button takes the name of the view that is worn**, as long as its numbers and its side are those of the
 view. Turned around, or with another number, it is the eye level again, and `Keep` is back: nothing is
 written before it is asked for. The first line of the list is the usual eye level, from the side that is seen.
+The line of a view says its side after its numbers: the name of the nearest one, up to 5° away, or the degrees.
 
 **The name of the view it comes from is proposed**, and `Replace` says that its numbers are the ones that
 change. There are never two views of one name: another one that has it, even written meanwhile by something

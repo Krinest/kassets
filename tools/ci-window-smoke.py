@@ -2152,7 +2152,8 @@ def eyes(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
         if [text.count('name = "Across the table"') for text in files().values()] != [1]:
             fail(f"the view is not kept: {files()}")
-        window.key("5")
+        # The side with the longest name: the line of the list has room for it.
+        window.key("1")
         named("From the counter", f"eyes-name-again{theme}")
         if len(files()) != 2:
             fail(f"the second view is not kept: {files()}")

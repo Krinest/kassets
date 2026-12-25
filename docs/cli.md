@@ -313,6 +313,8 @@ one of those given is wrong, nothing is written.
 Lists the [views](views.md) of the project, by name: the file of each, and its numbers. A view is where
 someone looks at any model from, and `ka render --view` takes it.
 
+Its direction is said by the name of the nearest side, up to 5° away, or in degrees. `--json` gives the number.
+
 | Command | |
 |---|---|
 | `keep <name>` | Keeps one, with `--eye-height`, `--distance`, `--fov` and `--direction` as [`render`](#render) takes them. Those that are not given are the ones of `eye-level`. A name that is there already is refused: `--replace` gives that view these numbers, and its file stays |

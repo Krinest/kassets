@@ -19,6 +19,7 @@ use gpui_kit::{
     IntoElement, KeyDownEvent, Keystroke, ParentElement, ScrollHandle, SharedString, Styled,
     Window, div, px,
 };
+use kassets_core::eyes::side;
 use kassets_core::variants::folded;
 use kassets_core::views::{LONGEST_NAME, View as Kept, name_of, taken};
 use kassets_render::EyeLevel;
@@ -31,8 +32,9 @@ use crate::window::variants::in_order;
 
 /// The letters of a name that the button shows. The whole of it is in its tooltip.
 const LETTERS: usize = 18;
-/// The width of the list, and the most of its height.
-const WIDTH: f32 = 280.0;
+/// The width of the list, which has room for `three-quarters` after the numbers, and the most of its
+/// height.
+const WIDTH: f32 = 310.0;
 const MOST: f32 = 320.0;
 
 /// Another view of the project has the name that is typed.
@@ -87,6 +89,8 @@ struct Line {
     file: Option<String>,
     name: SharedString,
     eyes: EyeLevel,
+    /// None for the usual numbers: they are looked at from the side that is seen.
+    direction: Option<f32>,
 }
 
 impl Eyeing {
@@ -169,6 +173,16 @@ fn numbers(eyes: &EyeLevel) -> String {
         field_of_view,
     } = eyes;
     format!("{height:.2} m · {distance:.2} m · {field_of_view:.0}°")
+}
+
+/// The numbers of a row of the list, then its side: `1.20 m · 1.40 m · 50° · back`
+fn numbers_and_side(line: &Line) -> String {
+    let numbers = numbers(&line.eyes);
+    let Some(yaw) = line.direction else {
+        return numbers;
+    };
+    let side = side(yaw).map_or_else(|| format!("{yaw:.0}°"), str::to_owned);
+    format!("{numbers} · {side}")
 }
 
 /// The name of a view as the button has room for it.
@@ -344,11 +358,13 @@ impl ModelView {
             file: None,
             name: EYE_CONTROL.name.into(),
             eyes: EyeLevel::default(),
+            direction: None,
         };
         let kept = self.eyeing.all().iter().map(|view| Line {
             file: Some(view.file.clone()),
             name: shown(&view.name).into(),
             eyes: view.eyes,
+            direction: Some(view.direction),
         });
         let lines: Vec<Line> = [usual].into_iter().chain(kept).collect();
         let files: Vec<Option<String>> = lines.iter().map(|line| line.file.clone()).collect();
@@ -400,8 +416,9 @@ impl ModelView {
                 worn.is_none() && self.pose.is_at_eye_level() && self.pose.eyes() == usual
             }
         };
+        let numbers = numbers_and_side(&line);
         let row = ListRow::new(format!("eyes-{key}"), line.name)
-            .line(numbers(&line.eyes))
+            .line(numbers)
             .marked(self.eyeing.at == line.file && !is_gone)
             .selected(is_worn && !is_gone);
         let row = match is_worn {
