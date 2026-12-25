@@ -769,6 +769,8 @@ bytes each time.
   the first of them: it is given a neutral one, `no material`, and the export says so.
 - **The values are where Blender puts them**: the roughness in `Shininess`, as `((1 - roughness) × 10)²`, the metal in
   `ReflectionFactor`, the opacity in `TransparencyFactor` and `Opacity`, a light stronger than 1 in `EmissiveFactor`.
+  Of the two importers of Blender 5.3, the older one reads them all. The newer one reads neither the metal nor the
+  opacity of a file that Blender did not write.
 - **What a Phong has no place for is in properties of Kassets**, as those a user adds: `KassetsTransparency` (`opaque`,
   `cutout`, `blend`), `KassetsCutoff`, `KassetsTransmission`, `KassetsDoubleSided`. Kassets reads the same material
   again. Another tool does not know them, so the export says which material is cut out, lets light through or is
