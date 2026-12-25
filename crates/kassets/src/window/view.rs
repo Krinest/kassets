@@ -1003,17 +1003,24 @@ impl Render for ModelView {
         });
         let is_said = notice.is_some() || waits.is_some() || unmet.is_some() || wrong.is_some();
         let notices = is_said.then(|| {
-            div()
-                .absolute()
-                .top(space::MD)
-                .left(space::MD)
+            // No wider than what the panel leaves.
+            let cards = div()
+                .min_w_0()
                 .flex()
                 .flex_col()
                 .gap(space::SM)
                 .children(wrong)
                 .children(notice)
                 .children(waits)
-                .children(unmet)
+                .children(unmet);
+            div()
+                .absolute()
+                .top(space::MD)
+                .left(space::MD)
+                .right(space::MD)
+                .flex()
+                .items_start()
+                .child(cards)
         });
         let picture = div()
             .relative()
