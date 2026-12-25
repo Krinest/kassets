@@ -13,8 +13,8 @@ use gpui_design_system::{
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, Context, Div, EventEmitter, FontWeight, InteractiveElement, IntoElement, ObjectFit,
-    ParentElement, RenderImage, Role, SharedString, StatefulInteractiveElement, Styled,
+    AnyElement, App, Context, Div, EventEmitter, FontWeight, InteractiveElement, IntoElement,
+    ObjectFit, ParentElement, RenderImage, Role, SharedString, StatefulInteractiveElement, Styled,
     StyledImage, TestSupportExt, Window, div, img, px,
 };
 use kassets_core::changes::{Changes, Lost, Target};
@@ -101,6 +101,8 @@ pub struct Giving {
     lost: Option<(SharedString, Rc<[Line]>)>,
     /// What is said of it, still drawn while it goes away: its title, and the rows.
     said: Option<(SharedString, Rc<[Line]>, Vec<usize>)>,
+    /// The zones that are not all there, and why.
+    unfound: Vec<(Target, SharedString)>,
     is_unfolded: bool,
     /// The part that is to be given to the next one that is clicked.
     taken: Option<Target>,
@@ -229,6 +231,15 @@ fn taker_of(from: &Target, clicked: &Target) -> Option<Target> {
     }
 }
 
+/// What is said under a name.
+fn small(words: SharedString, cx: &App) -> Div {
+    div()
+        .text_size(px(11.5))
+        .line_height(px(15.0))
+        .text_color(palette(cx).mute)
+        .child(words)
+}
+
 /// A name that a button holds, its end left out.
 fn cut(name: &str) -> String {
     match name.char_indices().nth(LONGEST) {
@@ -334,7 +345,25 @@ impl ModelView {
             let there: Vec<usize> = there.collect();
             (title(there.len(), of), lines.clone(), there)
         });
-        let now = now.filter(|(_, _, there)| !there.is_empty());
+        let unfound: Vec<(Target, SharedString)> = self
+            .unfound()
+            .iter()
+            .map(|it| (it.zone.clone(), said::sentence(&it.what).into()))
+            .collect();
+        let none = || {
+            let nothing = (title(0, ""), Rc::default(), Vec::new());
+            (!unfound.is_empty()).then_some(nothing)
+        };
+        let now = now.filter(|(_, _, there)| !there.is_empty()).or_else(none);
+        let now = now.map(|(own, lines, there)| {
+            // Alone, they are what the card is about.
+            let own = match (there.len(), unfound.len()) {
+                (0, 1) => "1 zone is not all there".into(),
+                (0, many) => format!("{many} zones are not all there").into(),
+                _ => own,
+            };
+            (own, lines, there)
+        });
         let is_there = now.is_some();
         self.giving.said = now.or(self.giving.said.take());
         let there = fade("waits-there", is_there, HOVER, window, cx);
@@ -346,6 +375,9 @@ impl ModelView {
         let (title, lines, rows) = self.giving.said.as_ref()?;
         let (title, lines, rows) = (title.clone(), lines.clone(), rows.clone());
         let is_said = |part: &Target| rows.iter().any(|at| lines[*at].part == *part);
+        if is_there {
+            self.giving.unfound = unfound;
+        }
         if self.giving.taken.as_ref().is_some_and(|it| !is_said(it)) {
             self.giving.taken = None;
         }
@@ -370,6 +402,23 @@ impl ModelView {
         let shown = rows.iter().take(MOST_LINES);
         let shown = shown.map(|at| self.lost_line(*at, &lines[*at], cx));
         let shown: Vec<Div> = shown.collect();
+        // Those that are gone as a whole have a line already.
+        let has_line = |zone: &Target| rows.iter().any(|at| lines[*at].part == *zone);
+        let unfound = self.giving.unfound.iter();
+        let unfound = unfound.filter(|(zone, _)| !has_line(zone)).take(MOST_LINES);
+        let unfound = unfound.map(|(zone, why)| {
+            div()
+                .px(space::SM)
+                .py(px(4.0))
+                .child(
+                    div()
+                        .text_size(px(13.0))
+                        .line_height(px(18.0))
+                        .child(place(zone)),
+                )
+                .child(small(why.clone(), cx))
+        });
+        let unfound: Vec<Div> = unfound.collect();
         let body = div()
             .id("waits-lines")
             .flex()
@@ -378,6 +427,7 @@ impl ModelView {
             .max_h(px(most.clamp(LINE, TALLEST)))
             .overflow_y_scroll()
             .children(shown)
+            .children(unfound)
             .children(more)
             .child(after);
         let body = div()
@@ -408,20 +458,15 @@ impl ModelView {
 
     /// One part that is gone: its name, struck, what was set on it, and what gives it.
     fn lost_line(&self, at: usize, line: &Line, cx: &mut Context<Self>) -> Div {
-        let colors = palette(cx);
-        let small = |words: SharedString| {
-            div()
-                .text_size(px(11.5))
-                .line_height(px(15.0))
-                .text_color(colors.mute)
-                .child(words)
-        };
+        let mut unfound = self.giving.unfound.iter();
+        let why = unfound.find(|(zone, _)| *zone == line.part);
+        let why = why.map(|(_, why)| small(why.clone(), cx));
         let name = CutText::new(
             SharedString::from(format!("waits-name-{at}")),
             line.name.clone(),
         );
         let maybe = match &line.likely {
-            Likely::Several(names) => Some(small(format!("Maybe {names}").into())),
+            Likely::Several(names) => Some(small(format!("Maybe {names}").into(), cx)),
             Likely::One(_) | Likely::None => None,
         };
         let words = div()
@@ -435,8 +480,9 @@ impl ModelView {
                     .line_through()
                     .child(name),
             )
-            .child(small(line.settings.clone()))
-            .children(maybe);
+            .child(small(line.settings.clone(), cx))
+            .children(maybe)
+            .children(why);
         let give = match &line.likely {
             Likely::One(to) => {
                 let (from, given, pointed) = (line.part.clone(), to.clone(), to.clone());
@@ -474,7 +520,10 @@ impl ModelView {
             .py(px(4.0))
             .child(words)
             .children(give)
-            .child(div().flex_none().child(aim))
+            // Nothing else can be a zone.
+            .children(
+                (!matches!(line.part, Target::Zone { .. })).then(|| div().flex_none().child(aim)),
+            )
     }
 
     /// The model that is looked at, when it is not there any more and has variants.

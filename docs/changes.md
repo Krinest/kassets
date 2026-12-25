@@ -111,6 +111,7 @@ tint = "#3f6a8c"
 - **A zone with a step that is not understood is kept to the letter and changes nothing**: without that step, it
   would be another zone. So is one with a number that is not finite, without a step, with more than 1,000 steps
   or 20,000 places, with the name of a zone before it, or past the first 64.
+- In the window, a zone that gets another name stays where it is among the others, with all that is set on it.
 - A Kassets from before the zones does the same with all of them, and changes nothing else. So `version` is still 1.
 
 ### A tint

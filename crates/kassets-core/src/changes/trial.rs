@@ -179,6 +179,30 @@ impl Trial {
         self.in_one_step(|trial| trial.put_whole(zone, whole));
     }
 
+    /// Gives a zone another name, with all that is set on it. It stays where it is among those of its object.
+    /// The model has to be given its zones again after.
+    pub fn rename_zone(&mut self, zone: &Target, name: &str) {
+        let Target::Zone {
+            object,
+            zone: before,
+        } = zone
+        else {
+            return;
+        };
+        let whole = self.changes.whole(zone);
+        if whole.zone.is_none() || before == name {
+            return;
+        }
+        let renamed = Target::Zone {
+            object: object.clone(),
+            zone: name.to_owned(),
+        };
+        self.in_one_step(|trial| {
+            trial.put_whole(zone.clone(), Whole::default());
+            trial.put_whole(renamed, whole);
+        });
+    }
+
     /// Puts a new layer on some places, over those they have and under those of the more precise
     /// ones. It says nothing yet. None when the model has none of these places, or when one of them
     /// has as many layers as it can.
