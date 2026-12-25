@@ -32,8 +32,9 @@ use crate::window::variants::in_order;
 
 /// The letters of a name that the button shows. The whole of it is in its tooltip.
 const LETTERS: usize = 18;
-/// The width of the list, and the most of its height.
-const WIDTH: f32 = 280.0;
+/// The width of the list, which has room for `three-quarters` after the numbers, and the most of its
+/// height.
+const WIDTH: f32 = 310.0;
 const MOST: f32 = 320.0;
 
 /// Another view of the project has the name that is typed.
