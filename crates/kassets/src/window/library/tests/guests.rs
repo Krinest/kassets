@@ -190,6 +190,9 @@ fn two_variants_of_two_shapes_are_compared(cx: &mut TestAppContext) {
     let kept = variants(&file);
     let of_wide = kept.iter().find(|variant| variant.name == "Wide").unwrap();
 
+    // What was kept is said over the end of the bar, for a while.
+    bench.pass(5_000);
+    bench.settle();
     // Each one is made with its own settings.
     bench.compares("a.luau", &of_wide.file);
     bench.wait_for_guest(wide);
@@ -258,7 +261,9 @@ fn the_curtain_is_dragged_and_moved_by_the_keys(cx: &mut TestAppContext) {
     bench.settle();
     let dragged = bench.line_at();
     assert!(dragged < first - 0.02, "{dragged} after {first}");
-    // It has the keyboard since.
+    // By the keys, from what follows it.
+    bench.click("compare-way-curtain");
+    bench.press("shift-tab");
     bench.press("right");
     let pushed = bench.line_at();
     assert!(dragged < pushed && pushed < first, "{pushed}");
