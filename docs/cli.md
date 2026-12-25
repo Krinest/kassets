@@ -169,7 +169,7 @@ Says whether a model, or every model of a folder, can be used: the errors (it ca
 the warnings of each.
 
 A folder given is the opened folder, and `--folder` goes with a model only. Its models are those
-found under it, sorted by path, and the scripts that give one: those that call `ka.model`. A linked folder is not followed, a hidden
+found under it, sorted by path, and [the scripts that give one](scripts.md#the-files). A linked folder is not followed, a hidden
 one is not entered, and a link that leads out of the folder is left out.
 
 A model that fails never stops the others. In a folder, one that cannot be opened is an error of
@@ -209,6 +209,11 @@ error: chair.luau
 whatever the project is. Otherwise none is run: they are listed under `not run`, with the command that trusts
 the project, or why it cannot be, and the rest of the folder is judged as usual. They do not count as models and
 do not change the code.
+
+**The other scripts of a folder are its helpers.** They are not checked, and are named, on one line: the first five in
+text, all of them with `--json`. When one of them should be a model, its
+[text does not tell it](scripts.md#a-model-given-through-a-module). They do not count as models and do not change
+the code.
 
 In text, a model that is right has no line. Those with errors come first, as they are found, then
 those with warnings, then the count of the three. A folder of game assets holds many files that are
@@ -668,6 +673,7 @@ is too large for the model), `animation_only` (the file holds an animation and n
 | `unread_variants` | As for `inspect`: `file` (from the root of the project) and `message` |
 | `variants_without_model` | The variants whose model is missing from what was checked: `name`, `file` (from the root of the project) and `model` (from the opened folder) |
 | `scripts_not_run` | `null`, or the scripts of a project that is not trusted: `scripts` (from the opened folder), `project` (its root, a whole path) and `why` (it cannot be, or `null` when nobody said that it is) |
+| `helpers` | The scripts of the folder that were not checked, as their text gives no model: by path, from the opened folder. Empty for a model alone. `complete` does not count them |
 
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
 message names the variant, and `place` is the part. Those of a script also include `same_name`, `setting_unmet`

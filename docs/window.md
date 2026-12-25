@@ -217,9 +217,10 @@ is to know of the model.
 
 ## A model made by a script
 
-A `.luau` file that calls `ka.model` is a model as any other: in the list, in its tab, with its parts, its
-variants and the eye level. One that gives none is what another script uses, and is not listed. That is known
-from its text: nothing is run for it.
+A `.luau` file that [gives a model](scripts.md#the-files) is a model as any other: in the list, in its tab, with its
+parts, its variants and the eye level. One that gives none is what another script uses, and is not listed. That is
+known from its text, and from those of the scripts it asks for: nothing is run for it. When one of them is saved,
+comes or goes away, the list follows.
 
 **No script runs before one says so.** The first that is chosen asks it in the place of its picture, for the
 whole project: see [when it runs](scripts.md#when-it-runs). Until then a sign holds the place of the small
@@ -235,8 +236,8 @@ pictures.
   click on the place, `chair.luau:12`, opens the script there. With the text beside, the picture only says
   `This is the last model it gave`: [the rest is under the text](#where-it-is-wrong).
 - An error of a script is said at once, without the five seconds a file is given.
-- A script that does not call `ka.model` any more leaves the list once another model is looked at and it is
-  saved again, or the folder opened again.
+- A script that gives no model any more leaves the list. One that is looked at stays, until another model is looked
+  at and a script is saved again, or the folder opened again.
 
 ### Starting a script
 

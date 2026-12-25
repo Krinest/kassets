@@ -1,14 +1,15 @@
 //! Which files are scripts that give a model, told from their text alone: nothing is run. One that
-//! only serves others, as `caster.luau` may serve `chair.luau`, never calls `ka.model`. Their texts
-//! are read here too, to be shown.
+//! only serves others is a helper: it never calls `ka.model`, or does so for them and gives back a
+//! table. The rule is in `docs/scripts.md`. Their texts are read here too, to be shown.
 
 pub mod values;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::folder::read_at_most;
 use crate::{Folder, has_extension, project};
 
 /// As much as may be run: see `docs/closed-scripts.md`.
@@ -112,10 +113,7 @@ fn asked_for(text: &[u8]) -> Vec<String> {
             continue;
         }
         before = name;
-        let mut name = quoted(name).unwrap_or_default().to_owned();
-        if !name.ends_with(ENDING) {
-            name.push_str(ENDING);
-        }
+        let name = with_ending(quoted(name).unwrap_or_default());
         if !names.contains(&name) {
             names.push(name);
         }
@@ -124,6 +122,16 @@ fn asked_for(text: &[u8]) -> Vec<String> {
         }
     }
     names
+}
+
+/// The path of another script, as `require` completes it.
+fn with_ending(written: &str) -> String {
+    let ending = if written.ends_with(ENDING) {
+        ""
+    } else {
+        ENDING
+    };
+    format!("{written}{ending}")
 }
 
 /// What is between the quotes of a word that is a plain text.
@@ -154,13 +162,297 @@ fn write_new_while(path: &Path, text: &[u8], meanwhile: impl FnOnce()) -> io::Re
     placed.map(drop).map_err(|error| error.error)
 }
 
-/// Whether a file of the folder is a script that calls `ka.model`. It is read, so it is for the
-/// background.
+/// Whether a file of the folder is a script that gives a model. It is read, with those it may have the
+/// model from, so it is for the background. For many files, one [`Reader`] reads each script once.
 pub fn gives_model(folder: &Folder, path: &Path) -> bool {
-    is_script(path)
-        && folder
-            .read(path, MOST_BYTES)
-            .is_ok_and(|text| calls_model(&text))
+    Reader::default().gives_model(folder, path)
+}
+
+/// Tells which scripts of a folder give a model, and keeps what their texts said: thousands may use the
+/// same module, and each reading is a question to the disk.
+#[derive(Debug, Default)]
+pub struct Reader(HashMap<PathBuf, Option<Arc<Said>>>);
+
+/// What the text of a script says of the model it may give.
+#[derive(Debug)]
+struct Said {
+    /// It calls `ka.model`.
+    calls: bool,
+    /// The whole paths of the scripts it asks for. They may not be there.
+    asks: Vec<PathBuf>,
+    end: End,
+    is_link: bool,
+}
+
+/// What a script gives back.
+#[derive(Debug)]
+enum End {
+    /// What `ka.model` gives, and nothing else.
+    Model,
+    /// A table that it made itself.
+    Table,
+    /// What a call to something of another script gives. `is_make` when it is the `:make` that every
+    /// model has.
+    Call {
+        of: PathBuf,
+        is_make: bool,
+    },
+    Unknown,
+}
+
+impl Reader {
+    /// The same as [`gives_model`].
+    pub fn gives_model(&mut self, folder: &Folder, path: &Path) -> bool {
+        if !is_script(path) {
+            return false;
+        }
+        let Some(said) = self.said(folder, path) else {
+            return false;
+        };
+        match &said.end {
+            End::Table => false,
+            // In doubt it is one: a model too many is seen, one that is left out is not.
+            _ if said.calls => true,
+            End::Call { of, is_make } => {
+                // What the `:make` of a model gives is a part.
+                let is_part = *is_make && self.has_model_of_another(folder, of);
+                !is_part && self.makes_models(folder, of)
+            }
+            _ => false,
+        }
+    }
+
+    /// Forgets the others than these, which are read again when they are asked for. So is one behind
+    /// a link: nothing tells that it changed.
+    pub fn keep(&mut self, is_kept: impl Fn(&Path) -> bool) {
+        self.0
+            .retain(|path, said| is_kept(path) && said.as_ref().is_none_or(|said| !said.is_link));
+    }
+
+    /// Whether a script ends with a call that may have given it a model.
+    fn has_model_of_another(&mut self, folder: &Folder, path: &Path) -> bool {
+        let said = self.said(folder, path);
+        said.is_some_and(|said| matches!(said.end, End::Call { is_make: false, .. }))
+    }
+
+    /// Whether something of a script may make a model for another: it calls `ka.model`, or one of those
+    /// it asks for does. One that gives a model back has nothing else to give.
+    fn makes_models(&mut self, folder: &Folder, first: &Path) -> bool {
+        let mut seen = HashSet::new();
+        let mut next = vec![first.to_owned()];
+        while let Some(path) = next.pop() {
+            // One that asks for more does not run.
+            if seen.len() == MOST_SCRIPTS {
+                break;
+            }
+            if seen.contains(&path) {
+                continue;
+            }
+            if let Some(said) = self.said(folder, &path)
+                && !matches!(said.end, End::Model)
+            {
+                if said.calls {
+                    return true;
+                }
+                next.extend(said.asks.iter().cloned());
+            }
+            seen.insert(path);
+        }
+        false
+    }
+
+    /// None for a script that cannot be read, or that is not in the folder.
+    fn said(&mut self, folder: &Folder, path: &Path) -> Option<Arc<Said>> {
+        if let Some(said) = self.0.get(path) {
+            return said.clone();
+        }
+        let said = Said::read(folder, path).map(Arc::new);
+        self.0.insert(path.to_owned(), said.clone());
+        said
+    }
+}
+
+impl Said {
+    fn read(folder: &Folder, path: &Path) -> Option<Self> {
+        let real = folder.locate(path).ok()?;
+        let text = read_at_most(&real, MOST_BYTES).ok()?;
+        let from = real.parent().unwrap_or(&real);
+        // By their names alone: the disk is asked once for a module, and not by each that uses it.
+        let whole = |name: &str| folder.whole(from, name);
+        let end = match Value::given_back(&Vec::from_iter(Words(&text))) {
+            Value::Model => End::Model,
+            Value::Table => End::Table,
+            Value::Of {
+                script,
+                is_called: true,
+                is_make,
+            } => match whole(&with_ending(script)) {
+                Some(of) => End::Call { of, is_make },
+                None => End::Unknown,
+            },
+            _ => End::Unknown,
+        };
+        let asks = asked_for(&text).into_iter();
+        Some(Self {
+            calls: calls_model(&text),
+            asks: asks.filter_map(|name| whole(&name)).collect(),
+            end,
+            is_link: real != path,
+        })
+    }
+}
+
+/// What the words of an expression give, as far as they tell it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Value<'a> {
+    /// What `ka.model` gives.
+    Model,
+    /// A table that is written there.
+    Table,
+    /// What another script gives, by the name it is asked for, or something in it.
+    Of {
+        script: &'a str,
+        /// It was called, or something in it was: this is what that gave.
+        is_called: bool,
+        /// That was its `:make`.
+        is_make: bool,
+    },
+    Unknown,
+}
+
+impl<'a> Value<'a> {
+    /// What a script gives back. Its blocks are not told apart: a name that is used twice is what it is
+    /// in both, or is not known.
+    fn given_back(words: &[&'a [u8]]) -> Self {
+        let mut names: HashMap<&'a [u8], Self> = HashMap::new();
+        // What follows the last `return` that is in no bracket: the one of the script, when it has one.
+        let mut given = &words[words.len()..];
+        let mut depth = 0;
+        let mut before: &[u8] = b"";
+        for (at, word) in words.iter().copied().enumerate() {
+            if depth == 0 && word == b"return" {
+                given = &words[at + 1..];
+            } else if depth == 0
+                && let Some(value) = put_in_name(before, &words[at..])
+            {
+                let value = match before {
+                    // The one of `local a, b = 1, 2` is further.
+                    b"," => Self::Unknown,
+                    _ => Self::of(value, &names).0,
+                };
+                let known = names.entry(word).or_insert(value);
+                *known = known.or(value);
+            }
+            depth = depth_after(depth, word);
+            before = word;
+        }
+        match Self::of(given, &names) {
+            // What follows `::` is only its type.
+            (value, [] | [b";"] | [b":", b":", ..]) => value,
+            // There is more to it, or that `return` was the one of a function.
+            _ => Self::Unknown,
+        }
+    }
+
+    /// What the expression that begins these words gives, and the words after it.
+    fn of<'w>(words: &'w [&'a [u8]], names: &HashMap<&'a [u8], Self>) -> (Self, &'w [&'a [u8]]) {
+        let (mut value, mut rest) = match words {
+            [b"ka", b".", b"model", call @ ..] if matches!(call, [b"(" | b"{", ..]) => {
+                (Self::Model, after_brackets(call))
+            }
+            [b"{", ..] => (Self::Table, after_brackets(words)),
+            [b"require", b"(", name, b")", rest @ ..] | [b"require", name, rest @ ..] => {
+                let of = |script| Self::Of {
+                    script,
+                    is_called: false,
+                    is_make: false,
+                };
+                (quoted(name).map_or(Self::Unknown, of), rest)
+            }
+            [name, rest @ ..] => (names.get(name).copied().unwrap_or(Self::Unknown), rest),
+            [] => (Self::Unknown, words),
+        };
+        // What is taken in it, and what is called, one after the other.
+        loop {
+            let (calls, makes, after) = match rest {
+                [b":", b":", ..] | [b".", b".", ..] => break,
+                [b".", _, after @ ..] => (false, false, after),
+                [b":", method, after @ ..] => (false, *method == b"make", after),
+                [b"[", ..] => (false, false, after_brackets(rest)),
+                [b"(" | b"{", ..] => (true, false, after_brackets(rest)),
+                [[b'"' | b'\'' | b'[', ..], after @ ..] => (true, false, after),
+                _ => break,
+            };
+            rest = after;
+            value = match value {
+                Self::Of {
+                    script,
+                    is_called,
+                    is_make,
+                } => Self::Of {
+                    script,
+                    is_called: is_called || calls,
+                    is_make: is_make || (makes && !is_called),
+                },
+                _ => Self::Unknown,
+            };
+        }
+        (value, rest)
+    }
+
+    /// What a name is that is given two values. What another script gave comes first: in doubt, it is a
+    /// model.
+    fn or(self, other: Self) -> Self {
+        match (self, other) {
+            (one, other) if one == other => one,
+            (
+                Self::Of {
+                    is_called: true, ..
+                },
+                _,
+            ) => self,
+            (_, Self::Of { .. }) => other,
+            (Self::Of { .. }, _) => self,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// The words after the `=` when the first one is a name that is given a value there.
+fn put_in_name<'w, 'a>(before: &[u8], words: &'w [&'a [u8]]) -> Option<&'w [&'a [u8]]> {
+    match words {
+        // A field, or a comparison.
+        _ if before == b"." => None,
+        [_, b"=", b"=", ..] => None,
+        [_, b"=", value @ ..] => Some(value),
+        [_, b":", kind @ ..] if before == b"local" => {
+            let ends = |word: &&[u8]| matches!(*word, b"=" | b"local" | b"return" | b"function");
+            let at = kind.iter().position(ends)?;
+            (kind[at] == b"=").then(|| &kind[at + 1..])
+        }
+        _ => None,
+    }
+}
+
+/// What follows the bracket that begins these words, once it is closed.
+fn after_brackets<'w, 'a>(words: &'w [&'a [u8]]) -> &'w [&'a [u8]] {
+    let mut depth = 0;
+    for (at, word) in words.iter().enumerate() {
+        depth = depth_after(depth, word);
+        if depth == 0 {
+            return &words[at + 1..];
+        }
+    }
+    &[]
+}
+
+/// In how many brackets one is after a word.
+fn depth_after(depth: usize, word: &[u8]) -> usize {
+    match word {
+        b"(" | b"[" | b"{" => depth + 1,
+        b")" | b"]" | b"}" => depth.saturating_sub(1),
+        _ => depth,
+    }
 }
 
 /// Whether `ka.model` is called in a text of Luau, out of its comments and its texts.
@@ -555,6 +847,49 @@ mod tests {
                 ("stool.luau", stool),
             ];
             assert_eq!(told(&files), ["chair.luau", "stool.luau"], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_module_is_read_once_for_those_that_use_it() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = Folder::open(home.path()).unwrap();
+        let common = folder.root().join("common.luau");
+        fs::write(&common, COMMON).unwrap();
+        let mut reader = Reader::default();
+        let stool = |rank: usize| {
+            let path = folder.root().join(format!("stool{rank}.luau"));
+            fs::write(&path, "return require('./common').model(f)").unwrap();
+            path
+        };
+        assert!(reader.gives_model(&folder, &stool(0)));
+        fs::remove_file(&common).unwrap();
+        assert!(reader.gives_model(&folder, &stool(1)));
+        reader.keep(|path| path != common);
+        assert!(!reader.gives_model(&folder, &stool(2)));
+        // One that was kept has its module told again.
+        assert!(!reader.gives_model(&folder, &stool(0)));
+    }
+
+    /// Whatever a text holds, it is gone through a few times, and not once for each of its words.
+    #[test]
+    fn a_long_text_is_told_at_once() {
+        for piece in [
+            "return ",
+            "local a: ",
+            "a = ",
+            "a = (",
+            "a = (]",
+            "a = b.c",
+            "a: b = ",
+            "a = {}\n",
+            "(((",
+        ] {
+            let text = piece.repeat((1 << 20) / piece.len());
+            let words = Vec::from_iter(Words(text.as_bytes()));
+            let start = std::time::Instant::now();
+            Value::given_back(&words);
+            assert!(start.elapsed().as_secs() < 5, "{piece:?}");
         }
     }
 
