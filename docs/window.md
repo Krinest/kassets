@@ -2,6 +2,10 @@
 
 ## The models
 
+A model is a script. The list, the grid, `All`, the categories, the counts and the favourites are about
+the scripts of the folder that [give one](scripts.md#the-files), whether they may run or not. The files that
+no script made are apart, in [`Files`](#the-files). In a folder without a script, the files are the models.
+
 | | Mouse | Keys |
 |---|---|---|
 | Open a folder | The name of the folder | Ctrl O |
@@ -26,8 +30,20 @@ ready in time are seen on the way, and the others are given up.
 With several chosen, the picture is the one of the model the keys are on, and that one is opened by
 Enter. The others stay chosen meanwhile.
 
-A file that a script exported is not in the list, nor in a category, nor found by a search: it is [under
-its script](#exporting-a-script).
+When a folder opens, the model that was looked at last is shown again, or that file.
+
+A file that a script exported is not in the list, nor in `Files`, nor in a category, nor found by a search: it is
+[under its script](#exporting-a-script).
+
+## The files
+
+`Files` is under the categories, with how many there are, when a folder has scripts and files that none of them
+made. They are looked at, changed and kept as [variants](#keeping-it-as-a-variant) there as models are, and
+their format is said in the list. They are by name, not by category, and a category that holds nothing else is not in the
+column.
+
+The first script of a folder puts them there at once, and the last one that goes brings them back in the list. What is
+looked at stays so: the list goes where it is. The rules of `kassets.toml` do not change by it.
 
 ## The categories
 
@@ -56,7 +72,7 @@ something of the category: its models go back to the category their folder gives
 
 The counts follow the search, and a category where nothing is found is not in the column meanwhile,
 unless it is the chosen one. When the words are only found elsewhere, `Everywhere` goes to `All`. The
-models found there say their category.
+models found there say their category. `Files` says how many are found there, and goes there.
 
 A file that holds only an animation, or no shape, is no model: it is in `Animations`, under the
 categories, and is not counted elsewhere. It goes there once it is looked at, which the small
@@ -82,7 +98,7 @@ They are personal: nothing is written in the opened folder. Each change is writt
 the [state of the folder](design.md#where-things-are-kept). So two windows on one folder do not undo
 what the other did, but each only sees it once it opens the folder again. A favourite whose model is
 not in the folder, or is now the export of a script, is neither shown nor counted, and is one again when
-the model is back.
+the model is back. So is a file that is in [`Files`](#the-files), which keeps its star.
 
 ## The variants in the library
 
@@ -151,7 +167,8 @@ A variant is found by its name, after the models: one word at least is in its ow
 the one of its model, which is then said under it.
 
 What is typed chooses nothing: the picture stays, even of a model that is no longer in the list. When
-nothing is found, each word is offered alone, with how many models it finds.
+nothing is found, each word is offered alone, with how many models it finds. The models are looked at
+first: what is only found among the files is said by [`Files`](#the-files), in the column and under the words.
 
 With several chosen, those that are not found are not chosen any more, even once they are in the list
 again. When the one that was shown is among them, the first of the others is shown. It is the same
@@ -474,6 +491,7 @@ or a texture it uses, that is saved again has a new small picture; the one befor
   if it comes back.
   Its category is not changed meanwhile.
 - With several chosen, those that are taken away are not chosen any more.
+- The first script of a folder puts its files [apart](#the-files), and the last one that goes brings them back.
 - A category comes with its first model and goes with its last one. The one that is looked at stays so
   as long as it has a model.
 - A file that is renamed is one that leaves and another that comes: a category given to the model by
@@ -1088,8 +1106,8 @@ measures both when they are beside each other, the first one alone under the cur
 beside them. The curtain cuts the picture and moves nothing.
 
 The list has the variants of the model first, then the last models that were looked at, then those of
-the list, sixty lines in all: two models, or two variants, chosen in the library reach the others. A
-model that is not as it was kept can be compared with itself as it is kept.
+the list, sixty lines in all: two models, or two variants, chosen in the library reach the others. The files that
+are [apart](#the-files) come after all the models, and each says that it is one. A model that is not as it was kept can be compared with itself as it is kept.
 
 A script gives the guest a model of its own, with the settings of its variant, made in the background
 after what is looked at. It wears what it wore when it was chosen: what is tried since is seen on the

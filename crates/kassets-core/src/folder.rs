@@ -263,6 +263,14 @@ impl Folder {
         Files::all_of(self.models_and_scripts_as_read())
     }
 
+    /// Whether one of them is a script. It stops at the first one it finds.
+    pub fn has_script(&self) -> bool {
+        self.steps(&self.root).any(|step| {
+            let mut files = step.listing.files.iter();
+            files.any(|file| scripts::gives_model(self, file) && !self.leaves_out(file))
+        })
+    }
+
     /// Every texture under the folder, in the same way. No picture is opened.
     pub fn textures(&self) -> Files {
         Files::all_of(self.textures_as_read())

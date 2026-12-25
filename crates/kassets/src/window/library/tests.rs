@@ -358,6 +358,7 @@ impl Bench {
         let (say, news) = async_channel::unbounded();
         say.try_send(News::Opened(Folder::open(&folder).unwrap(), None))
             .unwrap();
+        say.try_send(News::Scripted(false)).unwrap();
         let path = folder.clone();
         self.library
             .update(&mut self.cx, |library, cx| library.follow(path, news, cx));

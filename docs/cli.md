@@ -205,14 +205,17 @@ and `--json` lists each.
 
 Lists the models of a folder, the current one or `--folder <path>`, that have every word, in any
 order, in their name or in the folders they are in. No model is opened and nothing is written. The
-folder is listed as `validate` lists it, without the scripts.
+folder is listed as `validate` lists it.
+
+The models are the scripts that [give one](scripts.md#the-files). The files come after them, and `--json` gives
+them apart. In a folder without a script, the files are the models.
 
 Accents and case do not matter. `ß`, `œ`, `ø` and the other Latin letters that hold no accent are
 typed as `ss`, `oe`, `o`, or as they are. What separates words in a name (a space, `_`, `-`, `.` and
 the other ASCII punctuation) does not have to be typed. A word of the command is split at spaces and
 `/`. Words mistyped are not found.
 
-The best come first: the whole name (with its extension or without), then its start, then the start
+The best come first, among the models then among the files: the whole name (with its extension or without), then its start, then the start
 of a word in it (after a separator, a capital or between letters and digits), then inside it, then
 the folders. With several words, the worst found counts first. Ties go by path.
 
@@ -655,7 +658,8 @@ asked.
 
 | Field | |
 |---|---|
-| `models` | The paths found, from the folder searched, the best first |
+| `models` | The paths of the models found, from the folder searched, the best first. They are scripts, or files in a folder that has no script |
+| `files` | The same for the files, in a folder that has scripts |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
 
 ### `categories`

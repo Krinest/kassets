@@ -77,8 +77,11 @@ kassets/variants/meeting-room-4k2p.toml   as today
 kassets/exports/chair-9d1c.toml           what chair.glb was made from
 ```
 
-**A script is anywhere in the project**, beside the other models. Its folder gives its category, as for a
-file. Its name is the one of the file.
+**A script is anywhere in the project.** Its folder gives its category. Its name is the one of the file.
+
+**The model is the script.** A file is what a script exported, or something that lies there: in a project that
+has a script, those that none made are apart, in [`Files`](window.md#the-files). Without a script, the files are the
+models.
 
 - **It is a model when its text calls `ka.model`**, outside of comments and strings. Other `.luau` files
   are helpers: they are used by scripts, and are not listed. The text is read, in the background, 1 MiB at

@@ -66,6 +66,7 @@ fn every_word_is_found_in_the_name_or_the_folders() {
         "version": 1,
         "error": null,
         "models": ["OfficeChair_02.fbx", "props/office/chair.glb"],
+        "files": [],
         "complete": true,
     });
     assert_eq!(document(&output), expected);

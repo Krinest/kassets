@@ -48,6 +48,17 @@ impl Bench {
         })
     }
 
+    /// Those of the files that are apart from the scripts. The list is about the models after it.
+    fn files(&mut self) -> Vec<&'static str> {
+        if !self.sees("column-files") {
+            return Vec::new();
+        }
+        self.click("column-files");
+        let formats = self.formats();
+        self.click("column-all");
+        formats
+    }
+
     /// Something is done to the records of the project, and the watch says it.
     fn records_change(&mut self) {
         self.changed(&told(&[]));
@@ -118,27 +129,35 @@ fn an_export_without_its_record_is_a_file(cx: &mut TestAppContext) {
     let text = fs::read(&record).unwrap();
     fs::remove_file(&record).unwrap();
     bench.records_change();
-    assert_eq!(bench.formats(), ["GLB", "LUAU"]);
-    assert_eq!(bench.categories(), [("Opened".to_owned(), 2)]);
+    assert_eq!(
+        (bench.formats(), bench.files()),
+        (vec!["LUAU"], vec!["GLB"])
+    );
+    assert_eq!(bench.categories(), [("Opened".to_owned(), 1)]);
     bench.press("ctrl-f");
     bench.write("glb");
-    assert_eq!(bench.formats(), ["GLB"]);
+    assert!(bench.formats().is_empty());
+    assert_eq!(bench.files(), ["GLB"]);
+    bench.press("ctrl-f");
     bench.press("escape");
     bench.press("escape");
 
     // And the other way round.
     fs::write(&record, &text).unwrap();
     bench.records_change();
-    assert_eq!(bench.formats(), ["LUAU"]);
+    assert_eq!((bench.formats(), bench.files()), (vec!["LUAU"], vec![]));
 
     // Two records say it is theirs: nobody knows whose it is.
     let other = record.with_file_name("from-a-branch.toml");
     fs::write(&other, &text).unwrap();
     bench.records_change();
-    assert_eq!(bench.formats(), ["GLB", "LUAU"]);
+    assert_eq!(
+        (bench.formats(), bench.files()),
+        (vec!["LUAU"], vec!["GLB"])
+    );
     fs::remove_file(&other).unwrap();
     bench.records_change();
-    assert_eq!(bench.formats(), ["LUAU"]);
+    assert_eq!((bench.formats(), bench.files()), (vec!["LUAU"], vec![]));
 }
 
 #[gpui_kit::test]
@@ -149,11 +168,11 @@ fn an_export_that_was_changed_by_hand_is_a_file(cx: &mut TestAppContext) {
     // Of the same size.
     let mut other = was.clone();
     *other.last_mut().unwrap() ^= 1;
-    for (bytes, formats) in [(&other, vec!["GLB", "LUAU"]), (&was, vec!["LUAU"])] {
+    for (bytes, files) in [(&other, vec!["GLB"]), (&was, vec![])] {
         fs::write(&file, bytes).unwrap();
         bench.changed(&super::again::saved(&file));
         bench.settle();
-        assert_eq!(bench.formats(), formats);
+        assert_eq!((bench.formats(), bench.files()), (vec!["LUAU"], files));
     }
 }
 
@@ -174,12 +193,16 @@ fn an_export_whose_script_is_not_there_is_a_file(cx: &mut TestAppContext) {
     fs::remove_file(&script).unwrap();
     bench.changed(&super::again::left(&script));
     bench.wait_for_the_absent();
-    assert_eq!(bench.formats(), ["GLB", "LUAU"]);
-    assert_eq!(bench.names(), ["stool", "zinc"]);
+    assert_eq!(
+        (bench.formats(), bench.files()),
+        (vec!["LUAU"], vec!["GLB"])
+    );
+    assert_eq!(bench.names(), ["zinc"]);
     fs::write(&script, a_box("1")).unwrap();
     bench.changed(&super::again::came(&script));
     bench.settle();
     assert_eq!(bench.formats(), ["LUAU", "LUAU"]);
+    assert!(bench.files().is_empty());
 }
 
 /// Nothing else would show them: the scripts lead to nothing yet.
@@ -190,7 +213,10 @@ fn exports_are_files_as_long_as_no_script_runs(cx: &mut TestAppContext) {
     let list = bench.home.path().join("state/kassets/trusted.toml");
     fs::remove_file(list).unwrap();
     let mut bench = bench.starts_again(&folder, cx);
-    assert_eq!(bench.formats(), ["GLB", "LUAU"]);
+    assert_eq!(
+        (bench.formats(), bench.files()),
+        (vec!["LUAU"], vec!["GLB"])
+    );
     bench.click(&model(&folder.join("stool.luau")));
     bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
@@ -199,7 +225,7 @@ fn exports_are_files_as_long_as_no_script_runs(cx: &mut TestAppContext) {
         bench.told().is_none() && bench.shown().is_some()
     });
     bench.settle();
-    assert_eq!(bench.formats(), ["LUAU"]);
+    assert_eq!((bench.formats(), bench.files()), (vec!["LUAU"], vec![]));
 }
 
 #[gpui_kit::test]
@@ -211,10 +237,14 @@ fn what_is_done_with_a_file_stays_when_it_is_an_export(cx: &mut TestAppContext) 
     fs::remove_file(&record).unwrap();
     bench.records_change();
 
-    // It is a favourite, and is looked at in its tab.
+    // It has a star, and is looked at in its tab.
+    bench.click("column-files");
     bench.click(&model(&file));
     bench.press("f");
-    assert_eq!(bench.favourites(), Some(1));
+    let has_star = |bench: &Bench, file: &Path| {
+        bench.read(|library| library.rows.find(file).unwrap().is_favourite)
+    };
+    assert!(has_star(&bench, &file));
     bench.press("enter");
     assert_eq!(bench.tabs(), (vec!["stool".to_owned()], 1));
     fs::write(&record, &text).unwrap();
@@ -223,28 +253,35 @@ fn what_is_done_with_a_file_stays_when_it_is_an_export(cx: &mut TestAppContext) 
     assert_eq!(bench.tabs(), (vec!["stool".to_owned()], 1));
     assert_eq!(bench.label("line-name"), "stool");
     assert!(!bench.sees("line-lost") && !bench.sees("category") && !bench.sees("favourite"));
+    // The files have nothing any more: the list is about the models again.
     bench.press("ctrl-tab");
-    assert_eq!((bench.formats(), bench.favourites()), (vec!["LUAU"], None));
+    assert_eq!((bench.formats(), bench.files()), (vec!["LUAU"], vec![]));
 
     // It was chosen: the picture stays until something else is.
     assert_eq!(bench.chosen(), Some(file.clone()));
     let script = folder.join("stool.luau");
-    bench.press("down");
+    bench.click(&model(&script));
     assert_eq!(bench.chosen(), Some(script.clone()));
 
-    // A favourite again with its file, and no longer chosen among several with its record.
+    // Its star is there again with its file, and it is no longer chosen among several with its record.
     fs::remove_file(&record).unwrap();
-    bench.records_change();
+    let lamp = folder.join("lamp.glb");
+    fs::write(&lamp, "not a model").unwrap();
+    bench.changed(&told(&[&lamp]));
+    bench.settle();
     assert_eq!(
-        (bench.formats(), bench.favourites()),
-        (vec!["GLB", "LUAU"], Some(1))
+        (bench.formats(), bench.files()),
+        (vec!["LUAU"], vec!["GLB", "GLB"])
     );
+    assert!(has_star(&bench, &file));
+    bench.click("column-files");
+    bench.click(&model(&lamp));
     bench.press("ctrl-a");
     assert_eq!(bench.read(|library| library.rows.count_chosen()), 2);
     fs::write(&record, &text).unwrap();
     bench.records_change();
     assert_eq!(bench.read(|library| library.rows.count_chosen()), 1);
-    assert_eq!(bench.chosen(), Some(script.clone()));
+    assert_eq!(bench.chosen(), Some(lamp));
 
     // One that was looked at last gives its place to its script at the next start.
     fs::remove_file(&record).unwrap();
@@ -254,6 +291,7 @@ fn what_is_done_with_a_file_stays_when_it_is_an_export(cx: &mut TestAppContext) 
     fs::write(&record, &text).unwrap();
     let bench = bench.starts_again(&folder, cx);
     assert_eq!(bench.chosen(), Some(script));
+    assert_eq!(bench.formats(), ["LUAU"]);
 }
 
 #[gpui_kit::test]
