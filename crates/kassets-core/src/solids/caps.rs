@@ -31,8 +31,18 @@ pub(super) fn area(ring: &[DVec3], middle: DVec3) -> DVec3 {
     pairs.map(|(&p, &q)| (p - middle).cross(q - middle)).sum()
 }
 
-pub(super) fn close(ring: &[DVec3]) -> Result<End, Refusal> {
-    // The points that are apart, by their place in the ring.
+/// What is around the hole that a ring leaves.
+pub(super) struct Rim {
+    /// The points that are apart, by their place in the ring.
+    apart: Vec<u32>,
+    points: Vec<DVec3>,
+    centre: DVec3,
+    /// As [`area`] gives it.
+    area: DVec3,
+}
+
+/// None when a ring is closed by itself: a point, or an edge.
+pub(super) fn rim(ring: &[DVec3]) -> Option<Rim> {
     let mut apart: Vec<u32> = Vec::with_capacity(ring.len());
     for (index, &at) in ring.iter().enumerate() {
         let is_new = |&last: &u32| ring[last as usize].distance(at) >= NEAR;
@@ -44,15 +54,30 @@ pub(super) fn close(ring: &[DVec3]) -> Result<End, Refusal> {
         apart.pop();
     }
     if apart.len() < 3 {
-        return Ok(End::Open);
+        return None;
     }
     let points: Vec<DVec3> = apart.iter().map(|&index| ring[index as usize]).collect();
     let centre = middle(points.iter().copied());
-    let normal = area(&points, centre);
-    if normal.length() < NEAR * NEAR {
+    let area = area(&points, centre);
+    (area.length() >= NEAR * NEAR).then_some(Rim {
+        apart,
+        points,
+        centre,
+        area,
+    })
+}
+
+pub(super) fn close(ring: &[DVec3]) -> Result<End, Refusal> {
+    let Some(rim) = rim(ring) else {
         return Ok(End::Open);
-    }
-    let normal = normal.normalize();
+    };
+    let Rim {
+        apart,
+        points,
+        centre,
+        area,
+    } = rim;
+    let normal = area.normalize();
     let across = normal.any_orthonormal_vector();
     let up = normal.cross(across);
     let flat = |p: &DVec3| DVec2::new((*p - centre).dot(across), (*p - centre).dot(up));
