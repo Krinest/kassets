@@ -909,7 +909,7 @@ fn another_writing_has_another_version() {
     assert_eq!(pictures.len(), 1);
     let hash = hash_of(&[fs::read(path).unwrap(), fs::read(&pictures[0]).unwrap()].concat());
     assert!(
-        (MADE_BY, hash) == (3, 0),
+        (MADE_BY, hash) == (3, 0x4896_dbdc_e121_26a7),
         "of an FBX, it is now ({MADE_BY}, {hash:#018x})"
     );
 }
