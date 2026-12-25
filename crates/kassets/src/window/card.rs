@@ -135,10 +135,11 @@ impl Card {
 
     /// Sends a model and what is beside it, or the one of them that is not there, unless one is
     /// still on its way: only one is at a time. `before` is freed first. The view is told of the
-    /// end by [`ModelView::sent`].
+    /// end by [`ModelView::sent`]. `is_held` is for one that a hand is changing: see
+    /// [`Self::hold`].
     pub fn send(
         &mut self,
-        ready: Ready,
+        (ready, is_held): (Ready, bool),
         light: Light,
         beside: Option<Beside>,
         before: Vec<Scene>,
@@ -177,6 +178,7 @@ impl Card {
             let still_wanted = || still_wanted.load(Ordering::Relaxed);
             let scene = match is_there {
                 true => None,
+                false if is_held => uploader.upload_held((*ready).as_ref(), light, &still_wanted),
                 false => uploader.upload((*ready).as_ref(), light, &still_wanted),
             };
             let is_shown = is_there || matches!(scene, Some(Ok(_)));
@@ -285,6 +287,23 @@ impl Card {
         let others = &self.scenes[..self.scenes.len().saturating_sub(1)];
         let memory = others.iter().map(|(_, scene)| scene.memory);
         (others.len(), memory.sum())
+    }
+
+    /// A hand is changing the settings of this model, or was: its exact light and its masks come once
+    /// it rests.
+    pub fn hold(&mut self, id: u64, is_held: bool) {
+        let scene = self.scenes.iter_mut().find(|(there, _)| *there == id);
+        if scene.is_some_and(|(_, scene)| scene.hold(is_held)) {
+            self.worn = None;
+            self.drawn = None;
+        }
+    }
+
+    /// Whether a model has the exact light, and whether its masks were looked for.
+    #[cfg(test)]
+    pub fn rests(&self, id: u64) -> Option<[bool; 2]> {
+        let (_, scene) = self.scenes.iter().find(|(there, _)| *there == id)?;
+        Some([scene.has_exact_light(), scene.has_masks()])
     }
 
     /// Puts the changes on a model that is there, unless it has them. Nothing of the model is sent.

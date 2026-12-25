@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::io::Write;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use std::{io, thread};
@@ -93,12 +94,12 @@ fn prepared(side: u32) -> Prepared {
     let home = tempfile::tempdir().unwrap();
     let folder = Folder::open(home.path()).unwrap();
     let mut prepared = Prepared::new(&folder, &Model::default(), &Limits::default());
-    prepared.pictures.push(Pixels {
+    prepared.pictures.push(Arc::new(Pixels {
         width: side,
         height: side,
         kind: Kind::Color,
         levels: vec![noise(side as usize * side as usize * 4)],
-    });
+    }));
     prepared
 }
 

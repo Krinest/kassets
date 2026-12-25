@@ -747,9 +747,9 @@ wrote](https://code.blender.org/2013/08/fbx-binary-file-format-specification/), 
   `ShininessExponent`, as its exporter does; metal has none. Engines read it each in their own way, if at
   all.
 
-**The tree of the parts and their shapes are there**: `kassets_core::fbx::write` takes a whole model. The
-corners at the same place are one, the normals and the places on the picture are written, the materials are not,
-which it says. The numbers of the objects are counted and the date is always the same: a model gives the same
+**The tree of the parts, their shapes and their materials are there**: `kassets_core::fbx::write` takes a whole
+model. The corners at the same place are one, the normals and the places on the picture are written, the pictures
+are not, which it says. The numbers of the objects are counted and the date is always the same: a model gives the same
 bytes each time.
 
 - **A place is a move, a turn and a size** (`Lcl Translation` in centimetres, `Lcl Rotation` in degrees around
@@ -761,6 +761,19 @@ bytes each time.
   finds a part by its name alone finds one of the two.
 - **A file of Kassets is read as it declares**: in that of another tool, the axes and the unit are guessed from
   the parts at the root.
+- **Materials are linked to the parts, never to a shape**: each part that uses a mesh has all the materials of that
+  mesh, in the same order, and each polygon says which of them it wears. Two surfaces of a mesh with the same
+  material are one when they are read back. One that nothing uses is written too, as in a GLB.
+- **A surface without a material** has none when the rest of its mesh has none either. Beside others, it would take
+  the first of them: it is given a neutral one, `no material`, and the export says so.
+- **The values are where Blender puts them**: the roughness in `Shininess`, as `((1 - roughness) × 10)²`, the metal in
+  `ReflectionFactor`, the opacity in `TransparencyFactor` and `Opacity`, a light stronger than 1 in `EmissiveFactor`.
+  Of the two importers of Blender 5.3, the older one reads them all. The newer one reads neither the metal nor the
+  opacity of a file that Blender did not write.
+- **What a Phong has no place for is in properties of Kassets**, as those a user adds: `KassetsTransparency` (`opaque`,
+  `cutout`, `blend`), `KassetsCutoff`, `KassetsTransmission`, `KassetsDoubleSided`. Kassets reads the same material
+  again. Another tool does not know them, so the export says which material is cut out, lets light through or is
+  seen from both sides.
 - **1,000 parts inside each other at most**, as when it is read.
 
 In order: one box; the tree; the materials; the pictures. Each step is read back by Kassets, then once by
@@ -775,23 +788,27 @@ making of the shapes: in the tests of the CI, which are little optimised, the se
 triangles, made then warped), and the star 4 ms. The whole chair takes 80 ms there: 32 in its two scripts, and
 48 in the shapes, with the functions that `:warp` calls.
 
-**Most of the time is after the shapes.** One width of the chair, in the same tests: 580 ms until the model can be
-sent to the card, of which 39 in the scripts, 55 in the shapes, and 490 to prepare the model, textures included.
-In `Light`: 330 ms, of which 16, 12 and 300. From the move of the hand to the picture there are 2.3 s, as the CI draws
-with its processor: 1.8 of them are for the sending and the drawing. A memory of shapes would then save little, and
-what is prepared again without having changed is the first thing to look at.
+**Most of the time is after the shapes.** One width of the chair, in the same tests, from the second value on: 290 ms
+until the model can be sent to the card, of which 31 in the scripts, 46 in the shapes, and 215 to prepare its
+geometry. In `Light`: 89 ms, of which 13, 10 and 66. From the move of the hand to the picture there is 1 s, as the CI
+draws with its processor. When the pictures were decoded and sent for each value, and all the light looked for, these
+were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
 
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,
    never a frozen window.
-2. **What is known to change is not computed during the gesture**: the small pictures wait for the hand to rest.
-   The light in the hollows and the masks of the layers do not yet: they will.
-3. **Then a memory of shapes, if it is needed.** The same function with the same numbers gives the same
+2. **What did not change is not made again**: a picture whose file is the same, by its real path, its date and its
+   size, is neither read, nor decoded, nor sent to the card again, as long as a model that has it is there. It
+   leaves with the last of them.
+3. **What is known to change is not computed during the gesture**: the small pictures and the masks of the layers
+   wait for the hand to rest. So does the exact light: under the hand, one direction of four lights the model,
+   and the others come over the images that follow.
+4. **Then a memory of shapes, if it is needed.** The same function with the same numbers gives the same
    shape: a wheel does not change when the back leans. `:warp` is left out, as its function cannot be
    compared. To be decided on figures, not before.
-4. The camera does not move while a setting is dragged. It steps back at the end, if the model left the
+5. The camera does not move while a setting is dragged. It steps back at the end, if the model left the
    picture.
-5. Small pictures of the library are made from the light one, once the project is trusted.
+6. Small pictures of the library are made from the light one, once the project is trusted.
 
 A script that takes too long is said after half a second, with `Stop`.
 

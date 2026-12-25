@@ -4,12 +4,14 @@
 use std::cell::RefCell;
 
 use gpui_kit::{Modifiers, MouseButton};
-use kassets_core::changes::{Choices, Given};
+use kassets_core::changes::{
+    self, Choices, Given, LayerChange, Mask, Setting, Share, Target, Tint,
+};
 use kassets_core::solids::Detail;
 
 use super::scripts::{trusted, workshop};
 use super::*;
-use crate::window::trials::Way;
+use crate::window::trials::{Change, Way};
 
 /// A top as wide as it is said, and a foot that a setting takes away.
 pub(super) const STOOL: &str = "return ka.model({ version = 1,\n\
@@ -519,6 +521,81 @@ fn a_model_whose_trial_breaks_it_is_shown_as_written(cx: &mut TestAppContext) {
             .is_some_and(|(_, what)| what.contains("Too wide"))
     );
     assert!(bench.number("width") > 2.0);
+}
+
+impl Bench {
+    /// Whether the model that is shown has its exact light, and whether its masks were looked for.
+    fn is_whole(&self) -> [bool; 2] {
+        self.library.read_with(&self.cx, |library, cx| {
+            let view = library.view.read(cx);
+            let id = view.shown().expect("a model").id();
+            view.card()
+                .and_then(|card| card.rests(id))
+                .expect("a model")
+        })
+    }
+
+    /// Lets a hand show another width, and stay where it is. The slider is held.
+    fn stays(&mut self, share: f32) {
+        let before = self.reading();
+        self.takes("width", 0.2);
+        self.moves("width", share);
+        self.wait("a new shape", |bench| {
+            let is_made = bench.read(|library| !library.loader.is_awaited());
+            is_made && bench.reading() != before
+        });
+        self.settle();
+    }
+}
+
+#[gpui_kit::test]
+fn masks_are_not_made_while_a_setting_moves(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    let wear = |library: &mut Library, cx: &mut Context<Library>| {
+        library.view.update(cx, |view, cx| {
+            let targets = vec![Target::Object("stool/top".to_owned())];
+            let layer = view.trials.add_layer(&targets, &[]).unwrap();
+            let tint = Setting::Tint(changes::Said::To(Tint([200, 30, 30])));
+            for change in [
+                LayerChange::Setting(tint),
+                LayerChange::Strength(Share::new(1.0).unwrap()),
+                LayerChange::Mask(Mask::Edges),
+            ] {
+                let change = Change::Done(change);
+                view.trials.change(change, Some(layer), || targets.clone());
+            }
+            cx.notify();
+        });
+    };
+    bench.library.update(&mut bench.cx, wear);
+    bench.settle();
+    assert!(bench.is_whole()[1], "the masks of the model that is still");
+    bench.stays(0.5);
+    assert!(!bench.is_whole()[1], "masks under the hand");
+    bench.moves("width", 0.6);
+    bench.rests();
+    assert!(!bench.is_whole()[1], "masks under the hand");
+    bench.lets_go("width", 0.6);
+    bench.rests();
+    assert!(bench.is_whole()[1], "no masks at rest");
+}
+
+#[gpui_kit::test]
+fn the_exact_light_comes_at_rest(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    assert!(bench.is_whole()[0]);
+    bench.stays(0.5);
+    assert!(!bench.is_whole()[0], "the exact light under the hand");
+    // A hand that does not move draws nothing more.
+    let draws = bench.draws();
+    bench.settle();
+    assert_eq!(bench.draws(), draws);
+    bench.lets_go("width", 0.5);
+    bench.rests();
+    assert!(bench.is_whole()[0], "no exact light at rest");
+    let draws = bench.draws();
+    bench.settle();
+    assert_eq!(bench.draws(), draws);
 }
 
 /// Of the chair of the project: a move, then the picture of its shape.

@@ -230,7 +230,8 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 
 - **The model follows the hand.** The script runs away from the window, once at a time: while a slider moves,
   each model that is finished is shown, then the one of the last value. The eyes stay where they are as long as
-  the hand is on the control. They step back at the end, only if the model left the picture.
+  the hand is on the control. They step back at the end, only if the model left the picture. The exact light and
+  the layers on the edges and in the hollows come once the hand rests; nothing else moves then.
 - **It is a trial, as a change of a part is**: the tab has its dot, the foot of the panel counts it under
   `Not kept`, one gesture is one step of the history, and only `Keep` writes it, in a variant. The script is
   never written. A variant is seen with its own settings, also when it is only pointed at, in the small

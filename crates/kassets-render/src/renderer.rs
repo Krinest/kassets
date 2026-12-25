@@ -1,7 +1,7 @@
 //! Draws a request.
 
 use std::ops::Range;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use bytemuck::{Pod, Zeroable, bytes_of};
 use kassets_core::glam::{Mat4, Vec3};
@@ -14,7 +14,7 @@ use crate::offscreen::{check_size, extent};
 use crate::parts::Marks;
 use crate::pipelines::{ByCull, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT};
 use crate::prepared::LookKind;
-use crate::scene::{Piece, Samplers, bind};
+use crate::scene::{Piece, Samplers, Sent, bind};
 use crate::sending::{Stop, wait};
 use crate::studio::{self, SIDE};
 use crate::{
@@ -76,6 +76,15 @@ pub(crate) struct Common {
     pub by_faces: OnceLock<Result<Arc<Lit>, String>>,
     /// What an image may ask of the card for a light that moves.
     pub triangles_an_image: usize,
+    /// The pictures of the models that are there.
+    sent: Mutex<Sent>,
+}
+
+impl Common {
+    pub fn sent(&self) -> MutexGuard<'_, Sent> {
+        // Nothing that can panic is done while it is held.
+        self.sent.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// Sends models to the device of a [`Renderer`] from another thread, while it draws.
@@ -91,8 +100,29 @@ impl Uploader {
         light: Light,
         still_wanted: &dyn Fn() -> bool,
     ) -> Option<Result<Scene, Error>> {
+        self.send(prepared, light, false, still_wanted)
+    }
+
+    /// The same for a model that a hand is changing, which another one is about to follow: it is
+    /// lit from fewer directions, and is [held](Scene::hold).
+    pub fn upload_held(
+        &self,
+        prepared: &Prepared,
+        light: Light,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<Result<Scene, Error>> {
+        self.send(prepared, light, true, still_wanted)
+    }
+
+    fn send(
+        &self,
+        prepared: &Prepared,
+        light: Light,
+        is_held: bool,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<Result<Scene, Error>> {
         let common = &*self.0;
-        let scene = match Scene::new(common, prepared, MAP_SIDE, still_wanted) {
+        let mut scene = match Scene::new(common, prepared, MAP_SIDE, still_wanted) {
             Ok(scene) => scene,
             Err(Stop::NotWanted) => return None,
             Err(Stop::Failed(error)) => return Some(Err(error)),
@@ -101,7 +131,12 @@ impl Uploader {
             wait(&common.device, step);
             still_wanted()
         };
-        scene.light(common, light, &mut go_on).then_some(Ok(scene))
+        scene.hold(is_held);
+        let is_lit = match is_held {
+            true => scene.light_coarsely(common, light, &mut go_on),
+            false => scene.light(common, light, &mut go_on),
+        };
+        is_lit.then_some(Ok(scene))
     }
 
     /// The same for what is beside a model, to give to [`Renderer::put_beside`].
@@ -225,6 +260,7 @@ impl Renderer {
                 kit: OnceLock::new(),
                 by_faces: OnceLock::new(),
                 triangles_an_image: TRIANGLES_AN_IMAGE,
+                sent: Mutex::default(),
             }),
         }
     }
@@ -270,7 +306,8 @@ impl Renderer {
     /// The same for one image of a window, which must not wait for a very large model. While the
     /// light of such a model moves, it is approached, and may be a few images late. Whether the
     /// picture is the one of [`Renderer::draw`]: else the same request has to be drawn again, at
-    /// the next image, until it is.
+    /// the next image, until it is. One that is [held](Scene::hold) is not the exact one, and has
+    /// nothing more to draw until it is let go.
     ///
     /// Only this one has an outline. Without any, it asks nothing of the card.
     pub fn follow(
