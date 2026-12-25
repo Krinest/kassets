@@ -213,6 +213,7 @@ impl FindingKind {
     pub fn of_several(self, count: usize) -> Option<String> {
         let what = match self {
             Self::InsideOut => "parts are inside out: in whole or in part",
+            Self::FacesInConflict => "places have two faces in one plane: they flicker",
             Self::NoUvs => "materials have a picture: their surfaces have no texture coordinates",
             Self::SameName => "names are those of several parts: only their order tells them apart",
             Self::PartGone => {
