@@ -1,0 +1,5 @@
+version = 1
+name = "Dark silk"
+texture = { color = "kassets/textures/weave-fa3ca52d0feae3d6/weave.png" }
+tint = "#0a141e"
+roughness = 0.25

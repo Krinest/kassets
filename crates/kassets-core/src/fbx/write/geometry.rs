@@ -1,8 +1,9 @@
-//! The shape of a mesh: its corners, its triangles, its normals and its places on the picture.
+//! The shape of a mesh: its corners, its triangles, its normals, its places on the picture and its
+//! colours.
 
 use std::collections::{HashMap, HashSet};
 
-use glam::{Affine2, DVec2, Vec2, Vec3};
+use glam::{Affine2, DVec2, Vec2, Vec3, Vec4};
 
 use super::records::{Record, record};
 use super::{CENTIMETRES, WriteError, model};
@@ -46,7 +47,10 @@ pub(super) fn records(
     let surfaces = mesh.surfaces.iter().filter(|s| !s.triangles.is_empty());
     let sets = surfaces.clone().map(|surface| surface.uv_sets.len());
     let mut uv_sets: Vec<Vec<f64>> = vec![Vec::new(); sets.max().unwrap_or(0)];
-    // Where a corner has its normal and its places on the picture.
+    // One layer for the whole mesh: a surface without colours is white in it.
+    let is_coloured = surfaces.clone().any(|surface| !surface.colours.is_empty());
+    let mut colours: Vec<f64> = Vec::new();
+    // Where a corner has its normal, its places on the picture and its colour.
     let mut vertices: Vec<i32> = Vec::new();
     let mut before = 0;
     let slots: HashMap<Option<usize>, usize> = slots.iter().copied().zip(0..).collect();
@@ -88,6 +92,14 @@ pub(super) fn records(
             // V goes up in FBX, and down in the model.
             uvs.extend(all.flat_map(|uv| [uv.x, 1.0 - uv.y]));
         }
+        if is_coloured {
+            let of = |at: usize| surface.colours.get(at).copied().unwrap_or(Vec4::ONE);
+            let all = (0..surface.positions.len()).map(of);
+            colours.extend(all.flat_map(|colour| {
+                let [red, green, blue, opacity] = colour.to_array().map(f64::from);
+                [shown(red), shown(green), shown(blue), opacity]
+            }));
+        }
     }
 
     let mut written = vec![
@@ -113,6 +125,15 @@ pub(super) fn records(
             ]),
         );
     }
+    if is_coloured {
+        layers[0].push(in_layer("LayerElementColor", 0));
+        written.push(
+            layer_element("LayerElementColor", 0, "Col", "ByPolygonVertex").holds([
+                record("Colors").value(colours),
+                record("ColorIndex").value(vertices.clone()),
+            ]),
+        );
+    }
     // Without a material at all, there is nothing to choose from.
     if slots.keys().any(Option::is_some) {
         layers[0].push(in_layer("LayerElementMaterial", 0));
@@ -125,6 +146,15 @@ pub(super) fn records(
         written.push(layer.holds([version]).holds(used));
     }
     Ok(written)
+}
+
+/// A light as the reader takes it: in sRGB. By `libm`: the same bytes on every machine.
+fn shown(light: f64) -> f64 {
+    if light <= 0.003_130_8 {
+        light * 12.92
+    } else {
+        1.055 * libm::pow(light, 1.0 / 2.4) - 0.055
+    }
 }
 
 /// Values that each corner of each polygon, or each polygon, has its own of, found by an index.

@@ -20,6 +20,7 @@ mod listing;
 mod looks;
 mod pixels;
 mod references;
+mod retrying;
 mod scripts;
 mod setting;
 mod shelf;
@@ -76,6 +77,7 @@ use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
 use self::references::Referring;
+use self::retrying::Retrying;
 use self::setting::Making;
 use self::starting::Starting;
 use self::variants::{Listing, Varying};
@@ -142,6 +144,8 @@ pub struct Library {
     filing: Filing,
     /// What is tried on the models, for the disk and for the tabs.
     kept: Kept,
+    /// What the disk refused.
+    retrying: Retrying,
     /// The question of a tab that is closed.
     closing: Closing,
     /// How the model of a script is made.
@@ -467,6 +471,7 @@ impl Library {
             finding: Finding::new(window, cx),
             filing: Filing::default(),
             kept: Kept::default(),
+            retrying: Retrying::default(),
             closing: Closing::default(),
             making: Making::default(),
             varying: Varying::default(),

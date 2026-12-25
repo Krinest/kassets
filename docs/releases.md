@@ -53,6 +53,16 @@ Computed from the commits by `tools/version.sh`, never typed.
 - On `next/X.Y` the version is `X.Y.0` and N counts all the commits of the branch, so that it never
   goes back when `main` is merged in.
 
+## What the next versions read
+
+The files of a published version are kept for the tests of all that follow, once it is accepted:
+
+```
+tools/old-project.sh 0.5.0-beta.37
+```
+
+It needs Linux, the network and no screen, and says which lines `PROVENANCE.md` has to get.
+
 ## What publishes
 
 Once `verify` is green on a commit of `main` or `next/X.Y`, if it is still the last one of its

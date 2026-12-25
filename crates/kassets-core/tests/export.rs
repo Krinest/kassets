@@ -11,7 +11,7 @@ use kassets_core::changes::{
     TextureFile, Tint, Worn,
 };
 use kassets_core::export::{Seen, as_seen};
-use kassets_core::glam::{Affine2, Mat3, Mat4, Vec2, Vec3};
+use kassets_core::glam::{Affine2, Mat3, Mat4, Vec2, Vec3, Vec4};
 use kassets_core::glb::{self, Options};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Part, Surface, Texture, TextureSource, Transparency, Wrap,
@@ -90,6 +90,7 @@ fn square(material: Option<usize>) -> Surface {
         normals: vec![Vec3::Z; 4],
         tangents: Vec::new(),
         uv_sets: vec![corners.map(|c| Vec2::new(c.x, 1.0 - c.y)).to_vec()],
+        colours: Vec::new(),
         triangles: vec![[0, 1, 2], [0, 2, 3]],
     }
 }
@@ -786,6 +787,36 @@ fn a_picture_that_stays_keeps_its_coordinates() {
     for (one, two) in surface.uv_sets[0].iter().zip(&surface.uv_sets[1]) {
         assert!((*one * 2.0).abs_diff_eq(*two, 1e-3));
     }
+}
+
+#[test]
+fn another_colour_takes_the_place_of_those_of_the_corners() {
+    let closet = Closet::new();
+    let mut chair = chair();
+    let corner = |at: u8| Vec4::new(0.2, 0.4, 0.6, if at == 0 { 0.5 } else { 1.0 });
+    let colours: Vec<Vec4> = (0..4).map(corner).collect();
+    chair.meshes[WOODEN].surfaces[0].colours = colours.clone();
+    // A texture that is laid along the axes, and that has no colour, cuts the corners apart.
+    let mut bumps = worn([(Role::Normal, "textures/oak_normal.png")]);
+    bumps.pattern = length(0.5);
+    chair.meshes[WOODEN].surfaces[0].uv_sets.clear();
+    let said = changes([
+        (object("chair/seat"), tint([200, 30, 30])),
+        (object("chair/frame/leg"), bumps),
+    ]);
+    let seen = closet.seen(&chair, &said).model;
+    let of = |path| surfaces(&seen, path)[0].colours.clone();
+    // Their opacity stays, as that of the material does.
+    let white: Vec<Vec4> = colours.iter().map(|it| Vec3::ONE.extend(it.w)).collect();
+    assert_eq!(of("chair/seat"), white);
+    assert_eq!(of("chair/frame/leg"), colours);
+    assert_eq!(of("chair/frame/leg#2"), colours);
+
+    // Without an opacity, nothing is left of them.
+    let whole = colours.iter().map(|it| it.with_w(1.0));
+    chair.meshes[WOODEN].surfaces[0].colours = whole.collect();
+    let seen = closet.seen(&chair, &said).model;
+    assert!(surfaces(&seen, "chair/seat")[0].colours.is_empty());
 }
 
 /// A box without coordinates, whose sides share their corners.

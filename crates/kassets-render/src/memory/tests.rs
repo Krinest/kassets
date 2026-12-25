@@ -41,6 +41,9 @@ fn the_memory_of_a_model_is_known_without_a_card() {
             textures: pictures.map(|picture| picture.memory).sum(),
         };
         assert_eq!(said, on_card, "{file}");
+        // It is said the same once its pixels are only there.
+        prepared.let_go();
+        assert_eq!(said, prepared.on_card(), "{file}");
     }
 }
 

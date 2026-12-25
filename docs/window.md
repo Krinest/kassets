@@ -402,9 +402,9 @@ is marked nor outlined: a line may be another one by then.
 
 #### Writing it
 
-**What is typed is seen, and is not written.** A quarter of a second after the last key the script runs with the
-text of the window, and so does every script that uses it. The camera, the settings and what is tried do not
-change. A text that is wrong leaves the last good model, and one that never ends is stopped by the next. Only the
+**What is typed is seen, and is not written.** A quarter of a second after the last key, or twice a second for a
+hand that does not rest, the script runs with the text of the window, and so does every script that uses it.
+The camera, the settings and what is tried do not change. A text that is wrong leaves the last good model, and one that never ends is stopped by the next. Only the
 model that is looked at, its parts and the pictures of its variants are of that text: exports, the list and the
 command line read the disk.
 
@@ -545,8 +545,11 @@ or a texture it uses, that is saved again has a new small picture; the one befor
 - A folder that is not watched whole, for it has too many folders or is on the network, is said so
   under the list. It is compared with the disk when the window gets the focus back, every five
   seconds at most.
-- When the opened folder itself goes away, its models stay in the list and it is said under it. It is
-  looked for each time the window gets the focus back.
+- When the opened folder itself goes away, as with a disk that is unplugged, it is said once, under the
+  list. Nothing of it is taken for deleted: the list, the favourites, the tabs, what is tried and the
+  picture stay. It is looked for every two seconds, and read again once it is back: only what changed
+  meanwhile comes, leaves or has a new picture. A place that is there and holds nothing is one whose
+  disk is away.
 
 ## The tabs
 
@@ -590,6 +593,9 @@ A folder that is opened again is as it was left, at the next start of the window
   and the widths of the list and of the grid.
 
 A category that is not there any more is `All`.
+
+It is written less than a second after the last gesture, for a window that is killed to come back as it
+was too.
 
 The window has the size it had, and [its panel](#the-panel) is closed if it was closed by hand. Its place on
 the screen is for the desktop to say.
@@ -1124,9 +1130,12 @@ of a part that is not in the file any more are not lost. They are said over the 
 that unfolds on their places and what was changed there, and they come back with the part. A model
 that is renamed or moved does not find its trial again; the file of the trial stays.
 
-**What cannot be written is said once**, and stops nothing: the trial goes on in the window, and each
-change tries again, as the end of the window does, which waits two seconds for the disk at most. What
-is not understood in the file of a trial is said too.
+**What cannot be written is said once**, with why: the disk is full, or it is not allowed there. The
+file that was there is whole, and the trial goes on in the window. It is tried again by itself after two
+seconds, then after twice as long each time, a minute at most, and at each change. The end of the window
+tries too, and waits two seconds for the disk at most. So it is with [a text](scripts.md#a-text-that-is-not-saved),
+the tabs and the favourites. What a button writes, a variant or a view, is not tried again by itself: it
+says why it is not kept, and what is tried stays. What is not understood in the file of a trial is said too.
 
 **Two windows on one folder** do not cover each other. When the other one has changed the trial of the
 same model, this one says it and writes nothing of it until one of the two is chosen: `Keep this one`
@@ -1285,6 +1294,16 @@ puts them, and the picture has the same pixels.
 A comparison takes the place of a picture, which comes back once it ends. A picture that is put on the model ends the
 comparison.
 
+## When the graphics card is lost
+
+After a sleep, or when its driver starts again, the picture comes back by itself: the model, its variant,
+what is tried on it, where it is looked at from and what it is compared with.
+
+When the card is lost three times within a minute, without ten seconds of pictures between two losses,
+the model may be what stops it. A page says so in the place of the picture, and nothing more is drawn there
+before `Try again`, or the next sleep. The list, the panel, the texts and the keys go on, and what is tried
+is kept.
+
 ## Keyboards
 
 The digits of a French keyboard work without Shift, but for 6, whose key is the minus.
@@ -1298,3 +1317,53 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.
+
+### Large models
+
+The tests make them, so none is a file of the repository: five million triangles in one surface, ten
+thousand parts, a folder of five thousand models, and a script that shows all the triangles it may.
+
+What does not depend on the machine is held to the byte, or to the unit:
+
+- five million triangles ask for 200,112,032 bytes while they are read, and are refused with one less.
+  Their shapes take 200,196,056 on the card, and with the light all of it stays under the 512 MB that the
+  models seen may take. They go there in steps of 8 MB at most;
+- beyond the limit in memory the models seen the longest ago are given back, and only they are read again;
+- of five thousand models, only the rows in sight are built. A file is read once for the picture of the
+  window, and its small picture is made once, whatever goes by.
+
+A time is held loosely, five times what CI is expected to take: to list the five thousand models, to read the five
+million triangles, and between two images of the window while each of the large models is read. The
+bounds are together in `crates/kassets-core/tests/large/mod.rs`, and the tests write in the log what they
+found.
+
+The times of a real card are for `tools/measure.sh`, with the same models. It opens four windows on the
+screen, after it asked, and writes a table to put beside the last one. Both programs it takes are built by
+CI, in one archive:
+
+```
+gh workflow run try --ref <branch> -f action=build -f package=kassets
+tools/measure.sh ./kassets ./large-models
+```
+
+## The memory
+
+What the window holds in the memory of the machine, beside what is on the card:
+
+| What | Until when |
+|---|---|
+| The decoded pixels of a model: four bytes each, and a third more for the smaller levels | The card has them, or another model is given before they were sent |
+| The files of its textures as they were read, and its shapes | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
+| The pixels of a texture that is tried, or of the layers | They are sent. Two are read at once at most |
+| The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
+
+**A model is sent again** to a new device when the one before is lost, and when it had left the card for
+others. Its textures are then decoded again, eight at once at most, from what is held of their files and
+not from the disk: they are the ones that were seen, whatever became of the files. So are they for the
+small picture of a model with its changes, in a list or in a question. Going back to one of the models
+that the card still has decodes nothing, and neither does a trial, a tint, the filter of the pixels or
+a comparison: the card alone reads the textures of the model. An export reads the files.
+
+**What is freed goes back to the system**, which glibc does not do by itself: a block of 128 KB or more
+at once, and what is left between the others two seconds after the last model that was freed, and ten
+seconds after the last picture of a list was made.

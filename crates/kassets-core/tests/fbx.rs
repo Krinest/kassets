@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use kassets_core::facts::Facts;
-use kassets_core::glam::{DVec2, Mat4, Quat, Vec2, Vec3};
+use kassets_core::glam::{DVec2, Mat4, Quat, Vec2, Vec3, Vec4};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Surface, TextureSource, Transparency, Wrap,
 };
@@ -878,6 +878,52 @@ fn every_set_of_texture_coordinates_is_kept_and_v_goes_down() {
     }
     let map = only_material(&reading).base_color_map.as_ref().unwrap();
     assert_eq!(map.uv_set, 1);
+}
+
+#[test]
+fn the_first_colours_of_the_corners_are_read_and_mended() {
+    let colours = |index: usize, values: &[[f64; 4]], order: &[i64]| {
+        let list = array("Colors", &values.concat()) + &array("ColorIndex", order);
+        let (mapping, reference) = ("ByPolygonVertex", "IndexToDirect");
+        layer("Color", index, "Col", mapping, reference, &list)
+    };
+    let plate = |layers: &str| {
+        let mut fbx = Fbx::new();
+        let layers = normals([0.0, 0.0, 1.0], 4) + layers;
+        fbx.geometry(1, &CORNERS, SQUARE, &layers);
+        fbx.model(2, 0, "plate", "").link(1, 2);
+        fbx.read()
+    };
+    // The third corner asks for a colour that is not there.
+    let first = colours(
+        0,
+        &[[0.5, 1.0, 0.0, 0.25], [2.0, 0.0, 0.0, 1.0]],
+        &[0, 1, 9, 0],
+    );
+    let second = colours(1, &[[0.0, 0.0, 1.0, 1.0]], &[0, 0, 0, 0]);
+    let reading = plate(&(first + &second));
+    let expected = [
+        FindingKind::NotRead,
+        FindingKind::Damaged,
+        FindingKind::Damaged,
+    ];
+    assert_eq!(kinds(&reading), expected);
+    let surface = only_surface(&reading.model);
+    assert_eq!(surface.colours.len(), surface.positions.len());
+    for (position, colour) in surface.positions.iter().zip(&surface.colours) {
+        let wanted = match (position.x > 0.5, position.y > 1.0) {
+            // The colour is in sRGB, and the opacity is a number.
+            (false, _) => Vec4::new(0.214_041_14, 1.0, 0.0, 0.25),
+            (true, false) => Vec4::new(1.0, 0.0, 0.0, 1.0),
+            (true, true) => Vec4::ONE,
+        };
+        assert!(colour.abs_diff_eq(wanted, 1e-6), "{position}: {colour}");
+    }
+
+    // One that is white everywhere says nothing.
+    let reading = plate(&colours(0, &[[1.0; 4]], &[0; 4]));
+    assert_eq!(reading.findings, []);
+    assert!(only_surface(&reading.model).colours.is_empty());
 }
 
 #[test]
