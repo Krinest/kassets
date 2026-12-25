@@ -68,7 +68,8 @@ pub struct Vertex {
     pub at: Vec3,
     /// Of length 1, or nothing for a vertex without a direction.
     pub normal: Vec3,
-    /// The same for two vertices that have the same material in the same piece of the object.
+    /// The same for two vertices that have the same material and the same colour in the same piece of
+    /// the object.
     pub label: u64,
 }
 
@@ -94,7 +95,10 @@ impl Skin {
                 vertices.extend(used.iter().map(|&vertex| Vertex {
                     at: (place(shape, vertex, &world) - centre).as_vec3(),
                     normal: normal(shape, vertex, &for_normals),
-                    label,
+                    label: match shape.colour(vertex) {
+                        [255, 255, 255, 255] => label,
+                        colour => hash_of(&(label, colour)),
+                    },
                 }));
                 triangles.extend(shape.triangles().iter().map(|&triangle| {
                     // Every vertex of a triangle was put there.

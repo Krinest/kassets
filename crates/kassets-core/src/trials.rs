@@ -350,6 +350,15 @@ impl Trials {
         Ok(listed)
     }
 
+    /// The model of each trial, wherever it is, by its real path, and the variant that the trial is
+    /// made on, by the name of its file. Nothing is written.
+    pub fn all(&self) -> io::Result<Vec<(String, Option<String>)>> {
+        let all = self.headings()?.into_iter();
+        let mut all: Vec<Heading> = all.filter_map(|(_, heading)| heading).collect();
+        all.sort();
+        Ok(all)
+    }
+
     /// The files that may be trials, and the model and the variant of each. None for one that does
     /// not say them, or that has not the name they give.
     fn headings(&self) -> io::Result<Vec<(PathBuf, Option<Heading>)>> {

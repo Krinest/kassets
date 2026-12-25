@@ -3,6 +3,7 @@
 pub mod categories;
 pub mod changes;
 mod checks;
+mod conflicts;
 mod content;
 pub mod coordinates;
 pub mod export;
@@ -16,12 +17,14 @@ pub mod glb;
 mod gltf;
 mod kept;
 mod lfs;
+pub mod limits;
 pub mod looks;
 pub mod masks;
 mod memory;
 pub mod model;
 mod own_file;
 pub mod pictures;
+pub mod pixels;
 pub mod project;
 pub mod references;
 pub mod report;
@@ -37,6 +40,7 @@ pub mod sizes;
 pub mod solids;
 mod sources;
 pub mod state;
+mod stretch;
 pub mod tangents;
 mod textures;
 mod toml_text;
@@ -55,6 +59,7 @@ pub mod zones;
 use std::path::Path;
 use std::time::Duration;
 
+pub use checks::same_names;
 pub use folder::Folder;
 /// The vectors and matrices of the model, so that everyone uses the same version.
 pub use glam;

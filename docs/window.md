@@ -2,6 +2,10 @@
 
 ## The models
 
+A model is a script. The list, the grid, `All`, the categories, the counts and the favourites are about
+the scripts of the folder that [give one](scripts.md#the-files), whether they may run or not. The files that
+no script made are apart, in [`Files`](#the-files). In a folder without a script, the files are the models.
+
 | | Mouse | Keys |
 |---|---|---|
 | Open a folder | The name of the folder | Ctrl O |
@@ -21,19 +25,33 @@ line. Shift Tab goes to the search, then to the column of the categories.
 
 The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
 the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
-ready in time are seen on the way, and the others are given up.
+ready in time are seen on the way, and the others are given up. With none before, the name is in the
+middle, until the first picture. A script is said as a file is.
 
 With several chosen, the picture is the one of the model the keys are on, and that one is opened by
 Enter. The others stay chosen meanwhile.
 
-A file that a script exported is not in the list, nor in a category, nor found by a search: it is [under
-its script](#exporting-a-script).
+When a folder opens, the model that was looked at last is shown again, or that file.
+
+A file that a script exported is not in the list, nor in `Files`, nor in a category, nor found by a search: it is
+[under its script](#exporting-a-script).
+
+## The files
+
+`Files` is under the categories, with how many there are, when a folder has scripts and files that none of them
+made. They are looked at, changed and kept as [variants](#keeping-it-as-a-variant) there as models are, and
+their format is said in the list. They are by name, not by category, and a category that holds nothing else is not in the
+column.
+
+The first script of a folder puts them there at once, and the last one that goes brings them back in the list. What is
+looked at stays so: the list goes where it is. The rules of `kassets.toml` do not change by it.
 
 ## The categories
 
 They are a column at the left of the list, each with how many models it has. `All` is over them, then
 the [favourites](#the-favourites) when there are some, and the lists of both are cut by category. What
-is chosen in the column is what the list is about.
+is chosen in the column is what the list is about. [`Checks`](#checking-the-project) is just over them: its list
+is of what is wrong.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -43,7 +61,7 @@ is chosen in the column is what the list is about.
 | Put models in a new category | Drag them on `New category`, then type its name | C, then its name |
 | Rename a category | Two clicks | F2 |
 | Merge a category into another | Drag it on the other, or give it the name of the other | F2, then that name |
-| `Rename`, `As the folders` | The right button | The menu key, or Shift F10 |
+| `Rename`, `As the folders`, [`Limits…`](#the-limits-of-the-project) | The right button, on `All` too | The menu key, or Shift F10 |
 | Undo | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
 The models that are chosen are carried together, with how many they are. Another one is carried
@@ -56,7 +74,7 @@ something of the category: its models go back to the category their folder gives
 
 The counts follow the search, and a category where nothing is found is not in the column meanwhile,
 unless it is the chosen one. When the words are only found elsewhere, `Everywhere` goes to `All`. The
-models found there say their category.
+models found there say their category. `Files` says how many are found there, and goes there.
 
 A file that holds only an animation, or no shape, is no model: it is in `Animations`, under the
 categories, and is not counted elsewhere. It goes there once it is looked at, which the small
@@ -82,7 +100,7 @@ They are personal: nothing is written in the opened folder. Each change is writt
 the [state of the folder](design.md#where-things-are-kept). So two windows on one folder do not undo
 what the other did, but each only sees it once it opens the folder again. A favourite whose model is
 not in the folder, or is now the export of a script, is neither shown nor counted, and is one again when
-the model is back.
+the model is back. So is a file that is in [`Files`](#the-files), which keeps its star.
 
 ## The variants in the library
 
@@ -105,6 +123,45 @@ of a variant are those of its model.
 
 What is done to them is told in [Renaming, duplicating and deleting](#renaming-duplicating-and-deleting).
 
+## Checking the project
+
+`Checks`, over the categories, lists what is wrong with every model of the folder, as [`ka
+validate`](cli.md#validate) finds it: the scripts as they are written, with their variants and with each setting at
+its limits, the files, and the [limits of the project](kassets-toml.md#limits). The picture and the panel stay
+beside it.
+
+| | Mouse | Keys |
+|---|---|---|
+| Check the project, stop, go on, check again | The button | Tab to it, then Enter |
+| Go to what is said | Click on it | ↑ ↓, Page Up, Page Down, Home, End in the list |
+| Open its model in a tab | Two clicks | Enter |
+| Look for a model, or for a word of what is said | The field over the list | / or Ctrl F |
+| Let the scripts of the project run | `Run them` | Tab to it, then Enter |
+| Say what its models may be | `Limits…` opens [the page of the limits](#the-limits-of-the-project) | Tab to it, then Enter |
+| Copy all of it | `Copy as JSON` | Tab to it, then Enter |
+
+- **Nothing is checked before it is asked**, and the window goes on meanwhile. One model is read at a time, and only
+  what was found is kept. A script that is looked at goes before those of the check.
+- **`Stop` is at once**, in the middle of a script too. What was found by then stays, and `Go on` starts from there.
+  Another folder, or the end of the window, stops it as well.
+- **By model, the worst first**: what cannot be read or whose script fails, the scripts that fail with some settings,
+  what goes over a limit, then what is to look at. In each, those with the most come first. What is about the
+  project itself, as limits that are not understood, is over them all.
+- **A click opens the model there**: on its part, with the camera near it, or on the line of the script that is
+  wrong. A text that has no room beside the list is in the tab of its model. What is only true with other settings,
+  and what is not there any more, shows the model and nothing else.
+- **`Check again` reads only what changed**: the model, a file or a script it uses, its variants, its size, its
+  limits or the [materials that are left out](kassets-toml.md#checks). How many did is said before, while the list is
+  looked at. All is kept in memory, as long as the folder is open.
+- **The scripts of a project that nobody allowed are not run**: one line says how many, and `Run them` is the yes
+  for the [whole project](scripts.md#when-it-runs), after which they are checked.
+- A file that only holds an animation is not listed. It is in `Animations`. Neither is a script whose text gives no
+  model: only the copy has it.
+
+`Copy as JSON` gives the [document](cli.md#validate-1) of `ka validate --json`, with the paths from the opened folder.
+`complete` is `false` as long as the check is not over. It holds no path that says where the folder is: the `project`
+of the scripts that are not run is `.`, or the way up to it.
+
 ## The list and the grid
 
 Each model has a small picture, in a row while the list is narrow, in a tile once it is 400 px wide.
@@ -112,7 +169,8 @@ The line between the list and the picture goes from the one to the other, and so
 the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
-instead of the name of a view.
+instead of the name of a view, and `Sizes` a ruler. `Smooth` or `Sharp` is the last word that becomes an
+icon. In the narrowest picture the light and the middle have no button: L, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -151,7 +209,8 @@ A variant is found by its name, after the models: one word at least is in its ow
 the one of its model, which is then said under it.
 
 What is typed chooses nothing: the picture stays, even of a model that is no longer in the list. When
-nothing is found, each word is offered alone, with how many models it finds.
+nothing is found, each word is offered alone, with how many models it finds. The models are looked at
+first: what is only found among the files is said by [`Files`](#the-files), in the column and under the words.
 
 With several chosen, those that are not found are not chosen any more, even once they are in the list
 again. When the one that was shown is among them, the first of the others is shown. It is the same
@@ -194,21 +253,23 @@ A model that cannot be read has a page in place of its picture: which file, wher
 to do about it. Its mark in the list stays while the folder is open, until it is read.
 
 A model without some of its textures is shown with a grey checker in their place, and marked in the
-list too. A notice over the picture unfolds to the paths that were looked for, and to what else there
-is to know of the model.
+list too. Which ones is in the panel, with [what else there is to know](#what-there-is-to-know) of the
+model.
 
 ## A model made by a script
 
-A `.luau` file that calls `ka.model` is a model as any other: in the list, in its tab, with its parts, its
-variants and the eye level. One that gives none is what another script uses, and is not listed. That is known
-from its text: nothing is run for it.
+A `.luau` file that [gives a model](scripts.md#the-files) is a model as any other: in the list, in its tab, with its
+parts, its variants and the eye level. One that gives none is what another script uses, and is not listed. That is
+known from its text, and from those of the scripts it asks for: nothing is run for it. When one of them is saved,
+comes or goes away, the list follows.
 
 **No script runs before one says so.** The first that is chosen asks it in the place of its picture, for the
 whole project: see [when it runs](scripts.md#when-it-runs). Until then a sign holds the place of the small
 pictures.
 
 - One script runs at a time, in the background. After half a second it is said at the foot of the picture, with
-  its time and `Stop`. Another model that is chosen stops it too, and so does a script that is saved.
+  its time and `Stop`: over a picture, in place of the name of what comes. Another model that is chosen stops it
+  too, and so does a script that is saved.
 - It runs again when its file, another script it uses or a texture is saved, by any editor. The camera, the
   chosen part, what is compared and what is tried stay.
 - **An error takes nothing away.** The last model it gave stays, under the line of the script that is wrong and
@@ -216,8 +277,8 @@ pictures.
   click on the place, `chair.luau:12`, opens the script there. With the text beside, the picture only says
   `This is the last model it gave`: [the rest is under the text](#where-it-is-wrong).
 - An error of a script is said at once, without the five seconds a file is given.
-- A script that does not call `ka.model` any more leaves the list once another model is looked at and it is
-  saved again, or the folder opened again.
+- A script that gives no model any more leaves the list. One that is looked at stays, until another model is looked
+  at and a script is saved again, or the folder opened again.
 
 ### Starting a script
 
@@ -474,6 +535,7 @@ or a texture it uses, that is saved again has a new small picture; the one befor
   if it comes back.
   Its category is not changed meanwhile.
 - With several chosen, those that are taken away are not chosen any more.
+- The first script of a folder puts its files [apart](#the-files), and the last one that goes brings them back.
 - A category comes with its first model and goes with its last one. The one that is looked at stays so
   as long as it has a model.
 - A file that is renamed is one that leaves and another that comes: a category given to the model by
@@ -569,13 +631,29 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Eye level, or back to where the camera was | The bar | E |
 | The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |
 | Sizes, with something of a known size beside the model | The bar | S |
+| [Smooth or sharp textures](#smooth-or-sharp) | The bar | I |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
+| [A picture of reference](#a-picture-of-reference) beside the model, or over it | Drop it on the view, or `Reference` in the bar | Ctrl V, Shift R |
 
 A named view is the one of `ka render --view`, for the shape the picture has: it is framed again when
 the window changes size. Once the model is turned, moved or brought closer by hand, no view is chosen
 and the camera keeps its distance.
 
 The camera never goes under the ground, which is at the lowest point of the model.
+
+### Smooth or sharp
+
+How the pixels of a texture look from close. The bar says which way is seen, `Smooth` or `Sharp`, and a
+click on it, or I, tries the other one: at once, on every model that is looked at, the two of a comparison
+too. **It is only tried**: nothing is written, no model is changed by it, and it is gone with the window.
+
+`Keep for the project` is beside it as long as what is seen is not what the project says. It writes
+[the line of `kassets.toml`](kassets-toml.md#render) that `ka render` and the small pictures follow, and these
+are made again. `Undo`, in the message, or Ctrl Z, gives the project its line back: what is seen stays, and is
+only tried again.
+
+A line that something else writes is followed, over what was tried. One that is not understood is said, and
+changes nothing in what is seen.
 
 ## The panel
 
@@ -601,6 +679,80 @@ model that is shown, from a file or from a script, in the library and in a tab.
   that cannot be read or a script that may not run. It stays, with what it holds, while the next model is read.
 - The first model is beside it from its first picture. Then the panel moves only [what it would
   cut](#beside-the-list), and never the camera.
+
+### What there is to know
+
+`3 things to know`, under the top of the panel, is what `ka validate` finds in the model that is shown, in the same
+words. There is no line when there is nothing to know. While the panel is away, its button has the number.
+
+| | Mouse | Keys |
+|---|---|---|
+| Open the list, or fold it | Click on the line | Tab goes to it, then Enter |
+| Go to a part | Click on what is said | ↑ ↓, Home, End in the list |
+| Open what is said of several parts, or fold it | Its arrow | ← → |
+| Let go of it, then of the list | | Escape |
+
+- **A click chooses the part and goes near it**, on its side of the model. `Centre` shows the whole model again. What
+  is about no part, as a unit that may be wrong, moves nothing.
+- **For a script it also goes to the line that made the part**, as [`<>`](#from-a-part-to-its-lines-and-back) does:
+  the list is over both sides of the panel, and stays there. Where there is no room for the text, the model goes to
+  its tab.
+- **The same thing on several parts is one line.** It chooses them all and opens on each. The number counts each of
+  them.
+- What is said is on one line, cut when it is long. All of it is under the list for the one that is chosen, with
+  `Choose a texture` when one is missing and `Its limit` for what is over [a limit](#the-limits-of-the-project).
+- **A limit that the model goes over is red, and first**: what it has, then what it may have. All the rest is amber.
+- A part that is hidden stays hidden. It is chosen, and its outline is drawn where it was until the pointer is in the
+  picture.
+- **A part has the sign in the list of the parts.** A folded object has it fainter for a part that it holds.
+- The list stays open or closed from a model to the next.
+
+**It follows what changes.** A script or a file that is saved is looked at again, and what was said stays until its new
+model is there. A texture that is missing is not said any more once each part that needs it was given another one,
+by a trial or by a variant: with the trial taken back, it is said again. An opacity, or what emits light, is never
+replaced, and is still said. All of this is found away from the window.
+
+Three things of `ka validate` are not there. The settings of a script are not tried at their limits. The parts of a
+variant that are gone, and the settings that the script does not take, are said over the picture once it is worn.
+[`Checks`](#checking-the-project) has all of them.
+
+**The numbers of the model** are under its controls when it is chosen whole, and scroll with them: its triangles, its
+parts, its materials, its textures, and what it takes in the memory of a graphics card, as `ka inspect` counts it. One
+that is over a limit is red, with the limit beside it.
+
+### The limits of the project
+
+What the project says its models [may be](kassets-toml.md#limits), in a page over the panel, beside a model that says
+what it has. The file and the rules are those of [`ka limits`](cli.md#limits).
+
+| | Mouse | Keys |
+|---|---|---|
+| Open the page | `Limits of the project…` in the menu of `All`, `Limits…` in that of a category, or `Its limit` on [what is said](#what-there-is-to-know) of a model | The menu key |
+| Those of the project, or of a category | The list at the top of the page | |
+| Set one | Type in its field; `names` is a list | |
+| No limit there | The cross in the field, or empty it | |
+| Save what is typed | `Save` | Ctrl S |
+| Give it up | `Leave` | |
+| Back | The arrow | Escape |
+
+- **What is typed is a trial.** Its line has a dot, the foot of the page says `Not saved` and how many, and nothing
+  else judges with it. It is kept from a page to another, and one `Save` writes all of it. A line that is given back
+  what is saved is no trial any more.
+- **What the model has is on the same line**, red when it is too much for what is typed. On the page of a category, it is
+  there for a model of that category.
+- **How many models would go over** is said under the lines, before anything is saved, of the models known so far: those
+  that were read since the folder was opened, as they were last read. No other is read to answer it. It opens on their
+  names, and a click shows one.
+- **In a category, the limit of the project is in grey** where it has none of its own.
+- Going back with something typed gives it up, and the message has `Undo`. What was saved has it too, as Ctrl Z does as
+  long as the folder is open: nothing is taken back once something else has changed those limits.
+- **What another tool writes is taken at once**, and the lines that changed are lit a moment. What is typed stays.
+- **When `kassets.toml` is not understood**, the page says why, with the line. The fields are closed and no limit counts
+  until it is put right; what was typed waits.
+
+With no limit nothing is judged, and nothing is said. The limits, and the category of the model, are followed without
+reading the model again. A script is judged as it is seen, with the settings that are tried: what goes over only with
+other settings is for `ka validate`.
 
 ## The parts
 
@@ -993,7 +1145,8 @@ or `Take the other`. Without an answer, the one on the disk stays.
 
 **It asks once for all that is not kept**, whichever way the tab is closed: what is tried on the model and on each
 of its variants, worn or not, each with its picture, in the shape that its settings give, and its name. The lines of
-[the scripts that are not saved](#writing-it) are there too. One trial is counted as the foot of the panel does:
+[the scripts that are not saved](#writing-it) are there too, and so is the
+[picture of reference](#a-picture-of-reference) that is not kept. One trial is counted as the foot of the panel does:
 `1 part, 2 settings`. The parts of a model that is not the one shown are not counted: it is then `some parts`.
 
 | | What it does |
@@ -1007,6 +1160,8 @@ of its variants, worn or not, each with its picture, in the shape that its setti
   there takes its place, and the button says `Replace`.
 - **A variant that something else wrote meanwhile is not written over.** What is tried on it is kept beside it,
   under the name that is said: `Blue 2`. What waits for a variant that is gone makes it again.
+- **A picture is kept as a reference named after its file**, seen from where its model is now, and one that was
+  changed is saved. Left, it waits on its model until the window is closed.
 - When something cannot be written, the tab stays, with what is not kept.
 
 **`Undo` brings the tab back**, in the message or by `Ctrl Z` as long as nothing else is tried: at its place, seen
@@ -1099,13 +1254,45 @@ beside them. The curtain cuts the picture and moves nothing. [`ka render`](cli.m
 pictures, with `--beside` and `--curtain`.
 
 The list has the variants of the model first, then the last models that were looked at, then those of
-the list, sixty lines in all: two models, or two variants, chosen in the library reach the others. A
-model that is not as it was kept can be compared with itself as it is kept.
+the list, sixty lines in all: two models, or two variants, chosen in the library reach the others. The files that
+are [apart](#the-files) come after all the models, and each says that it is one. A model that is not as it was kept can be compared with itself as it is kept.
 
 A script gives the guest a model of its own, with the settings of its variant, made in the background
 after what is looked at. It wears what it wore when it was chosen: what is tried since is seen on the
 first one only. Saved again, by this window or by another tool, it is read again; when it cannot be, it
-stays as it was and the line says why.
+stays as it was and the line says why. One that takes more than 120 ms to come has a wheel beside its
+name.
+
+## A picture of reference
+
+A photograph, or a capture from another tool, beside the model or over it.
+
+| | Mouse | Keys |
+|---|---|---|
+| Put one on the model | Drop its file on the view, or `Choose a picture…` in the list of `Reference` | Ctrl V, once it is copied |
+| One that is kept | `Reference` in the bar, or the name in the line over the bar | Shift R, then ↑ ↓ and Enter |
+| Beside the model, or over it | `Beside`, `Over` | |
+| Over it: how much is seen through it | The line of `Opacity`, or its number | On it: ← →, Shift ← →, Home, End |
+| Over it: move the picture, make it larger | Hold R, or press the button with the arrows: drag, wheel | Hold R: ← → ↑ ↓, Shift for more, + − |
+| As it was kept, or as it came; from where it was kept | The round arrow; `Its camera` | |
+| Keep it under a name or save it; give it up or put it away | `Keep`, `Save`; `Leave`, the cross | |
+| Rename or delete one, or give it the camera of now | The menu of its line in the list | F2, Delete |
+
+**It is a trial until it is kept.** Nothing of it is in the project. Its model has a tab with a dot, and
+[closing that tab](#closing-a-tab) asks. It waits on its model while others are looked at, but no longer than the
+window: it is not among what [is not lost](#what-is-tried-is-not-lost).
+
+**Kept, it has the camera with it.** Chosen again, the view goes back there. Turning the model is no change of the
+reference: `Its camera` comes in the line, and goes back. What is changed since, its place, its opacity or its camera
+by `Take this camera`, is `Not saved` until `Save`. All of it is [two files of the project](references.md).
+
+Beside, the model and the picture have half of the view each, as two models that are
+[compared](#comparing-two-models), and a named view is framed for its half. Over, the model is in the middle of the
+whole view, also under the panel. The two are then where [`ka render --with-reference`](cli.md#a-reference-of-the-model)
+puts them, and the picture has the same pixels.
+
+A comparison takes the place of a picture, which comes back once it ends. A picture that is put on the model ends the
+comparison.
 
 ## When the graphics card is lost
 
@@ -1130,3 +1317,25 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.
+
+## The memory
+
+What the window holds in the memory of the machine, beside what is on the card:
+
+| What | Until when |
+|---|---|
+| The decoded pixels of a model: four bytes each, and a third more for the smaller levels | The card has them, or another model is given before they were sent |
+| The files of its textures as they were read, and its shapes | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
+| The pixels of a texture that is tried, or of the layers | They are sent. Two are read at once at most |
+| The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
+
+**A model is sent again** to a new device when the one before is lost, and when it had left the card for
+others. Its textures are then decoded again, eight at once at most, from what is held of their files and
+not from the disk: they are the ones that were seen, whatever became of the files. So are they for the
+small picture of a model with its changes, in a list or in a question. Going back to one of the models
+that the card still has decodes nothing, and neither does a trial, a tint, the filter of the pixels or
+a comparison: the card alone reads the textures of the model. An export reads the files.
+
+**What is freed goes back to the system**, which glibc does not do by itself: a block of 128 KB or more
+at once, and what is left between the others two seconds after the last model that was freed, and ten
+seconds after the last picture of a list was made.

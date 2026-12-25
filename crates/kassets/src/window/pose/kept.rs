@@ -4,7 +4,7 @@ use gpui_design_system::motion::Motion;
 use gpui_kit::SharedString;
 use kassets_core::glam::Vec3;
 use kassets_core::state::{Aim, Eyes, Look};
-use kassets_render::{EyeLevel, Light, View};
+use kassets_render::{EyeLevel, FIELD_OF_VIEW, Light, View};
 
 use super::{DISTANCE, FIELD, HEIGHT, Pose, Scale};
 use crate::window::bar;
@@ -24,6 +24,7 @@ impl Pose {
                 .has_sizes
                 .then_some((self.free.back.0, self.free.back.1.to_array())),
         };
+        let is_usual = camera.field_of_view == FIELD_OF_VIEW;
         let usual = EyeLevel::default();
         let changed = |value: f32, usual: f32| (value != usual).then_some(value);
         let values = &self.eyes.values;
@@ -31,7 +32,9 @@ impl Pose {
             view: name(self.free.named),
             yaw: by_hand(camera.yaw),
             pitch: by_hand(camera.pitch),
-            aim: (is_by_hand && self.file == *file).then_some(aim),
+            // The field of view is not kept: from the same place, a camera with another one sees something
+            // else.
+            aim: (is_by_hand && is_usual && self.file == *file).then_some(aim),
             light: Some(self.light.target()),
             has_sizes: self.has_sizes,
             is_at_eye_level: self.is_at_eye_level,

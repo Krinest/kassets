@@ -23,11 +23,12 @@
 //! with its changes.
 //!
 //! When the device is lost, the renderer and its scenes are dropped. A new renderer takes the same
-//! [`Prepared`] and gives the same pictures.
+//! [`Prepared`] and gives the same pictures, decoded again when the card alone had them.
 
 mod camera;
 mod company;
 mod decoded;
+mod freed;
 mod gpu;
 mod laid;
 mod layers;
@@ -36,6 +37,7 @@ mod loader;
 mod memory;
 mod near;
 mod offscreen;
+mod packed;
 mod parts;
 mod pipelines;
 mod pixels;
@@ -55,13 +57,17 @@ mod wearing;
 
 pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use company::{Company, Cut};
+pub use freed::give_large_back;
 pub use gpu::{Driver, Error, Gpu};
 /// What names a piece of a model: the material of one object. It stays the same whatever the piece is
 /// drawn with.
 pub use kassets_core::changes::Piece as PieceKey;
 /// The numbers of someone who looks at a model, as a view of the project holds them.
 pub use kassets_core::eyes::EyeLevel;
-pub use loader::{Loaded, Loader, Ready};
+/// How a texture is seen from close.
+pub use kassets_core::pixels::Filter;
+pub use laid::Laid;
+pub use loader::{Loaded, Loader, Ready, panicked};
 pub use memory::memory;
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
 pub use parts::{Answer, Marked, Outline, Question};
@@ -69,9 +75,9 @@ pub use portrait::Portrait;
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Guest, Renderer, Uploader};
-pub use request::{Background, Filter, Light, Request};
+pub use request::{Background, Light, Request};
 pub use scene::Scene;
-pub use script::{Scripted, Scripts, ToWrite, Unread, Untrusted, With};
+pub use script::{Scripted, Scripts, ToWrite, Unread, Untrusted, With, sources_of};
 pub use shot::{LONGEST_SIDE, SIDE, Viewpoint};
 pub use thumbnails::{Thumbnail, Thumbnails};
 pub use wardrobe::{Dressed, Wardrobe, Wrong};

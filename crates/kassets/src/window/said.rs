@@ -16,7 +16,8 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt, div, px,
 };
 use kassets_core::facts::Facts;
-use kassets_core::{Finding, FindingKind, ReadError, ReadErrorKind};
+use kassets_core::limits::Measures;
+use kassets_core::{ReadError, ReadErrorKind};
 use kassets_render::{Error, Loaded, Unread, Untrusted};
 use kassets_script::{Lines, ScriptError, ScriptErrorKind};
 
@@ -27,7 +28,7 @@ use super::trials::Opened;
 use super::view::{ModelView, Retry, RunScripts};
 use crate::output::shown;
 
-/// The lines of a notice. `ka inspect` lists everything.
+/// The lines of a notice.
 pub const MOST_LINES: usize = 40;
 
 /// The width of a notice: a path is rarely longer.
@@ -59,14 +60,15 @@ pub struct Model {
     pub settings: Arc<Settings>,
     /// The lines of its script that led to each part.
     pub lines: Arc<Lines>,
-    pub notice: Option<Arc<Notice>>,
+    pub facts: Arc<Facts>,
+    pub measures: Arc<Measures>,
 }
 
-/// What there is to know of a model that is shown anyway.
+/// What there is to know of what is done to a model, over its picture.
 #[derive(Debug, PartialEq)]
 pub struct Notice {
     pub title: SharedString,
-    /// The textures that are not there, as the model names them.
+    /// Names of the file, as it writes them.
     pub paths: Vec<SharedString>,
     /// Whole sentences.
     pub sentences: Vec<SharedString>,
@@ -92,13 +94,13 @@ pub enum Act {
 
 impl Model {
     pub fn of(name: SharedString, file: SharedString, loaded: Loaded) -> Self {
-        let notice = Notice::of(&loaded.facts, &loaded.prepared.findings);
         let parts = Tree::of(&name, &loaded.facts);
         let opened = Opened::of(loaded.places.clone(), &loaded.facts);
         Self {
             name,
             file,
-            notice: notice.map(Arc::new),
+            facts: loaded.facts.clone(),
+            measures: loaded.measures.clone(),
             settings: Arc::new(Settings::of(&loaded.script)),
             lines: loaded.script.lines.clone(),
             ready: Arc::new(loaded),
@@ -117,49 +119,6 @@ impl Model {
 pub fn missing(facts: &Facts) -> impl Iterator<Item = &str> {
     let missing = facts.textures.iter().filter(|it| it.source == "missing");
     missing.map(|texture| texture.named.as_deref().unwrap_or(&texture.name))
-}
-
-impl Notice {
-    /// None when there is nothing to say.
-    fn of(facts: &Facts, prepared: &[Finding]) -> Option<Self> {
-        let lost = missing(facts).count();
-        // Its path is there already. One that Git LFS left out has something to do about it.
-        let is_listed = |finding: &Finding| {
-            let is_lost = finding.kind == FindingKind::NotFound;
-            is_lost && lost > 0 && !finding.is_not_downloaded()
-        };
-        let findings = facts.findings.iter().chain(prepared);
-        let findings: Vec<_> = findings.filter(|finding| !is_listed(finding)).collect();
-        let title = match (lost, findings.len()) {
-            (0, 0) => return None,
-            (0, 1) => "1 warning".to_owned(),
-            (0, many) => format!("{many} warnings"),
-            (1, _) => "1 texture not found".to_owned(),
-            (many, _) => format!("{many} textures not found"),
-        };
-        // There may be a hundred thousand of them, and this is the thread of the interface.
-        let paths = missing(facts).take(MOST_LINES);
-        let paths: Vec<SharedString> = paths.map(|path| shown(path).into()).collect();
-        let few = findings.iter().take(MOST_LINES - paths.len());
-        let mut sentences: Vec<SharedString> = few
-            .map(|finding| {
-                let what = sentence(&finding.what);
-                match finding.count {
-                    1 => what.into(),
-                    many => format!("{what} ({many} times)").into(),
-                }
-            })
-            .collect();
-        let more = lost + findings.len() - paths.len() - sentences.len();
-        if more > 0 {
-            sentences.push(format!("And {more} more, which `ka inspect` lists.").into());
-        }
-        Some(Self {
-            title: title.into(),
-            paths,
-            sentences,
-        })
-    }
 }
 
 /// Why a script does not give its model any more, over the last one it gave.
@@ -318,12 +277,17 @@ impl Page {
     }
 }
 
-/// A message, with its capital and its full stop.
-pub fn sentence(what: &str) -> String {
+/// A message, with its capital.
+pub fn headed(what: &str) -> String {
     let what = shown(what);
     let mut letters = what.chars();
     let first = letters.next().into_iter().flat_map(char::to_uppercase);
-    let mut whole: String = first.chain(letters).collect();
+    first.chain(letters).collect()
+}
+
+/// The same, with its full stop.
+pub fn sentence(what: &str) -> String {
+    let mut whole = headed(what);
     if !whole.ends_with(['.', '!', '?', '…']) {
         whole.push('.');
     }

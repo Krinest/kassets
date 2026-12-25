@@ -391,6 +391,8 @@ fn a_picture_that_did_not_change_is_neither_decoded_nor_sent_again() {
 
     let mut before = make(1.0);
     let first = own(&before.0);
+    // Only the last model that is given holds them.
+    let pixels = first.there().unwrap();
     // Each lock on its own: it is held to the end of what it is asked in.
     let sent = common.sent().count;
     let there = common.sent().there();
@@ -413,7 +415,8 @@ fn a_picture_that_did_not_change_is_neither_decoded_nor_sent_again() {
     cloth(&file, [30, 40, 200]);
     let now = make(150.0);
     let other = own(&now.0);
-    assert!(!Arc::ptr_eq(&other, &first) && other.levels != first.levels);
+    assert!(!Arc::ptr_eq(&other, &first));
+    assert!(other.there().unwrap().levels != pixels.levels);
     assert_eq!(common.sent().count, sent + 1);
     // Nothing is left of those that nobody has.
     drop((before, now));
