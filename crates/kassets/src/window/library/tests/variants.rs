@@ -25,6 +25,14 @@ fn keep(file: &Path, name: &str, share: f32) -> Variant {
         .unwrap()
 }
 
+/// The variants of one model of the folder, by name.
+fn those_of(file: &Path) -> Vec<Variant> {
+    let model = fs::canonicalize(file).unwrap();
+    let mut all = variants(file);
+    all.retain(|it| it.model == model);
+    all
+}
+
 /// The element of a variant in the library.
 fn tile(file: &Path, variant: &Variant) -> String {
     format!("{}#{}", element(file), variant.file)
@@ -236,12 +244,12 @@ fn the_library_shows_the_variants_by_model(cx: &mut TestAppContext) {
     assert_eq!(sizes, [3, 1]);
 
     // One that is chosen is seen on its model.
-    let blue = variants(&files[1]).remove(0);
+    let blue = those_of(&files[1]).remove(0);
     bench.click(&tile(&files[1], &blue));
     bench.waits_for("bench");
     assert_eq!(bench.worn(), "Variant: Blue");
     assert_eq!(bench.metal(), Some(1.0));
-    let red = variants(&files[0]).remove(2);
+    let red = those_of(&files[0]).remove(2);
     bench.click(&tile(&files[0], &red));
     bench.waits_for("armchair");
     assert_eq!(bench.worn(), "Variant: Red");
@@ -274,7 +282,7 @@ fn the_library_shows_the_variants_by_model(cx: &mut TestAppContext) {
     assert_eq!(bench.names(), ["armchair", "bench", "stool"]);
     bench.press("ctrl-z");
     assert!(bench.sees("column-variants"));
-    assert_eq!(files.map(|file| variants(&file).len()), [0, 1, 0]);
+    assert_eq!(files.map(|file| those_of(&file).len()), [0, 1, 0]);
 }
 
 #[gpui_kit::test]
@@ -282,7 +290,8 @@ fn a_variant_is_found_by_its_name(cx: &mut TestAppContext) {
     let (mut bench, files) = seats(cx);
     bench.press("/");
     bench.write("blue");
-    assert_eq!(bench.names(), ["Blue 2", "Blue 10", "Blue"]);
+    // What is typed is the whole of a name, and then as the models are found: by path.
+    assert_eq!(bench.names(), ["Blue", "Blue 10", "Blue 2"]);
     assert_eq!(bench.count(), "3");
     // The name of its model alone does not unfold it.
     bench.press("ctrl-a");
@@ -292,7 +301,7 @@ fn a_variant_is_found_by_its_name(cx: &mut TestAppContext) {
     bench.write("bench blue");
     assert_eq!(bench.names(), ["Blue"]);
     // It says which model it is of.
-    let blue = variants(&files[1]).remove(0);
+    let blue = those_of(&files[1]).remove(0);
     let said = bench.label(&tile(&files[1], &blue));
     assert_eq!(said, "Blue, variant of bench");
     bench.press("enter");
@@ -316,13 +325,13 @@ fn a_model_says_how_many_variants_it_has(cx: &mut TestAppContext) {
     // It leads to their list.
     bench.click(&format!("{}-count", element(&files[1])));
     bench.waits_for("bench");
-    let blue = variants(&files[1]).remove(0);
+    let blue = those_of(&files[1]).remove(0);
     assert!(bench.sees(&row_of(Some(&blue))), "their list is not there");
     // And it follows them.
     bench.press("down");
     bench.press("ctrl-d");
     bench.press("escape");
-    assert_eq!(variants(&files[1]).len(), 2);
+    assert_eq!(those_of(&files[1]).len(), 2);
     let id = format!("{}-count", element(&files[1]));
     assert_eq!(bench.label(&id), "2 variants");
 }
