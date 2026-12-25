@@ -146,7 +146,16 @@ fn shape(
 ) -> Answer {
     let solid = desk.bench.shape(|budget, detail| Ok(make(budget, detail)?));
     let solid = solid.map_err(|said| call.failed(said))?;
-    give(lua, Shape { solid, paint: None })
+    let calls = desk.bench.calls(lua)?;
+    let paint = None;
+    give(
+        lua,
+        Shape {
+            solid,
+            paint,
+            calls,
+        },
+    )
 }
 
 pub fn cuboid(lua: &Lua, desk: &Desk, call: Call) -> Answer {
@@ -368,6 +377,7 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
         let content = Content {
             name: Rc::clone(&name),
             things,
+            calls: desk.bench.calls(lua)?,
             parts,
             triangles,
             deep,
@@ -378,6 +388,7 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
                 name,
                 place: Place::HERE,
                 content: Rc::new(content),
+                named: None,
             },
         );
     };
@@ -391,7 +402,15 @@ pub fn named(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let part = held::<Part>(&call.this).ok_or_else(lost)?;
     desk.bench.keep(ONE)?;
     let name = call.text("name").unwrap_or_default().into();
-    give(lua, Part { name, ..part })
+    let named = Some(desk.bench.calls(lua)?);
+    give(
+        lua,
+        Part {
+            name,
+            named,
+            ..part
+        },
+    )
 }
 
 // The materials.

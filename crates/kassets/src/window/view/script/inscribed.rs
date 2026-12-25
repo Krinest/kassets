@@ -104,6 +104,7 @@ impl ModelView {
             return false;
         };
         sheet.is_touched = true;
+        sheet.number = None;
         let text = SharedString::from(text.to_string());
         editor.update(cx, |editor, cx| editor.set_text(text, window, cx));
         self.scripting.is_by_hand = true;

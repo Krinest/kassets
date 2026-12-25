@@ -15,6 +15,7 @@ use mlua::{
 
 use crate::api::{DETAILS, FUNCTIONS, On};
 use crate::error::Said;
+use crate::lines::Calls;
 use crate::settings::{Given, Setting};
 use crate::words::{key, or_which, quoted};
 
@@ -28,6 +29,8 @@ pub const DETAIL: &str = "detail";
 pub struct Shape {
     pub solid: Solid,
     pub paint: Option<Rc<Look>>,
+    /// Where it was made. What is done with it since is the same shape.
+    pub calls: Calls,
 }
 
 #[derive(Clone)]
@@ -35,6 +38,8 @@ pub struct Part {
     pub name: Rc<str>,
     pub place: Place,
     pub content: Rc<Content>,
+    /// Where it was given another name, which makes a copy of it.
+    pub named: Option<Calls>,
 }
 
 /// What a part holds. The copies of a part share it, wherever they are.
@@ -42,6 +47,8 @@ pub struct Content {
     /// The name of the part when it was made.
     pub name: Rc<str>,
     pub things: Vec<Held>,
+    /// Where the part was made.
+    pub calls: Calls,
     /// With all that is under it.
     pub parts: u64,
     pub triangles: u64,

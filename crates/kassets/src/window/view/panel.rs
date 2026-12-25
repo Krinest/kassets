@@ -220,6 +220,7 @@ impl ModelView {
         if !to_script {
             let takes_keys = takes_keys || self.scripting.has_keys(window, cx);
             self.scripting.wants_keys = false;
+            self.scripting.goes_nowhere();
             if self.shown.is_some() {
                 if self.panel.is_wanted {
                     self.panel.open();
@@ -255,9 +256,17 @@ impl ModelView {
         cx.notify();
     }
 
+    /// The same, from the picture or the list: the text follows when it is there.
+    pub(super) fn chose_by_hand(&mut self, cx: &mut Context<Self>) {
+        self.chose(cx);
+        if self.has_panel() && self.is_script_side() {
+            self.goes_to_part();
+        }
+    }
+
     fn choose_part(&mut self, part: usize, how: How, cx: &mut Context<Self>) {
         self.parts.choose(part, how);
-        self.chose(cx);
+        self.chose_by_hand(cx);
     }
 
     /// By the hand: it stays so, from a model to the next and at the next start.
@@ -350,12 +359,12 @@ impl ModelView {
 
     fn widen(&mut self, cx: &mut Context<Self>) {
         self.parts.widen();
-        self.chose(cx);
+        self.chose_by_hand(cx);
     }
 
     pub(super) fn choose_material(&mut self, cx: &mut Context<Self>) {
         self.parts.choose_material();
-        self.chose(cx);
+        self.chose_by_hand(cx);
     }
 
     /// None when it is away, and how much of the picture it covers in this image.
@@ -715,6 +724,11 @@ impl ModelView {
                 .line_height(px(17.0))
                 .text_color(colors.mute)
         };
+        // All of the script makes the whole model.
+        let lines = match said.of {
+            Some(_) => None,
+            None => self.lines_button(cx),
+        };
         let holder = said.holder.map(|name| {
             let what = format!("What contains it: {name} (U)");
             Button::icon("part-holder", Icon::Lucide("corner-left-up"), what)
@@ -754,6 +768,7 @@ impl ModelView {
                     .child(name)
                     .children(of)
                     .children(holder)
+                    .children(lines)
                     .children(self.hide_button(cx)),
             )
             .children(
