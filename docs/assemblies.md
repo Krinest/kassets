@@ -421,5 +421,5 @@ Later: the variant of an occurrence; points, pivots and volumes over the picture
 
 The first seven are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
 [limited](#two-budgets), [the sources](#what-it-is-made-of), [`ka.random`](#repeating-with-a-chance), [the
-window](#in-the-window), and [the label](#the-label), but for the window. 9 waits for a file that is too large, 10
+window](#in-the-window), and [the label](#the-label). 9 waits for a file that is too large, 10
 and 11 for somebody who needs them, and volumes for the first tool that reads one.
