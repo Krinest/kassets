@@ -409,16 +409,16 @@ fn nothing_is_said_of_the_demo_and_of_the_scripts_of_the_documents() {
     for (from, files) in [
         (
             project.path(),
-            vec!["chair.luau", "caster.luau", "shelf.luau"],
+            &["chair.luau", "caster.luau", "shelf.luau"][..],
         ),
         (
             &*demo(),
-            vec![
+            &[
                 "chair.glb",
                 "chair.fbx",
                 "chair_simple.glb",
                 "chair_simple.fbx",
-            ],
+            ][..],
         ),
     ] {
         for file in files {

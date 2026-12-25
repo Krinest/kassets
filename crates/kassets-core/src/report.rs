@@ -230,6 +230,9 @@ pub(crate) enum About {
     Material(usize),
 }
 
+/// Tells what a place is, if it is one thing of the model.
+pub(crate) type Naming = Box<dyn Fn(&str) -> Option<About> + Send>;
+
 /// The findings of a reading: the same sentence is kept once, with its count.
 #[derive(Default)]
 pub(crate) struct Findings {

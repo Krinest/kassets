@@ -11,7 +11,7 @@ use glam::{Affine2, Vec3};
 
 use crate::folder::Folder;
 use crate::model::{Found, Map, Material, Model, Texture, TextureSource, Transparency, Wrap};
-use crate::report::{About, FindingKind, Findings, quoted};
+use crate::report::{FindingKind, Findings, Naming, quoted};
 use crate::roles::{Holds, PICTURES, Role, holds, is_separator};
 use crate::{Reading, Sources, lfs};
 
@@ -24,7 +24,7 @@ pub(crate) struct Draft {
     /// The materials the file gives no picture at all.
     pub bare: Vec<Bare>,
     /// What a place of the file is in the model.
-    pub about: Box<dyn Fn(&str) -> Option<About> + Send>,
+    pub about: Naming,
 }
 
 pub(crate) struct Lost {

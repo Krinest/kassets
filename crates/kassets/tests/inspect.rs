@@ -534,7 +534,7 @@ fn the_memory_of_a_model_is_said() {
     let expected = json!({"shapes": 180, "textures": 0});
     assert_eq!(document(&output)["memory_bytes"], expected);
     fs::write(folder.path().join("bad.glb"), "no").unwrap();
-    let output = run(folder.path(), &["validate", "--json"]);
+    let output = run(folder.path(), &["validate", ".", "--json"]);
     let models = document(&output)["models"].clone();
     assert_eq!(models[0]["memory_bytes"], Value::Null, "{models:#}");
     assert_eq!(models[1]["memory_bytes"], expected);

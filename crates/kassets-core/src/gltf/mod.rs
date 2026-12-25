@@ -23,7 +23,9 @@ use crate::model::{
     Channel, DEEPEST, FARTHEST, Found, Map, Material, Mesh, Model, Part, Ranks, RawPart, Surface,
     Texture, TextureSource, Transparency, Wrap, too_deep, tree,
 };
-use crate::report::{About, FindingKind, Findings, Problem, ReadErrorKind, quoted, shortened};
+use crate::report::{
+    About, FindingKind, Findings, Naming, Problem, ReadErrorKind, quoted, shortened,
+};
 use crate::textures::{Bare, Draft, Lost, file_name};
 use crate::{Limits, Sources};
 
@@ -106,10 +108,7 @@ pub(crate) fn read(
 
 /// What a place is in the model: `nodes[3]`, `materials[0]`, or `meshes[2].primitives[0]`, which is
 /// at the first part that shows it.
-fn about(
-    part_of_node: HashMap<usize, usize>,
-    part_of_mesh: HashMap<usize, usize>,
-) -> Box<dyn Fn(&str) -> Option<About> + Send> {
+fn about(part_of_node: HashMap<usize, usize>, part_of_mesh: HashMap<usize, usize>) -> Naming {
     Box::new(move |place| {
         let (list, rest) = place.split_once('[')?;
         let index = rest.split_once(']')?.0.parse().ok()?;
