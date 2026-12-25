@@ -785,8 +785,11 @@ fn a_change_on_the_single_root_is_still_drawn(cx: &mut TestAppContext) {
         ..Settings::default()
     };
     view.update(&mut cx, |view, cx| {
-        view.trials
-            .put(&Of::opened(&"boxes.glb".into()), of([(root.clone(), tint)]));
+        view.trials.put(
+            &Of::opened(&"boxes.glb".into()),
+            of([(root.clone(), tint)]),
+            None,
+        );
         cx.notify();
     });
     settle(&mut cx);

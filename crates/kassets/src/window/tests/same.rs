@@ -14,8 +14,9 @@ use super::*;
 // own.
 const CASTERS: [usize; 3] = [1, 4, 7];
 const LOAD: usize = 10;
+const PADS: [usize; 2] = [11, 12];
 
-/// Three casters under a load, which is the wood of one alone.
+/// Three casters under a load, which is the wood of one alone, and two pads.
 fn trolley() -> Model {
     let caster = || {
         let mut mesh = a_box(0, 0.5);
@@ -44,8 +45,10 @@ fn trolley() -> Model {
             part("caster_2", 0.0, Some(0)),
             part("caster_3", 1.0, Some(1)),
             part("load", 2.0, Some(2)),
+            part("pad_that_is_under_the_left_of_the_load", 3.0, Some(3)),
+            part("pad_that_is_under_the_right_of_the_load", 4.0, Some(3)),
         ],
-        meshes: vec![caster(), caster(), a_box(0, 0.5)],
+        meshes: vec![caster(), caster(), a_box(0, 0.5), a_box(1, 0.2)],
         materials: materials.into(),
         ..Geometry::default()
     };
@@ -95,6 +98,76 @@ fn the_same_objects_are_chosen_together(cx: &mut TestAppContext) {
     assert_eq!(chosen(&view, &cx), [first + 1, second + 1, last + 1]);
     press("escape", &mut cx);
     assert_eq!(chosen(&view, &cx), [0_usize; 0]);
+}
+
+/// Where what a hand goes to is, once a part is chosen.
+fn under_the_hand(cx: &mut VisualTestContext) -> Vec<(&'static str, Bounds<Pixels>)> {
+    let controls = [
+        "part-holder",
+        "part-hide",
+        "part-texture",
+        "part-tint",
+        "part-roughness-track",
+        "part-metal-track",
+    ];
+    cx.update(|window, _| controls.map(|id| (id, window.find(id).bounds())).into())
+}
+
+#[gpui_kit::test]
+fn what_is_under_the_hand_does_not_move_when_the_same_parts_are_counted(cx: &mut TestAppContext) {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    // The controls have all their room, then they scroll.
+    for tall in [900.0, 400.0] {
+        let (_, view, mut cx) = open_these(trolley(), cx);
+        cx.simulate_resize(around(1500.0, tall));
+        open_the_panel(&view, &mut cx);
+        let choose = |row: usize, cx: &mut VisualTestContext| {
+            view.update(cx, |view, cx| {
+                view.parts.choose(row, How::Alone);
+                cx.notify();
+            });
+        };
+        // Nothing is compared for the whole model.
+        choose(0, &mut cx);
+        settle(&mut cx);
+        choose(CASTERS[0], &mut cx);
+        // The images that come before the background has done anything.
+        for _ in 0..4 {
+            cx.update(|window, cx| window.simulate_next_frame(cx));
+        }
+        assert!(!has("part-same", &mut cx), "they are counted already");
+        let before = under_the_hand(&mut cx);
+
+        cx.update(|_, cx| cx.set_reduce_motion(false));
+        let mut images = 0;
+        while pass(Duration::from_millis(16), &mut cx) {
+            assert_eq!(
+                under_the_hand(&mut cx),
+                before,
+                "image {images}, {tall} high"
+            );
+            images += 1;
+        }
+        assert!(images > 2, "the count does not fade in");
+        assert!(has("part-same", &mut cx));
+        assert_eq!(under_the_hand(&mut cx), before);
+
+        // Others, with another count, or none.
+        for (row, is_counted) in [(PADS[0], true), (LOAD, false), (CASTERS[1], true)] {
+            choose(row, &mut cx);
+            settle(&mut cx);
+            assert_eq!(has("part-same", &mut cx), is_counted);
+            assert_eq!(under_the_hand(&mut cx), before, "row {row}, {tall} high");
+        }
+
+        // A long name is cut for the count, which is whole.
+        choose(PADS[1], &mut cx);
+        settle(&mut cx);
+        let [name, same, holder] = ["part-name", "part-same", "part-holder"]
+            .map(|id| cx.update(|window, _| window.find(id).bounds()));
+        assert!(name.right() <= same.left() && same.right() <= holder.left());
+        cx.update(|_, cx| cx.set_reduce_motion(true));
+    }
 }
 
 #[gpui_kit::test]
