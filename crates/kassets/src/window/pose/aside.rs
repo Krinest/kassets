@@ -22,7 +22,7 @@ const LEAST: f32 = 0.3;
 
 /// Where the model is in the picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Place {
+pub(super) enum Place {
     /// Where the camera puts it.
     Home,
     /// Where the hand left it.
@@ -39,9 +39,9 @@ pub(super) struct Aside {
     taken: f32,
     /// The shape of the picture when that was said.
     aspect: f32,
-    place: Place,
+    pub(super) place: Place,
     /// How far to the right the picture is when nothing covers it.
-    home: f32,
+    pub(super) home: f32,
     across: Motion,
     /// The distance of the camera is multiplied by it.
     back: Motion,

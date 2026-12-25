@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use gpui_kit::SharedString;
 use kassets_core::changes::Target;
 use kassets_core::facts::{Facts, MaterialFacts};
+use kassets_core::limits::{Kind, Over};
 use kassets_core::report::in_two;
 use kassets_core::{Finding, FindingKind};
 use kassets_render::PieceKey;
@@ -67,6 +68,32 @@ pub struct Words {
     pub is_error: bool,
     /// Another texture may be chosen for its parts.
     pub wants_texture: bool,
+    /// The limit that the model goes over.
+    pub limit: Option<LimitOf>,
+}
+
+/// A limit, and the category it is for. None for the whole project.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LimitOf {
+    pub kind: Kind,
+    pub category: Option<SharedString>,
+}
+
+impl LimitOf {
+    fn of(over: &Over) -> Option<Self> {
+        let category = over.category.clone();
+        Some(Self {
+            kind: Kind::named(over.name)?,
+            category: category.map(SharedString::from),
+        })
+    }
+
+    fn whose(&self) -> String {
+        match &self.category {
+            Some(category) => format!("Limit of {}.", shown(category)),
+            None => "Limit of the project.".to_owned(),
+        }
+    }
 }
 
 /// A line of the list.
@@ -188,11 +215,16 @@ impl One {
         let name = places.name(finding, &rows);
         // A sentence that quotes a name says what it is about already.
         let is_named = finding.what.contains('"');
+        let limit = finding.limit.as_deref().and_then(LimitOf::of);
         let place = (!finding.place.is_empty()).then(|| shown(&finding.place).into());
-        let place = name.clone().or(place).filter(|_| !is_named);
+        let place = name.clone().or(place);
+        let place = place.filter(|_| !is_named && limit.is_none());
         let (title, more) = in_two(&finding.what);
         let title = headed(title);
-        let more = more.map(sentence);
+        let more = match &limit {
+            Some(limit) => Some(limit.whose()),
+            None => more.map(sentence),
+        };
         let whole = sentence(&counted(finding));
         let whole = match &place {
             Some(place) => format!("{place}: {whole}"),
@@ -205,8 +237,14 @@ impl One {
             _ => None,
         };
         let about = about.unwrap_or(&finding.what);
+        let key = match &finding.limit {
+            // The same one while the numbers change. That of the names is for the file and for its parts.
+            Some(over) if finding.object.is_some() => format!("{}/parts", over.name),
+            Some(over) => over.name.to_owned(),
+            None => about.clone(),
+        };
         Self {
-            key: format!("{:?}/{about}", finding.kind).into(),
+            key: format!("{:?}/{key}", finding.kind).into(),
             name: name.unwrap_or_else(|| title.clone().into()),
             words: Words {
                 title: title.into(),
@@ -219,6 +257,7 @@ impl One {
                 whole: whole.into(),
                 is_error: finding.kind.is_error(),
                 wants_texture: matches!(lacks, Lacks::TextureOf(_)),
+                limit,
             },
             rows,
             lacks,
@@ -227,7 +266,7 @@ impl One {
 }
 
 impl Known {
-    /// `drawn` is what could not be shown as the model says.
+    /// `drawn` is what could not be shown as the model says, then the limits that it goes over.
     pub fn of(facts: &Facts, drawn: &[Finding], tree: &Tree) -> Self {
         let places = Places::new(facts, tree);
         let mut things: Vec<Thing> = Vec::new();
@@ -342,6 +381,7 @@ impl Known {
                     whole: sentence(&what).into(),
                     is_error: thing.kind.is_error(),
                     wants_texture: thing.ones.iter().any(|one| one.words.wants_texture),
+                    limit: None,
                 }
             }
         }

@@ -13,6 +13,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Subscription, TestSupportExt, Window, actions, div, px,
 };
 
+use super::column::Entry;
 use super::{Library, Page, text};
 use crate::output::shown;
 use crate::window::choice::How;
@@ -275,7 +276,13 @@ impl Library {
         }
         let root = open.folder.as_ref()?.root();
         let folder = text(root.file_name().map_or(root, Path::new));
-        let place = self.chosen_name().map_or(folder, |name| shown(name).into());
+        let (models, files) = (self.rows.counts().models, self.rows.counts().files);
+        let place = match self.chosen_name() {
+            Some(name) => shown(name).into(),
+            // It is in the folder all the same.
+            None if files > 0 => "the models".into(),
+            None => folder,
+        };
         let words = quoted_title(self.rows.text());
         let title = format!("“{words}” is not in {}", quoted_title(&place));
         let title = SharedString::from(title);
@@ -291,16 +298,24 @@ impl Library {
                 }))
         });
         // It is found, but not here: no word is offered then.
-        let elsewhere = self.rows.counts().models;
-        let everywhere = (elsewhere > 0).then(|| {
-            Button::secondary("everywhere", format!("Everywhere  {elsewhere}"))
+        let everywhere = (models > 0).then(|| {
+            Button::secondary("everywhere", format!("Everywhere  {models}"))
                 .track_focus(&self.finding.offers[0])
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.choose_category(None, cx);
                     this.finding.take_keys(window, cx);
                 }))
         });
-        let words: Vec<Button> = everywhere.into_iter().chain(words).collect();
+        let in_files = (files > 0).then(|| {
+            Button::secondary("in-files", format!("Files  {files}"))
+                .track_focus(&self.finding.offers[1])
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.look_in(Entry::Files, cx);
+                    this.finding.take_keys(window, cx);
+                }))
+        });
+        let elsewhere = everywhere.into_iter().chain(in_files);
+        let words: Vec<Button> = elsewhere.chain(words).collect();
         let clear = Button::secondary("empty-search", "Clear")
             .tooltip("Clear the search (Escape)")
             .track_focus(&self.finding.offers[ALONE])

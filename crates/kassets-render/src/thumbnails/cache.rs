@@ -23,7 +23,7 @@ use image::{ExtendedColorType, ImageEncoder};
 use kassets_core::{Folder, Sources, pictures_named};
 
 use super::{HEIGHT, Reason, TEXTURE, Thumbnail, VERSION, WIDTH};
-use crate::{Picture, pixels};
+use crate::{Filter, Picture, pixels};
 
 /// Of a JPEG: nothing is seen of the loss at this size.
 const QUALITY: u8 = 90;
@@ -266,11 +266,15 @@ impl Cache {
         Some(kassets_core::user_folder(cache_home, home, ".cache")?.join("thumbnails"))
     }
 
-    fn file(&self, folder: &Folder, path: &Path) -> PathBuf {
+    /// Smooth ones have the names they had before there were others.
+    fn file(&self, folder: &Folder, path: &Path, textures: Filter) -> PathBuf {
         let mut hash = Fnv::new();
         hash.add(folder.root().as_os_str().as_bytes());
         hash.add(&[0]);
         hash.add(path.as_os_str().as_bytes());
+        if textures == Filter::Sharp {
+            hash.add(b"\0sharp");
+        }
         let name = format!("{:032x}", hash.0);
         self.folder.join(VERSION.to_string()).join(name)
     }
@@ -281,9 +285,10 @@ impl Cache {
         &self,
         folder: &Folder,
         path: &Path,
+        textures: Filter,
         shown: bool,
     ) -> Option<(Version, Option<Thumbnail>)> {
-        let file = self.file(folder, path);
+        let file = self.file(folder, path, textures);
         let about = fs::symlink_metadata(&file).ok()?;
         // Anything else could keep who opens it waiting.
         if !about.is_file() || about.len() > LARGEST {
@@ -318,6 +323,7 @@ impl Cache {
         &self,
         folder: &Folder,
         path: &Path,
+        textures: Filter,
         version: &Version,
         thumbnail: &Thumbnail,
     ) -> bool {
@@ -325,7 +331,10 @@ impl Cache {
             return false;
         };
         let size = bytes.len() as u64;
-        self.make_room(size) && self.write(&self.file(folder, path), &bytes).is_ok()
+        self.make_room(size)
+            && self
+                .write(&self.file(folder, path, textures), &bytes)
+                .is_ok()
     }
 
     fn write(&self, file: &Path, bytes: &[u8]) -> io::Result<()> {

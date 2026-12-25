@@ -171,6 +171,8 @@ pub struct Back {
     pub(super) first: Option<PathBuf>,
     /// The first model of the list was chosen for want of another.
     pub(super) is_first_chosen: bool,
+    /// The chosen model is the one of the last time, and the list did not go where it is yet.
+    pub(super) is_brought: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -191,6 +193,7 @@ impl Back {
             chosen: None,
             first: None,
             is_first_chosen: false,
+            is_brought: false,
         }
     }
 
@@ -222,6 +225,7 @@ impl Back {
         self.chosen = None;
         self.first = None;
         self.is_first_chosen = false;
+        self.is_brought = false;
     }
 
     /// Leaves out what is already written.
@@ -453,6 +457,8 @@ impl Library {
             let chosen = self.rows.script_of(chosen).unwrap_or(chosen).to_owned();
             if self.rows.choose_path(&chosen) {
                 self.back.chosen = None;
+                self.back.is_brought = true;
+                self.follow_files(cx);
                 if self.tabs.is_library() {
                     self.ask(cx);
                 }

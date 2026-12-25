@@ -1,6 +1,7 @@
 //! The eye level is kept in the project under a name, worn from the list of its button on any model,
 //! renamed and deleted. All is done by the keys and by the pointer, and read again on the disk.
 
+use kassets_core::project::FILE;
 use kassets_core::views::{View as Kept, Views};
 use kassets_core::watch;
 use kassets_render::EyeLevel;
@@ -146,7 +147,8 @@ fn a_view_is_kept_and_used_on_another_model(cx: &mut TestAppContext) {
     bench.lists_views();
     bench.click(&row(&kept));
     assert_eq!(bench.eyes(), Some(TABLE));
-    assert_eq!(bench.button(), "Across the table");
+    // Beside the list, a long name is not whole.
+    assert_eq!(bench.button(), "Across the t…");
     assert_eq!(bench.named(), Some(View::Right));
     // It is what `ka render --view` draws.
     let bounds = bench.library.read_with(&bench.cx, |library, cx| {
@@ -263,21 +265,34 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     bench.settle();
     bench.lists_views();
     bench.click(&row(&kept));
-    for width in [330.0, 500.0, 520.0, 600.0, 640.0, 760.0, 1000.0] {
+    // And what keeps the other way to see textures, beside the longer of the two words.
+    fs::write(folder.join(FILE), "[render]\ntextures = \"sharp\"\n").unwrap();
+    bench.rules_change();
+    bench.press("i");
+    let widths = [
+        330.0, 434.0, 435.0, 470.0, 684.0, 685.0, 821.0, 822.0, 963.0,
+    ];
+    for width in widths.into_iter().chain([964.0, 1090.0, 1091.0, 1280.0]) {
         bench.cx.simulate_resize(size(px(width), px(600.0)));
         bench.settle();
-        let bounds = |bench: &mut Bench, id: &'static str| {
-            bench.cx.update(|window, _| window.find(id).bounds())
+        // The sizes, the light and the middle leave their place first.
+        let ends: &[&'static str] = match width < 435.0 {
+            true => &[],
+            false => &["sizes", "turn-light", "centre"],
         };
-        let [views, eyes, before, compare, centre] =
-            ["views", "eye-level-split", "before", "compare", "centre"]
-                .map(|id| bounds(&mut bench, id));
-        assert!(views.right() <= eyes.left(), "{width}: {views:?} {eyes:?}");
-        assert!(
-            eyes.right() <= before.left() && before.right() <= compare.left(),
-            "{width}: {eyes:?} {before:?} {compare:?}"
-        );
-        assert!(centre.right() <= px(width), "{width}: {centre:?}");
+        let views = match width < 685.0 {
+            true => "view",
+            false => "view-top",
+        };
+        let line = [views, "eye-level-split", "before", "pixels-keep", "pixels"];
+        let line = line.iter().chain(&["compare", "reference"]).chain(ends);
+        let mut end = px(0.0);
+        for id in line {
+            let bounds = bench.cx.update(|window, _| window.find(*id).bounds());
+            assert!(bounds.left() >= end, "{width}, {id}: {bounds:?}, {end:?}");
+            end = bounds.right();
+        }
+        assert!(end <= px(width - 8.0), "{width}: {end:?}");
     }
 }
 

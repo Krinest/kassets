@@ -99,6 +99,39 @@ fn said(known: &Known, mended: &HashSet<Spot>, open: &HashSet<SharedString>) -> 
 }
 
 #[test]
+fn a_limit_is_said_with_whose_it_is() {
+    let over = |has: usize| Finding {
+        limit: Some(Box::new(Over {
+            name: "parts",
+            category: Some("Seats".into()),
+            line: 2,
+            value: 2.into(),
+            has: has.into(),
+        })),
+        ..Finding::new(
+            FindingKind::OverLimit,
+            "kassets.toml:2",
+            format!("{has} parts, 2 at most for Seats"),
+        )
+    };
+    let none = HashSet::new();
+    let known = |has| {
+        let (facts, tree) = stool(vec![turned("top")]);
+        Known::of(&facts, &[over(has)], &tree)
+    };
+    let (three, four) = (known(3), known(4));
+    // An error comes first, and its line is the same one while the number changes.
+    let first = three.lines(&none, &HashSet::new())[0];
+    assert_eq!(three.key(first), four.key(first));
+    let words = three.words(first);
+    assert_eq!(words.title, "3 parts, 2 at most for Seats");
+    assert_eq!((&*words.more, words.is_error), ("Limit of Seats.", true));
+    let limit = words.limit.unwrap();
+    assert_eq!(limit.kind, Kind::Parts);
+    assert_eq!(limit.category.as_deref(), Some("Seats"));
+}
+
+#[test]
 fn the_same_thing_on_several_parts_is_one_line_that_opens() {
     let flat = Finding::new(FindingKind::NoNormals, "meshes[1]", "there are no normals")
         .about(Some("stool/foot".into()), None);

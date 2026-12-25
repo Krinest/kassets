@@ -14,7 +14,7 @@ use std::{fs, io, mem, thread};
 use gpui_kit::SharedString;
 use kassets_core::facts::{self, Facts};
 use kassets_core::limits::ModelLimits;
-use kassets_core::project::{self, ProjectError};
+use kassets_core::project::{self, LeftOut, ProjectError};
 use kassets_core::scripts::is_script;
 use kassets_core::search::{Index, Query};
 use kassets_core::sizes::{Correction, Sizes};
@@ -94,6 +94,7 @@ struct Judged {
     variants: Vec<(Summary, Stamp)>,
     limits: ModelLimits,
     size: Option<Correction>,
+    left_out: Arc<LeftOut>,
 }
 
 /// What there is to say of the project itself.
@@ -101,9 +102,12 @@ struct Judged {
 pub struct Whole {
     not_corrected: Option<String>,
     not_judged: Option<String>,
+    not_left_out: Option<String>,
     unseen: Vec<String>,
     unread: Vec<Unread>,
     without_model: Vec<WithoutModel>,
+    /// The scripts that are not checked: their text gives no model. Nothing is wrong with them.
+    helpers: Vec<String>,
 }
 
 /// The scripts that are not run, as nobody said that their project is trusted.
@@ -245,6 +249,7 @@ struct Round {
     to_check: Vec<usize>,
     sizes: Option<Sizes>,
     limits: Judges,
+    left_out: Arc<LeftOut>,
     variants: OfFolder,
     scripts: Scripts,
 }
@@ -261,11 +266,14 @@ impl Round {
         let found = folder.models_and_scripts();
         let (sizes, not_corrected) = apart(project::sizes(&folder));
         let (limits, not_judged) = apart(Judges::read(&folder, &found.files));
+        let (left_out, not_left_out) = apart(project::left_out(&folder));
         let mut variants = OfFolder::list(&folder);
         let whole = Whole {
             not_corrected,
             not_judged,
+            not_left_out,
             unseen: validate::unseen(&folder, &found),
+            helpers: validate::helpers(&folder, &found),
             unread: variants.unread(),
             without_model: mem::take(&mut variants.without_model),
         };
@@ -288,6 +296,7 @@ impl Round {
             files,
             sizes,
             limits: limits.unwrap_or_default(),
+            left_out: Arc::new(left_out.unwrap_or_default()),
             variants,
             scripts,
         };
@@ -302,6 +311,7 @@ impl Round {
             variants: self.variants.stamps(file),
             limits: self.limits.of(at),
             size: sizes.and_then(|sizes| sizes.of(&self.folder.locate(file).ok()?)),
+            left_out: self.left_out.clone(),
         }
     }
 
@@ -609,6 +619,10 @@ impl Whole {
             let title = "The sizes are not understood: none is corrected";
             say(title.to_owned(), sentence(why), false);
         }
+        if let Some(why) = &self.not_left_out {
+            let title = "The materials left out are not understood: none is";
+            say(title.to_owned(), sentence(why), false);
+        }
         for what in &self.unseen {
             say(headed(what), String::new(), false);
         }
@@ -657,6 +671,7 @@ pub fn document(
         complete: is_over && whole.unseen.is_empty(),
         not_corrected: whole.not_corrected.clone(),
         not_judged: whole.not_judged.clone(),
+        not_left_out: whole.not_left_out.clone(),
         unread_variants: whole.unread_with(records.iter()),
         variants_without_model: whole.without_model.clone(),
         scripts_not_run: locked.map(|locked| NotRun {
@@ -664,6 +679,7 @@ pub fn document(
             project: up_to(&locked.project.root, root),
             why: locked.project.why.clone(),
         }),
+        helpers: whole.helpers.clone(),
     })
 }
 

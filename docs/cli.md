@@ -6,7 +6,7 @@
 ka [<folder>]
 ka api [<name>] [--json | --luau]
 ka new <file.luau> [--json]
-ka inspect <model or script> [--folder <path>] [--json]
+ka inspect <model or script> [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka validate <model, script or folder> [--folder <path>] [--trust] [--json]
 ka search <words>... [--folder <path>] [--json]
 ka categories [--folder <path>] [--json]
@@ -34,7 +34,7 @@ ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
 ka references delete <name or file>
-ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial]
+ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]...
 ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka export --all [--check | --trust] [--folder <path>] [--json]
 ka trust [<folder>] [--remove] [--json]
@@ -152,9 +152,9 @@ be it when one is likely. A model without a variant has no line. The project is 
 folder up. A file of variant that is not understood is a warning, whatever model it is for, and does not
 stop the rest.
 
-**A script** is run as it is written. Its settings come before the parts, under the titles of their groups: the
-value, what each takes, and its note. One that the script did not ask for is `not read`: without armrests,
-their height changes nothing. A variant also says how many settings it gives. A part that
+**A script** is run as it is written, or with the options below. Its settings come before the parts, under the
+titles of their groups: the value it was run with, what each takes, and its note. One that the script did not ask
+for is `not read`: without armrests, their height changes nothing. A variant also says how many settings it gives. A part that
 [the settings take away](scripts.md#a-part-that-sleeps) is not one that is gone.
 
 ```text
@@ -163,6 +163,42 @@ settings (10)
     width        0.5 m    0.42 to 0.7 m
     depth        0.476 m  0.4 to 0.56 m
 ```
+
+| Option | |
+|---|---|
+| `--folder <path>` | [The folder](#the-opened-folder) that files may be read from |
+| `--set`, `--detail` | With a script, as for [`render`](#the-settings-of-a-script) |
+| `--variant <name or file>` | With a [variant](variants.md) of the model, named as for [`render`](#a-variant) |
+
+All that is said is then of the model so made: `ka inspect chair.luau --set width=0.62 --detail light` says its size
+and its triangles without an export. The variant and the light detail are said under the name of the model.
+
+With `--variant`, the model is the one that [`export`](#export) writes: with the settings of the variant and its
+changes, without what is hidden nor the materials that nothing wears any more. What a file does not hold, as the
+layers, is a warning, and so is a part that the variant says and that the model does not have any more. A model that is
+a file is said with its variant in the same way.
+
+### The same corners
+
+Two boxes that touch have triangles with the same three corners, that face opposite ways. Nobody sees them, and it
+is no fault: `inspect` counts them, gives no warning, and `validate` says nothing of them. The count matters to
+who compares it with that of another tool: [some keep one triangle for three corners](scripts.md#what-an-fbx-asks).
+
+```text
+parts (1)
+  part   triangles  same corners  materials
+  boxes  24         2             wood
+```
+
+`same corners` is how many triangles of the part such a tool leaves out: where three have the same corners, it is
+two. The column is there only when a part has some.
+
+- Corners are the same when they are exactly at one place, whatever their numbers in the file, their order and
+  the way the triangle turns. A cube has 24 points in a file, and 8 places.
+- The whole mesh of the part is looked at, whatever its materials, and never two parts together. A mesh that
+  several parts show is said for each.
+- A triangle that has two corners at one place has no surface, and is not counted here.
+- Nothing is counted in a mesh of more than 4 million triangles, and it is said.
 
 ### What is inside out
 
@@ -193,13 +229,89 @@ A false alarm is worse than nothing said. So this is not judged:
 
 A shell that is made to be seen from the inside, such as a room or a sky, is said: it does look inward.
 
+### What shares a plane
+
+`inspect` and `validate` say, as the warning `faces_in_conflict`, the faces that are in one plane, turned the same
+way, one over a part of the other. Both are as near to the eye, so the one that is seen changes from a pixel to the
+next and when the view moves. There is one warning for each two materials, in one part or in two, with the area that
+both cover, counted once, and a place in it:
+
+```text
+warning: post.luau
+  faces of the part "post" (material "red") and of the same part (material "blue") share a plane on 2.34 m², around (-0.188, -0.508, 0.047): they flicker
+```
+
+Shapes that go into each other are no fault, whatever they share: most models are made so. Parts are compared where
+they are in the model, turned and scaled.
+
+- **Two planes are one** when they are less than 0.05 mm apart over all that both cover. A depth of 24 bits tells
+  0.06 mm at 10 m, with a near plane at 0.1 m. A picture laid 0.1 mm over a wall is left alone. Past 105 m from the
+  origin, the distance grows as the numbers of a file get less exact: 0.5 mm at 1 km.
+- **What is too small is not said**: under 1 cm², or under a thousandth of the smaller of the two, all the faces of
+  its material in its part together.
+- **A material over itself** is said only when it has a picture: without one, nothing shows.
+- **A material that is cut out** counts whole: its holes are in its picture, which is not read here. **One that lets
+  light through** is said over one that does not, and not over another one: neither hides the other.
+
+This is not judged:
+
+- faces that look at opposite ways, also when their material is drawn on both sides;
+- whether a third shape hides the place;
+- a part that is made flat;
+- a model that shows more than 4 million triangles.
+
+The work is bounded, by the triangles of the model. Past it, a conflict may be missed, and the area that is said is
+`at least` what there is.
+
+### How a picture lies on a surface
+
+`inspect` and `validate` measure, for each triangle, the way from the surface to the pixels of its picture: the
+coordinates, the repeat of the material and the size of the picture, on the part as it stands in the model. So a
+picture that is not square is judged right, and a part that is made longer stretches its picture. What is said is
+by part and material, by the share of that surface, in square metres: tiny faces do not count.
+
+- **`stretched`**: the picture is at least 4 times longer one way than the other, on more than a quarter of the
+  surface. The sentence says how many times, the mean there, and the share.
+- **`flat_uvs`**: the coordinates hold no surface on more than a quarter of it. Each triangle there is a line of
+  the picture, drawn as stripes: the sides of a box whose picture is laid from its top.
+- **`over_limit`**: the pixels by metre are not those of the limit [`density`](kassets-toml.md#limits), on more than
+  a quarter of the surface. Without that line, no density is judged.
+
+The two first are warnings. Common shapes are under the four times: the sphere of most tools stretches its
+picture twice around its middle, and a thin bar of the demo chair 3.2 times. The poles of a sphere, the bevels and
+the rims are under the quarter.
+
+Of the 462 files of three public collections (the samples of Khronos, three.js and Assimp), 24 have one of the two:
+bars whose picture is 8.7 times longer one way, the handle of a door and the arrows of three axes whose sides are lines
+of their picture, the eyes of a character.
+
+The picture is the one of the colour, or else the first of opacity, metallic, roughness, normal, occlusion and
+emissive. The others may be laid otherwise: they are not measured.
+
+A false alarm is worse than nothing said, and small models are often painted with a palette. So this is not
+judged:
+
+- a triangle whose corners are all at one point of the picture: one colour was wanted. It is neither stretched, nor
+  without a surface, nor of any density;
+- triangles on lines of the picture, when the same picture is not seen as densely on a tenth of the surface of the
+  part: they are a gradient. A part laid wholly from its side looks the same, and is not said;
+- a picture of 8 pixels or less on a side: it holds colours or a gradient;
+- for the stretch, a part from side to side of which there are fewer than 16 pixels: its faces were made small on
+  a palette;
+- a picture that is missing or cannot be read, which has a warning of its own: without its size, nothing tells
+  whether the coordinates are right for it, and in units of the coordinates a right picture twice as wide as
+  high would look stretched;
+- coordinates that are not numbers, or farther than 10,000 repeats: a file does not tell their pixels apart;
+- the materials that the project [leaves out](kassets-toml.md#checks): decals, labels, or a gradient whose
+  strips have a width.
+
 ## `validate`
 
 Says whether a model, or every model of a folder, can be used: the errors (it cannot be shown, or it goes over
 [a limit of the project](#a-limit-of-the-project)) and the warnings of each.
 
 A folder given is the opened folder, and `--folder` goes with a model only. Its models are those
-found under it, sorted by path, and the scripts that give one: those that call `ka.model`. A linked folder is not followed, a hidden
+found under it, sorted by path, and [the scripts that give one](scripts.md#the-files). A linked folder is not followed, a hidden
 one is not entered, and a link that leads out of the folder is left out.
 
 A model that fails never stops the others. In a folder, one that cannot be opened is an error of
@@ -216,7 +328,7 @@ folder. A part that a variant says and that the model does not have any more is 
 run after a model was exported again. A variant whose model should be among those checked and is not
 there is said, and so is a file of variant that is not understood, whatever model it may be for: once
 each, and neither changes the code nor counts as a model. A model checked alone has its variants only.
-Trials are not looked at. In text, and on the error output, the warnings about the parts of a model and the
+Trials are not looked at. In text, and on the error output, what is said of the parts of a model and the
 files of variants stop after 40, with how many more there are.
 
 **A script** is run as it is written, then with the settings of each of its variants, then with each setting
@@ -248,6 +360,7 @@ error: stool.luau
 - For a script, each run above is judged too: a limit is said once, with the first setting that goes over it.
 - One line says a limit that several pictures, or the names of several parts, go over: it names the largest
   picture, or the first part, and says how many they are.
+- The density has a line for each part and material.
 - An export is a file like another: it is judged as well as its script.
 - When the limits are not understood, it is said once on the error output and in `not_judged`, and no limit is
   judged. The code is then 3, unless a model has errors.
@@ -259,6 +372,11 @@ whatever the project is. Otherwise none is run: they are listed under `not run`,
 the project, or why it cannot be, and the rest of the folder is judged as usual. They do not count as models and
 do not change the code.
 
+**The other scripts of a folder are its helpers.** They are not checked, and are named, on one line: the first five in
+text, all of them with `--json`. When one of them should be a model, its
+[text does not tell it](scripts.md#a-model-given-through-a-module). They do not count as models and do not change
+the code.
+
 In text, a model that is right has no line. Those with errors come first, as they are found, then
 those with warnings, then the count of the three. A folder of game assets holds many files that are
 an animation without a mesh: they have one line together, with their number. They count as warnings,
@@ -268,14 +386,17 @@ and `--json` lists each.
 
 Lists the models of a folder, the current one or `--folder <path>`, that have every word, in any
 order, in their name or in the folders they are in. No model is opened and nothing is written. The
-folder is listed as `validate` lists it, without the scripts.
+folder is listed as `validate` lists it.
+
+The models are the scripts that [give one](scripts.md#the-files). The files come after them, and `--json` gives
+them apart. In a folder without a script, the files are the models.
 
 Accents and case do not matter. `ß`, `œ`, `ø` and the other Latin letters that hold no accent are
 typed as `ss`, `oe`, `o`, or as they are. What separates words in a name (a space, `_`, `-`, `.` and
 the other ASCII punctuation) does not have to be typed. A word of the command is split at spaces and
 `/`. Words mistyped are not found.
 
-The best come first: the whole name (with its extension or without), then its start, then the start
+The best come first, among the models then among the files: the whole name (with its extension or without), then its start, then the start
 of a word in it (after a separator, a capital or between letters and digits), then inside it, then
 the folders. With several words, the worst found counts first. Ties go by path.
 
@@ -287,11 +408,15 @@ the text, with a warning.
 Finding nothing is not an error: it is said on the error output, and the code is 0. A search without
 a letter or a digit is a wrong command.
 
+A file that a script exported, and that is as it was written, is neither: its path is not on the standard output.
+It is said on the error output with its script, and `--json` gives it apart. No script is run to know any of it.
+
 ## `categories`
 
 Lists the categories of the models of a folder, the current one or `--folder <path>`, with the number
-of models in each. The folder is listed as `validate` lists it, without the scripts, and no model is opened: an animation
-without a mesh counts too. How a category is named, and when two names are the same one, is in
+of models in each, which are those of [`search`](#search): the scripts, or the files in a folder without a script.
+How many files and exports lie beside the scripts is said under them, and `--json` gives which. The folder is listed as
+`validate` lists it, and no model is opened nor run: an animation without a mesh counts too. How a category is named, and when two names are the same one, is in
 [`kassets-toml.md`](kassets-toml.md).
 
 The changes move no file. They are kept in `kassets.toml`, at the root of
@@ -304,7 +429,9 @@ The changes move no file. They are kept in `kassets.toml`, at the root of
 | `reset <category>` | Takes back what was changed about it: what was put in it leaves, and the folders of that name have it again |
 | `reset --all` | Takes back every change made to what the folder holds |
 
-A change says how many models it concerns and the file written. Nothing is asked: all of it can be
+The files and the exports have a category all the same, which the changes give them as they do to models.
+
+A change says how many models, files and exports it concerns, and the file written. Nothing is asked: all of it can be
 taken back. When nothing had to change, it says so and the code is 0. A category that does not
 exist, or a model that is not in the folder, is a wrong command.
 
@@ -345,7 +472,7 @@ Lists what the models of the project [may be](kassets-toml.md#limits), or change
 
 | Command | |
 |---|---|
-| `set <limit> <value>` | `triangles 20000`, `parts`, `materials`, `textures`, `texture_size 2048`, `memory_mb 64`: at most. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
+| `set <limit> <value>` | `triangles 20000`, `parts`, `materials`, `textures`, `texture_size 2048`, `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
 | `unset <limit>...` | Takes them back. For a category, the limit of the project then counts, and is said |
 
 With `--category <category>`, it is for the models of that category only. No model has to be in it, and none is
@@ -457,8 +584,12 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--detail fine\|light` | With a script, how round is what is round. `fine` without it |
 | `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
 | `--trial` | With the changes tried on the model in the window, or on the variant with `--variant`, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
+| `--beside <model or script>` | With another model at its right: [see below](#two-models) |
+| `--curtain <model or script>` | With another model at the same place, cut by a line |
+| `--at <0 to 1>` | With `--curtain`: where the line is, from the left. `0.5` without it |
+| `--other-variant <name or file>`, `--other-set <name>=<value>` | The variant and the settings of the other model |
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
-| `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close |
+| `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close. Without it, what [the project says](kassets-toml.md#render), or else `smooth` |
 | `--grid` | Lines on the ground every 10 cm |
 | `--light <yaw>,<pitch>` | Where the main light comes from, in degrees (`-42,50`) |
 | `--driver card\|software` | What draws. Without it, a graphics card, or else the processor (Mesa's lavapipe): it is slow, and a warning says it |
@@ -471,6 +602,18 @@ it: both are said.
 
 The `camera` of `--json`, given back to `--camera` with
 the same other options, gives the same bytes on the same adapter.
+
+### The same picture as the window
+
+For what a picture shows to be what is seen in the window, three things have to be the same:
+
+- **The project**: the model is given with `--folder`, the folder that the window has opened. The size
+  that is corrected and the way textures look come from there.
+- **The camera**: the same named view, or the numbers of the eye level, and a picture of the same shape.
+- **The filter**: `textures` in `--json` says which one was used and where it comes from. The window says
+  its own in its bar, `Smooth` or `Sharp`. When it is only tried there, `--textures` gives it.
+
+What is tried on the model is only there with `--trial`.
 
 ### A view of the project
 
@@ -539,6 +682,32 @@ A part that a variant says and that the model does not have any more is a findin
 With `--trial`, what is drawn is the trial of this variant, and never the one of the model. Without one,
 the variant is drawn and a warning says it. So does one when the variant was changed by something else
 since the trial began.
+
+### Two models
+
+`--beside` and `--curtain` draw two models in one picture, as [the window compares
+them](window.md#comparing-two-models). To see what a change of a setting does, a script is drawn beside itself:
+
+```text
+ka render chair.luau --set width=0.62 --beside chair.luau
+ka render chair.luau --set width=0.62 --beside chair.luau --other-set width=0.45
+```
+
+The first one is at the left, with `width` at 0.62. At the right is the chair as its script is written, then with
+`width` at 0.45.
+
+- **One camera, one light, real sizes.** The two have their middle at the same place of one ground. A side is framed
+  for both, so that the larger one is whole. `--view eye-level` and a view of the project look at the first one.
+  `--camera` and `--reference` stay where they are.
+- **`--beside`** gives half of the picture to each. The PNG has the size of `--size`.
+- **`--curtain`** gives all of it to both, one over the other: the first one is seen at the left of the line, the
+  other at its right. `--at 0` shows only the other, and `--at 1` only the first.
+- **The other model has nothing of the first one**: neither `--set`, nor `--variant`, nor `--trial`. `--other-set` and
+  `--other-variant` take what [`--set`](#the-settings-of-a-script) and [`--variant`](#a-variant) take. Only
+  `--detail` is for both, when both are scripts, and so is `--folder`.
+- Its files are never written over either.
+
+`--with-reference` does not go with another model.
 
 ## `export`
 
@@ -670,7 +839,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -725,23 +894,30 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `model` | The model, from the opened folder |
 | `correction` | What corrected the size: `factor`, and `place`, the line of `kassets.toml` it comes from. `null` when nothing did |
 | `settings` | Those of a script, in its order: see below. `null` for a file |
+| `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
+| `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown |
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
-| `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `materials` (keys) |
+| `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys) |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
-| `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`, `ambiguous`, `search_stopped`), `place` (in the words of the file, or `null`), `message`, `count` (how many places), `object` (the `path` of the part it is about, or `null`), `material` (the `key` of the material it is about, or `null`), `limit` (of `validate`: see below. `null` for any other finding) |
+| `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`, `ambiguous`, `search_stopped`), `place` (in the words of the file, or `null`), `message`, `count` (how many places), `object` (the `path` of the part it is about, or `null`), `material` (the `key` of the material it is about, or `null`), `limit` (of `validate`: see below. `null` for any other finding), `conflict` (of `faces_in_conflict`, or `null`) |
+| `findings[].conflict` | The other faces and what both cover: `object` (the `path` of their part, which may be the same one), `material` (its `key`, or `null` without any), `area_m2`, `at_m` (a place that both cover, `[x, y, z]` in the model) and `lines` |
+| `findings[].conflict.lines` | Of a script, two lists, for the finding and for the other faces: the lines that led to the shapes of that material in that part, the innermost first, each with its `file` and its `line`. `null` for a file, with `--variant`, and from `render` and `export` |
 
 A finding in several places names the first. `object` and `material` are both `null` when it is about something
 else, such as a picture, or when two things of the file have the name that is in `place`.
 
 `inspect` and `validate` also say, as findings: `inside_out` (triangles of a part show their back:
-[see above](#what-is-inside-out)), `no_uvs` (a material has a picture, and a surface no
+[see above](#what-is-inside-out)), `faces_in_conflict` (two faces share a plane:
+[see above](#what-shares-a-plane)), `stretched` and `flat_uvs` (the picture of a material is stretched
+on a part, or its coordinates hold no surface: [see above](#how-a-picture-lies-on-a-surface)), `no_uvs` (a material has a picture, and a surface no
 texture coordinates to put it with), `too_small` (the longest side is under 1 cm), `too_big` (over
 1 km), `not_corrected` (the size is the one the file says: `kassets.toml` is not understood, or its factor
-is too large for the model), `animation_only` (the file holds an animation and no mesh) and
+is too large for the model), `not_left_out` (the table `[checks]` of `kassets.toml` is not understood, and
+something is said of the pictures of the model), `animation_only` (the file holds an animation and no mesh) and
 `nothing_shown` (no triangle, for another reason).
 
 `inspect` also has:
@@ -750,7 +926,7 @@ is too large for the model), `animation_only` (the file holds an animation and n
 |---|---|
 | `settings[].name` | As `--set` takes it |
 | `settings[].kind` | `length`, `angle`, `number`, `whole`, `switch` or `choice` |
-| `settings[].value` | As the script is written: a number, `true` or `false`, or a word |
+| `settings[].value` | The one the script was run with, which is as it is written without `--set` nor `--variant`: a number, `true` or `false`, or a word |
 | `settings[].min`, `max` | The limits, or `null`: a `whole` may have none, a `switch` and a `choice` never do |
 | `settings[].unit` | `m`, `degrees` or `null` |
 | `settings[].choices` | The words of a `choice`, or `null` |
@@ -771,23 +947,25 @@ is too large for the model), `animation_only` (the file holds an animation and n
 | `complete` | `false` when a folder could not be looked into: the error output says which |
 | `not_corrected` | Why the sizes corrected by the project are not known, or `null`: every model is then judged as its file says. No model has a finding for it |
 | `not_judged` | Why the limits of the project are not known, or `null`: no model is then judged by them |
+| `not_left_out` | Why the materials that the project leaves out are not known, or `null`: none is then left out. No model has a finding for it |
 | `unread_variants` | As for `inspect`: `file` (from the root of the project) and `message` |
 | `variants_without_model` | The variants whose model is missing from what was checked: `name`, `file` (from the root of the project) and `model` (from the opened folder) |
 | `scripts_not_run` | `null`, or the scripts of a project that is not trusted: `scripts` (from the opened folder), `project` (its root, a whole path) and `why` (it cannot be, or `null` when nobody said that it is) |
+| `helpers` | The scripts of the folder that were not checked, as their text gives no model: by path, from the opened folder. Empty for a model alone. `complete` does not count them |
 
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
 message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`, `setting_unmet`
 and `not_tried`: [see above](#validate).
 
 `over_limit` is the only finding that is an error. Its `place` is the line of the limit, `kassets.toml:9`, its
-`object` the first part whose name is wrong, and its `limit` holds:
+`object` the first part whose name is wrong, or the part whose density is, with its `material`, and its `limit` holds:
 
 | Field | |
 |---|---|
 | `name` | The name of the line, such as `triangles`. Others may come |
 | `category` | The category that the line is for, as it is written, or `null` for the whole project |
 | `line` | Its number in `kassets.toml`, from 1 |
-| `value` | What it says: a number, two for a side, or a word |
+| `value` | What it says: a number, two for a side or for the density, or a word |
 | `has` | What the model has, in the same unit: a number, or the name that is wrong |
 
 With a model that has errors, the `error` of the document is still `null`: the command did what was
@@ -797,14 +975,17 @@ asked.
 
 | Field | |
 |---|---|
-| `models` | The paths found, from the folder searched, the best first |
+| `models` | The paths of the models found, from the folder searched, the best first. They are scripts, or files in a folder that has no script |
+| `files` | The same for the files that no script made, in a folder that has scripts |
+| `exports` | The same for those that a script made, each with `file` and `script` |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
 
 ### `categories`
 
 | Field | |
 |---|---|
-| `categories` | By name: `name`, `models` (paths from the folder, sorted) |
+| `categories` | By name: `name`, `models` (paths from the folder, sorted). One that has no model is not there |
+| `files`, `exports` | What lies beside the scripts, as for [`search`](#search-1), sorted |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
 
 After a change, they are what they became, with:
@@ -921,7 +1102,11 @@ After a change, they are what they became, with:
 | `camera` | The camera used: `target` (x, y and z in metres), `yaw` and `pitch` (degrees; yaw 0 is in front, 90 on the side of +X), `distance` (metres), `field_of_view` (degrees, from bottom to top) |
 | `view` | The view of the project that was asked for: `name` and `file`. `null` for the names that are always there |
 | `reference` | The reference whose camera was asked for: `name` and `file`, or `null` |
+| `model` | The model, as it was given |
 | `variant` | The one that was drawn: `name` and `file`. `null` without `--variant` |
+| `settings` | Those of a script, in the form of [`inspect`](#inspect-1), `value` being the one that was drawn. `null` for a file |
+| `other` | [The other model](#two-models), or `null`: `way` (`beside` or `curtain`), `at` (where the line of the curtain is, or `null`), and its own `model`, `variant`, `settings`, `findings` and `drawing_findings` |
+| `textures` | How the pixels of a texture look from close: `filter` (`smooth` or `sharp`), and `from`, what said it: `option` (`--textures`), `project` ([`kassets.toml`](kassets-toml.md#render)) or `default` |
 | `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
 | `findings` | Those of the model, as for `inspect` |
 | `drawing_findings` | What could not be drawn as the model says, in the same form. `part_gone`: the variant says a part that the model does not have |

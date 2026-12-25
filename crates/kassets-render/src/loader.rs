@@ -25,7 +25,8 @@ use std::{fs, io, mem, thread};
 
 use kassets_core::changes::Places;
 use kassets_core::facts::Facts;
-use kassets_core::project;
+use kassets_core::limits::Measures;
+use kassets_core::project::{self, LeftOut};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::SaidSize;
 use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_names, same_pictures};
@@ -55,6 +56,8 @@ pub struct Loader {
 pub struct Ready {
     pub prepared: Prepared,
     pub facts: Arc<Facts>,
+    /// What the limits of the project ask of it beside its facts.
+    pub measures: Arc<Measures>,
     /// What can be changed on it.
     pub places: Arc<Places>,
     pub script: Scripted,
@@ -171,6 +174,9 @@ struct Key {
     /// What the project says of its size, asked again each time: a model whose correction changes is
     /// another one.
     size: SaidSize,
+    /// The materials that the project leaves out of the checks, in the same way: the findings follow
+    /// from them.
+    left_out: Result<LeftOut, String>,
     with: With,
 }
 
@@ -442,9 +448,12 @@ fn read(
             let same = same_names(&facts.parts);
             facts.findings.extend(same);
         }
+        let prepared = Prepared::after(&textures, &reading.model, limits, decoded);
+        let measures = Measures::of(&reading.model, &textures, prepared.on_card());
         Ready {
-            prepared: Prepared::after(&textures, &reading.model, limits, decoded),
+            prepared,
             facts: Arc::new(facts),
+            measures: Arc::new(measures),
             places: Arc::new(Places::of(&reading.model)),
             script,
         }
@@ -663,7 +672,9 @@ impl State {
         }
         // What the file was before it changed is of no use, and neither is this one of before.
         let is_other = |seen: &Key| seen.with != key.with;
-        let is_as_now = |seen: &Key| seen.version == key.version && seen.size == key.size;
+        let is_as_now = |seen: &Key| {
+            seen.version == key.version && seen.size == key.size && seen.left_out == key.left_out
+        };
         (self.seen).retain(|(seen, _)| !seen.is_of(key) || is_other(seen) && is_as_now(seen));
         while self.seen.iter().filter(|(seen, _)| seen.is_of(key)).count() >= OF_ONE_FILE {
             let oldest = self.seen.iter().position(|(seen, _)| seen.is_of(key));
@@ -729,6 +740,7 @@ impl Key {
         Self {
             folder: ask.folder.root().to_owned(),
             size: project::size_of(&ask.folder, &file),
+            left_out: project::left_out(&ask.folder).map_err(|error| error.to_string()),
             file,
             version,
             with: ask.with.clone(),

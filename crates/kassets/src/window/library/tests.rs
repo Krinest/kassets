@@ -10,6 +10,7 @@ mod column;
 mod exports;
 mod favourites;
 mod filed;
+mod files;
 mod findings;
 mod folder;
 mod following;
@@ -19,10 +20,13 @@ mod history;
 mod inscribing;
 mod keeping;
 mod kept;
+mod limits;
 mod line;
 mod lines;
 mod looks;
 mod panel;
+mod pixels;
+mod references;
 mod script_side;
 mod scripts;
 mod settings;
@@ -359,6 +363,7 @@ impl Bench {
         let (say, news) = async_channel::unbounded();
         say.try_send(News::Opened(Folder::open(&folder).unwrap(), None))
             .unwrap();
+        say.try_send(News::Scripted(false)).unwrap();
         let path = folder.clone();
         self.library
             .update(&mut self.cx, |library, cx| library.follow(path, news, cx));
@@ -653,6 +658,7 @@ fn a_box(folder: &Folder) -> Ready {
     Ready {
         prepared: Prepared::new(folder, &reading.model, &Limits::default()),
         facts: Arc::new(Facts::of(Path::new("box.glb"), &reading, folder).unwrap()),
+        measures: Arc::default(),
         places: Arc::new(Places::of(&reading.model)),
         script: Scripted::default(),
     }

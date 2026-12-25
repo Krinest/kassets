@@ -14,11 +14,13 @@ use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::categories;
+use crate::checks::percent;
 use crate::facts::{Facts, Memory};
 use crate::model::{Model, Texture, TextureSource};
 use crate::project::FILE;
 use crate::report::quoted;
 use crate::solids::grouped;
+use crate::stretch::{self, Density, Listed};
 use crate::{Finding, FindingKind, Folder, has_extension, pictures};
 
 /// Every whole number is exact up to there.
@@ -33,6 +35,8 @@ pub enum Kind {
     Textures,
     /// The longest side of a picture, in pixels.
     TextureSize,
+    /// The pixels by metre of the pictures on the surface.
+    Density,
     /// On a graphics card.
     MemoryMb,
     Width,
@@ -43,12 +47,13 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Triangles,
         Self::Parts,
         Self::Materials,
         Self::Textures,
         Self::TextureSize,
+        Self::Density,
         Self::MemoryMb,
         Self::Width,
         Self::Depth,
@@ -64,6 +69,7 @@ impl Kind {
             Self::Materials => "materials",
             Self::Textures => "textures",
             Self::TextureSize => "texture_size",
+            Self::Density => "density",
             Self::MemoryMb => "memory_mb",
             Self::Width => "width",
             Self::Depth => "depth",
@@ -76,9 +82,41 @@ impl Kind {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
     }
 
+    /// Of its numbers. Empty for what is counted, and for a name.
+    pub fn unit(self) -> &'static str {
+        match self {
+            Self::TextureSize => "px",
+            Self::Density => "px/m",
+            Self::MemoryMb => "MB",
+            Self::Width | Self::Depth | Self::Height => "m",
+            _ => "",
+        }
+    }
+
+    /// How it is said, which is what it [takes](Self::takes).
+    pub fn form(self) -> Form {
+        let takes = |said: Allowed| self.takes(Some(said)).is_ok();
+        if takes(Allowed::Between(0.0, 0.0)) {
+            Form::Between
+        } else if takes(Allowed::Most(0.0)) {
+            Form::Most
+        } else {
+            Form::Named
+        }
+    }
+
+    /// Whether only a whole number makes sense for it.
+    pub fn is_whole(self) -> bool {
+        self.form() == Form::Most && self.takes(Some(Allowed::Most(0.5))).is_err()
+    }
+
     /// What is said, when it makes sense for this limit. Else, what it is not.
     pub fn takes(self, said: Option<Allowed>) -> Result<Allowed, &'static str> {
         let is_number = |number: f64| (0.0..=LARGEST).contains(&number);
+        let is_between = matches!(
+            said,
+            Some(Allowed::Between(from, to)) if is_number(from) && is_number(to) && from <= to
+        );
         let (is_right, what) = match self {
             Self::Triangles
             | Self::Parts
@@ -92,13 +130,10 @@ impl Kind {
                 matches!(said, Some(Allowed::Most(most)) if is_number(most)),
                 "not a number from 0 up",
             ),
-            Self::Width | Self::Depth | Self::Height => (
-                matches!(
-                    said,
-                    Some(Allowed::Between(from, to)) if is_number(from) && is_number(to) && from <= to
-                ),
-                "not two lengths from 0 up, the smallest first",
-            ),
+            Self::Density => (is_between, "not two numbers from 0 up, the smallest first"),
+            Self::Width | Self::Depth | Self::Height => {
+                (is_between, "not two lengths from 0 up, the smallest first")
+            }
             Self::Names => (
                 matches!(said, Some(Allowed::Named(_))),
                 "not snake_case, kebab-case, PascalCase or camelCase",
@@ -108,11 +143,19 @@ impl Kind {
     }
 }
 
+/// How a limit is said: see [`Allowed`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    Most,
+    Between,
+    Named,
+}
+
 /// What a limit lets through.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Allowed {
     Most(f64),
-    /// In metres, the two included.
+    /// In metres, or in pixels by metre for the density. The two are included.
     Between(f64, f64),
     Named(Style),
 }
@@ -209,6 +252,34 @@ impl ProjectLimits {
         self.lines.get(&(key, kind))
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+
+    /// What they would be once some of the project, or of one of its categories, are others. Nothing is
+    /// written: a line that is not in the file has the number 0.
+    pub fn with(&self, category: Option<&str>, changes: &BTreeMap<Kind, Option<Allowed>>) -> Self {
+        let mut limits = self.clone();
+        let key = category.and_then(categories::key);
+        if key.is_none() && category.is_some() {
+            return limits;
+        }
+        for (kind, allowed) in changes {
+            let place = (key.clone(), *kind);
+            let before = limits.lines.remove(&place);
+            if let Some(allowed) = allowed {
+                let line = Line {
+                    kind: *kind,
+                    allowed: *allowed,
+                    category: category.map(str::to_owned),
+                    number: before.map_or(0, |line| line.number),
+                };
+                limits.lines.insert(place, line);
+            }
+        }
+        limits
+    }
+
     /// Whether the category of a model has to be known.
     pub fn has_categories(&self) -> bool {
         self.lines.keys().any(|(category, _)| category.is_some())
@@ -244,10 +315,69 @@ pub struct Over {
     pub has: Value,
 }
 
+/// What the limits ask of a model beside its [`Facts`]. With them, it is judged again without being
+/// read again: they are numbers, and hold nothing of its shape nor of its pictures.
+#[derive(Clone, Debug, Default)]
+pub struct Measures {
+    /// The longest side of each texture, in pixels. None for one that is not read.
+    sides: Vec<Option<u32>>,
+    densities: Vec<Density>,
+    memory: Memory,
+}
+
+impl Measures {
+    /// It opens the beginning of each picture. `memory` is what the model takes on a card.
+    pub fn of(model: &Model, folder: &Folder, memory: Memory) -> Self {
+        Self {
+            sides: longest_sides(folder, model),
+            densities: stretch::densities(model, folder),
+            memory,
+        }
+    }
+}
+
+/// What a model has for each limit that is a number, in the unit of the limit, whether it is limited or
+/// not. It is what the judge says of a limit that lets nothing through: never another number than his.
+/// For the density, which each part has for each of its materials, it is the least and the most.
+pub fn has(facts: &Facts, measures: &Measures) -> BTreeMap<Kind, Value> {
+    let nothing = |kind: Kind| {
+        let allowed = match kind.form() {
+            Form::Most => Allowed::Most(-1.0),
+            Form::Between => Allowed::Between(-1.0, -1.0),
+            Form::Named => return None,
+        };
+        Some(Line {
+            kind,
+            allowed,
+            category: None,
+            number: 0,
+        })
+    };
+    let limits = ModelLimits(Kind::ALL.into_iter().filter_map(nothing).collect());
+    let findings = limits.judge_measured(Path::new(""), facts, measures);
+    let over = findings.into_iter().filter_map(|finding| finding.limit);
+    let mut has = BTreeMap::new();
+    let mut densities: Option<[f64; 2]> = None;
+    for over in over {
+        match (Kind::named(over.name), over.has.as_f64()) {
+            (Some(Kind::Density), Some(density)) => {
+                let [least, most] = densities.unwrap_or([density; 2]);
+                densities = Some([least.min(density), most.max(density)]);
+            }
+            (Some(kind), _) => {
+                has.insert(kind, over.has);
+            }
+            (None, _) => {}
+        }
+    }
+    has.extend(densities.map(|both| (Kind::Density, both.into())));
+    has
+}
+
 impl ModelLimits {
-    /// What a model goes over: a finding for each limit, and two for the names, that of the file and
-    /// those of the parts. `file` gives its name, and `memory` what it takes on a card, which is asked
-    /// only when it is limited.
+    /// What a model goes over: a finding for each limit, two for the names, that of the file and those
+    /// of the parts, and one for each material of each part for the density. `file` gives its name, and
+    /// `memory` what it takes on a card, which is asked only when it is limited.
     pub fn judge(
         &self,
         file: &Path,
@@ -256,14 +386,33 @@ impl ModelLimits {
         folder: &Folder,
         memory: impl Fn() -> Memory,
     ) -> Vec<Finding> {
+        let is_limited = |kind: Kind| self.0.iter().any(|line| line.kind == kind);
+        let mut measures = Measures::default();
+        if is_limited(Kind::TextureSize) {
+            measures.sides = longest_sides(folder, model);
+        }
+        if is_limited(Kind::Density) {
+            measures.densities = stretch::densities(model, folder);
+        }
+        if is_limited(Kind::MemoryMb) {
+            measures.memory = memory();
+        }
+        self.judge_measured(file, facts, &measures)
+    }
+
+    /// The same for a model that was measured.
+    pub fn judge_measured(&self, file: &Path, facts: &Facts, measures: &Measures) -> Vec<Finding> {
         let mut findings = Vec::new();
         for line in &self.0 {
             match line.allowed {
                 Allowed::Named(style) => findings.extend(line.names(style, file, facts)),
+                Allowed::Between(from, to) if line.kind == Kind::Density => {
+                    findings.extend(line.densities([from, to], facts, &measures.densities));
+                }
                 Allowed::Between(from, to) => findings.extend(line.side(from, to, facts)),
                 Allowed::Most(most) => findings.extend(match line.kind {
-                    Kind::TextureSize => line.pictures(most, facts, model, folder),
-                    Kind::MemoryMb => line.memory(most, memory()),
+                    Kind::TextureSize => line.pictures(most, facts, &measures.sides),
+                    Kind::MemoryMb => line.memory(most, measures.memory),
                     _ => line.count(most, facts),
                 }),
             }
@@ -291,7 +440,10 @@ impl Line {
                 Kind::TextureSize => format!("{} pixels at most", grouped(most as u64)),
                 _ => format!("{} at most", grouped(most as u64)),
             },
-            Allowed::Between(from, to) => format!("{from} to {to} m"),
+            Allowed::Between(from, to) => match self.kind {
+                Kind::Density => format!("{from} to {to} pixels by metre"),
+                _ => format!("{from} to {to} m"),
+            },
             Allowed::Named(style) => style.name().to_owned(),
         }
     }
@@ -333,16 +485,39 @@ impl Line {
         Some(self.finding(what, has.into()))
     }
 
-    /// The largest picture is named, and the others are counted.
-    fn pictures(
+    fn densities(
         &self,
-        most: f64,
+        [from, to]: [f64; 2],
         facts: &Facts,
-        model: &Model,
-        folder: &Folder,
-    ) -> Option<Finding> {
-        let textures = model.textures.iter().enumerate();
-        let sides = textures.filter_map(|(at, texture)| Some((longest_side(folder, texture)?, at)));
+        densities: &[Density],
+    ) -> Vec<Finding> {
+        let mut listed = Listed::new();
+        for density in densities {
+            let Some((has, share)) = density.outside([from, to]) else {
+                continue;
+            };
+            let part = &facts.parts[density.part].path;
+            let what = format!(
+                "the part {} has {} pixels by metre of the picture of {} on {}% of its surface, {}{}",
+                quoted(part),
+                beside(has, if has < from { from } else { to }, 1),
+                quoted(&density.material),
+                percent(share),
+                self.words(),
+                self.whose()
+            );
+            let finding = self.finding(what, has.into());
+            if listed.add(finding, part, &density.material).is_break() {
+                break;
+            }
+        }
+        listed.findings
+    }
+
+    /// The largest picture is named, and the others are counted.
+    fn pictures(&self, most: f64, facts: &Facts, sides: &[Option<u32>]) -> Option<Finding> {
+        let sides = sides.iter().enumerate();
+        let sides = sides.filter_map(|(at, side)| Some(((*side)?, at)));
         let over: Vec<(u32, usize)> = sides.filter(|(side, _)| f64::from(*side) > most).collect();
         let largest = over.iter().max_by_key(|(side, at)| (*side, Reverse(*at)));
         let (side, at) = *largest?;
@@ -419,8 +594,18 @@ impl Line {
     }
 }
 
-/// In pixels. None for a picture that is not read, which has a finding of its own.
-fn longest_side(folder: &Folder, texture: &Texture) -> Option<u32> {
+fn longest_sides(folder: &Folder, model: &Model) -> Vec<Option<u32>> {
+    let textures = model.textures.iter();
+    textures
+        .map(|texture| {
+            let (width, height) = size_in_pixels(folder, texture)?;
+            Some(width.max(height))
+        })
+        .collect()
+}
+
+/// The width and the height. None for a picture that is not read, which has a finding of its own.
+pub(crate) fn size_in_pixels(folder: &Folder, texture: &Texture) -> Option<(u32, u32)> {
     let is_tga = |name: &Path| has_extension(name, "tga");
     let header = match &texture.source {
         TextureSource::Missing(_) => return None,
@@ -431,7 +616,7 @@ fn longest_side(folder: &Folder, texture: &Texture) -> Option<u32> {
         }
     };
     let header = header.ok()?;
-    Some(header.width.max(header.height))
+    Some((header.width, header.height))
 }
 
 /// A number with so many digits after the point, or as many more as it takes to tell on which side of
@@ -455,6 +640,96 @@ fn beside(has: f64, limit: f64, digits: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::facts::{PartFacts, Size, TextureFacts};
+
+    /// Two parts of 12 triangles, and a picture of 16 pixels.
+    fn stool() -> (Facts, Measures) {
+        let part = |name: &str| PartFacts {
+            path: name.to_owned(),
+            name: name.to_owned(),
+            parent: None,
+            triangles: 6,
+            materials: Vec::new(),
+            is_partly_bare: false,
+        };
+        let picture = TextureFacts {
+            index: 0,
+            name: "oak".to_owned(),
+            source: "embedded",
+            path: None,
+            named: None,
+            found: None,
+        };
+        let facts = Facts {
+            size_m: Some(Size {
+                width: 0.4,
+                depth: 0.4,
+                height: 0.9,
+            }),
+            triangles: 12,
+            parts: vec![part("seat"), part("Leg")],
+            textures: vec![picture],
+            ..Facts::default()
+        };
+        let memory = Memory {
+            shapes: 1_000_000,
+            textures: 500_000,
+        };
+        let measures = Measures {
+            sides: vec![Some(16)],
+            densities: Vec::new(),
+            memory,
+        };
+        (facts, measures)
+    }
+
+    #[test]
+    fn what_a_model_has_is_what_the_judge_says() {
+        let (facts, measures) = stool();
+        let has = has(&facts, &measures);
+        for kind in Kind::ALL {
+            // A name is in a style or not: there is no number to say. No part has a picture.
+            let is_said = kind.form() != Form::Named && kind != Kind::Density;
+            assert_eq!(has.contains_key(&kind), is_said);
+        }
+        assert_eq!(has[&Kind::Triangles], 12);
+        assert_eq!(has[&Kind::Materials], 0);
+        assert_eq!(has[&Kind::TextureSize], 16);
+        assert_eq!(has[&Kind::MemoryMb], 1.5);
+        assert_eq!(has[&Kind::Height], 0.9);
+    }
+
+    #[test]
+    fn a_limit_that_is_tried_judges_and_changes_no_other() {
+        let (facts, measures) = stool();
+        let over = |limits: &ProjectLimits, category| {
+            let of = limits.of(category);
+            let findings = of.judge_measured(Path::new("stool.glb"), &facts, &measures);
+            findings.into_iter().map(|it| it.what).collect::<Vec<_>>()
+        };
+        let most = |most| BTreeMap::from([(Kind::Triangles, Some(Allowed::Most(most)))]);
+        let none = ProjectLimits::default();
+        let project = none.with(None, &most(8.0));
+        assert!(none.is_empty() && !project.is_empty());
+        assert_eq!(over(&project, None), ["12 triangles, 8 at most"]);
+        // However the name of the category is written.
+        let both = project.with(Some("SEATS"), &most(20.0));
+        assert!(over(&both, Some("seats")).is_empty());
+        assert_eq!(over(&both, Some("lamps")).len(), 1);
+        let back = both.with(Some("Seats"), &BTreeMap::from([(Kind::Triangles, None)]));
+        assert_eq!(back, project);
+        // Without a name, it is nobody's.
+        assert_eq!(project.with(Some(" "), &most(1.0)), project);
+    }
+
+    #[test]
+    fn a_limit_is_said_in_one_form() {
+        assert_eq!(Kind::Parts.form(), Form::Most);
+        assert_eq!(Kind::Width.form(), Form::Between);
+        assert_eq!(Kind::Names.form(), Form::Named);
+        assert!(Kind::Parts.is_whole());
+        assert!(!Kind::MemoryMb.is_whole() && !Kind::Width.is_whole());
+    }
 
     #[test]
     fn a_name_is_in_a_style_or_not() {
@@ -522,6 +797,10 @@ mod tests {
         assert_eq!(
             line(Kind::Height, Allowed::Between(0.4, 1.4), None),
             "0.4 to 1.4 m"
+        );
+        assert_eq!(
+            line(Kind::Density, Allowed::Between(400.0, 1200.0), seats),
+            "400 to 1200 pixels by metre for Seats"
         );
     }
 }
