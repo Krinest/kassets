@@ -4,16 +4,17 @@ use std::fs;
 use std::path::Path;
 
 use kassets_core::changes::{Changes, Known, Places};
-use kassets_core::facts::{self, Facts, MaterialFacts, PartFacts, TextureFacts};
+use kassets_core::facts::{self, Facts, MaterialFacts, Memory, PartFacts, TextureFacts};
 use kassets_core::folder::FolderError;
 use kassets_core::project;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
 use kassets_core::{Finding, Folder, Limits, Reading, read_model};
+use kassets_render::memory;
 use kassets_script::{Asked, Chosen, Sleeping};
 use serde::{Serialize, Serializer};
 
-use crate::output::{self, Code, Failure, length, shown};
+use crate::output::{self, Code, Failure, bytes, length, shown};
 use crate::script::{self, Row, Script, SettingFacts};
 use crate::variants::{self, Entry, Unread};
 
@@ -28,6 +29,8 @@ struct Inspection {
     settings: Option<Vec<Chosen>>,
     #[serde(flatten)]
     facts: Facts,
+    /// On a graphics card.
+    memory_bytes: Memory,
     /// By name.
     variants: Vec<Entry>,
     unread_variants: Vec<Unread>,
@@ -76,6 +79,7 @@ fn inspect(model: &Path, folder: Option<&Path>) -> Result<Inspection, Failure> {
         correction,
         settings: None,
         facts,
+        memory_bytes: memory(&folder, &reading.model, &Limits::default()),
         variants: of_model.variants,
         unread_variants: of_model.unread,
     })
@@ -96,6 +100,7 @@ fn of_script(script: &Script) -> Result<Inspection, Failure> {
         correction: None,
         settings: Some(made.settings),
         facts,
+        memory_bytes: memory(folder, &made.reading.model, &Limits::default()),
         variants: of_model.variants,
         unread_variants: of_model.unread,
     })
@@ -171,6 +176,13 @@ fn text(inspection: &Inspection) -> String {
         ));
     }
     lines.push(format!("triangles  {}", facts.triangles));
+    let Memory { shapes, textures } = inspection.memory_bytes;
+    lines.push(format!(
+        "memory     {} on the card: shapes {}, textures {}",
+        bytes(shapes + textures),
+        bytes(shapes),
+        bytes(textures)
+    ));
 
     // What is wrong comes before the lists, which may be long.
     if !facts.findings.is_empty() {

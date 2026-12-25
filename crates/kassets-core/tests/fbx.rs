@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use kassets_core::facts::Facts;
 use kassets_core::glam::{DVec2, Mat4, Quat, Vec2, Vec3};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Surface, TextureSource, Transparency, Wrap,
@@ -738,7 +739,38 @@ fn a_hidden_object_is_shown_and_said() {
     let reading = fbx.read();
     assert_eq!(paths(&reading.model), ["guide"]);
     assert_eq!(kinds(&reading), [FindingKind::NotRead]);
-    assert_eq!(reading.findings[0].place, "Model \"guide\"");
+    let finding = &reading.findings[0];
+    assert_eq!(finding.place, "Model \"guide\"");
+    assert_eq!(finding.object.as_deref(), Some("guide"));
+    assert_eq!(finding.material, None);
+
+    // Two of one name, each at its place: the words of the file tell none of them.
+    fbx.object("Model", 3, "group", "Null", &props(""))
+        .link(3, 0);
+    fbx.model(4, 3, "guide", hidden).link(PLATE, 4);
+    let reading = fbx.read();
+    assert!(!reading.findings.is_empty());
+    assert!(reading.findings.iter().all(|it| it.object.is_none()));
+}
+
+/// The materials of another tool are drawn on both sides: its normals tell.
+#[test]
+fn an_fbx_turned_over_under_its_normals_is_said() {
+    let said = |normal: f64| {
+        let mut fbx = plate_of(CORNERS, [0.0, 0.0, normal]);
+        fbx.model(2, 0, "plate", "").link(PLATE, 2);
+        fbx.material(3, "paint", "Phong", "").link(3, 2);
+        let reading = fbx.read();
+        let folder = TempDir::new().unwrap();
+        let folder = Folder::open(folder.path()).unwrap();
+        let facts = Facts::of(Path::new("plate.fbx"), &reading, &folder).unwrap();
+        facts.findings
+    };
+    assert!(said(1.0).is_empty());
+    let findings = said(-1.0);
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0].kind, FindingKind::InsideOut);
+    assert_eq!(findings[0].object.as_deref(), Some("plate"));
 }
 
 #[test]

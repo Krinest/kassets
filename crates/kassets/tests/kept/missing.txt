@@ -1,6 +1,7 @@
 model.gltf
 size       1 m × 0 cm × 1 m (width × depth × height)
 triangles  1
+memory     180 B on the card: shapes 180 B, textures 0 B
 
 warnings (2)
   images[0]: the texture "gone.png" is left out: the file is not found

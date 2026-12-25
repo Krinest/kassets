@@ -25,10 +25,8 @@ fn facts(textures: &[(&str, bool)], findings: Vec<Finding>) -> Facts {
 
 fn finding(kind: FindingKind, what: &str, count: usize) -> Finding {
     Finding {
-        kind,
-        place: "meshes[0]".to_owned(),
-        what: what.to_owned(),
         count,
+        ..Finding::new(kind, "meshes[0]", what)
     }
 }
 

@@ -5,7 +5,7 @@ use std::path::Path;
 use kassets_core::facts::Facts;
 use kassets_core::glam::{Affine2, Mat4, Vec2, Vec3};
 use kassets_core::model::{Channel, Map, Material, Mesh, Model, Part, Surface, Wrap};
-use kassets_core::{FindingKind, Folder, Reading};
+use kassets_core::{Finding, FindingKind, Folder, Reading};
 
 /// One triangle, as wide as given, with a material that has a picture if asked, and so many sets
 /// of texture coordinates.
@@ -47,7 +47,7 @@ fn model(width: f32, picture: Option<usize>, uv_sets: usize) -> Model {
     }
 }
 
-fn kinds(model: Model) -> Vec<FindingKind> {
+fn findings(model: Model) -> Vec<Finding> {
     let reading = Reading {
         model,
         findings: Vec::new(),
@@ -57,7 +57,11 @@ fn kinds(model: Model) -> Vec<FindingKind> {
     for finding in &facts.findings {
         assert!(!finding.kind.is_error(), "{finding:?}");
     }
-    facts.findings.iter().map(|finding| finding.kind).collect()
+    facts.findings
+}
+
+fn kinds(model: Model) -> Vec<FindingKind> {
+    findings(model).iter().map(|it| it.kind).collect()
 }
 
 #[test]
@@ -97,6 +101,9 @@ fn an_animation_without_a_mesh_is_said_as_such() {
 #[test]
 fn a_picture_without_texture_coordinates_is_reported() {
     assert_eq!(kinds(model(1.0, Some(0), 0)), [FindingKind::NoUvs]);
+    let named = &findings(model(1.0, Some(0), 0))[0];
+    assert_eq!(named.material.as_deref(), Some("wood"));
+    assert_eq!((named.object.as_deref(), named.place.as_str()), (None, ""));
     assert_eq!(kinds(model(1.0, Some(0), 1)), []);
     // The picture asks for a second set, and there is one only.
     assert_eq!(kinds(model(1.0, Some(1), 1)), [FindingKind::NoUvs]);

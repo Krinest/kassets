@@ -1,7 +1,8 @@
 //! What is worth knowing about a model that was read, whatever file it comes from. Each check is a
 //! warning: the model is shown all the same.
 
-use crate::facts::Size;
+use crate::faces::{self, Turned};
+use crate::facts::{PartFacts, Size};
 use crate::model::{Map, Material, Model};
 use crate::report::{Finding, FindingKind, Findings, quoted};
 
@@ -10,8 +11,9 @@ const SMALLEST: f64 = 0.01;
 /// The same, over this.
 const BIGGEST: f64 = 1000.0;
 
-/// `size` is the one of the model as it is said, so that a finding never contradicts it.
-pub(crate) fn of(model: &Model, size: Option<Size>) -> Vec<Finding> {
+/// `size` and `parts` are those of the model as they are said, so that a finding never contradicts
+/// them.
+pub(crate) fn of(model: &Model, size: Option<Size>, parts: &[PartFacts]) -> Vec<Finding> {
     let mut findings = Findings::default();
     match size {
         None if model.animated && model.meshes.is_empty() => {
@@ -31,7 +33,35 @@ pub(crate) fn of(model: &Model, size: Option<Size>) -> Vec<Finding> {
         }
     }
     without_uvs(model, &mut findings);
+    inside_out(model, parts, &mut findings);
     findings.into_vec()
+}
+
+/// The parts whose triangles show their back. A mesh is judged once, whatever the parts that show it:
+/// a mirrored part is drawn with its triangles turned over, so that its front is the one of the mesh.
+fn inside_out(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
+    let both_sides = |material: Option<usize>| {
+        material.is_some_and(|material| model.materials[material].double_sided)
+    };
+    let mut steps = faces::STEPS;
+    let mut known: Vec<Option<Option<Turned>>> = vec![None; model.meshes.len()];
+    for (part, facts) in model.parts.iter().zip(parts) {
+        // One that is made flat has no inside.
+        let mesh = part.mesh.filter(|_| part.world.determinant() != 0.0);
+        let Some(mesh) = mesh else { continue };
+        let judge = || faces::turned(&model.meshes[mesh], both_sides, &mut steps);
+        let Some(Turned { triangles, of }) = *known[mesh].get_or_insert_with(judge) else {
+            continue;
+        };
+        let name = quoted(&facts.path);
+        let what = if triangles == of {
+            format!("the part {name} is inside out")
+        } else {
+            format!("{triangles} of the {of} triangles of the part {name} are inside out")
+        };
+        let finding = Finding::new(FindingKind::InsideOut, "", what);
+        findings.push(finding.about(Some(facts.path.clone()), None));
+    }
 }
 
 /// The surfaces that are shown and lack the coordinates a picture of their material is put with.
@@ -48,9 +78,11 @@ fn without_uvs(model: &Model, findings: &mut Findings) {
         let sets = surface.uv_sets.len();
         let lacks = maps(&model.materials[material]).any(|map| map.uv_set >= sets);
         if lacks && !surface.triangles.is_empty() {
-            let key = quoted(&model.material_key(material));
-            let what = format!("the material {key} has a picture, and no texture coordinates");
-            findings.add(FindingKind::NoUvs, "", what);
+            let key = model.material_key(material);
+            let name = quoted(&key);
+            let what = format!("the material {name} has a picture, and no texture coordinates");
+            let finding = Finding::new(FindingKind::NoUvs, "", what);
+            findings.push(finding.about(None, None));
         }
     }
 }

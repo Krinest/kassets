@@ -381,6 +381,8 @@ fn validate_says_the_parts_a_variant_lost() {
         "place": "object `thing_left`",
         "message": message,
         "count": 1,
+        "object": "thing_left",
+        "material": null,
     });
     assert_eq!(gone, [&expected], "{found}");
     assert_eq!(found["unread_variants"], json!([]));

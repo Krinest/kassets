@@ -18,7 +18,7 @@ use crate::folder::{Folder, FolderError};
 use crate::model::{
     Channel, FARTHEST, Found, Map, Material, Ranks, Texture, TextureSource, Transparency, Wrap,
 };
-use crate::report::{FindingKind, Findings, Problem, quoted};
+use crate::report::{About, FindingKind, Findings, Problem, quoted};
 use crate::textures::{Bare, Lost, file_name};
 
 /// What the materials of the format have no place for, in a file of Kassets: how it is seen through,
@@ -122,6 +122,11 @@ impl Reader<'_> {
                     place: place("Material", &material.element),
                 });
             }
+            self.named.add(
+                place("Material", &material.element),
+                material.element.element_id,
+                About::Material(materials.len()),
+            );
             let users = users.get(&material.element.typed_id);
             let mut reader = MaterialReader {
                 material,

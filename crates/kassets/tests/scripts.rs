@@ -402,6 +402,37 @@ fn inspect_lists_the_settings_and_their_limits() {
     assert_eq!(document(&output)["settings"], Value::Null);
 }
 
+/// They are what a first script is written from: a warning there would be a false alarm, or a fault.
+#[test]
+fn nothing_is_said_of_the_demo_and_of_the_scripts_of_the_documents() {
+    let project = workshop();
+    for (from, files) in [
+        (
+            project.path(),
+            vec!["chair.luau", "caster.luau", "shelf.luau"],
+        ),
+        (
+            &*demo(),
+            vec![
+                "chair.glb",
+                "chair.fbx",
+                "chair_simple.glb",
+                "chair_simple.fbx",
+            ],
+        ),
+    ] {
+        for file in files {
+            let output = run(from, &["validate", file, "--json"]);
+            ended(&output, 0);
+            let model = document(&output)["models"][0].clone();
+            assert_eq!(model["findings"], json!([]), "{file}");
+            let memory = &model["memory_bytes"];
+            println!("{file}: {memory}");
+            assert!(memory["shapes"].as_u64() > Some(0));
+        }
+    }
+}
+
 #[test]
 fn validate_finds_the_limit_that_breaks_the_script() {
     let breaks = "if s.width > 0.6 then\nerror('too wide')\nend\n\
@@ -487,6 +518,7 @@ fn two_parts_of_one_name_in_one_place_are_said() {
     let findings = json!([{
         "kind": "same_name", "place": "table/leg", "count": 1,
         "message": "3 parts have this name here: only their order tells them apart",
+        "object": "table/leg", "material": null,
     }]);
     assert_eq!(found["models"][0]["findings"], findings);
     assert_eq!(found["counts"]["warnings"], 1);

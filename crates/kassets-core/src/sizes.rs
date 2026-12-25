@@ -110,12 +110,9 @@ impl Reading {
             }
             Err(why) => why,
         };
-        self.findings.push(Finding {
-            kind: FindingKind::NotCorrected,
-            place: String::new(),
-            what: format!("the model has the size its file says: {why}"),
-            count: 1,
-        });
+        let what = format!("the model has the size its file says: {why}");
+        self.findings
+            .push(Finding::new(FindingKind::NotCorrected, "", what));
         (self, None)
     }
 }

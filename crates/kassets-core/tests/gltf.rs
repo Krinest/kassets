@@ -625,6 +625,38 @@ fn a_feature_that_is_not_read_is_reported() {
 }
 
 #[test]
+fn what_is_said_of_a_part_or_of_a_material_names_it() {
+    let mut document = triangle();
+    let shown = document["meshes"][0]["primitives"][0].clone();
+    let mut lost = shown.clone();
+    lost["extensions"] =
+        json!({ "KHR_draco_mesh_compression": { "bufferView": 0, "attributes": {} } });
+    document["meshes"] = json!([{ "primitives": [shown, lost] }]);
+    document["nodes"] = json!([
+        { "name": "seat", "children": [1, 2] },
+        { "name": "leg", "mesh": 0 },
+        { "name": "leg", "mesh": 0 },
+    ]);
+    document["scenes"] = json!([{ "nodes": [0] }]);
+    let wrong = |name: &str| json!({ "name": name, "alphaMode": "NONE" });
+    document["materials"] = json!([wrong("wood"), { "name": "wood", "alphaMode": "GLASS" }]);
+    document["images"] = json!([{}]);
+    document["textures"] = json!([{ "source": 0 }]);
+    let reading = read(&document).unwrap();
+    let said = |place: &str| {
+        let mut findings = reading.findings.iter();
+        let finding = findings.find(|it| it.place.starts_with(place));
+        let finding = finding.unwrap_or_else(|| panic!("{place}: {:?}", reading.findings));
+        (finding.object.as_deref(), finding.material.as_deref())
+    };
+    // The first of the two parts that show it.
+    assert_eq!(said("meshes[0]"), (Some("seat/leg"), None));
+    assert_eq!(said("materials[0]"), (None, Some("wood")));
+    assert_eq!(said("materials[1]"), (None, Some("wood#2")));
+    assert_eq!(said("images[0]"), (None, None));
+}
+
+#[test]
 fn geometry_compressed_with_meshopt_is_reported() {
     let mut document = triangle();
     let compressed = json!({ "EXT_meshopt_compression": { "buffer": 0 } });

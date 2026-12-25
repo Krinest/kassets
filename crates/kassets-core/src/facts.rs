@@ -30,6 +30,16 @@ pub struct Facts {
     pub findings: Vec<Finding>,
 }
 
+/// The bytes that a model takes on a graphics card. Not one of the [`Facts`]: it takes as long as
+/// preparing the shapes, and whoever draws the model knows it already.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Memory {
+    /// The corners of its triangles and their order.
+    pub shapes: u64,
+    /// Its pictures and their smaller copies.
+    pub textures: u64,
+}
+
 /// The sides of the box around the model, in metres, to the micrometre.
 #[derive(Clone, Copy, Debug, Serialize)]
 pub struct Size {
@@ -131,7 +141,7 @@ impl Facts {
         });
         let size_m = model.bounds().map(|bounds| size(bounds.size()));
         let mut findings = reading.findings.clone();
-        findings.extend(checks::of(model, size_m));
+        findings.extend(checks::of(model, size_m, &parts));
         Ok(Self {
             size_m,
             triangles: model.triangle_count(),

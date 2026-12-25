@@ -42,6 +42,17 @@ impl Header {
     pub fn memory(&self) -> u64 {
         memory((self.width, self.height))
     }
+
+    /// The bytes of the [`levels`](Pixels::levels) it is sent to the card as, for one kind.
+    pub fn on_card(&self) -> u64 {
+        let (mut width, mut height) = (self.width, self.height);
+        let mut bytes = 4 * u64::from(width) * u64::from(height);
+        while width > 1 || height > 1 {
+            (width, height) = ((width / 2).max(1), (height / 2).max(1));
+            bytes += 4 * u64::from(width) * u64::from(height);
+        }
+        bytes
+    }
 }
 
 /// The same for a picture of this size.
@@ -51,7 +62,18 @@ pub fn memory((width, height): (u32, u32)) -> u64 {
 
 /// Reads the size of a PNG, a JPEG or a TGA. A TGA is only known by its name.
 pub fn header(bytes: &[u8], named_tga: bool) -> Result<Header, String> {
-    let format = match image::guess_format(bytes) {
+    header_in(Cursor::new(bytes), named_tga)
+}
+
+/// The same from a file that is not read whole.
+pub fn header_in(mut from: impl BufRead + Seek, named_tga: bool) -> Result<Header, String> {
+    /// What the known formats begin with is shorter.
+    const START: u64 = 64;
+    let mut start = Vec::new();
+    let read = from.by_ref().take(START).read_to_end(&mut start);
+    read.and_then(|_| from.rewind())
+        .map_err(|error| format!("it cannot be read: {error}"))?;
+    let format = match image::guess_format(&start) {
         Ok(format) => format,
         Err(_) if named_tga => ImageFormat::Tga,
         Err(_) => return Err("it is not a PNG, a JPEG or a TGA".to_owned()),
@@ -65,8 +87,9 @@ pub fn header(bytes: &[u8], named_tga: bool) -> Result<Header, String> {
             "this kind of picture is not read ({name}), only PNG, JPEG and TGA are"
         ));
     }
-    let size = || ImageReader::with_format(Cursor::new(bytes), format).into_dimensions();
-    let (width, height) = guarded(size)?;
+    let size = || ImageReader::with_format(from, format).into_dimensions();
+    // What it holds is only read.
+    let (width, height) = guarded(AssertUnwindSafe(size))?;
     if width == 0 || height == 0 {
         return Err("it has no pixel".to_owned());
     }
