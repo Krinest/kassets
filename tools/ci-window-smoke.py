@@ -13,7 +13,7 @@ then chooses it and measures its pattern, in both themes. Puts layers over a par
 where they are, carries one under the other and hides it, in both themes. Kills the window while
 something is tried on a model, finds it again, and closes its tab, in both themes. Keeps what is
 tried under a name, over it and as a new one, points at a variant in the list, and takes one back, in
-both themes. Lets the scripts of a folder run, looks at the model of one, saves it wrong then right,
+both themes. Clicks on what shows a hidden part while the picture without it is drawn. Lets the scripts of a folder run, looks at the model of one, saves it wrong then right,
 stops one that has no end, and reads why another gives no model, in both themes. Reads a script that
 may not run, then looks at it beside its model, at one that it uses, at a line that is wrong, and in a
 narrow window, in both themes.
@@ -216,8 +216,19 @@ def turn(binary, folder, run, environment, sway, chosen):
     display = until("the screen", 20, lambda: socket_of("wayland-*"))
     environment["WAYLAND_DISPLAY"] = display.name
 
-    # There before the window, as the mouse of a real machine.
+    # There before the window, as the mouse and the keyboard of a real machine. The keyboard stays: the
+    # one of `wtype` leaves after each key, and when it was the last of the seat GPUI takes another
+    # pointer. What the mouse does until the window has drawn its next image was then lost.
     mouse = Mouse(str(display))
+    keyboard = subprocess.Popen(["wtype", "-s", "3600000", "-k", "Shift_L"], env=environment)
+    try:
+        until("the keyboard", 20, lambda: '"keyboard"' in ask(environment, "-t", "get_inputs"))
+        plays(binary, folder, run, environment, mouse, chosen)
+    finally:
+        keyboard.kill()
+
+
+def plays(binary, folder, run, environment, mouse, chosen):
     times = []
     for play in chosen:
         print(f"--- {play.__name__}")
@@ -415,6 +426,42 @@ def kept_dark(binary, folder, home, environment, mouse):
 @scene
 def variants_dark(binary, folder, home, environment, mouse):
     variants(binary, folder, home, environment, mouse)
+
+
+@scene
+def a_click_during_a_new_picture_is_not_lost(binary, folder, home, environment, mouse):
+    """Hides a part, then clicks to show it while the picture without it is still drawn."""
+    eye = WIDTH - 24, 435
+    with Kassets(binary, folder, environment, models_with_parts(home)) as window:
+
+        def is_hidden():
+            """Whether what counts the hidden parts is there, darker than the studio."""
+            wide, pixels = window.shot("click-now")
+            row = wide * (HEIGHT - BAR - 30)
+            return sum(pixels[3 * (row + x)] < 90 for x in range(20, 90)) > 30
+
+        def hide_by_key():
+            # Its keyboard leaves at once.
+            subprocess.check_call(["wtype", "-s", "300", "-k", "h"], env=environment)
+
+        window.model("click-closed")
+        window.key("Return")
+        window.shot("click-tab")
+        click(mouse, WIDTH // 2, 420)
+        window.shot("click-chosen")
+        window.key("h")
+        if not is_hidden():
+            fail("the key does not hide the part")
+        window.key("h")
+        for hide in (hide_by_key, lambda: click(mouse, *eye)):
+            for later in (0, 0.2, 0.4, 0.6):
+                mouse.move(WIDTH // 2, 120)
+                hide()
+                time.sleep(later)
+                click(mouse, *eye)
+                if is_hidden():
+                    fail(f"a click is lost, {later} s after what changed the picture")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
 @scene
@@ -1948,6 +1995,7 @@ GROUPS = {
         parts_light,
         glides_light,
         changes_light,
+        a_click_during_a_new_picture_is_not_lost,
         history_light,
         kept_light,
         variants_light,
