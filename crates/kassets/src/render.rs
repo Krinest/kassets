@@ -10,19 +10,22 @@ use kassets_core::changes::{Looks, MOST_LAYERS, Places, TextureFile};
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::{Bounds, TextureSource};
+use kassets_core::scripts::is_script;
 use kassets_core::views::{Views, taken};
 use kassets_core::{Finding, FindingKind, Folder, Limits};
 use kassets_render::{
-    Background, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, LONGEST_SIDE, Light, Prepared,
-    Renderer, Request, SIDE, View, Viewpoint, Wardrobe,
+    Background, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, Guest, LONGEST_SIDE, Light,
+    Prepared, Renderer, Request, SIDE, Scene, View, Viewpoint, Wardrobe,
 };
 use serde::{Deserialize, Serialize};
 
+use crate::against::{Against, Way};
 use crate::asked::{Asked, Making, Opened};
 use crate::inspect::counted;
 use crate::named::{ENDING, Named};
 use crate::output::{self, Code, Failure, shown};
 use crate::references::Referred;
+use crate::script::SettingFacts;
 use crate::variants;
 use crate::views::{self, Eyes};
 
@@ -69,6 +72,8 @@ pub struct Options {
     /// With the changes tried in the window on the model, or on the variant
     #[arg(long)]
     trial: bool,
+    #[command(flatten)]
+    against: Against,
     /// [default: studio]
     #[arg(long)]
     background: Option<BackgroundName>,
@@ -189,12 +194,32 @@ struct Report {
     view: Option<Named>,
     /// The one whose camera was asked for.
     reference: Option<Named>,
+    /// As it was given.
+    model: String,
     /// The one that was drawn.
     variant: Option<Named>,
+    /// Those of a script, with what it was drawn with. None for a file.
+    settings: Option<Vec<SettingFacts>>,
+    /// The other model of the picture.
+    other: Option<OtherReport>,
     adapter: Adapter,
     /// Those of the model, as `inspect` says them.
     findings: Vec<Finding>,
     /// What could not be drawn as the model says.
+    drawing_findings: Vec<Finding>,
+}
+
+/// The fields that it has in common with [`Report`] say the same of the other model.
+#[derive(Serialize)]
+struct OtherReport {
+    model: String,
+    /// `beside` or `curtain`.
+    way: &'static str,
+    /// Where the line of the curtain is.
+    at: Option<f32>,
+    variant: Option<Named>,
+    settings: Option<Vec<SettingFacts>>,
+    findings: Vec<Finding>,
     drawing_findings: Vec<Finding>,
 }
 
@@ -213,9 +238,104 @@ enum Destination {
     File(PathBuf),
 }
 
+/// A model of the picture, ready to be sent to the card.
+struct Laid<'a> {
+    asked: Asked<'a>,
+    opened: Opened,
+    findings: Vec<Finding>,
+    prepared: Prepared,
+    bounds: Bounds,
+    /// With its changes, when it has some, and the parts of a variant that it does not have.
+    changed: Option<(Looks, Vec<Finding>)>,
+}
+
+impl<'a> Laid<'a> {
+    fn new(
+        asked: Asked<'a>,
+        opened: Opened,
+        destination: &Destination,
+        limits: &Limits,
+    ) -> Result<Self, Failure> {
+        let Opened {
+            folder, reading, ..
+        } = &opened;
+        let findings = Facts::of(asked.model, reading, folder)?.findings;
+        if let Destination::File(path) = destination {
+            never_a_source(path, &opened)?;
+        }
+        let prepared = Prepared::new(folder, &reading.model, limits);
+        let bounds = bounds(&prepared, asked.model)?;
+        let changed = (asked.trial || opened.variant.is_some())
+            .then(|| changed(&asked, &opened, destination))
+            .transpose()?;
+        Ok(Self {
+            asked,
+            opened,
+            findings,
+            prepared,
+            bounds,
+            changed,
+        })
+    }
+
+    /// On the card with its changes, and what cannot be drawn as the model says.
+    fn send(&self, renderer: &Renderer, limits: &Limits) -> Result<(Scene, Vec<Finding>), Failure> {
+        let mut scene = renderer.upload(&self.prepared).map_err(not_drawn)?;
+        let mut findings = self.prepared.findings.clone();
+        findings.extend(scene.findings.iter().cloned());
+        if let Some((looks, gone)) = &self.changed {
+            findings.extend(gone.iter().cloned());
+            let wardrobe = Wardrobe::new(&renderer.uploader(), limits.clone(), 0, || {});
+            let wardrobe = wardrobe.map_err(|error| {
+                let what = format!("the textures cannot be read: {error}");
+                Failure::of_kind(Code::NoPicture, "graphics", None, what)
+            })?;
+            let dressed = wardrobe.dress_whole(&mut scene, &self.opened.folder, looks);
+            findings.extend(dressed.wrong.into_iter().map(|wrong| {
+                let place = format!("texture {:?}", wrong.file.path());
+                let what = format!("it cannot be worn: {}", wrong.why);
+                Finding::new(FindingKind::Damaged, place, what)
+            }));
+            findings.extend(
+                dressed
+                    .missing
+                    .into_iter()
+                    .map(|what| Finding::new(FindingKind::NotRead, "layers", what)),
+            );
+        }
+        Ok((scene, findings))
+    }
+
+    /// Says what is not right in it, `drawing` being what cannot be drawn.
+    fn warn(&self, drawing: &[Finding]) {
+        let file = self.name();
+        for finding in self.findings.iter().chain(drawing) {
+            let message = counted(finding);
+            output::message_line("warning", Some(&file), Some(&finding.place), &message);
+        }
+    }
+
+    fn name(&self) -> String {
+        self.asked.model.to_string_lossy().into_owned()
+    }
+
+    fn variant(&self) -> Option<Named> {
+        self.opened.variant.as_ref().map(|variant| Named {
+            file: format!("{}{ENDING}", variant.file),
+            name: variant.name.clone(),
+        })
+    }
+
+    fn settings(&self) -> Option<Vec<SettingFacts>> {
+        let settings = self.opened.settings.iter().map(SettingFacts::from);
+        is_script(self.asked.model).then(|| settings.collect())
+    }
+}
+
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     // All that is wrong in the command is said before any work.
     let sight = options.look.sight()?;
+    let other = options.against.other(&options.making)?;
     let destination = destination(options, json)?;
 
     let model = &options.model;
@@ -228,31 +348,46 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     };
     let limits = Limits::default();
     let opened = asked.open(&limits)?;
-    let Opened {
-        folder, reading, ..
-    } = &opened;
     let reference = options.reference.as_deref();
     let reference = reference.map(|given| Referred::of(&opened, model, given));
     let reference = reference.transpose()?;
     let (viewpoint, view) = match &reference {
         Some(reference) => (reference.viewpoint(), None),
-        None => sight.viewpoint(folder)?,
+        None => sight.viewpoint(&opened.folder)?,
     };
-    let findings = Facts::of(model, reading, folder)?.findings;
-    if let Destination::File(path) = &destination {
-        never_a_source(path, &opened)?;
-        if let Some(reference) = &reference {
-            reference.never_its_picture(path)?;
-        }
+    if let (Destination::File(path), Some(reference)) = (&destination, &reference) {
+        reference.never_its_picture(path)?;
     }
     // Before all that is long.
     let photo = reference.as_ref().filter(|_| options.with_reference);
     let photo = photo.map(|it| it.photo(&limits)).transpose()?;
-    let prepared = Prepared::new(folder, &reading.model, &limits);
-    let bounds = bounds(&prepared, model)?;
+    let laid = Laid::new(asked, opened, &destination, &limits)?;
+    let other = match &other {
+        Some(other) => {
+            let asked = Asked {
+                model: other.model,
+                folder: options.folder.as_deref(),
+                making: &other.making,
+                variant: other.variant,
+                // What is tried is on the first one, as in the window.
+                trial: false,
+            };
+            let opened = asked.open(&limits)?;
+            let laid = Laid::new(asked, opened, &destination, &limits)?;
+            Some((laid, other.way))
+        }
+        None => None,
+    };
 
     let (width, height) = options.size.unwrap_or((SIDE, SIDE));
-    let camera = viewpoint.camera(&bounds, width as f32 / height as f32);
+    let aspect = width as f32 / height as f32;
+    let camera = match &other {
+        Some((other, way)) => {
+            let company = way.company(other.bounds.size());
+            viewpoint.camera_with(&laid.bounds, &company, aspect)
+        }
+        None => viewpoint.camera(&laid.bounds, aspect),
+    };
     let mut request = Request::new(camera, width, height);
     request.light = options.light.unwrap_or_default();
     if let Some(BackgroundName::Transparent) = options.background {
@@ -263,45 +398,37 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     }
     request.grid = options.grid;
 
-    let changed = (options.trial || opened.variant.is_some())
-        .then(|| changed(&asked, &opened, &destination))
-        .transpose()?;
     let (gpu, driver) = device(options.driver)?;
     let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).map_err(not_drawn)?;
-    let mut scene = renderer.upload(&prepared).map_err(not_drawn)?;
-    let mut drawing_findings = prepared.findings.clone();
-    drawing_findings.extend(scene.findings.iter().cloned());
-    if let Some((looks, gone)) = &changed {
-        drawing_findings.extend(gone.iter().cloned());
-        let wardrobe = Wardrobe::new(&renderer.uploader(), limits, 0, || {});
-        let wardrobe = wardrobe.map_err(|error| {
-            let what = format!("the textures cannot be read: {error}");
-            Failure::of_kind(Code::NoPicture, "graphics", None, what)
-        })?;
-        let dressed = wardrobe.dress_whole(&mut scene, folder, looks);
-        drawing_findings.extend(dressed.wrong.into_iter().map(|wrong| {
-            let place = format!("texture {:?}", wrong.file.path());
-            let what = format!("it cannot be worn: {}", wrong.why);
-            Finding::new(FindingKind::Damaged, place, what)
-        }));
-        drawing_findings.extend(
-            dressed
-                .missing
-                .into_iter()
-                .map(|what| Finding::new(FindingKind::NotRead, "layers", what)),
-        );
-    }
-    let mut picture = renderer.picture(&scene, &request).map_err(not_drawn)?;
+    let (scene, drawing_findings) = laid.send(&renderer, &limits)?;
+    let theirs = match &other {
+        Some((other, _)) => Some(other.send(&renderer, &limits)?),
+        None => None,
+    };
+    let picture = match other.as_ref().zip(theirs.as_ref()) {
+        Some(((_, way), (theirs, _))) => {
+            let cut = way.cut(aspect);
+            request.aside = cut.host;
+            let guest = Guest {
+                scene: theirs,
+                from: cut.line,
+                aside: cut.guest,
+            };
+            renderer.picture_with(&scene, &request, &guest)
+        }
+        None => renderer.picture(&scene, &request),
+    };
+    let mut picture = picture.map_err(not_drawn)?;
     if let Some((photo, placed)) = &photo {
         picture = picture.with_reference(photo, placed);
     }
     let png = picture.png().map_err(not_drawn)?;
 
-    let file = model.to_string_lossy();
-    for finding in findings.iter().chain(&drawing_findings) {
-        let message = counted(finding);
-        output::message_line("warning", Some(&file), Some(&finding.place), &message);
-    }
+    laid.warn(&drawing_findings);
+    let other = other.zip(theirs).map(|((other, way), (_, findings))| {
+        other.warn(&findings);
+        OtherReport::of(other, way, findings)
+    });
 
     let path = match destination {
         Destination::StandardOutput => return Ok(output::print_bytes(&png, Code::Done)),
@@ -315,16 +442,16 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         camera: camera.into(),
         view,
         reference: reference.map(|it| it.named()),
-        variant: opened.variant.map(|variant| Named {
-            file: format!("{}{ENDING}", variant.file),
-            name: variant.name,
-        }),
+        model: laid.name(),
+        variant: laid.variant(),
+        settings: laid.settings(),
+        other,
         adapter: Adapter {
             driver,
             version: format!("{} {}", gpu.adapter.driver, gpu.adapter.driver_info),
             name: gpu.adapter.name,
         },
-        findings,
+        findings: laid.findings,
         drawing_findings,
     };
     Ok(if json {
@@ -334,6 +461,20 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         let line = format!("{}: {width} x {height}\n", shown(&report.file));
         output::print(&line, Code::Done)
     })
+}
+
+impl OtherReport {
+    fn of(other: Laid<'_>, way: Way, drawing_findings: Vec<Finding>) -> Self {
+        Self {
+            model: other.name(),
+            way: way.name(),
+            at: way.at(),
+            variant: other.variant(),
+            settings: other.settings(),
+            findings: other.findings,
+            drawing_findings,
+        }
+    }
 }
 
 /// The size of what a model shows, which every camera but an exact one depends on.

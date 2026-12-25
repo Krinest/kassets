@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Serialize, Serializer};
 
 use crate::folder::FolderError;
+use crate::limits::Over;
 use crate::model::Model;
 
 /// Something to know about a model that was read.
@@ -28,6 +29,8 @@ pub struct Finding {
     pub object: Option<String>,
     /// The material it is about, by its key. With `object`, the material of that part.
     pub material: Option<String>,
+    /// The limit of the project that the model goes over. None for anything else.
+    pub limit: Option<Box<Over>>,
     /// What else there is to say of two faces in one plane. None for any other kind.
     pub conflict: Option<Box<Conflict>>,
 }
@@ -73,6 +76,7 @@ impl Finding {
             count: 1,
             object: None,
             material: None,
+            limit: None,
             conflict: None,
         }
     }
@@ -131,12 +135,14 @@ pub enum FindingKind {
     SettingUnmet,
     /// Not all the settings of a script were tried.
     NotTried,
+    /// The model goes over a limit of its project.
+    OverLimit,
 }
 
 impl FindingKind {
-    /// Whether this is an error of the model rather than a warning. A finding goes with a model
-    /// that is shown, so none is today: what stops a model from being shown is a [`ReadError`].
-    /// Every command asks here, and a new kind has to answer.
+    /// Whether this is an error of the model rather than a warning. A finding goes with a model that
+    /// is shown, so only what the project forbids is one: what stops a model from being shown is a
+    /// [`ReadError`]. Every command asks here, and a new kind has to answer.
     pub fn is_error(self) -> bool {
         match self {
             Self::NotRead
@@ -158,6 +164,7 @@ impl FindingKind {
             | Self::SameName
             | Self::SettingUnmet
             | Self::NotTried => false,
+            Self::OverLimit => true,
         }
     }
 }

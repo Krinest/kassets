@@ -113,12 +113,13 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Reference | A picture that a model is compared with, kept with where the model was looked at from |
 | Project | The folder around the opened one that [holds what is kept](variants.md#the-root-of-the-project), or else its repository, or else the opened folder |
 | Category | What a model is filed under: the name of its folder, unless it was changed |
+| Limit | What the project says a model may be at most, or how its names are written |
 
 ## Where things are kept
 
 | What | Where |
 |---|---|
-| Categories, sizes that are corrected | In the project: [`kassets.toml`](kassets-toml.md) |
+| Categories, sizes that are corrected, limits | In the project: [`kassets.toml`](kassets-toml.md) |
 | Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
 | Scripts, and what they export | In the project, where one puts them. A file for each export says [what it was made from](scripts.md#an-export-and-what-it-was-made-from): `kassets/exports/` |
 | Views | In the project, a file for each: [`kassets/views/`](views.md) |
@@ -146,6 +147,8 @@ know nothing else of a file.
   `chair/frame/leg#2`. Names are neither unique nor always there.
 - What cannot be read but leaves the rest right is a finding, shown with the model. What contradicts
   itself is an error that names the file and the place in it.
+- What goes over a [limit of the project](kassets-toml.md#limits) is a finding too, and the only one that is
+  an error: the model is shown all the same.
 - A finding about a part or a material also names it as the model does, whatever the words of the file.
 - A picture that a model does not name rightly is looked for by its name, never guessed:
   [`textures.md`](textures.md).

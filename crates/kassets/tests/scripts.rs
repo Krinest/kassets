@@ -518,7 +518,7 @@ fn two_parts_of_one_name_in_one_place_are_said() {
     let findings = json!([{
         "kind": "same_name", "place": "table/leg", "count": 1,
         "message": "3 parts have this name here: only their order tells them apart",
-        "object": "table/leg", "material": null, "conflict": null,
+        "object": "table/leg", "material": null, "limit": null, "conflict": null,
     }]);
     assert_eq!(found["models"][0]["findings"], findings);
     assert_eq!(found["counts"]["warnings"], 1);

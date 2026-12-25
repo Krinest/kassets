@@ -14,7 +14,8 @@
 //! background.
 //!
 //! A window draws with [`Renderer::follow`], which also takes an [`Outline`], and asks what is under
-//! its pointer with [`Renderer::ask`]. With a [`Guest`], another model takes a side of the picture.
+//! its pointer with [`Renderer::ask`]. With a [`Guest`], another model takes a side of the picture: a
+//! [`Company`] says how both are framed, and a [`Cut`] what each has of it.
 //!
 //! A [`Loader`] does the first step in the background, from the file on, or from the script that gives
 //! the model, which [`Scripts`] runs when its project is trusted. [`Thumbnails`] do all of
@@ -25,6 +26,7 @@
 //! [`Prepared`] and gives the same pictures.
 
 mod camera;
+mod company;
 mod decoded;
 mod gpu;
 mod laid;
@@ -52,6 +54,7 @@ mod wardrobe;
 mod wearing;
 
 pub use camera::{Camera, FIELD_OF_VIEW, View};
+pub use company::{Company, Cut};
 pub use gpu::{Driver, Error, Gpu};
 /// What names a piece of a model: the material of one object. It stays the same whatever the piece is
 /// drawn with.
