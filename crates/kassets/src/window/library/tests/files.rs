@@ -156,6 +156,29 @@ fn the_first_script_of_a_folder_puts_the_files_apart(cx: &mut TestAppContext) {
     assert_eq!(bench.chosen(), Some(brass));
 }
 
+/// The first script may be the last thing that is read.
+#[gpui_kit::test]
+fn no_file_is_among_the_models_while_the_folder_is_read(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let (say, folder) = bench.slow_folder();
+    say.try_send(News::Scripted(true)).unwrap();
+    let files = ["a.glb", "z.glb"].map(str::to_owned);
+    say.try_send(found(&folder, files)).unwrap();
+    bench.settle();
+    assert!(bench.names().is_empty());
+    assert_eq!(bench.chosen(), None);
+    say.try_send(found(&folder, ["stool.luau".to_owned()]))
+        .unwrap();
+    bench.settle();
+    assert_eq!(bench.names(), ["stool"]);
+    assert_eq!(bench.chosen(), Some(folder.join("stool.luau")));
+    drop(say);
+    bench.settle();
+    assert_eq!(bench.names(), ["stool"]);
+    bench.click("column-files");
+    assert_eq!(bench.names(), ["a", "z"]);
+}
+
 #[gpui_kit::test]
 fn a_search_finds_the_models_before_the_files(cx: &mut TestAppContext) {
     let (mut bench, _) = mixed(cx);
@@ -226,6 +249,7 @@ fn the_comparison_gives_the_models_first(cx: &mut TestAppContext) {
     let (mut bench, folder) = scripts(&files, cx);
     furnish(&folder);
     bench.open(&folder);
+    bench.click(&model(&folder.join("seats/chair.luau")));
     bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
     bench.click("run-scripts");
