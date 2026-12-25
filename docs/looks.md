@@ -39,14 +39,27 @@ All that is seen on it: what was changed, and for the rest what its model says. 
 look too.
 
 - **A picture that is a file stays where it is**, and the look gives its path.
-- **A picture inside a model is first written as a file of the project**, in `kassets/textures/`, as
-  [a texture from elsewhere](variants.md#textures) is. It is written as [an export](scripts.md#a-model-with-its-changes)
-  writes it: with its value in it, and grey for what is one number. The same picture is written once.
+- **A picture inside a model is written as a file of its own**, out of the project: see
+  [below](#the-pictures-that-are-inside-a-model). It is written as [an export](scripts.md#a-model-with-its-changes)
+  writes it: with its value in it, and grey for what is one number.
 - A colour, a roughness or a metal without a picture is a number.
 
 These stay with the model, and what is lost is said: how a picture is laid on the surface and how strong its
 bumps are, a WebP inside a model, which is not worn. So do the holes, the glass and the light a part gives off:
 they are of the part, and the one that takes the look keeps its own.
+
+## The pictures that are inside a model
+
+**To copy a look writes nothing in the project.** The pictures go in the state folder of the user (XDG), beside
+[the trials](changes.md#where-a-trial-is-kept): `kassets/pictures/<name>-<number>/`, named and written as
+[the textures of a project](variants.md#textures) are.
+
+- They are then textures from elsewhere: they come in the project, in `kassets/textures/`, once the look is kept, or a
+  variant that wears it. A `Keep` that is undone takes them away again.
+- The same pictures are written once.
+- **Nothing removes them**: a trial of any model may wear them. A folder that is removed by hand is written again the
+  next time the look is copied; what is only tried does not find its picture meanwhile, and what is kept has its own.
+- Without a home there is no such folder: a look that needs it is not taken, and it is said.
 
 ## What a look does to a part
 

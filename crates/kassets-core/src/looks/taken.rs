@@ -1,11 +1,13 @@
 //! The look of a part, once nothing of it needs the model any more: what the model says is said, and a
-//! picture that is inside it is a file of the project.
+//! picture that is inside it is a file. That one is of the user, not of the project: nothing is kept yet.
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use glam::Vec3;
 
-use super::{FOLDERS, KeptLooks, LookError};
+use super::{KeptError, KeptLooks, LookError};
 use crate::changes::{
     Appearance, Look, Looks, Piece, Said, Settings, Share, TextureFile, Tint, Worn,
 };
@@ -14,19 +16,48 @@ use crate::fbx::write::pictures::{OCCLUSION, pictured};
 use crate::glb::WriteError;
 use crate::glb::materials::in_range;
 use crate::glb::pictures::{Format, Images};
-use crate::kept::{self, slug};
+use crate::kept::slug;
 use crate::model::{Channel, Map, Material, Model, TextureSource, Transparency};
 use crate::report::quoted;
-use crate::variants::{Copied, Shelf};
+use crate::variants::write_made;
 use crate::{Role, is_texture};
+
+/// Beside `state.toml`.
+const PICTURES: &str = "pictures";
+
+/// Where the pictures of the looks that were taken are: with what is only tried. Nothing removes them,
+/// as a trial of any model may wear them.
+#[derive(Clone, Debug)]
+pub struct Pictures {
+    /// The one of the file.
+    folder: PathBuf,
+}
+
+impl Pictures {
+    /// Those beside the file [`state::path`](crate::state::path) gives. The disk is not asked.
+    pub fn beside(state: &Path) -> Self {
+        Self {
+            folder: state.parent().unwrap_or(state).to_owned(),
+        }
+    }
+
+    /// Writes the pictures of a texture, as those of a project are. Gives where they are.
+    fn write(
+        &self,
+        made: BTreeMap<Role, (String, Vec<u8>)>,
+    ) -> Result<BTreeMap<Role, PathBuf>, LookError> {
+        fs::create_dir_all(&self.folder)?;
+        // The folder of the user may be behind a link. Under it, none is followed.
+        let root = fs::canonicalize(&self.folder)?;
+        Ok(write_made(&root, PICTURES, made)?)
+    }
+}
 
 /// The look of a part.
 #[derive(Clone, Debug)]
 pub struct Taken {
     /// The pictures go from the opened folder.
     pub look: Appearance,
-    /// The textures that were written in the project for it, and were not there.
-    pub written: Vec<Copied>,
     /// What it does not hold, one sentence each.
     pub lost: Vec<String>,
 }
@@ -41,8 +72,16 @@ impl KeptLooks {
     /// The look of a piece as it is seen: what was changed on it, and for the rest what the model says.
     /// Its holes and the light it gives off are of the model, and stay there.
     ///
-    /// `looks` are those of this very model, with their paths from the opened folder.
-    pub fn take(&self, model: &Model, looks: &Looks, piece: Piece) -> Result<Taken, LookError> {
+    /// `looks` are those of this very model, with their paths from the opened folder. The pictures that
+    /// are inside it are written in `place`: nothing is in the project. Without a place, which a user
+    /// without a home has not, a part that has some is not taken.
+    pub fn take(
+        &self,
+        model: &Model,
+        looks: &Looks,
+        piece: Piece,
+        place: Option<&Pictures>,
+    ) -> Result<Taken, LookError> {
         let own = material_of(model, piece.material);
         let look = looks.of(piece);
         let files = look.texture.as_ref().map(|worn| worn.files().clone());
@@ -78,14 +117,12 @@ impl KeptLooks {
             made.insert(role, (file, picture.bytes.clone()));
         }
 
-        let mut written = Vec::new();
         if !made.is_empty() {
-            let new = kept::not_there(self.root(), &FOLDERS);
-            let shelf = Shelf(&self.project);
-            let worn = shelf.with_made(made, &mut written);
-            let worn = worn.inspect_err(|_| kept::remove_empty(&new))?;
-            let worn = worn.rebased(&self.root, &self.from);
-            files.extend(worn.files().clone());
+            let place = place.ok_or(LookError::NoHome)?;
+            for (role, path) in place.write(made)? {
+                let file = TextureFile::chosen(&self.opened, &path);
+                files.insert(role, file.ok_or(KeptError::NotUtf8)?);
+            }
         }
         let worn = Worn::new(files);
         let has = |role| worn.as_ref().is_some_and(|worn| worn.map(role).is_some());
@@ -106,7 +143,6 @@ impl KeptLooks {
         };
         Ok(Taken {
             look: Appearance::new(settings, looks.layers(piece).iter().cloned()),
-            written,
             lost,
         })
     }

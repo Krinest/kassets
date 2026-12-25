@@ -290,7 +290,9 @@ fn failed(file: &Path, why: &LookError, on_disk: &str) -> Failure {
             return Failure::usage(why.to_string());
         }
         LookError::Kept(KeptError::Text(_)) => "not_understood",
-        LookError::Texture(..) | LookError::Model(_) | LookError::Kept(_) => on_disk,
+        LookError::Texture(..) | LookError::Model(_) | LookError::NoHome | LookError::Kept(_) => {
+            on_disk
+        }
     };
     Failure::of_kind(Code::Unreadable, kind, Some(file), why.to_string())
 }

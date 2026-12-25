@@ -1,5 +1,5 @@
 //! The textures that a variant or a look brings in the project: those from elsewhere, copied when it is
-//! kept, and those that are inside a model.
+//! kept. Those that are inside a model are written in the same way, where nothing is kept yet.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -128,25 +128,6 @@ impl Shelf<'_> {
         changes.with_textures(|worn| Ok(inside.get(worn.files()).unwrap_or(worn).clone()))
     }
 
-    /// Writes the pictures of a texture, each by what it is for with the name of its file and what that
-    /// one holds. The paths go from the project. What was not there is put in `copied`.
-    pub fn with_made(
-        &self,
-        pictures: BTreeMap<Role, (String, Vec<u8>)>,
-        copied: &mut Vec<Copied>,
-    ) -> Result<Worn, CopyError> {
-        let mut set = Set {
-            inside: Files::new(),
-            copies: BTreeMap::new(),
-            sources: BTreeMap::new(),
-        };
-        for (role, (name, bytes)) in pictures {
-            set.sources.insert(name.clone(), Source::Made(bytes));
-            set.copies.insert(role, name);
-        }
-        self.copy(set, copied)
-    }
-
     /// Takes away textures that were copied, but for those that a variant, a look or one of these
     /// changes, by their paths from the project, wears. One that is not as it was copied stays, and so does
     /// one that nobody can say anything of.
@@ -217,19 +198,57 @@ impl Shelf<'_> {
         Ok(set)
     }
 
-    /// The same content is the same folder, whoever copies it.
     fn copy(&self, set: Set, copied: &mut Vec<Copied>) -> Result<Worn, CopyError> {
+        let mut files = set.inside.clone();
+        if !set.copies.is_empty() {
+            let (folder, new) = set.write(self.0.root(), TEXTURES)?;
+            copied.extend(new);
+            for (role, name) in &set.copies {
+                let path = Path::new(TEXTURES).join(&folder).join(name);
+                files.insert(*role, TextureFile::inside(&path).ok_or(KeptError::NotUtf8)?);
+            }
+        }
+        Ok(Worn::new(files).ok_or(KeptError::NotUtf8)?)
+    }
+}
+
+/// Writes the pictures of a texture in a folder of their own, in the one of this name, each by what it
+/// is for with the name of its file and what that one holds. Gives where they are.
+pub(crate) fn write_made(
+    root: &Path,
+    folder: &str,
+    pictures: BTreeMap<Role, (String, Vec<u8>)>,
+) -> Result<BTreeMap<Role, PathBuf>, CopyError> {
+    let mut set = Set {
+        inside: Files::new(),
+        copies: BTreeMap::new(),
+        sources: BTreeMap::new(),
+    };
+    for (role, (name, bytes)) in pictures {
+        set.sources.insert(name.clone(), Source::Made(bytes));
+        set.copies.insert(role, name);
+    }
+    let (name, _) = set.write(root, folder)?;
+    let place = root.join(folder).join(name);
+    let files = set.copies.iter();
+    Ok(files
+        .map(|(role, name)| (*role, place.join(name)))
+        .collect())
+}
+
+impl Set {
+    /// Writes what is copied in the folder of this name. Gives the name of the one made there, and what it
+    /// is when it was not there. The same content is the same folder, whoever copies it.
+    fn write(&self, root: &Path, folder: &str) -> Result<(String, Option<Copied>), CopyError> {
         let mut numbers: BTreeMap<&str, String> = BTreeMap::new();
-        for (name, source) in &set.sources {
+        for (name, source) in &self.sources {
             numbers.insert(name, source.number()?);
         }
-        let Some(first) = set.copies.values().next() else {
-            return Ok(Worn::new(set.inside).ok_or(KeptError::NotUtf8)?);
-        };
-        let (stem, _) = first.rsplit_once('.').unwrap_or((first.as_str(), ""));
+        let first = self.copies.values().next().map_or("", String::as_str);
+        let (stem, _) = first.rsplit_once('.').unwrap_or((first, ""));
         let stem = slug(stem, "texture");
         let number = number_of(&numbers);
-        let textures = make_folder(self.0.root(), TEXTURES)?;
+        let textures = make_folder(root, folder)?;
         for round in 1..=TRIES {
             let name = match round {
                 1 => format!("{stem}-{number}"),
@@ -238,26 +257,24 @@ impl Shelf<'_> {
             };
             let folder = textures.join(&name);
             let is_there = fs::symlink_metadata(&folder).is_ok();
-            if !is_there && set.place(&textures, &folder, &numbers)? {
+            if !is_there && self.place(&textures, &folder, &numbers)? {
                 let numbers = numbers.iter();
-                copied.push(Copied {
+                let copied = Copied {
                     numbers: numbers
                         .map(|(it, is)| (it.to_string(), is.clone()))
                         .collect(),
                     name: name.clone(),
-                });
-                return set.worn(&name);
+                };
+                return Ok((name, Some(copied)));
             }
             if holds(&folder, &numbers) {
-                return set.worn(&name);
+                return Ok((name, None));
             }
         }
         let what = format!("{} has too many copies of {stem}", textures.display());
         Err(io::Error::other(what).into())
     }
-}
 
-impl Set {
     /// The name of a file, unless another one has it. Some disks do not tell cases apart.
     fn free_name(&self, name: &str, real: &Path) -> String {
         let is_real = |source: &Source| matches!(source, Source::File(path) if path == real);
@@ -320,15 +337,6 @@ impl Set {
             Err(_) if fs::symlink_metadata(folder).is_ok() => Ok(false),
             Err(error) => Err(error.into()),
         }
-    }
-
-    fn worn(&self, folder: &str) -> Result<Worn, CopyError> {
-        let mut files = self.inside.clone();
-        for (role, name) in &self.copies {
-            let path = Path::new(TEXTURES).join(folder).join(name);
-            files.insert(*role, TextureFile::inside(&path).ok_or(KeptError::NotUtf8)?);
-        }
-        Ok(Worn::new(files).ok_or(KeptError::NotUtf8)?)
     }
 }
 

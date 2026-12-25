@@ -13,7 +13,7 @@ use kassets_core::changes::{
 };
 use kassets_core::export::as_seen;
 use kassets_core::glam::{Affine2, Mat4, Vec2, Vec3};
-use kassets_core::looks::{KeptError, KeptLook, KeptLooks, LOOKS, LookError, Taken};
+use kassets_core::looks::{KeptError, KeptLook, KeptLooks, LOOKS, LookError, Pictures, Taken};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Part, Surface, Texture, TextureSource, Wrap,
 };
@@ -117,6 +117,9 @@ fn lamp() -> Model {
     model("Lamp", materials, Vec::new())
 }
 
+/// In the state folder of the user.
+const PICTURES: &str = "state/kassets/pictures";
+
 const WOOD: usize = 0;
 const LEGS: usize = 1;
 const SHADE: usize = 0;
@@ -204,7 +207,33 @@ impl Home {
 
     fn take(&self, model: &Model, changes: &Changes, material: usize) -> Taken {
         let looks = Places::of(model).looks(changes);
-        self.looks().take(model, &looks, piece(material)).unwrap()
+        let taken = self
+            .looks()
+            .take(model, &looks, piece(material), Some(&self.pictures()));
+        taken.unwrap()
+    }
+
+    fn pictures(&self) -> Pictures {
+        Pictures::beside(&self.path("state/kassets/state.toml"))
+    }
+
+    /// Every file and folder of the project, with what a file holds.
+    fn project(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        let mut all = BTreeMap::new();
+        let mut folders = vec![self.path("project")];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                let bytes = if path.is_dir() {
+                    folders.push(path.clone());
+                    Vec::new()
+                } else {
+                    fs::read(&path).unwrap()
+                };
+                all.insert(path, bytes);
+            }
+        }
+        all
     }
 
     fn file(&self, kept: &KeptLook) -> PathBuf {
@@ -225,7 +254,11 @@ impl Home {
 
     /// The names in a folder of the project, sorted.
     fn names(&self, folder: &str) -> Vec<String> {
-        let Ok(entries) = fs::read_dir(self.path("project").join(folder)) else {
+        self.names_in(&format!("project/{folder}"))
+    }
+
+    fn names_in(&self, folder: &str) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(self.path(folder)) else {
             return Vec::new();
         };
         let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
@@ -271,7 +304,7 @@ fn the_look_of_a_part_is_put_on_another() {
     };
     changes.put_layers(target("Legs"), layers);
     let taken = home.take(&chair, &changes, LEGS);
-    assert!(taken.written.is_empty() && taken.lost.is_empty());
+    assert!(taken.lost.is_empty() && home.names_in("state").is_empty());
     // The metal is the one of the model: it is a part of what is seen.
     let expected = Settings {
         metallic: share(0.0),
@@ -452,19 +485,21 @@ fn a_changed_look_changes_no_part() {
 fn the_texture_inside_a_model_goes_with_its_look() {
     let home = Home::new();
     let chair = chair();
+    let project = home.project();
     let taken = home.take(&chair, &Changes::default(), WOOD);
     assert_eq!(taken.lost, [] as [String; 0]);
-    // First a file of the project: the look only says where it is.
-    let [written] = &taken.written[..] else {
-        panic!("{:?}", taken.written)
+    // A file of the user, with what is only tried: the look says where it is.
+    let [folder] = &home.names_in(PICTURES)[..] else {
+        panic!("{:?}", home.names_in(PICTURES))
     };
-    let folder = written.folder();
-    assert!(folder.starts_with(TEXTURES), "{folder}");
-    assert_eq!(
-        home.names(&folder),
-        ["wood_color.png", "wood_metallic.png", "wood_roughness.png"]
-    );
-    let there = |name: &str| fs::read(home.path("project").join(&folder).join(name)).unwrap();
+    assert!(folder.starts_with("wood-color-"), "{folder}");
+    let three = ["wood_color.png", "wood_metallic.png", "wood_roughness.png"];
+    let place = home.path(PICTURES).join(folder);
+    assert_eq!(home.names_in(&format!("{PICTURES}/{folder}")), three);
+    let worn = taken.look.settings().texture.clone().unwrap();
+    let worn = worn.value().unwrap().files()[&Role::Colour].clone();
+    assert!(worn.is_elsewhere() && Path::new(worn.path()) == place.join("wood_color.png"));
+    let there = |name: &str| fs::read(place.join(name)).unwrap();
     // A picture that has nothing to be changed keeps its bytes.
     assert_eq!(there("wood_color.png"), picture(green));
     let rough = pixels(&there("wood_roughness.png")).into_rgb8();
@@ -478,19 +513,31 @@ fn the_texture_inside_a_model_goes_with_its_look() {
     }
 
     // The same look again writes nothing more.
-    assert!(
-        home.take(&chair, &Changes::default(), WOOD)
-            .written
-            .is_empty()
+    assert_eq!(
+        home.take(&chair, &Changes::default(), WOOD).look,
+        taken.look
     );
-    assert_eq!(home.names(TEXTURES).len(), 1);
+    assert_eq!(home.names_in(PICTURES).len(), 1);
 
-    // Kept, then put on a model that has none of these pictures.
-    let looks = home.looks();
-    let kept = looks.keep("Wood", &taken.look).unwrap();
-    assert!(kept.copied.is_empty());
+    // Put on a model that has none of these pictures: nothing of the project has changed yet.
     let lamp = lamp();
     let places = Places::of(&lamp);
+    let mut trial = Trial::default();
+    trial.dress(&places, &[target("Shade")], &taken.look);
+    assert_eq!(home.project(), project);
+
+    // They are in the project once a variant that wears it is kept, and not any more when it is undone.
+    let variants = Variants::of(&home.folder()).unwrap();
+    let model = home.path("project/seats/chair.glb");
+    let variant = variants.keep(&model, "Wooden", trial.changes()).unwrap();
+    assert_eq!(home.names(&variant.copied[0].folder()), three);
+    variants.take_back_kept(&variant, None, &[]).unwrap();
+    assert_eq!(home.project(), project);
+
+    // So they are with the look.
+    let looks = home.looks();
+    let kept = looks.keep("Wood", &taken.look).unwrap();
+    assert_eq!(home.names(&kept.copied[0].folder()), three);
     let mut trial = Trial::default();
     let look = looks.open(&kept.file).unwrap().look;
     trial.dress(&places, &[target("Shade")], &look);
@@ -521,11 +568,26 @@ fn the_texture_inside_a_model_goes_with_its_look() {
     };
     changes.put(target("Wood"), settings);
     let taken = home.take(&chair, &changes, WOOD);
-    assert_eq!(home.names(&taken.written[0].folder()), ["wood_color.png"]);
+    let worn = taken.look.settings().texture.clone().unwrap();
+    let files = worn.value().unwrap().files().clone();
+    assert_eq!(files.into_keys().collect::<Vec<_>>(), [Role::Colour]);
     assert_eq!(taken.look.settings().roughness, share(0.1));
 }
 
 // ---------------------------------------------------------------- what is around
+
+#[test]
+fn a_look_without_a_home_takes_no_picture() {
+    let home = Home::new();
+    let project = home.project();
+    let chair = chair();
+    let looks = Places::of(&chair).looks(&Changes::default());
+    let take = |material| home.looks().take(&chair, &looks, piece(material), None);
+    assert!(matches!(take(WOOD), Err(LookError::NoHome)));
+    // One that needs none is taken.
+    assert!(take(LEGS).is_ok());
+    assert_eq!(home.project(), project);
+}
 
 #[test]
 fn a_texture_from_elsewhere_is_copied_with_its_look() {
