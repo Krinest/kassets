@@ -327,7 +327,8 @@ closes.
 - One that nobody can tell is there with its reason and has no button: its file was changed by something else,
   is gone, or what it was made from is gone. It is not in the number.
 - **What the next one is made of**: the variant that is worn, `Fine` or `Light`, the name of the file and
-  its folder, beside the script until another one is chosen. A name without an end is given `.glb`. The folder is one of the
+  its folder, beside the script until another one is chosen. A name without an end is given `.glb`; one that ends with `.fbx`
+  makes an FBX, its pictures beside it. The folder is one of the
   project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
   name may be a path from there.
 - **What the file will not hold** of what is seen is said beside the button, before.

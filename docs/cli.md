@@ -21,7 +21,7 @@ ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--di
 ka views rename <name or file> <new name>
 ka views delete <name or file>
 ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>] [--variant <name or file>] [--trial]
-ka export <script> [--to <file.glb>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
+ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka export --all [--check | --trust] [--folder <path>] [--json]
 ka trust [<folder>] [--remove] [--json]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
@@ -374,7 +374,7 @@ since the trial began.
 
 ## `export`
 
-Runs a script and writes its model in a GLB, the pictures inside, with [a record of what it was made
+Runs a script and writes its model in a GLB, the pictures inside, or in an FBX, the pictures beside, with [a record of what it was made
 from](scripts.md#an-export-and-what-it-was-made-from) in `kassets/exports/`.
 
 ```text
@@ -384,7 +384,7 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 
 | Option | |
 |---|---|
-| `--to <file.glb>` | The file to write, in a folder that is there. Without it, beside the script: its name, the one of the variant, and `light` |
+| `--to <file.glb\|file.fbx>` | The file to write, in a folder that is there. Its end says the format. Without it, a GLB beside the script: its name, the one of the variant, and `light` |
 | `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script) |
 
 - A file is replaced only when it is the export of the same script and of the same variant, as it was written.
@@ -394,9 +394,10 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 - Out of the project, there is no record, and a warning says it. A file that Kassets did not write is left there too.
 - The first export of a repository makes `kassets/exports/` at its root, wherever the script is. `--folder` puts it
   in another folder, which is then a project of its own.
-- Only GLB is written: `--to chair.fbx` is a wrong command, as FBX comes with 0.5. So is a model that is already a
-  file.
-- What the changes hold and a GLB does not, as the layers, is a warning. A part that the variant says and that the
+- `--to chair.fbx` writes the pictures too, in `chair_textures/` beside it: the two go together. A picture there that
+  somebody changed is left, and nothing is written. Those of an export of before stay.
+- Another end than `.glb` or `.fbx` is a wrong command. So is a model that is already a file.
+- What the model holds and the file does not, as the layers, is a warning. A part that the variant says and that the
   model does not have any more is one too.
 
 **`--all` writes again the exports of the project that are out of date**, each with its variant, its settings and
@@ -419,7 +420,8 @@ out of date: furniture/chair.glb
 
 The code is 1 when one is out of date, for a CI to use it. It is 3, whatever the others are, when one is to be looked
 at by somebody: its script or its variant is not there any more, its file is not there or was changed by something
-else, or a record is not understood. One that was only moved is right.
+else, or a record is not understood. One that was only moved is right, and an FBX that lacks one of its pictures is
+out of date.
 
 ## `trust`
 
@@ -500,7 +502,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views`: the same two, about the file of a view (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views`: the same two, about the file of a view (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |

@@ -888,14 +888,29 @@ fn another_writing_has_another_version() {
     let path = home.path().join("model.glb");
     glb::write(&seen.model, &path, &glb::Options::default()).unwrap();
     let bytes = fs::read(path).unwrap();
-    let hash = bytes
-        .iter()
-        .fold(0xcbf2_9ce4_8422_2325, |hash: u64, &byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
+    let hash_of = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .fold(0xcbf2_9ce4_8422_2325, |hash: u64, &byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            })
+    };
+    let hash = hash_of(&bytes);
     assert!(
         (MADE_BY, hash) == (3, 0x6b08_8252_a3e9_1233),
         "it is now ({MADE_BY}, {hash:#018x})"
+    );
+
+    // An FBX is two files.
+    let path = home.path().join("model.fbx");
+    kassets_core::fbx::write(&seen.model, &path, false).unwrap();
+    let folder = fs::read_dir(home.path().join("model_textures")).unwrap();
+    let pictures: Vec<PathBuf> = folder.map(|it| it.unwrap().path()).collect();
+    assert_eq!(pictures.len(), 1);
+    let hash = hash_of(&[fs::read(path).unwrap(), fs::read(&pictures[0]).unwrap()].concat());
+    assert!(
+        (MADE_BY, hash) == (3, 0),
+        "of an FBX, it is now ({MADE_BY}, {hash:#018x})"
     );
 }
 

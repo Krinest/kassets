@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use glam::Vec3;
+use glam::{Affine2, DVec2, Vec2, Vec3};
 
 use super::records::{Record, record};
 use super::{CENTIMETRES, WriteError, model};
@@ -28,11 +28,13 @@ pub(super) fn slots(mesh: &Mesh) -> Vec<Option<usize>> {
     slots
 }
 
-/// What a `Geometry` holds. The surfaces of the mesh are one after the other in it.
+/// What a `Geometry` holds. The surfaces of the mesh are one after the other in it. `laid` is what the
+/// corners of each material do to their coordinates, by set.
 pub(super) fn records(
     mesh: &Mesh,
     materials: usize,
     slots: &[Option<usize>],
+    laid: &[Vec<(usize, Affine2)>],
 ) -> Result<Vec<Record>, WriteError> {
     let mut places: Vec<f64> = Vec::new();
     // Corners at the same place are one point, whatever their normals: a tool that opens the file
@@ -74,11 +76,17 @@ pub(super) fn records(
         before += surface.positions.len();
         let directions = surface.normals.iter().flat_map(|&n| unit(n).to_array());
         normals.extend(directions.map(f64::from));
+        let laid = surface.material.map_or(&[][..], |at| laid[at].as_slice());
         for (set, uvs) in uv_sets.iter_mut().enumerate() {
-            // V goes up in FBX, and down in the model.
-            let of = |at: usize| surface.uv_sets.get(set).map_or([0.0; 2], |s| s[at].into());
+            let laid = laid.iter().find(|(of, _)| *of == set);
+            let laid = laid.map(|(_, transform)| transform.as_daffine2());
+            let of = |at: usize| -> DVec2 {
+                let uv = surface.uv_sets.get(set).map_or(Vec2::ZERO, |s| s[at]);
+                laid.map_or(uv.as_dvec2(), |it| it.transform_point2(uv.as_dvec2()))
+            };
             let all = (0..surface.positions.len()).map(of);
-            uvs.extend(all.flat_map(|[u, v]| [f64::from(u), 1.0 - f64::from(v)]));
+            // V goes up in FBX, and down in the model.
+            uvs.extend(all.flat_map(|uv| [uv.x, 1.0 - uv.y]));
         }
     }
 
