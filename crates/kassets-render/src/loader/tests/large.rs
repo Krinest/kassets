@@ -25,6 +25,14 @@ fn bytes((across, along): (u32, u32)) -> u64 {
     vertices * (VERTEX_FLOATS * 4) as u64 + triangles * 12
 }
 
+/// The bytes of a [sheet](models::sheet) as its file has it, which its zones are put on: of each vertex,
+/// where it is, its normal and its coordinates.
+fn as_read((across, along): (u32, u32)) -> u64 {
+    let vertices = u64::from(across + 1) * u64::from(along + 1);
+    let triangles = 2 * u64::from(across) * u64::from(along);
+    vertices * (12 + 12 + 8) + triangles * 12
+}
+
 struct Reader {
     loader: Loader,
     woken: Receiver<()>,
@@ -69,11 +77,8 @@ fn a_model_of_five_million_triangles_holds_in_its_memory() {
     );
     let folder = Folder::open(home.path()).unwrap();
 
-    // Of each vertex: where it is, its normal and its coordinates. Of each triangle: its corners as
-    // the file has them, then together.
-    let (across, along) = models::FIVE_MILLION;
-    let vertices = u64::from(across + 1) * u64::from(along + 1);
-    let needed = vertices * (12 + 12 + 8) + 5_000_000 * (12 + 12);
+    // Of each triangle, its corners as the file has them, then together.
+    let needed = as_read(models::FIVE_MILLION) + 5_000_000 * 12;
     let limits = |memory| Limits {
         memory,
         ..Limits::default()
@@ -92,7 +97,7 @@ fn a_model_of_five_million_triangles_holds_in_its_memory() {
     let shapes = loaded.prepared.shapes.iter();
     assert_eq!(shapes.map(|shape| shape.bytes()).sum::<u64>(), geometry);
     // Its lists may have room left, up to as much again. It is kept, to come back at once.
-    let held = loaded.0.memory;
+    let held = loaded.0.memory - as_read(models::FIVE_MILLION);
     assert!((geometry..2 * geometry).contains(&held), "{held} bytes");
     assert_eq!(reader.loader.shared.lock().seen.len(), 1);
 
@@ -150,7 +155,7 @@ fn the_models_that_were_seen_are_let_go_beyond_the_limit() {
     let one = Reader::new(&folder, Limits::default(), LARGE);
     let one = one.give(&name(0));
     let geometry = bytes(size);
-    let lasting = one.0.memory;
+    let lasting = one.0.memory - as_read(size);
     assert!(
         (geometry..2 * geometry).contains(&lasting),
         "{lasting} bytes"
