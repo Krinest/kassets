@@ -19,8 +19,10 @@ folder run, looks at the model of one, saves it wrong then right, stops one that
 reads why another gives no model, in both themes. Reads a script that may not run, then looks at it
 beside its model, at one that it uses, at a line that is wrong, and in a narrow window, in both
 themes. Types in a script, kills the window and finds the text again, closes its tab, lets another
-tool write the file, keeps the text and saves it, in both themes. Exports a script, keeps what is
-tried for it, takes that back, and looks at forty exports of one script, in both themes.
+tool write the file, keeps the text and saves it, in both themes. Keeps three shapes of a script as
+variants, sees them in their list, and closes its tab on a fourth, in both themes. Exports a script,
+keeps what is tried for it, takes that back, and looks at forty exports of one script, in both
+themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -459,6 +461,17 @@ def settings_dark(binary, folder, home, environment, mouse):
 def settings_light(binary, folder, home, environment, mouse):
     with light(home):
         settings(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def shapes_dark(binary, folder, home, environment, mouse):
+    shapes(binary, folder, home, environment, mouse)
+
+
+@scene
+def shapes_light(binary, folder, home, environment, mouse):
+    with light(home):
+        shapes(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1069,13 +1082,6 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         f"{count} variants", 20, lambda: len(list(files.glob("*.toml"))) == count
     )
 
-    def types(held, *words):
-        """What asks for a name, then what is typed there, in one go: see `Kassets.type`."""
-        keys = [word for key in held for word in ("-M", key)]
-        keys += ["-k", "s"] + [word for key in held for word in ("-m", key)]
-        command = ["wtype", "-s", "500", *keys, "-s", "800", *words]
-        return subprocess.Popen(command, env=environment)
-
     with Kassets(binary, folder, environment, opened) as window:
 
         def drawn_by(what, act):
@@ -1100,7 +1106,7 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         if (opened / "kassets").exists():
             fail("something is in the project before it was asked for")
 
-        keyboard = types(["ctrl"], "Blue seat", "-s", "6000", "-k", "Return", "-s", "500")
+        keyboard = window.names(["ctrl"], "Blue seat", "-s", "6000", "-k", "Return", "-s", "500")
         time.sleep(4)
         window.glance(f"variant-naming{theme}")
         keyboard.wait()
@@ -1113,7 +1119,7 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         drawn_by("the metal", lambda: click(mouse, line, metal))
         mouse.move(WIDTH // 2, 120)
         window.shot(f"variant-changed{theme}")
-        types(["ctrl", "shift"], "Metal seat", "-s", "500", "-k", "Return", "-s", "500").wait()
+        window.names(["ctrl", "shift"], "Metal seat", "-s", "500", "-k", "Return", "-s", "500").wait()
         until_kept(2)
         time.sleep(5)
         drawn_by("the roughness", lambda: click(mouse, line, roughness))
@@ -1153,7 +1159,7 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         time.sleep(3)
         window.glance(f"variant-1100-list{theme}")
         window.key("Escape")
-        keyboard = types(["ctrl", "shift"], "blue seat", "-s", "6000", "-k", "Escape", "-s", "500")
+        keyboard = window.names(["ctrl", "shift"], "blue seat", "-s", "6000", "-k", "Escape", "-s", "500")
         time.sleep(4)
         window.glance(f"variant-1100-replace{theme}")
         keyboard.wait()
@@ -1591,6 +1597,93 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"settings-choice{theme}")
         window.key("Escape")
         window.shot(f"settings-many-again{theme}")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def shapes(binary, folder, home, environment, mouse, theme=""):
+    """Keeps three shapes of a script as variants, sees them in their list, and is asked for a fourth."""
+    opened = pathlib.Path(home, "shapes")
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    for name in ["chair.luau", "caster.luau"]:
+        shutil.copy(ASSETS / "demo" / name, opened / name)
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    before = {path: path.read_bytes() for path in opened.glob("*.luau")}
+    files = opened / "kassets/variants"
+    # The lines of the settings, as in `settings`.
+    top, line = 163, WIDTH - PANEL + 100
+    width, arms, base = top + 26 + 15, top + 3 * 26 + 5 * 31 + 15, top + 4 * 26 + 7 * 31 + 15
+    pill, over = WIDTH - 435, TABS + LINE // 2
+    rows = [TABS + LINE + 22 + 46 * row for row in range(4)]
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        def keep(held, name, count):
+            window.names(held, name, "-s", "500", "-k", "Return", "-s", "500").wait()
+            until(f"{count} variants", 20, lambda: len(list(files.glob("*.toml"))) == count)
+            # The message is over the panel, for four seconds.
+            time.sleep(6)
+
+        window.model(f"shape-first{theme}")
+        window.key("Down")
+        window.model(f"shape-chair{theme}")
+        window.key("Return")
+        window.shot(f"shape-tab{theme}")
+        window.key("p")
+        window.shot(f"shape-written{theme}")
+        drawn_by("a wider chair", lambda: click(mouse, line + 50, width))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"shape-wide{theme}")
+        if (opened / "kassets").exists():
+            fail("something is in the project before it was asked for")
+        keep(["ctrl"], "Wide", 1)
+        drawn_by("a chair without arms", lambda: click(mouse, line + 15, arms))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"shape-changed{theme}")
+        keep(["ctrl", "shift"], "Without arms", 2)
+        drawn_by("a chair on legs", lambda: click(mouse, line + 60, base))
+        keep(["ctrl", "shift"], "On legs", 3)
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"shape-kept{theme}")
+        text = "".join(path.read_text() for path in files.glob("*.toml"))
+        if any(said not in text for said in ["width = ", "arms = false", 'base = "legs"']):
+            fail("a setting is not kept")
+        if any(path.read_bytes() != bytes for path, bytes in before.items()):
+            fail("a setting is written in the script")
+
+        click(mouse, pill, over)
+        # The small pictures are made meanwhile, each from a run of its own.
+        time.sleep(30)
+        window.glance(f"shape-list{theme}")
+        drawn_by("the one pointed at", lambda: mouse.move(pill - 100, rows[2]))
+        time.sleep(2)
+        window.glance(f"shape-pointed{theme}")
+        window.key("Escape")
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"shape-left{theme}")
+
+        # Of the variant that is worn, one setting is not kept.
+        drawn_by("the arms again", lambda: click(mouse, line + 15, arms))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"shape-tried{theme}")
+        window.key("w", "ctrl")
+        window.shot(f"shape-question{theme}")
+        screen(environment, 1100, 700, 1)
+        window.shot(f"shape-question-1100{theme}")
+        window.key("Escape")
+        window.shot(f"shape-1100{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"shape-1280{theme}")
+        click(mouse, pill, over)
+        time.sleep(1)
+        drawn_by("the chair as written", lambda: click(mouse, pill - 100, rows[0]))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"shape-as-written{theme}")
         window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
@@ -2237,6 +2330,13 @@ class Kassets:
         command += ["-s", "500", "-k", ends, "-s", "500"]
         subprocess.check_call(command, env=self.environment)
 
+    def names(self, held, *words):
+        """What asks for a name, then what is typed there, in one go as well."""
+        keys = [word for key in held for word in ("-M", key)]
+        keys += ["-k", "s"] + [word for key in held for word in ("-m", key)]
+        command = ["wtype", "-s", "500", *keys, "-s", "800", *words]
+        return subprocess.Popen(command, env=self.environment)
+
     def find(self, words):
         """Types in the field, in place of what it holds."""
         keys = ["-M", "ctrl", "-k", "f", "-m", "ctrl"]
@@ -2320,6 +2420,7 @@ GROUPS = {
         history_dark,
         exports_dark,
         settings_dark,
+        shapes_dark,
         thousands,
         long_folders_dark,
         list_and_grid,
@@ -2337,6 +2438,7 @@ GROUPS = {
         changes_light,
         history_light,
         settings_light,
+        shapes_light,
         kept_light,
         variants_light,
         exports_light,

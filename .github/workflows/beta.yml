@@ -75,8 +75,8 @@ jobs:
           path: beta-out
           key: ${{ steps.package.outputs.key }}
 
-  # No checkout, no script of the repository: only `gh` and what is written here.
-  # tools/beta-publish-test.sh runs the script of the step below against a false `gh`.
+  # No checkout, no script of the repository: only `gh`, what is written here and the attestation.
+  # tools/beta-publish-test.sh runs the scripts of the steps below against a false `gh`.
   publish:
     needs: build
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.publish == 'true' }}
@@ -84,13 +84,15 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      id-token: write # the certificate the attestation is signed with
+      attestations: write
     steps:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: beta-out
           key: ${{ needs.build.outputs.key }}
           fail-on-cache-miss: true
-      - name: Publish
+      - name: Check
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -115,18 +117,35 @@ jobs:
 
           refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
           ! grep -qxF "refs/tags/$tag" <<<"$refs" || fail "the tag $tag exists"
-          # A release without its tag is a draft, left by a failed upload.
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
             [ "$draft" = true ] || fail "the release $tag exists"
-            gh release delete "$tag" --yes
           fi
-          gh release create "$tag" --target "$GITHUB_SHA" --title "$VERSION" --notes-file beta-out/notes.md \
-            --prerelease --latest=false "beta-out/$archive" "beta-out/$archive.sha256"
+          # For the two steps below: what was checked here is what they attest and publish.
+          printf '%s\n' "TAG=$tag" "ARCHIVE=$archive" "FORM=$form" "VERSION=$VERSION" >>"$GITHUB_ENV"
+      # GitHub signs that this run of this repository made these bytes (docs/releases.md). When it
+      # fails, nothing has been written yet: the job is run again.
+      - name: Attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: beta-out/${{ env.ARCHIVE }}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # A release without its tag is a draft, left by a failed upload.
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null); then
+            [ "$draft" = true ] || { echo "::error::the release $TAG exists"; exit 1; }
+            gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$VERSION" --notes-file beta-out/notes.md \
+            --prerelease --latest=false "beta-out/$ARCHIVE" "beta-out/$ARCHIVE.sha256"
 
           # The last 20 of the channel stay: the older ones go, tag included.
           gh release list --limit 500 --json tagName,isDraft,publishedAt \
             --jq '.[] | select(.isDraft | not) | "\(.publishedAt) \(.tagName)"' >"$RUNNER_TEMP/releases"
-          { grep -E " v$form\$" "$RUNNER_TEMP/releases" || true; } | sort -r | tail -n +21 |
+          { grep -E " v$FORM\$" "$RUNNER_TEMP/releases" || true; } | sort -r | tail -n +21 |
             while read -r _ old; do
               gh release delete "$old" --yes --cleanup-tag </dev/null
             done

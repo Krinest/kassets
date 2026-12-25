@@ -3,7 +3,7 @@
 This is a design. Of it, the [functions](#the-functions), which [give a model](#in-the-code), the
 [writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes) and [the list of the trusted
 projects](#the-list-of-the-trusted-projects) are built. So are [the settings in a variant and in a
-trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka api`, `inspect`,
+trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka api`, `new`, `inspect`,
 `render`, `validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window
 shows such a model](window.md#a-model-made-by-a-script), changes [its settings](window.md#its-settings) and shows
 [its text](window.md#the-script-beside-its-model), which is only read. The rest of the window is in
@@ -589,7 +589,7 @@ In the code, `kassets_core::typed` compares and saves the texts, and `kassets_co
 `ka api` comes from [one table in the code](#in-the-code). The functions, their check, the text, the JSON and the
 types are made from it, so none can say something else.
 
-`api`, `inspect`, `render`, `validate`, `export` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole.
+`api`, `new`, `inspect`, `render`, `validate`, `export` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole.
 `inspect` does not say the exports yet.
 
 **From nothing to a chair**, for an agent who never saw Kassets:

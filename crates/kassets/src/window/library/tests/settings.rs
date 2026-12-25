@@ -32,7 +32,7 @@ fn slow() -> String {
     STOOL.replace("make = function(s)\n", work)
 }
 
-fn stool(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn stool(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let (mut bench, folder) = trusted(&[("a.luau", text), ("b.luau", text)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
@@ -81,7 +81,7 @@ impl Bench {
     }
 
     /// Until nothing is made any more.
-    fn rests(&mut self) {
+    pub(super) fn rests(&mut self) {
         self.wait("the last model", |bench| {
             bench.read(|library| !library.is_awaiting() && !library.loader.is_awaited())
         });
@@ -94,7 +94,7 @@ impl Bench {
         })
     }
 
-    fn number(&self, setting: &str) -> f64 {
+    pub(super) fn number(&self, setting: &str) -> f64 {
         match self.choices().get(setting) {
             Some(Given::Number(number)) => *number,
             other => panic!("{other:?}"),

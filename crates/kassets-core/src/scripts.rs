@@ -3,10 +3,11 @@
 //! are read here too, to be shown.
 
 use std::collections::HashSet;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::{Folder, has_extension};
+use crate::{Folder, has_extension, project};
 
 /// As much as may be run: see `docs/closed-scripts.md`.
 pub const MOST_BYTES: u64 = 1 << 20;
@@ -136,6 +137,21 @@ pub fn is_script(path: &Path) -> bool {
     has_extension(path, "luau")
 }
 
+/// Writes a new script, whole or not at all, and over nothing: neither a file, also one that comes
+/// meanwhile, nor a link, wherever it leads. [`io::ErrorKind::AlreadyExists`] says that something is
+/// there.
+pub fn write_new(path: &Path, text: &[u8]) -> io::Result<()> {
+    write_new_while(path, text, || {})
+}
+
+/// `meanwhile` is what happens before the file takes its name: nothing, but for a test.
+fn write_new_while(path: &Path, text: &[u8], meanwhile: impl FnOnce()) -> io::Result<()> {
+    let beside = project::beside(path, text, None)?;
+    meanwhile();
+    let placed = beside.persist_noclobber(path);
+    placed.map(drop).map_err(|error| error.error)
+}
+
 /// Whether a file of the folder is a script that calls `ka.model`. It is read, so it is for the
 /// background.
 pub fn gives_model(folder: &Folder, path: &Path) -> bool {
@@ -232,6 +248,18 @@ mod tests {
     use std::fs;
 
     use super::*;
+
+    #[test]
+    fn a_file_that_appears_meanwhile_is_not_written_over() {
+        let home = tempfile::TempDir::new().unwrap();
+        let path = home.path().join("chair.luau");
+        let comes = || fs::write(&path, "theirs").unwrap();
+        let error = write_new_while(&path, b"new", comes).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "theirs");
+        // Nothing is left beside it.
+        assert_eq!(fs::read_dir(home.path()).unwrap().count(), 1);
+    }
 
     #[test]
     fn a_script_gives_a_model_when_it_calls_for_one() {
