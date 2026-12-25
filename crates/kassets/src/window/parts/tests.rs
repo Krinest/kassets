@@ -213,6 +213,7 @@ fn what_is_chosen_is_said() {
     };
     let expected = |name: &str, place: Option<&str>, what: &str, holder: Option<&str>| Said {
         name: name.into(),
+        key: None,
         of: None,
         place: place.map(SharedString::from),
         what: what.into(),
@@ -372,6 +373,65 @@ fn a_model_with_one_root_has_no_second_row_of_its_name() {
 fn a_model_with_several_roots_shows_them_all() {
     let parts = shown_parts(&[("stool", &[]), ("stool/leg", &["Wood"]), ("seat", &["Red"])]);
     assert_eq!(names(&parts), ["stool", "stool", "leg", "seat"]);
+}
+
+#[test]
+fn a_label_is_read_with_its_key() {
+    let mut facts = facts(&STOOL);
+    let long = "a".repeat(300);
+    // One cannot write what turns the text around it.
+    facts.parts[2].label = Some("Leg / to mend\u{202e}".to_owned());
+    facts.parts[4].label = Some(long.clone());
+    let mut parts = Parts::default();
+    parts.show(Arc::new(Tree::of(&"stool".into(), &facts)), false);
+    let read = |row: usize| parts.tree.get(row).unwrap().read();
+    assert_eq!(read(LEG), "leg");
+    assert_eq!(read(OTHER_LEG), "Leg / to mend\\u{202e} · leg#2");
+    assert_eq!(read(CUSHION), format!("{long} · cushion").as_str());
+    // A material has the name of the object it is of.
+    let title = |row: usize| parts.tree.title(row).unwrap();
+    assert_eq!(title(IRON), "Leg / to mend\\u{202e} · leg#2 / Iron");
+    // Among other words, it does not hide them.
+    let short = format!("{}… · cushion", &long[..40]);
+    assert_eq!(title(CUSHION), short.as_str());
+
+    parts.choose(OTHER_LEG, How::Alone);
+    let said = parts.said().unwrap();
+    assert_eq!(said.name, "Leg / to mend\\u{202e}");
+    assert_eq!(said.key.as_deref(), Some("leg#2"));
+    assert_eq!(said.place.as_deref(), Some("frame / leg#2"));
+    parts.choose(CUSHION, How::Alone);
+    assert_eq!(parts.said().unwrap().place.as_deref(), Some("cushion"));
+    // What it holds is said by the names alone, which are its path.
+    parts.choose(IRON, How::Alone);
+    let said = parts.said().unwrap();
+    assert_eq!((said.name.as_ref(), said.key), ("Iron", None));
+    assert_eq!(said.place.as_deref(), Some("frame / leg#2"));
+
+    // Each is found once, by one or the other.
+    parts.search("mend leg");
+    assert_eq!(parts.rows(), [OTHER_LEG]);
+    parts.search("leg");
+    let mut found = parts.rows();
+    found.sort_unstable();
+    assert_eq!(found, [LEG, OTHER_LEG, WOOD, IRON, FOOT]);
+}
+
+#[test]
+fn the_label_of_the_single_root_has_no_row() {
+    let mut facts = facts(&[("stool", &[]), ("stool/seat", &["Red"])]);
+    assert!(!Tree::of(&"stool".into(), &facts).has_labels());
+    facts.parts[0].label = Some("The one by the door".to_owned());
+    let mut parts = Parts::default();
+    parts.show(Arc::new(Tree::of(&"stool".into(), &facts)), false);
+    parts.choose(0, How::Alone);
+    let said = parts.said().unwrap();
+    assert_eq!(
+        (said.name.as_ref(), said.of.as_deref(), said.place),
+        ("Whole model", Some("stool"), None)
+    );
+    // An export loses it all the same.
+    assert!(parts.tree.has_labels());
 }
 
 /// A row of so many lamps, which the street makes itself, and a stool of another script that has one too.

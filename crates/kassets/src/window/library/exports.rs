@@ -453,15 +453,17 @@ impl Library {
         else {
             return;
         };
-        let changes = self.view.read(cx).trials.of(&worn).cloned();
+        let view = self.view.read(cx);
+        let changes = view.trials.of(&worn).cloned().unwrap_or_default();
+        let has_labels = view.parts.tree().has_labels();
         let form = &mut self.exporting.form;
         form.is_given_up.store(true, Ordering::Relaxed);
         form.is_given_up = Arc::default();
-        // As it is written, a model has nothing that a file does not hold.
-        let Some(changes) = changes.filter(|changes| !changes.is_empty()) else {
+        // As it is written, a model has nothing that a file does not hold but its labels.
+        if changes.is_empty() && !has_labels {
             form.lost.clear();
             return;
-        };
+        }
         let (detail, is_given_up) = (form.detail, form.is_given_up.clone());
         let scripts = self.loader.scripts().clone();
         let given_up = is_given_up.clone();
@@ -758,7 +760,13 @@ impl Library {
         let failed = failed.filter_map(|(record, why)| Some((record?, why)));
         self.exporting.failed.extend(failed);
 
-        let lost: Vec<String> = done.iter().flat_map(|(_, it)| it.lost.clone()).collect();
+        // Several files may lose the same.
+        let mut lost: Vec<String> = Vec::new();
+        for what in done.iter().flat_map(|(_, it)| &it.lost) {
+            if !lost.contains(what) {
+                lost.push(what.clone());
+            }
+        }
         let first = done.first().map(|(_, it)| {
             let folder = folder_of(&it.file).unwrap_or(&it.project);
             (shown(name_of(&it.file)), shown(folder))

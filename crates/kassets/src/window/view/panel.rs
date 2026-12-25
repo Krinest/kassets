@@ -29,7 +29,7 @@ use super::made_of::sign_of_source;
 use super::script::{NOT_SAVED, NeedsRoom};
 use super::{ModelView, moment};
 use crate::window::choice::How;
-use crate::window::parts::{Said, Twins, WHOLE};
+use crate::window::parts::{Part, Said, Twins, WHOLE};
 use crate::window::variants::NOT_KEPT;
 
 /// With the parts. The script takes more.
@@ -756,14 +756,20 @@ impl ModelView {
         let (view, there) = (cx.weak_entity(), rows.clone());
         let row = move |at: usize, window: &mut Window, cx: &mut App| {
             let (part, _) = there[at];
-            let name = tree.get(part).map(|it| it.name.clone());
+            let shown = tree.get(part);
+            let name = shown.map(Part::read);
+            let has_label = shown.is_some_and(|it| it.label.is_some());
             let is_hidden = hidden.contains(&part);
             let name = name.unwrap_or_default();
             let source = tree.source_of(part);
             // The first one is seen as the whole model, with its name beside.
             let (name, of, most) = match part {
                 0 => (WHOLE.into(), Some(name), MODEL_NAME),
-                _ => (name, source.map(|it| it.short.clone()), SOURCE_NAME),
+                // The sign says the source too: its name leaves the room to a label and its key.
+                _ => {
+                    let source = source.filter(|_| !has_label);
+                    (name, source.map(|it| it.short.clone()), SOURCE_NAME)
+                }
             };
             let mut row = TreeRow::new(("part", part), name)
                 .cut_middle()
@@ -907,6 +913,16 @@ impl ModelView {
                 .ml(px(4.0))
                 .child(CutText::new("part-model", of))
         });
+        let key = said.key;
+        let place = said.place.map(|place| {
+            let place = CutText::new("part-place", place);
+            // The changes hold on to it: it is the last thing to be cut.
+            let place = match key {
+                Some(key) => place.keep(key.to_string()),
+                None => place,
+            };
+            line(div()).child(place)
+        });
         let same = self.same_count(said.same, window, cx);
         let occurrence = self.occurrence_lines(cx);
         let head = div()
@@ -930,10 +946,7 @@ impl ModelView {
                     .children(lines)
                     .children(self.hide_button(cx)),
             )
-            .children(
-                said.place
-                    .map(|place| line(div()).child(CutText::new("part-place", place))),
-            )
+            .children(place)
             .child(occurrence)
             .child(self.measure_part(true));
         div()

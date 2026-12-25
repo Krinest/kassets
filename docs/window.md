@@ -484,7 +484,9 @@ closes.
   makes an FBX, its pictures beside it. The folder is one of the
   project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
   name may be a path from there.
-- **What the file will not hold** of what is seen is said beside the button, before.
+- **What the file will not hold** of what is seen is said beside the button, before, and in the message, after. So are [the
+  labels](assemblies.md#the-label), in the sentence of `ka export`, when a part that is written has one. What several files
+  lose alike is said once.
 
 The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
 when something tried is not kept, `Save and export` when a [text of the script](#writing-it), or of one it uses, is
@@ -801,8 +803,8 @@ it](#changing-a-part).
 
 Of a model of more than 24 parts, the objects come folded, but for those that hold [an
 occurrence](#the-occurrences-of-an-assembly), and the list has a search, which looks in
-the names of the objects and of the materials. Escape goes from it to the list. When nothing is
-found, it says `“velvet” is not in chair`.
+the names of the objects and of the materials, and in [the labels](#the-label-of-a-part). Escape goes from it
+to the list. When nothing is found, it says `“velvet” is not in chair`.
 
 An object that is there several times says so beside its name: `×5 the same`. The five are then chosen
 as if each was by hand: what is done is done to all in one step, and each keeps its own changes. The
@@ -820,11 +822,29 @@ parts that keep their names, and goes away with another model.
 The chosen row that is in sight stays so when the list gets lower, for the window does or the colour
 unfolds.
 
+### The label of a part
+
+[A label](assemblies.md#the-label) that a script gives is read in place of the key, with the key after it:
+`Lamp by the door · lamp_1`. A part without one is said by its name alone.
+
+- **In the list**, the label is cut in its middle when there is no room for both, and the key stays at the end. The name of
+  the source of an occurrence is left out first: the sign before the row says it, and so does the part once it is chosen.
+- **Of a part that is chosen**, the label is in place of the name, and the key is on the line under it, after the objects it
+  is in: `row / lamp_1`. The key is the last thing that is cut there, whatever the label.
+- **The search** finds it by its label, by its key, or by words of both. What it holds is found by the names alone.
+- A finding, the list of what is not kept, the message of a look that is copied and the button that chooses what contains
+  a part say both too, with 40 letters of the label at most.
+- The objects a part is in, one that is gone and one that takes what it had are said by their names, which are the path that
+  is written.
+- The label of the single object at the root is not shown, as that object has no row.
+- When the script gives another label, what is chosen, folded and changed stays.
+
 ### The occurrences of an assembly
 
 A script that makes its model of [others](assemblies.md) has their occurrences in the list: a sign, the key of each,
-and the name of its source in grey, `chair.luau`, or `street.luau:5` for a model that stays in its script. Pointing at the
-sign reads the source with its folder. A file, and a script that is made of itself alone, have nothing of what follows.
+and the name of its source in grey, `chair.luau`, or `street.luau:5` for a model that stays in its script. One that has [a
+label](#the-label-of-a-part) leaves that name out. Pointing at the sign reads the source with its folder.
+A file, and a script that is made of itself alone, have nothing of what follows.
 
 | | Mouse | Keys |
 |---|---|---|

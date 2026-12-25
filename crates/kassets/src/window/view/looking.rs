@@ -131,7 +131,7 @@ impl ModelView {
             with: shown.settings.with.clone(),
             looks: self.trials.looks()?.clone(),
             piece: tree.pieces(part).next()?,
-            name: tree.get(part)?.name.clone(),
+            name: tree.get(part)?.read_shortly(),
         })
     }
 

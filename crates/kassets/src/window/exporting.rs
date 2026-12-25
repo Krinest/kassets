@@ -353,7 +353,8 @@ pub fn write(
         let (model, not_there) = zones::on(&made.made.reading.model, &changes);
         let looks = Places::of(&model).looks(&changes);
         let seen = export::as_seen(&model, &looks, &project, &Limits::default());
-        let seen = seen.map_err(|error| sentence(&error.to_string()))?;
+        let mut seen = seen.map_err(|error| sentence(&error.to_string()))?;
+        seen.say_labels(&made.made.made_of);
         let (file, before) = match order {
             Order::Again { row, .. } => (row.file.clone(), Some(row.export.clone())),
             Order::New(wanted) => {
@@ -407,7 +408,8 @@ pub fn lost(
     let made = scripts.make(folder, script, &asked, go_on)?.ok()?;
     let (model, not_there) = zones::on(&made.made.reading.model, changes);
     let looks = Places::of(&model).looks(changes);
-    let seen = export::as_seen(&model, &looks, folder, &Limits::default()).ok()?;
+    let mut seen = export::as_seen(&model, &looks, folder, &Limits::default()).ok()?;
+    seen.say_labels(&made.made.made_of);
     let mut lost = seen.lost;
     lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));
     if go_on() {

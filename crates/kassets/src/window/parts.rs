@@ -30,6 +30,9 @@ const HOLDERS: usize = 6;
 /// How many of the changed parts are named, at most.
 const LISTED: usize = 12;
 
+/// The letters of a label that are read among other words.
+const LONGEST_LABEL: usize = 40;
+
 /// How the first row is said, with the name of the model beside.
 pub const WHOLE: &str = "Whole model";
 
@@ -44,6 +47,7 @@ pub struct Tree {
     root: Option<String>,
     /// What it is made of, the script itself first. Empty for one that is made of itself alone.
     sources: Vec<Source>,
+    has_labels: bool,
 }
 
 /// What of the list is not as it was kept.
@@ -92,7 +96,10 @@ impl Unkept {
 /// The whole model, an object, or the material of one object. An object that holds nothing and has
 /// one material is one part with it.
 pub struct Part {
+    /// Its key, for an object of a script.
     pub name: SharedString,
+    /// The text that its script gives to read in place of its name.
+    pub label: Option<SharedString>,
     pub target: Target,
     /// How deep it is, from 1. What is right under the whole model is beside it.
     pub level: usize,
@@ -115,6 +122,24 @@ impl Part {
         match &self.target {
             Target::MaterialOf { material, .. } => Some(material),
             _ => None,
+        }
+    }
+
+    /// Its label, then its name, which the changes hold on to. Its name alone when it has no label.
+    pub fn read(&self) -> SharedString {
+        match &self.label {
+            Some(label) => format!("{label} · {}", self.name).into(),
+            None => self.name.clone(),
+        }
+    }
+
+    /// The same among other words, which a long label would hide.
+    pub fn read_shortly(&self) -> SharedString {
+        let label = self.label.as_deref().unwrap_or_default();
+        let cut = label.char_indices().nth(LONGEST_LABEL);
+        match cut {
+            Some((at, _)) => format!("{}… · {}", label[..at].trim_end(), self.name).into(),
+            None => self.read(),
         }
     }
 }
@@ -149,6 +174,7 @@ impl Tree {
         };
         let mut parts = vec![Part {
             name: name.clone(),
+            label: None,
             target: Target::Model,
             level: 1,
             up: None,
@@ -167,6 +193,8 @@ impl Tree {
             // The single root has no row: what it holds, its materials too, comes right under the
             // whole model.
             let is_root = root == Some(at);
+            let label = object.label.as_deref().filter(|_| !is_root);
+            let label = label.map(|label| SharedString::from(shown(label)));
             let worn = object.materials.iter();
             let worn = worn.filter_map(|key| Some((key.clone(), Some(*keys.get(key.as_str())?))));
             let bare = object.is_partly_bare.then(|| (String::new(), None));
@@ -180,6 +208,7 @@ impl Tree {
             if !is_one && !is_root {
                 parts.push(Part {
                     name: name.clone(),
+                    label: label.clone(),
                     target: Target::Object(object.path.clone()),
                     level,
                     up: Some(up),
@@ -200,6 +229,7 @@ impl Tree {
                 };
                 parts.push(Part {
                     name,
+                    label: label.clone().filter(|_| is_one),
                     target: Target::MaterialOf {
                         object: object.path.clone(),
                         material: key,
@@ -226,7 +256,13 @@ impl Tree {
             materials,
             root,
             sources,
+            has_labels: objects.iter().any(|object| object.label.is_some()),
         }
+    }
+
+    /// Whether a part has a label, listed or not.
+    pub fn has_labels(&self) -> bool {
+        self.has_labels
     }
 
     /// What the model is made of, the script itself first. Empty for one that is made of itself alone.
@@ -408,7 +444,7 @@ impl Tree {
         unkept
     }
 
-    /// The name of a part out of the tree: a material is said with the object it is of.
+    /// How a part is read out of the tree: a material is said with the object it is of.
     fn name_in_list(&self, part: &Part) -> SharedString {
         let holder = part.up.and_then(|up| self.parts.get(up));
         let holder = holder.filter(|holder| match (&holder.target, &part.target) {
@@ -416,8 +452,8 @@ impl Tree {
             _ => false,
         });
         match holder {
-            Some(holder) => format!("{} / {}", holder.name, part.name).into(),
-            None => part.name.clone(),
+            Some(holder) => format!("{} / {}", holder.read_shortly(), part.name).into(),
+            None => part.read_shortly(),
         }
     }
 
@@ -509,6 +545,20 @@ impl Tree {
             Target::Model | Target::Material(_) | Target::Zone { .. } => PathBuf::new(),
         })
     }
+
+    /// The same for the parts that have a label, in the order of [`Self::labelled`]: the label comes last,
+    /// and the names are before it, for words of both to find it.
+    fn labels(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        let parts = self.paths().zip(self.parts.iter().skip(1));
+        parts.filter_map(|(path, part)| Some(path.join(part.label.as_ref()?.replace('/', " "))))
+    }
+
+    /// The rows that have a label.
+    fn labelled(&self) -> impl Iterator<Item = usize> + '_ {
+        let rows = self.parts.iter().enumerate();
+        rows.filter(|(_, part)| part.label.is_some())
+            .map(|(row, _)| row)
+    }
 }
 
 /// A name as it is read, with what tells it from the others of the same name in its key: `leg#2`,
@@ -526,7 +576,10 @@ fn named(materials: &[SharedString], material: Option<usize>) -> SharedString {
 /// What is said of what is chosen.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Said {
+    /// Its label, when it has one.
     pub name: SharedString,
+    /// Its own name when its label is said in place of it. The place then ends with it.
+    pub key: Option<SharedString>,
     /// The name of the model, beside the whole of it.
     pub of: Option<SharedString>,
     /// The objects it is in.
@@ -695,10 +748,16 @@ impl Parts {
         self.words = words.to_owned();
         self.found = Query::new(words).map(|query| {
             let tree = &self.tree;
-            let index = self.index.get_or_insert_with(|| Index::new(tree.paths()));
-            // The whole model has no number there.
+            let paths = || tree.paths().chain(tree.labels());
+            let index = self.index.get_or_insert_with(|| Index::new(paths()));
+            // The whole model has no number there, and a part that has a label has two.
+            let rows: Vec<usize> = (1..tree.parts.len()).chain(tree.labelled()).collect();
+            let mut seen = HashSet::new();
             let found = index.numbers(&query).into_iter();
-            found.map(|number| number + 1).collect()
+            found
+                .map(|number| rows[number])
+                .filter(|row| seen.insert(*row))
+                .collect()
         });
     }
 
@@ -1049,6 +1108,10 @@ impl Parts {
             .map(|up| up.name.as_ref())
             .collect();
         above.reverse();
+        let key = part.label.is_some().then(|| part.name.clone());
+        if key.is_some() {
+            above.push(&part.name);
+        }
         let what = match part.piece {
             Some(PieceKey { material, .. }) => {
                 match everywhere {
@@ -1061,14 +1124,15 @@ impl Parts {
         };
         let holder = self.holder().and_then(|up| match up {
             0 => Some(WHOLE.into()),
-            up => self.tree.get(up).map(|up| up.name.clone()),
+            up => self.tree.get(up).map(Part::read_shortly),
         });
         let (name, of) = match on {
             0 => (WHOLE.into(), Some(part.name.clone())),
-            _ => (part.name.clone(), None),
+            _ => (part.label.as_ref().unwrap_or(&part.name).clone(), None),
         };
         Some(Said {
             name,
+            key,
             of,
             place: (!above.is_empty()).then(|| above.join(" / ").into()),
             what: what.into(),

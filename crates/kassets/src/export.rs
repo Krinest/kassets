@@ -232,11 +232,7 @@ pub(crate) fn seen(asked: &Asked, opened: &Opened) -> Result<Seen, Failure> {
     let looks = places.looks(&opened.changes);
     let seen = export::as_seen(&model, &looks, &opened.folder, &Limits::default());
     let mut seen = seen.map_err(|error| refused(asked.model, &ExportError::Model(error)))?;
-    let mut labels = opened.made_of.labels.iter().zip(&seen.became);
-    if labels.any(|(label, became)| label.is_some() && became.is_some()) {
-        let what = "the labels are not written: the parts go by their names";
-        seen.lost.push(what.to_owned());
-    }
+    seen.say_labels(&opened.made_of);
     Ok(seen)
 }
 

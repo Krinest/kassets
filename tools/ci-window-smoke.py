@@ -3803,10 +3803,16 @@ local lamp = ka.model({
 	end,
 })
 
+-- The first one is too long for the panel, and the last two have none.
+local labels = {
+	"The lamp that is seen first when the door opens, with the old shade that was mended twice",
+	"Lamp by the door",
+}
+
 local function row(name, z)
 	local all = {}
 	for i = 1, 4 do
-		table.insert(all, lamp:make():move(i - 2.5, 0, z):named("lamp_" .. i))
+		table.insert(all, lamp:make():move(i - 2.5, 0, z):named("lamp_" .. i, { label = labels[i] }))
 	end
 	return ka.part(name, all)
 end
