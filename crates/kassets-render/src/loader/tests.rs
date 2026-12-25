@@ -597,6 +597,10 @@ fn a_model_is_read_again_when_its_correction_changes() {
     kept("[categories]\n\"./\" = \"Seats\"\n\n[scale]\n\"./\" = 2\n");
     assert!(Arc::ptr_eq(&read().0, &corrected.0));
 
+    // Nor are limits that are not understood: they take no size.
+    kept("[limits]\ntriangle = 3\n\n[scale]\n\"./\" = 2\n");
+    assert!(Arc::ptr_eq(&read().0, &corrected.0));
+
     // Damaged, the model is still there, and it is said.
     kept("[scale]\n\"./\" = 0\n");
     let damaged = read();

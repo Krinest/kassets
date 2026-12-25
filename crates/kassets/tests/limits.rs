@@ -461,7 +461,7 @@ fn a_table_that_is_not_understood_is_said_and_judges_nothing() {
         let toml = format!("[limits]\nparts = 1\n{wrong}\n\n[scale]\n\"seats/\" = 2\n");
         limit(&folder, &toml);
         let output = run(from, &["validate", ".", "--json"]);
-        assert_eq!(output.status.code(), Some(0), "{wrong}");
+        assert_eq!(output.status.code(), Some(3), "{wrong}");
         let found = document(&output);
         let why = found["not_judged"].as_str().unwrap_or_default();
         assert!(why.contains(line), "{wrong}: {found:#}");

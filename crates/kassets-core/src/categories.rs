@@ -249,7 +249,13 @@ impl Category {
 /// What tells the names of two categories apart, whatever their accents and their case. None when
 /// nothing is typed.
 pub fn key(name: &str) -> Option<String> {
-    Some(Name::typed(name)?.key)
+    Some(shown_and_key(name)?.1)
+}
+
+/// The same, with the name as it is to be shown.
+pub(crate) fn shown_and_key(name: &str) -> Option<(String, String)> {
+    let Name { shown, key } = Name::typed(name)?;
+    Some((shown, key))
 }
 
 /// The categories of the models of a folder.
