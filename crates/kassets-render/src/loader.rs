@@ -685,7 +685,8 @@ impl State {
 impl MadeOf {
     /// Whether the model would be read the same now. It costs a question to the disk for each file.
     fn is_current(&self, folder: &Folder, file: &Path) -> bool {
-        self.files.is_current(folder, file) && same_pictures(&self.folder, folder, &self.names)
+        self.files.is_current(folder, file)
+            && same_pictures(&self.folder, folder, file, &self.names)
     }
 }
 

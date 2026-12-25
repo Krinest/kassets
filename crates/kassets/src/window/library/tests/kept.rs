@@ -90,7 +90,7 @@ impl Bench {
     }
 
     pub(super) fn is_asked(&self) -> bool {
-        self.read(|library| library.kept.is_asked())
+        self.read(|library| library.closing.is_asked())
     }
 
     fn undo(&mut self) -> bool {
@@ -446,13 +446,13 @@ fn closing_a_tab_with_a_trial_asks(cx: &mut TestAppContext) {
     // With what would be lost.
     let is_drawn = |bench: &Bench| {
         bench.read(|library| {
-            let picture = library.kept.picture();
+            let picture = library.closing.picture();
             picture.is_some_and(|picture| picture.size(0).width.0 == 640)
         })
     };
     bench.wait("the picture", is_drawn);
     bench.settle();
-    assert!(bench.sees("leave-picture-tried"));
+    assert!(bench.sees("leave-picture-as-opened"));
     // The keys of the window are not for what is behind.
     let looks = bench.looks();
     for key in ["ctrl-w", "ctrl-tab", "ctrl-z", "4"] {
@@ -464,9 +464,9 @@ fn closing_a_tab_with_a_trial_asks(cx: &mut TestAppContext) {
     assert!(!bench.is_asked() && !bench.sees("leave-action"));
     assert_eq!(bench.tabs().1, 1);
 
-    // The main way out: the model keeps its trial, and loses its tab.
+    // Left as it is: the model keeps its trial, and loses its tab.
     bench.press("ctrl-w");
-    bench.press("enter");
+    bench.click("leave-stay");
     assert!(!bench.is_asked() && bench.tabs().0.is_empty());
     assert!(bench.is_dotted(&file));
     assert_eq!(bench.tried(), tried);
@@ -495,16 +495,17 @@ fn the_question_keeps_the_keyboard_when_the_window_changes_size(cx: &mut TestApp
     bench.tries(SEAT, 0.5);
     bench.press("ctrl-w");
     bench.wait("the picture", |bench| {
-        bench.read(|library| library.kept.picture().is_some())
+        bench.read(|library| library.closing.picture().is_some())
     });
     for (width, height) in [(1100.0, 700.0), (1280.0, 800.0)] {
         bench.cx.simulate_resize(size(px(width), px(height)));
         bench.settle();
         assert!(bench.is_asked() && bench.sees("leave-action"));
     }
+    bench.write("Red");
     bench.press("enter");
     assert!(!bench.is_asked() && bench.tabs().0.is_empty());
-    assert!(bench.is_dotted(&file));
+    assert!(!bench.is_dotted(&file));
 }
 
 #[gpui_kit::test]
@@ -569,7 +570,7 @@ fn a_full_disk_is_said_and_stops_nothing(cx: &mut TestAppContext) {
     // Its tab can be closed: it goes on in the window.
     bench.press("enter");
     bench.press("ctrl-w");
-    bench.press("enter");
+    bench.click("leave-stay");
     assert!(bench.tabs().0.is_empty());
     assert_eq!(bench.tried(), tried);
 
@@ -579,7 +580,8 @@ fn a_full_disk_is_said_and_stops_nothing(cx: &mut TestAppContext) {
     bench.pass(250);
     bench.settle();
     assert_eq!(on_disk(&bench.home, &file), bench.tried());
-    assert!(bench.titles().is_empty());
+    // What is left is about the tab.
+    assert_eq!(bench.titles(), ["chair closed"]);
 }
 
 #[gpui_kit::test]

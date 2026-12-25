@@ -6,8 +6,8 @@
 //! beside and renamed is a change, and one made and removed meanwhile is nothing.
 //!
 //! The `kassets.toml` of the project counts too, and what it keeps under `kassets/`: variants, views,
-//! references, exports and textures. When its root is a folder above, only that file and `kassets/`,
-//! with its five folders, are watched there, and nothing else in it is told.
+//! looks, references, exports and textures. When its root is a folder above, only that file and
+//! `kassets/`, with its six folders, are watched there, and nothing else in it is told.
 //!
 //! One thread does all of it, and nothing but names, sizes and dates is read.
 
@@ -31,6 +31,7 @@ use crate::exports::EXPORTS;
 use crate::folder::{Folder, is_hidden, listing_of};
 use crate::is_model;
 use crate::kept::FOLDER;
+use crate::looks::LOOKS;
 use crate::project::{self, FILE};
 use crate::references::{self, REFERENCES};
 use crate::roles::PICTURES;
@@ -56,11 +57,13 @@ pub struct Changes {
     pub variants: bool,
     /// The same for its views.
     pub views: bool,
+    /// The same for its looks.
+    pub looks: bool,
     /// The same for its references, their pictures included.
     pub references: bool,
     /// The same for the records of its exports.
     pub exports: bool,
-    /// The pictures kept in the project for its variants came, changed or went away.
+    /// The pictures kept in the project for its variants and its looks came, changed or went away.
     pub textures: bool,
     /// The watch has begun: what is listed from now on misses no change. Told once.
     pub began: bool,
@@ -107,6 +110,7 @@ impl Changes {
         self.rules |= later.rules;
         self.variants |= later.variants;
         self.views |= later.views;
+        self.looks |= later.looks;
         self.references |= later.references;
         self.exports |= later.exports;
         self.textures |= later.textures;
@@ -276,6 +280,7 @@ struct Stamp {
 enum Kind {
     Variant,
     View,
+    Look,
     Reference,
     Export,
     Texture,
@@ -286,7 +291,7 @@ impl Kind {
     fn is_kept(self) -> bool {
         matches!(
             self,
-            Self::Variant | Self::View | Self::Reference | Self::Export
+            Self::Variant | Self::View | Self::Look | Self::Reference | Self::Export
         )
     }
 }
@@ -513,7 +518,7 @@ impl Tree {
     /// Whether it is one of the folders that make a root, or the one that holds them.
     fn is_of_kassets(&self, path: &Path) -> bool {
         let is_one = |root: &Path| {
-            [FOLDER, VARIANTS, VIEWS, REFERENCES, EXPORTS]
+            [FOLDER, VARIANTS, VIEWS, LOOKS, REFERENCES, EXPORTS]
                 .iter()
                 .any(|it| path == root.join(it))
         };
@@ -529,6 +534,8 @@ impl Tree {
                 Some(Kind::Variant)
             } else if is_file && parent == root.join(VIEWS) {
                 Some(Kind::View)
+            } else if is_file && parent == root.join(LOOKS) {
+                Some(Kind::Look)
             } else if !is_hidden(name) && parent == root.join(REFERENCES) {
                 Some(Kind::Reference)
             } else if is_file && parent == root.join(EXPORTS) {
@@ -553,7 +560,9 @@ impl Tree {
         };
         let root = root.clone();
         // The one that holds the others first: nothing is reached through a link.
-        for name in [FOLDER, VARIANTS, VIEWS, REFERENCES, EXPORTS, TEXTURES] {
+        for name in [
+            FOLDER, VARIANTS, VIEWS, LOOKS, REFERENCES, EXPORTS, TEXTURES,
+        ] {
             let path = root.join(name);
             let is_watched =
                 self.descriptors.contains_key(&path) || self.kept.values().any(|it| *it == path);
@@ -831,6 +840,7 @@ impl Tree {
                 match self.kind(&path) {
                     Some(Kind::Variant) => changes.variants = true,
                     Some(Kind::View) => changes.views = true,
+                    Some(Kind::Look) => changes.looks = true,
                     Some(Kind::Reference) => changes.references = true,
                     Some(Kind::Export) => changes.exports = true,
                     Some(Kind::Texture) => changes.textures = true,
@@ -863,6 +873,7 @@ impl Tree {
         for root in [&before, &self.root] {
             changes.variants |= root.join(VARIANTS).is_dir();
             changes.views |= root.join(VIEWS).is_dir();
+            changes.looks |= root.join(LOOKS).is_dir();
             changes.references |= root.join(REFERENCES).is_dir();
             changes.exports |= root.join(EXPORTS).is_dir();
             changes.textures |= root.join(TEXTURES).is_dir();

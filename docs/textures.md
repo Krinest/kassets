@@ -48,6 +48,11 @@ These are reported and never used as something else: `gloss`, `glossiness`, `smo
 
 - The pictures are those of the first of these places that has one to use: the folder of the model,
   the folders under it, the rest of the opened folder.
+- In the rest of the opened folder, a picture kept with other models is theirs: `Material` or `Glass`
+  is a name that many models share. The nearest folder above the picture that holds a model, or a
+  script that gives one, says whose it is: it is only used for the models of that folder and of those
+  under it. When there is no such folder, as with `models/` beside `textures/`, it is shared and any
+  model may use it. Those of other models are left out before the pictures of a role are counted.
 - Two pictures for a role: none is used, and they are reported.
 - A material with a picture of its own, even a missing one, is left as it is.
 - A picture used this way gives the whole value: colour, roughness and metal become 1.
@@ -106,4 +111,5 @@ The folders past that of the model are only read when something was not beside i
 most 100,000 files and folders, 16 folders deep, follows no link to a folder, enters no hidden
 folder, and never reads outside the opened folder. Many materials of one name and many pictures of
 one name are looked at ten times that many times in all. A limit that is reached is reported. An opened
-folder is listed once. The window lists it again when a picture comes or goes.
+folder is listed once. The window lists it again when a picture comes or goes, and not when a model
+does: whose the pictures are is then seen the next time it is listed.

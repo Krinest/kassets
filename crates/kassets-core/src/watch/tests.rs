@@ -342,6 +342,24 @@ fn a_view_written_by_another_is_told() {
 }
 
 #[test]
+fn a_look_written_by_another_is_told() {
+    let looks = || Changes {
+        looks: true,
+        ..Changes::default()
+    };
+    let mut it = watching(&["kassets/looks/tan.toml"]);
+    save(&it.path("kassets/looks/tan.toml"), "second");
+    assert_eq!(it.settle(), looks());
+    fs::remove_dir_all(it.path("kassets/looks")).unwrap();
+    assert_eq!(it.settle(), looks());
+
+    // From a folder of the project too.
+    let (mut it, root) = below(&["kassets.toml", "seats/chair.fbx"], "seats");
+    write(&root.join("kassets/looks/tan.toml"), "first");
+    assert_eq!(it.settle(), looks());
+}
+
+#[test]
 fn a_reference_written_by_another_is_told() {
     let references = || Changes {
         references: true,
@@ -395,6 +413,7 @@ fn those_of_a_root_above_are_told_alone() {
         "kassets.toml",
         "kassets/variants/blue.toml",
         "kassets/views/front.toml",
+        "kassets/looks/tan.toml",
         "kassets/references/photo.toml",
         "kassets/textures/wool/wool.png",
         "lamps/lamp.fbx",

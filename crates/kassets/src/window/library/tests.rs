@@ -4,6 +4,7 @@
 mod again;
 mod back;
 mod both_sides;
+mod closing;
 mod column;
 mod exports;
 mod favourites;
@@ -18,6 +19,7 @@ mod keeping;
 mod kept;
 mod line;
 mod lines;
+mod looks;
 mod panel;
 mod script_side;
 mod scripts;
