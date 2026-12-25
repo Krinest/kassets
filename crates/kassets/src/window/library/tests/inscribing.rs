@@ -45,7 +45,13 @@ fn said(width: f64) -> String {
 fn the_settings_are_written_in_the_text(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
     let number = bench.tries_two();
-    let (width, looks) = (bench.width(), bench.looks());
+    let width = bench.width();
+    // The side of the script leaves less room, and the view that is chosen is framed for it.
+    bench.press("ctrl-e");
+    bench.rests();
+    let looks = bench.looks();
+    bench.press("ctrl-e");
+    bench.rests();
     bench.writes_them();
 
     // The text says them, at its side, and nothing is tried any more.
@@ -62,8 +68,7 @@ fn the_settings_are_written_in_the_text(cx: &mut TestAppContext) {
     bench.press("ctrl-z");
     assert_eq!(bench.text(), STOOL);
     bench.wait_for_width_of_typed(1.0);
-    assert!(!bench.sees("script-save"));
-    assert!(!bench.is_dotted(&folder.join("a.luau")));
+    assert!(!bench.is_unsaved(&folder.join("a.luau")));
 }
 
 #[gpui_kit::test]
@@ -104,13 +109,13 @@ fn writing_the_settings_does_not_save(cx: &mut TestAppContext) {
     let width = bench.width();
     bench.writes_them();
     assert_eq!(content(&folder), before);
-    assert!(bench.sees("script-save") && bench.is_dotted(&file));
+    assert!(bench.is_unsaved(&file) && !bench.is_dotted(&file));
 
     // It is saved as any other text.
     bench.press("ctrl-s");
     bench.rests();
     assert_eq!(fs::read_to_string(&file).unwrap(), said(number));
-    assert!(!bench.sees("script-save") && !bench.is_dotted(&file));
+    assert!(!bench.is_unsaved(&file) && !bench.is_dotted(&file));
     assert_eq!((bench.width(), bench.choices().len()), (width, 0));
 }
 
