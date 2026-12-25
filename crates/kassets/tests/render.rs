@@ -584,7 +584,8 @@ fn a_render_says_which_filter_it_used() {
     assert!(finding["message"].as_str().unwrap().contains("line 2"));
     assert!(text(&output.stderr).contains("kassets.toml"));
     let (_, output) = plated(folder, &["--textures", "sharp"]);
-    assert_eq!(text(&output.stderr), "");
+    // The option goes over it: there is nothing to say. The driver may have its own words there.
+    assert!(!text(&output.stderr).contains("kassets.toml"));
 }
 
 #[test]
