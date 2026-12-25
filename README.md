@@ -11,6 +11,9 @@ A folder of models that are already files opens as it is too. Turn around one, c
 the tint of one of its parts, keep the result as a variant. No engine, no network but to update,
 nothing is saved unless you say so, and the files are never modified.
 
+Two models, two variants, or one before and after a change, are compared under the same light at their
+real sizes. The look of a part is kept, and given to another. Where a model is looked at from is kept too.
+
 `kassets` and `ka` are the same command.
 
 **State:** being built. The plan is in the milestones.
