@@ -197,7 +197,7 @@ impl Buffer {
 }
 
 /// The lists of a surface agree with each other.
-fn check(surface: &Surface, materials: usize) -> Result<(), WriteError> {
+pub(crate) fn check(surface: &Surface, materials: usize) -> Result<(), WriteError> {
     let vertices = surface.positions.len();
     let is_wrong = surface.normals.len() != vertices
         || !(surface.tangents.is_empty() || surface.tangents.len() == vertices)
@@ -220,7 +220,7 @@ fn check(surface: &Surface, materials: usize) -> Result<(), WriteError> {
 }
 
 /// Of length 1. One that is already stays bit for bit.
-fn unit(normal: Vec3) -> Vec3 {
+pub(crate) fn unit(normal: Vec3) -> Vec3 {
     if (normal.length_squared() - 1.0).abs() < 1e-5 {
         normal
     } else {

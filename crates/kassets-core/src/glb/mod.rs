@@ -3,7 +3,7 @@
 //! What is read again from it is the same model. What cannot be is said in [`Written::lost`].
 
 pub(crate) mod disk;
-mod geometry;
+pub(crate) mod geometry;
 mod materials;
 mod pictures;
 
@@ -57,7 +57,7 @@ pub struct Written {
 /// Why nothing was written.
 #[derive(Debug)]
 pub enum WriteError {
-    /// The model cannot be a GLB.
+    /// The model cannot be such a file.
     Model(String),
     /// Kassets did not write this file, and was not told to replace it.
     Foreign(PathBuf),
