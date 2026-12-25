@@ -3,6 +3,7 @@
 
 mod again;
 mod back;
+mod both_sides;
 mod column;
 mod exports;
 mod favourites;
