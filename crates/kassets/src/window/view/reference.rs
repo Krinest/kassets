@@ -22,9 +22,8 @@ use gpui_kit::{
 use kassets_core::eyes::Sight;
 use kassets_core::pictures::Photo;
 use kassets_core::references::{Area, Placed, Reference, Taken, Way};
-use kassets_render::{Camera, Laid};
+use kassets_render::{Camera, Cut, Laid};
 
-use super::guest::Cut;
 use super::{ModelView, moment, pixels};
 use crate::window::controls::notches;
 use crate::window::pictures::reduced;
@@ -910,14 +909,7 @@ impl ModelView {
         }
         let aspect = self.pose.aspect();
         let left = (aspect - self.placing.room.value(self.now)).max(0.0);
-        Some(Cut {
-            // It comes from the right.
-            line: between(aspect, left / 2.0, share) / aspect,
-            host: -left / 4.0 * share,
-            guest: left / 4.0,
-            there: share,
-            apart: 1.0,
-        })
+        Some(Cut::new(aspect, left, 0.5, 1.0, share))
     }
 
     /// Where the picture goes in a view that is there, in pixels of the screen, and the size of that
