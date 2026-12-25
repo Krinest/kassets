@@ -14,6 +14,7 @@ mod files;
 mod findings;
 mod folder;
 mod following;
+mod giving;
 mod grid;
 mod guests;
 mod history;
