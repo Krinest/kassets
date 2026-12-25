@@ -68,12 +68,12 @@ const NUMBERS: f32 = 740.0;
 /// that way, then `Before` and the length of the name of the view, the names of the buttons, the views,
 /// the word that says how textures look, and at last the sizes, the light and the middle: their keys and
 /// the mouse are left.
-const WHOLE: f32 = 1091.0;
-const KEEP: f32 = 964.0;
-const NAMES: f32 = 822.0;
-const VIEWS: f32 = 685.0;
-const WORD: f32 = 470.0;
-const LEAST: f32 = 435.0;
+const WHOLE: f32 = 1095.0;
+const KEEP: f32 = 970.0;
+const NAMES: f32 = 828.0;
+const VIEWS: f32 = 690.0;
+const WORD: f32 = 475.0;
+const LEAST: f32 = 440.0;
 /// The letters of the name of a view.
 const LETTERS: usize = 18;
 const FEW_LETTERS: usize = 13;

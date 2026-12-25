@@ -270,17 +270,17 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     bench.rules_change();
     bench.press("i");
     let widths = [
-        330.0, 434.0, 435.0, 470.0, 684.0, 685.0, 821.0, 822.0, 963.0,
+        330.0, 439.0, 440.0, 475.0, 689.0, 690.0, 827.0, 828.0, 969.0,
     ];
-    for width in widths.into_iter().chain([964.0, 1090.0, 1091.0, 1280.0]) {
+    for width in widths.into_iter().chain([970.0, 1094.0, 1095.0, 1280.0]) {
         bench.cx.simulate_resize(size(px(width), px(600.0)));
         bench.settle();
         // The sizes, the light and the middle leave their place first.
-        let ends: &[&'static str] = match width < 435.0 {
+        let ends: &[&'static str] = match width < 440.0 {
             true => &[],
             false => &["sizes", "turn-light", "centre"],
         };
-        let views = match width < 685.0 {
+        let views = match width < 690.0 {
             true => "view",
             false => "view-top",
         };
