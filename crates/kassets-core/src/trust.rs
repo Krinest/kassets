@@ -126,7 +126,7 @@ impl Trusted {
     /// `--trust`: the project of the opened folder, whatever it is, for this run only. Nothing is
     /// written, and the list is not read.
     pub fn for_this_run(opened: &Folder) -> io::Result<Self> {
-        let folder = Folder::open(project::root_of(opened))?;
+        let folder = project::open(opened)?;
         Ok(Self { folder })
     }
 
@@ -316,7 +316,7 @@ impl Trust {
 
     /// Whether this may be a trusted project, in the list or not.
     fn fit(&self, root: &Path) -> Result<(Folder, Place), TrustError> {
-        let folder = Folder::open(root)?;
+        let folder = Folder::open(root)?.known_as_project();
         if folder.root() != root {
             // A link took its place.
             return Err(TrustError::Moved);
@@ -328,7 +328,7 @@ impl Trust {
             return Err(TrustError::TooWide);
         }
         let known = fs::metadata(root)?;
-        if known.mode() & SHARED == SHARED {
+        if is_shared(&known) {
             return Err(TrustError::Shared);
         }
         if real_of(&self.folder)?.starts_with(root) {
@@ -466,6 +466,11 @@ impl List {
         self.document[PROJECTS] = value(projects);
         self.document.to_string()
     }
+}
+
+/// Whether every user of the machine writes in this folder.
+pub(crate) fn is_shared(known: &Metadata) -> bool {
+    known.mode() & SHARED == SHARED
 }
 
 /// Refuses what another user could have written. `shared` are the rights that nobody else may have.

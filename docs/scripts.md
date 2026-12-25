@@ -266,7 +266,8 @@ In Rust, `kassets_core::solids`. Every one of them is a skin over rings.
 #### The outside of an open skin
 
 **A closed shape holds a volume, whose sign says which side is out**, before `:warp` as after it. An open one
-holds none: it is closed flat, from the middle of each hole to its rim, for that sign to be read.
+holds none: it is closed flat, from the middle of each hole to its rim, for that sign to be read. The volume is
+that of the triangles that are drawn, its closed ends included.
 
 - **That is right when it is made**, as long as the skin does not cross the flat piece that closes it. So it is for
   rings that are flat, as those of `ka.ring`, when the skin stays on one side of its hole. When the rim itself is
@@ -280,6 +281,9 @@ holds none: it is closed flat, from the middle of each hole to its rim, for that
 - **When these places do not agree**, or none of them tells, the sign of the volume is read again: the function
   mirrors one half only, flattens the skin onto a sheet, or knows no point beside it. Then the side may be the wrong
   one. A skin flattened to no thickness is refused.
+
+**A closed shape is wrong when it crosses itself**: `:warp` moves its points and nothing between them, so a
+strong bend can push a wide flat end through the skin, and the volume may then say the other side.
 
 **How the picture lies.** Where the skin goes along, the picture goes round it, up along the rings. Where it
 closes in by more than 50 degrees, and on the ends, it is laid flat, its right as near as it can be to +X. It
@@ -376,8 +380,9 @@ once every link is followed, to the letter.
 |---|---|
 | A link to a trusted project | The same project |
 | A folder of a trusted project | The same project, whatever was put there, a clone of another repository too |
-| That folder, opened, when it has a `kassets.toml`, a `kassets/variants/`, a `kassets/views/`, a `kassets/exports/` or a `.git` of its own | Another project: it is asked |
-| The folder around a trusted project | Another project. When something of Kassets comes there, it becomes the root, and it is asked |
+| A folder that was trusted, in a repository where nothing of Kassets is kept | The project is the repository: it is asked. The yes to the folder does not grow |
+| A folder of a trusted project, opened, when it has a `kassets.toml`, a `kassets/variants/`, a `kassets/views/`, a `kassets/exports/` or a `.git` of its own | Another project: it is asked |
+| The folder around a trusted project | Another project. When something of Kassets comes there, or a `.git` when the project keeps nothing, it becomes the root, and it is asked |
 | A project that was moved | Asked again |
 | **Another folder that comes at the same path** | **Trusted.** What a project holds changes all the time, and nothing in it says that it is still the same one. `ka trust --remove` works on a folder that is gone |
 | A trusted path that becomes a link | What it leads to is asked |

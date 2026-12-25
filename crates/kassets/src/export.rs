@@ -419,7 +419,7 @@ impl Entry {
 /// Those of the project of a folder.
 fn all(options: &Options, json: bool) -> Result<Code, Failure> {
     let path = options.folder.as_deref().unwrap_or(Path::new("."));
-    let folder = listable(path)?;
+    let folder = listable(options.folder.as_deref())?;
     let of_records = |error: KeptError| {
         let records = Path::new(exports::EXPORTS);
         let kind = "not_understood";

@@ -49,6 +49,16 @@ pub struct Keeping {
     said: Arc<Unkept>,
 }
 
+impl Keeping {
+    pub fn is_asked(&self) -> bool {
+        self.is_asked
+    }
+
+    pub fn give_up(&mut self) {
+        self.is_asked = false;
+    }
+}
+
 impl ModelView {
     /// `Keep`, or `As new`: writes over what the model wears, or asks for a name. Of no effect when
     /// nothing is to be kept.
@@ -88,13 +98,11 @@ impl ModelView {
                 then_export,
             });
         } else {
-            if !self.panel.is_open() {
-                self.turn_panel(true, window, cx);
-            }
             // The panel was shut on the side of the script.
             if self.is_script_side() {
                 self.turn_side(false, false, window, cx);
             }
+            // It is there as long as this is asked.
             self.keeping.is_asked = true;
         }
         cx.notify();

@@ -17,14 +17,16 @@ use crate::own_file;
 const LAST_FOLDER: &str = "last_folder";
 const WINDOW: &str = "window";
 
-/// The size of the window, and whether it takes the whole screen. Its place is not known: the
-/// desktop chooses it.
+/// The size of the window, whether it takes the whole screen, and whether its panel is there. Its
+/// place is not known: the desktop chooses it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowState {
     /// When it does not take the whole screen.
     pub width: f32,
     pub height: f32,
     pub is_maximized: bool,
+    /// The panel at the right was not closed by hand.
+    pub has_panel: bool,
 }
 
 impl Default for WindowState {
@@ -33,6 +35,7 @@ impl Default for WindowState {
             width: 1280.0,
             height: 800.0,
             is_maximized: false,
+            has_panel: true,
         }
     }
 }
@@ -79,6 +82,7 @@ pub fn window(state: &Path) -> io::Result<WindowState> {
         width: length("width", 400.0, usual.width),
         height: length("height", 300.0, usual.height),
         is_maximized: is(table, "maximized"),
+        has_panel: (table.get("panel").and_then(Item::as_bool)).unwrap_or(usual.has_panel),
     })
 }
 
@@ -88,6 +92,7 @@ pub fn keep_window(state: &Path, kept: &WindowState) -> io::Result<()> {
     put(table, "width", Some(decimal(kept.width)));
     put(table, "height", Some(decimal(kept.height)));
     put(table, "maximized", Some(kept.is_maximized.into()));
+    put(table, "panel", Some(kept.has_panel.into()));
     own_file::write(&document, state)
 }
 
@@ -142,6 +147,7 @@ mod tests {
             width: 1100.5,
             height: 700.0,
             is_maximized: true,
+            has_panel: false,
         };
         keep_window(&state, &kept).unwrap();
         assert_eq!(window(&state).unwrap(), kept);
@@ -150,7 +156,7 @@ mod tests {
         for text in [
             "window = 3",
             "[window]\nwidth = -900\nheight = nan\nmaximized = 1",
-            "[window]\nwidth = 1e9\nheight = \"tall\"",
+            "[window]\nwidth = 1e9\nheight = \"tall\"\npanel = 0",
         ] {
             fs::write(&state, text).unwrap();
             assert_eq!(window(&state).unwrap(), usual, "{text}");

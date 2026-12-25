@@ -147,9 +147,9 @@ fn a_view_is_the_same_from_any_folder_of_the_project() {
     let file = project::file_of(&Folder::open(&seats).unwrap());
     assert_eq!(file, home.path("project").join(FILE));
 
-    // A repository is not left.
+    // A repository is not left, and is the project itself.
     fs::create_dir(seats.join(".git")).unwrap();
-    assert_eq!(home.from("project/seats/wood").root(), seats.join("wood"));
+    assert_eq!(home.from("project/seats/wood").root(), seats);
 }
 
 #[test]

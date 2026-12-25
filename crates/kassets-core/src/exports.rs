@@ -36,7 +36,7 @@ pub const EXPORTS: &str = "kassets/exports";
 /// the number of each export, so raising it makes all of them out of date. It is raised when the same
 /// script gives another file, and only then: two tests hold it to what is made, in `tests/solids.rs` and
 /// `tests/exports.rs`.
-pub const MADE_BY: u32 = 2;
+pub const MADE_BY: u32 = 3;
 
 const FILE: &str = "file";
 const SCRIPT: &str = "script";
@@ -350,7 +350,7 @@ pub fn check_format(file: &Path) -> Result<(), ExportError> {
 impl Exports {
     /// Those of the project the opened folder is in: see [`project::root_of`]. Nothing is written.
     pub fn of(opened: &Folder) -> Result<Self, KeptError> {
-        let project = Folder::open(project::root_of(opened))?;
+        let project = project::open(opened)?;
         let whole = |folder: &Folder| folder.root().to_str().map(str::to_owned);
         Ok(Self {
             root: whole(&project).ok_or(KeptError::NotUtf8)?,

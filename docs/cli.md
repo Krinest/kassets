@@ -63,7 +63,9 @@ wrong command. A model reached through a link counts where it really is.
 - **A script that is named is run**: naming it is asking, for it and for those it requires. Nothing is
   remembered. A script that was only found in a folder is run when [its project is trusted](#trust).
 - It reads files from the root of [its project](variants.md#the-root-of-the-project), found from its folder
-  up, or from `--folder`. The paths that a command says go from there.
+  up, or from `--folder`. The paths that a command says go from there. When Kassets keeps nothing around it, that is
+  the root of its Git repository, or its folder without one. `--folder` says another one, and the repository is then
+  not looked for.
 - It is in metres: a size [corrected](kassets-toml.md#scale) by the project does not apply to one.
 - An error says the script that is wrong, which may be one it requires, as it is found from the current
   folder, and its line:
@@ -256,6 +258,11 @@ The project is the one that the models are in, [from their folder up](kassets-to
 or else the current folder. `--folder` says another one. Those of two projects are not changed in one
 command.
 
+A [script](scripts.md) says its own size, in metres, and no factor applies to it, even through its folder.
+`set` on one is refused, with the kind `a_script` and code 2, and nothing is written. `set` on a folder
+corrects its files and says which scripts are left. A line that names a script, written by an earlier
+version or by hand, is kept until `reset` takes it back.
+
 A model is read before it is written about, and its new size is said. A factor that makes no sense is a
 wrong command: 0 or below, not a number, out of the limits, or one that leaves the model without a size. If
 one of those given is wrong, nothing is written.
@@ -385,6 +392,8 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
   export that is there, the file is to be named with `--to`.
 - An export whose file was moved in the project is written where it is now, unless `--to` says another place.
 - Out of the project, there is no record, and a warning says it. A file that Kassets did not write is left there too.
+- The first export of a repository makes `kassets/exports/` at its root, wherever the script is. `--folder` puts it
+  in another folder, which is then a project of its own.
 - Only GLB is written: `--to chair.fbx` is a wrong command, as FBX comes with 0.5. So is a model that is already a
   file.
 - What the changes hold and a GLB does not, as the layers, is a warning. A part that the variant says and that the
@@ -416,6 +425,7 @@ else, or a record is not understood. One that was only moved is right.
 
 Lets the scripts of a project run from now on, in the commands on a folder and in the window. The project is
 the one that `<folder>`, or the current one, is in: [its root](variants.md#the-root-of-the-project), which is said.
+In a repository, it is the whole repository, unless a folder of it keeps something of Kassets.
 What comes later in it runs too, by `git pull` for instance: see [when a script runs](scripts.md#when-it-runs).
 
 `--remove` takes it back. The folder may be gone from the disk.
@@ -490,7 +500,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `views`: the same two, about the file of a view (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views`: the same two, about the file of a view (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -631,6 +641,7 @@ After a change, they are what they became, with:
 |---|---|
 | `action` | `written`, `removed` (the file had nothing left to keep) or `unchanged` |
 | `changed` | The places whose own factor is another one, or is gone |
+| `left` | The scripts of the folders given to `set`, by place: no factor applies to them. Empty after `reset` |
 
 ### `views`
 

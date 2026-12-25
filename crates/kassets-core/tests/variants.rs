@@ -602,12 +602,12 @@ fn a_variant_is_the_same_from_a_folder_of_the_project() {
     fs::write(home.path(FILE), "").unwrap();
     assert_eq!(home.from("project/seats").root(), home.path(""));
     fs::create_dir(home.path("project/.git")).unwrap();
+    assert_eq!(home.from("project/seats").root(), home.path("project"));
+    fs::write(home.path("project/seats").join(FILE), "").unwrap();
     assert_eq!(
         home.from("project/seats").root(),
         home.path("project/seats")
     );
-    fs::write(home.path("project").join(FILE), "").unwrap();
-    assert_eq!(home.from("project/seats").root(), home.path("project"));
 }
 
 #[test]

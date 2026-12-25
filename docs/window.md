@@ -143,7 +143,8 @@ is there in the library and in the tab of a model.
 | Look at [a variant](#keeping-it-as-a-variant), or wear it | The list at the left of the category | |
 | Change the category | The list at the right: one that is there, or a new name | C opens it, then ↑ ↓, Enter, Escape |
 | Favourite | The star | F |
-| [Export](#exporting-a-script) a script | `Export`, at the end | Tab, then Enter |
+| [Export](#exporting-a-script) a script | `Export`, after the star | Tab, then Enter |
+| Open [the panel](#the-panel), or close it | The button at the end | P |
 | Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
 What is chosen changes together, in one step to undo. Models of several categories say how many
@@ -192,7 +193,7 @@ pictures.
 
 ### Its settings
 
-They are over the list of the parts, in the panel (`P`), each with the control that its limits allow:
+They are over the list of the parts, in [the panel](#the-panel), each with the control that its limits allow:
 
 | In the script | In the panel |
 |---|---|
@@ -230,7 +231,7 @@ They are over the list of the parts, in the panel (`P`), each with the control t
 
 ### The script beside its model
 
-The panel at the right has two sides: `Parts | Script`. Only a model that comes from a script has the switch.
+[The panel](#the-panel) has two sides: `Parts | Script`. Only a model that comes from a script has the switch.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -247,7 +248,7 @@ The panel at the right has two sides: `Parts | Script`. Only a model that comes 
   not change, and each side is found as it was left: what is folded, the tab, the line, the scroll.
 - **The script takes 42 % of the window**, from 400 to 600 px, and a model that this would cut [glides beside
   it](#beside-the-list). Beside the list there may be less than 400 px left for the model: it is then opened in
-  its tab, and back in the library the panel shows the parts.
+  its tab, and back in the library the panel shows the parts, where there is room for them.
 - **One tab for each script it uses**: itself first, then those its last good run read. When it does not run,
   those that it names by `require("./…")` too, which is known from the text. Those of the same name have the
   shortest folder that tells them apart.
@@ -416,7 +417,8 @@ A folder that is opened again is as it was left, at the next start of the window
 
 A category that is not there any more is `All`.
 
-The window has the size it had. Its place on the screen is for the desktop to say.
+The window has the size it had, and [its panel](#the-panel) is closed if it was closed by hand. Its place on
+the screen is for the desktop to say.
 
 What was tried on its models comes back too: see
 [what is tried is not lost](#what-is-tried-is-not-lost). So does [what is typed in its
@@ -455,6 +457,31 @@ and the camera keeps its distance.
 
 The camera never goes under the ground, which is at the lowest point of the model.
 
+## The panel
+
+At the right of the picture is what can be done of the model: the settings of its script, its parts, what is
+chosen of them, and [the script itself](#the-script-beside-its-model). It is there from the start for every
+model that is shown, from a file or from a script, in the library and in a tab.
+
+| | Mouse | Keys |
+|---|---|---|
+| Open it, or close it | The button at the end of the line over the picture, pressed while the panel is there | P |
+| Open it on the script | `Read it`, beside a script that may not run | Ctrl E |
+
+- **Closing it is a choice, and is kept**: for the next model, in every tab, and at the next start, until it is
+  opened again. It lets go of the part that is chosen.
+- **A part that is chosen brings a closed panel**, and it goes away once none is. So does a name that is asked for
+  [a variant](#keeping-it-as-a-variant). Neither changes what is kept. Unfolding the settings while a part is
+  chosen opens it as the button does.
+- **Escape never closes it**: it lets go of the part, then gives the keyboard back to the picture. Without a model
+  behind, it leaves the script.
+- **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
+  a window of 1100 px. The button opens it all the same.
+- There is nothing at its place while no model is shown: before the first one, in an empty folder, for a model
+  that cannot be read or a script that may not run. It stays, with what it holds, while the next model is read.
+- The first model is beside it from its first picture. Then the panel moves only [what it would
+  cut](#beside-the-list), and never the camera.
+
 ## The parts
 
 A part is an object of the model, or one of the materials of an object. An object that holds nothing
@@ -468,20 +495,19 @@ command line names the object as before.
 
 | | Mouse | Keys |
 |---|---|---|
-| Choose a part | Click on it, or on its row | P, then ↑ ↓, Home, End |
+| Choose a part | Click on it, or on its row | In the list: ↑ ↓, Home, End. P gives it the keyboard when it opens the panel, Tab goes to it |
 | Choose what contains it, up to the whole model | Click again at the same place | U |
 | One more, or one less | Ctrl and click | |
 | All those on the way, in the list | Shift and click | Shift and the same keys |
 | Fold or unfold an object | The arrow of its row | ← → |
 | Nothing chosen | Click beside the model | Escape |
-| Show the list, or put it away | The first part chosen; the cross | P; Escape when nothing is chosen |
 
 What is chosen has an outline, fainter where something hides it, and its row is in sight in the list.
 A part is seen through the holes of a texture, and so is a click. A mouse that moves by less than 4 px
 while it is held is a click: past that it turns the model, or its light with Ctrl.
 
-The list comes at the right with the first part chosen, over the picture. The model does not move: the
-second click lands where the first one did. Only a model that the list would cut
+The list is in [the panel](#the-panel), over the picture. When it comes with a part, the model does not move:
+the second click lands where the first one did. Only a model that the list would cut
 [glides beside it](#beside-the-list). Under the list is what is chosen: its name, the objects
 it is in, its material and on how many objects of the model that one is, then [what changes
 it](#changing-a-part).
@@ -652,10 +678,10 @@ its history, which stays as long as the folder is open. A step that is taken bac
 still on a control ends the gesture first. What is done again stays so until something else is
 changed. All as opened is one step like another, and asks nothing.
 
-The keys are for the history while the panel is open, or in the tab of a model, once something was
+The keys are for the history while the panel is there, or in the tab of a model, once something was
 tried on it; else they are for what was [kept](#keeping-it-as-a-variant) and for
 [the categories](#the-categories). In a field they are for its text.
-What a step changes is chosen, when the panel is open and the choice does not show all of it.
+What a step changes is chosen, when the panel is there and the choice does not show all of it.
 
 **The arrow of a setting** is there once it is not as the model says, for what is chosen: with several
 parts, or a material everywhere, it puts all of them back. One part of a material that was changed

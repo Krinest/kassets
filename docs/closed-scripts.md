@@ -55,6 +55,32 @@ until it is written there. Each line has its test, in `tests/doors.rs`, `tests/r
 | A value that is not plain, holds itself, or is too deep | An error that says where it is |
 | A place outside a `buffer` | Checked by Luau |
 
+## How far a script reads
+
+It reads scripts and textures of its project, and nothing else: `Folder` refuses what leaves it. So what the project
+is says how far that goes. It is [the same for the window and the commands](variants.md#the-root-of-the-project).
+
+**In a Git repository where Kassets keeps nothing yet, the project is the whole repository**, not the folder of the
+script. What that opens:
+
+- A script that is named, `ka render furniture/chair.luau`, may ask for the other scripts of the repository and name
+  its textures, hidden folders included. From the folder alone, `../` was refused.
+- What it asks for runs with it, wherever it is in the repository.
+- A yes to the question of the window, or `ka trust`, is for all the scripts of the repository. The question and the
+  command say that folder.
+
+What it does not open:
+
+- It reads no other kind of file, writes nothing and has no network: the doors above are the same.
+- A folder that keeps something of Kassets is still a project of its own, and its scripts do not leave it.
+- A repository inside another one, a submodule or a worktree, is not left.
+- The home folder, what holds it, and a folder where every user writes are never taken for the project because of a
+  `.git`: it stays the folder of the script.
+- [A folder that was trusted](scripts.md#the-list-of-the-trusted-projects) does not make its repository trusted: it is asked.
+
+`--folder furniture` closes it again: the script then reads that folder only, unless one around it keeps something of
+Kassets.
+
 ## A stop that is not seen
 
 Luau looks for a stop at each call, each return and each turn of a loop, and at each try of a pattern.

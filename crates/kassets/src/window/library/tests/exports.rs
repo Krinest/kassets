@@ -11,6 +11,7 @@ use super::keeping::the_only;
 use super::scripts::{a_box, scripts, trusted};
 use super::settings::STOOL;
 use super::*;
+use crate::script::Script;
 use crate::window::trials::Change;
 
 /// A part of the model of [`a_box`].
@@ -153,6 +154,46 @@ fn an_export_is_made_from_what_is_saved(cx: &mut TestAppContext) {
     assert_eq!(bench.exporting(), "Export");
     bench.click("export-pill");
     assert_eq!(bench.label("export-do"), "Replace");
+}
+
+#[gpui_kit::test]
+fn the_window_and_the_command_find_the_same_project(cx: &mut TestAppContext) {
+    let text = a_box("1");
+    let (mut bench, root) = scripts(&[("furniture/stool.luau", &text)], cx);
+    fs::write(root.join(".git"), "gitdir: elsewhere").unwrap();
+    let furniture = root.join("furniture");
+    let script = furniture.join("stool.luau");
+    let of_the_command = || {
+        let script = Script::named(&script, None).unwrap_or_else(|_| panic!("it is there"));
+        script.folder().root().to_owned()
+    };
+    assert_eq!(of_the_command(), root);
+
+    // A folder of the repository is opened. The question names what a yes would trust.
+    bench.open(&furniture);
+    bench.wait("the question", Bench::is_asked_to_run);
+    bench.settle();
+    assert_eq!(bench.label("run-scripts"), "Run the scripts of opened");
+    bench.click("run-scripts");
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    assert_eq!(bench.names(), ["stool"]);
+    bench.exports();
+    assert!(furniture.join("stool.glb").is_file());
+    assert!(root.join("kassets/exports").is_dir());
+    assert!(!furniture.join("kassets").exists());
+    let made = records(&root);
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0].0.file, "furniture/stool.glb");
+    assert_eq!(made[0].1.is_current, Ok(true));
+    assert_eq!(of_the_command(), root);
+
+    // The whole repository is the same project: it is not asked again.
+    bench.open(&root);
+    bench.wait("the model", |bench| {
+        assert!(!bench.is_asked_to_run());
+        bench.shown().is_some()
+    });
 }
 
 #[gpui_kit::test]

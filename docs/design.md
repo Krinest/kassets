@@ -98,7 +98,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Layer | A texture or a colour put over a material, with its strength and its mask |
 | Variant | The differences from the model as it was opened, kept under a name |
 | View | Where someone looks at any model from, kept under a name |
-| Project | The opened folder, or the one around it that [holds what is kept](variants.md#the-root-of-the-project) |
+| Project | The folder around the opened one that [holds what is kept](variants.md#the-root-of-the-project), or else its repository, or else the opened folder |
 | Category | What a model is filed under: the name of its folder, unless it was changed |
 
 ## Where things are kept
@@ -111,7 +111,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Views | In the project, a file for each: [`kassets/views/`](views.md) |
 | The projects whose scripts may run | The user's state folder (XDG), never the project: [`kassets/trusted.toml`](scripts.md#the-list-of-the-trusted-projects) |
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
-| The last folder, the size of the window | The user's state folder (XDG): `kassets/state.toml` |
+| The last folder, the size of the window, whether its panel is closed | The user's state folder (XDG): `kassets/state.toml` |
 | How each folder was left: its tabs, their cameras, its search, its list | A file each beside it, in `kassets/folders/`, named by a hash of the path of the folder, which is written in it |
 | The favourites of a folder | In the same file: they are personal |
 | The trials that are not finished | A file for each model, and for each variant, in the user's state folder (XDG): [`kassets/trials/`](changes.md#where-a-trial-is-kept) |
