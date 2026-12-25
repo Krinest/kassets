@@ -319,6 +319,30 @@ fn the_masks_of_a_model_are_computed_once() {
 }
 
 #[test]
+fn the_masks_of_a_model_under_a_hand_wait_for_it_to_rest() {
+    let mut bench = Bench::new(1 << 20);
+    let blue = (Mask::Everywhere, 0.5, tint([20, 40, 220]));
+    let worn = (Mask::Edges, 1.0, tint([250, 240, 230]));
+    bench.cover_whole(std::slice::from_ref(&blue));
+    let below = bench.picture();
+    let both = [blue, worn];
+    assert!(bench.scene.hold(true) && !bench.scene.hold(true));
+    // The other layers are there, nothing waits, and nothing is said to be missing.
+    let dressed = bench.cover(&both);
+    assert!(!dressed.is_waiting && dressed.missing.is_empty());
+    assert!(!bench.scene.has_masks());
+    assert!(bench.picture() == below);
+    assert!(bench.scene.hold(false));
+    bench.cover_whole(&both);
+    assert!(bench.scene.has_masks() && bench.picture() != below);
+    // Those that are there stay under the next hand.
+    let whole = bench.picture();
+    bench.scene.hold(true);
+    assert!(!bench.cover(&both).is_waiting);
+    assert!(bench.picture() == whole);
+}
+
+#[test]
 fn a_scene_does_not_hold_its_model_for_its_masks() {
     let mut bench = Bench::new(1 << 20);
     let blue = (Mask::Everywhere, 0.5, tint([20, 40, 220]));

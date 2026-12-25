@@ -25,6 +25,7 @@
 //! [`Prepared`] and gives the same pictures.
 
 mod camera;
+mod decoded;
 mod gpu;
 mod layers;
 mod lighting;

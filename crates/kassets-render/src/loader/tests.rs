@@ -201,10 +201,10 @@ fn name(path: &Path) -> String {
 /// A model that shows nothing and says its name.
 fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
     let mut prepared = Prepared::new(folder, &Model::default(), &Limits::default());
-    prepared.pictures = vec![Pixels {
+    prepared.pictures = vec![Arc::new(Pixels {
         levels: vec![vec![0; bytes]],
         ..Pixels::flat([0; 4])
-    }];
+    })];
     let finding = Finding {
         kind: FindingKind::NothingShown,
         place: name.to_owned(),

@@ -30,6 +30,7 @@ pub struct Pixels {
 }
 
 /// A picture whose size is known and not its pixels.
+#[derive(Clone, Copy)]
 pub struct Header {
     format: ImageFormat,
     pub width: u32,

@@ -81,7 +81,7 @@ impl Bench {
     }
 
     /// Whether the script is said not to be saved: on its side, and on its model.
-    fn is_unsaved(&mut self, model: &Path) -> bool {
+    pub(super) fn is_unsaved(&mut self, model: &Path) -> bool {
         let model = fs::canonicalize(model).unwrap();
         let is_said = self.sees("script-save");
         let is_dotted =
