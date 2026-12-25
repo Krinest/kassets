@@ -20,7 +20,7 @@ ka limits [--folder <path>] [--json]
 ka limits set <limit> <value> [--category <category>]
 ka limits unset <limit>... [--category <category>]
 ka views [--folder <path>] [--json]
-ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--direction <side or degrees>] [--replace]
+ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--direction <side or degrees>] [--light inside] [--replace]
 ka views rename <name or file> <new name>
 ka views delete <name or file>
 ka looks [--folder <path>] [--json]
@@ -30,6 +30,8 @@ ka variants [--folder <path>] [--json]
 ka variants rename <name or file> <new name>
 ka variants duplicate <name or file> [<new name>]
 ka variants delete <name or file>
+ka variants give <model> [<other model>]
+ka variants give <model> [--object <gone> <new>] [--material <gone> <new>]
 ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
@@ -39,6 +41,7 @@ ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detai
 ka export --all [--check | --trust] [--folder <path>] [--json]
 ka trust [<folder>] [--remove] [--json]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
+ka remove [--all] [--yes] [--json]
 ka --version
 ```
 
@@ -133,6 +136,12 @@ than where the model says is it said; one held by the model goes by its name. `d
 when the materials of the model differ.
 A list stops after 40 rows and says how many more there are.
 
+The lights of a glTF are left out, even when it says it needs them: Kassets has its own. So is a node that it hides
+(`KHR_node_visibility`), with all that is under it: none of them is a part, and a warning says how many they
+are. The paths of the other parts are those they have when it is shown. Compressed shapes and
+pictures are left out and said too. A glTF that needs another extension that is not read is an error, unless it only
+changes the look of a material.
+
 `memory` is what the model takes on a graphics card: its shapes, and its textures with their smaller copies.
 It is counted as the renderer lays them out, without a card and without decoding a picture. It is a fact,
 never a warning.
@@ -199,6 +208,34 @@ two. The column is there only when a part has some.
   several parts show is said for each.
 - A triangle that has two corners at one place has no surface, and is not counted here.
 - Nothing is counted in a mesh of more than 4 million triangles, and it is said.
+
+### The objects that are the same
+
+Five casters are one piece, there five times. `inspect` says it, wherever they are and however they are turned:
+[`same.md`](same.md) says what counts.
+
+```text
+parts (12)
+  part              triangles  materials                              the same
+  chair             0
+    frame           7016       plastic, painted_metal, brushed_metal
+      armrest_left  1620       plastic, painted_metal, rubber         ×2: armrest_right (mirrored)
+      back          4608       fabric, plastic
+      caster_1      1680       plastic, brushed_metal, rubber         ×5: caster_2, caster_3, caster_4, caster_5
+```
+
+The first of them says how many they are, itself included, and names the others: by their path when they are under
+another part. One that is as in a mirror from the first is `(mirrored)`.
+
+- One that is beside the first has no row of its own when it would only say the same: as many triangles, the same
+  materials, and the same names in what it holds. What it holds is counted with it, and not named again. The number
+  of `parts` is still the one of the model.
+- More than 40 names are cut, as a list is.
+- The column is there only when some are the same.
+- With `--variant`, they are those of the model without its changes, less what is hidden: one that is painted
+  otherwise is still the same piece, and has its row.
+- The work is bounded. When the bound left something out, `not all of them were compared` is under the list, and
+  `complete` is `false` in the JSON. It is no warning.
 
 ### What is inside out
 
@@ -488,7 +525,7 @@ Its direction is said by the name of the nearest side, up to 5° away, or in deg
 
 | Command | |
 |---|---|
-| `keep <name>` | Keeps one, with `--eye-height`, `--distance`, `--fov` and `--direction` as [`render`](#render) takes them. Those that are not given are the ones of `eye-level`. A name that is there already is refused: `--replace` gives that view these numbers, and its file stays |
+| `keep <name>` | Keeps one, with `--eye-height`, `--distance`, `--fov` and `--direction` as [`render`](#render) takes them. Those that are not given are the ones of `eye-level`. With `--light inside`, it is drawn in [that light](#the-light-of-the-inside). A name that is there already is refused: `--replace` gives that view these numbers, and its file stays |
 | `rename <name or file> <new name>` | The file keeps its own name. A name that is there already is refused |
 | `delete <name or file>` | Removes the file. What it said is told, so that it can be kept again |
 
@@ -526,11 +563,18 @@ of each. `ka variant` is the same command.
 | `rename <name or file> <new name>` | The file keeps its own name |
 | `duplicate <name or file> [<new name>]` | Another file with the same changes. Without a name, it is the one of the variant with the next number that is free: `Blue 2` |
 | `delete <name or file>` | Removes the file. The command line does not bring it back, Git may. When something was [tried](changes.md#where-a-trial-is-kept) on it and not kept, it is said, and stays for the day the file is back |
+| `give <model> [<other model>]` | The variants of a model that is [not there any more](variants.md#a-model-that-is-not-there-any-more) go to another one, all together. Without the other one, they go to the model of the project that has the same content, when there is only one: several are named, and nothing is given |
+| `give <model> --object <gone> <new>` | What was set on an object that the model [does not have any more](changes.md#a-part-that-is-gone) goes to one that it has, in every variant. `--material` does so for a material, and with both, for the material of that object alone |
+
+`give` writes the trials of the model too, and all the files or none. The parts are named as
+[`inspect`](#inspect) gives them, which also says those that are gone and what may be them. A script is run as it is
+written: the new part is one that it then has, and one that other settings bring back is not gone. The command line
+does not take it back, Git may.
 
 A variant is given by its name, or by its file, with or without `.toml`. When several have the name, of one model
 or not, the command is wrong, and the message gives their files with their models. The project is the one of the
-current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read, and a
-variant whose model is gone can be changed too.
+current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read
+but by `give`, and a variant whose model is gone can be changed too.
 
 A name that another variant of the same model has, whatever the case and the accents, is a wrong command. A file
 that is not understood is a warning, and does not stop the rest. It is never written over.
@@ -591,7 +635,7 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
 | `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close. Without it, what [the project says](kassets-toml.md#render), or else `smooth` |
 | `--grid` | Lines on the ground every 10 cm |
-| `--light <yaw>,<pitch>` | Where the main light comes from, in degrees (`-42,50`) |
+| `--light <yaw>,<pitch>\|inside` | Where the main light comes from, in degrees (`-42,50`). `inside`: from every side, for what is under a roof: [see below](#the-light-of-the-inside). Without it, what [the view of the project](#a-view-of-the-project) says |
 | `--driver card\|software` | What draws. Without it, a graphics card, or else the processor (Mesa's lavapipe): it is slow, and a warning says it |
 
 The file is written beside, then renamed: it is whole or not there. A file the model is made of is
@@ -615,6 +659,22 @@ For what a picture shows to be what is seen in the window, three things have to 
 
 What is tried on the model is only there with `--trial`.
 
+### The light of the inside
+
+The light of the studio comes from outside of the model, and a roof stops it: a closed room is nearly black.
+`--light inside` lights it without taking anything away:
+
+```text
+ka render room.glb --view eye-level --light inside
+```
+
+It comes from every side and nothing stops it: there is no shadow, neither in the room nor on the ground, not even
+where things touch. It is stronger from above, not the same on two walls that meet, and a little weaker low down,
+which tells the walls, the floor and what is on it apart. It has no direction and no number to set. It is only a
+way to look: nothing of it is exported.
+
+In the window, it is [`Inside`](window.md#the-light-of-the-inside), and gives the same picture.
+
 ### A view of the project
 
 `--view` also takes a [view](views.md) that the project keeps. The project is found from the opened folder up,
@@ -629,7 +689,7 @@ When it is two views, the command is wrong, and the message gives their files. W
 says the names that are always there and some of those of the project.
 
 `--eye-height`, `--distance`, `--fov` and `--direction` do not go with a view of the project: a picture that
-says it is from a view is from that view.
+says it is from a view is from that view. It has the light of that view too, unless `--light` says another.
 
 ### A reference of the model
 
@@ -793,6 +853,46 @@ The file that runs is replaced, by one rename, once the sum of the archive is ri
 binary started and said its version. `ka` stays a link to it. A build that was not published, or one
 in a folder that cannot be written, is not replaced.
 
+The version that is there then writes [its entry in the menu](#the-entry-in-the-menu), also when there was
+nothing to install. `tools/install.sh` asks it the same. When it cannot, it is said and stops nothing.
+
+### The entry in the menu
+
+For the user alone, in `$XDG_DATA_HOME` (`~/.local/share` without the variable):
+
+- `applications/kassets.desktop`. It opens the last folder, or the one that is dropped on it or given by
+  `Open with`. It follows the program when that moves.
+- `icons/hicolor/scalable/apps/kassets.svg`.
+
+The last line of each is the sum of what is before it. A file that was changed has not its sum any more, and
+is never written again: to hide the entry, add `NoDisplay=true` to it. One that was removed comes back with the next update.
+
+Kassets writes no list of default programs, so what opens folders stays the same when it is chosen
+there. Nor does it write the index of the types of files, which some desktops need for `Open with`:
+`update-desktop-database ~/.local/share/applications` does. Where no program is chosen for folders, choose one first.
+
+## `remove`
+
+Takes Kassets away from this machine. It lists what it takes and what stays, then asks. `--yes` does not ask;
+elsewhere than in a terminal, and under `--json`, nothing is removed without it, and the code is 2.
+
+| | |
+|---|---|
+| Always | The entry in the menu and its icon, the cache, `ka`, and the program |
+| With `--all` | The settings and the state too, with the trials and the texts of scripts that are not saved, and an entry or an icon that was changed |
+| Never | What is kept in the projects |
+
+What stays is said: the last projects that were opened, the trials and the texts by name.
+
+- **The program is only removed when it is a published build in the home folder**, where `tools/install.sh` and
+  `ka update` put it. A local build, or one from a package, goes as it came.
+- **Only files with a name that Kassets gives are removed**, then the folders that are empty, those above them
+  in the home folder too. What else is there is left and said.
+- **A link is removed, never what it leads to.**
+- **A window that is open has to be closed first**: it writes its state again as it closes. As long as
+  the program runs elsewhere, nothing is removed, and the code is 1.
+- What cannot be removed is said and stops nothing; the code is then 3.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -805,6 +905,9 @@ in a folder that cannot be written, is not replaced.
 
 For `update`, 1 means that it could not update (nothing is changed), 2 that the command is wrong,
 a lower version without `--yes` included, and 3 that the settings cannot be read or written.
+
+For `remove`, 1 means that Kassets is running (nothing is removed), 2 that nobody can be asked, and 3
+that something cannot be read or removed. An answer of no is 0.
 
 A missing texture is a warning: the model is shown without it. Every finding is a warning, but `over_limit`; any
 other error is what stops the model from being shown.
@@ -839,7 +942,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `remove`: `running` (code 1); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -899,6 +1002,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown |
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
+| `same` | [The parts that are the same](#the-objects-that-are-the-same): `groups`, each a list of two parts or more, with their `path` and `mirrored` (from the first of the group, which never is), and `complete` (`false` when a limit was reached: others may be the same). A part that is alone is in no group |
 | `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys) |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
@@ -1030,7 +1134,7 @@ After a change, they are what they became, with:
 | Field | |
 |---|---|
 | `folder` | `kassets/views`, by the folder given, or its whole path when it is not in that folder. It may not be there |
-| `views` | By name: `name`, `file` (as `--view` takes it), `height` and `distance` (metres), `fov` and `direction` (degrees), as they are [in the file](views.md) |
+| `views` | By name: `name`, `file` (as `--view` takes it), `height` and `distance` (metres), `fov` and `direction` (degrees), as they are [in the file](views.md), and `light` (`inside`, or `null` for the usual one) |
 | `unread` | The files that are not understood: `file` (said as `folder` is) and `message` |
 | `complete` | `false` when there are too many files: some were not looked at |
 
@@ -1093,6 +1197,16 @@ After a change, they are what they became, with:
 | `file` | The file of the variant, said as `folder` is |
 | `variant` | The variant, as in `variants`: the copy after `duplicate`. After `delete`, what it was |
 
+After `give`, `variant` and `file` are not there, and these are:
+
+| Field | |
+|---|---|
+| `model` | The model whose variants say it now, said as `folder` is |
+| `files` | The files of the variants that were written, said as `folder` is |
+| `trials` | How many trials were written |
+| `has_stayed` | Whether what was tried on the model as opened stays with the one that is gone, as the other has its own |
+| `left` | The files that are not understood, and were left: `file` and `message` |
+
 ### `render`
 
 | Field | |
@@ -1100,6 +1214,7 @@ After a change, they are what they became, with:
 | `file` | The file written, as it was given, or the name chosen |
 | `width`, `height` | In pixels |
 | `camera` | The camera used: `target` (x, y and z in metres), `yaw` and `pitch` (degrees; yaw 0 is in front, 90 on the side of +X), `distance` (metres), `field_of_view` (degrees, from bottom to top) |
+| `light` | `inside` for [the light of the inside](#the-light-of-the-inside), whoever asked for it. `null` for the one that has a direction |
 | `view` | The view of the project that was asked for: `name` and `file`. `null` for the names that are always there |
 | `reference` | The reference whose camera was asked for: `name` and `file`, or `null` |
 | `model` | The model, as it was given |
@@ -1160,3 +1275,15 @@ With `--all`:
 | `older` | `to` is lower than `from` |
 | `changes` | The subjects of what changed between the two, the newest first, a dozen at most; empty for a lower version |
 | `more` | How many are not listed |
+
+### `remove`
+
+| Field | |
+|---|---|
+| `action` | `removed`, `declined`, or `nothing` when there is nothing to remove |
+| `takes` | What is removed: its `path`, and `what` it is, a sentence |
+| `stays` | What is there and stays: `path`, `what`, and `why`, two sentences |
+| `projects` | The last folders that were opened and are still there, the last one first |
+| `trials` | The trials that are not kept: their `model`, a whole path, and the file of their `variant` without `.toml`, or `null`. They stay without `--all` |
+| `texts` | The scripts whose text is not saved, whole paths. The same |
+| `failed` | What cannot be read or removed: `path` and `message`. The code is then 3 |

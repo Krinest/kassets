@@ -3,7 +3,9 @@ mod apart;
 mod api;
 mod asked;
 mod categories;
+mod desktop;
 mod export;
+mod giving;
 mod inspect;
 mod limits;
 mod looks;
@@ -11,6 +13,7 @@ mod named;
 mod new;
 mod output;
 mod references;
+mod remove;
 mod render;
 mod script;
 mod search;
@@ -92,7 +95,7 @@ enum Command {
     Views(views::Options),
     /// List the looks of the project, or rename and delete one: what a part looks like, to be put on others
     Looks(looks::Options),
-    /// List the variants of the models of the project, or rename, duplicate and delete one
+    /// List the variants of the models of the project, or rename, duplicate, delete and give them
     #[command(visible_alias = "variant")]
     Variants(variants::Options),
     /// List the reference pictures of a model, each with where the model is looked at from, or change
@@ -118,7 +121,13 @@ enum Command {
         /// Go to an older version without asking
         #[arg(long)]
         yes: bool,
+        /// Only write the entry of this program in the menu of the desktop, as what installs it asks
+        // An option, not a command: an older version would open a folder of that name.
+        #[arg(long, hide = true, conflicts_with_all = ["channel", "check", "to", "yes"])]
+        desktop_entry: bool,
     },
+    /// Take Kassets away from this machine, once what goes and what stays is said
+    Remove(remove::Options),
 }
 
 fn channel(name: &str) -> Result<Channel, &'static str> {
@@ -163,10 +172,15 @@ fn main() -> ExitCode {
         Some(Command::Export(options)) => export::run(&options, cli.json),
         Some(Command::Trust(options)) => trust::run(&options, cli.json),
         Some(Command::Update {
+            desktop_entry: true,
+            ..
+        }) => desktop::run(),
+        Some(Command::Update {
             channel,
             check,
             to,
             yes,
+            ..
         }) => update::run(
             &update::Options {
                 channel,
@@ -176,6 +190,7 @@ fn main() -> ExitCode {
             },
             cli.json,
         ),
+        Some(Command::Remove(options)) => remove::run(&options, cli.json),
         None if cli.json => Err(Failure::usage("`--json` goes with a command")),
         None => window::run(cli.folder.as_deref()),
     };

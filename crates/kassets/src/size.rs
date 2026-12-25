@@ -237,7 +237,7 @@ fn given(paths: &[PathBuf], may_be_gone: bool) -> Result<Vec<Given<'_>>, Failure
 }
 
 /// The path of what is not there any more, from the nearest folder that is.
-fn gone(path: &Path) -> Option<PathBuf> {
+pub(crate) fn gone(path: &Path) -> Option<PathBuf> {
     let whole = path::absolute(path).ok()?;
     let there = whole.ancestors().find(|above| above.is_dir())?;
     let rest = whole.strip_prefix(there).ok()?;

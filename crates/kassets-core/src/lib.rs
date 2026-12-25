@@ -66,6 +66,7 @@ pub use glam;
 pub use model::Model;
 /// Where Kassets keeps what is the user's: see the XDG specification.
 pub use own_file::folder as user_folder;
+pub use own_file::refusal;
 pub use report::{Finding, FindingKind, ReadError, ReadErrorKind};
 pub use roles::{Role, is_texture};
 pub use sources::Sources;

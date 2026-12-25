@@ -1,0 +1,6 @@
+version = 1
+model = "/tmp/kassets-old-project/project/furniture/stool.luau"
+folder = "/tmp/kassets-old-project/project"
+
+[settings]
+width = 0.42

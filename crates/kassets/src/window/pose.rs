@@ -48,16 +48,19 @@ pub enum Act {
         steps: f32,
         toward: [f32; 2],
     },
-    /// The light goes around the model, in degrees.
+    /// The light goes around the model, in degrees. The one of the inside has no direction.
     Light(f32),
+    /// The light of the inside, or the one that has a direction again.
+    Inside,
     /// The whole model is in the middle again, from the same side.
     Centre,
     Look(View),
     /// Someone looks at the model, or no longer.
     EyeLevel,
     Eyes(EyeLevel),
-    /// Someone looks at the model with these numbers, from this side of it, in degrees.
-    From(EyeLevel, f32),
+    /// Someone looks at the model with these numbers, from this side of it, in degrees, and in the
+    /// light of the inside or not.
+    From(EyeLevel, f32, bool),
     /// The sizes of the model and something beside it, or no longer.
     Sizes,
 }
@@ -68,6 +71,7 @@ impl Act {
         match self {
             Self::Turn(..) | Self::Move(..) | Self::Closer { .. } | Self::Eyes(_) => HOVER,
             Self::Light(_)
+            | Self::Inside
             | Self::Centre
             | Self::Look(_)
             | Self::EyeLevel
@@ -171,6 +175,8 @@ pub struct Pose {
     is_travel: bool,
     /// The yaw of the light.
     light: Motion,
+    /// How much of the light of the inside is there.
+    inside: Motion,
     aside: Aside,
     /// Whether all of the model was in the picture before a hand changed its shape.
     was_whole: Option<bool>,
@@ -211,6 +217,7 @@ impl Default for Pose {
             way: Motion::settled(1.0),
             is_travel: false,
             light: Motion::settled(Light::default().yaw),
+            inside: Motion::settled(0.0),
             aside: Aside::default(),
             was_whole: None,
             growing: None,
@@ -296,6 +303,9 @@ impl Pose {
         // By the shortest way round.
         self.light = Motion::settled(to + (from - to + 180.0).rem_euclid(360.0) - 180.0);
         self.light.animate(to, COVER, at.now, at.is_calm);
+        let to = self.inside.target();
+        self.inside = Motion::settled(other.inside(at.now));
+        self.inside.animate(to, COVER, at.now, at.is_calm);
         let to = self.sizes.target();
         self.sizes = Motion::settled(other.sizes(at.now));
         self.sizes.animate(to, PANEL, at.now, at.is_calm);
@@ -334,9 +344,13 @@ impl Pose {
         })
     }
 
-    /// Whether someone looks at the model with these numbers, as they are written, from this side.
-    pub fn looks_from(&self, eyes: &EyeLevel, yaw: f32) -> bool {
-        self.is_at_eye_level && self.eyes() == written(*eyes) && is_same_side(self.eyes.yaw, yaw)
+    /// Whether someone looks at the model with these numbers, as they are written, from this side and
+    /// in this light.
+    pub fn looks_from(&self, eyes: &EyeLevel, yaw: f32, is_inside: bool) -> bool {
+        self.is_at_eye_level
+            && self.eyes() == written(*eyes)
+            && is_same_side(self.eyes.yaw, yaw)
+            && self.is_inside() == is_inside
     }
 
     pub fn has_sizes(&self) -> bool {
@@ -393,10 +407,20 @@ impl Pose {
         }
     }
 
+    /// Whether the light is the one of the inside, or about to be.
+    pub fn is_inside(&self) -> bool {
+        self.inside.target() > 0.0
+    }
+
+    /// How much of it is there, from 0 to 1.
+    pub fn inside(&self, now: Instant) -> f32 {
+        self.inside.value(now)
+    }
+
     /// Whether another picture is needed after this one.
     pub fn is_moving(&self, now: Instant) -> bool {
         let is_running = |motion: &Motion| motion.is_running(now);
-        [&self.way, &self.light, &self.sizes]
+        [&self.way, &self.light, &self.inside, &self.sizes]
             .into_iter()
             .any(is_running)
             || self.is_growing()
@@ -431,8 +455,12 @@ impl Pose {
         }
         match act {
             Act::Light(degrees) => self.turn_light(degrees, over, at),
+            Act::Inside => self.light_inside(!self.is_inside(), over, at),
             Act::EyeLevel => self.change_level(over, at),
-            Act::From(values, yaw) => self.look_from(values, yaw, over, at),
+            Act::From(values, yaw, is_inside) => {
+                self.light_inside(is_inside, over, at);
+                self.look_from(values, yaw, over, at);
+            }
             Act::Sizes => self.change_sizes(over, at),
             _ if self.is_at_eye_level => self.act_at_eye_level(act, over, at),
             Act::Look(view) => {
@@ -453,12 +481,24 @@ impl Pose {
     }
 
     fn turn_light(&mut self, degrees: f32, over: Duration, at: Moment) {
+        // Nobody would see it turn.
+        if self.is_inside() {
+            return;
+        }
         if over.is_zero() || !self.light.is_running(at.now) {
             self.light = Motion::settled(self.light.value(at.now) % 360.0);
         }
         // Two presses of a key are two steps, however fast.
         let to = self.light.target() + degrees;
         self.light.animate(to, over, at.now, at.is_calm);
+    }
+
+    /// The direction of the other light stays as it is.
+    fn light_inside(&mut self, is_inside: bool, over: Duration, at: Moment) {
+        let to = f32::from(u8::from(is_inside));
+        if self.inside.target() != to {
+            self.inside.animate(to, over, at.now, at.is_calm);
+        }
     }
 
     /// Goes to the eye level from the side that is seen, or back to where the camera was.
@@ -540,7 +580,7 @@ impl Pose {
                 eyes.named = Some(view);
                 is_travel = true;
             }
-            Act::Light(_) | Act::EyeLevel | Act::From(..) | Act::Sizes => {
+            Act::Light(_) | Act::Inside | Act::EyeLevel | Act::From(..) | Act::Sizes => {
                 unreachable!("done by its own")
             }
         }
@@ -815,7 +855,7 @@ mod tests {
             distance: 1.4,
             field_of_view: 50.0,
         };
-        assert!(!pose.looks_from(&values, 35.0));
+        assert!(!pose.looks_from(&values, 35.0, false));
         // More than a turn is a side like another, and the camera goes the shortest way.
         for (yaw, side, named) in [
             (-270.0, 90.0, Some(View::Right)),
@@ -824,17 +864,37 @@ mod tests {
             (0.0, 0.0, Some(View::Front)),
             (-12.3, -12.3, None),
         ] {
-            pose.act(Act::From(values, yaw), COVER, at);
-            assert!(pose.looks_from(&values, yaw) && pose.looks_from(&values, side));
+            pose.act(Act::From(values, yaw, false), COVER, at);
+            assert!(pose.looks_from(&values, yaw, false) && pose.looks_from(&values, side, false));
+            assert!(!pose.looks_from(&values, yaw, true));
             assert_eq!((pose.side(), pose.named()), (side, named), "{yaw}");
             assert!((pose.from.yaw - pose.goal.yaw).abs() <= 180.1, "{yaw}");
             let there = pose.camera(after(at, COVER * 2).now);
             let expected = Camera::at_eye_level(&chair(), yaw, 1.2, 1.4, 50.0);
             assert_eq!(there, expected, "{yaw}");
         }
-        assert!(!pose.looks_from(&values, -12.0));
+        assert!(!pose.looks_from(&values, -12.0, false));
         pose.act(Act::Turn(10.0, 0.0), Duration::ZERO, at);
-        assert!(!pose.looks_from(&values, -12.3));
+        assert!(!pose.looks_from(&values, -12.3, false));
+    }
+
+    #[test]
+    fn the_light_of_the_inside_fades_in_and_the_other_one_waits() {
+        let (mut pose, mut at) = pose(chair());
+        pose.act(Act::Light(30.0), Duration::ZERO, at);
+        let light = pose.light(at.now);
+        pose.act(Act::Inside, COVER, at);
+        assert!(pose.is_inside() && pose.is_moving(at.now));
+        let half_way = pose.inside(after(at, COVER / 2).now);
+        assert!(half_way > 0.0 && half_way < 1.0, "{half_way}");
+        at = after(at, COVER);
+        assert!(!pose.is_moving(at.now));
+        assert_eq!(pose.inside(at.now), 1.0);
+        // It has no direction to turn.
+        pose.act(Act::Light(30.0), COVER, at);
+        assert!(!pose.is_moving(at.now));
+        pose.act(Act::Inside, Duration::ZERO, at);
+        assert_eq!((pose.inside(at.now), pose.light(at.now)), (0.0, light));
     }
 
     #[test]

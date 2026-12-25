@@ -16,7 +16,7 @@ impl Bench {
     }
 
     /// What the disk says.
-    fn stars(&self, folder: &Path) -> Vec<String> {
+    pub(super) fn stars(&self, folder: &Path) -> Vec<String> {
         let kept = super::back::kept(&self.home, folder).unwrap_or_default();
         let paths = kept.favourites.iter();
         paths.map(|path| path.display().to_string()).collect()

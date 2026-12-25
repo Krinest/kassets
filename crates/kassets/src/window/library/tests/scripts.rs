@@ -24,12 +24,17 @@ pub(super) fn a_box(width: &str) -> String {
 
 /// Runs the scripts of the projects that are trusted in this home.
 pub(super) fn running(home: &TempDir) -> Loader {
+    running_with(home, || {})
+}
+
+/// The same, and says when an answer is there.
+pub(super) fn running_with(home: &TempDir, wake: impl Fn() + Send + Sync + 'static) -> Loader {
     let trust = Trust::of(
         Some(home.path().join("state").as_os_str()),
         Some(home.path().as_os_str()),
     );
     let scripts = Scripts::new(trust);
-    Loader::with_scripts(Limits::default(), 1 << 30, scripts, || {}).unwrap()
+    Loader::with_scripts(Limits::default(), 1 << 30, scripts, wake).unwrap()
 }
 
 /// A folder with these scripts, whose project is not trusted.

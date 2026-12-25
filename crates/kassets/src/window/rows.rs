@@ -94,7 +94,8 @@ pub struct Row {
     pub arrived: Option<Instant>,
     /// When it began to leave it.
     pub leaving: Option<Instant>,
-    /// It is not in the folder any more, and stays as long as it is the chosen one.
+    /// It is not in the folder any more, and stays as long as it is the chosen one. For a variant, its
+    /// model is not: it stays, as it can be given to another one.
     pub is_lost: bool,
     /// Only right for a row of the list: a tab has its own copy.
     pub is_favourite: bool,
@@ -273,6 +274,9 @@ pub struct Rows {
     corrected: HashMap<usize, usize>,
     /// The variants of each model, by its path.
     named: HashMap<PathBuf, Vec<Named>>,
+    /// The models that are not there any more and that have variants, by their numbers: they are not in
+    /// `list`, unless one is still chosen.
+    gone: HashMap<usize, Row>,
     /// The same as rows, those of a model one after the other, as they are looked for, and where each
     /// one is, by its number.
     variants: Vec<Row>,
@@ -527,6 +531,31 @@ impl Rows {
         }
     }
 
+    /// These models are not on the disk any more, and have variants, which stay. To call before the variants
+    /// are given.
+    pub fn set_gone(&mut self, gone: Vec<Row>) {
+        self.gone.clear();
+        for mut row in gone {
+            let path = row.place.path.clone();
+            let there = self.at_path(&path).map(|at| self.list[at].number);
+            row.number = match there.or_else(|| self.left.get(&path).copied()) {
+                Some(number) => number,
+                None => {
+                    // As one that was there and left: it has its number when it comes back.
+                    let number = self.places.len();
+                    self.places.push(NOWHERE);
+                    self.index.add(row.entry.take());
+                    self.index.leave(&HashSet::from([number]));
+                    self.left.insert(path, number);
+                    number
+                }
+            };
+            row.entry = None;
+            row.is_lost = true;
+            self.gone.insert(row.number, row);
+        }
+    }
+
     /// These are the variants of the models, by their paths. Those that are new are said to have come
     /// `now`.
     pub fn set_variants(&mut self, named: HashMap<PathBuf, Vec<Named>>, now: Option<Instant>) {
@@ -572,12 +601,21 @@ impl Rows {
         let mut all = Vec::new();
         let named = mem::take(&mut self.named);
         for (path, variants) in &named {
-            let there = self.at_path(path).map(|at| &mut self.list[at]);
-            let Some(model) = there.filter(|row| !row.is_lost && !row.is_export) else {
-                continue;
+            let model = match self.at_path(path) {
+                Some(at) => {
+                    let row = &mut self.list[at];
+                    if row.is_export || row.is_lost && !self.gone.contains_key(&row.number) {
+                        continue;
+                    }
+                    row.variants = variants.len();
+                    row.clone()
+                }
+                None => {
+                    let gone = self.left.get(path).and_then(|it| self.gone.get(it));
+                    let Some(row) = gone else { continue };
+                    row.clone()
+                }
             };
-            model.variants = variants.len();
-            let model = model.clone();
             for Named { file, name } in variants {
                 let number = self.number_variant(model.number, file);
                 all.push(Row {
@@ -601,7 +639,14 @@ impl Rows {
         self.named = named;
         all.sort_by_cached_key(|row| {
             let (model, file) = &self.numbers[row.number - VARIANTS];
-            (self.places[*model], in_order(&row.name), file.clone())
+            // Those of the models that are gone are the last.
+            (
+                row.is_lost,
+                self.places[*model],
+                *model,
+                in_order(&row.name),
+                file.clone(),
+            )
         });
         // The model stands for the folders: its name finds its variants too.
         let paths = all.iter().map(|row| {
@@ -646,8 +691,9 @@ impl Rows {
         if let Some(on) = self.choice.on().map(|on| self.model_of(on))
             && out.contains(&on)
             && self.choice.count() == 1
+            && !self.gone.contains_key(&on)
         {
-            // Its variant goes with it.
+            // Its variant goes with it, unless it is known to stay.
             self.choice.choose(on, How::Alone, Vec::new);
         }
         if self.choice.count() > 1 {
@@ -815,6 +861,14 @@ impl Rows {
         there.filter(move |row| self.is_a_file(row))
     }
 
+    /// The models and the files that are in the folder, by name, found or not.
+    pub fn there_now(&self) -> impl Iterator<Item = &Path> {
+        let is_there =
+            |row: &&Row| !row.is_lost && !row.is_export && !self.shapeless.contains(&row.number);
+        let there = self.list.iter().filter(is_there);
+        there.map(|row| row.place.path.as_path())
+    }
+
     /// The scripts, by name, found or not.
     pub fn scripts(&self) -> impl Iterator<Item = &Row> {
         self.list.iter().filter(|row| row.is_script())
@@ -943,7 +997,7 @@ impl Rows {
         for number in &self.found_variants {
             let model = self.model_of(*number);
             let category = self.categories.get(model).copied().flatten();
-            if is_filed && category.is_none() {
+            if is_filed && category.is_none() && !self.gone.contains_key(&model) {
                 continue;
             }
             counts.variants += 1;
@@ -1083,7 +1137,10 @@ impl Rows {
 
     pub fn of_number(&self, number: usize) -> Option<&Row> {
         match number < VARIANTS {
-            true => self.list.get(*self.places.get(number)?),
+            true => {
+                let there = self.list.get(*self.places.get(number)?);
+                there.or_else(|| self.gone.get(&number))
+            }
             false => self.variants.get(*self.variants_at.get(&number)?),
         }
     }
@@ -1112,7 +1169,10 @@ impl Rows {
         let Some(variant) = &place.variant else {
             return self.at(place).map(|at| self.list[at].number);
         };
-        let model = self.find(&place.path)?.number;
+        let model = match self.find(&place.path) {
+            Some(row) => row.number,
+            None => *self.left.get(&place.path)?,
+        };
         let number = self.numbered.get(&(model, variant.clone()))?;
         self.variants_at.contains_key(number).then_some(*number)
     }

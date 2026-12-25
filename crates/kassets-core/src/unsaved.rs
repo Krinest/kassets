@@ -16,7 +16,7 @@ use std::sync::Arc;
 use rustix::fs::OFlags;
 use toml_edit::{DocumentMut, Item, value};
 
-use crate::changes::text::on_one_line;
+use crate::changes::text::{later, on_one_line};
 use crate::content::Number;
 use crate::scripts::{self, is_script};
 use crate::toml_text::{self, Refused};
@@ -79,6 +79,8 @@ pub enum NotKept {
     TooMany,
     /// The folder may be written by someone else.
     NotOurs(String),
+    /// A later Kassets keeps a text of this script. It is left as it is.
+    Later(i64),
     Io(io::Error),
 }
 
@@ -93,7 +95,8 @@ impl fmt::Display for NotKept {
             ),
             Self::TooMany => write!(f, "{MOST_TEXTS} texts wait to be saved already"),
             Self::NotOurs(what) => f.write_str(what),
-            Self::Io(error) => error.fmt(f),
+            Self::Later(version) => write!(f, "another one waits, which is {}", later(*version)),
+            Self::Io(error) => f.write_str(&own_file::refusal(error)),
         }
     }
 }
@@ -112,6 +115,8 @@ enum Refusal {
     Damaged(String),
     /// It is left as it is.
     Left(String),
+    /// So is one of this version.
+    Later(i64),
 }
 
 impl From<io::Error> for Refusal {
@@ -157,6 +162,9 @@ impl Unsaved {
                 // Another window has saved it.
                 Ok(None) => continue,
                 Err(Refusal::Left(why)) => format!("{}: {why}", file.display()),
+                Err(Refusal::Later(version)) => {
+                    format!("{}: it is {}", file.display(), later(version))
+                }
                 Err(Refusal::Damaged(why)) => match own_file::rename_aside(&file) {
                     Ok(aside) => format!("{why}. It is now {}", aside.display()),
                     Err(error) => format!("{}: {why}. It stays: {error}", file.display()),
@@ -169,8 +177,23 @@ impl Unsaved {
         Ok(listed)
     }
 
-    /// Keeps a text, in place of the one that was kept of this script: in one step, and with the
-    /// rights of a temporary file, which are 0600.
+    /// The scripts whose text is kept, wherever they are. A file that is not used is left out, and
+    /// left as it is.
+    pub fn scripts(&self) -> io::Result<Vec<PathBuf>> {
+        let files = match self.files() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            files => files?,
+        };
+        let texts = files
+            .iter()
+            .filter_map(|file| self.read(file).ok().flatten());
+        let mut scripts: Vec<PathBuf> = texts.map(|text| text.script).collect();
+        scripts.sort();
+        Ok(scripts)
+    }
+
+    /// Keeps a text, in place of the one that was kept of this script, unless a later Kassets kept that
+    /// one: in one step, and with the rights of a temporary file, which are 0600.
     pub fn keep(&self, text: &Text) -> Result<(), NotKept> {
         if text.text.len() as u64 > scripts::MOST_BYTES {
             return Err(NotKept::TooLarge);
@@ -188,6 +211,9 @@ impl Unsaved {
         let known = fs::metadata(&self.folder)?;
         not_ours(&self.folder, &known, trust::ALL).map_err(NotKept::NotOurs)?;
         let file = self.file_of(&text.script).ok_or(NotKept::NotUtf8)?;
+        if let Some(version) = self.later_version(&file) {
+            return Err(NotKept::Later(version));
+        }
         if fs::symlink_metadata(&file).is_err() && self.files()?.len() >= MOST_TEXTS {
             return Err(NotKept::TooMany);
         }
@@ -200,11 +226,15 @@ impl Unsaved {
         Ok(())
     }
 
-    /// The text of a script is saved, or thrown away.
+    /// The text of a script is saved, or thrown away. One that a later Kassets keeps is not that text,
+    /// and stays.
     pub fn forget(&self, script: &Path) -> io::Result<()> {
         let Some(file) = self.file_of(script) else {
             return Ok(());
         };
+        if self.later_version(&file).is_some() {
+            return Ok(());
+        }
         match fs::remove_file(file) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             removed => removed,
@@ -225,6 +255,14 @@ impl Unsaved {
             }
         }
         Ok(files)
+    }
+
+    /// The version of the text of a file, when it is a later one.
+    fn later_version(&self, file: &Path) -> Option<i64> {
+        match self.read(file) {
+            Err(Refusal::Later(version)) => Some(version),
+            _ => None,
+        }
     }
 
     /// None when the file is not there any more.
@@ -267,10 +305,7 @@ fn parse(bytes: &[u8]) -> Result<Text, Refusal> {
     })?;
     match document.get(VERSION_KEY).and_then(Item::as_integer) {
         Some(VERSION) => {}
-        Some(version) if version > VERSION => {
-            let what = format!("it is of version {version}, later than this Kassets knows");
-            return Err(Refusal::Left(what));
-        }
+        Some(version) if version > VERSION => return Err(Refusal::Later(version)),
         _ => return Err(damaged("it does not say its version")),
     }
     let said = |key: &str| {

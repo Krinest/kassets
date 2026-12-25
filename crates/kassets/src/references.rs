@@ -264,7 +264,7 @@ impl Added {
         let picture = picture.map_err(|why| failed(&self.picture, &why, "unreadable"))?;
 
         let (opened, real) = of_the_model(&self.model, project.given)?;
-        let (viewpoint, _) = sight.viewpoint(&opened)?;
+        let (viewpoint, ..) = sight.viewpoint(&opened)?;
         let camera = match viewpoint {
             Viewpoint::Exact(camera) => camera,
             // The others are made for the size of the model.

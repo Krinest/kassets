@@ -11,8 +11,9 @@ mod pictures;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::sync::LazyLock;
 
-use glam::{Affine2, Mat4, Vec2, Vec3};
+use glam::{Affine2, Mat4, Vec2, Vec3, Vec4};
 
 use self::laying::Laying;
 use crate::changes::{Look, Looks, Piece, Share, TextureFile, Tint, Worn};
@@ -42,6 +43,8 @@ const UV_SETS: usize = 2;
 pub struct Seen {
     /// Without what is hidden, nor what nothing wears.
     pub model: Model,
+    /// The part that each one of the model became. None for one that is not there any more.
+    pub became: Vec<Option<usize>>,
     /// What it does not hold as it is seen, one sentence each. What
     /// [`glb::write`](crate::glb::write) cannot hold comes after.
     pub lost: Vec<String>,
@@ -62,7 +65,7 @@ pub fn as_seen(
     let meshes: Vec<Option<usize>> = (0..model.parts.len())
         .map(|part| making.mesh(part))
         .collect::<Result<_, _>>()?;
-    let parts = parts(model, looks, &meshes);
+    let (parts, became) = parts(model, looks, &meshes);
     making.say_layers();
     let (materials, ranks) = making.named();
     let mut seen = Model {
@@ -87,6 +90,7 @@ pub fn as_seen(
     }
     Ok(Seen {
         model: seen,
+        became,
         lost: making.lost,
     })
 }
@@ -104,8 +108,13 @@ fn maps_mut(material: &mut Material) -> [&mut Option<Map>; 7] {
 }
 
 /// The tree, without what shows nothing any more. A part that showed nothing before and held nothing
-/// is a point to put something at: it goes away only with what holds it.
-fn parts(model: &Model, looks: &Looks, meshes: &[Option<usize>]) -> Vec<Part> {
+/// is a point to put something at: it goes away only with what holds it. With it, what each part
+/// became.
+fn parts(
+    model: &Model,
+    looks: &Looks,
+    meshes: &[Option<usize>],
+) -> (Vec<Part>, Vec<Option<usize>>) {
     let mut is_there: Vec<bool> = meshes.iter().map(Option::is_some).collect();
     let mut holds = vec![false; model.parts.len()];
     for (index, part) in model.parts.iter().enumerate().rev() {
@@ -135,7 +144,7 @@ fn parts(model: &Model, looks: &Looks, meshes: &[Option<usize>]) -> Vec<Part> {
             ..part.clone()
         });
     }
-    parts
+    (parts, places)
 }
 
 /// Where the pictures of a material are read on a surface.
@@ -178,6 +187,8 @@ impl Place {
 struct Dress {
     /// None for the surfaces without a material.
     of: Option<usize>,
+    /// Whether it is under the colours of corners in place of a material.
+    is_bare: bool,
     texture: Option<Worn>,
     /// Whether the coordinates of the texture are its own, and not those of the model.
     is_laid: bool,
@@ -227,6 +238,8 @@ struct Outfit {
     material: Option<usize>,
     /// The set of coordinates of its texture, when it wears one, and how that one lies.
     laid: Option<(usize, Laying)>,
+    /// Whether another colour takes the place of the one of its material, and of those of its corners.
+    is_recoloured: bool,
 }
 
 /// The pictures of a texture that is worn, each with its channel.
@@ -342,6 +355,9 @@ impl<'a> Making<'a> {
                     made
                 }
             };
+            if outfit.is_recoloured {
+                whiten(&mut made.colours);
+            }
             made.material = outfit.material;
             surfaces.push(made);
         }
@@ -364,7 +380,10 @@ impl<'a> Making<'a> {
     /// set of coordinates.
     fn take(&mut self, surface: &Surface) -> Result<(), WriteError> {
         let sets = surface.uv_sets.len() + UV_SETS;
-        let vertex = size_of::<Vec3>() * 2 + size_of::<[f32; 4]>() + size_of::<Vec2>() * sets;
+        let mut vertex = size_of::<Vec3>() * 2 + size_of::<[f32; 4]>() + size_of::<Vec2>() * sets;
+        if !surface.colours.is_empty() {
+            vertex += size_of::<Vec4>();
+        }
         let corners = surface.triangles.len() * 3;
         let vertices = corners.max(surface.positions.len());
         let bytes = vertices as u64 * vertex as u64 + corners as u64 * 4;
@@ -377,15 +396,24 @@ impl<'a> Making<'a> {
 
     fn outfit(&mut self, part: usize, index: usize, surface: &Surface, look: &Look) -> Outfit {
         let of = surface.material;
-        let own = material_of(self.model, of);
+        let is_bare = of.is_none() && !surface.colours.is_empty();
+        let own: &Material = if is_bare {
+            &UNDER_COLOURS
+        } else {
+            material_of(self.model, of)
+        };
         let cloths = look.texture.as_ref();
         let cloths = cloths.and_then(|worn| self.cloths(worn, own.transmission > 0.0));
+        let has_colour = |cloths: &Cloths| cloths.iter().any(|(role, ..)| *role == Role::Colour);
+        let is_recoloured = !surface.colours.is_empty()
+            && (look.tint.is_some() || cloths.as_ref().is_some_and(has_colour));
         let world = &self.model.parts[part].world;
         let laid = cloths
             .is_some()
             .then(|| self.laid(surface, look, own, world));
         let dress = Dress {
             of,
+            is_bare,
             texture: look.texture.clone().filter(|_| cloths.is_some()),
             is_laid: laid.is_some_and(|laying| laying != Laying::AsTheyAre),
             tint: look.tint,
@@ -399,6 +427,7 @@ impl<'a> Making<'a> {
                 surface: index,
                 material: None,
                 laid: None,
+                is_recoloured,
             };
         }
         let (material, slot) = match self.dressed.get(&dress) {
@@ -418,6 +447,7 @@ impl<'a> Making<'a> {
             surface: index,
             material: Some(material),
             laid: laid.map(|laying| (slot, laying)),
+            is_recoloured,
         }
     }
 
@@ -857,9 +887,22 @@ impl<'a> Making<'a> {
     }
 }
 
+/// Leaves only the opacity of the colours of corners, and nothing when they have none.
+fn whiten(colours: &mut Vec<Vec4>) {
+    for colour in colours.iter_mut() {
+        *colour = Vec3::ONE.extend(colour.w);
+    }
+    if colours.iter().all(|colour| colour.w == 1.0) {
+        *colours = Vec::new();
+    }
+}
+
+/// See [`Material::under_colours`].
+static UNDER_COLOURS: LazyLock<Material> = LazyLock::new(Material::under_colours);
+
 /// The material of a surface, which is the neutral one when it has none.
 pub(crate) fn material_of(model: &Model, material: Option<usize>) -> &Material {
-    static NEUTRAL: std::sync::LazyLock<Material> = std::sync::LazyLock::new(Material::default);
+    static NEUTRAL: LazyLock<Material> = LazyLock::new(Material::default);
     material.map_or(&NEUTRAL, |at| &model.materials[at])
 }
 

@@ -5,7 +5,7 @@ mod version;
 
 use std::cmp::Reverse;
 use std::fs::{self, File};
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use kassets_core::settings::{Channel, Settings};
 use serde::{Deserialize, Serialize};
 
-use crate::output::{self, Code, Failure, shown};
+use crate::output::{self, Code, Failure, message_line, shown};
 use version::{Version, choose};
 
 const REPOSITORY: &str = "Krinest/kassets";
@@ -80,20 +80,10 @@ struct Release {
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let env = |name| std::env::var_os(name);
-    let mut ask = |question: &str| {
-        eprint!("{question} [y/N] ");
-        let mut answer = String::new();
-        let read = io::stderr()
-            .flush()
-            .and_then(|()| io::stdin().read_line(&mut answer));
-        read.is_ok() && matches!(answer.trim(), "y" | "Y" | "yes")
-    };
+    let mut ask = output::ask;
     let attended = !json && io::stdin().is_terminal() && io::stderr().is_terminal();
     let world = World {
-        installed: installed(
-            option_env!("KASSETS_VERSION"),
-            option_env!("KASSETS_CHANNEL"),
-        ),
+        installed: this_build(),
         curl: "curl".into(),
         settings: Settings::path(env("XDG_CONFIG_HOME").as_deref(), env("HOME").as_deref()),
         confirm: attended.then_some(&mut ask as &mut dyn FnMut(&str) -> bool),
@@ -104,6 +94,18 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     } else {
         output::print(&text(&done, options), Code::Done)
     })
+}
+
+fn this_build() -> Option<Installed> {
+    installed(
+        option_env!("KASSETS_VERSION"),
+        option_env!("KASSETS_CHANNEL"),
+    )
+}
+
+/// Whether this build is one that an update replaces.
+pub fn is_published() -> bool {
+    this_build().is_some()
 }
 
 /// A build of `try`, or of a developer, is not one that was published.
@@ -200,6 +202,8 @@ fn update(options: &Options, world: World) -> Result<Update, Failure> {
         install(&world.curl, &installed.file, target)?;
         done.action = Action::Installed;
     }
+    // By the current version too: the one that installed it may not know of the entry.
+    write_entry(&installed.file);
 
     if let Some(chosen) = options.channel {
         let not_kept = |path: Option<&Path>, why: &str| {
@@ -454,6 +458,22 @@ fn install(curl: &Path, file: &Path, version: Version) -> Result<(), Failure> {
         .and_then(|new| new.sync_all())
         .and_then(|()| fs::rename(&new, &file))
         .map_err(|error| unwritable(&file, error))
+}
+
+/// The version that is there writes its own entry in the menu. An older one refuses the option, as a
+/// wrong command: it has none.
+fn write_entry(program: &Path) {
+    let output = Command::new(program)
+        .args(["update", "--desktop-entry"])
+        .output();
+    let why = match output {
+        Ok(output) if output.status.success() => return,
+        Ok(output) if output.status.code() == Some(Code::Usage as i32) => return,
+        Ok(output) => String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+        Err(error) => error.to_string(),
+    };
+    let what = format!("Kassets is not written in the menu of the desktop: {why}");
+    message_line("warning", None, None, &what);
 }
 
 fn tool(folder: &Path, name: &str, args: &[&str]) -> Result<Output, Failure> {

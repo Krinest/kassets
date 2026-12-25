@@ -25,7 +25,7 @@ scale = 1.2
 
 | Key | Value |
 |---|---|
-| `version` | `1`. Without it, the first one. A reference of a later version is said, and never written over |
+| `version` | `1`. Without it, the first one. It is raised when one of the values below changes its meaning, and only then. A reference of a later version is said, and never written over |
 | `name` | Any text of 1 to 120 characters on one line. Two references of a model do not have the same one, whatever the case and the accents |
 | `model` | The path of the model, or of the script that makes it, from the root of the project |
 | `picture` | The picture, which is beside the file and has its name but for the end: `.png`, `.jpg`, `.jpeg` or `.webp` |
