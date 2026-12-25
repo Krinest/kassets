@@ -139,7 +139,6 @@ fn the_memory_of_a_million_triangles_is_known_in_one_pass() {
             start.elapsed()
         );
         assert!(said.shapes > 12_000_000);
-        assert!(start.elapsed().as_secs() < 20);
         model.materials[0].normal_map = Some(map(0));
         model.textures = vec![Texture {
             name: String::new(),

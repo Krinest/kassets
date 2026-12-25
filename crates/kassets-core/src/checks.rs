@@ -33,9 +33,7 @@ pub(crate) fn of(model: &Model, size: Option<Size>, parts: &[PartFacts]) -> Vec<
         }
     }
     without_uvs(model, &mut findings);
-    if model.meshes.len() == usize::MAX {
-        inside_out(model, parts, &mut findings);
-    }
+    inside_out(model, parts, &mut findings);
     findings.into_vec()
 }
 

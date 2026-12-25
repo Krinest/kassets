@@ -1,6 +1,7 @@
 chair.glb
 size       68.4 cm × 67.1 cm × 1.057 m (width × depth × height)
 triangles  29096
+memory     8.4 MB on the card: shapes 1.0 MB, textures 7.3 MB
 
 parts (12)
   part               triangles  materials
