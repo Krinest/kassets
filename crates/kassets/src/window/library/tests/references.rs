@@ -404,14 +404,15 @@ fn the_window_and_the_command_draw_the_same(cx: &mut TestAppContext) {
     let apart = difference(&command, &seen);
     assert!(apart < 0.001, "{apart}");
 
-    // Beside it, each has its half.
+    // Beside it, each has its half, which is narrower than the view is high: the picture is less high.
     bench.looks_by(beside);
     let seen = bench.screen.picture();
     let half = seen.width / 2;
     let ([left, top], picture, opacity) = bench.laid();
-    assert_eq!((opacity, top), (1.0, 0));
+    assert_eq!(opacity, 1.0);
+    assert!(top.abs_diff((seen.height - picture.height) / 2) <= 1);
     assert!(left.abs_diff(half + (half - picture.width) / 2) <= 1);
-    let command = written(&bench, &folder, beside, [half, seen.height]);
+    let command = written(&bench, &folder, beside, [half, picture.height]);
     assert_eq!(
         (command.width, command.height),
         (half + picture.width, picture.height)
@@ -431,6 +432,9 @@ fn the_window_and_the_command_draw_the_same(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_window_that_loses_the_keyboard_lets_the_picture_go(cx: &mut TestAppContext) {
     let (mut bench, _, file) = chair_with(&[], cx);
+    // One that never had the keyboard does not lose it.
+    bench.cx.update(|window, _| window.activate_window());
+    bench.settle();
     bench.drops(&file);
     bench.enters();
     // Beside, there is nothing to move.
