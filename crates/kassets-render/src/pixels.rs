@@ -1,6 +1,7 @@
 //! The pictures of a model: from the bytes of a file to pixels and their smaller levels.
 
-use std::io::Cursor;
+use std::io::{self, BufRead, Cursor, Read, Seek, SeekFrom};
+use std::panic::AssertUnwindSafe;
 
 use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
 
@@ -9,7 +10,7 @@ use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
 const LONGEST: u32 = 65_536;
 
 /// What the pixels of a picture stand for, which decides how several of them become one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Kind {
     /// Numbers.
     Plain,
@@ -29,6 +30,7 @@ pub struct Pixels {
 }
 
 /// A picture whose size is known and not its pixels.
+#[derive(Clone, Copy)]
 pub struct Header {
     format: ImageFormat,
     pub width: u32,
@@ -38,8 +40,13 @@ pub struct Header {
 impl Header {
     /// The bytes of the picture once decoded, for one kind, its levels included.
     pub fn memory(&self) -> u64 {
-        (u64::from(self.width) * u64::from(self.height)).saturating_mul(6)
+        memory((self.width, self.height))
     }
+}
+
+/// The same for a picture of this size.
+pub fn memory((width, height): (u32, u32)) -> u64 {
+    (u64::from(width) * u64::from(height)).saturating_mul(6)
 }
 
 /// Reads the size of a PNG, a JPEG or a TGA. A TGA is only known by its name.
@@ -77,16 +84,73 @@ pub fn header(bytes: &[u8], named_tga: bool) -> Result<Header, String> {
 
 /// Decodes a picture, 4 bytes a pixel.
 pub fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
+    decode_while(bytes, header, &|| true)
+}
+
+/// The same, given up with an error once it is not wanted any more: half way for a PNG or a TGA, and
+/// not for a JPEG, whose decoder takes the whole file first.
+pub fn decode_while(
+    bytes: &[u8],
+    header: &Header,
+    still_wanted: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, String> {
     let decode = || -> Result<DynamicImage, ImageError> {
-        let mut decoder =
-            ImageReader::with_format(Cursor::new(bytes), header.format).into_decoder()?;
+        let bytes = Wanted {
+            bytes: Cursor::new(bytes),
+            still_wanted,
+        };
+        let mut decoder = ImageReader::with_format(bytes, header.format).into_decoder()?;
         // The size was accepted: what the decoder needs besides stays in proportion.
         let mut limits = image::Limits::no_limits();
         limits.max_alloc = Some(decoder.total_bytes().saturating_mul(2) + (64 << 20));
         decoder.set_limits(limits)?;
         DynamicImage::from_decoder(decoder)
     };
-    Ok(guarded(decode)?.into_rgba8().into_raw())
+    // What it holds is only read.
+    let decoded = guarded(AssertUnwindSafe(decode))?;
+    Ok(decoded.into_rgba8().into_raw())
+}
+
+/// The bytes of a file, given a few at a time for as long as they are wanted.
+struct Wanted<'a> {
+    bytes: Cursor<&'a [u8]>,
+    still_wanted: &'a dyn Fn() -> bool,
+}
+
+impl Wanted<'_> {
+    /// The most that is given at once.
+    const SOME: usize = 64 << 10;
+
+    fn check(&self) -> io::Result<()> {
+        let no_more = || io::Error::other("it is not wanted any more");
+        (self.still_wanted)().then_some(()).ok_or_else(no_more)
+    }
+}
+
+impl BufRead for Wanted<'_> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        self.check()?;
+        let left = self.bytes.fill_buf()?;
+        Ok(&left[..left.len().min(Self::SOME)])
+    }
+
+    fn consume(&mut self, count: usize) {
+        self.bytes.consume(count);
+    }
+}
+
+impl Read for Wanted<'_> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        self.check()?;
+        let some = into.len().min(Self::SOME);
+        self.bytes.read(&mut into[..some])
+    }
+}
+
+impl Seek for Wanted<'_> {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.bytes.seek(to)
+    }
 }
 
 /// A decoder that fails on a hostile file takes the picture with it, not the window.
@@ -106,20 +170,48 @@ fn reason(error: &ImageError) -> String {
 
 impl Pixels {
     pub fn new(width: u32, height: u32, rgba: Vec<u8>, kind: Kind) -> Self {
+        let made = Self::made_while(width, height, rgba, kind, &|| true);
+        made.expect("it is always wanted")
+    }
+
+    /// The same, or None once it is not wanted any more.
+    pub fn made_while(
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        kind: Kind,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<Self> {
         let mut levels = vec![rgba];
         let (mut w, mut h) = (width as usize, height as usize);
         while w > 1 || h > 1 {
+            if !still_wanted() {
+                return None;
+            }
             let largest = &levels[levels.len() - 1];
             let next = half(largest, w, h, kind);
             levels.push(next);
             (w, h) = ((w / 2).max(1), (h / 2).max(1));
         }
-        Self {
+        Some(Self {
             width,
             height,
             kind,
             levels,
+        })
+    }
+
+    /// For numbers kept in a texture of colours: the card gives them back as they are here.
+    pub fn into_colors(mut self) -> Self {
+        let codes: [u8; 256] =
+            std::array::from_fn(|byte| (to_srgb(byte as f32 / 255.0) * 255.0).round() as u8);
+        for level in &mut self.levels {
+            for [numbers @ .., _] in level.as_chunks_mut::<4>().0 {
+                *numbers = numbers.map(|byte| codes[usize::from(byte)]);
+            }
         }
+        self.kind = Kind::Color;
+        self
     }
 
     /// A picture of one colour.
@@ -145,9 +237,96 @@ impl Pixels {
         (0..self.levels.len()).find(fits).unwrap_or(0)
     }
 
+    /// Without the levels that have a longer side than this.
+    pub fn no_longer_than(mut self, longest: u32) -> Self {
+        let first = self.first_level(longest);
+        (self.width, self.height) = self.size(first);
+        self.levels.drain(..first);
+        self
+    }
+
+    /// How light its colours are on the average, from 0 to 1 and as light. What is not there does not
+    /// count. It is told from a small level, whose pixels are means already.
+    pub fn lightness(&self) -> f32 {
+        const SIDE: u32 = 64;
+        let light = to_light();
+        let (mut sum, mut seen) = (0.0, 0.0);
+        for [r, g, b, alpha] in self.levels[self.first_level(SIDE)].as_chunks::<4>().0 {
+            let [r, g, b] = [r, g, b].map(|byte| light[usize::from(*byte)]);
+            let there = match self.kind {
+                Kind::ColorAndOpacity => f32::from(*alpha),
+                Kind::Plain | Kind::Color => 1.0,
+            };
+            // The same as in `material.wgsl`.
+            sum += (r * 0.2126 + g * 0.7152 + b * 0.0722) * there;
+            seen += there;
+        }
+        if seen > 0.0 { sum / seen } else { 0.0 }
+    }
+
     pub fn size(&self, level: usize) -> (u32, u32) {
         ((self.width >> level).max(1), (self.height >> level).max(1))
     }
+}
+
+/// The first of the smaller levels of a picture whose sides are no longer than this, or the picture
+/// itself, with its size. Only the two that are worked on are held. None once it is not wanted any
+/// more.
+pub fn reduced(
+    (mut width, mut height): (u32, u32),
+    mut rgba: Vec<u8>,
+    kind: Kind,
+    longest: u32,
+    still_wanted: &dyn Fn() -> bool,
+) -> Option<((u32, u32), Vec<u8>)> {
+    while width.max(height) > longest.max(1) {
+        if !still_wanted() {
+            return None;
+        }
+        rgba = half(&rgba, width as usize, height as usize, kind);
+        (width, height) = ((width / 2).max(1), (height / 2).max(1));
+    }
+    Some(((width, height), rgba))
+}
+
+/// A picture with more pixels, mixed from those of a smaller one that goes on past its sides. None
+/// once it is not wanted any more.
+pub fn enlarged(
+    rgba: &[u8],
+    (width, height): (u32, u32),
+    (wide, high): (u32, u32),
+    still_wanted: &dyn Fn() -> bool,
+) -> Option<Vec<u8>> {
+    // For each new pixel of a line, the two that are mixed and how much of the second there is.
+    let places = |from: u32, to: u32| -> Vec<(usize, usize, f32)> {
+        let place = |at: u32| {
+            let at = (at as f32 + 0.5) * from as f32 / to as f32 - 0.5;
+            let low = at.floor();
+            let index = |at: f32| (at as i64).rem_euclid(i64::from(from)) as usize;
+            (index(low), index(low + 1.0), at - low)
+        };
+        (0..to).map(place).collect()
+    };
+    let columns = places(width, wide);
+    let mut large = Vec::with_capacity(wide as usize * high as usize * 4);
+    for (above, below, down) in places(height, high) {
+        if !still_wanted() {
+            return None;
+        }
+        let row = |y: usize| &rgba[y * width as usize * 4..][..width as usize * 4];
+        let (above, below) = (row(above), row(below));
+        for &(left, right, along) in &columns {
+            for channel in 0..4 {
+                let mix = |row: &[u8]| {
+                    let [a, b] = [left, right].map(|x| f32::from(row[x * 4 + channel]));
+                    a + (b - a) * along
+                };
+                let (a, b) = (mix(above), mix(below));
+                large.push((a + (b - a) * down).round() as u8);
+            }
+        }
+    }
+    Some(large)
 }
 
 /// The next level: each pixel is what it covers of the one before, whatever its size.
@@ -276,6 +455,27 @@ mod tests {
     }
 
     #[test]
+    fn the_lightness_of_a_picture_is_the_mean_of_its_light() {
+        let near = |pixels: &Pixels, wanted: f32| {
+            let lightness = pixels.lightness();
+            assert!(
+                (lightness - wanted).abs() < 0.004,
+                "{lightness}, not {wanted}"
+            );
+        };
+        let half = vec![0, 0, 0, 255, 255, 255, 255, 255];
+        near(&Pixels::new(2, 1, half, Kind::Color), 0.5);
+        // Told from a smaller level, and as light: a grey of 128 is far from a half.
+        let grey = vec![128; 256 * 128 * 4];
+        near(&Pixels::new(256, 128, grey, Kind::Color), 0.2159);
+        let hole = vec![255, 255, 255, 255, 0, 0, 0, 0];
+        near(&Pixels::new(2, 1, hole.clone(), Kind::ColorAndOpacity), 1.0);
+        near(&Pixels::new(2, 1, hole, Kind::Color), 0.5);
+        let nothing = Pixels::new(1, 1, vec![255, 255, 255, 0], Kind::ColorAndOpacity);
+        near(&nothing, 0.0);
+    }
+
+    #[test]
     fn what_is_not_there_does_not_colour_the_edges() {
         let rgba = vec![200, 30, 30, 255, 0, 0, 0, 0];
         let mixed = Pixels::new(2, 1, rgba, Kind::ColorAndOpacity);
@@ -289,6 +489,49 @@ mod tests {
         assert_eq!(pixels.first_level(63), 1);
         assert_eq!(pixels.first_level(10), 3);
         assert_eq!(pixels.size(3), (8, 2));
+
+        let smaller = pixels.clone().no_longer_than(10);
+        assert_eq!((smaller.width, smaller.height), (8, 2));
+        assert_eq!(smaller.levels, pixels.levels[3..]);
+        assert_eq!(smaller.no_longer_than(64).levels, pixels.levels[3..]);
+    }
+
+    #[test]
+    fn a_picture_made_smaller_is_one_of_its_levels() {
+        let rgba: Vec<u8> = (0..40 * 12 * 4).map(|at| (at * 7) as u8).collect();
+        let pixels = Pixels::new(40, 12, rgba.clone(), Kind::Color);
+        for (longest, level) in [(40, 0), (39, 1), (10, 2), (3, 4)] {
+            let (size, made) =
+                reduced((40, 12), rgba.clone(), Kind::Color, longest, &|| true).unwrap();
+            assert_eq!(size, pixels.size(level));
+            assert_eq!(made, pixels.levels[level]);
+        }
+        assert!(reduced((40, 12), rgba, Kind::Color, 10, &|| false).is_none());
+    }
+
+    #[test]
+    fn a_picture_made_larger_goes_on_past_its_sides() {
+        let grey = |value: u8| [value, value, value, 255];
+        let small = [grey(0), grey(200)].concat();
+        let large = enlarged(&small, (2, 1), (4, 2), &|| true).unwrap();
+        // The first pixel is mixed with the last one.
+        let row = [grey(50), grey(50), grey(150), grey(150)].concat();
+        assert_eq!(large, [row.clone(), row].concat());
+        assert_eq!(enlarged(&small, (2, 1), (2, 1), &|| true).unwrap(), small);
+        assert!(enlarged(&small, (2, 1), (4, 2), &|| false).is_none());
+    }
+
+    #[test]
+    fn numbers_come_back_from_a_texture_of_colours() {
+        let numbers: Vec<u8> = (0..=255).flat_map(|n| [n, n, n, n]).collect();
+        let kept = Pixels::new(256, 1, numbers, Kind::Plain).into_colors();
+        let light = to_light();
+        for (number, pixel) in kept.levels[0].as_chunks::<4>().0.iter().enumerate() {
+            let read = light[usize::from(pixel[0])] * 255.0;
+            // A little coarser than a byte.
+            assert!((read - number as f32).abs() < 1.2, "{number}: {read}");
+            assert_eq!(usize::from(pixel[3]), number);
+        }
     }
 
     #[test]

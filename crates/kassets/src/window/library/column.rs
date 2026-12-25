@@ -1,0 +1,793 @@
+//! The column at the left of the list: every model, the favourites, the categories with their counts,
+//! and what has no shape. One of them is chosen, and the list is about it. The categories are changed
+//! here: they take the models that are dropped on them, go one into another, and are renamed in
+//! place. What they are is said by [`Shelf`](super::shelf::Shelf), and every change goes through
+//! `filing`.
+
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use gpui_design_system::motion::{HOVER, PANEL};
+use gpui_design_system::theme::radius;
+use gpui_design_system::{
+    Carry, CarryPlace, Icon, KeyList, Listing, Menu, Placement, Rename, TreeRow, Type, carrying,
+    changed, fade, icon, meta, palette, presence, pressable, tipped,
+};
+use gpui_kit::{
+    AnyElement, App, AppContext, Context, ElementId, Entity, FocusHandle, FontWeight,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Point, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point, px,
+};
+use kassets_core::Folder;
+
+use super::filing::What;
+use super::{Library, Page, text};
+use crate::output::shown;
+use crate::window::rows::{Part, Rows};
+
+/// Of the head of the column, and of the one of the list beside it.
+pub const HEAD: f32 = 46.0;
+/// On each side of the rows, and between those of several kinds.
+const SIDE: f32 = 8.0;
+const GAP: f32 = 12.0;
+/// The place where a new category is made.
+const PLACE: f32 = 36.0;
+
+const NEW: &str = "New category";
+const FAVOURITES: &str = "Favourites";
+const ANIMATIONS: &str = "Animations";
+
+/// What can be chosen in the column. Those that are no categories have their own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Entry {
+    #[default]
+    All,
+    Favourites,
+    /// By its id, which it keeps under another name.
+    Category(usize),
+    /// The files without a shape. Nothing is dropped there.
+    Animations,
+}
+
+/// Models that are carried, by their numbers.
+#[derive(Clone)]
+pub struct Models(pub Rc<[usize]>);
+
+/// A category that is carried, by its id.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Held(usize);
+
+/// The name that is being typed.
+enum Naming {
+    Category(usize),
+    /// The category is only made once it has its name: it is one change with what goes in it.
+    New {
+        models: Rc<[usize]>,
+        name: String,
+    },
+}
+
+/// A row of the column.
+#[derive(Clone)]
+struct Line {
+    /// None for the room between two kinds.
+    entry: Option<Entry>,
+    name: SharedString,
+    count: usize,
+}
+
+pub struct Column {
+    pub(super) focus: FocusHandle,
+    scroll: ScrollHandle,
+    chosen: Entry,
+    /// The category to choose once they are known.
+    awaited: Option<String>,
+    naming: Option<Naming>,
+    lines: Listing<Line>,
+    /// The one that was opened last: what it offers is of one category.
+    menu: Option<Entity<Menu>>,
+    /// How far the list was scrolled in each.
+    left: HashMap<Entry, f32>,
+    /// The height there is for the rows.
+    room: Rc<Cell<f32>>,
+}
+
+impl Column {
+    pub fn new(cx: &App) -> Self {
+        Self {
+            focus: cx.focus_handle().tab_stop(true),
+            scroll: ScrollHandle::new(),
+            chosen: Entry::All,
+            awaited: None,
+            naming: None,
+            lines: Listing::default().at_rest(),
+            menu: None,
+            left: HashMap::new(),
+            room: Rc::default(),
+        }
+    }
+
+    /// Another folder is opened.
+    pub fn leave(&mut self) {
+        self.chosen = Entry::All;
+        self.awaited = None;
+        self.naming = None;
+        self.left.clear();
+    }
+
+    /// Whether a name is being typed in it.
+    pub fn is_naming(&self) -> bool {
+        self.naming.is_some()
+    }
+}
+
+/// Whether the models of a list are all in it still, in the same order.
+fn is_kept(before: &[usize], after: &[usize]) -> bool {
+    let mut after = after.iter();
+    before.iter().all(|one| after.any(|it| it == one))
+}
+
+impl Library {
+    /// The name of the category the list is about, or that it will be about once they are known.
+    /// None for every model.
+    pub fn chosen_category(&self) -> Option<&str> {
+        match self.column.chosen {
+            Entry::Category(id) => self.filing.shelf.get(id).map(|kind| kind.name.as_str()),
+            Entry::All | Entry::Favourites | Entry::Animations => self.column.awaited.as_deref(),
+        }
+    }
+
+    /// Shows the category of this name, or every model when there is none. It waits for the
+    /// categories when they are not known yet.
+    pub fn choose_category(&mut self, name: Option<String>, cx: &mut Context<Self>) {
+        let kind = name
+            .as_deref()
+            .and_then(|name| self.filing.shelf.named(name));
+        let entry = kind.map_or(Entry::All, |kind| Entry::Category(kind.id));
+        self.look_in(entry, cx);
+        self.column.awaited = name.filter(|_| !self.filing.is_known());
+    }
+
+    /// What the list is about, but for every model.
+    pub(super) fn chosen_name(&self) -> Option<&str> {
+        match self.column.chosen {
+            Entry::Favourites => Some(FAVOURITES),
+            Entry::Animations => Some(ANIMATIONS),
+            _ => self.chosen_category(),
+        }
+    }
+
+    /// The list is about this now. It comes back where it was left.
+    fn look_in(&mut self, entry: Entry, cx: &mut Context<Self>) {
+        self.column.awaited = None;
+        if self.column.chosen == entry {
+            return;
+        }
+        // The list does not go back to where it was.
+        self.back.first = None;
+        let was = self.column.chosen;
+        self.column.chosen = entry;
+        let is_searched = self.rows.query().is_some();
+        if !is_searched {
+            self.column.left.insert(was, self.list.scrolled());
+        }
+        let part = self.part();
+        self.relist(cx, |rows| rows.look_at(part));
+        self.list.back_to_the_top();
+        if let Some(left) = self.column.left.get(&entry).filter(|_| !is_searched) {
+            self.list.scroll_to(*left);
+        }
+    }
+
+    pub(super) fn column_entry(&self) -> Entry {
+        self.column.chosen
+    }
+
+    fn part(&self) -> Part {
+        match self.column.chosen {
+            Entry::All => Part::Models,
+            Entry::Favourites => Part::Favourites,
+            Entry::Animations => Part::Shapeless,
+            Entry::Category(id) => match self.filing.shelf.index_of(id) {
+                Some(at) => Part::Category(at),
+                None => Part::Models,
+            },
+        }
+    }
+
+    /// Changes what is in the list. The picture only follows when the model it is of was chosen with
+    /// others that are still there.
+    pub(super) fn relist(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Rows)) {
+        let before = self.rows.chosen().cloned();
+        change(&mut self.rows);
+        if self.tabs.is_library() && self.rows.chosen() != before.as_ref() {
+            self.show_chosen(cx);
+        }
+        self.say_count(cx);
+        cx.notify();
+    }
+
+    /// The categories are others, or have other models.
+    pub(super) fn reshelved(&mut self, cx: &mut Context<Self>) {
+        let shelf = &self.filing.shelf;
+        if self.filing.is_known()
+            && let Some(name) = self.column.awaited.take()
+            && let Some(kind) = shelf.named(&name)
+        {
+            self.column.chosen = Entry::Category(kind.id);
+        }
+        let mut is_gone = false;
+        if let Entry::Category(id) = self.column.chosen {
+            is_gone = shelf.get(id).is_none();
+        }
+        if is_gone {
+            self.column.chosen = Entry::All;
+        }
+        let (of, kinds, part) = (shelf.of().to_vec(), shelf.list().len(), self.part());
+        let (order, is_first) = (self.rows.order(), self.rows.counts().categories.is_empty());
+        self.relist(cx, |rows| rows.file(&of, kinds, part));
+        if is_gone {
+            self.list.back_to_the_top();
+        } else if !is_first && !is_kept(&order, &self.rows.order()) {
+            // A model that goes elsewhere does not take the list with it. When others only come
+            // between, what is looked at stays in its place.
+            self.list.stay();
+        }
+    }
+
+    /// Some files are seen to have no shape: they are not with the models.
+    pub(super) fn sort_shapes(&mut self, cx: &mut Context<Self>) {
+        let shapeless = self.pictures.as_mut().and_then(|it| it.shapeless());
+        if let Some(paths) = shapeless {
+            self.relist(cx, |rows| rows.set_shapeless(&paths));
+            if self.column.chosen == Entry::Animations && self.rows.counts().shapeless == 0 {
+                self.look_in(Entry::All, cx);
+            }
+        }
+    }
+
+    /// These models, by their numbers, become favourites or no longer are, but for those that left the
+    /// folder. It is shown and written at once.
+    pub(super) fn favour(
+        &mut self,
+        models: Vec<usize>,
+        are_favourites: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let models = self.rows.there(models);
+        if models.is_empty() {
+            return;
+        }
+        let rows = models
+            .iter()
+            .filter_map(|model| self.rows.of_number(*model));
+        let paths: Vec<PathBuf> = rows.map(|row| row.place.path.clone()).collect();
+        self.keep_favourites(&paths, are_favourites, cx);
+        self.relist(cx, |rows| rows.favour(&models, are_favourites));
+        if self.column.chosen == Entry::Favourites {
+            // Those that leave the list do not take it with them.
+            self.list.stay();
+        }
+        self.leave_no_favourite(cx);
+    }
+
+    /// The list is about every model once there is no favourite any more.
+    pub(super) fn leave_no_favourite(&mut self, cx: &mut Context<Self>) {
+        if self.column.chosen == Entry::Favourites && !self.rows.has_favourite() {
+            self.look_in(Entry::All, cx);
+        }
+    }
+
+    /// Whether these models are all in this category already.
+    fn is_all_in(&self, models: &Models, id: usize) -> bool {
+        let shelf = &self.filing.shelf;
+        let at = shelf.index_of(id);
+        let mut models = models.0.iter();
+        models.all(|model| shelf.of().get(*model).copied().flatten() == at)
+    }
+
+    /// Gives a category another name. One that is taken merges it into the one that has it.
+    fn rename(&mut self, id: usize, to: &str, cx: &mut Context<Self>) {
+        let to = to.split_whitespace().collect::<Vec<_>>().join(" ");
+        let shelf = &self.filing.shelf;
+        let Some(from) = shelf.get(id).map(|kind| kind.name.clone()) else {
+            return;
+        };
+        if to.is_empty() || to == from {
+            return;
+        }
+        if let Some(there) = shelf.named(&to)
+            && self.column.chosen == Entry::Category(id)
+        {
+            self.column.chosen = Entry::Category(there.id);
+        }
+        self.ask_for(What::Rename { from, to }, cx);
+    }
+
+    /// The name of a category becomes a field, or no longer is one.
+    fn name(&mut self, id: usize, is_typed: bool, cx: &mut Context<Self>) {
+        if is_typed {
+            self.column.naming = Some(Naming::Category(id));
+        } else if matches!(self.column.naming, Some(Naming::Category(named)) if named == id) {
+            self.column.naming = None;
+        }
+        cx.notify();
+    }
+
+    /// A new category for these models: its name is typed first.
+    fn name_new(&mut self, models: &Models, cx: &mut Context<Self>) {
+        let models = self.rows.there(models.0.to_vec());
+        if models.is_empty() {
+            return;
+        }
+        self.column.naming = Some(Naming::New {
+            models: models.into(),
+            name: self.filing.shelf.free(NEW),
+        });
+        cx.notify();
+    }
+
+    /// The field of the new category is left: its models go there, unless it was given up.
+    fn made_new(&mut self, cx: &mut Context<Self>) {
+        if let Some(Naming::New { models, name }) =
+            (self.column.naming).take_if(|naming| matches!(naming, Naming::New { .. }))
+        {
+            self.file(models.to_vec(), name, cx);
+        }
+        cx.notify();
+    }
+
+    /// A key while the column has the keyboard. Whether it was for it: its list has already taken the
+    /// arrows and F2.
+    pub(super) fn column_key(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.column.focus.is_focused(window) {
+            return false;
+        }
+        let pressed = &event.keystroke;
+        let held = pressed.modifiers;
+        if held.control || held.alt || held.platform {
+            return false;
+        }
+        match pressed.key.as_str() {
+            "escape" if self.column.chosen != Entry::All => self.look_in(Entry::All, cx),
+            "enter" | "escape" => window.focus(&self.list.focus, cx),
+            "menu" => self.open_menu_of_chosen(window, cx),
+            "f10" if held.shift => self.open_menu_of_chosen(window, cx),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Under the row of the chosen category.
+    fn open_menu_of_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Entry::Category(id) = self.column.chosen else {
+            return;
+        };
+        let is_it = |entry| entry == Some(self.column.chosen);
+        let lines = &self.column.lines;
+        let at = lines.rows().position(|line| is_it(line.value.entry));
+        let scroll = &self.column.scroll;
+        if let Some(row) = at.and_then(|at| scroll.bounds_for_item(at)) {
+            let under = row.bottom() + scroll.offset().y;
+            self.open_menu(id, point(row.left(), under), window, cx);
+        }
+    }
+
+    fn open_menu(
+        &mut self,
+        id: usize,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(name) = self.filing.shelf.get(id).map(|kind| kind.name.clone()) else {
+            return;
+        };
+        let is_changed = self.filing.is_changed(&name);
+        let (naming, resetting) = (cx.weak_entity(), cx.weak_entity());
+        let menu = cx.new(|cx| {
+            let menu = Menu::new("column-more", "Category", cx).context();
+            let menu = menu.entry(
+                "column-rename",
+                "Rename",
+                Some(Icon::Edit),
+                move |window, cx| {
+                    // The window may be closed.
+                    let _ = naming.update(cx, |this, cx| {
+                        // What the field gives the keyboard back to.
+                        window.focus(&this.column.focus, cx);
+                        this.name(id, true, cx);
+                    });
+                },
+            );
+            if !is_changed {
+                return menu;
+            }
+            let reset = move |_: &mut Window, cx: &mut App| {
+                let what = What::Reset(name.clone());
+                let _ = resetting.update(cx, |this, cx| this.ask_for(what, cx));
+            };
+            menu.entry("column-reset", "As the folders", Some(Icon::Folder), reset)
+        });
+        menu.update(cx, |menu, cx| menu.open_at(Some(at), window, cx));
+        self.column.menu = Some(menu);
+        cx.notify();
+    }
+
+    /// What is in the column now. While something is looked for, what finds nothing is not.
+    fn lines(&self) -> Vec<(String, Line)> {
+        let counts = self.rows.counts();
+        let line = |entry, name: &str, count| Line {
+            entry: Some(entry),
+            name: name.to_owned().into(),
+            count,
+        };
+        let gap = |key: &str| {
+            let gap = Line {
+                entry: None,
+                name: SharedString::default(),
+                count: 0,
+            };
+            (key.to_owned(), gap)
+        };
+        // Other entries that are no categories come here.
+        let mut lines = vec![("all".to_owned(), line(Entry::All, "All", counts.models))];
+        if counts.favourites > 0 || self.column.chosen == Entry::Favourites {
+            let favourites = line(Entry::Favourites, FAVOURITES, counts.favourites);
+            lines.push(("favourites".to_owned(), favourites));
+        }
+        let kinds = self.filing.shelf.list().iter().enumerate();
+        let kinds = kinds.filter_map(|(at, kind)| {
+            let entry = Entry::Category(kind.id);
+            let count = counts.categories.get(at).copied().unwrap_or(0);
+            let is_named =
+                matches!(self.column.naming, Some(Naming::Category(id)) if id == kind.id);
+            let is_there = count > 0 || self.column.chosen == entry || is_named;
+            let key = format!("category-{}", kind.id);
+            is_there.then(|| (key, line(entry, &shown(&kind.name), count)))
+        });
+        let kinds: Vec<_> = kinds.collect();
+        if !kinds.is_empty() {
+            lines.push(gap("before-categories"));
+            lines.extend(kinds);
+        }
+        if counts.shapeless > 0 || self.column.chosen == Entry::Animations {
+            lines.push(gap("before-animations"));
+            let animations = line(Entry::Animations, ANIMATIONS, counts.shapeless);
+            lines.push(("animations".to_owned(), animations));
+        }
+        lines
+    }
+
+    /// The column, of this width from the start, also while it comes.
+    pub(super) fn categories(
+        &mut self,
+        width: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let colors = palette(cx);
+        let head = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .h(px(HEAD))
+            .px(px(SIDE))
+            .child(self.folder_button(window, cx));
+        let is_making = matches!(self.column.naming, Some(Naming::New { .. }));
+        let is_carried = self.filing.is_known() && carrying::<Models>(cx).is_some();
+        let has_place = is_making || is_carried;
+        let place = fade("column-place", has_place, PANEL, window, cx) * PLACE;
+        let room = match self.column.room.get() {
+            // It was never laid out.
+            0.0 => f32::from(window.viewport_size().height),
+            room => room,
+        };
+        let list = self.category_list(px((room - place).max(0.0)), window, cx);
+        let measured = self.column.room.clone();
+        let measure = canvas(
+            move |bounds, window, _| {
+                let height = f32::from(bounds.size.height);
+                if measured.replace(height) != height {
+                    window.request_animation_frame();
+                }
+            },
+            |_, (), _, _| {},
+        );
+        let rows = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .px(px(SIDE))
+            .child(measure.absolute().top_0().left_0().size_full())
+            .child(list)
+            .child(presence("column-new-there", has_place, self.new_place(cx)));
+        div()
+            .relative()
+            .flex_none()
+            .w(px(width))
+            .h_full()
+            .flex()
+            .flex_col()
+            .bg(colors.rail)
+            .border_r_1()
+            .border_color(colors.line)
+            .child(head)
+            .child(rows)
+            .child(div().absolute().children(self.column.menu.clone()))
+    }
+
+    fn category_list(
+        &mut self,
+        most: Pixels,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> KeyList {
+        let now = cx.background_executor().now();
+        let lines = self.lines();
+        let entries: Vec<Option<Entry>> = lines.iter().map(|(_, line)| line.entry).collect();
+        let at = |entry| entries.iter().position(|one| *one == Some(entry));
+        let chosen = at(self.column.chosen);
+        self.column.lines.sync(lines, now, cx.reduce_motion());
+        let rows = self.column.lines.rows();
+        let rows: Vec<(String, Line, Placement)> = rows
+            .map(|row| (row.key.to_owned(), row.value.clone(), row.placement))
+            .collect();
+
+        let choose = {
+            let (library, entries) = (cx.weak_entity(), entries.clone());
+            move |to: usize, _: &mut Window, cx: &mut App| {
+                // Over the room between two kinds.
+                let is_back = chosen.is_some_and(|at| to < at);
+                let next = if is_back {
+                    to.checked_sub(1)
+                } else {
+                    Some(to + 1)
+                };
+                let next = || entries.get(next?).copied().flatten();
+                let entry = entries.get(to).copied().flatten().or_else(next);
+                if let Some(entry) = entry {
+                    // It is what is drawn: it is there.
+                    let _ = library.update(cx, |this, cx| this.look_in(entry, cx));
+                }
+            }
+        };
+        let library = cx.weak_entity();
+        let rename = move |at: usize, _: &mut Window, cx: &mut App| {
+            if let Some(Some(Entry::Category(id))) = entries.get(at) {
+                let _ = library.update(cx, |this, cx| this.name(*id, true, cx));
+            }
+        };
+        let list = KeyList::new("column", "Categories", &self.column.scroll, most)
+            .track_focus(&self.column.focus)
+            .chosen(chosen)
+            .on_choose(choose)
+            .on_rename(rename);
+        rows.into_iter().fold(list, |list, (key, line, placement)| {
+            let row = self.category_row(&line, window, cx);
+            list.item(format!("column-row-{key}"), placement, row)
+        })
+    }
+
+    fn category_row(&self, line: &Line, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(entry) = line.entry else {
+            return div().h(px(GAP)).into_any_element();
+        };
+        let (id, glyph) = match entry {
+            Entry::All => ("column-all".to_owned(), Some("layout-grid")),
+            Entry::Favourites => ("column-favourites".to_owned(), Some("star")),
+            Entry::Category(id) => (format!("column-{id}"), None),
+            Entry::Animations => ("column-animations".to_owned(), Some("clapperboard")),
+        };
+        let count = SharedString::from(line.count.to_string());
+        let counted = changed(&ElementId::from(format!("{id}-count")), &count, window, cx);
+        let row = TreeRow::new(id.clone(), line.name.clone())
+            .selected(self.column.chosen == entry)
+            .trailing(div().opacity(counted).child(meta(count, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.look_in(entry, cx)));
+        let row = match glyph {
+            Some(glyph) => row.leading(mark(Icon::Lucide(glyph), cx)),
+            None => row,
+        };
+        let kind = match entry {
+            Entry::All | Entry::Animations => return row.into_any_element(),
+            Entry::Favourites => {
+                let [asked, dropped] = [(); 2].map(|()| cx.weak_entity());
+                let place = CarryPlace::new(format!("{id}-place")).takes(
+                    move |models: &Models, cx| {
+                        let library = asked.upgrade();
+                        library.is_some_and(|it| !it.read(cx).rows.are_favourites(&models.0))
+                    },
+                    move |models: &Models, _, cx| {
+                        // The window may be closed.
+                        let _ = dropped.update(cx, |this, cx| {
+                            this.favour(models.0.to_vec(), true, cx);
+                        });
+                    },
+                );
+                return place.child(row).into_any_element();
+            }
+            Entry::Category(kind) => kind,
+        };
+
+        let is_named = matches!(self.column.naming, Some(Naming::Category(id)) if id == kind);
+        let (naming, keeping) = (cx.weak_entity(), cx.weak_entity());
+        let row = row.rename(Rename::new(
+            is_named,
+            move |is_typed, _, cx| {
+                // The window may be closed.
+                let _ = naming.update(cx, |this, cx| this.name(kind, is_typed, cx));
+            },
+            move |name, _, cx| {
+                let _ = keeping.update(cx, |this, cx| this.rename(kind, &name, cx));
+                Ok(())
+            },
+        ));
+        let is_held = carrying::<Held>(cx).is_some_and(|held| held.0 == kind);
+        let away = fade(format!("{id}-away"), is_held, HOVER, window, cx);
+        let carried = Carry::new(format!("{id}-carry"), Held(kind), line.name.clone()).child(row);
+        let [asked, filed, merged] = [(); 3].map(|()| cx.weak_entity());
+        let place = CarryPlace::new(format!("{id}-place"))
+            .takes(
+                move |models: &Models, cx| {
+                    let library = asked.upgrade();
+                    library.is_some_and(|library| !library.read(cx).is_all_in(models, kind))
+                },
+                move |models: &Models, _, cx| {
+                    let _ = filed.update(cx, |this, cx| {
+                        let to = this.filing.shelf.get(kind).map(|kind| kind.name.clone());
+                        if let Some(to) = to {
+                            this.file(models.0.to_vec(), to, cx);
+                        }
+                    });
+                },
+            )
+            .takes(
+                move |held: &Held, _| held.0 != kind,
+                move |held: &Held, _, cx| {
+                    let _ = merged.update(cx, |this, cx| {
+                        let to = this.filing.shelf.get(kind).map(|kind| kind.name.clone());
+                        if let Some(to) = to {
+                            this.rename(held.0, &to, cx);
+                        }
+                    });
+                },
+            )
+            .child(carried);
+        div()
+            .opacity(1.0 - 0.55 * away)
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &gpui_kit::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_menu(kind, event.position, window, cx);
+                }),
+            )
+            .child(place)
+            .into_any_element()
+    }
+
+    /// Where models are dropped for a new category, then its name while it is typed.
+    fn new_place(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let colors = palette(cx);
+        let (is_typed, name) = match &self.column.naming {
+            Some(Naming::New { name, .. }) => (true, shown(name)),
+            _ => (false, NEW.to_owned()),
+        };
+        let [dropped, leaving, keeping] = [(); 3].map(|()| cx.weak_entity());
+        let field = Rename::new(
+            is_typed,
+            move |is_typed, _, cx| {
+                if !is_typed {
+                    let _ = leaving.update(cx, Self::made_new);
+                }
+            },
+            move |typed, _, cx| {
+                let _ = keeping.update(cx, |this, _| {
+                    if let Some(Naming::New { name, .. }) = &mut this.column.naming
+                        && !typed.is_empty()
+                    {
+                        typed.as_ref().clone_into(name);
+                    }
+                });
+                Ok(())
+            },
+        );
+        let row = TreeRow::new("column-new", name)
+            .leading(mark(Icon::Plus, cx))
+            .rename(field);
+        let place = CarryPlace::new("column-new-place")
+            .takes(
+                |_: &Models, _| true,
+                move |models: &Models, _, cx| {
+                    let _ = dropped.update(cx, |this, cx| this.name_new(models, cx));
+                },
+            )
+            .child(row);
+        div()
+            .h(px(PLACE))
+            .pt(px(4.0))
+            // Nothing is made with a name that is given up. The field says it is left, not why.
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, _| {
+                if event.keystroke.key == "escape" {
+                    this.column.naming = None;
+                }
+            }))
+            .child(
+                div()
+                    .rounded(radius::LIST_ROW)
+                    .border_1()
+                    .border_dashed()
+                    .border_color(colors.focus_line)
+                    .child(place),
+            )
+    }
+
+    /// The name of the folder, which changes it.
+    fn folder_button(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let colors = palette(cx);
+        let path = match &self.page {
+            Page::Open(open) => open.folder.as_ref().map_or(&*open.path, Folder::root),
+            _ => Path::new(""),
+        };
+        // The root of the disk has no name.
+        let name = text(path.file_name().map_or(path, Path::new));
+        let element = div()
+            .id("folder")
+            .role(Role::Button)
+            .aria_label(format!("{name}: open another folder"))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .min_w_0()
+            .h(px(30.0))
+            .px(px(9.0))
+            .rounded(radius::BUTTON)
+            .cursor_pointer()
+            .ui_text()
+            .text_size(px(13.0))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(colors.text)
+            .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx)))
+            .child(
+                icon(Icon::Folder)
+                    .flex_none()
+                    .size(px(15.0))
+                    .text_color(colors.faint),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(name),
+            )
+            .child(
+                icon(Icon::Choose)
+                    .flex_none()
+                    .size(px(12.0))
+                    .text_color(colors.faint),
+            );
+        let element = pressable(element, move |element, hover, pressed| {
+            let shown = hover.max(pressed);
+            element.bg(colors.hover.opacity(shown))
+        });
+        let around = div().id("folder-around").min_w_0().child(element);
+        tipped(around, "Open another folder (Ctrl O)", 30.0, window, cx)
+    }
+}
+
+/// Before the name of a row that is no category.
+fn mark(glyph: Icon, cx: &App) -> impl IntoElement + use<> {
+    let glyph = icon(glyph).flex_none().size(px(14.0));
+    glyph.text_color(palette(cx).faint)
+}

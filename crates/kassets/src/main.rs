@@ -1,8 +1,21 @@
+mod api;
+mod asked;
+mod categories;
+mod export;
 mod inspect;
+mod named;
+mod new;
 mod output;
 mod render;
+mod script;
+mod search;
+mod size;
+mod tries;
+mod trust;
 mod update;
 mod validate;
+mod variants;
+mod views;
 mod window;
 
 use std::ffi::OsString;
@@ -18,7 +31,7 @@ use crate::output::{Code, Failure};
 #[derive(Parser)]
 #[command(name = "kassets")]
 #[command(after_help = "\
-Exit codes: 0 done, 1 the model has errors, 2 the command is wrong, 3 a file cannot be read or written,\n4 no picture can be drawn, or no window opened.")]
+Exit codes: 0 done, 1 the model has errors, or an export is out of date, 2 the command is wrong, 3 a file cannot be read or written,\n4 no picture can be drawn, or no window opened.")]
 struct Cli {
     /// Write one JSON document on the standard output, and nothing else
     #[arg(long, global = true)]
@@ -27,6 +40,8 @@ struct Cli {
     #[arg(long)]
     version: bool,
     /// Open the window on this folder. Without it, on the one opened last
+    // Its own id: under the one of a global `--folder` of a command, clap would fill it with it.
+    #[arg(id = "opened", value_name = "FOLDER")]
     folder: Option<PathBuf>,
     #[command(subcommand)]
     command: Option<Command>,
@@ -34,9 +49,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Say what a model contains: size, parts, materials, textures, triangles
+    /// Say the functions a script makes a model with: all of them in one page, or one
+    Api(api::Options),
+    /// Start a script that makes a model: one that runs, to change
+    New(new::Options),
+    /// Say what a model contains: size, parts, materials, textures, triangles, settings
     Inspect {
-        /// The model: FBX, GLB or glTF
+        /// The model: FBX, GLB or glTF, or the script that makes it, which is run
         model: PathBuf,
         /// The folder files may be read from, when the textures are not beside the model
         /// [default: the folder of the model]
@@ -45,15 +64,38 @@ enum Command {
     },
     /// Say whether a model, or every model of a folder, can be used
     Validate {
-        /// A model (FBX, GLB or glTF), or a folder of models
+        /// A model (FBX, GLB or glTF), a script, which is run with each setting at its limits, or a
+        /// folder of models
         #[arg(value_name = "MODEL OR FOLDER")]
         path: PathBuf,
         /// With a model, the folder files may be read from [default: the folder of the model]
         #[arg(long)]
         folder: Option<PathBuf>,
+        /// With a folder, run its scripts this time, whether its project is trusted or not
+        #[arg(long)]
+        trust: bool,
     },
+    /// Find the models of a folder by their name and their folders, whatever the accents and case
+    Search {
+        /// What to find: each word, in any order
+        #[arg(required = true)]
+        words: Vec<String>,
+        /// The folder to search [default: the current one]
+        #[arg(long)]
+        folder: Option<PathBuf>,
+    },
+    /// List the categories of the models of a folder, or change them
+    Categories(categories::Options),
+    /// List the sizes that are corrected, or correct the one of a model whose file says a wrong unit
+    Size(size::Options),
+    /// List the views of the project, or keep, rename and delete one: where any model is seen from
+    Views(views::Options),
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
+    /// Write the model of a script in a GLB, and say which exports of a project are out of date
+    Export(Box<export::Options>),
+    /// Let the scripts of a project run from now on, or no more
+    Trust(trust::Options),
     /// Install the latest version of the channel in use (needs `curl`)
     Update {
         /// Change the channel, and keep it: stable, beta or next
@@ -93,13 +135,23 @@ fn main() -> ExitCode {
         Some(_) if cli.folder.is_some() => {
             Err(Failure::usage("a folder to open goes without a command"))
         }
+        Some(Command::Api(options)) => api::run(&options, cli.json),
+        Some(Command::New(options)) => new::run(&options, cli.json),
         Some(Command::Inspect { model, folder }) => {
             inspect::run(&model, folder.as_deref(), cli.json)
         }
-        Some(Command::Validate { path, folder }) => {
-            validate::run(&path, folder.as_deref(), cli.json)
-        }
+        Some(Command::Validate {
+            path,
+            folder,
+            trust,
+        }) => validate::run(&path, folder.as_deref(), trust, cli.json),
+        Some(Command::Search { words, folder }) => search::run(&words, folder.as_deref(), cli.json),
+        Some(Command::Categories(options)) => categories::run(&options, cli.json),
+        Some(Command::Size(options)) => size::run(&options, cli.json),
+        Some(Command::Views(options)) => views::run(&options, cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),
+        Some(Command::Export(options)) => export::run(&options, cli.json),
+        Some(Command::Trust(options)) => trust::run(&options, cli.json),
         Some(Command::Update {
             channel,
             check,

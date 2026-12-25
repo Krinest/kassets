@@ -1,5 +1,6 @@
 //! What the graphics card runs, and what it is given.
 
+use kassets_core::changes::MOST_LAYERS;
 use wgpu::{BindGroupLayout, BindingType, RenderPipeline, ShaderStages, TextureFormat};
 
 use crate::prepared::{PLACE_FLOATS, ROLES, VERTEX_FLOATS};
@@ -9,12 +10,27 @@ use crate::{DEPTH_FORMAT, SAMPLES};
 pub const LIGHT_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 pub const MAP_FORMAT: TextureFormat = TextureFormat::Depth16Unorm;
 pub const GROUND_FORMAT: TextureFormat = TextureFormat::R16Float;
+/// The number of a piece, from 1.
+pub const NUMBER_FORMAT: TextureFormat = TextureFormat::R32Uint;
+pub const MARK_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 pub const STUDIO_FORMAT: TextureFormat = TextureFormat::Rg16Float;
 
 const MODEL_SHADER: &str = concat!(
     include_str!("shaders/lights.wgsl"),
     include_str!("shaders/material.wgsl"),
     include_str!("shaders/model.wgsl")
+);
+const PARTS_SHADER: &str = concat!(
+    include_str!("shaders/lights.wgsl"),
+    include_str!("shaders/material.wgsl"),
+    include_str!("shaders/model.wgsl"),
+    include_str!("shaders/parts.wgsl")
+);
+const LAYERS_SHADER: &str = concat!(
+    include_str!("shaders/lights.wgsl"),
+    include_str!("shaders/material.wgsl"),
+    include_str!("shaders/model.wgsl"),
+    include_str!("shaders/layers.wgsl")
 );
 const GROUND_SHADER: &str = concat!(
     include_str!("shaders/lights.wgsl"),
@@ -25,6 +41,10 @@ const DEPTH_SHADER: &str = concat!(
     include_str!("shaders/depth.wgsl")
 );
 const TONE_SHADER: &str = include_str!("shaders/tone.wgsl");
+const OUTLINE_SHADER: &str = concat!(
+    include_str!("shaders/tone.wgsl"),
+    include_str!("shaders/outline.wgsl")
+);
 const REFLECTION_SHADER: &str = include_str!("shaders/reflection.wgsl");
 
 const VERTEX_ATTRIBUTES: [wgpu::VertexAttribute; 4] =
@@ -56,23 +76,31 @@ impl ByCull {
     }
 }
 
+/// The light of the pieces, for each kind of material. What is seen through is dimmed, then its own
+/// light is added.
+pub struct Lit {
+    pub solid: ByCull,
+    pub cutout: ByCull,
+    pub dimmed: ByCull,
+    pub added: ByCull,
+}
+
 pub struct Layouts {
     pub lights: BindGroupLayout,
     pub toward: BindGroupLayout,
     pub material: BindGroupLayout,
     pub frame: BindGroupLayout,
+    pub layers: BindGroupLayout,
     pub hidden: BindGroupLayout,
     pub tone: BindGroupLayout,
+    pub outline: BindGroupLayout,
     pub reflection: BindGroupLayout,
 }
 
 pub struct Pipelines {
     /// The depth of the model alone, before it is lit: what is hidden then costs nothing.
     pub depth: ByCull,
-    pub solid: ByCull,
-    pub cutout: ByCull,
-    pub dimmed: ByCull,
-    pub added: ByCull,
+    pub lit: Lit,
     pub background: RenderPipeline,
     /// The depth of the thing that is beside the model, once the background is there, then its
     /// light: as much of it as the constant of the blending says.
@@ -84,6 +112,15 @@ pub struct Pipelines {
     pub hidden: RenderPipeline,
     pub ground: RenderPipeline,
     pub tone: RenderPipeline,
+    /// The numbers of the pieces in a pixel, and what hides them that is none.
+    pub number: ByCull,
+    pub nobody: RenderPipeline,
+    /// The marks of the pieces that are outlined: all of them, and what is seen of them. The
+    /// constant of the blending says which mark.
+    pub marked: ByCull,
+    pub marked_seen: ByCull,
+    /// The same as `tone`, with the outline.
+    pub outlined: RenderPipeline,
     pub reflection: RenderPipeline,
 }
 
@@ -97,10 +134,16 @@ impl Layouts {
         };
         let flat = picture(wgpu::TextureViewDimension::D2);
         let cube = picture(wgpu::TextureViewDimension::Cube);
+        let slices = picture(wgpu::TextureViewDimension::D2Array);
         let smooth = BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
         let values = |moves| BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: moves,
+            min_binding_size: None,
+        };
+        let numbers = BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
             min_binding_size: None,
         };
         let maps = BindingType::Texture {
@@ -135,13 +178,21 @@ impl Layouts {
         let mut material = vec![values(false)];
         material.extend([flat; ROLES]);
         material.extend([smooth; ROLES]);
+        // See `layers.wgsl`.
+        let mut layers = vec![slices; MOST_LAYERS];
+        layers.extend([smooth, values(false), numbers, numbers, numbers]);
         Self {
-            lights: layout("lights", &[values(false), maps, compare, cube, smooth]),
+            lights: layout(
+                "lights",
+                &[values(false), maps, compare, cube, smooth, numbers],
+            ),
             toward: layout("toward", &[values(true)]),
             material: layout("material", &material),
             frame: layout("frame", &[values(false), flat, flat]),
+            layers: layout("layers", &layers),
             hidden: layout("hidden", &[flat]),
             tone: layout("tone", &[samples, values(false)]),
+            outline: layout("outline", &[flat, values(false)]),
             reflection: layout("reflection", &[cube, smooth]),
         }
     }
@@ -158,6 +209,16 @@ fn depth(compare: wgpu::CompareFunction, write: bool) -> wgpu::DepthStencilState
     }
 }
 
+/// The buffers of vertices that a pipeline reads.
+#[derive(Clone, Copy)]
+enum Reads {
+    /// None: a triangle covers everything.
+    Nothing,
+    Model,
+    /// Where the pieces are. Their vertices are read by the shader itself.
+    Places,
+}
+
 /// What changes from a pipeline to another.
 struct Recipe<'a> {
     label: &'a str,
@@ -165,8 +226,7 @@ struct Recipe<'a> {
     shader: &'a wgpu::ShaderModule,
     vertex: &'a str,
     fragment: Option<&'a str>,
-    /// Whether vertices and places are read, or a triangle covers everything.
-    reads_model: bool,
+    reads: Reads,
     cull: Option<wgpu::Face>,
     depth: Option<wgpu::DepthStencilState>,
     samples: u32,
@@ -191,7 +251,11 @@ fn pipeline(device: &wgpu::Device, recipe: Recipe) -> RenderPipeline {
         step_mode: wgpu::VertexStepMode::Instance,
         attributes: &PLACE_ATTRIBUTES,
     };
-    let buffers = [Some(vertices), Some(places)];
+    let buffers: &[Option<wgpu::VertexBufferLayout>] = match recipe.reads {
+        Reads::Nothing => &[],
+        Reads::Model => &[Some(vertices), Some(places)],
+        Reads::Places => &[None, Some(places)],
+    };
     let options = wgpu::PipelineCompilationOptions {
         constants: recipe.constants,
         ..Default::default()
@@ -204,7 +268,7 @@ fn pipeline(device: &wgpu::Device, recipe: Recipe) -> RenderPipeline {
             module: recipe.shader,
             entry_point: Some(recipe.vertex),
             compilation_options: options.clone(),
-            buffers: if recipe.reads_model { &buffers } else { &[] },
+            buffers,
         },
         primitive: wgpu::PrimitiveState {
             cull_mode: recipe.cull,
@@ -226,45 +290,42 @@ fn pipeline(device: &wgpu::Device, recipe: Recipe) -> RenderPipeline {
     })
 }
 
-impl Pipelines {
-    /// `target` is the format of the texture the picture is drawn in.
-    pub fn new(device: &wgpu::Device, layouts: &Layouts, target: TextureFormat) -> Self {
-        use wgpu::CompareFunction::{Greater, GreaterEqual, Less};
-        let shader = |label, source: &'static str| {
-            device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(source.into()),
-            })
-        };
-        let model = shader("model", MODEL_SHADER);
-        let map = shader("depth map", DEPTH_SHADER);
-        let ground = shader("ground", GROUND_SHADER);
-        let tone = shader("tone", TONE_SHADER);
-        let reflection = shader("reflection", REFLECTION_SHADER);
+fn shader(device: &wgpu::Device, label: &str, source: &'static str) -> wgpu::ShaderModule {
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    })
+}
 
-        let of_model = [&layouts.lights, &layouts.material, &layouts.frame];
-        let of_map = [&layouts.toward, &layouts.material];
-        let light = |blend| wgpu::ColorTargetState {
-            format: LIGHT_FORMAT,
-            blend,
-            write_mask: wgpu::ColorWrites::ALL,
-        };
-        let plain = |format| wgpu::ColorTargetState {
-            format,
-            blend: None,
-            write_mask: wgpu::ColorWrites::ALL,
-        };
-        let lit = |label, fragment, depth: wgpu::DepthStencilState, blend| {
+fn light(blend: Option<wgpu::BlendState>) -> wgpu::ColorTargetState {
+    wgpu::ColorTargetState {
+        format: LIGHT_FORMAT,
+        blend,
+        write_mask: wgpu::ColorWrites::ALL,
+    }
+}
+
+impl Lit {
+    /// Each fragment shader is named, in the order of the fields.
+    fn new(
+        device: &wgpu::Device,
+        groups: &[&BindGroupLayout],
+        shader: &wgpu::ShaderModule,
+        (vertex, reads): (&str, Reads),
+        [solid, cutout, dimmed, added]: [&str; 4],
+    ) -> Self {
+        use wgpu::CompareFunction::{Greater, GreaterEqual};
+        let lit = |fragment, depth: wgpu::DepthStencilState, blend| {
             ByCull::new(|cull| {
                 pipeline(
                     device,
                     Recipe {
-                        label,
-                        groups: &of_model,
-                        shader: &model,
-                        vertex: "model",
+                        label: fragment,
+                        groups,
+                        shader,
+                        vertex,
                         fragment: Some(fragment),
-                        reads_model: true,
+                        reads,
                         cull,
                         depth: Some(depth.clone()),
                         samples: SAMPLES,
@@ -273,6 +334,61 @@ impl Pipelines {
                     },
                 )
             })
+        };
+        Self {
+            solid: lit(solid, depth(GreaterEqual, false), None),
+            cutout: lit(cutout, depth(Greater, true), None),
+            dimmed: lit(dimmed, depth(Greater, false), Some(DIM)),
+            added: lit(added, depth(Greater, false), Some(ADD)),
+        }
+    }
+
+    /// Those of the pieces that have layers. `by_faces` is for the layers that have to know the rank
+    /// of each triangle: the pieces are then drawn without their indexes.
+    pub fn layered(device: &wgpu::Device, layouts: &Layouts, by_faces: bool) -> Self {
+        Self::new(
+            device,
+            &[
+                &layouts.lights,
+                &layouts.material,
+                &layouts.frame,
+                &layouts.layers,
+            ],
+            &shader(device, "layers", LAYERS_SHADER),
+            if by_faces {
+                ("by_faces", Reads::Places)
+            } else {
+                ("under_layers", Reads::Model)
+            },
+            [
+                "layered_solid",
+                "layered_cutout",
+                "layered_dimmed",
+                "layered_added",
+            ],
+        )
+    }
+}
+
+impl Pipelines {
+    /// `target` is the format of the texture the picture is drawn in.
+    pub fn new(device: &wgpu::Device, layouts: &Layouts, target: TextureFormat) -> Self {
+        use wgpu::CompareFunction::{Always, Greater, GreaterEqual, Less};
+        let shader = |label, source| shader(device, label, source);
+        let model = shader("model", MODEL_SHADER);
+        let map = shader("depth map", DEPTH_SHADER);
+        let parts = shader("parts", PARTS_SHADER);
+        let ground = shader("ground", GROUND_SHADER);
+        let tone = shader("tone", TONE_SHADER);
+        let outline = shader("outline", OUTLINE_SHADER);
+        let reflection = shader("reflection", REFLECTION_SHADER);
+
+        let of_model = [&layouts.lights, &layouts.material, &layouts.frame];
+        let of_map = [&layouts.toward, &layouts.material];
+        let plain = |format| wgpu::ColorTargetState {
+            format,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
         };
         let beside = |label, fragment, depth, target| {
             pipeline(
@@ -283,7 +399,7 @@ impl Pipelines {
                     shader: &model,
                     vertex: "model",
                     fragment: Some(fragment),
-                    reads_model: true,
+                    reads: Reads::Model,
                     cull: Some(wgpu::Face::Back),
                     depth: Some(depth),
                     samples: SAMPLES,
@@ -291,6 +407,47 @@ impl Pipelines {
                     constants: &[],
                 },
             )
+        };
+        let number = |label, fragment, cull| {
+            pipeline(
+                device,
+                Recipe {
+                    label,
+                    groups: &of_model,
+                    shader: &parts,
+                    vertex: "pointed",
+                    fragment: Some(fragment),
+                    reads: Reads::Model,
+                    cull,
+                    depth: Some(depth(Greater, true)),
+                    samples: 1,
+                    target: Some(plain(NUMBER_FORMAT)),
+                    constants: &[],
+                },
+            )
+        };
+        let marked = |label, compare| {
+            ByCull::new(|cull| {
+                pipeline(
+                    device,
+                    Recipe {
+                        label,
+                        groups: &of_model,
+                        shader: &parts,
+                        vertex: "model",
+                        fragment: Some("marked"),
+                        reads: Reads::Model,
+                        cull,
+                        depth: Some(depth(compare, false)),
+                        samples: SAMPLES,
+                        target: Some(wgpu::ColorTargetState {
+                            blend: Some(MARK),
+                            ..plain(MARK_FORMAT)
+                        }),
+                        constants: &[],
+                    },
+                )
+            })
         };
         let map_pipeline = |label, fragment| {
             let state = wgpu::DepthStencilState {
@@ -305,7 +462,7 @@ impl Pipelines {
                     shader: &map,
                     vertex: "from_light",
                     fragment,
-                    reads_model: true,
+                    reads: Reads::Model,
                     cull: None,
                     depth: Some(state),
                     samples: 1,
@@ -323,7 +480,7 @@ impl Pipelines {
                     shader,
                     vertex: "whole",
                     fragment: Some(fragment),
-                    reads_model: false,
+                    reads: Reads::Nothing,
                     cull: None,
                     depth: None,
                     samples: 1,
@@ -343,7 +500,7 @@ impl Pipelines {
                         shader: &model,
                         vertex: "model",
                         fragment: None,
-                        reads_model: true,
+                        reads: Reads::Model,
                         cull,
                         depth: Some(depth(Greater, true)),
                         samples: SAMPLES,
@@ -352,10 +509,13 @@ impl Pipelines {
                     },
                 )
             }),
-            solid: lit("solid", "solid", depth(GreaterEqual, false), None),
-            cutout: lit("cutout", "cutout", depth(Greater, true), None),
-            dimmed: lit("dimmed", "dimmed", depth(Greater, false), Some(DIM)),
-            added: lit("added", "added", depth(Greater, false), Some(ADD)),
+            lit: Lit::new(
+                device,
+                &of_model,
+                &model,
+                ("model", Reads::Model),
+                ["solid", "cutout", "dimmed", "added"],
+            ),
             background: pipeline(
                 device,
                 Recipe {
@@ -364,7 +524,7 @@ impl Pipelines {
                     shader: &model,
                     vertex: "behind",
                     fragment: Some("background"),
-                    reads_model: false,
+                    reads: Reads::Nothing,
                     cull: None,
                     depth: Some(depth(GreaterEqual, false)),
                     samples: SAMPLES,
@@ -410,6 +570,18 @@ impl Pipelines {
                 &[&layouts.tone],
                 &tone,
                 "picture",
+                target,
+                &[("encodes", encodes)],
+            ),
+            number: ByCull::new(|cull| number("number of a piece", "number_of", cull)),
+            nobody: number("no piece", "nobody", Some(wgpu::Face::Back)),
+            marked: marked("marks", Always),
+            marked_seen: marked("marks of what is seen", GreaterEqual),
+            outlined: whole(
+                "outlined",
+                &[&layouts.tone, &layouts.outline],
+                &outline,
+                "outlined",
                 target,
                 &[("encodes", encodes)],
             ),
@@ -462,6 +634,19 @@ const SHARE: wgpu::BlendState = {
     }
 };
 
+/// The constant is added to what is there.
+const MARK: wgpu::BlendState = {
+    let mark = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Constant,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: mark,
+        alpha: mark,
+    }
+};
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,9 +657,12 @@ mod tests {
     fn the_shaders_are_right() {
         for (name, source) in [
             ("model", MODEL_SHADER),
+            ("parts", PARTS_SHADER),
+            ("layers", LAYERS_SHADER),
             ("ground", GROUND_SHADER),
             ("depth", DEPTH_SHADER),
             ("tone", TONE_SHADER),
+            ("outline", OUTLINE_SHADER),
             ("reflection", REFLECTION_SHADER),
         ] {
             let module = naga::front::wgsl::parse_str(source)

@@ -3,23 +3,33 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, OnceLock};
+use std::time::SystemTime;
 
-use bevy_mikktspace::{Geometry as MikkGeometry, TangentSpace, generate_tangents};
-use kassets_core::glam::{Mat3, Mat4, Vec2, Vec3};
+use kassets_core::coordinates::Coordinates;
+use kassets_core::folder::FolderError;
+use kassets_core::glam::{Mat2, Mat3, Mat4, Vec2, Vec3};
 use kassets_core::model::{
     Bounds, Channel, Map, Material, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
-use kassets_core::{Finding, FindingKind, Folder, Limits, Model};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model, tangents};
 
+use crate::PieceKey;
+use crate::decoded::{Decoded, Source};
 use crate::pixels::{self, Header, Kind, Pixels};
+use crate::thumbnails::Stamp;
 
 /// Position, normal, tangent and its side, two sets of texture coordinates.
 pub(crate) const VERTEX_FLOATS: usize = 14;
 /// The three rows of the place of a part, the rows of the matrix of its normals, and in the last
-/// number of the first of those -1 for a mirrored part.
+/// number of the first of those -1 for a mirrored part. The last number of the two others is for each
+/// piece: [`LENGTH`] and [`FIRST_FACE`].
 pub(crate) const PLACE_FLOATS: usize = 24;
+/// How long one of the coordinates of a piece is, as [`told`] says it.
+pub(crate) const LENGTH: usize = 19;
+/// The rank of its first triangle among those of the model.
+pub(crate) const FIRST_FACE: usize = 23;
 /// The roles a picture has in a material, in the order of the shader.
 pub(crate) const ROLES: usize = 7;
 /// The sets of texture coordinates a vertex keeps.
@@ -35,15 +45,27 @@ const CHECKER: usize = 2;
 pub struct Prepared {
     /// Not the same for two of them, even of the same file.
     pub id: u64,
-    pub(crate) shapes: Vec<Shape>,
-    pub(crate) places: Vec<[f32; PLACE_FLOATS]>,
+    /// Lent to the scenes, whose edges are only looked for once a layer needs them: see `near.rs`.
+    pub(crate) shapes: Arc<Vec<Shape>>,
+    /// Of each part.
+    pub(crate) places: Arc<Vec<[f32; PLACE_FLOATS]>>,
     pub(crate) pieces: Vec<Piece>,
     pub(crate) materials: Vec<Look>,
-    pub(crate) pictures: Vec<Pixels>,
+    /// Shared with the models made from the same files, and on the card too.
+    pub(crate) pictures: Vec<Arc<Pixels>>,
     /// The box around the model. None when it shows nothing.
     pub bounds: Option<Bounds>,
     /// What could not be shown as the model says.
     pub findings: Vec<Finding>,
+}
+
+/// How far the pictures of a model are read.
+#[derive(Clone, Copy)]
+struct Detail {
+    /// The longest side that is kept.
+    longest: u32,
+    /// How many are decoded at once.
+    at_once: usize,
 }
 
 /// So that what draws one takes it alone, or in what a [`Loader`](crate::Loader) gives.
@@ -61,14 +83,57 @@ pub(crate) struct Shape {
 
 /// A surface of a part, which is what is drawn at once.
 pub(crate) struct Piece {
-    pub part: usize,
+    pub key: PieceKey,
     pub shape: usize,
     pub material: usize,
-    /// The middle of the box around it.
+    /// The corners of the box around it, in the space of the model, and its middle.
+    pub corners: [Vec3; 8],
     pub center: Vec3,
+    pub coordinates: Coordinates,
+}
+
+/// What the coordinates of a shape are worth on a part. `uvs` are the ones of the pictures of the
+/// material.
+fn measured(shape: &Shape, uvs: &MapValues, world: Mat4) -> Coordinates {
+    let corner = |index: u32| {
+        let vertex = &shape.vertices[index as usize];
+        let position = world.transform_point3(Vec3::from_slice(vertex));
+        (position, uvs.place(vertex))
+    };
+    Coordinates::of(shape.triangles.len(), |triangle| {
+        shape.triangles[triangle].map(corner)
+    })
+}
+
+/// How long one of the coordinates is, for `layers.wgsl`.
+pub(crate) fn told(coordinates: Coordinates) -> f32 {
+    match coordinates {
+        Coordinates::None => -1.0,
+        Coordinates::Uneven => 0.0,
+        Coordinates::Even(length) => length,
+    }
+}
+
+impl Piece {
+    fn new(key: PieceKey, shape: usize, material: usize, of: &Shape, world: Mat4) -> Self {
+        let [low, high] = around(of);
+        let corner = |index: usize| {
+            let side = |axis: usize| [low, high][index >> axis & 1][axis];
+            world.transform_point3(Vec3::new(side(0), side(1), side(2)))
+        };
+        Self {
+            key,
+            shape,
+            material,
+            corners: std::array::from_fn(corner),
+            center: world.transform_point3(low + (high - low) / 2.0),
+            coordinates: Coordinates::None,
+        }
+    }
 }
 
 /// A material, as numbers and as what they are for.
+#[derive(Clone)]
 pub(crate) struct Look {
     pub values: LookValues,
     pub pictures: [(usize, [Wrap; 2]); ROLES],
@@ -98,8 +163,14 @@ pub(crate) struct LookValues {
     occlusion: f32,
     /// The opacity a point needs to be there. Below 0 when the opacity mixes.
     cutoff: f32,
-    unused: [f32; 3],
-    maps: [MapValues; ROLES],
+    /// How light the picture of the colour is on the average, which a tint needs. 0 without one.
+    lightness: f32,
+    /// One of the maps of the texture that is worn, from 1: they all have the same coordinates. 0
+    /// without one.
+    worn: u32,
+    unused: f32,
+    /// Then how a texture is laid with the coordinates of the model.
+    maps: [MapValues; ROLES + 1],
 }
 
 #[repr(C)]
@@ -113,22 +184,155 @@ struct MapValues {
     /// What is past each side of the picture: 0 to repeat it, 1 to mirror it, 2 to go on with its
     /// edge.
     wrap: [u32; 2],
-    unused: [u32; 2],
+    /// Whether it is one of the texture that is worn, which may be laid another way.
+    is_worn: u32,
+    unused: u32,
+}
+
+impl MapValues {
+    const NONE: Self = Self {
+        turn: [1.0, 0.0, 0.0, 1.0],
+        shift: [0.0; 2],
+        uv_set: 0,
+        channel: 0,
+        wrap: [0; 2],
+        is_worn: 0,
+        unused: 0,
+    };
+
+    /// Where the picture is read for a vertex.
+    fn place(&self, vertex: &[f32; VERTEX_FLOATS]) -> Vec2 {
+        let uv = Vec2::from_slice(&vertex[10 + self.uv_set as usize * 2..]);
+        Mat2::from_cols_array(&self.turn) * uv + Vec2::from(self.shift)
+    }
+}
+
+/// A picture that is worn in place of one of a material.
+pub(crate) struct WornMap {
+    /// Its place among the [`ROLES`] of the shader.
+    pub role: usize,
+    pub channel: Channel,
+    pub lightness: f32,
+}
+
+/// The roles that a texture replaces, in the order of the shader.
+pub(crate) const COLOR: usize = 0;
+pub(crate) const METALLIC: usize = 2;
+pub(crate) const ROUGHNESS: usize = 3;
+pub(crate) const NORMAL: usize = 4;
+pub(crate) const OCCLUSION: usize = 5;
+
+impl Look {
+    /// The coordinates a texture is laid with, in place of those of the material or over them.
+    fn own_coordinates(&self) -> MapValues {
+        self.values.maps[ROLES]
+    }
+
+    /// The numbers of the material under a texture. Its bumps and its occlusion leave with its own
+    /// pictures. What the texture does not say otherwise stays as it was, with its picture: neither
+    /// the opacity nor what is emitted is ever replaced.
+    pub fn worn(&self, maps: &[WornMap]) -> LookValues {
+        let mut values = self.values;
+        for role in [NORMAL, OCCLUSION] {
+            values.maps[role] = MapValues::NONE;
+        }
+        values.occlusion = 0.0;
+        // The flat of a picture is not quite flat along the tangents of the model.
+        values.normal_scale = 0.0;
+        let own = self.own_coordinates();
+        for map in maps {
+            values.maps[map.role] = MapValues {
+                channel: channel(map.channel),
+                wrap: [0; 2],
+                is_worn: 1,
+                ..own
+            };
+            values.worn = map.role as u32 + 1;
+            match map.role {
+                COLOR => {
+                    values.base_color[..3].fill(1.0);
+                    values.lightness = map.lightness;
+                }
+                METALLIC => values.metallic = 1.0,
+                ROUGHNESS => values.roughness = 1.0,
+                NORMAL => values.normal_scale = 1.0,
+                _ => values.occlusion = 1.0,
+            }
+        }
+        values
+    }
+
+    /// Whether light goes through it, as through glass, which stays glass: it keeps its own metal.
+    pub fn is_glass(&self) -> bool {
+        self.values.emissive[3] > 0.0
+    }
+}
+
+pub(crate) fn channel(channel: Channel) -> u32 {
+    match channel {
+        Channel::Rgb | Channel::Red => 0,
+        Channel::Green => 1,
+        Channel::Blue => 2,
+        Channel::Alpha => 3,
+    }
 }
 
 impl Prepared {
+    /// The triangles that one drawing of it takes: those of a shape count for each piece that has it.
+    pub(crate) fn triangles_drawn(&self) -> usize {
+        let pieces = self.pieces.iter();
+        pieces
+            .map(|piece| self.shapes[piece.shape].triangles.len())
+            .sum()
+    }
+
     /// Decodes the pictures and lays out the geometry. PNG, JPEG and TGA are read.
     ///
     /// `limits` holds for the files of the pictures, one by one, and for the memory of all of them
     /// together once decoded.
     pub fn new(folder: &Folder, model: &Model, limits: &Limits) -> Self {
+        Self::after(folder, model, limits, &Decoded::default())
+    }
+
+    /// The same after other models, whose pictures it takes when they come from the same files.
+    pub(crate) fn after(
+        folder: &Folder,
+        model: &Model,
+        limits: &Limits,
+        decoded: &Decoded,
+    ) -> Self {
+        let whole = Detail {
+            longest: u32::MAX,
+            at_once: 8,
+        };
+        Self::with(folder, model, limits, whole, decoded)
+    }
+
+    /// The same for a small picture, away from the eyes: textures are kept no longer than this on
+    /// a side, and most of the processor is left to the others.
+    pub(crate) fn small(folder: &Folder, model: &Model, limits: &Limits, longest: u32) -> Self {
+        let small = Detail {
+            longest,
+            at_once: 2,
+        };
+        Self::with(folder, model, limits, small, &Decoded::default())
+    }
+
+    fn with(
+        folder: &Folder,
+        model: &Model,
+        limits: &Limits,
+        detail: Detail,
+        decoded: &Decoded,
+    ) -> Self {
         let mut findings = Vec::new();
         let mut materials = model.materials.clone();
         // The one of the surfaces that have none.
         materials.push(Material::default());
 
-        let (pictures, known) = pictures(folder, model, &materials, limits, &mut findings);
-        let looks = materials
+        let from = (folder, decoded);
+        let (pictures, known) = pictures(from, model, &materials, limits, detail, &mut findings);
+        let looks: Vec<Look> = materials
             .iter()
             .map(|material| look(material, &known, &mut findings))
             .collect();
@@ -150,23 +354,26 @@ impl Prepared {
         let mut pieces = Vec::new();
         for (part_index, part) in model.parts.iter().enumerate() {
             let Some(mesh) = part.mesh else { continue };
-            for index in 0..model.meshes[mesh].surfaces.len() {
+            for (index, surface) in model.meshes[mesh].surfaces.iter().enumerate() {
                 let Some(&(shape, material)) = shape_of.get(&(mesh, index)) else {
                     continue;
                 };
-                pieces.push(Piece {
+                let key = PieceKey {
                     part: part_index,
-                    shape,
-                    material,
-                    center: part.world.transform_point3(middle(&shapes[shape])),
-                });
+                    material: surface.material,
+                };
+                let of = &shapes[shape];
+                let mut piece = Piece::new(key, shape, material, of, part.world);
+                let uvs = looks[material].own_coordinates();
+                piece.coordinates = measured(of, &uvs, part.world);
+                pieces.push(piece);
             }
         }
         let places = model.parts.iter().map(place).collect();
         Self {
             id: next(),
-            shapes,
-            places,
+            shapes: Arc::new(shapes),
+            places: Arc::new(places),
             pieces,
             materials: looks,
             pictures,
@@ -185,6 +392,7 @@ impl Prepared {
         let known = Known {
             pictures: HashMap::new(),
             with_opacity: HashSet::new(),
+            lightness: Vec::new(),
         };
         let shape = Shape::new(surface, None);
         let part = Part {
@@ -195,16 +403,15 @@ impl Prepared {
             world,
             mesh: Some(0),
         };
+        let key = PieceKey {
+            part: 0,
+            material: None,
+        };
         Self {
             id: next(),
-            pieces: vec![Piece {
-                part: 0,
-                shape: 0,
-                material: 0,
-                center: world.transform_point3(middle(&shape)),
-            }],
-            shapes: vec![shape],
-            places: vec![place(&part)],
+            pieces: vec![Piece::new(key, 0, 0, &shape, world)],
+            shapes: Arc::new(vec![shape]),
+            places: Arc::new(vec![place(&part)]),
             materials: vec![look(material, &known, &mut Vec::new())],
             pictures: usual_pictures(),
             bounds: Some(bounds),
@@ -219,12 +426,16 @@ fn next() -> u64 {
 }
 
 /// What a material has in place of the pictures it does not name.
-fn usual_pictures() -> Vec<Pixels> {
-    vec![
-        Pixels::flat([255; 4]),
-        Pixels::flat([128, 128, 255, 255]),
-        Pixels::checker(),
-    ]
+fn usual_pictures() -> Vec<Arc<Pixels>> {
+    static USUAL: LazyLock<[Arc<Pixels>; 3]> = LazyLock::new(|| {
+        let usual = [
+            Pixels::flat([255; 4]),
+            Pixels::flat([128, 128, 255, 255]),
+            Pixels::checker(),
+        ];
+        usual.map(Arc::new)
+    });
+    USUAL.to_vec()
 }
 
 fn place(part: &Part) -> [f32; PLACE_FLOATS] {
@@ -245,7 +456,8 @@ fn place(part: &Part) -> [f32; PLACE_FLOATS] {
     place
 }
 
-fn middle(shape: &Shape) -> Vec3 {
+/// The lowest corner of the box around a shape, and the highest.
+fn around(shape: &Shape) -> [Vec3; 2] {
     let mut low = Vec3::INFINITY;
     let mut high = Vec3::NEG_INFINITY;
     for vertex in &shape.vertices {
@@ -253,7 +465,7 @@ fn middle(shape: &Shape) -> Vec3 {
         low = low.min(position);
         high = high.max(position);
     }
-    low + (high - low) / 2.0
+    [low, high]
 }
 
 impl Shape {
@@ -262,7 +474,7 @@ impl Shape {
     fn new(surface: &Surface, normal_map: Option<&Map>) -> Self {
         let made = normal_map
             .filter(|_| surface.tangents.is_empty())
-            .and_then(|map| tangents(surface, map));
+            .and_then(|map| tangents::of_corners(surface, uv_set(map), map.uv_transform));
         let mut shape = Self {
             vertices: Vec::new(),
             triangles: Vec::with_capacity(surface.triangles.len()),
@@ -294,63 +506,6 @@ impl Shape {
         }
         shape
     }
-}
-
-/// The tangent of each corner of each triangle, as MikkTSpace gives it: normal maps are made for
-/// those. None when the surface has no coordinates for the map.
-fn tangents(surface: &Surface, map: &Map) -> Option<Vec<[f32; 4]>> {
-    struct Corners<'a> {
-        surface: &'a Surface,
-        uvs: Vec<Vec2>,
-        tangents: Vec<[f32; 4]>,
-    }
-
-    impl Corners<'_> {
-        fn at(&self, face: usize, corner: usize) -> usize {
-            self.surface.triangles[face][corner] as usize
-        }
-    }
-
-    impl MikkGeometry for Corners<'_> {
-        fn num_faces(&self) -> usize {
-            self.surface.triangles.len()
-        }
-
-        fn num_vertices_of_face(&self, _: usize) -> usize {
-            3
-        }
-
-        fn position(&self, face: usize, corner: usize) -> [f32; 3] {
-            self.surface.positions[self.at(face, corner)].to_array()
-        }
-
-        fn normal(&self, face: usize, corner: usize) -> [f32; 3] {
-            self.surface.normals[self.at(face, corner)].to_array()
-        }
-
-        fn tex_coord(&self, face: usize, corner: usize) -> [f32; 2] {
-            let uv = self.uvs[self.at(face, corner)];
-            // V goes down here, and up in a normal map.
-            [uv.x, 1.0 - uv.y]
-        }
-
-        fn set_tangent(&mut self, space: Option<TangentSpace>, face: usize, corner: usize) {
-            if let Some(space) = space {
-                self.tangents[face * 3 + corner] = space.tangent_encoded();
-            }
-        }
-    }
-
-    // The coordinates of the picture, once the material has turned or stretched them.
-    let uvs = surface.uv_sets.get(uv_set(map))?;
-    let uvs = uvs.iter().map(|&uv| map.uv_transform.transform_point2(uv));
-    let mut corners = Corners {
-        surface,
-        uvs: uvs.collect(),
-        tangents: vec![[0.0; 4]; surface.triangles.len() * 3],
-    };
-    generate_tangents(&mut corners).ok()?;
-    Some(corners.tangents)
 }
 
 /// The set of coordinates that is used for a map: the first one instead of one that is not kept.
@@ -388,20 +543,17 @@ fn kind(map: &Map, color: bool, with_opacity: &HashSet<usize>) -> Kind {
 struct Known {
     pictures: HashMap<(usize, Kind), usize>,
     with_opacity: HashSet<usize>,
+    /// Of each picture, by its index.
+    lightness: Vec<f32>,
 }
 
 fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look {
     let kind_of = |map: &Map, color| kind(map, color, &known.with_opacity);
     let roles = roles(material);
     let mut pictures = [(WHITE, [Wrap::Repeat; 2]); ROLES];
-    let mut maps = [MapValues {
-        turn: [1.0, 0.0, 0.0, 1.0],
-        shift: [0.0; 2],
-        uv_set: 0,
-        channel: 0,
-        wrap: [0; 2],
-        unused: [0; 2],
-    }; ROLES];
+    let mut maps = [MapValues::NONE; ROLES + 1];
+    // Which of the roles have a picture, or the squares in place of a colour that is not found.
+    let mut has_map = [false; ROLES];
     pictures[4].0 = FLAT_NORMAL;
     for (role, (map, color)) in roles.into_iter().enumerate() {
         let Some(map) = map else { continue };
@@ -417,24 +569,26 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
             None if role == 0 => pictures[role].0 = CHECKER,
             None => continue,
         }
+        has_map[role] = true;
         let turn = map.uv_transform.matrix2;
         maps[role] = MapValues {
             turn: turn.to_cols_array(),
             shift: map.uv_transform.translation.to_array(),
             uv_set: uv_set(map) as u32,
-            channel: match map.channel {
-                Channel::Rgb | Channel::Red => 0,
-                Channel::Green => 1,
-                Channel::Blue => 2,
-                Channel::Alpha => 3,
-            },
+            channel: channel(map.channel),
             wrap: map.wrap.map(|wrap| match wrap {
                 Wrap::Repeat => 0,
                 Wrap::Mirror => 1,
                 Wrap::Clamp => 2,
             }),
-            unused: [0; 2],
+            ..MapValues::NONE
         };
+    }
+    let used = [COLOR, NORMAL, ROUGHNESS, METALLIC, OCCLUSION]
+        .into_iter()
+        .find(|&role| has_map[role]);
+    if let Some(role) = used {
+        maps[ROLES] = maps[role];
     }
     let clear = material.transparency == Transparency::Blend || material.transmission > 0.0;
     let cutoff = match material.transparency {
@@ -457,7 +611,12 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
             normal_scale: material.normal_scale,
             occlusion: material.occlusion_strength,
             cutoff,
-            unused: [0.0; 3],
+            lightness: match material.base_color_map {
+                Some(_) => known.lightness[pictures[0].0],
+                None => 0.0,
+            },
+            worn: 0,
+            unused: 0.0,
             maps,
         },
         pictures,
@@ -495,14 +654,15 @@ fn add(findings: &mut Vec<Finding>, kind: FindingKind, place: &str, what: &str) 
     }
 }
 
-/// Decodes what the materials use.
+/// Decodes what the materials use, unless it was already for a model that is still there.
 fn pictures(
-    folder: &Folder,
+    (folder, decoded): (&Folder, &Decoded),
     model: &Model,
     materials: &[Material],
     limits: &Limits,
+    detail: Detail,
     findings: &mut Vec<Finding>,
-) -> (Vec<Pixels>, Known) {
+) -> (Vec<Arc<Pixels>>, Known) {
     let with_opacity: HashSet<usize> = materials
         .iter()
         .filter(|material| material.transparency != Transparency::Opaque)
@@ -533,12 +693,12 @@ fn pictures(
         .iter()
         .map(|(texture, kinds)| {
             let texture = &model.textures[*texture];
-            File::open(folder, texture, kinds.len(), limits.file, &mut left)
+            File::open((folder, decoded), texture, kinds, limits.file, &mut left)
         })
         .collect();
 
     let next = AtomicUsize::new(0);
-    let done: Vec<OnceLock<Result<Vec<Pixels>, String>>> =
+    let done: Vec<OnceLock<Result<Vec<Arc<Pixels>>, String>>> =
         files.iter().map(|_| OnceLock::new()).collect();
     let work = || {
         loop {
@@ -546,13 +706,13 @@ fn pictures(
             let Some(file) = files.get(index) else { break };
             if let Ok(file) = file {
                 // Each index is taken once.
-                let _ = done[index].set(file.decode(&wanted[index].1));
+                let _ = done[index].set(file.decode(&wanted[index].1, detail.longest, decoded));
             }
         }
     };
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     std::thread::scope(|scope| {
-        for _ in 1..workers.min(files.len()).min(8) {
+        for _ in 1..workers.min(files.len()).min(detail.at_once) {
             scope.spawn(work);
         }
         work();
@@ -582,6 +742,7 @@ fn pictures(
     let known = Known {
         pictures: known,
         with_opacity,
+        lightness: pictures.iter().map(|it| it.lightness()).collect(),
     };
     (pictures, known)
 }
@@ -595,50 +756,96 @@ enum Refused {
 struct File<'a> {
     bytes: Cow<'a, [u8]>,
     header: Header,
+    /// None when it is in the model.
+    source: Option<Source>,
+    /// What was made from it for another model. Its bytes are not read then.
+    made: Option<Vec<Arc<Pixels>>>,
 }
 
 impl<'a> File<'a> {
     fn open(
-        folder: &Folder,
+        (folder, decoded): (&Folder, &Decoded),
         texture: &'a Texture,
-        kinds: usize,
+        kinds: &[Kind],
         largest: u64,
         left: &mut u64,
     ) -> Result<Self, Refused> {
         let is_tga = |name: &str| name.to_ascii_lowercase().ends_with(".tga");
-        let (bytes, tga) = match &texture.source {
+        // The same ones are refused whether they were decoded before or not.
+        let mut takes = |header: &Header, size: u64| -> Result<(), Refused> {
+            let memory = header.memory().saturating_mul(kinds.len() as u64) + size;
+            *left = left.checked_sub(memory).ok_or_else(|| {
+                let (width, height) = (header.width, header.height);
+                Refused::Because(format!(
+                    "its {width} x {height} pixels are more than the memory allowed"
+                ))
+            })?;
+            Ok(())
+        };
+        let (bytes, tga, source) = match &texture.source {
             TextureSource::Missing(_) => return Err(Refused::Missing),
-            TextureSource::Embedded(bytes) => (Cow::from(bytes), is_tga(&texture.name)),
+            TextureSource::Embedded(bytes) => (Cow::from(bytes), is_tga(&texture.name), None),
             TextureSource::File(path) => {
-                let bytes = folder
-                    .read(path, largest)
-                    .map_err(|error| Refused::Because(error.to_string()))?;
-                (Cow::from(bytes), is_tga(&path.to_string_lossy()))
+                if let Some(again) = decoded.find(folder, path, kinds, largest) {
+                    takes(&again.header, again.size)?;
+                    return Ok(Self {
+                        bytes: Cow::default(),
+                        header: again.header,
+                        source: None,
+                        made: Some(again.made),
+                    });
+                }
+                let refused = |error: FolderError| Refused::Because(error.to_string());
+                let file = folder.locate(path).map_err(refused)?;
+                let began = SystemTime::now();
+                let bytes = folder.read(&file, largest).map_err(refused)?;
+                let source = Source {
+                    stamp: Stamp::of_read(&file, began),
+                    size: bytes.len() as u64,
+                    file,
+                };
+                let tga = is_tga(&path.to_string_lossy());
+                (Cow::from(bytes), tga, Some(source))
             }
         };
         let header = pixels::header(&bytes, tga).map_err(Refused::Because)?;
-        let memory = header.memory().saturating_mul(kinds as u64) + bytes.len() as u64;
-        *left = left.checked_sub(memory).ok_or_else(|| {
-            let (width, height) = (header.width, header.height);
-            let what = format!("its {width} x {height} pixels are more than the memory allowed");
-            Refused::Because(what)
-        })?;
-        Ok(Self { bytes, header })
+        takes(&header, bytes.len() as u64)?;
+        Ok(Self {
+            bytes,
+            header,
+            source,
+            made: None,
+        })
     }
 
-    fn decode(&self, kinds: &[Kind]) -> Result<Vec<Pixels>, String> {
+    fn decode(
+        &self,
+        kinds: &[Kind],
+        longest: u32,
+        decoded: &Decoded,
+    ) -> Result<Vec<Arc<Pixels>>, String> {
+        if let Some(made) = &self.made {
+            return Ok(made.clone());
+        }
         let rgba = pixels::decode(&self.bytes, &self.header)?;
         let (width, height) = (self.header.width, self.header.height);
-        let make = |&kind: &Kind| Pixels::new(width, height, rgba.clone(), kind);
-        Ok(kinds.iter().map(make).collect())
+        let make =
+            |&kind: &Kind| Pixels::new(width, height, rgba.clone(), kind).no_longer_than(longest);
+        let made: Vec<_> = kinds.iter().map(make).map(Arc::new).collect();
+        if let Some(source) = &self.source {
+            decoded.keep(source.clone(), self.header, &made);
+        }
+        Ok(made)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kassets_core::glam::{Affine2, Vec4};
+    use kassets_core::Reading;
+    use kassets_core::glam::{Affine2, Vec2Swizzles, Vec4};
     use kassets_core::model::Mesh;
+    use kassets_core::sizes::Correction;
 
     fn map(texture: usize) -> Map {
         Map {
@@ -705,6 +912,64 @@ mod tests {
         // Without a normal map nothing is computed.
         let shape = Shape::new(&square(), None);
         assert!(shape.vertices.iter().all(|v| v[6..10] == [0.0; 4]));
+    }
+
+    #[test]
+    fn a_length_is_measured_on_coordinates_that_are_even() {
+        let of_square = |change: fn(Vec2) -> Vec2, size: Vec3| {
+            let mut surface = square();
+            surface.uv_sets[0] = surface.uv_sets[0].iter().map(|uv| change(*uv)).collect();
+            let shape = Shape::new(&surface, None);
+            measured(&shape, &MapValues::NONE, Mat4::from_scale(size))
+        };
+        let near = |found: Coordinates, wanted: f32| match found {
+            Coordinates::Even(length) => assert!((length - wanted).abs() < 1e-5, "{length}"),
+            _ => panic!("{found:?}"),
+        };
+        near(of_square(|uv| uv, Vec3::ONE), 1.0);
+        near(of_square(|uv| uv * 4.0, Vec3::splat(2.0)), 0.5);
+        // Turned and mirrored.
+        near(
+            of_square(|uv| uv.yx() * 2.0, Vec3::new(-1.0, 1.0, 1.0)),
+            0.5,
+        );
+        let stretched = of_square(|uv| uv * Vec2::new(2.0, 1.0), Vec3::ONE);
+        assert_eq!(stretched, Coordinates::Uneven);
+        // The part is stretched, and its coordinates make up for it.
+        near(
+            of_square(|uv| uv * Vec2::new(3.0, 1.0), Vec3::new(3.0, 1.0, 1.0)),
+            1.0,
+        );
+        let at_one_point = of_square(|_| Vec2::ONE, Vec3::ONE);
+        assert_eq!(at_one_point, Coordinates::None);
+        let mut without = square();
+        without.uv_sets.clear();
+        let shape = Shape::new(&without, None);
+        let found = measured(&shape, &MapValues::NONE, Mat4::IDENTITY);
+        assert_eq!(found, Coordinates::None);
+    }
+
+    /// The length of a pattern is said in metres: those of the corrected model.
+    #[test]
+    fn a_variant_and_a_trial_hold_on_a_corrected_model() {
+        let reading = Reading {
+            model: model(Material::default(), Vec::new()),
+            findings: Vec::new(),
+        };
+        let correction = Correction {
+            factor: 0.01,
+            place: "./".to_owned(),
+        };
+        let as_said = prepare(&reading.model, &Limits::default());
+        assert_eq!(as_said.pieces[0].coordinates, Coordinates::Even(1.0));
+        let (reading, _) = reading.corrected(Ok(Some(correction)));
+        let corrected = prepare(&reading.model, &Limits::default());
+        match corrected.pieces[0].coordinates {
+            Coordinates::Even(length) => assert!((length - 0.01).abs() < 1e-6, "{length}"),
+            found => panic!("{found:?}"),
+        }
+        // Without coordinates, the picture is laid by the places in metres.
+        assert!((corrected.pieces[0].corners[7].x - 0.01).abs() < 1e-6);
     }
 
     #[test]

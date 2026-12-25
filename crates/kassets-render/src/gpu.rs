@@ -1,6 +1,8 @@
 //! The device everything is drawn with.
 
 use std::fmt;
+use std::thread;
+use std::time::Duration;
 
 use wgpu::DeviceType;
 
@@ -26,6 +28,10 @@ impl Gpu {
         let backends = wgpu::Backends::VULKAN;
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends,
+            // A debug build names what it makes on the card. For that, the Vulkan loader of Ubuntu 22.04
+            // (1.3.204) goes through the devices of the whole process without a lock, and dies when
+            // another thread opens or closes one.
+            flags: wgpu::InstanceFlags::from_build_config() - wgpu::InstanceFlags::DEBUG,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
         let adapters = pollster::block_on(instance.enumerate_adapters(backends));
@@ -129,6 +135,38 @@ pub(crate) fn with_memory<T>(device: &wgpu::Device, make: impl FnOnce() -> T) ->
     match pollster::block_on(scope.pop()) {
         Some(error) => Err(Error::Memory(error.to_string())),
         None => Ok(made),
+    }
+}
+
+/// The same for pipelines: a device that was opened by someone else may have less than they need.
+pub(crate) fn with_support<T>(device: &wgpu::Device, make: impl FnOnce() -> T) -> Result<T, Error> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let made = with_memory(device, make);
+    match pollster::block_on(scope.pop()) {
+        Some(error) => Err(Error::Unsupported(error.to_string())),
+        None => made,
+    }
+}
+
+/// How often the device is asked whether it is done.
+const LOOK: Duration = Duration::from_millis(1);
+
+/// Waits until something is there, that comes from the device.
+///
+/// The device is asked again and again rather than waited for: while it waits, wgpu holds a lock
+/// that showing the next image of a window needs, and the device may be the one of a window.
+pub(crate) fn until<T>(
+    device: &wgpu::Device,
+    mut there: impl FnMut() -> Option<T>,
+) -> Result<T, Error> {
+    loop {
+        device
+            .poll(wgpu::PollType::Poll)
+            .map_err(|error| Error::Read(error.to_string()))?;
+        if let Some(there) = there() {
+            return Ok(there);
+        }
+        thread::sleep(LOOK);
     }
 }
 

@@ -1,18 +1,51 @@
 //! Reading, model, variants and checks: no GPU, no window.
 
+pub mod categories;
+pub mod changes;
 mod checks;
+mod content;
+pub mod coordinates;
+pub mod export;
+pub mod exports;
+pub mod eyes;
 pub mod facts;
-mod fbx;
+pub mod fbx;
 pub mod folder;
+pub mod glb;
 mod gltf;
+mod kept;
 mod lfs;
+pub mod masks;
 mod memory;
 pub mod model;
 mod own_file;
+pub mod project;
 pub mod report;
+mod rewrite;
+mod roles;
+pub mod scripts;
+pub mod search;
 pub mod settings;
+mod shape;
+pub mod sisters;
+pub mod sizes;
+pub mod solids;
+mod sources;
 pub mod state;
+pub mod tangents;
 mod textures;
+mod toml_text;
+pub mod trials;
+#[cfg(target_os = "linux")]
+pub mod trust;
+pub mod typed;
+#[cfg(target_os = "linux")]
+pub mod unsaved;
+pub mod variants;
+pub mod views;
+#[cfg(target_os = "linux")]
+pub mod watch;
+pub mod zones;
 
 use std::path::Path;
 use std::time::Duration;
@@ -21,7 +54,12 @@ pub use folder::Folder;
 /// The vectors and matrices of the model, so that everyone uses the same version.
 pub use glam;
 pub use model::Model;
+/// Where Kassets keeps what is the user's: see the XDG specification.
+pub use own_file::folder as user_folder;
 pub use report::{Finding, FindingKind, ReadError, ReadErrorKind};
+pub use roles::{Role, is_texture};
+pub use sources::Sources;
+pub use textures::{pictures_named, same_pictures};
 
 use report::Problem;
 
@@ -75,9 +113,34 @@ pub struct Reading {
     pub findings: Vec<Finding>,
 }
 
+impl Reading {
+    /// A model that a script made, whose textures are files of the folder: one that was not
+    /// downloaded is said, as for any other model.
+    pub fn made(mut model: Model, folder: &Folder) -> Self {
+        let mut findings = report::Findings::default();
+        lfs::report_textures(&mut model, folder, &mut findings);
+        Self {
+            model,
+            findings: findings.into_vec(),
+        }
+    }
+}
+
 /// Reads a model of the opened folder. Nothing outside that folder is read, the model included.
+///
+/// It has the size its file says: [`Reading::corrected`] gives it the one the project says.
 pub fn read_model(folder: &Folder, path: &Path, limits: &Limits) -> Result<Reading, ReadError> {
-    let read = || {
+    read_with_sources(folder, path, limits, &mut Sources::default())
+}
+
+/// The same, and says what the model is made of.
+pub fn read_with_sources(
+    folder: &Folder,
+    path: &Path,
+    limits: &Limits,
+    sources: &mut Sources,
+) -> Result<Reading, ReadError> {
+    let mut read = || {
         if !is_model(path) {
             let what = "this kind of file is not read";
             return Err(Problem::new(ReadErrorKind::NotRead, "", what));
@@ -93,9 +156,9 @@ pub fn read_model(folder: &Folder, path: &Path, limits: &Limits) -> Result<Readi
         let draft = if is_fbx(path) {
             fbx::read(folder, &real, bytes, limits)
         } else {
-            gltf::read(folder, &real, &bytes, limits)
+            gltf::read(folder, &real, &bytes, limits, sources)
         }?;
-        Ok(textures::complete(draft, folder, &real))
+        Ok(textures::complete(draft, folder, &real, sources))
     };
     read().map_err(|problem| ReadError {
         file: path.to_owned(),

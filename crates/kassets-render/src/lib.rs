@@ -9,34 +9,63 @@
 //! 3. [`Renderer::draw`] draws a [`Request`] of it, in a texture given by the caller. Turning the
 //!    camera costs only this one.
 //!
-//! A [`Loader`] does the first step in the background, from the file on.
+//! [`Scene::wear`] puts the changes of the model on a scene, for the price of some numbers. A
+//! [`Wardrobe`] does the same with their textures and their layers, which it makes ready in the
+//! background.
+//!
+//! A window draws with [`Renderer::follow`], which also takes an [`Outline`], and asks what is under
+//! its pointer with [`Renderer::ask`].
+//!
+//! A [`Loader`] does the first step in the background, from the file on, or from the script that gives
+//! the model, which [`Scripts`] runs when its project is trusted. [`Thumbnails`] do all of
+//! them, for a small picture of each model of a folder, and keep it. A [`Portrait`] is one of a model
+//! with its changes.
 //!
 //! When the device is lost, the renderer and its scenes are dropped. A new renderer takes the same
 //! [`Prepared`] and gives the same pictures.
 
 mod camera;
+mod decoded;
 mod gpu;
+mod layers;
 mod lighting;
 mod loader;
+mod near;
 mod offscreen;
+mod parts;
 mod pipelines;
 mod pixels;
+mod portrait;
 mod prepared;
 mod reference;
 mod renderer;
 mod request;
 mod scene;
+mod script;
 mod sending;
 mod shot;
 mod studio;
+pub mod thumbnails;
+mod wardrobe;
+mod wearing;
 
 pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use gpu::{Driver, Error, Gpu};
+/// What names a piece of a model: the material of one object. It stays the same whatever the piece is
+/// drawn with.
+pub use kassets_core::changes::Piece as PieceKey;
+/// The numbers of someone who looks at a model, as a view of the project holds them.
+pub use kassets_core::eyes::EyeLevel;
 pub use loader::{Loaded, Loader, Ready};
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
+pub use parts::{Answer, Marked, Outline, Question};
+pub use portrait::Portrait;
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Renderer, Uploader};
 pub use request::{Background, Filter, Light, Request};
 pub use scene::Scene;
-pub use shot::{EyeLevel, LONGEST_SIDE, SIDE, Viewpoint};
+pub use script::{Scripted, Scripts, ToWrite, Unread, Untrusted, With};
+pub use shot::{LONGEST_SIDE, SIDE, Viewpoint};
+pub use thumbnails::{Thumbnail, Thumbnails};
+pub use wardrobe::{Dressed, Wardrobe, Wrong};

@@ -1,10 +1,15 @@
 # Kassets
 
-A desktop application to find, look at and vary 3D assets, and a command line that does the same.
+A desktop application to make, find, look at and vary 3D assets, and a command line that does the
+same.
 
-Open a folder of models as it is. Turn around one, change the texture or the tint of one of its
-parts, keep the result under a name, compare it with another at the same scale. No engine, no
-network but to update, nothing to write by hand, and the models are never modified.
+A model is a [script](docs/scripts.md) in Luau: it gives the parts, and the settings the window
+shows. Change one and the model follows, write the script beside it, keep what is tried under a name,
+and export a GLB that says when it is out of date.
+
+A folder of models that are already files opens as it is too. Turn around one, change the texture or
+the tint of one of its parts, keep the result as a variant. No engine, no network but to update,
+nothing is saved unless you say so, and the files are never modified.
 
 `kassets` and `ka` are the same command.
 
@@ -30,20 +35,23 @@ Once installed, `ka update` does the same: see [the command line](docs/cli.md#up
 `ka <folder>` opens the window on a folder of models, `ka` alone on the last one: it needs Wayland or
 X11, and a graphics card with a Vulkan driver. The command line needs no screen, and only
 `ka render` uses the card. Both are one file, which starts only where these libraries are, as on any
-desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype.
+desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype, and the C++ library of GCC 11 or later.
 
 | | |
 |---|---|
-| Arch | `libxkbcommon-x11 fontconfig freetype2 vulkan-icd-loader`, and the Vulkan driver of the card |
-| Ubuntu, from 22.04 | `tools/packages.sh run`, and `mesa-vulkan-drivers` or the driver of the card |
+| Arch | `libxkbcommon-x11 fontconfig freetype2 vulkan-icd-loader gcc-libs`, and the Vulkan driver of the card |
+| Ubuntu, from 22.04 | `tools/packages.sh run` (`libstdc++6` is one of them), and `mesa-vulkan-drivers` or the driver of the card |
 
 `tools/packages.sh build` installs what it takes to compile on Ubuntu.
 
 - [What Kassets is and the decisions behind it](docs/design.md)
 - [The window: the mouse and the keys](docs/window.md)
 - [The command line: commands, exit codes, JSON](docs/cli.md)
+- [The models made by a script](docs/scripts.md)
 - [How textures are found](docs/textures.md)
+- [Zones: choosing a piece the file does not tell apart, and where it fails](docs/zones.md)
 - [Broken and hostile files: the limits, the fuzzing](docs/hostile-files.md)
+- [Scripts: how one is closed in, and what is not bounded](docs/closed-scripts.md)
 - [How to work in this repository](AGENTS.md)
 - [Versions and betas](docs/releases.md)
 

@@ -1,6 +1,29 @@
 //! The library in a window of GPUI that has no screen, on real folders. The threads of the loader
 //! are real ones too: a test asks for their answers itself, as they must not wake its scheduler.
 
+mod again;
+mod back;
+mod column;
+mod exports;
+mod favourites;
+mod filed;
+mod folder;
+mod following;
+mod grid;
+mod history;
+mod inscribing;
+mod keeping;
+mod kept;
+mod line;
+mod lines;
+mod panel;
+mod script_side;
+mod scripts;
+mod settings;
+mod settings_kept;
+mod typing;
+mod wrong;
+
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::fs;
@@ -15,40 +38,68 @@ use gpui_design_system::Identity;
 use gpui_kit::base::Root;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
-    Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, size,
+    Focusable, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point,
+    size,
 };
+use kassets_core::changes::Places;
 use kassets_core::facts::Facts;
-use kassets_core::{Limits, ReadError, ReadErrorKind, read_model};
-use kassets_render::{Camera, Light, Prepared, Ready, View};
+use kassets_core::glam::{Mat4, Vec3};
+use kassets_core::model::{Mesh, Part, Surface};
+use kassets_core::{Limits, Model as Geometry, ReadError, ReadErrorKind, Reading, Sources, state};
+use kassets_render::{Camera, Light, Prepared, Ready, Scripted, Thumbnails, View};
 use tempfile::TempDir;
 
 use super::super::card::SEEN;
-use super::super::tests::{Screen, demo};
+use super::super::tests::{COARSE, Screen, demo};
 use super::*;
 
 struct Bench {
     library: Entity<Library>,
     cx: VisualTestContext,
     home: TempDir,
+    screen: Screen,
+    keeper: Arc<Keeper>,
 }
 
-/// A window of 1000 x 600 without a folder.
+/// A window of 1000 x 600 without a folder. Its picture is a coarse one: see
+/// [`Bench::draw_whole`].
 fn bench(cx: &mut TestAppContext) -> Bench {
     let loader = Loader::new(Limits::default(), 1 << 30, || {}).unwrap();
     bench_with(loader, cx)
 }
 
 fn bench_with(loader: Loader, cx: &mut TestAppContext) -> Bench {
-    let home = tempfile::tempdir().unwrap();
-    let state = home.path().join("state/kassets/state.toml");
+    bench_of(loader, None, cx)
+}
+
+/// With pictures, when there is something to make them.
+fn bench_of(loader: Loader, thumbnails: Option<Thumbnails>, cx: &mut TestAppContext) -> Bench {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    bench_at(tempfile::tempdir().unwrap(), loader, thumbnails, cx)
+}
+
+/// A window whose home may hold what another one left.
+fn bench_at(
+    home: TempDir,
+    loader: Loader,
+    thumbnails: Option<Thumbnails>,
+    cx: &mut TestAppContext,
+) -> Bench {
+    let keeper = Arc::new(Keeper::new(state_in(&home)));
+    let (keeps, kept) = (keeper.clone(), keeper.window());
     let screen = Screen::default();
     screen.plug_a_card();
     let current = screen.current();
-    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    let pictures = thumbnails.map(|thumbnails| Pictures::new(thumbnails, screen.current()));
     let mut built = None;
     let window = cx.open_window(size(px(1000.0), px(600.0)), |window, cx| {
-        let view = cx.new(|cx| ModelView::new(current, cx));
-        let library = cx.new(|cx| Library::new(view, loader, Some(state), cx));
+        let view = cx.new(|cx| {
+            let mut view = ModelView::new(current, window, cx);
+            view.coarse = COARSE;
+            view.want_panel(kept.has_panel);
+            view
+        });
+        let library = cx.new(|cx| Library::new(view, loader, pictures, Some(keeps), window, cx));
         bind_keys(&library, window.window_handle(), cx);
         built = Some(library.clone());
         Root::new(library, window, cx)
@@ -59,7 +110,13 @@ fn bench_with(loader: Loader, cx: &mut TestAppContext) -> Bench {
         library: built.unwrap(),
         cx,
         home,
+        screen,
+        keeper,
     }
+}
+
+fn state_in(home: &TempDir) -> PathBuf {
+    home.path().join("state/kassets/state.toml")
 }
 
 impl Bench {
@@ -107,6 +164,47 @@ impl Bench {
         self.read(|library| library.rows.chosen().map(|place| place.path.clone()))
     }
 
+    /// What the field holds.
+    fn typed(&self) -> String {
+        self.library.read_with(&self.cx, |library, cx| {
+            library.finding.input.read(cx).value().to_string()
+        })
+    }
+
+    /// Whether the keyboard is on the field.
+    fn is_finding(&mut self) -> bool {
+        let library = self.library.clone();
+        self.cx.update(|window, cx| {
+            let focus = library.read(cx).finding.input.focus_handle(cx);
+            focus.is_focused(window)
+        })
+    }
+
+    /// Whether the keyboard is on the list.
+    fn is_in_list(&mut self) -> bool {
+        let library = self.library.clone();
+        self.cx
+            .update(|window, cx| library.read(cx).list.focus.is_focused(window))
+    }
+
+    /// Types where the keyboard is, a letter after the other.
+    fn write(&mut self, text: &str) {
+        for letter in text.chars() {
+            let letter = letter.to_string();
+            self.cx.update(|window, cx| window.input(&letter, cx));
+            self.cx.run_until_parked();
+        }
+        self.settle();
+    }
+
+    fn label(&mut self, id: &str) -> String {
+        let id = SharedString::from(id.to_owned());
+        let label = |window: &mut Window| window.find(id).label().map(str::to_owned);
+        self.cx
+            .update(|window, _| label(window))
+            .unwrap_or_default()
+    }
+
     fn count(&self) -> String {
         self.library.read_with(&self.cx, |library, cx| {
             library.count.read(cx).text().to_owned()
@@ -149,7 +247,7 @@ impl Bench {
         while !ready(self) {
             assert!(start.elapsed() < Duration::from_secs(60), "{what}");
             thread::sleep(Duration::from_millis(5));
-            self.library.update(&mut self.cx, Library::answered);
+            self.library.update(&mut self.cx, Library::woken);
             self.cx.run_until_parked();
         }
     }
@@ -183,6 +281,18 @@ impl Bench {
     fn sees(&mut self, id: &str) -> bool {
         let id = SharedString::from(id.to_owned());
         self.cx.update(|window, _| window.try_find(id).is_some())
+    }
+
+    /// For a test that looks at the picture: it has all the pixels of the screen from now on.
+    fn draw_whole(&mut self) {
+        let whole = |library: &mut Library, cx: &mut Context<Library>| {
+            library.view.update(cx, |view, cx| {
+                view.coarse = 1;
+                cx.notify();
+            });
+        };
+        self.library.update(&mut self.cx, whole);
+        self.cx.run_until_parked();
     }
 
     /// Nothing is animated: one picture for a move and not twenty, which are slow without a card.
@@ -237,7 +347,7 @@ impl Bench {
     fn slow_folder(&mut self) -> (async_channel::Sender<News>, PathBuf) {
         let folder = self.folder("slow", &[]);
         let (say, news) = async_channel::unbounded();
-        say.try_send(News::Opened(Folder::open(&folder).unwrap()))
+        say.try_send(News::Opened(Folder::open(&folder).unwrap(), None))
             .unwrap();
         let path = folder.clone();
         self.library
@@ -286,11 +396,11 @@ fn a_folder_lists_its_models_and_nothing_else(cx: &mut TestAppContext) {
     ];
     let folder = bench.folder("opened", &files);
     bench.open(&folder);
-    // By name, whatever the case and the folder.
-    assert_eq!(bench.names(), ["Bench", "chair", "lamp"]);
+    // By category, then by name whatever the case.
+    assert_eq!(bench.names(), ["lamp", "Bench", "chair"]);
     assert_eq!(bench.count(), "3");
     let said = bench.read(|library| {
-        let row = library.rows.get(0).unwrap();
+        let row = library.rows.get(1).unwrap();
         (row.format, row.folder.clone())
     });
     assert_eq!(said, ("FBX", Some("seats".into())));
@@ -309,8 +419,7 @@ fn opening_a_folder_changes_nothing_in_it(cx: &mut TestAppContext) {
     bench.wait("the picture", |bench| bench.draws() > 0);
     assert_eq!(content(&folder), before);
     // It is kept elsewhere.
-    let state = bench.home.path().join("state/kassets/state.toml");
-    let last = state::last_folder(&state).unwrap();
+    let last = state::last_folder(&state_in(&bench.home)).unwrap();
     assert_eq!(last, Some(fs::canonicalize(folder).unwrap()));
 }
 
@@ -426,7 +535,7 @@ fn opening_another_folder_stops_the_reading_of_the_first(cx: &mut TestAppContext
 /// What the reader does with a model, once the test has said it.
 #[derive(Clone, Copy)]
 enum End {
-    /// Gives a chair.
+    /// Gives a box.
     Give,
     Fail(ReadErrorKind),
 }
@@ -453,7 +562,7 @@ fn reader() -> (Loader, Reader) {
     let (begin, begun) = mpsc::channel();
     let (wake, woken) = mpsc::channel();
     let doors = gates.clone();
-    let read = move |_: &Folder, path: &Path, _: &dyn Fn() -> bool| {
+    let read = move |folder: &Folder, path: &Path, _: &mut Sources, _: &dyn Fn() -> bool| {
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         // The test may be over.
         let _ = begin.send(name.clone());
@@ -465,7 +574,7 @@ fn reader() -> (Loader, Reader) {
         let end = ends.get(&name).copied();
         drop(ends);
         Some(match end? {
-            End::Give => Ok(chair()),
+            End::Give => Ok(a_box(folder)),
             End::Fail(kind) => Err(ReadError {
                 file: path.to_owned(),
                 kind,
@@ -486,13 +595,56 @@ fn reader() -> (Loader, Reader) {
     (loader, reader)
 }
 
-fn chair() -> Ready {
-    let (folder, limits) = (Folder::open(demo()).unwrap(), Limits::default());
-    let path = demo().join("chair_simple.glb");
-    let reading = read_model(&folder, &path, &limits).unwrap();
+/// A box of the size of a chair: the pictures of a real one take long to decode, each time.
+fn a_box(folder: &Folder) -> Ready {
+    let corner =
+        |index: u32| Vec3::from_array([0_u32, 1, 2].map(|axis| ((index >> axis) & 1) as f32));
+    let corners = || (0..8).map(corner);
+    let half = Vec3::new(0.5, 0.0, 0.5);
+    let surface = Surface {
+        positions: corners()
+            .map(|corner| (corner - half) * Vec3::new(0.5, 0.9, 0.6))
+            .collect(),
+        normals: corners()
+            .map(|corner| (corner - Vec3::splat(0.5)).normalize())
+            .collect(),
+        triangles: [
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+        ]
+        .into_iter()
+        .flat_map(|[a, b, c, d]| [[a, b, c], [a, c, d]])
+        .collect(),
+        ..Surface::default()
+    };
+    let model = Geometry {
+        parts: vec![Part {
+            name: "box".into(),
+            rank: 1,
+            parent: None,
+            local: Mat4::IDENTITY,
+            world: Mat4::IDENTITY,
+            mesh: Some(0),
+        }],
+        meshes: vec![Mesh {
+            name: "box".into(),
+            surfaces: vec![surface],
+        }],
+        ..Geometry::default()
+    };
+    let reading = Reading {
+        model,
+        findings: Vec::new(),
+    };
     Ready {
-        prepared: Prepared::new(&folder, &reading.model, &limits),
-        facts: Facts::of(&path, &reading, &folder).unwrap(),
+        prepared: Prepared::new(folder, &reading.model, &Limits::default()),
+        facts: Facts::of(Path::new("box.glb"), &reading, folder).unwrap(),
+        places: Arc::new(Places::of(&reading.model)),
+        script: Scripted::default(),
     }
 }
 
@@ -501,6 +653,11 @@ impl Reader {
         let mut ends = self.gates.ends.lock().unwrap();
         ends.insert(name.to_owned(), end);
         self.gates.opened.notify_all();
+    }
+
+    /// The next reading of this model stops until it is opened.
+    fn shut(&self, name: &str) {
+        self.gates.ends.lock().unwrap().remove(name);
     }
 
     /// Waits until the reading of this model begins.
@@ -757,15 +914,21 @@ const NO_PICTURE: &str = r#"{
     "buffers": [{ "byteLength": 60, "uri": "triangle.bin" }]
 }"#;
 
-#[gpui_kit::test]
-fn a_model_without_its_textures_is_shown_and_says_so(cx: &mut TestAppContext) {
-    let mut bench = bench(cx);
+/// A folder with that triangle.
+fn plate(bench: &Bench) -> PathBuf {
     let folder = bench.folder("opened", &["plate.gltf"]);
     fs::write(folder.join("plate.gltf"), NO_PICTURE).unwrap();
     let corners = [0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
     let values = corners.into_iter().chain([0.0, 0.0, 1.0, 0.0, 0.0, 1.0]);
     let bytes: Vec<u8> = values.flat_map(f32::to_le_bytes).collect();
     fs::write(folder.join("triangle.bin"), bytes).unwrap();
+    folder
+}
+
+#[gpui_kit::test]
+fn a_model_without_its_textures_is_shown_and_says_so(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let folder = plate(&bench);
     bench.open(&folder);
     bench.wait("the picture", |bench| bench.draws() > 0);
     bench.settle();
@@ -838,7 +1001,8 @@ fn only_the_rows_in_sight_are_built(cx: &mut TestAppContext) {
     assert!(once <= 600 / ROW as usize + 4, "{once} rows");
 
     bench.press("end");
-    let last = folder.join("set199/m19999.glb");
+    // Of the last category, by its name.
+    let last = folder.join("set99/m19899.glb");
     assert_eq!(bench.chosen(), Some(last.clone()));
     assert!(bench.sees(&format!("model-{}", last.display())));
     assert!(built(&bench) < 3_000, "{} rows", built(&bench));
@@ -947,7 +1111,263 @@ fn a_folder_is_chosen_with_the_desktop(cx: &mut TestAppContext) {
     assert!(notice.unwrap().contains("ka <folder>"));
 }
 
-/// A folder of chairs, the first of which is shown.
+#[gpui_kit::test]
+fn the_list_follows_what_is_typed(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let files = [
+        "armchair.glb",
+        "chair.fbx",
+        "chairs/stool.glb",
+        "lamp.glb",
+        "old_chair.glb",
+    ];
+    let folder = bench.folder("opened", &files);
+    bench.open(&folder);
+    // Those of the folder itself after the chairs.
+    let all = ["stool", "armchair", "chair", "lamp", "old_chair"];
+    assert_eq!(bench.names(), all);
+    bench.press("down");
+
+    bench.press("ctrl-f");
+    bench.write("chair");
+    // The best first.
+    assert_eq!(bench.names(), ["chair", "old_chair", "armchair", "stool"]);
+    assert_eq!(bench.count(), "4");
+    // The names are looked through once for each key.
+    assert_eq!(bench.read(|library| library.rows.searches), 5);
+
+    // The picture is still of the one that was chosen, even once it is not in the list.
+    let first = Some(folder.join("armchair.glb"));
+    assert_eq!(bench.chosen(), first);
+    bench.write("s");
+    assert_eq!(bench.names(), ["stool"]);
+    assert_eq!(bench.count(), "1");
+    let index = |library: &Library| library.rows.chosen_index();
+    assert_eq!((bench.chosen(), bench.read(index)), (first.clone(), None));
+    let named = bench.read(|library| library.rows.chosen_row().unwrap().name.clone());
+    assert_eq!(named, "armchair");
+
+    for _ in 0.."chairs".len() {
+        bench.press("backspace");
+    }
+    assert_eq!(bench.names(), all);
+    assert_eq!((bench.chosen(), bench.read(index)), (first, Some(1)));
+}
+
+#[gpui_kit::test]
+fn what_is_found_grows_with_the_list(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let (say, folder) = bench.slow_folder();
+    let names = |names: &[&str]| found(&folder, names.iter().map(ToString::to_string));
+    let first = ["b_lamp.glb", "desk.glb", "lamp_2.glb"];
+    say.try_send(names(&first)).unwrap();
+    bench.settle();
+    bench.press("ctrl-f");
+    bench.write("lamp");
+    assert_eq!(bench.names(), ["lamp_2", "b_lamp"]);
+    assert_eq!(bench.count(), "Reading 3");
+    bench.press("up");
+    let chosen = Some(folder.join("lamp_2.glb"));
+    assert_eq!(bench.chosen(), chosen);
+
+    say.try_send(names(&["a_lamp.glb", "lamp.glb", "stool.glb"]))
+        .unwrap();
+    bench.settle();
+    assert_eq!(bench.names(), ["lamp", "lamp_2", "a_lamp", "b_lamp"]);
+    assert_eq!(
+        (bench.chosen(), bench.count()),
+        (chosen, "Reading 6".into())
+    );
+
+    // More may come: that there is nothing is only said at the end.
+    bench.write(" oak");
+    assert!(bench.names().is_empty() && !bench.sees("nothing-found"));
+    drop(say);
+    bench.settle();
+    assert!(bench.sees("nothing-found"));
+    assert_eq!(bench.count(), "0");
+}
+
+#[gpui_kit::test]
+fn a_search_survives_a_change_of_tab(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let folder = bench.folder("opened", &["desk.glb", "lamp.glb", "old_lamp.glb"]);
+    bench.open(&folder);
+    bench.press("ctrl-f");
+    bench.write("lamp");
+    let other = folder.join("old_lamp.glb");
+    bench.click(&format!("model-{}", other.display()));
+    bench.press("enter");
+    assert_eq!(bench.tabs(), (vec!["old_lamp".to_owned()], 1));
+    assert!(!bench.is_finding() && !bench.sees("models"));
+
+    bench.press("ctrl-tab");
+    assert_eq!(bench.tabs().1, 0);
+    assert!(bench.is_in_list());
+    assert_eq!(bench.chosen(), Some(other));
+    assert_eq!(bench.typed(), "lamp");
+    assert_eq!(bench.names(), ["lamp", "old_lamp"]);
+
+    // The search is asked for from the tab of a model: the library comes back.
+    for key in ["ctrl-f", "/"] {
+        bench.press("ctrl-tab");
+        assert_eq!(bench.tabs().1, 1);
+        bench.press(key);
+        assert_eq!(bench.tabs().1, 0, "{key}");
+        assert!(bench.is_finding(), "{key}");
+        assert_eq!(bench.typed(), "lamp");
+    }
+
+    // What the field holds is replaced by what is typed.
+    bench.write("desk");
+    assert_eq!(bench.typed(), "desk");
+    assert_eq!(bench.names(), ["desk"]);
+
+    let next = bench.folder("next", &["stool.glb"]);
+    bench.open(&next);
+    assert_eq!(
+        (bench.typed(), bench.names()),
+        ("".into(), vec!["stool".into()])
+    );
+}
+
+#[gpui_kit::test]
+fn nothing_found_offers_what_does(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let files = ["chair.glb", "wood/chair_2.glb", "wood/desk.glb"];
+    let folder = bench.folder("opened", &files);
+    bench.open(&folder);
+    let chosen = bench.chosen();
+    bench.press("ctrl-f");
+    bench.write("chair wood velvet");
+    assert!(bench.names().is_empty());
+    assert_eq!(bench.count(), "0");
+    let said = bench.label("nothing-found");
+    assert_eq!(said, "\u{201c}chair wood velvet\u{201d} is not in opened");
+    // Each word alone, but for the one that finds nothing.
+    assert_eq!(bench.label("alone-0"), "chair  2");
+    assert_eq!(bench.label("alone-1"), "wood  2");
+    assert!(!bench.sees("alone-2"));
+    assert_eq!(bench.chosen(), chosen);
+
+    bench.click("alone-1");
+    assert_eq!(bench.typed(), "wood");
+    assert_eq!(bench.names(), ["chair_2", "desk"]);
+    assert!(bench.is_finding() && !bench.sees("nothing-found"));
+
+    // A word that is looked for alone is not offered again.
+    bench.press("ctrl-f");
+    bench.write("velvet");
+    assert!(bench.sees("nothing-found") && !bench.sees("alone-0"));
+    bench.click("empty-search");
+    assert_eq!((bench.typed(), bench.count()), ("".into(), "3".into()));
+    assert!(bench.is_finding());
+}
+
+#[gpui_kit::test]
+fn the_list_can_be_searched_with_the_keys_alone(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let names: Vec<_> = (0..40).map(|index| format!("m{index:02}.glb")).collect();
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let folder = bench.folder("opened", &names);
+    fs::copy(demo().join("chair_simple.glb"), folder.join("a4.glb")).unwrap();
+    bench.open(&folder);
+    bench.wait("the picture", |bench| bench.draws() > 0);
+    let named = |bench: &Bench| {
+        let view = |library: &Library, cx: &App| library.view.read(cx).pose.named();
+        bench.library.read_with(&bench.cx, view)
+    };
+    let before = named(&bench);
+
+    // The keys of the picture are letters like others there.
+    bench.press("/");
+    assert!(bench.is_finding());
+    assert_eq!(bench.typed(), "");
+    bench.write("4se/");
+    assert_eq!((bench.typed(), named(&bench)), ("4se/".into(), before));
+
+    // Escape empties the field, then goes back to the list.
+    bench.press("escape");
+    assert_eq!(bench.typed(), "");
+    assert!(bench.is_finding());
+    bench.press("escape");
+    assert!(bench.is_in_list());
+
+    // The arrows move in what is found, and the field keeps the keyboard.
+    bench.press("ctrl-f");
+    bench.write("m1");
+    let at = |name: &str| Some(folder.join(name));
+    assert_eq!(bench.chosen(), at("a4.glb"));
+    bench.press("enter");
+    assert_eq!(bench.chosen(), at("m10.glb"));
+    assert_eq!(bench.tabs(), (vec!["m10".to_owned()], 1));
+    bench.press("ctrl-f");
+    for (key, name) in [
+        ("down", "m11.glb"),
+        ("down", "m12.glb"),
+        ("up", "m11.glb"),
+        // Those of the text.
+        ("home", "m11.glb"),
+        ("end", "m11.glb"),
+        ("pagedown", "m19.glb"),
+        ("pageup", "m10.glb"),
+    ] {
+        bench.press(key);
+        assert_eq!(bench.chosen(), at(name), "{key}");
+        assert!(bench.is_finding(), "{key}");
+    }
+    assert_eq!(bench.typed(), "m1");
+
+    // From the list, Escape empties the field and stays there.
+    bench.press("tab");
+    assert!(bench.is_in_list());
+    bench.press("escape");
+    assert_eq!(bench.typed(), "");
+    assert!(bench.is_in_list());
+
+    // What is offered is reached too: an empty list is not on the way.
+    bench.press("/");
+    bench.write("m2 oak");
+    for key in ["tab", "enter"] {
+        bench.press(key);
+    }
+    assert_eq!(bench.typed(), "m2");
+    assert_eq!(bench.names().len(), 10);
+    assert!(bench.is_finding());
+}
+
+#[gpui_kit::test]
+fn a_long_list_is_searched_without_being_built(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let (say, folder) = bench.slow_folder();
+    let names = (0..20_000).map(|index| format!("set{}/m{index:05}.glb", index % 300));
+    say.try_send(found(&folder, names)).unwrap();
+    drop(say);
+    bench.settle();
+    bench.press("end");
+    // Of the last category, by its name.
+    let last = folder.join("set99/m19899.glb");
+    assert_eq!(bench.chosen(), Some(last.clone()));
+
+    bench.press("ctrl-f");
+    bench.write("set");
+    assert_eq!(bench.count(), "20000");
+    assert_eq!(bench.read(|library| library.rows.searches), 3);
+    // The best are in sight, not where the list was.
+    assert_eq!(bench.read(|library| library.list.scrolled()), 0.0);
+    let built = |bench: &Bench| bench.read(|library| library.built);
+    let before = built(&bench);
+    bench.cx.update(|window, _| window.refresh());
+    bench.cx.run_until_parked();
+    let once = built(&bench) - before;
+    assert!(once <= 600 / ROW as usize + 4, "{once} rows");
+
+    // Once the field is empty, the chosen one is in sight again.
+    bench.press("escape");
+    assert!(bench.sees(&format!("model-{}", last.display())));
+}
+
+/// A folder of boxes, the first of which is shown.
 fn chairs(names: &[&str], cx: &mut TestAppContext) -> (Bench, Reader, PathBuf) {
     let (loader, reader) = reader();
     let mut bench = bench_with(loader, cx);
@@ -1189,11 +1609,12 @@ fn a_tab_may_be_opened_before_its_model_is_there(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn opening_another_folder_closes_the_tabs(cx: &mut TestAppContext) {
-    let (mut bench, reader, folder) = chairs(&["a"], cx);
+    let (mut bench, reader, _) = chairs(&["a"], cx);
     let library = bench.looks();
     bench.press("enter");
     bench.press("l");
-    bench.open(&folder);
+    let other = bench.folder("other", &["a.glb"]);
+    bench.open(&other);
     reader.answers_and_settles(&mut bench);
     assert_eq!(bench.tabs(), (Vec::new(), 0));
     assert_eq!(bench.shown().as_deref(), Some("a"));

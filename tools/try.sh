@@ -1,14 +1,41 @@
 #!/usr/bin/env bash
 # What the `try` workflow runs, on CI only.
-#   tools/try.sh test <package> [name]   the test of that name, or those whose name contains it
-#   tools/try.sh build <package>         the binary, as it would be published
+#   tools/try.sh test <package> [name] [times]   the test of that name, or those whose name contains
+#                                                it, so many times
+#   tools/try.sh scene <group or scene> [times]  scenes of the window, with what is said to the
+#                                                compositor when one fails
+#   tools/try.sh build <package>                 the binary, as it would be published
 set -euo pipefail
 
-action=$1 package=$2 name=${3:-}
+# Goes on after a time that fails: how often it does is what is asked.
+again() { # <times> <command>...
+  local times=$1 failed=0 at
+  shift
+  for ((at = 1; at <= times; at++)); do
+    export TIME=$at
+    "$@" || { failed=$((failed + 1)); echo "::error::time $at of $times failed"; }
+  done
+  echo "$failed of $times failed"
+  [ "$failed" = 0 ]
+}
+
+scenes() { # <group or scene>...
+  local folder=target/window/$TIME
+  # The pictures of a time that passes are like those of the others.
+  WAYLAND_DEBUG=1 tools/ci-window-smoke.py target/debug/kassets "$folder" "$@" && rm -r "$folder"
+}
+
+action=$1
 case "$action" in
-  build) cargo build --locked --release -p "$package" --bins ;;
+  build) cargo build --locked --release -p "$2" --bins ;;
+  scene)
+    # As the job `scenes` of ci.yml does.
+    cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --test cli --no-run
+    read -ra names <<<"$2"
+    again "${3:-1}" scenes "${names[@]}" ;;
   test)
-    [ -n "$name" ] || exec cargo test --locked -p "$package"
+    package=$2 name=${3:-} times=${4:-1}
+    [ -n "$name" ] || { again "$times" tools/crash.sh cargo test --locked -p "$package"; exit; }
     all=$(cargo test --locked -p "$package" -- --list --format terse | sed -n 's/: test$//p')
     # A test that has exactly this name runs alone, even when the name of another contains it.
     mapfile -t chosen < <(NAME=$name awk '
@@ -16,6 +43,6 @@ case "$action" in
       $0 == name || substr($0, length($0) - length(end) + 1) == end' <<<"$all")
     [ "${#chosen[@]}" -gt 0 ] || mapfile -t chosen < <(grep -F -e "$name" <<<"$all")
     [ "${#chosen[@]}" -gt 0 ] || { echo "try: no test of $package is named like \"$name\"" >&2; exit 1; }
-    cargo test --locked -p "$package" -- --exact "${chosen[@]}" ;;
-  *) echo "usage: try.sh test <package> [name] | build <package>" >&2; exit 2 ;;
+    again "$times" tools/crash.sh cargo test --locked -p "$package" -- --show-output --exact "${chosen[@]}" ;;
+  *) echo "usage: try.sh test <package> [name] [times] | scene <name> [times] | build <package>" >&2; exit 2 ;;
 esac

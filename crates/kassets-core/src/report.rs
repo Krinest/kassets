@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Serialize, Serializer};
 
@@ -50,10 +50,20 @@ pub enum FindingKind {
     TooSmall,
     /// The model is over a kilometre.
     TooBig,
+    /// The project corrects the size of the model, or may, and it could not be done.
+    NotCorrected,
     /// The file holds an animation and no mesh: nothing to show, and nothing wrong with it.
     AnimationOnly,
     /// No triangle is shown.
     NothingShown,
+    /// What is kept of the model is for a part it does not have.
+    PartGone,
+    /// Parts that a script gives one name in one place.
+    SameName,
+    /// A variant says something of the settings that the script does not take as it is.
+    SettingUnmet,
+    /// Not all the settings of a script were tried.
+    NotTried,
 }
 
 impl FindingKind {
@@ -72,8 +82,13 @@ impl FindingKind {
             | Self::NoUvs
             | Self::TooSmall
             | Self::TooBig
+            | Self::NotCorrected
             | Self::AnimationOnly
-            | Self::NothingShown => false,
+            | Self::NothingShown
+            | Self::PartGone
+            | Self::SameName
+            | Self::SettingUnmet
+            | Self::NotTried => false,
         }
     }
 }
@@ -103,6 +118,24 @@ pub enum ReadErrorKind {
     Outside,
     /// The file asks for more than the limits.
     TooLarge,
+}
+
+impl ReadError {
+    /// A model whose own file is not read.
+    pub fn of_file(file: &Path, error: FolderError) -> Self {
+        let Problem { kind, place, what } = Problem::file("", error);
+        Self {
+            file: file.to_owned(),
+            kind,
+            place,
+            what,
+        }
+    }
+
+    /// Whether the model itself is not there, and not a file it needs.
+    pub fn is_not_there(&self) -> bool {
+        self.place.is_empty() && self.what == FolderError::NotFound.to_string()
+    }
 }
 
 impl fmt::Display for ReadError {

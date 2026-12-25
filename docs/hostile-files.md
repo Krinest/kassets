@@ -13,15 +13,39 @@ means a file that is broken, or made to do harm.
 | Memory of the FBX library, while it reads | The same again, and 1,000,000 allocations | It takes large pieces: a real file needs a few hundred |
 | Values in the JSON of a glTF | 2,000,000 | A list of 100,000 objects needs about ten each. At worst 1.6 GiB once parsed, by estimate |
 | Lists inside each other in that JSON | 128 | The one of the JSON library |
+| `kassets.toml` | 8 MiB | Some hundred thousand rules. Parsed, it takes many times its size |
+| A factor of [`[scale]`](kassets-toml.md#scale) | From 0.000001 to 1000000, and no part farther than a file may put it | A micrometre taken for a metre, or the contrary |
+| Values inside each other in that file, and in those Kassets keeps for itself | 200 | Far more than any file has. The TOML library lets through some 6,000, under 80 names each: each is read with a stack of 64 MiB, of its own, so that a refused one ends nothing |
 | Triangles shown | 50 million | A mesh counts each time it is used |
 | Objects inside each other | 1,000 | A skeleton goes to some tens |
 | Time, for an FBX | 60 seconds | See below |
 | Different findings | 100,000 | The rest is counted, not listed |
 | Search for textures | 100,000 files, 16 folders deep, a million looks | See [textures](textures.md) |
+| Textures of the opened folder | Those of the search | See [textures](textures.md). Only names are read |
+| Names beside a texture from elsewhere | 100,000 | With more, it comes alone |
 | Pixels of the pictures | The memory of a model again, for all of them, and 65,536 on a side | Known before one is decoded. A decoder may hold about three times that for a moment, by estimate. One larger than the graphics card takes is shown smaller |
+| A texture put on a part | 1 GiB for each of its files, and the memory of a model for all those on one model together. 65,536 on a side | Known before one is decoded, and the smaller pictures of a layer count as the largest of its texture, whose size they are given. Two are read at once at most. One from elsewhere is read there, by its real path: whether it may be is asked before |
+| A picture kept in the cache | 4 MiB for its file, and the one size that is written, known before it is decoded | See [thumbnails](thumbnails.md) |
 | Paths of the parts, in what `inspect` gives | 16 MiB | A name counts for each part under it |
+| The text of the [changes](changes.md) of a model | 8 MiB, and 200 values inside each other | Some forty thousand changes. It may take a hundred times more once parsed, by estimate |
+| The [settings of a script](scripts.md#settings-changes-and-variants) in that text | 1,000, and 100 letters for a name or a word | A script has no more. The others are said once, and stay in the file |
+| Runs of a script to [try its settings](cli.md#validate) | 60 seconds and 10,000 for each script, after which the one that runs ends in its own time | The demo chair takes some seconds for its twenty |
+| Runs of a script to look for [a part that sleeps](scripts.md#a-part-that-sleeps) | 20 for one text of the script, each in the time of a run | A few variants need one or two. Past them, nothing is said of the part |
+| The [masks](masks.md) of a model | 4 million triangles, and a number of looks and of lines that follows them | Some hundreds of bytes for each while they are made, by estimate. Past the first, the model has none |
+| Files of the [variants](variants.md) that are listed | 100,000 entries of their folder, 64 KiB of each | The search for textures sees as many. The name and the model are in the first lines |
+| The [records of the exports](scripts.md#an-export-and-what-it-was-made-from) | 1 MiB each, 64 MiB in all, 100,000 entries of their folder | Some ten thousand sources in one. Past the others, nothing is exported in the project: which file is whose would not be known. No path of a record leads out of the project |
+| Files of the [views](views.md) | 100,000 entries of their folder, and less than 64 KiB for each | A view takes some hundred bytes |
+| A [variant](variants.md) that is opened | 8 MiB | The one of the changes |
+| Models read to find [one that moved](variants.md#a-model-that-is-not-there-any-more) | Those of the same size. 1 GiB in all for a variant that does not say it | A large project is not read whole for one model |
+| The names of [a part that is gone](changes.md#a-part-that-is-gone) | 1,000 steps of a path, 16 words of a name, 4 likely parts | They are found in sorted names, never by comparing each with each |
+| What an [export](scripts.md#a-model-with-its-changes) makes: the pictures, and the shapes written twice | 2 GiB, counted before it is asked for | The one of a reading. A picture that needs more is said and left out. 16k by 16k passes without transparency |
+| A model that is numbered, a texture that is copied | None: they are read 64 KiB at a time | They are the user's own files, chosen by them |
+| The list of the [trusted projects](scripts.md#the-list-of-the-trusted-projects) | 1 MiB | Some ten thousand projects. Past it, nobody is trusted |
+| What is read of a file of a [trial](changes.md#where-a-trial-is-kept) to list its model and its variant | 64 KiB | Far more than the longest path. A kibibyte is enough for most |
 
 `Limits` holds those that a caller can change.
+
+A script has its own limits, and its own doors: see [how it is closed in](closed-scripts.md).
 
 ## FBX
 
@@ -52,6 +76,9 @@ Started by hand, on CI. It starts from the small files of the tests and from the
 gh workflow run try --ref <branch> -f action=fuzz -f format=all -f minutes=5
 ```
 
-The Rust code and the C library are both watched by AddressSanitizer. A file that fails is printed in
+`-f format=script` runs made-up scripts, from those of the tests of `kassets-script`. `-f format=changes`
+reads made-up [changes](changes.md), writes them, and reads them back.
+
+The Rust code, the C library and Luau are watched by AddressSanitizer. A file that fails is printed in
 the log in base64, when it is small. It becomes a test, under a name that says what is wrong, before
 the fix.

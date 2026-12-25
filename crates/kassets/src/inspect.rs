@@ -3,19 +3,40 @@
 use std::fs;
 use std::path::Path;
 
+use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::facts::{self, Facts, MaterialFacts, PartFacts, TextureFacts};
 use kassets_core::folder::FolderError;
-use kassets_core::{Finding, Folder, Limits, read_model};
-use serde::Serialize;
+use kassets_core::project;
+use kassets_core::scripts::is_script;
+use kassets_core::sizes::Correction;
+use kassets_core::{Finding, Folder, Limits, Reading, read_model};
+use kassets_script::{Asked, Chosen, Sleeping};
+use serde::{Serialize, Serializer};
 
 use crate::output::{self, Code, Failure, length, shown};
+use crate::script::{self, Row, Script, SettingFacts};
+use crate::variants::{self, Entry, Unread};
 
 #[derive(Serialize)]
 struct Inspection {
     /// From the opened folder.
     model: String,
+    /// What corrected its size.
+    correction: Option<Correction>,
+    /// Those of a script, as it is written. None for a file.
+    #[serde(serialize_with = "as_facts")]
+    settings: Option<Vec<Chosen>>,
     #[serde(flatten)]
     facts: Facts,
+    /// By name.
+    variants: Vec<Entry>,
+    unread_variants: Vec<Unread>,
+}
+
+fn as_facts<S: Serializer>(all: &Option<Vec<Chosen>>, serializer: S) -> Result<S::Ok, S::Error> {
+    let all = all.as_ref();
+    let facts = all.map(|all| all.iter().map(SettingFacts::from).collect::<Vec<_>>());
+    facts.serialize(serializer)
 }
 
 pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> {
@@ -26,10 +47,14 @@ pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Fail
     } else {
         Code::Done
     };
+    let file = model.to_string_lossy();
+    for unread in &inspection.unread_variants {
+        let message = &unread.message;
+        output::message_line("warning", Some(&unread.file), Some("variant"), message);
+    }
     if !json {
         return Ok(output::print(&text(&inspection), code));
     }
-    let file = model.to_string_lossy();
     for finding in findings {
         let message = counted(finding);
         output::message_line("warning", Some(&file), Some(&finding.place), &message);
@@ -38,12 +63,53 @@ pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Fail
 }
 
 fn inspect(model: &Path, folder: Option<&Path>) -> Result<Inspection, Failure> {
+    if is_script(model) {
+        return of_script(&Script::named(model, folder)?);
+    }
     let (folder, real) = open(model, folder)?;
-    let reading = read_model(&folder, model, &Limits::default())?;
+    let (reading, correction) = read(&folder, model, &real, &Limits::default())?;
+    let facts = Facts::of(model, &reading, &folder)?;
+    let places = Places::of(&reading.model);
+    let of_model = variants::of_model(&folder, &real, &places, |_| Known::default());
     Ok(Inspection {
         model: facts::relative(&folder, &real),
-        facts: Facts::of(model, &reading, &folder)?,
+        correction,
+        settings: None,
+        facts,
+        variants: of_model.variants,
+        unread_variants: of_model.unread,
     })
+}
+
+/// A script is in metres: no size is corrected.
+fn of_script(script: &Script) -> Result<Inspection, Failure> {
+    let made = script.run(&Asked::default());
+    let (made, _) = made.map_err(|error| script.failure(error))?;
+    let folder = script.folder();
+    let facts = Facts::of(script.given(), &made.reading, folder)?;
+    let places = Places::of(&made.reading.model);
+    let mut sleeping = Sleeping::default();
+    let known = |changes: &Changes| script.known(&mut sleeping, &places, changes);
+    let of_model = variants::of_model(folder, script.path(), &places, known);
+    Ok(Inspection {
+        model: facts::relative(folder, script.path()),
+        correction: None,
+        settings: Some(made.settings),
+        facts,
+        variants: of_model.variants,
+        unread_variants: of_model.unread,
+    })
+}
+
+/// Reads one model in the size the project says, and what corrected it. `real` is its real path.
+pub(crate) fn read(
+    folder: &Folder,
+    model: &Path,
+    real: &Path,
+    limits: &Limits,
+) -> Result<(Reading, Option<Correction>), Failure> {
+    let reading = read_model(folder, model, limits)?;
+    Ok(reading.corrected(project::size_of(folder, real)))
 }
 
 /// What the command says.
@@ -61,7 +127,11 @@ pub(crate) fn open(
     let real = fs::canonicalize(model).map_err(|e| unreadable(model, e.into()))?;
     // The folder of a file always exists: only the root of the disk has none.
     let root = folder.or_else(|| real.parent()).unwrap_or(&real);
-    let folder = Folder::open(root).map_err(|e| unreadable(root, e.into()))?;
+    let opened = Folder::open(root).map_err(|e| unreadable(root, e.into()))?;
+    let folder = match folder {
+        Some(_) => opened.known_as_project(),
+        None => opened,
+    };
     match folder.locate(&real) {
         Ok(real) => Ok((folder, real)),
         Err(FolderError::Outside) => Err(Failure::usage_of(
@@ -93,6 +163,13 @@ fn text(inspection: &Inspection) -> String {
         None => "nothing is shown".into(),
     };
     lines.push(format!("size       {size}"));
+    if let Some(Correction { factor, place }) = &inspection.correction {
+        let by = shown(place);
+        lines.push(format!(
+            "corrected  × {factor}, by {by} in {}",
+            project::FILE
+        ));
+    }
     lines.push(format!("triangles  {}", facts.triangles));
 
     // What is wrong comes before the lists, which may be long.
@@ -110,6 +187,9 @@ fn text(inspection: &Inspection) -> String {
         lines.extend(more);
     }
 
+    if let Some(settings) = &inspection.settings {
+        settings_of(&mut lines, settings);
+    }
     section(&mut lines, "parts", facts.parts.len(), tree(&facts.parts));
     // Every material of an FBX is double sided: it is only worth a word when some are not.
     let materials = &facts.materials;
@@ -122,8 +202,55 @@ fn text(inspection: &Inspection) -> String {
     section(&mut lines, "materials", materials.len(), table(rows));
     lines.extend(more);
     textures(&mut lines, &facts.textures);
+    variants_of(&mut lines, &inspection.variants);
     lines.push(String::new());
     lines.join("\n")
+}
+
+/// Each setting under the title of its group.
+fn settings_of(lines: &mut Vec<String>, settings: &[Chosen]) {
+    let count = settings.len();
+    let mut settings = settings.iter().collect::<Vec<_>>();
+    let more = cut(&mut settings);
+    let mut titles = Vec::new();
+    let mut cells = Vec::new();
+    for row in script::rows(&settings) {
+        match row {
+            Row::Group(title) => titles.push((cells.len(), title)),
+            Row::Setting(row) => cells.push(row),
+        }
+    }
+    let mut titles = titles.into_iter().peekable();
+    let mut rows = Vec::new();
+    for (at, row) in table(cells).into_iter().enumerate() {
+        if let Some((_, title)) = titles.next_if(|(before, _)| *before == at) {
+            rows.push(format!("  {title}"));
+        }
+        rows.push(row);
+    }
+    section(lines, "settings", count, rows);
+    lines.extend(more);
+}
+
+/// Each variant, and under it the parts it lost. Nothing for a model without any.
+fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
+    if variants.is_empty() {
+        return;
+    }
+    let mut rows = variants::lines(variants);
+    let more = cut(&mut rows);
+    lines.push(String::new());
+    lines.push(format!("variants ({})", variants.len()));
+    for (row, variant) in table(rows).into_iter().zip(variants) {
+        lines.push(row);
+        let gone = variant.lost.iter().take(MOST_ROWS);
+        lines.extend(gone.map(|gone| format!("    {}", variants::line(gone))));
+        let left = variant.lost.len().saturating_sub(MOST_ROWS);
+        if left > 0 {
+            lines.push(format!("    … {left} more, all listed with --json"));
+        }
+    }
+    lines.extend(more);
 }
 
 /// The most rows of a list: beyond, only their number is said.
@@ -143,7 +270,7 @@ fn section(lines: &mut Vec<String>, title: &str, count: usize, rows: Vec<String>
 }
 
 /// Indented rows, their columns aligned.
-fn table(rows: Vec<Vec<String>>) -> Vec<String> {
+pub(crate) fn table(rows: Vec<Vec<String>>) -> Vec<String> {
     // A very long name does not push every other line away.
     const WIDEST: usize = 48;
     let mut widths: Vec<usize> = Vec::new();

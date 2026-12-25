@@ -1,0 +1,373 @@
+//! Writes a model as an FBX, for the tools that read nothing else: binary, version 7400, without
+//! compression, in centimetres, Y up and the front towards +Z.
+//!
+//! The tree of the parts, their shapes and their materials, for now, without the pictures. What the
+//! records are is in `records`.
+
+mod geometry;
+mod materials;
+mod place;
+mod records;
+
+use std::collections::HashSet;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::Path;
+
+use self::records::{CREATION_TIME, FILE_ID, Record, VERSION, record};
+use super::BINARY;
+use crate::Model;
+use crate::glb::disk::{self, GENERATOR};
+use crate::glb::{WriteError, Written};
+use crate::model::{DEEPEST, Material, Mesh, Part, too_deep};
+
+/// In a metre. A unit of the file is one: it is what most tools take for granted.
+const CENTIMETRES: f64 = 100.0;
+
+/// The object that holds those at the root. It is not in the file.
+const ROOT: i64 = 0;
+const DOCUMENT: i64 = 1;
+
+/// The name of the material of the surfaces that have none.
+const NEUTRAL: &str = "no material";
+
+fn model(what: impl Into<String>) -> WriteError {
+    WriteError::Model(what.into())
+}
+
+/// Writes a model as an FBX. The same model gives the same bytes.
+///
+/// The file is written beside, then renamed: it is the one of before or the new one. One that
+/// Kassets did not write is left, unless `replace`.
+pub fn write(model: &Model, path: &Path, replace: bool) -> Result<Written, WriteError> {
+    // A link stays a link.
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let was_there = path.exists();
+    if was_there && !replace && !is_ours(&path) {
+        return Err(WriteError::Foreign(path));
+    }
+    let (bytes, lost) = bytes(model)?;
+    disk::place(&path, &bytes, !was_there && !replace, &mut |_| Ok(()))?;
+    Ok(Written { lost })
+}
+
+/// Whether the FBX there says that Kassets wrote it. It is said in the first records.
+fn is_ours(path: &Path) -> bool {
+    let mut start = Vec::new();
+    let read = File::open(path).and_then(|file| file.take(1_024).read_to_end(&mut start));
+    let mut creator = b"CreatorS".to_vec();
+    creator.extend((GENERATOR.len() as u32).to_le_bytes());
+    creator.extend(GENERATOR.as_bytes());
+    let says = |bytes: &[u8]| bytes == creator;
+    read.is_ok() && start.starts_with(BINARY) && start.windows(creator.len()).any(says)
+}
+
+/// The bytes of the file, and what it does not hold as the model does.
+fn bytes(model: &Model) -> Result<(Vec<u8>, Vec<String>), WriteError> {
+    let tree = Tree::of(model)?;
+    let mut lost = tree.lost;
+    if model.materials.iter().any(has_picture) {
+        lost.push("the pictures of the materials are not written".to_owned());
+    }
+    let mut surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
+    if surfaces.any(|surface| !surface.tangents.is_empty()) {
+        lost.push("the tangents are not written".to_owned());
+    }
+    // Two materials of the same name say the same.
+    let mut said = HashSet::new();
+    lost.retain(|what| said.insert(what.clone()));
+    let kinds = [
+        ("NodeAttribute", &tree.points),
+        ("Geometry", &tree.shapes),
+        ("Model", &tree.parts),
+        ("Material", &tree.materials),
+    ];
+    // A file that fits its 4 GiB has fewer objects than this number can say.
+    let kinds = kinds.map(|(kind, objects)| (kind, objects.len() as i32));
+    let bytes = records::file(&[
+        header(),
+        record("FileId").value(FILE_ID),
+        record("CreationTime").value(CREATION_TIME),
+        record("Creator").value(GENERATOR),
+        settings(),
+        documents(DOCUMENT),
+        record("References"),
+        definitions(&kinds),
+        record("Objects")
+            .holds(tree.points)
+            .holds(tree.shapes)
+            .holds(tree.parts)
+            .holds(tree.materials),
+        record("Connections").holds(tree.links),
+    ])?;
+    Ok((bytes, lost))
+}
+
+/// A mesh in the file.
+struct Shape {
+    number: i64,
+    /// The numbers of its materials, in the order its polygons know them by. They are put on each
+    /// part that uses the mesh: an FBX has no other place for them.
+    materials: Vec<i64>,
+}
+
+/// The objects of the parts, and what holds what.
+struct Tree {
+    /// What a part without a mesh has in its place.
+    points: Vec<Record>,
+    shapes: Vec<Record>,
+    /// In the order of the model: those that one part holds are read in the order of the file.
+    parts: Vec<Record>,
+    /// Those of the model, in its order, then the one of the surfaces that have none.
+    materials: Vec<Record>,
+    links: Vec<Record>,
+    lost: Vec<String>,
+    /// The number of the last object. They are counted, and not drawn: the same model has the same
+    /// ones.
+    last: i64,
+}
+
+impl Tree {
+    fn of(model: &Model) -> Result<Self, WriteError> {
+        let mut tree = Self {
+            points: Vec::new(),
+            shapes: Vec::new(),
+            parts: Vec::with_capacity(model.parts.len()),
+            materials: Vec::with_capacity(model.materials.len()),
+            links: Vec::new(),
+            lost: Vec::new(),
+            last: DOCUMENT,
+        };
+        // One that nothing uses is written too, as in a GLB.
+        let mut materials = Vec::with_capacity(model.materials.len());
+        for material in &model.materials {
+            materials.push(tree.material(material)?);
+        }
+        let mut neutral = None;
+        // The number of each part, and how many are around it with itself.
+        let mut parts: Vec<(i64, u32)> = Vec::with_capacity(model.parts.len());
+        // By mesh of the model: it is written once, however many parts use it.
+        let mut shapes: Vec<Option<Shape>> = model.meshes.iter().map(|_| None).collect();
+        for part in &model.parts {
+            let (parent, around) = match part.parent {
+                None => (ROOT, 0),
+                Some(at) => *parts
+                    .get(at)
+                    .ok_or_else(|| self::model("a part comes before the one that holds it"))?,
+            };
+            if around >= DEEPEST {
+                return Err(self::model(too_deep()));
+            }
+            let mesh = part.mesh.map(|at| {
+                let what = || format!("a part uses mesh {at}, which does not exist");
+                let mesh = model.meshes.get(at).ok_or_else(|| self::model(what()));
+                mesh.map(|mesh| (at, mesh))
+            });
+            // One without a triangle is not written, as in a GLB.
+            let mesh = mesh.transpose()?.filter(|(_, mesh)| has_triangles(mesh));
+            let (kind, held, painted) = match mesh {
+                None => ("Null", tree.point(part)?, &[][..]),
+                Some((at, mesh)) => {
+                    if shapes[at].is_none() {
+                        shapes[at] = Some(tree.shape(mesh, &materials, &mut neutral)?);
+                    }
+                    let shape = shapes[at].as_ref();
+                    let shape = shape.expect("it was just made");
+                    ("Mesh", shape.number, &shape.materials[..])
+                }
+            };
+            let object = tree.next();
+            tree.parts.push(object_of(part, object, kind)?);
+            tree.links
+                .extend([link(object, parent), link(held, object)]);
+            tree.links
+                .extend(painted.iter().map(|&material| link(material, object)));
+            parts.push((object, around + 1));
+        }
+        Ok(tree)
+    }
+
+    fn next(&mut self) -> i64 {
+        self.last += 1;
+        self.last
+    }
+
+    fn point(&mut self, part: &Part) -> Result<i64, WriteError> {
+        let number = self.next();
+        let point = named("NodeAttribute", number, &part.name, "Null")?;
+        self.points
+            .push(point.holds([record("TypeFlags").value("Null")]));
+        Ok(number)
+    }
+
+    fn material(&mut self, material: &Material) -> Result<i64, WriteError> {
+        let number = self.next();
+        let object = materials::object(material, number, &mut self.lost)?;
+        self.materials.push(object);
+        Ok(number)
+    }
+
+    /// `materials` are the numbers of those of the model, and `neutral` the one of the surfaces that
+    /// have none, once it is made.
+    fn shape(
+        &mut self,
+        mesh: &Mesh,
+        materials: &[i64],
+        neutral: &mut Option<i64>,
+    ) -> Result<Shape, WriteError> {
+        let number = self.next();
+        let slots = geometry::slots(mesh);
+        let shape = named("Geometry", number, &mesh.name, "Mesh")?;
+        // This is where a material that does not exist is refused.
+        let records = geometry::records(mesh, materials.len(), &slots)?;
+        self.shapes.push(shape.holds(records));
+        let mut painted = Vec::with_capacity(slots.len());
+        // A polygon chooses from the materials of its object: beside others, one without a material
+        // would take the first of them.
+        if slots.iter().any(Option::is_some) {
+            for slot in slots {
+                painted.push(match (slot, *neutral) {
+                    (Some(at), _) => materials[at],
+                    (None, Some(known)) => known,
+                    (None, None) => *neutral.insert(self.neutral()?),
+                });
+            }
+        }
+        Ok(Shape {
+            number,
+            materials: painted,
+        })
+    }
+
+    fn neutral(&mut self) -> Result<i64, WriteError> {
+        let what =
+            "a surface without a material, beside others that have one, is given a neutral one";
+        self.lost.push(format!("{what}, {NEUTRAL:?}"));
+        self.material(&Material {
+            name: NEUTRAL.into(),
+            ..Material::default()
+        })
+    }
+}
+
+fn has_picture(material: &Material) -> bool {
+    [
+        &material.base_color_map,
+        &material.opacity_map,
+        &material.metallic_map,
+        &material.roughness_map,
+        &material.normal_map,
+        &material.occlusion_map,
+        &material.emissive_map,
+    ]
+    .into_iter()
+    .any(Option::is_some)
+}
+
+fn has_triangles(mesh: &Mesh) -> bool {
+    mesh.surfaces.iter().any(|s| !s.triangles.is_empty())
+}
+
+fn object_of(part: &Part, number: i64, kind: &str) -> Result<Record, WriteError> {
+    let settings = [
+        property("DefaultAttributeIndex", "int", "Integer").value(0),
+        // Turned, then sized, as a matrix does it.
+        property("InheritType", "enum", "").value(1),
+    ];
+    Ok(named("Model", number, &part.name, kind)?.holds([
+        record("Version").value(232),
+        properties(place::place(part)?.into_iter().chain(settings)),
+        record("Shading").value(true),
+        record("Culling").value("CullingOff"),
+    ]))
+}
+
+/// The date is no date: the file would be another each time. It is the one of [`CREATION_TIME`].
+fn header() -> Record {
+    let date = [
+        ("Version", 1000),
+        ("Year", 1970),
+        ("Month", 1),
+        ("Day", 1),
+        ("Hour", 10),
+        ("Minute", 0),
+        ("Second", 0),
+        ("Millisecond", 0),
+    ];
+    record("FBXHeaderExtension").holds([
+        record("FBXHeaderVersion").value(1003),
+        record("FBXVersion").value(VERSION),
+        record("EncryptionType").value(0),
+        record("CreationTimeStamp").holds(date.map(|(name, value)| record(name).value(value))),
+        record("Creator").value(GENERATOR),
+    ])
+}
+
+/// Y up, the front towards +Z, +X on the right of who looks at the front: the space of the model.
+fn settings() -> Record {
+    let axes = [
+        ("UpAxis", 1),
+        ("UpAxisSign", 1),
+        ("FrontAxis", 2),
+        ("FrontAxisSign", 1),
+        ("CoordAxis", 0),
+        ("CoordAxisSign", 1),
+    ];
+    let axes = axes.map(|(name, value)| property(name, "int", "Integer").value(value));
+    // In centimetres.
+    let units = ["UnitScaleFactor", "OriginalUnitScaleFactor"];
+    let units = units.map(|name| property(name, "double", "Number").value(1.0));
+    record("GlobalSettings").holds([
+        record("Version").value(1000),
+        properties(axes.into_iter().chain(units)),
+    ])
+}
+
+fn documents(id: i64) -> Record {
+    let scene = record("Document").value(id).value("Scene").value("Scene");
+    record("Documents").holds([
+        record("Count").value(1),
+        scene.holds([record("RootNode").value(ROOT)]),
+    ])
+}
+
+/// How many objects of each kind there are. What a kind holds when an object does not say it is left
+/// to who reads.
+fn definitions(kinds: &[(&'static str, i32)]) -> Record {
+    let kinds = kinds.iter().filter(|(_, count)| *count > 0);
+    let kinds = [("GlobalSettings", 1)].iter().chain(kinds);
+    let all = kinds.clone().map(|(_, count)| count).sum::<i32>();
+    record("Definitions")
+        .holds([record("Version").value(100), record("Count").value(all)])
+        .holds(kinds.map(|&(kind, count)| {
+            let count = record("Count").value(count);
+            record("ObjectType").value(kind).holds([count])
+        }))
+}
+
+/// An object of `Objects`: its name is followed by its kind.
+fn named(kind: &'static str, id: i64, name: &str, of: &str) -> Result<Record, WriteError> {
+    if name.contains('\0') {
+        return Err(model(
+            "a name of the model holds a zero, which ends it in an FBX",
+        ));
+    }
+    let name = format!("{name}\0\x01{kind}");
+    Ok(record(kind).value(id).value(name).value(of))
+}
+
+fn properties(list: impl IntoIterator<Item = Record>) -> Record {
+    record("Properties70").holds(list)
+}
+
+/// A property, before its value.
+fn property(name: &str, kind: &str, label: &str) -> Record {
+    [name, kind, label, ""]
+        .into_iter()
+        .fold(record("P"), Record::value)
+}
+
+/// `child` is in `parent`.
+fn link(child: i64, parent: i64) -> Record {
+    record("C").value("OO").value(child).value(parent)
+}

@@ -8,7 +8,7 @@ struct Vertex {
 }
 
 // Where a part is: the rows of its matrix, then those of its normals. The last number of the first
-// of those is -1 for a mirrored part.
+// of those is -1 for a mirrored part. The last number of the two others is for `layers.wgsl`.
 struct Place {
     @location(4) x: vec4<f32>,
     @location(5) y: vec4<f32>,
@@ -24,7 +24,8 @@ struct Map {
     uv_set: u32,
     channel: u32,
     wrap: vec2<u32>,
-    unused: vec2<u32>,
+    // Of the texture that is worn, and not of the model.
+    is_worn: u32,
 }
 
 struct Material {
@@ -35,8 +36,16 @@ struct Material {
     normal_scale: f32,
     occlusion: f32,
     cutoff: f32,
-    maps: array<Map, 7>,
+    // How light the picture of the colour is on the average. 0 without one.
+    lightness: f32,
+    // One of the maps of the texture that is worn, from 1. 0 without one.
+    worn: u32,
+    // Those of the seven pictures, then how a texture is laid with the coordinates of the model.
+    maps: array<Map, 8>,
 }
+
+// The last of the maps.
+const OWN: u32 = 7u;
 
 @group(1) @binding(0) var<uniform> look: Material;
 @group(1) @binding(1) var base_color_map: texture_2d<f32>;
@@ -53,6 +62,21 @@ struct Material {
 @group(1) @binding(12) var normal_sampler: sampler;
 @group(1) @binding(13) var occlusion_sampler: sampler;
 @group(1) @binding(14) var emissive_sampler: sampler;
+
+// What a piece has in place of what its material says. The same as in `wearing.rs`.
+struct Change {
+    // The last number is 0 when there is none.
+    tint: vec4<f32>,
+    // Below 0 when there is none.
+    roughness: f32,
+    metallic: f32,
+    // Of the texture that is worn: what the coordinates are multiplied by, or the length of its
+    // pattern in metres when it is laid without them, else 0.
+    scale: f32,
+    projected: f32,
+}
+
+@group(0) @binding(5) var<storage, read> changes: array<Change>;
 
 // The two sets of coordinates and how they change from a pixel to the next.
 struct Uvs {
@@ -82,9 +106,8 @@ fn wrapped(at: vec2<i32>, size: vec2<i32>, wrap: vec2<u32>) -> vec2<i32> {
 }
 
 // The four pixels around a point of the largest level, mixed.
-fn mixed(map: u32, picture: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
+fn mixed(picture: texture_2d<f32>, uv: vec2<f32>, wrap: vec2<u32>) -> vec4<f32> {
     let size = vec2<i32>(textureDimensions(picture));
-    let wrap = look.maps[map].wrap;
     let at = uv * vec2<f32>(size) - 0.5;
     let low = vec2<i32>(floor(at));
     let share = at - floor(at);
@@ -95,27 +118,112 @@ fn mixed(map: u32, picture: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
     return mix(mix(a, b, share.x), mix(c, d, share.x), share.y);
 }
 
-fn texel(map: u32, picture: texture_2d<f32>, filtering: sampler, uvs: Uvs) -> vec4<f32> {
-    var uv = turned(map, uvs.at) + look.maps[map].shift;
-    let dx = turned(map, uvs.dx);
-    let dy = turned(map, uvs.dy);
+// Where a picture of this size is read when it is to be sharp.
+fn sharpened(uv: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, size: vec2<f32>, sharp: bool) -> vec2<f32> {
+    if !sharp {
+        return uv;
+    }
+    // Each pixel of the texture is flat, and only its edge is mixed with the next one, over the
+    // width of one pixel of the picture: sharp, and without stairs. When the pixels of the texture
+    // are the smaller ones, nothing is changed.
+    let at = uv * size;
+    let width = clamp((abs(dx) + abs(dy)) * size, vec2(1e-5), vec2(1.0));
+    let edge = floor(at + 0.5);
+    return (edge + clamp((at - edge) / width, vec2(-0.5), vec2(0.5))) / size;
+}
+
+// A picture at a point, and how that point changes from a pixel to the next.
+fn sampled(
+    picture: texture_2d<f32>,
+    filtering: sampler,
+    at: vec2<f32>,
+    dx: vec2<f32>,
+    dy: vec2<f32>,
+    wrap: vec2<u32>,
+    sharp: bool,
+) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(picture));
     let across = max(length(dx * size), length(dy * size));
-    if uvs.sharp {
-        // Each pixel of the texture is flat, and only its edge is mixed with the next one, over
-        // the width of one pixel of the picture: sharp, and without stairs. When the pixels of the
-        // texture are the smaller ones, nothing is changed.
-        let at = uv * size;
-        let width = clamp((abs(dx) + abs(dy)) * size, vec2(1e-5), vec2(1.0));
-        let edge = floor(at + 0.5);
-        uv = (edge + clamp((at - edge) / width, vec2(-0.5), vec2(0.5))) / size;
-    }
+    let uv = sharpened(at, dx, dy, size, sharp);
     if across <= 1.0 {
         // Mixed here and not by the sampler: lavapipe blurs what comes close when a sampler is
         // also asked to filter a texture seen from its side.
-        return mixed(map, picture, uv);
+        return mixed(picture, uv, wrap);
     }
     return textureSampleGrad(picture, filtering, uv, dx, dy);
+}
+
+fn texel(map: u32, picture: texture_2d<f32>, filtering: sampler, uvs: Uvs) -> vec4<f32> {
+    let at = turned(map, uvs.at) + look.maps[map].shift;
+    let dx = turned(map, uvs.dx);
+    let dy = turned(map, uvs.dy);
+    return sampled(picture, filtering, at, dx, dy, look.maps[map].wrap, uvs.sharp);
+}
+
+// A texture that is worn, as it is laid on a point from one direction.
+struct Side {
+    at: vec2<f32>,
+    dx: vec2<f32>,
+    dy: vec2<f32>,
+    // Where the right and the top of the picture go on the surface.
+    right: vec3<f32>,
+    up: vec3<f32>,
+}
+
+// With the coordinates of the model, it is laid once. Without them it comes along the axes of the
+// part: the one the surface faces, and up to three where it faces none more than another.
+struct Laid {
+    x: Side,
+    y: Side,
+    z: Side,
+    // How much of each there is. They make 1.
+    share: vec3<f32>,
+}
+
+fn side_texel(
+    picture: texture_2d<f32>,
+    filtering: sampler,
+    side: Side,
+    share: f32,
+    sharp: bool,
+) -> vec4<f32> {
+    if share <= 0.0 {
+        return vec4(0.0);
+    }
+    return share * sampled(picture, filtering, side.at, side.dx, side.dy, vec2(0u), sharp);
+}
+
+// A map that a texture may replace, from the first side when it is one of the texture that is worn.
+// Nothing here is done under a condition: the pixels beside a triangle have to know what they read.
+fn first_side(
+    map: u32,
+    picture: texture_2d<f32>,
+    filtering: sampler,
+    uvs: Uvs,
+    laid: Laid,
+) -> vec4<f32> {
+    let is_worn = look.maps[map].is_worn != 0u;
+    let at = select(turned(map, uvs.at) + look.maps[map].shift, laid.x.at, is_worn);
+    let dx = select(turned(map, uvs.dx), laid.x.dx, is_worn);
+    let dy = select(turned(map, uvs.dy), laid.x.dy, is_worn);
+    return sampled(picture, filtering, at, dx, dy, look.maps[map].wrap, uvs.sharp);
+}
+
+// The same, from all the sides.
+fn placed(
+    map: u32,
+    picture: texture_2d<f32>,
+    filtering: sampler,
+    uvs: Uvs,
+    laid: Laid,
+) -> vec4<f32> {
+    let first = first_side(map, picture, filtering, uvs, laid);
+    if look.maps[map].is_worn == 0u || laid.share.x >= 1.0 {
+        return first;
+    }
+    return laid.share.x * first
+        + side_texel(picture, filtering, laid.y, laid.share.y, uvs.sharp)
+        + side_texel(picture, filtering, laid.z, laid.share.z, uvs.sharp);
 }
 
 fn number(map: u32, picture: texture_2d<f32>, filtering: sampler, uvs: Uvs) -> f32 {
@@ -124,4 +232,92 @@ fn number(map: u32, picture: texture_2d<f32>, filtering: sampler, uvs: Uvs) -> f
 
 fn opacity(uvs: Uvs) -> f32 {
     return clamp(look.base_color.w * number(1u, opacity_map, opacity_sampler, uvs), 0.0, 1.0);
+}
+
+// What a surface is made of, before any light.
+struct Matter {
+    color: vec3<f32>,
+    roughness: f32,
+    metallic: f32,
+    // As the model says it: what goes through a glass stays as it is.
+    own_metallic: f32,
+    // Of the normal map: along the tangent of the model, across it, and out. Under a texture that is
+    // worn, `slope` is what leans it instead, in the space of the model.
+    bump: vec3<f32>,
+    slope: vec3<f32>,
+    occlusion: f32,
+}
+
+// A tint takes the place of the colour, and is as light or as dark as the picture is there, against
+// the whole of it, whose lightness is `mean`: the mean of what is seen is the tint. 0 is for no
+// picture. See `docs/changes.md`.
+fn tinted(tint: vec3<f32>, seen: vec3<f32>, mean: f32) -> vec3<f32> {
+    if mean <= 0.0 {
+        return tint;
+    }
+    let lightness = dot(seen, vec3(0.2126, 0.7152, 0.0722));
+    return min(tint * (lightness / mean), vec3(1.0));
+}
+
+// The bumps of the texture that is worn.
+struct Leaning {
+    // Along the surface, in the space of the model, and out of it.
+    slope: vec3<f32>,
+    out: f32,
+    // How long the normals of the picture are: they are short where many bumps are in one pixel.
+    long: f32,
+}
+
+// `bump` is the normal of the picture there.
+fn leaning(side: Side, share: f32, bump: vec3<f32>) -> Leaning {
+    let slope = side.right * bump.x + side.up * bump.y;
+    return Leaning(share * slope, share * bump.z, share * length(bump));
+}
+
+// `first` is the normal from the first side.
+fn worn_bump(laid: Laid, first: vec3<f32>, sharp: bool) -> Leaning {
+    var sum = leaning(laid.x, laid.share.x, first);
+    if laid.share.x < 1.0 {
+        let y_share = laid.share.y;
+        let z_share = laid.share.z;
+        // Each has its share in it already.
+        let from_y = side_texel(normal_map, normal_sampler, laid.y, y_share, sharp).xyz * 2.0 - y_share;
+        let from_z = side_texel(normal_map, normal_sampler, laid.z, z_share, sharp).xyz * 2.0 - z_share;
+        let y = leaning(laid.y, 1.0, from_y);
+        let z = leaning(laid.z, 1.0, from_z);
+        sum = Leaning(sum.slope + y.slope + z.slope, sum.out + y.out + z.out, sum.long + y.long + z.long);
+    }
+    return sum;
+}
+
+// The material of a piece, with its changes.
+fn matter(piece: u32, uvs: Uvs, laid: Laid) -> Matter {
+    let seen = placed(0u, base_color_map, base_color_sampler, uvs, laid).rgb;
+    let metal = placed(2u, metallic_map, metallic_sampler, uvs, laid)[look.maps[2].channel];
+    let metallic = clamp(look.metallic * metal, 0.0, 1.0);
+    let rough = placed(3u, roughness_map, roughness_sampler, uvs, laid)[look.maps[3].channel];
+    let roughness = look.roughness * rough;
+    let occlusion = placed(5u, occlusion_map, occlusion_sampler, uvs, laid)[look.maps[5].channel];
+    var bump = first_side(4u, normal_map, normal_sampler, uvs, laid).xyz * 2.0 - 1.0;
+    var slope = vec3(0.0);
+    if look.maps[4].is_worn != 0u {
+        let worn = worn_bump(laid, bump, uvs.sharp);
+        slope = worn.slope;
+        // Its length is what is read of it.
+        bump = vec3(sqrt(max(worn.long * worn.long - worn.out * worn.out, 0.0)), 0.0, worn.out);
+    }
+    let change = changes[piece];
+    var color = look.base_color.rgb * seen;
+    if change.tint.w > 0.0 {
+        color = tinted(change.tint.rgb, seen, look.lightness);
+    }
+    return Matter(
+        color,
+        select(roughness, change.roughness, change.roughness >= 0.0),
+        select(metallic, change.metallic, change.metallic >= 0.0),
+        metallic,
+        bump,
+        slope,
+        occlusion,
+    );
 }

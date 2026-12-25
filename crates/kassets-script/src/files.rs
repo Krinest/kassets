@@ -1,0 +1,55 @@
+//! The files a run went through.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// A script may look for names without end.
+const MOST_MISSING: usize = 1_000;
+
+/// What a script used, by the real paths: the model is right as long as they do not change. Filled as
+/// far as the run went, also when it ends with an error.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Files {
+    /// The one that was run, then those it asked for, in the order they were first read.
+    pub scripts: Vec<PathBuf>,
+    /// Those of its materials, whether a shape wears them or not.
+    pub textures: Vec<PathBuf>,
+    /// Scripts and textures that were not found: the script may be right once they come.
+    pub missing: Vec<PathBuf>,
+}
+
+/// Shared with whoever waits for the run, which may be left to itself.
+#[derive(Clone, Default)]
+pub struct Used(Arc<Mutex<Files>>);
+
+impl Used {
+    pub fn script(&self, path: &Path) {
+        add(&mut self.lock().scripts, path);
+    }
+
+    pub fn texture(&self, path: &Path) {
+        add(&mut self.lock().textures, path);
+    }
+
+    pub fn missing(&self, path: &Path) {
+        let mut files = self.lock();
+        if files.missing.len() < MOST_MISSING {
+            add(&mut files.missing, path);
+        }
+    }
+
+    pub fn so_far(&self) -> Files {
+        self.lock().clone()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Files> {
+        // A panic cannot leave a list half written.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn add(files: &mut Vec<PathBuf>, path: &Path) {
+    if !files.iter().any(|known| known == path) {
+        files.push(path.to_owned());
+    }
+}

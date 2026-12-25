@@ -1,0 +1,112 @@
+# `kassets.toml`
+
+The categories of a project, and the sizes it corrects, are in one file at its root. It appears with the first change and
+goes away when the last one is taken back. It is yours: put it in Git with the models. Kassets
+writes it, but it can be read and corrected by hand.
+
+```toml
+[categories]
+"./" = "Loose pieces"
+"garden/chairs/" = "Seats"
+"office/chairs/" = "Seats"
+"office/chairs/chair_03.glb" = "To mend"
+
+[scale]
+"garden/" = 100
+"garden/chairs/stool.fbx" = 2.54
+```
+
+## From any folder of the project
+
+The root is [the one of the variants](variants.md#the-root-of-the-project): the nearest folder, from
+the opened one up, that has something of Kassets, or else the root of the repository, or else the opened folder. The file is read and
+written there whatever folder is opened, and the category of a model is the same from all of them. So is
+its size.
+
+- **What the opened folder does not hold** is not shown, and its lines keep their bytes. To take back
+  every change takes back those of the opened folder only.
+- **A rule for a folder above** may name the opened one, when the name of that one says nothing:
+  `chairs/fbx/`, opened alone, is still `Seats`. A change made from there is written for
+  `chairs/fbx/`, and the rule of `chairs/` stays.
+- **The way a name is written** may differ: of `Béton_brut` and `beton-brut`, the one shown is chosen
+  among what the opened folder holds. It is the same category.
+- **A `kassets.toml` in a folder inside** makes that folder a project of its own: it is not joined to
+  the one above, and does not see it. From above, what it says is not read.
+- When the last rule is taken back from below, the file stays, empty, if nothing else says
+  where the project is. An empty one can be removed.
+
+Rules will have a table of their own. [Variants](variants.md) and [views](views.md) are not here: each has
+its own file, so that two people who keep one have nothing to join.
+
+## `[categories]`
+
+Without a rule, a category is named after the folder that holds the model. A rule says otherwise for
+one place, from the root of the project, with `/` on every system:
+
+- **A folder**, with `/` at its end, is called by that name instead of its own. What is added to it
+  later follows. A folder inside that has a name of its own keeps it. `"./"` is the root.
+- **A model**, without `/` at its end: that one alone.
+
+The nearest rule wins: the model, then its folder.
+
+### The name of a folder
+
+- `office_chairs` is shown as `Office chairs`: `_` and `-` are spaces, and the first letter is a
+  capital.
+- These names say nothing of what a folder holds, and the folder above is taken: `fbx`, `glb`,
+  `gltf`, `mesh`, `meshes`, `model`, `models`, `source`. A rule gives a name to such a folder too.
+- A model at the root, or under folders that all say nothing, is in a category named after the
+  root of the project.
+
+### When two names are the same category
+
+When they differ only by the case, the accents, or by `_`, `-` and spaces: `Béton_brut`,
+`beton-brut` and `BETON BRUT`. Nothing else is guessed: `Chair` and `Chairs` are two. The name shown
+is the one of a rule, or else of the first folder by path.
+
+## `[scale]`
+
+Many models say a wrong unit: a table of one metre that measures one centimetre. The file is read
+rightly, and it is the file that is wrong. A number says how many times larger the model really is.
+The model is never written, and nothing is guessed: without a line, a model has the size its file says.
+
+- **A folder**, with `/` at its end: all the models under it, those that are added later too. `"./"` is
+  the root.
+- **A model**, without `/` at its end: that one alone.
+
+The nearest one wins, and they are not multiplied: the model, then its folder, then each folder above up
+to the root of the project. `1` says that the file is right, for a model of a folder that is corrected.
+
+- The number goes from 0.000001 to 1000000. `100`, `0.01` and `2.54` are written so.
+- The whole model is that many times larger, around its origin. All that is in metres is in the corrected
+  ones: its size, the eye level, the length of a [pattern](changes.md#the-length-of-a-pattern).
+- The variants and the trials do not change: the lengths they say stay, on a model of another size.
+- A [script](scripts.md) is written in metres: no line applies to it, even through its folder.
+- A model reached through a link follows the place where it really is.
+- When the number would put a part farther than any file may, the model has the size its file says, and
+  it is said.
+- When the table is not understood, every model has the size its file says, and it is said.
+
+`ka size` [writes it](cli.md#size).
+
+## How it is written
+
+- One line for each change, always in the same form, sorted by place. A rule that says the same as
+  the folders is not written.
+- The rest of the file keeps its bytes: other tables, comments, order and ends of lines. A comment
+  at the end of the line of a rule goes away with that rule. An empty line comes and goes with the
+  table.
+- The file is read again just before it is written, so that a change made elsewhere is kept, then
+  replaced in one step, with the same rights. A read-only file is not replaced.
+- A link is followed only to a file of the project. One that leads to nothing is said.
+- A file of more than 8 MiB is not read, nor written over.
+- A file that is not understood is said, with the line, and never written over: it is not TOML, or more
+  than 200 values are inside each other.
+- Each table is read without the other: one is not understood when it is not under its header, when a
+  category is not a name, or when a number of `[scale]` is out of its limits. Nothing is then written in
+  that table, and the other one still counts.
+- A line for a folder or a model that is not there is kept and says nothing: it may be on another
+  branch, or on a disk that is not plugged in. A model renamed or moved on the disk leaves its rule
+  behind.
+- A place is compared as it is written on the disk, to the letter. A name that is not UTF-8 cannot
+  have a rule.

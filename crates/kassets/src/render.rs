@@ -6,25 +6,31 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
+use kassets_core::changes::{Looks, MOST_LAYERS, Places, TextureFile};
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
-use kassets_core::{Finding, Limits, Model, read_model};
+use kassets_core::views::{Views, taken};
+use kassets_core::{Finding, FindingKind, Folder, Limits};
 use kassets_render::{
-    Background, COLOR_FORMAT, Camera, Driver, Error, EyeLevel, Filter, Gpu, LONGEST_SIDE, Light,
-    Prepared, Renderer, Request, SIDE, View, Viewpoint,
+    Background, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, LONGEST_SIDE, Light, Prepared,
+    Renderer, Request, SIDE, View, Viewpoint, Wardrobe,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::inspect::{counted, open};
+use crate::asked::{Asked, Making, Opened};
+use crate::inspect::counted;
+use crate::named::{ENDING, Named};
 use crate::output::{self, Code, Failure, shown};
+use crate::variants;
+use crate::views::{self, Eyes};
 
 /// Larger than this, a file is not the description of a camera.
 const LARGEST_CAMERA: u64 = 64 * 1024;
 
 #[derive(Args)]
 pub struct Options {
-    /// The model: FBX, GLB or glTF
+    /// The model: FBX, GLB or glTF, or the script that makes it, which is run
     model: PathBuf,
     /// The folder files may be read from, when the textures are not beside the model
     /// [default: the folder of the model]
@@ -40,21 +46,28 @@ pub struct Options {
     /// The size in pixels, as 1920x1080 [default: 1024x1024]
     #[arg(long, value_name = "WxH", value_parser = size)]
     size: Option<(u32, u32)>,
-    /// The side the model is seen from [default: three-quarters]
-    #[arg(long, conflicts_with = "camera")]
-    view: Option<ViewName>,
-    /// With `--view eye-level`: the height of the eyes, in metres [default: 1.6]
-    #[arg(long, value_name = "METRES", allow_hyphen_values = true)]
-    eye_height: Option<f32>,
-    /// With `--view eye-level`: how far the model is, on the ground [default: 3]
-    #[arg(long, value_name = "METRES", allow_hyphen_values = true)]
-    distance: Option<f32>,
-    /// With `--view eye-level`: the field of view, from bottom to top [default: 60]
-    #[arg(long, value_name = "DEGREES", allow_hyphen_values = true)]
-    fov: Option<f32>,
+    /// The side the model is seen from: three-quarters, front, back, left, right or top. Or eye-level,
+    /// or a view of the project, by its name or by its file [default: three-quarters]
+    #[arg(
+        long,
+        value_name = "NAME OR FILE",
+        conflicts_with = "camera",
+        allow_hyphen_values = true
+    )]
+    view: Option<String>,
+    #[command(flatten)]
+    eyes: Eyes,
     /// The exact camera: the `camera` that `--json` gives, or a file that holds it
     #[arg(long, value_name = "JSON OR FILE")]
     camera: Option<String>,
+    #[command(flatten)]
+    making: Making,
+    /// With a variant of the model, by its name or by its file
+    #[arg(long, value_name = "NAME OR FILE", allow_hyphen_values = true)]
+    variant: Option<String>,
+    /// With the changes tried in the window on the model, or on the variant
+    #[arg(long)]
+    trial: bool,
     /// [default: studio]
     #[arg(long)]
     background: Option<BackgroundName>,
@@ -70,17 +83,6 @@ pub struct Options {
     /// What draws [default: a graphics card, or else the processor]
     #[arg(long)]
     driver: Option<DriverName>,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum ViewName {
-    Front,
-    Back,
-    Left,
-    Right,
-    Top,
-    ThreeQuarters,
-    EyeLevel,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -162,6 +164,10 @@ struct Report {
     width: u32,
     height: u32,
     camera: CameraValues,
+    /// The one of the project that was asked for.
+    view: Option<Named>,
+    /// The one that was drawn.
+    variant: Option<Named>,
     adapter: Adapter,
     /// Those of the model, as `inspect` says them.
     findings: Vec<Finding>,
@@ -186,18 +192,28 @@ enum Destination {
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     // All that is wrong in the command is said before any work.
-    let viewpoint = viewpoint(options)?;
+    let sight = sight(options)?;
     let destination = destination(options, json)?;
 
     let model = &options.model;
-    let (folder, real) = open(model, options.folder.as_deref())?;
+    let asked = Asked {
+        model,
+        folder: options.folder.as_deref(),
+        making: &options.making,
+        variant: options.variant.as_deref(),
+        trial: options.trial,
+    };
     let limits = Limits::default();
-    let reading = read_model(&folder, model, &limits)?;
-    let findings = Facts::of(model, &reading, &folder)?.findings;
+    let opened = asked.open(&limits)?;
+    let Opened {
+        folder, reading, ..
+    } = &opened;
+    let (viewpoint, view) = sight.viewpoint(folder)?;
+    let findings = Facts::of(model, reading, folder)?.findings;
     if let Destination::File(path) = &destination {
-        never_a_source(path, &real, &reading.model)?;
+        never_a_source(path, &opened)?;
     }
-    let prepared = Prepared::new(&folder, &reading.model, &limits);
+    let prepared = Prepared::new(folder, &reading.model, &limits);
     let Some(bounds) = prepared.bounds else {
         let what = "the model shows nothing: there is no picture to make";
         return Err(Failure::of_kind(
@@ -220,14 +236,38 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     }
     request.grid = options.grid;
 
+    let changed = (options.trial || opened.variant.is_some())
+        .then(|| changed(&asked, &opened, &destination))
+        .transpose()?;
     let (gpu, driver) = device(options.driver)?;
     let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).map_err(not_drawn)?;
-    let scene = renderer.upload(&prepared).map_err(not_drawn)?;
+    let mut scene = renderer.upload(&prepared).map_err(not_drawn)?;
+    let mut drawing_findings = prepared.findings.clone();
+    drawing_findings.extend(scene.findings.iter().cloned());
+    if let Some((looks, gone)) = &changed {
+        drawing_findings.extend(gone.iter().cloned());
+        let wardrobe = Wardrobe::new(&renderer.uploader(), limits, 0, || {});
+        let wardrobe = wardrobe.map_err(|error| {
+            let what = format!("the textures cannot be read: {error}");
+            Failure::of_kind(Code::NoPicture, "graphics", None, what)
+        })?;
+        let dressed = wardrobe.dress_whole(&mut scene, folder, looks);
+        drawing_findings.extend(dressed.wrong.into_iter().map(|wrong| Finding {
+            kind: FindingKind::Damaged,
+            place: format!("texture {:?}", wrong.file.path()),
+            what: format!("it cannot be worn: {}", wrong.why),
+            count: 1,
+        }));
+        drawing_findings.extend(dressed.missing.into_iter().map(|what| Finding {
+            kind: FindingKind::NotRead,
+            place: "layers".to_owned(),
+            what,
+            count: 1,
+        }));
+    }
     let picture = renderer.picture(&scene, &request).map_err(not_drawn)?;
     let png = picture.png().map_err(not_drawn)?;
 
-    let mut drawing_findings = prepared.findings.clone();
-    drawing_findings.extend(scene.findings.iter().cloned());
     let file = model.to_string_lossy();
     for finding in findings.iter().chain(&drawing_findings) {
         let message = counted(finding);
@@ -244,6 +284,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         width,
         height,
         camera: camera.into(),
+        view,
+        variant: opened.variant.map(|variant| Named {
+            file: format!("{}{ENDING}", variant.file),
+            name: variant.name,
+        }),
         adapter: Adapter {
             driver,
             version: format!("{} {}", gpu.adapter.driver, gpu.adapter.driver_info),
@@ -260,35 +305,105 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     })
 }
 
-fn viewpoint(options: &Options) -> Result<Viewpoint, Failure> {
-    let eye = [options.eye_height, options.distance, options.fov];
-    let at_eye_level = matches!(options.view, Some(ViewName::EyeLevel));
-    if !at_eye_level && eye.iter().any(Option::is_some) {
-        let what = "--eye-height, --distance and --fov go with --view eye-level";
+/// The model with its changes, and the parts of a variant that it does not have. What is not right in
+/// them is said, and the rest is drawn.
+fn changed(
+    asked: &Asked,
+    opened: &Opened,
+    destination: &Destination,
+) -> Result<(Looks, Vec<Finding>), Failure> {
+    let Opened { changes, known, .. } = opened;
+    let places = Places::of(&opened.reading.model);
+    let looks = places.looks(changes);
+    if let Destination::File(path) = destination {
+        let worn = places.pieces().flat_map(|piece| {
+            let look = looks.of(piece);
+            let layers = look.layers.iter().filter_map(|it| it.look.texture.clone());
+            look.texture.into_iter().chain(layers).collect::<Vec<_>>()
+        });
+        let files = worn.flat_map(|worn| worn.files().values().cloned().collect::<Vec<_>>());
+        never_worn(path, &opened.folder, files)?;
+    }
+    // Those of a variant are said one by one, with what they may be.
+    let mut gone = Vec::new();
+    let waiting = looks.waiting().iter().filter(|place| !known.has(place));
+    let waiting = waiting.count();
+    if opened.variant.is_some() {
+        let lost = variants::gone(&places, known, changes);
+        gone.extend(lost.into_iter().map(part_gone));
+    } else if waiting > 0 {
+        asked.warn(&format!(
+            "{waiting} of its changes are for places the model does not have"
+        ));
+    }
+    if !looks.too_many_layers().is_empty() {
+        let count = looks.too_many_layers().len();
+        asked.warn(&format!(
+            "{count} of its parts have more than {MOST_LAYERS} layers: the lowest ones are not drawn"
+        ));
+    }
+    Ok((looks, gone))
+}
+
+pub(crate) fn part_gone(gone: variants::Gone) -> Finding {
+    let mut what = "the model does not have it any more: what is set on it is not drawn".to_owned();
+    if let Some(likely) = &gone.likely {
+        what.push_str(&format!(". It may be {}", likely.words()));
+    }
+    Finding {
+        kind: FindingKind::PartGone,
+        place: gone.part.words(),
+        what,
+        count: 1,
+    }
+}
+
+/// Where the command says to look from.
+enum Sight<'a> {
+    Here(Viewpoint),
+    /// A view of the project.
+    Kept(&'a str),
+}
+
+fn sight(options: &Options) -> Result<Sight<'_>, Failure> {
+    let given = options.view.as_deref();
+    // Those that are always there win over a view of the project.
+    let name = given.map_or(Some("three-quarters"), taken);
+    let is_at_eye_level = name == Some("eye-level");
+    if options.eyes.is_given() && !is_at_eye_level {
+        let what = "--eye-height, --distance, --fov and --direction go with --view eye-level: a view \
+                    of the project has its own";
         return Err(Failure::usage(what));
     }
     let viewpoint = if let Some(given) = &options.camera {
         Viewpoint::Exact(camera(given)?)
+    } else if is_at_eye_level {
+        let (eyes, direction) = options.eyes.values();
+        Viewpoint::EyeLevel(eyes, direction)
     } else {
-        match options.view.unwrap_or(ViewName::ThreeQuarters) {
-            ViewName::Front => Viewpoint::Side(View::Front),
-            ViewName::Back => Viewpoint::Side(View::Back),
-            ViewName::Left => Viewpoint::Side(View::Left),
-            ViewName::Right => Viewpoint::Side(View::Right),
-            ViewName::Top => Viewpoint::Side(View::Top),
-            ViewName::ThreeQuarters => Viewpoint::Side(View::ThreeQuarters),
-            ViewName::EyeLevel => {
-                let usual = EyeLevel::default();
-                Viewpoint::EyeLevel(EyeLevel {
-                    height: options.eye_height.unwrap_or(usual.height),
-                    distance: options.distance.unwrap_or(usual.distance),
-                    field_of_view: options.fov.unwrap_or(usual.field_of_view),
-                })
-            }
+        match (name.and_then(views::side), given) {
+            (None, Some(given)) => return Ok(Sight::Kept(given)),
+            (side, _) => Viewpoint::Side(side.unwrap_or(View::ThreeQuarters)),
         }
     };
     viewpoint.check().map_err(Failure::usage)?;
-    Ok(viewpoint)
+    Ok(Sight::Here(viewpoint))
+}
+
+impl Sight<'_> {
+    /// With what the project of the opened folder keeps, and which view it was.
+    fn viewpoint(self, folder: &Folder) -> Result<(Viewpoint, Option<Named>), Failure> {
+        let given = match self {
+            Self::Here(viewpoint) => return Ok((viewpoint, None)),
+            Self::Kept(given) => given,
+        };
+        let view = views::find(folder, &Views::of(folder), given)?;
+        let named = Named {
+            file: views::file_of(&view),
+            name: view.name,
+        };
+        Ok((Viewpoint::EyeLevel(view.eyes, view.direction), Some(named)))
+    }
 }
 
 /// The camera given to `--camera`: its JSON, or a file that holds it.
@@ -346,17 +461,34 @@ fn exists(path: &Path) -> Failure {
 }
 
 /// The sources are read only, whatever is asked.
-fn never_a_source(output: &Path, real: &Path, model: &Model) -> Result<(), Failure> {
+fn never_a_source(output: &Path, opened: &Opened) -> Result<(), Failure> {
     let Ok(target) = fs::canonicalize(output) else {
         return Ok(());
     };
-    let textures = model.textures.iter();
+    let textures = opened.reading.model.textures.iter();
     let mut sources = textures.filter_map(|texture| match &texture.source {
         TextureSource::File(path) => fs::canonicalize(path).ok(),
         TextureSource::Embedded(_) | TextureSource::Missing(_) => None,
     });
-    if target == real || sources.any(|source| source == target) {
+    let is_used = target == opened.real || opened.used.contains(&target);
+    if is_used || sources.any(|source| source == target) {
         let what = "this file is part of the model: it is never written over";
+        return Err(Failure::usage_of(output, what));
+    }
+    Ok(())
+}
+
+/// The same for the textures of the changes.
+fn never_worn(
+    output: &Path,
+    folder: &Folder,
+    mut files: impl Iterator<Item = TextureFile>,
+) -> Result<(), Failure> {
+    let Ok(target) = fs::canonicalize(output) else {
+        return Ok(());
+    };
+    if files.any(|file| file.locate(folder).is_ok_and(|real| real == target)) {
+        let what = "this file is a texture that is tried on the model: it is never written over";
         return Err(Failure::usage_of(output, what));
     }
     Ok(())

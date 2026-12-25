@@ -1,9 +1,18 @@
 //! Pictures drawn without a window and compared (see docs/image-tests.md).
 
+mod changes;
 mod compare;
+mod export;
+mod layers;
 mod model;
+mod parts;
 mod scene;
+mod scripts;
 mod shapes;
+mod solids;
+mod specks;
+mod thumbnail;
+mod worn;
 
 use std::time::Instant;
 

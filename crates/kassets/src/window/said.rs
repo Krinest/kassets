@@ -1,30 +1,50 @@
 //! What is said of a model over its picture, or in its place: that it comes, what is missing from
 //! it, and why it cannot be shown.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
-    Button, EmptyState, Icon, ProgressRing, Type, Unfolding, enter, icon, palette, space,
+    Button, EmptyState, Icon, ProgressRing, Type, Unfolding, hoverable, icon, palette, space,
+    text_region,
 };
+use gpui_kit::base::SelectableText;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    App, Context, InteractiveElement, IntoElement, ParentElement, Pixels, SharedString,
+    App, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, div, px,
 };
 use kassets_core::facts::Facts;
 use kassets_core::{Finding, FindingKind, ReadError, ReadErrorKind};
-use kassets_render::{Error, Loaded};
+use kassets_render::{Error, Loaded, Unread, Untrusted};
+use kassets_script::{Lines, ScriptError, ScriptErrorKind};
 
 use super::card::Ready;
-use super::view::{ModelView, Retry};
+use super::parts::Tree;
+use super::settings::Settings;
+use super::trials::Opened;
+use super::view::{ModelView, Retry, RunScripts};
 use crate::output::shown;
 
 /// The lines of a notice. `ka inspect` lists everything.
-const MOST_LINES: usize = 40;
+pub const MOST_LINES: usize = 40;
 
 /// The width of a notice: a path is rarely longer.
 const NOTICE: Pixels = px(320.0);
+
+/// The width of what is wrong in a script, whose sentences are longer.
+const WRONG: Pixels = px(420.0);
+
+/// The letters of the name of a folder that a button holds.
+const LONGEST_NAME: usize = 40;
+
+const OF_A_SCRIPT: &str = "A script makes its model by running. It reads the files of this folder and \
+                           nothing else, writes none, and has no network.";
+
+const LAST: &str = "This is the last model it gave";
+
+const BY_HAND: &str = "It was stopped by hand.";
 
 /// A model that was read, and how it is named to the user.
 #[derive(Clone)]
@@ -33,6 +53,12 @@ pub struct Model {
     /// From the opened folder.
     pub file: SharedString,
     pub ready: Ready,
+    pub parts: Arc<Tree>,
+    pub opened: Arc<Opened>,
+    /// Those of its script. None of them for a file.
+    pub settings: Arc<Settings>,
+    /// The lines of its script that led to each part.
+    pub lines: Arc<Lines>,
     pub notice: Option<Arc<Notice>>,
 }
 
@@ -52,16 +78,32 @@ pub struct Page {
     pub title: SharedString,
     pub file: SharedString,
     pub why: SharedString,
+    pub act: Act,
+}
+
+/// What can be done about it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    /// To read the model again.
+    Again,
+    /// To say that the scripts of the project may run: which ones it is about, in words too.
+    Trust(Untrusted, SharedString),
 }
 
 impl Model {
     pub fn of(name: SharedString, file: SharedString, loaded: Loaded) -> Self {
         let notice = Notice::of(&loaded.facts, &loaded.prepared.findings);
+        let parts = Tree::of(&name, &loaded.facts);
+        let opened = Opened::of(loaded.places.clone(), &loaded.facts);
         Self {
             name,
             file,
             notice: notice.map(Arc::new),
+            settings: Arc::new(Settings::of(&loaded.script)),
+            lines: loaded.script.lines.clone(),
             ready: Arc::new(loaded),
+            parts: Arc::new(parts),
+            opened: Arc::new(opened),
         }
     }
 
@@ -120,7 +162,105 @@ impl Notice {
     }
 }
 
+/// Why a script does not give its model any more, over the last one it gave.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wrong {
+    pub title: SharedString,
+    /// The script that is wrong, from the root of the project.
+    pub file: PathBuf,
+    pub line: Option<u32>,
+    /// The two, as they are read.
+    pub place: SharedString,
+    pub what: SharedString,
+}
+
+impl Wrong {
+    /// `path` is the script that was run: the mistake may be in another one, which it asked for.
+    pub fn of(path: &Path, error: &ScriptError) -> Self {
+        let file = shown(&error.file.to_string_lossy());
+        let own = path.ends_with(&error.file);
+        let stops = match (error.kind, error.line) {
+            (ScriptErrorKind::Stopped, _) => "Stopped".to_owned(),
+            (_, Some(line)) if own => format!("Line {line} stops the script"),
+            (_, Some(line)) => {
+                let name = error.file.file_name().unwrap_or_default();
+                let name = shown(&name.to_string_lossy());
+                format!("Line {line} of {name} stops the script")
+            }
+            (_, None) => "The script does not give its model".to_owned(),
+        };
+        Self {
+            title: format!("{stops}: this is the last model it gave").into(),
+            file: error.file.clone(),
+            line: error.line,
+            place: match error.line {
+                Some(line) => format!("{file}:{line}").into(),
+                None => file.into(),
+            },
+            what: match error.kind {
+                ScriptErrorKind::Stopped => BY_HAND.into(),
+                _ => sentence(&error.what).into(),
+            },
+        }
+    }
+}
+
 impl Page {
+    /// Why there is no model of a file, `file` from the opened folder.
+    pub fn of_error(name: &str, path: &Path, file: SharedString, error: &Unread) -> Self {
+        match error {
+            Unread::File(error) => Self::unreadable(name, file, error),
+            Unread::Script(error) => Self::of_script(name, path, file, error),
+            Unread::Untrusted(project) => Self::untrusted(path, file, project),
+        }
+    }
+
+    fn of_script(name: &str, path: &Path, file: SharedString, error: &ScriptError) -> Self {
+        let what = sentence(&error.what);
+        Self {
+            title: format!("{name} cannot be read").into(),
+            file: match path.ends_with(&error.file) {
+                true => file,
+                false => shown(&error.file.to_string_lossy()).into(),
+            },
+            why: match (error.kind, error.line) {
+                (ScriptErrorKind::Stopped, _) => BY_HAND.into(),
+                (_, Some(line)) => format!("Line {line}: {what}").into(),
+                (_, None) => what.into(),
+            },
+            act: Act::Again,
+        }
+    }
+
+    /// Asks before a script runs, or says why it cannot be asked.
+    fn untrusted(path: &Path, file: SharedString, project: &Untrusted) -> Self {
+        let name = shown(&path.file_name().unwrap_or_default().to_string_lossy());
+        let why = project.why.as_deref().map(sentence);
+        if !project.can_be_trusted() {
+            return Self {
+                title: format!("{name} is not run").into(),
+                file,
+                why: why.unwrap_or_default().into(),
+                act: Act::Again,
+            };
+        }
+        // The project may be above the folder that is opened.
+        let root = &project.root;
+        let all = match root.join(&*file) == path {
+            true => "And all those of this folder".to_owned(),
+            false => format!("And all those of {}", shown(&root.to_string_lossy())),
+        };
+        Self {
+            title: format!("Run {name}?").into(),
+            file,
+            why: match why {
+                None => OF_A_SCRIPT.into(),
+                Some(why) => format!("{OF_A_SCRIPT} {why} A yes begins a new one.").into(),
+            },
+            act: Act::Trust(project.clone(), all.into()),
+        }
+    }
+
     /// Why a model cannot be read, in the words of its reader, and what to do about it.
     pub fn unreadable(name: &str, file: SharedString, error: &ReadError) -> Self {
         let what = match error.place.as_str() {
@@ -144,6 +284,7 @@ impl Page {
             title: format!("{name} cannot be read").into(),
             file,
             why: format!("{what} {advice}").into(),
+            act: Act::Again,
         }
     }
 
@@ -153,6 +294,7 @@ impl Page {
             title: format!("{} shows nothing", model.name).into(),
             file: model.file.clone(),
             why: "There is no surface in this file. Export it again with its meshes.".into(),
+            act: Act::Again,
         }
     }
 
@@ -166,6 +308,7 @@ impl Page {
             title: format!("{} cannot be drawn", model.name).into(),
             file: model.file.clone(),
             why: format!("{}{advice}", sentence(reason)).into(),
+            act: Act::Again,
         }
     }
 
@@ -176,7 +319,7 @@ impl Page {
 }
 
 /// A message, with its capital and its full stop.
-fn sentence(what: &str) -> String {
+pub fn sentence(what: &str) -> String {
     let what = shown(what);
     let mut letters = what.chars();
     let first = letters.next().into_iter().flat_map(char::to_uppercase);
@@ -187,19 +330,59 @@ fn sentence(what: &str) -> String {
     whole
 }
 
-/// The page, over the whole of the picture.
-pub fn page(page: &Page, cx: &mut Context<ModelView>) -> impl IntoElement {
-    let again = Button::secondary("read-again", "Try again");
-    div().absolute().inset_0().bg(palette(cx).bg).child(
-        EmptyState::new("not-shown", Icon::Warning, page.title.clone())
-            .line(page.file.clone())
-            .line(page.why.clone())
-            .action(again.on_click(cx.listener(|_, _, _, cx| cx.emit(Retry)))),
-    )
+/// The page, over the whole of the picture. `can_read` when it is about a script whose text is not
+/// beside, and `is_told` when what is wrong is said at the foot of that text.
+pub fn page(
+    page: &Page,
+    (can_read, is_told): (bool, bool),
+    cx: &mut Context<ModelView>,
+) -> impl IntoElement + use<> {
+    let (glyph, button) = match &page.act {
+        Act::Again => {
+            let again = Button::secondary("read-again", "Try again");
+            let again = again.on_click(cx.listener(|_, _, _, cx| cx.emit(Retry)));
+            (Icon::Warning, again)
+        }
+        Act::Trust(project, all) => {
+            let name = project.root.file_name().unwrap_or_default();
+            let mut name = shown(&name.to_string_lossy());
+            if let Some((at, _)) = name.char_indices().nth(LONGEST_NAME) {
+                name.truncate(at);
+                name.push('…');
+            }
+            let project = project.clone();
+            let run = Button::primary("run-scripts", format!("Run the scripts of {name}"))
+                .tooltip(all.clone())
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(RunScripts(project.clone()))));
+            (Icon::Lucide("code"), run)
+        }
+    };
+    let said = EmptyState::new("not-shown", glyph, page.title.clone())
+        .line(page.file.clone())
+        .action(button);
+    let said = match is_told {
+        true => said,
+        false => said.line(page.why.clone()),
+    };
+    let said = match can_read {
+        true => said.action(
+            Button::secondary("read-it", "Read it")
+                .tooltip("Its text, without running it (Ctrl E)")
+                .on_click(cx.listener(|view, _, window, cx| view.turn_over(window, cx))),
+        ),
+        false => said,
+    };
+    let said = match page.act {
+        // What is wrong is passed on, or looked up.
+        Act::Again => said.selectable(),
+        Act::Trust(..) => said,
+    };
+    let place = div().absolute().inset_0();
+    place.bg(palette(cx).bg).child(said)
 }
 
 /// The card of the mockup that floats over a picture.
-fn floating(cx: &App) -> gpui_kit::Div {
+pub fn floating(cx: &App) -> gpui_kit::Div {
     let colors = palette(cx);
     div()
         .flex()
@@ -247,13 +430,48 @@ pub fn coming(name: &SharedString, is_over_a_picture: bool, cx: &App) -> impl In
         .test_support()
 }
 
-/// The notice of a model, folded or not, in a corner of its picture.
+/// Says over its picture that the file of a model is not there any more.
+pub fn gone(name: &SharedString, cx: &App) -> impl IntoElement {
+    let said = format!("{name} is not there any more. It is shown again when it comes back.");
+    let mark = icon(Icon::Warning)
+        .flex_none()
+        .size(px(13.0))
+        .text_color(palette(cx).wait);
+    div()
+        .id("gone")
+        .absolute()
+        .inset_0()
+        .p(space::LG)
+        .flex()
+        .justify_center()
+        .items_end()
+        .child(
+            floating(cx)
+                .items_center()
+                .max_w_full()
+                .h(px(34.0))
+                .px(px(13.0))
+                .child(mark)
+                .child(
+                    div()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child(said),
+                ),
+        )
+        .test_support()
+}
+
+/// A notice, folded or not. `id` names it, and its lines are `<id>-lines`.
 pub fn notice(
-    id: u64,
+    id: &'static str,
     notice: &Notice,
     is_open: bool,
+    on_unfold: fn(&mut ModelView, bool, &mut Context<ModelView>),
     cx: &mut Context<ModelView>,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     let colors = palette(cx);
     let view = cx.entity();
     let paths = notice
@@ -268,7 +486,7 @@ pub fn notice(
             .child(what.clone())
     });
     let body = div()
-        .id("notice-lines")
+        .id(SharedString::from(format!("{id}-lines")))
         .flex()
         .flex_col()
         .gap(space::XS)
@@ -287,22 +505,120 @@ pub fn notice(
                 .text_color(colors.wait),
         )
         .child(notice.title.clone());
-    let lines = Unfolding::new("notice", is_open)
+    let lines = Unfolding::new(id, is_open)
         .label(notice.title.clone())
         .line(title)
         .body(body.pr(space::SM))
-        .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| view.unfold(is_open, cx)));
-    let card = floating(cx)
+        .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| on_unfold(view, is_open, cx)));
+    floating(cx)
         .w(NOTICE)
+        .max_w_full()
         .p(px(3.0))
         // What is done on it is not done on the picture.
         .occlude()
-        .child(lines);
-    div()
-        .absolute()
-        .top(space::MD)
-        .left(space::MD)
-        .child(enter(("notice-of", id), 0, card))
+        .child(lines)
+}
+
+/// Says that the model is the last one its script gave, beside the text that says why.
+pub fn last_model(cx: &mut Context<ModelView>) -> impl IntoElement + use<> {
+    let colors = palette(cx);
+    let mark = icon(Icon::Warning).flex_none().size(px(13.0));
+    let next = icon(Icon::Next).flex_none().size(px(12.0));
+    let line = div()
+        .id("last-model")
+        .role(Role::Button)
+        .aria_label(format!("{LAST}. Go to what is wrong"))
+        .tab_index(0)
+        .flex()
+        .items_center()
+        .gap(space::SM)
+        .h(px(30.0))
+        .px(space::SM)
+        .rounded(radius::LIST_ROW)
+        .cursor_pointer()
+        .focus_visible(|line| line.bg(colors.hover))
+        .on_click(cx.listener(|view, _, window, cx| view.go_to_wrong(window, cx)))
+        .child(mark.text_color(colors.wait))
+        .child(div().min_w_0().child(LAST))
+        .child(next.text_color(colors.faint));
+    let line = hoverable(line, move |line, hover| {
+        line.bg(colors.hover.opacity(hover))
+    });
+    floating(cx)
+        .p(px(1.0))
+        // What is done on it is not done on the picture.
+        .occlude()
+        .child(line)
+}
+
+/// The script that is wrong and its line, which are gone to.
+fn place(wrong: &Wrong, cx: &mut Context<ModelView>) -> impl IntoElement + use<> {
+    let colors = palette(cx);
+    let place = div()
+        .id("wrong-place")
+        .role(Role::Button)
+        .aria_label(format!("Go to {}", wrong.place))
+        .tab_index(0)
+        .px(px(5.0))
+        .rounded(px(5.0))
+        .cursor_pointer()
+        .focus_visible(|place| place.bg(colors.hover))
+        .on_click(cx.listener(|view, _, window, cx| view.go_to_wrong(window, cx)))
+        .mono(11.5)
+        .child(wrong.place.clone());
+    let place = hoverable(place, move |place, hover| {
+        place.bg(colors.hover.opacity(hover))
+    });
+    // As wide as its words, which begin where those under them do.
+    div().flex().ml(px(-5.0)).child(place)
+}
+
+/// Why a script gives no model any more, over the last one: its line, then what is wrong there, to be
+/// copied.
+pub fn wrong(
+    wrong: &Wrong,
+    is_open: bool,
+    on_unfold: fn(&mut ModelView, bool, &mut Context<ModelView>),
+    cx: &mut Context<ModelView>,
+) -> impl IntoElement + use<> {
+    let colors = palette(cx);
+    let view = cx.entity();
+    let text = SelectableText::new("wrong-text", wrong.what.clone()).selection_color(colors.sel);
+    let body = div()
+        .id("wrong-lines")
+        .flex()
+        .flex_col()
+        .gap(space::XS)
+        .pr(space::SM)
+        .max_h(px(240.0))
+        .overflow_y_scroll()
+        .child(place(wrong, cx))
+        .child(
+            text_region("wrong-what")
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(colors.mute)
+                .child(text),
+        );
+    let mark = icon(Icon::Warning).flex_none().size(px(13.0));
+    let title = div()
+        .flex()
+        .items_center()
+        .gap(space::SM)
+        .child(mark.text_color(colors.wait))
+        .child(div().min_w_0().child(wrong.title.clone()));
+    let lines = Unfolding::new("wrong", is_open)
+        .label(wrong.title.clone())
+        .line(title)
+        .body(body)
+        .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| on_unfold(view, is_open, cx)));
+    floating(cx)
+        .w(WRONG)
+        .max_w_full()
+        .p(px(3.0))
+        // What is done on it is not done on the picture.
+        .occlude()
+        .child(lines)
 }
 
 #[cfg(test)]

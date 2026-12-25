@@ -27,6 +27,11 @@ use glam::{Affine2, Mat4, Vec2, Vec3, Vec4};
 /// Farther than this, in metres, a place is a mistake. The square of it is still a number.
 pub(crate) const FARTHEST: f32 = 1e12;
 
+/// Whether all of a place is near enough to be right.
+fn is_near(world: &Mat4) -> bool {
+    world.to_cols_array().iter().all(|v| v.abs() <= FARTHEST)
+}
+
 /// Objects inside each other. No tool goes near it.
 pub(crate) const DEEPEST: u32 = 1_000;
 
@@ -35,7 +40,7 @@ pub(crate) fn too_deep() -> String {
 }
 
 /// A model as it was opened. Parts, meshes, materials and textures name each other by their index.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Model {
     /// The tree of the parts, each one after its parent.
     pub parts: Vec<Part>,
@@ -46,10 +51,12 @@ pub struct Model {
     pub animated: bool,
 }
 
-/// An object of the model. One without a mesh only holds others together.
+/// An object of the model. One without a mesh only holds others together, or is a point to put
+/// something at.
 ///
-/// What holds nothing to show (a light, a camera, a bone, an empty) is not a part.
-#[derive(Clone, Debug)]
+/// In the file of another tool, what holds nothing to show (a light, a camera, a bone, an empty) is
+/// not a part. In one that Kassets wrote it is such a point.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     /// Empty when the file gives none. Not unique: see [`Model::part_path`].
     pub name: String,
@@ -77,7 +84,7 @@ impl Part {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {
     pub name: String,
     /// One for each material. None when nothing of the mesh could be read.
@@ -85,7 +92,7 @@ pub struct Mesh {
 }
 
 /// The triangles of a mesh that have the same material. The lists of vertices have the same length.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Surface {
     /// None for a neutral material.
     pub material: Option<usize>,
@@ -100,7 +107,7 @@ pub struct Surface {
     pub triangles: Vec<[u32; 3]>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Material {
     /// Empty when the file gives none. Not unique: see [`Model::material_key`].
     pub name: String,
@@ -203,7 +210,7 @@ pub enum Wrap {
 }
 
 /// A picture. It is not decoded here: what it holds is not known to be a picture.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Texture {
     /// Empty when the file gives none.
     pub name: String,
@@ -334,6 +341,26 @@ impl Model {
     }
 }
 
+impl Model {
+    /// Makes the whole model so many times as large, around the origin. False, and nothing is
+    /// changed, when it would be larger than a file may say.
+    pub(crate) fn scale(&mut self, factor: f64) -> bool {
+        let scale = Mat4::from_scale(Vec3::splat(factor as f32));
+        let worlds: Vec<Mat4> = self.parts.iter().map(|part| scale * part.world).collect();
+        if !worlds.iter().all(is_near) {
+            return false;
+        }
+        for (part, world) in self.parts.iter_mut().zip(worlds) {
+            part.world = world;
+            // The others follow the one that holds them.
+            if part.parent.is_none() {
+                part.local = scale * part.local;
+            }
+        }
+        true
+    }
+}
+
 impl Mesh {
     pub fn triangle_count(&self) -> usize {
         self.surfaces.iter().map(|s| s.triangles.len()).sum()
@@ -380,9 +407,10 @@ fn key(name: &str, rank: usize) -> String {
 
 /// Counts the things of the same name under the same parent.
 #[derive(Default)]
-pub(crate) struct Ranks(HashMap<(Option<usize>, String), usize>);
+pub struct Ranks(HashMap<(Option<usize>, String), usize>);
 
 impl Ranks {
+    /// The [`Part::rank`] of the next one of that name under that parent.
     pub fn next(&mut self, parent: Option<usize>, name: &str) -> usize {
         let rank = self.0.entry((parent, name.to_owned())).or_default();
         *rank += 1;
@@ -399,9 +427,13 @@ pub(crate) struct RawPart {
     pub mesh: Option<usize>,
 }
 
-/// The tree of the parts, or the index of the first one whose place is not a number.
-pub(crate) fn tree(raw: Vec<RawPart>) -> Result<Vec<Part>, usize> {
-    let mut shows: Vec<bool> = raw.iter().map(|part| part.mesh.is_some()).collect();
+/// The tree of the parts, or the index of the first one whose place is not a number. `with_points`
+/// keeps those that show nothing.
+pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<Vec<Part>, usize> {
+    let mut shows: Vec<bool> = raw
+        .iter()
+        .map(|part| with_points || part.mesh.is_some())
+        .collect();
     for (index, part) in raw.iter().enumerate().rev() {
         if let (true, Some(parent)) = (shows[index], part.parent) {
             shows[parent] = true;
@@ -419,7 +451,7 @@ pub(crate) fn tree(raw: Vec<RawPart>) -> Result<Vec<Part>, usize> {
             Some(parent) => parts[parent].world * part.local,
             None => part.local,
         };
-        if !world.to_cols_array().iter().all(|v| v.abs() <= FARTHEST) {
+        if !is_near(&world) {
             return Err(index);
         }
         new_index[index] = Some(parts.len());

@@ -6,13 +6,163 @@
 |---|---|---|
 | Open a folder | The name of the folder | Ctrl O |
 | Another model | Click | ↑ ↓, Page Up, Page Down, Home, End |
+| The one beside, in the grid | Click | ← → |
+| Several: all those on the way | Shift and click | Shift and the same keys |
+| One more, or one less | Ctrl and click | |
+| All those of the list | | Ctrl A |
+| Back to one | Click | Escape |
 | Open it in its own tab | Double click | Enter |
+| From the list to the grid, and back | The button beside the search | G |
+| A wider or a narrower list | Drag the line, two clicks for its usual width | On the line: ← →, Shift ← →, Home, End |
 
-The list has the keyboard when a folder opens, and Tab goes from it to the picture.
+The list has the keyboard when a folder opens, and Tab goes from it to the picture, its bar, then the
+line. Shift Tab goes to the search, then to the column of the categories.
 
 The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
 the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
 ready in time are seen on the way, and the others are given up.
+
+With several chosen, the picture is the one of the model the keys are on, and that one is opened by
+Enter. The others stay chosen meanwhile.
+
+A file that a script exported is not in the list, nor in a category, nor found by a search: it is [under
+its script](#exporting-a-script).
+
+## The categories
+
+They are a column at the left of the list, each with how many models it has. `All` is over them, then
+the [favourites](#the-favourites) when there are some, and the lists of both are cut by category. What
+is chosen in the column is what the list is about.
+
+| | Mouse | Keys |
+|---|---|---|
+| A category alone, or `All` | Click | In the column: ↑ ↓, Home, End |
+| Back to `All`, then to the list | | Escape; Enter goes to the list at once |
+| Put models in a category | Drag them on it | C, then its name |
+| Put models in a new category | Drag them on `New category`, then type its name | C, then its name |
+| Rename a category | Two clicks | F2 |
+| Merge a category into another | Drag it on the other, or give it the name of the other | F2, then that name |
+| `Rename`, `As the folders` | The right button | The menu key, or Shift F10 |
+| Undo | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
+
+The models that are chosen are carried together, with how many they are. Another one is carried
+alone, and the others stay chosen. `New category` is there while a model is carried. Escape gives up
+what is carried, and the name that is typed: nothing is made then.
+
+Each of these is one step to undo, whatever the number of models. It is shown at once and written
+behind, as said [below](#the-line-over-the-picture). `As the folders` is there when a rule says
+something of the category: its models go back to the category their folder gives.
+
+The counts follow the search, and a category where nothing is found is not in the column meanwhile,
+unless it is the chosen one. When the words are only found elsewhere, `Everywhere` goes to `All`. The
+models found there say their category.
+
+A file that holds only an animation, or no shape, is no model: it is in `Animations`, under the
+categories, and is not counted elsewhere. It goes there once it is looked at, which the small
+pictures do in the background; from then on it is known at once. Nothing is put there.
+
+The categories are there once the whole folder is read. The column is 168 px wide, 200 in a window
+of 1400 or more.
+
+## The favourites
+
+| | Mouse | Keys |
+|---|---|---|
+| A favourite, or no longer one | The star of the line over the picture | F |
+| Add models to the favourites | Drag them on `Favourites` | F |
+| The favourites alone | `Favourites`, over the categories | In the column: ↑ ↓ |
+
+With several chosen, all become favourites, unless they all are: then none is any more. The star is
+filled when they all are. The same gesture takes it back, also for those that have just left the list
+of the favourites by it: they stay chosen. A favourite has a star in the list and in the grid.
+`Favourites` is only there when there is one.
+
+They are personal: nothing is written in the opened folder. Each change is written at once, alone, in
+the [state of the folder](design.md#where-things-are-kept). So two windows on one folder do not undo
+what the other did, but each only sees it once it opens the folder again. A favourite whose model is
+not in the folder, or is now the export of a script, is neither shown nor counted, and is one again when
+the model is back.
+
+## The list and the grid
+
+Each model has a small picture, in a row while the list is narrow, in a tile once it is 400 px wide.
+The line between the list and the picture goes from the one to the other, and so does G; each keeps
+the width it was given. The chosen model stays in sight. The picture keeps
+at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
+level go to the next line.
+
+The pictures are made in the background, those in sight first, and none while the model that is looked
+at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
+yet, with a ring while it is being made. A file that holds only an animation, or no shape, says it.
+When no picture can be made at all, the list is there without them and has no grid.
+
+With several chosen, the frame of the one the keys are on stands out in the grid.
+
+A name without room is cut in its middle in a row. In a tile it goes to a second line after a `_`, a
+`-`, a `.` or a space. It is whole in its tooltip. So is the folder under a name in a row: cut in its
+middle, for two folders that differ at their end to be told apart.
+
+In the grid, models of the same name, whatever the case, say under it what tells them apart: the
+folder, or the format for those of one folder, or both when neither is enough. The folder is said by
+as much of its end as it takes, as in [the tabs](#the-tabs), and the name then has one line. It is
+about the whole opened folder: it stays the same while something is looked for, and follows the
+models that come and go.
+
+Only what is in sight is built, and 64 pictures more at most stay on the card.
+
+## Search
+
+| | Mouse | Keys |
+|---|---|---|
+| Search | The field over the list | / or Ctrl F, also from the tab of a model |
+| Move in the list from the field | | ↑ ↓, Page Up, Page Down |
+| Open the chosen one in its tab, or else the first | | Enter |
+| Empty the field | The cross in it | Escape, also from the list |
+| Back to the list | | Escape once more |
+
+The list follows what is typed, as `ka search` does and in the same order: the best first, and the
+letters found stand out in the names. The search goes on while the folder is read, and only another
+folder empties it.
+
+What is typed chooses nothing: the picture stays, even of a model that is no longer in the list. When
+nothing is found, each word is offered alone, with how many models it finds.
+
+With several chosen, those that are not found are not chosen any more, even once they are in the list
+again. When the one that was shown is among them, the first of the others is shown. It is the same
+when another category is looked at, and when one of them goes to another category.
+
+## The line over the picture
+
+It says the name of the model that is chosen, its folder, the variant it wears and its category, or how
+many are chosen. It
+is there in the library and in the tab of a model.
+
+| | Mouse | Keys |
+|---|---|---|
+| Copy the path of the folder | Click on it | |
+| Look at [a variant](#keeping-it-as-a-variant), or wear it | The list at the left of the category | |
+| Change the category | The list at the right: one that is there, or a new name | C opens it, then ↑ ↓, Enter, Escape |
+| Favourite | The star | F |
+| [Export](#exporting-a-script) a script | `Export`, after the star | Tab, then Enter |
+| Open [the panel](#the-panel), or close it | The button at the end | P |
+| Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
+
+What is chosen changes together, in one step to undo. Models of several categories say how many
+there are. A model that is not in the list, because of the search or of the category that is looked at,
+is not changed: its category is there, and cannot be opened.
+
+The change is that of `ka categories move`: no file is moved, and it is kept in
+[`kassets.toml`](kassets-toml.md), read again first so that what was changed in it meanwhile stays.
+When it cannot be written, the category goes back and why is said. When it is not understood, no
+category is shown, and why is said under the list: correct it, then open the folder again. What was
+changed again elsewhere is not undone.
+
+When something else writes it, the categories follow, also when it is above the opened folder. One
+that is then not understood changes nothing here: the next change says why.
+
+The categories are not said before the whole folder is read.
+
+## What cannot be read
 
 A model that cannot be read has a page in place of its picture: which file, where in it, why, and what
 to do about it. Its mark in the list stays while the folder is open, until it is read.
@@ -20,6 +170,258 @@ to do about it. Its mark in the list stays while the folder is open, until it is
 A model without some of its textures is shown with a grey checker in their place, and marked in the
 list too. A notice over the picture unfolds to the paths that were looked for, and to what else there
 is to know of the model.
+
+## A model made by a script
+
+A `.luau` file that calls `ka.model` is a model as any other: in the list, in its tab, with its parts, its
+variants and the eye level. One that gives none is what another script uses, and is not listed. That is known
+from its text: nothing is run for it.
+
+**No script runs before one says so.** The first that is chosen asks it in the place of its picture, for the
+whole project: see [when it runs](scripts.md#when-it-runs). Until then a sign holds the place of the small
+pictures.
+
+- One script runs at a time, in the background. After half a second it is said at the foot of the picture, with
+  its time and `Stop`. Another model that is chosen stops it too, and so does a script that is saved.
+- It runs again when its file, another script it uses or a texture is saved, by any editor. The camera, the
+  chosen part, what is compared and what is tried stay.
+- **An error takes nothing away.** The last model it gave stays, under the line of the script that is wrong and
+  why. With none to show, they are in the place of the picture. These words can be selected and copied, and a
+  click on the place, `chair.luau:12`, opens the script there. With the text beside, the picture only says
+  `This is the last model it gave`: [the rest is under the text](#where-it-is-wrong).
+- An error of a script is said at once, without the five seconds a file is given.
+- A script that does not call `ka.model` any more leaves the list once another model is looked at and it is
+  saved again, or the folder opened again.
+
+### Its settings
+
+They are over the list of the parts, in [the panel](#the-panel), each with the control that its limits allow:
+
+| In the script | In the panel |
+|---|---|
+| `ka.length`, `ka.angle`, `ka.number` | A slider with a mark at the value of the script, and the number, which can be typed. A field, when the limits are so far apart that the slider would jump over what is wanted |
+| `ka.whole` | A field with `−` and `+` |
+| `ka.switch` | A switch |
+| `ka.choice` | The words side by side when there are few and they are short, else a menu; from nine words on, it is searched |
+
+- **The model follows the hand.** The script runs away from the window, once at a time: while a slider moves,
+  each model that is finished is shown, then the one of the last value. The eyes stay where they are as long as
+  the hand is on the control. They step back at the end, only if the model left the picture. The exact light and
+  the layers on the edges and in the hollows come once the hand rests; nothing else moves then.
+- **It is a trial, as a change of a part is**: the tab has its dot, the foot of the panel counts it under
+  `Not kept`, one gesture is one step of the history, and only `Keep` writes it in a file, a variant. A variant
+  is seen with its own settings, also when it is only pointed at, in the small pictures of the list, and in the
+  question of a tab that is closed.
+- The arrow at the end of a line gives the setting back as written, and so does Delete on that line. `As
+  written`, in the menu of the title, does it for all of them in one step. The title says how many are changed.
+- **`Write them in the script`**, in the same menu, makes them the values of the script, [in its
+  text](#writing-it), which is shown where it changed and is still to be saved. They are tried no more, and the model
+  is the same. A value that is [not written as such](scripts.md#settings-written-in-the-text) stays tried, and is said
+  by its name. One undo of the text takes all of them back; `Undo`, in the message, also tries them again. The
+  settings of a variant stay in it.
+- **A setting that did nothing is grey**, and still works: the height of armrests that are not there. Pointing
+  at a name reads all of it, and the note of the script.
+- **They stay beside a part that is chosen when the panel is high enough** for four of their lines (or all, when
+  there are fewer), some rows of the list and all of the part, whatever is unfolded in it. Else they fold to
+  their title until it is let go, or until there is room again. They scroll in what the others leave; only the
+  lines in sight are drawn.
+- **Folded or unfolded by hand, they stay so** until another model is shown. Unfolded where there is no room, the
+  part stays too: both scroll, and the list keeps a row.
+- **`Detail`**, under the others, is for the eye: `Light` makes a coarser model, faster. It is of no trial, has no
+  dot, and is `Fine` again with the next model.
+- What is chosen and what is tried on the parts stay from one shape to the next, by their names. A part that a
+  setting takes away keeps its changes in silence. It is only said to be gone when
+  [the script does not give it any more](scripts.md#a-part-that-sleeps).
+- **At a value that the script refuses**, the last good model stays, with what is wrong over it, and the control
+  keeps the value, to go back from. A model that is opened with such a value is shown as written.
+- What a variant says of a setting and that the script does not take is said over the picture, and stays in its
+  file: neither `Keep` nor `As written` takes away a setting that the script does not have any more.
+- **`Keep` writes only what differs from the script.** A setting that was given back has no line in the variant
+  any more, and the rest of the file is the same to the byte.
+- **The model without a variant is `As written`**, everywhere a file says `As opened`: in the list of the
+  variants, on the round arrow, on `Before` and among the textures.
+
+### The script beside its model
+
+[The panel](#the-panel) has two sides: `Parts | Script`. Only a model that comes from a script has the switch.
+
+| | Mouse | Keys |
+|---|---|---|
+| From the parts to the script, and back | `Parts \| Script`, at the top of the panel | Ctrl E, from the text too |
+| Read a script that may not run | `Read it`, beside the question | Ctrl E |
+| Another script | Its tab | |
+| Go to the lines of a part | Click on it in the picture; `<>`, beside its name among the parts | |
+| See the parts of a line | Click on the line | The caret, on the line |
+| Leave the text | Click beside | Escape, which closes nothing |
+| Undo and redo in the text | The two arrows at its foot | Ctrl Z; Ctrl Shift Z |
+| Back to the text of the file | `As saved`, the round arrow | |
+| Save it | `Save` | Ctrl S |
+| Go to the line that is wrong | The message at the foot of the text, or the line over the picture | Tab, then Enter |
+| Read the whole message | The arrow at its end | Tab, then Enter |
+| Open it elsewhere | `Open in your editor` | |
+
+- **It is the same model, looked at in the same way.** The camera, the part that is chosen and what is tried do
+  not change, and each side is found as it was left: what is folded, the tab, the line, the scroll.
+- **The script takes 42 % of the window**, from 400 to 600 px, and a model that this would cut [glides beside
+  it](#beside-the-list). Beside the list there may be less than 400 px left for the model: it is then opened in
+  its tab, and back in the library the panel shows the parts, where there is room for them.
+- **One tab for each script it uses**: itself first, then those its last good run read. When it does not run,
+  those that it names by `require("./…")` too, which is known from the text. Those of the same name have the
+  shortest folder that tells them apart.
+- **The text follows the disk** as long as nothing is typed in it: the lines that another tool changed are lit a
+  moment, and the scroll stays. The line that stops the script is red, and is gone to when it is in the script
+  that is shown, but not under the hand of who types.
+- **It is only read when the scripts of the project may not run**: a key that would change it says so over it.
+- A script that is not shown says why in the place of its text: it is not a text, it has more than 1 MiB. One
+  that is outside of the project is never read.
+- `Open in your editor` asks the desktop (`xdg-open`). What goes wrong is said in a message.
+- While the keyboard is in the text, no key is for the view. `Tab` writes a tab there.
+
+#### From a part to its lines, and back
+
+**A part marks its lines**: the one where it is made, those that called it, and those of its shapes. The
+text goes to the first one, and the others are marked too. A part that was made in a loop has the line of the
+loop, as all those beside it.
+
+- When the script that is shown has no line of the part, the tab of the one that made it opens. It stays when it
+  has one.
+- **Only a hand moves the text**: a click on a part, in the picture or in the list, or on `<>`. From one side of the
+  panel to the other the lines are marked, and the text is found where it was left.
+- The whole model marks nothing: all the script makes it.
+
+**The line of the caret outlines the parts it makes**, thinner than what is chosen, as long as the keyboard is in the
+text. It chooses nothing. A line that calls a function makes all that the function makes. For a call written over
+several lines, it is the one where it starts.
+
+**The lines are those of the text that ran.** From a key to the next model, or as long as the text is wrong, nothing
+is marked nor outlined: a line may be another one by then.
+
+#### Writing it
+
+**What is typed is seen, and is not written.** A quarter of a second after the last key the script runs with the
+text of the window, and so does every script that uses it. The camera, the settings and what is tried do not
+change. A text that is wrong leaves the last good model, and one that never ends is stopped by the next. Only the
+model that is looked at, its parts and the pictures of its variants are of that text: exports, the list and the
+command line read the disk.
+
+**What is not saved has a dot**: on the tab of the script, on `Script`, on the tab of the model, in the list and
+in the grid. A text that is typed back as it was has none.
+
+**Only `Save` writes**, and only the script that is shown. `Ctrl S` does what the foot of the panel says: `Save`
+beside the script, `Keep` beside the parts. The file holds the text and nothing else changes in it: the ends of
+the lines that were not touched stay, and so do its rights. It is written whole or not at all, and `Undo`, in the
+message, puts back the bytes of before, with the text still there to be saved. It does nothing when something else
+wrote the file since. A file that cannot be written is said, and the text stays.
+
+**When another tool wrote the file meanwhile**, nothing is chosen for you: `chair.luau changed on the disk`, with
+`Take it`, which one undo of the text takes back, and `Keep mine`, which is then still to be saved. The file is
+read again just before each save, so this is asked too when nobody told the window.
+
+**Closing the tab of the model asks**, with the lines that would be lost: `Save`, `Do not save` or `Cancel`. When
+something is tried on the model too, there is no second question: the trial stays with it. A script that cannot be
+saved keeps the tab open. A text belongs to the model it was typed beside.
+
+**Closing the window asks nothing.** A text is written [in the state folder of the
+user](scripts.md#a-text-that-is-not-saved) a moment after the last key, and is there again at the next start, after
+a crash too.
+
+#### Where it is wrong
+
+**The line is red, and why is at the foot of the text**, on one line, always at the same place: under the line it
+would push the text while one types. It says the number of the line, with the name of the script when it is another
+one that is wrong. A click goes there, in the tab of that script, with the keyboard. The arrow shows it whole, to
+be read and copied.
+
+**While one types, a wrong text is normal.** The message comes once the hand rests, stays from a key to the next
+as long as the text is wrong, and goes as soon as it is right. Nothing takes the caret away.
+
+**`Stop`, after half a second**, is at the foot of the picture, for what is typed too. The text and the caret stay
+where they are, and the message says the line where it was stopped.
+
+## Exporting a script
+
+`Export` is at the end of the line over the picture, for a script of a project whose scripts run. A file has no
+such button: it is what an export gives. The number beside it is how many of [the exports of this
+script](scripts.md#an-export-and-what-it-was-made-from) are out of date. While that is looked for there is no
+number. It is looked for again when a script, a texture, a variant or a record changes.
+
+The button opens a list, which is all used by the keyboard: Tab goes from one to the next, Enter exports, Escape
+closes.
+
+- **Each export that is there**, with its variant, its detail and when it was made. One that is out of date has its
+  own `Export`; from two on, `Export the 5` makes all of them again, each as it was made. They are made one at a
+  time, with how far it is and `Stop`. One that fails says why on its line, and the others go on.
+- One that nobody can tell is there with its reason and has no button: its file was changed by something else,
+  is gone, or what it was made from is gone. It is not in the number.
+- **What the next one is made of**: the variant that is worn, `Fine` or `Light`, the name of the file and
+  its folder, beside the script until another one is chosen. A name without an end is given `.glb`. The folder is one of the
+  project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
+  name may be a path from there.
+- **What the file will not hold** of what is seen is said beside the button, before.
+
+The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
+when something tried is not kept, `Save and export` when a [text of the script](#writing-it), or of one it uses, is
+not saved. A text is then written as `Save` does, and nothing is exported when it cannot be. When both wait the word is
+`Save and export`, and a line over it says that what is tried is kept too.
+What is tried is then kept as `Keep` does, with its name asked when it has none, and exported after. Escape in place
+of the name keeps nothing and exports nothing; the text is saved by then.
+
+The file of an export is not in the list of the models: its script is, and leads to it. It comes in the list as
+soon as [its record does not say so any more](scripts.md#an-export-and-what-it-was-made-from), and leaves it
+when it does again. The tab it was opened in stays, without its star and its category. So does the picture when
+it was the only one chosen, until another model is; among several, it is not chosen any more.
+
+Nothing moves in the picture meanwhile: the script is run apart, and gives way to a model that is looked at.
+
+A message says where the file is, with `Undo` (also Ctrl Z, as for what is [kept](#keeping-it-as-a-variant)). It puts the disk
+back as it was, to the byte, with the file that was replaced, and takes away the folders that were made. Those
+exported together are taken back together. When something else wrote one of them since, nothing is taken back
+and it is said. What can be taken back is held in memory, up to 256 MiB, the last one whatever it takes, and until another folder is opened.
+
+## What another tool saves
+
+The model that is looked at is read again when its file, a file beside it that it needs, or a texture
+it uses is saved by another tool. The camera, the light and the sizes stay, and nothing is said: the
+picture before is there until the new one takes its place. A view that is chosen is framed again for
+the new shape, as when the window changes size. A texture that was missing is worn as soon as it is
+put where it is looked for. A texture of the folder that was [put on a part](#choosing-a-texture) is
+read again too, and the list of the textures follows those that come and go. One from elsewhere is not
+watched.
+
+- A file is read once nothing was written in the folder for half a second. If it cannot be read then,
+  the picture stays for five seconds more, as the rest may be coming; then the page says why.
+- A file that disappears is told over its picture, which stays, after the same five seconds. It is
+  shown again when it comes back.
+- The model of another tab is not read in the background: its tab shows the new one when it is seen.
+- A folder that cannot be watched, as one on the network, is looked at each time the window gets the
+  focus back. So is a texture in a hidden folder, which is never watched.
+
+Nothing is asked of the disk while nothing changes.
+
+## The list follows the folder
+
+A model that is put in the opened folder comes in the list, in its place, and in its category. One
+that is taken away leaves it after five seconds, as a tool may save by deleting then writing. A model,
+or a texture it uses, that is saved again has a new small picture; the one before stays until then.
+
+- What is looked at does not move: the chosen model, or else the first in sight, stays where it is
+  when others come or go above it.
+- The chosen model that is taken away stays in the list, struck out, until another one is chosen. The
+  line over the picture says that it is not in the folder any more, in its tab too. It is as it was
+  if it comes back.
+  Its category is not changed meanwhile.
+- With several chosen, those that are taken away are not chosen any more.
+- A category comes with its first model and goes with its last one. The one that is looked at stays so
+  as long as it has a model.
+- A file that is renamed is one that leaves and another that comes: a category given to the model by
+  hand stays with the old name.
+- Many at once, as when a folder is copied or a branch changed, come and go in groups, once nothing
+  was written for half a second, and are not animated.
+- A folder that is not watched whole, for it has too many folders or is on the network, is said so
+  under the list. It is compared with the disk when the window gets the focus back, every five
+  seconds at most.
+- When the opened folder itself goes away, its models stay in the list and it is said under it. It is
+  looked for each time the window gets the focus back.
 
 ## The tabs
 
@@ -36,23 +438,55 @@ A model has one tab: opened again, that one is shown. Closing the tab that is sh
 one shown before it. The keyboard goes with it, to the list or to the picture, and stays on the row
 of the tabs when it is there.
 
+A model gets a tab by its first change too, and its tab then has a dot: see
+[what is tried is not lost](#what-is-tried-is-not-lost).
+
 Each tab keeps its camera, its light, its sizes and its eye level. The three numbers of the eyes are
 of the tab too: they are where its camera is, which nothing done in another tab moves. A new tab
 starts with those of the library.
 
 Two models of the same name are followed by their folder, as long as both have a tab.
 
-Opening another folder closes the tabs, once a folder is chosen. No file is changed by it: only the
-cameras are lost.
+Opening another folder closes the tabs, once a folder is chosen. They are there again when that folder
+is opened again.
 
 A tab that is not shown holds no model. Those seen last are kept ready, within one limit for all the
 tabs together, and come back at once; another is read again, and the picture before stays meanwhile,
 as in the library.
 
+## What comes back
+
+A folder that is opened again is as it was left, at the next start of the window or in the same one:
+
+- its tabs in their order, the one that was shown, and the camera, the light, the sizes and the eye
+  level of each;
+- the model and the category that were chosen, the words that were looked for, the place in the list,
+  and the widths of the list and of the grid.
+
+A category that is not there any more is `All`.
+
+The window has the size it had, and [its panel](#the-panel) is closed if it was closed by hand. Its place on
+the screen is for the desktop to say.
+
+What was tried on its models comes back too: see
+[what is tried is not lost](#what-is-tried-is-not-lost). So does [what is typed in its
+scripts](#writing-it).
+
+Nothing moves at the start, and nothing is asked. The list is there first, and of the models only the
+one that is shown is read. A tab whose file is gone stays, and says it. The list goes back to its
+place once the whole folder is read, by the model that was at its top, for others may have come before
+it; what is typed, chosen or scrolled meanwhile wins.
+
+It is written one second after things settle, and when the window closes, never in the folder itself:
+see [where things are kept](design.md#where-things-are-kept). A hundred folders are kept, the one left
+the longest ago goes first, but none that has favourites. A value that means nothing is as the first
+time. A file that cannot be read is renamed beside, with `.damaged` after its name, and the folder
+opens as the first time. A path that is not UTF-8 is not kept.
+
 ## The picture
 
 What is done on the picture of a model. The keys work from the picture, its bar, the list and the row
-of the tabs, which both keep those above for themselves.
+of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the list too.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -60,7 +494,7 @@ of the tabs, which both keep those above for themselves.
 | Move | Drag with the right or the middle button, or with Shift | Shift ← → ↑ ↓ |
 | Closer, further | Wheel, toward the pointer | + − |
 | Turn the light | Drag with Ctrl | L, Shift L |
-| Centre: the whole model, from the same side | Double click | 0 |
+| Centre: the whole model, from the same side | Double click beside the model | 0 |
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
 | Eye level, or back to where the camera was | The bar | E |
 | Sizes, with something of a known size beside the model | The bar | S |
@@ -70,6 +504,336 @@ the window changes size. Once the model is turned, moved or brought closer by ha
 and the camera keeps its distance.
 
 The camera never goes under the ground, which is at the lowest point of the model.
+
+## The panel
+
+At the right of the picture is what can be done of the model: the settings of its script, its parts, what is
+chosen of them, and [the script itself](#the-script-beside-its-model). It is there from the start for every
+model that is shown, from a file or from a script, in the library and in a tab.
+
+| | Mouse | Keys |
+|---|---|---|
+| Open it, or close it | The button at the end of the line over the picture, pressed while the panel is there | P |
+| Open it on the script | `Read it`, beside a script that may not run | Ctrl E |
+
+- **Closing it is a choice, and is kept**: for the next model, in every tab, and at the next start, until it is
+  opened again. It lets go of the part that is chosen.
+- **A part that is chosen brings a closed panel**, and it goes away once none is. So does a name that is asked for
+  [a variant](#keeping-it-as-a-variant). Neither changes what is kept. Unfolding the settings while a part is
+  chosen opens it as the button does.
+- **Escape never closes it**: it lets go of the part, then gives the keyboard back to the picture. Without a model
+  behind, it leaves the script.
+- **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
+  a window of 1100 px. The button opens it all the same.
+- There is nothing at its place while no model is shown: before the first one, in an empty folder, for a model
+  that cannot be read or a script that may not run. It stays, with what it holds, while the next model is read.
+- The first model is beside it from its first picture. Then the panel moves only [what it would
+  cut](#beside-the-list), and never the camera.
+
+## The parts
+
+A part is an object of the model, or one of the materials of an object. An object that holds nothing
+and has one material is one part with it.
+
+The first row is the whole model: `Whole model`, with its name beside, in the list and under it. When
+the model has a single object at its root, that object has no row, for it is the whole model under
+another name: what it holds, its materials too, comes right under the first row. What a trial or a
+variant says of that object is still drawn, the whole model shows it and gives it back, and the
+command line names the object as before.
+
+| | Mouse | Keys |
+|---|---|---|
+| Choose a part | Click on it, or on its row | In the list: ↑ ↓, Home, End. P gives it the keyboard when it opens the panel, Tab goes to it |
+| Choose what contains it, up to the whole model | Click again at the same place | U |
+| One more, or one less | Ctrl and click | |
+| All those on the way, in the list | Shift and click | Shift and the same keys |
+| Fold or unfold an object | The arrow of its row | ← → |
+| Nothing chosen | Click beside the model | Escape |
+
+What is chosen has an outline, fainter where something hides it, and its row is in sight in the list.
+A part is seen through the holes of a texture, and so is a click. A mouse that moves by less than 4 px
+while it is held is a click: past that it turns the model, or its light with Ctrl.
+
+The list is in [the panel](#the-panel), over the picture. When it comes with a part, the model does not move:
+the second click lands where the first one did. Only a model that the list would cut
+[glides beside it](#beside-the-list). Under the list is what is chosen: its name, the objects
+it is in, its material and on how many objects of the model that one is, then [what changes
+it](#changing-a-part).
+
+Of a model of more than 24 parts, the objects come folded and the list has a search, which looks in
+the names of the objects and of the materials. Escape goes from it to the list. When nothing is
+found, it says `“velvet” is not in chair`.
+
+Two parts of the same name are told apart as in [`changes.md`](changes.md): `leg` and `leg#2`. One
+without a name is `#1`.
+
+What is chosen is of the model that is shown. It holds when that one is saved by another tool, for the
+parts that keep their names, and goes away with another model.
+
+The chosen row that is in sight stays so when the list gets lower, for the window does or the colour
+unfolds.
+
+### Beside the list
+
+A model that is whole in the picture and that the list would cut glides to the left, no more than it
+has to. It is seen from the same side and at the same distance, or from a little further when it is
+wider than what is left. The camera does not move: the picture slides, and the model is still what it
+turns around.
+
+- It is about the box of the model, and of what is beside it with its sizes. Once it has to move, it
+  is beside the list until that one goes away: nothing shakes at the limit.
+- A model that the picture cuts already is looked at from close, and stays. So does any model when
+  nearly nothing is left of the picture.
+- `Centre` and the views put it in the middle of what is left, as in a picture of that size.
+- When the list goes away, the model comes back to where it was. Once it is turned, moved or brought
+  closer by hand, it stays where it is instead, and `Centre` puts it back in the middle. At eye level
+  it always comes back, and its distance is never changed.
+- Another part that is chosen brings out a model that was moved under the list.
+- The second of two fast clicks is for what was under the first one, even when the model leaves.
+- What is kept until the next start is the camera without the slide.
+
+## Changing a part
+
+Every part of any model has the same controls, under its name:
+
+| | Mouse | Keys |
+|---|---|---|
+| Texture | Click on its line, which shows [those of the folder](#choosing-a-texture) | T |
+| Pattern: how long a texture that was put there is, from 0.01 to 10 m | Drag, or click on the number and type it | As for the roughness: an arrow makes it 6 % longer |
+| Tint | Click on its line, which unfolds a square, a line of hues and a field for `#rrggbb` | Enter on its line, then the arrows; Escape folds it |
+| Roughness, metal, from 0 to 100 % | Drag, or click on the number and type it | ← →, ten times as far with Shift; Home, End; Enter to type it |
+| Hide, or show again | The eye beside its name, or the one of its row | H |
+| Show all that is hidden | The count of what is hidden, over the picture | Shift H |
+| All the objects that have its material | `×14`, beside the material | M |
+
+Tab goes from the list to the controls and from one to the next, and Escape back to the list. The
+keys of the picture still work there, but those that a control has a use for, and but in a field:
+what is typed is for the field alone.
+
+What is changed is what is chosen in [the stack](#putting-layers-over-a-part), over these lines: the
+material of the part, as long as no layer is.
+
+The change is in the picture during the gesture, and nothing else is touched. It is a trial: the
+file is never written, and `ka inspect` says of it what it said. The words are those of
+[`changes.md`](changes.md): a tint takes the place of the colour and keeps the pattern of its
+picture, and the colour that is picked is the one that is seen on a plain material, but for the
+light.
+
+**Where the model was** is a notch on the line, on which a drag stops, and the name of a number that
+is not as it was stands out. `texture` in place of a value says that a picture gives it, which no
+single value is the same as: the first one that is chosen takes its place.
+
+**Several parts** have the same controls. `mixed` says that they are not alike, and what is then
+done gives one value to all. With `×14`, what is changed is the material and not each part: a part
+that said otherwise follows too, and so does one that has this material when the model is saved
+again. What is chosen in the list or in the view after that is parts again.
+
+**A hidden part** stays in the list, fainter, with its eye struck. It has no outline and a click
+goes through it, but the pointer on its row, or the keys of the list, draw an outline where it was.
+To show one part of an object that is hidden shows that part alone. The whole model cannot be
+hidden.
+
+**The outline goes away while the pointer is on a control**, or once one was used: a colour is not
+judged with a white line around it. It comes back with the pointer in the picture, or with another
+choice.
+
+## Putting layers over a part
+
+A layer is a texture, a colour or both over the material of a part. The stack is under the name of the
+part: the layers from the highest to the lowest, and the material under them. What is chosen in it is
+what the controls change. A layer has those of a material, with its strength and its mask before them.
+
+| | Mouse | Keys |
+|---|---|---|
+| Add one | `+ Layer` | N |
+| Choose one, or the material | Click on its row | ↑ ↓ in the stack; Escape goes back to the material |
+| Name it | Two clicks on its row | F2; Enter keeps the name, Escape gives it up |
+| Move it | Drag its row | Alt ↑, Alt ↓ in the stack |
+| Hide it, or show it again | The eye of its row | H in the stack |
+| Remove it | The cross of its row, once it is chosen or under the pointer | Delete in the stack |
+| Strength, from 0 to 100 % | As for the roughness | As for the roughness |
+| Mask | The menu | Enter on it, then ↑ ↓ |
+
+The masks are where the layer is on the shape: `Everywhere`, `Edges`, `Hollows`, `From above` and
+`Patches`. See [`masks.md`](masks.md).
+
+A new layer is over the others, at half its strength, and changes nothing until it is given a texture
+or a colour. Its name is asked for as it comes. Without one it is called `Layer 1`, or the first number
+that is free. A name that is emptied stays what it was.
+
+**What a layer does not say is what is under it**: `below` stands in place of the value, and the
+arrow at the end of a line leaves the setting to what is under it again. The first texture of the
+page, `No texture`, does the same.
+
+**Each of these gestures is one step to undo**, and removing asks nothing. `Before` shows the model
+without its layers.
+
+**The edges and the hollows** are computed from the shape in the background, once for a model. Until
+they are there the model is drawn without the layers that need them, and a small ring turns on their
+rows once it lasts. What keeps a layer from being drawn is said once.
+
+**Five layers at most** can be put on a part, hidden ones included. When a file or a wider place gives
+it more, only the highest are drawn, which is said beside `+ Layer`.
+
+**Several parts** show the layers that all of them have, and a change goes to all of them. The number
+of those that only some of the parts have is said beside `+ Layer`: they stay where they are, and are
+found by choosing their part alone.
+
+## Choosing a texture
+
+The textures of the opened folder take the place of the list of the parts, by folder, each with its
+picture. `As opened`, the first one, gives back what the model has.
+
+| | Mouse | Keys |
+|---|---|---|
+| See one on the model | Point at it | ↑ ↓, and ← → while nothing is typed |
+| Put it there | Click | Enter, which goes back too |
+| Look for one | The field | Type |
+| One from elsewhere on the disk | The folder beside the field | Tab goes to it |
+| Back to the list and the controls | The arrow | Escape |
+
+**What is pointed at is worn at once and leaves nothing**: it goes away with the pointer, with Escape
+and with what is typed, and is no step to undo. What is chosen is one step. A texture is read once it
+is pointed at for 70 ms: those that are gone over cost nothing, and the picture stays as it was until
+the last one is there.
+
+The files that go together, as said in [`textures.md`](textures.md#the-files-that-go-together), are
+one texture and are put in place together. The line of the texture says which: `colour, normal,
+roughness`. A normal map or a roughness without a colour is not proposed.
+
+One from elsewhere comes with the files that go with it beside it. It is over those of the folder
+until another folder is opened, and is a path of this machine: see
+[`changes.md`](changes.md).
+
+The pattern is said to be `as opened` until it is given a length: a model says where its picture goes,
+not how long it is. See [the length of a pattern](changes.md#the-length-of-a-pattern).
+
+The textures are listed in the background, and only the pictures of those in sight are made: see
+[`thumbnails.md`](thumbnails.md#the-pictures-of-the-textures). One that cannot be read has a sign, with
+why in its tooltip. One that is put on the model and cannot be read is said once.
+
+## Taking it back
+
+| | Mouse | Keys |
+|---|---|---|
+| Undo, redo | The two arrows at the bottom of the panel | Ctrl Z; Ctrl Shift Z or Ctrl Y |
+| One setting as the model says, or as its script does | The arrow at the end of its line | Delete, on its line |
+| All as opened, or as [the variant](#keeping-it-as-a-variant) was kept | The third button at the bottom of the panel | |
+| See the model as it was opened | `Before`, in the bar, held | B, held; Space or Enter held on `Before` |
+
+**One gesture is one step**, from the press to the release, whatever it says on the way. Each model has
+its history, which stays as long as the folder is open. A step that is taken back while the hand is
+still on a control ends the gesture first. What is done again stays so until something else is
+changed. All as opened is one step like another, and asks nothing.
+
+The keys are for the history while the panel is there, or in the tab of a model, once something was
+tried on it; else they are for what was [kept](#keeping-it-as-a-variant) and for
+[the categories](#the-categories). In a field they are for its text.
+What a step changes is chosen, when the panel is there and the choice does not show all of it.
+
+**The arrow of a setting** is there once it is not as the model says, for what is chosen: with several
+parts, or a material everywhere, it puts all of them back. One part of a material that was changed
+everywhere goes back alone. Its place is kept without it, so nothing moves when it comes.
+
+**`Before`** is there once the model is not as it was opened. Nothing is changed by it: what is hidden
+is seen again as long as it is held, without the outline, and with no fade between the two. It lets go
+when the window loses the focus or another model is shown.
+
+## Keeping it, as a variant
+
+What is tried is in the project once it is asked for, and not before. It is then a
+[variant](variants.md): the changes under a name, in a file of the project. The model is never
+touched.
+
+| | Mouse | Keys |
+|---|---|---|
+| Keep it | `Keep`, at the bottom of the panel | Ctrl S |
+| Keep a changed variant under another name | `As new`, beside it | Ctrl Shift S |
+| Go back to what is kept | The third button at the bottom of the panel | |
+| Look at a variant | Its line, in the list over the picture | ↑ ↓ |
+| Wear it | Click on its line | Enter |
+| Undo what was kept | `Undo`, in the message; the first arrow of the panel | Ctrl Z, as long as the folder is open |
+
+`Keep` is there as soon as something is not kept. **The first time, it asks for a name**, in the place
+of the buttons: Enter keeps, Escape gives up. The model is then as it was opened again, and it wears
+the variant. On a variant that was changed, `Keep` writes over it and asks nothing; `As new` leaves
+it as it was kept and asks for the name of another one. A name that is there already, whatever its
+case and its accents, makes the button say `Replace`: it writes over that one.
+
+**What is not kept has a dot**: on the tab, on the model in the list and in the grid, on the name over
+the picture and in the list of the variants. The model on which something is tried is called `Not
+kept` there, and `As opened` otherwise, or `As written` when a script makes it.
+
+**In the list of the parts**, a part that is not as the model was opened, or as its variant was
+kept, has the same dot: by what is seen, so one that the variant changes and that nobody touched since
+has none, and one that was given back by hand loses it. An object has it when all it holds is changed,
+or when something was said of the object itself. An object that holds a changed part and is folded has
+it fainter, as in what a search finds. A material that is changed everywhere marks each of its parts.
+All that `Keep` writes counts, so a part that was hidden and a layer do.
+
+**At the foot of the panel**, `Not kept` says it, with how many parts are changed and how many settings
+of the script; pointing at it lists them, and the round arrow beside gives all back. What waits for a part that is not in the file
+is not kept either, and is counted on none. What is only pointed at, a texture or a variant, is not
+said.
+
+**The name over the picture**, at the left of the category, is there once the model has a variant. It
+opens the list of the others, with their pictures as they are seen now. The one that is pointed at is
+worn, and leaves nothing behind: another one, Escape or a click elsewhere gives back what was there.
+The model and each of its variants have their own trial: going from one to another loses nothing.
+
+**A texture from elsewhere** is copied in the project when it is kept, and the message says where. When
+its file is not there any more, nothing is kept and it is said. A variant that somebody else wrote
+with a texture from elsewhere wears it where it is; the next `Keep` over it copies it, and says it.
+
+**Undoing** puts the file of the variant back to the byte, or removes it when it was a new one, with
+the textures that only it had brought. What was tried is there again, not kept, with its history. When
+something else wrote the file since, nothing is done and it is said. What was kept and the changes of
+the categories are undone in the order they were done, once nothing of the trial is left to undo.
+
+**When it cannot be written**, because the disk is read-only, full or gone, what is tried stays as it
+is, it is said, and the name is not to be typed again.
+
+**What another writes** among the variants is in the list at once. The one that is worn is seen as
+they wrote it, unless something is tried on it: the trial then stays, and `Keep` refuses to write over
+theirs; `As new` keeps it beside.
+
+## What is tried is not lost
+
+A trial belongs to its model, or to one of its variants, not to a tab nor to the window. It is written
+on the disk a moment after each gesture, [in a file of its own](changes.md#where-a-trial-is-kept) out
+of the project, and it is there again with its model: in another tab, after another folder, at the
+next start, and after a crash. Quitting asks nothing. A model waits two seconds at most for its trial,
+which is put on it later if it comes later. Its history is not written: at the next start, or once
+another folder was opened, there is nothing to undo, and `All as opened`, or `All as kept` on a
+variant, takes everything back.
+
+**The first change gives the model a tab**, behind what is looked at. A dot in the place of its cross
+says that something is not kept, and the cross is there again under the pointer or the keyboard. The
+same dot is on the model in the list and in the grid.
+
+**Closing that tab asks**, whichever way it is closed, with a picture of the model as it is now, in the
+shape that its settings give. It counts what is not kept as the foot of the panel does: `1 part, 2
+settings`. The parts of a model that is not the one shown are not counted: it is then `some parts`. When a
+script is not saved either, the question is [about its text](#writing-it).
+
+| | What it does |
+|---|---|
+| `Close and leave it`, or Enter | The tab goes, the trial stays with the model |
+| `Cancel`, or Escape | Nothing |
+| `Throw away` | The trial goes too, for good |
+
+**A file saved by another tool** takes its trial back: each change finds its part by its names. Those
+of a part that is not in the file any more are not lost. They are said over the picture, in a line
+that unfolds on their places and what was changed there, and they come back with the part. A model
+that is renamed or moved does not find its trial again; the file of the trial stays.
+
+**What cannot be written is said once**, and stops nothing: the trial goes on in the window, and each
+change tries again, as the end of the window does, which waits two seconds for the disk at most. What
+is not understood in the file of a trial is said too.
+
+**Two windows on one folder** do not cover each other. When the other one has changed the trial of the
+same model, this one says it and writes nothing of it until one of the two is chosen: `Keep this one`
+or `Take the other`. Without an answer, the one on the disk stays.
 
 ## Eye level
 

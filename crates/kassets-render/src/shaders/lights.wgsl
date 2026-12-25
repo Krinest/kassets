@@ -2,7 +2,8 @@
 // the model. The numbers are those of `studio.rs`.
 
 const AROUND: u32 = 128u;
-const RAYS: u32 = 192u;
+// With the ones that are drawn while the main light moves.
+const MOST_RAYS: u32 = 224u;
 
 struct Ray {
     // And what it brings to a surface that faces it.
@@ -20,12 +21,16 @@ struct Lights {
     ground: f32,
     reach: f32,
     lift: f32,
-    unused: f32,
+    // How wide the steps between the rays of the main light are smoothed on the ground.
+    steps: f32,
     // The cosine and the sine of the yaw of the main light.
     turn: vec4<f32>,
     // The axes of the main light: right, up and towards it.
     main: array<vec4<f32>, 3>,
-    rays: array<Ray, RAYS>,
+    // The first of its rays, and the one after its last. Then one ray of how many is there: of those
+    // of the main light, and of those that come from around.
+    main_rays: vec4<u32>,
+    rays: array<Ray, MOST_RAYS>,
 }
 
 @group(0) @binding(0) var<uniform> lights: Lights;

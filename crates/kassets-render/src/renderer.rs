@@ -1,21 +1,25 @@
 //! Draws a request.
 
-use std::sync::Arc;
+use std::ops::Range;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use bytemuck::{Pod, Zeroable, bytes_of};
+use kassets_core::glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
-use crate::gpu::with_memory;
-use crate::lighting::{GROUND_REACH, MAP_SIDE, frame_group};
+use crate::gpu::{with_memory, with_support};
+use crate::layers::Kit;
+use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
 use crate::offscreen::{check_size, extent};
-use crate::pipelines::{Cull, LIGHT_FORMAT, Layouts, Pipelines, STUDIO_FORMAT};
+use crate::parts::Marks;
+use crate::pipelines::{ByCull, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT};
 use crate::prepared::LookKind;
-use crate::scene::{Piece, Samplers, bind};
+use crate::scene::{Piece, Samplers, Sent, bind};
 use crate::sending::{Stop, wait};
 use crate::studio::{self, SIDE};
 use crate::{
-    Background, Beside, DEPTH_FORMAT, Error, Filter, Light, Picture, Prepared, Request, SAMPLES,
-    Scene,
+    Background, Beside, DEPTH_FORMAT, Error, Filter, Light, Outline, Picture, Prepared, Request,
+    SAMPLES, Scene,
 };
 
 /// The pixels along a side of a depth map of what is beside the model, which is small and simple.
@@ -26,19 +30,19 @@ const REFLECTION_LEVELS: u32 = 6;
 
 /// Draws models with a device.
 pub struct Renderer {
-    common: Arc<Common>,
+    pub(crate) common: Arc<Common>,
     format: wgpu::TextureFormat,
     tone: wgpu::Buffer,
     target: Option<Target>,
     /// What was last beside a model.
-    beside: Option<Companion>,
+    pub(crate) beside: Option<Companion>,
 }
 
 /// What is beside a model, on the device of a [`Renderer`]. It has a light of its own, so that the
 /// one of the model does not change.
 pub struct Companion {
     is: Beside,
-    scene: Scene,
+    pub(crate) scene: Scene,
 }
 
 impl Companion {
@@ -66,11 +70,26 @@ pub(crate) struct Common {
     pub smooth: wgpu::Sampler,
     pub nearer: wgpu::Sampler,
     pub studio: wgpu::TextureView,
+    /// Made for the first layer: see `layers.rs`.
+    pub kit: OnceLock<Result<Kit, String>>,
+    /// The same for the first one on the edges or in the hollows.
+    pub by_faces: OnceLock<Result<Arc<Lit>, String>>,
+    /// What an image may ask of the card for a light that moves.
+    pub triangles_an_image: usize,
+    /// The pictures of the models that are there.
+    sent: Mutex<Sent>,
+}
+
+impl Common {
+    pub fn sent(&self) -> MutexGuard<'_, Sent> {
+        // Nothing that can panic is done while it is held.
+        self.sent.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 /// Sends models to the device of a [`Renderer`] from another thread, while it draws.
 #[derive(Clone)]
-pub struct Uploader(Arc<Common>);
+pub struct Uploader(pub(crate) Arc<Common>);
 
 impl Uploader {
     /// Sends a model and lights it, in small steps: whoever draws with the same device never waits
@@ -81,8 +100,29 @@ impl Uploader {
         light: Light,
         still_wanted: &dyn Fn() -> bool,
     ) -> Option<Result<Scene, Error>> {
+        self.send(prepared, light, false, still_wanted)
+    }
+
+    /// The same for a model that a hand is changing, which another one is about to follow: it is
+    /// lit from fewer directions, and is [held](Scene::hold).
+    pub fn upload_held(
+        &self,
+        prepared: &Prepared,
+        light: Light,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<Result<Scene, Error>> {
+        self.send(prepared, light, true, still_wanted)
+    }
+
+    fn send(
+        &self,
+        prepared: &Prepared,
+        light: Light,
+        is_held: bool,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<Result<Scene, Error>> {
         let common = &*self.0;
-        let scene = match Scene::new(common, prepared, MAP_SIDE, still_wanted) {
+        let mut scene = match Scene::new(common, prepared, MAP_SIDE, still_wanted) {
             Ok(scene) => scene,
             Err(Stop::NotWanted) => return None,
             Err(Stop::Failed(error)) => return Some(Err(error)),
@@ -91,7 +131,12 @@ impl Uploader {
             wait(&common.device, step);
             still_wanted()
         };
-        scene.light(common, light, &mut go_on).then_some(Ok(scene))
+        scene.hold(is_held);
+        let is_lit = match is_held {
+            true => scene.light_coarsely(common, light, &mut go_on),
+            false => scene.light(common, light, &mut go_on),
+        };
+        is_lit.then_some(Ok(scene))
     }
 
     /// The same for what is beside a model, to give to [`Renderer::put_beside`].
@@ -112,6 +157,8 @@ struct Target {
     light: wgpu::TextureView,
     depth: wgpu::TextureView,
     group: wgpu::BindGroup,
+    /// Made for the first outline.
+    marks: Option<Marks>,
 }
 
 /// The same as `Frame` in `model.wgsl`.
@@ -132,6 +179,17 @@ pub(crate) struct FrameValues {
     beside: [f32; 4],
 }
 
+impl FrameValues {
+    /// Where the pieces are and how their textures are read, without any light.
+    pub fn of_pieces(view_projection: &Mat4, request: &Request) -> Self {
+        Self {
+            view_projection: view_projection.to_cols_array(),
+            sharp: u32::from(request.textures == Filter::Sharp),
+            ..Self::zeroed()
+        }
+    }
+}
+
 impl Renderer {
     /// `format` is the one of the textures the pictures are drawn in: 8 bits a channel, in sRGB or
     /// not. The picture is the same: a texture that is not in sRGB receives the values of one that
@@ -141,13 +199,7 @@ impl Renderer {
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
     ) -> Result<Self, Error> {
-        // The device may be one that was opened by someone else, with less than what is needed.
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let made = with_memory(device, || Self::make(device, queue, format));
-        match pollster::block_on(scope.pop()) {
-            Some(error) => Err(Error::Unsupported(error.to_string())),
-            None => made,
-        }
+        with_support(device, || Self::make(device, queue, format))
     }
 
     fn make(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
@@ -205,6 +257,10 @@ impl Renderer {
                 smooth,
                 nearer,
                 studio,
+                kit: OnceLock::new(),
+                by_faces: OnceLock::new(),
+                triangles_an_image: TRIANGLES_AN_IMAGE,
+                sent: Mutex::default(),
             }),
         }
     }
@@ -243,6 +299,35 @@ impl Renderer {
         request: &Request,
         picture: &wgpu::TextureView,
     ) -> Result<(), Error> {
+        self.draw_lit(scene, request, &Outline::default(), picture, false)
+            .map(|_| ())
+    }
+
+    /// The same for one image of a window, which must not wait for a very large model. While the
+    /// light of such a model moves, it is approached, and may be a few images late. Whether the
+    /// picture is the one of [`Renderer::draw`]: else the same request has to be drawn again, at
+    /// the next image, until it is. One that is [held](Scene::hold) is not the exact one, and has
+    /// nothing more to draw until it is let go.
+    ///
+    /// Only this one has an outline. Without any, it asks nothing of the card.
+    pub fn follow(
+        &mut self,
+        scene: &Scene,
+        request: &Request,
+        outline: &Outline,
+        picture: &wgpu::TextureView,
+    ) -> Result<bool, Error> {
+        self.draw_lit(scene, request, outline, picture, true)
+    }
+
+    fn draw_lit(
+        &mut self,
+        scene: &Scene,
+        request: &Request,
+        outline: &Outline,
+        picture: &wgpu::TextureView,
+        is_bounded: bool,
+    ) -> Result<bool, Error> {
         check_size(&self.common.device, request.width, request.height)?;
         let size = (request.width, request.height);
         if self.target.as_ref().is_none_or(|t| t.size != size) {
@@ -251,16 +336,29 @@ impl Renderer {
             let device = &self.common.device;
             self.target = Some(with_memory(device, || self.target(size))?);
         }
+        if let Some(target) = &mut self.target
+            && target.marks.is_none()
+            && outline.is_seen()
+        {
+            let common = &*self.common;
+            target.marks = Some(with_memory(&common.device, || Marks::new(common, size))?);
+        }
         // At nothing, it is not there.
         let beside = request.beside.filter(|beside| beside.shown > 0.0);
         if let Some(beside) = beside.filter(|beside| !self.has_beside(beside)) {
             self.beside = Some(Companion::new(&self.common, &beside)?);
         }
         let common = &*self.common;
-        scene.light(common, request.light, &mut |_| true);
+        let (light, is_exact) = if is_bounded {
+            scene.follow(common, request.light)
+        } else {
+            scene.light(common, request.light, &mut |_| true);
+            (request.light, true)
+        };
         let companion = beside.zip(self.beside.as_ref()).map(|(beside, there)| {
             let other = &there.scene;
-            other.light(common, request.light, &mut |_| true);
+            // The light the model has now: two shadows never come from two places.
+            other.light(common, light, &mut |_| true);
             // Each on the ground of both.
             let grounds = [&scene.lighting.ground, &other.lighting.ground];
             let group = |grounds| frame_group(common, &scene.lighting.frame, grounds);
@@ -277,16 +375,17 @@ impl Renderer {
         let [right, up, back] = camera.axes();
         let high = (camera.field_of_view.to_radians() / 2.0).tan();
         let aspect = request.aspect();
-        let mut near = camera.near(scene.center, scene.radius);
-        if let Some((_, other, _)) = &companion {
-            near = near.min(camera.near(other.center, other.radius));
-        }
+        let other = companion.as_ref().map(|(_, other, _)| *other);
+        let view_projection = view_projection(request, scene, other);
         let frame = FrameValues {
-            view_projection: camera.view_projection(aspect, near).to_cols_array(),
+            view_projection: view_projection.to_cols_array(),
             eye: camera.eye().extend(1.0).to_array(),
             right: (right * high * aspect).extend(0.0).to_array(),
             up: (up * high).extend(0.0).to_array(),
-            forward: (-back).extend(0.0).to_array(),
+            // What is in the middle of a picture that is slid is beside where the camera looks.
+            forward: (-back - right * high * 2.0 * request.aside)
+                .extend(0.0)
+                .to_array(),
             sharp: u32::from(request.textures == Filter::Sharp),
             shadow: u32::from(request.shadow),
             grid: u32::from(request.grid),
@@ -305,21 +404,18 @@ impl Renderer {
         common.queue.write_buffer(&self.tone, 0, bytes_of(&tone));
 
         let target = self.target.as_ref().expect("it was just made");
+        let outlined = target.marks.as_ref().filter(|_| outline.is_seen());
+        let outlined = outlined.and_then(|marks| {
+            let outlined = scene.outlined(outline, &view_projection, size)?;
+            Some((marks, outlined))
+        });
         let mut encoder = common.device.create_command_encoder(&Default::default());
         let by_kind = |kind| {
             scene
-                .pieces
-                .iter()
+                .pieces_shown()
                 .filter(move |piece| scene.materials[piece.material].kind == kind)
         };
-        // A surface seen from its back is not there, unless its material says otherwise.
-        let cull = |piece: &Piece| {
-            if scene.materials[piece.material].double_sided {
-                Cull::Nothing
-            } else {
-                hidden(piece, false)
-            }
-        };
+        let cull = |piece| scene.cull(piece);
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("depth"),
@@ -351,14 +447,23 @@ impl Renderer {
             depth_stencil_attachment: Some(depth(
                 &target.depth,
                 wgpu::LoadOp::Load,
-                wgpu::StoreOp::Discard,
+                match outlined {
+                    Some(_) => wgpu::StoreOp::Store,
+                    None => wgpu::StoreOp::Discard,
+                },
             )),
             ..Default::default()
         });
         bind_frame(&mut pass, scene, frame_group);
         for piece in by_kind(LookKind::Opaque) {
-            pass.set_pipeline(common.pipelines.solid.get(cull(piece)));
-            put(&mut pass, scene, piece);
+            put_lit(
+                &mut pass,
+                common,
+                scene,
+                piece,
+                |lit| &lit.solid,
+                cull(piece),
+            );
         }
         // Before the cutouts, whose edges mix with what is behind them.
         pass.set_pipeline(&common.pipelines.background);
@@ -382,8 +487,14 @@ impl Renderer {
             bind_frame(&mut pass, scene, frame_group);
         }
         for piece in by_kind(LookKind::Cutout) {
-            pass.set_pipeline(common.pipelines.cutout.get(cull(piece)));
-            put(&mut pass, scene, piece);
+            put_lit(
+                &mut pass,
+                common,
+                scene,
+                piece,
+                |lit| &lit.cutout,
+                cull(piece),
+            );
         }
         // The farthest first. The order of the model decides between two that are as far.
         let mut clear: Vec<_> = by_kind(LookKind::Clear).collect();
@@ -393,25 +504,41 @@ impl Renderer {
             // Of a hollow object, the inside is behind the outside.
             let inside = scene.materials[piece.material].double_sided;
             for faces in [
-                inside.then(|| hidden(piece, true)),
-                Some(hidden(piece, false)),
+                inside.then(|| piece.hidden(true)),
+                Some(piece.hidden(false)),
             ] {
                 let Some(faces) = faces else { continue };
-                pass.set_pipeline(common.pipelines.dimmed.get(faces));
-                put(&mut pass, scene, piece);
-                pass.set_pipeline(common.pipelines.added.get(faces));
-                put(&mut pass, scene, piece);
+                put_lit(&mut pass, common, scene, piece, |lit| &lit.dimmed, faces);
+                put_lit(&mut pass, common, scene, piece, |lit| &lit.added, faces);
             }
         }
         drop(pass);
 
+        if let Some((marks, outlined)) = &outlined {
+            let lit = (scene, frame_group);
+            marks.draw(
+                common,
+                &mut encoder,
+                lit,
+                &target.depth,
+                (outline, outlined),
+            );
+        }
         let mut pass = whole_pass(&mut encoder, "tone", picture);
         pass.set_pipeline(&common.pipelines.tone);
         pass.set_bind_group(0, &target.group, &[]);
         pass.draw(0..3, 0..1);
+        if let Some((marks, outlined)) = &outlined {
+            // Again, only where it may be.
+            let [x, y] = &outlined.place;
+            pass.set_scissor_rect(x.start, y.start, x.len() as u32, y.len() as u32);
+            pass.set_pipeline(&common.pipelines.outlined);
+            pass.set_bind_group(1, &marks.group, &[]);
+            pass.draw(0..3, 0..1);
+        }
         drop(pass);
         common.queue.submit([encoder.finish()]);
-        Ok(())
+        Ok(is_exact)
     }
 
     /// Draws without a window, and reads the picture.
@@ -466,11 +593,23 @@ impl Renderer {
             ),
             light,
             depth,
+            marks: None,
         }
     }
 }
 
-fn bind_frame(pass: &mut wgpu::RenderPass, lit: &Scene, frame_group: &wgpu::BindGroup) {
+/// From the space of the model to its picture, without cutting it nor what is beside it.
+pub(crate) fn view_projection(request: &Request, scene: &Scene, beside: Option<&Scene>) -> Mat4 {
+    let camera = &request.camera;
+    let mut near = camera.near(scene.center, scene.radius);
+    if let Some(other) = beside {
+        near = near.min(camera.near(other.center, other.radius));
+    }
+    let slid = Mat4::from_translation(Vec3::X * (request.aside * 2.0 / request.aspect()));
+    slid * camera.view_projection(request.aspect(), near)
+}
+
+pub(crate) fn bind_frame(pass: &mut wgpu::RenderPass, lit: &Scene, frame_group: &wgpu::BindGroup) {
     pass.set_bind_group(0, &lit.lighting.lights_group, &[]);
     pass.set_bind_group(2, frame_group, &[]);
 }
@@ -484,25 +623,62 @@ fn whole(scene: Result<Scene, Stop>) -> Result<Scene, Error> {
     }
 }
 
-/// What to leave out so that only the fronts of a piece are drawn, or only its backs.
-fn hidden(piece: &Piece, backs: bool) -> Cull {
-    if piece.mirrored == backs {
-        Cull::Backs
-    } else {
-        Cull::Fronts
+impl Piece {
+    /// What to leave out so that only its fronts are drawn, or only its backs.
+    pub(crate) fn hidden(&self, backs: bool) -> Cull {
+        if self.mirrored == backs {
+            Cull::Backs
+        } else {
+            Cull::Fronts
+        }
     }
+}
+
+/// Draws the light of a piece, with its layers.
+fn put_lit(
+    pass: &mut wgpu::RenderPass,
+    common: &Common,
+    scene: &Scene,
+    piece: &Piece,
+    step: fn(&Lit) -> &ByCull,
+    cull: Cull,
+) {
+    let Some(layered) = &piece.layered else {
+        pass.set_pipeline(step(&common.pipelines.lit).get(cull));
+        return put(pass, scene, piece);
+    };
+    pass.set_pipeline(step(&layered.lit).get(cull));
+    pass.set_bind_group(3, &layered.group, &[]);
+    if layered.shape.is_none() {
+        return put(pass, scene, piece);
+    }
+    pass.set_bind_group(1, scene.values(piece), &[]);
+    pass.set_vertex_buffer(1, scene.places.slice(..));
+    let corners = scene.triangles(piece) as u32 * 3;
+    pass.draw(0..corners, piece.index..piece.index + 1);
 }
 
 /// Draws a piece with the pipeline that is set.
 pub(crate) fn put(pass: &mut wgpu::RenderPass, scene: &Scene, piece: &Piece) {
+    put_some(pass, scene, piece, 0..scene.triangles(piece));
+}
+
+/// The same for some of its triangles.
+pub(crate) fn put_some(
+    pass: &mut wgpu::RenderPass,
+    scene: &Scene,
+    piece: &Piece,
+    triangles: Range<usize>,
+) {
     let Some(shape) = &scene.shapes[piece.shape] else {
         return;
     };
-    pass.set_bind_group(1, &scene.materials[piece.material].values, &[]);
+    pass.set_bind_group(1, scene.values(piece), &[]);
     pass.set_vertex_buffer(0, shape.vertices.slice(..));
     pass.set_vertex_buffer(1, scene.places.slice(..));
     pass.set_index_buffer(shape.triangles.slice(..), wgpu::IndexFormat::Uint32);
-    pass.draw_indexed(0..shape.count, 0, piece.part..piece.part + 1);
+    let corners = triangles.start as u32 * 3..triangles.end as u32 * 3;
+    pass.draw_indexed(corners, 0, piece.index..piece.index + 1);
 }
 
 pub(crate) fn depth(

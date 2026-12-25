@@ -1,0 +1,635 @@
+//! The settings of a script, changed by a hand on the controls of the panel. The script is run for
+//! real, and so the test waits for it in real time.
+
+use std::cell::RefCell;
+
+use gpui_kit::{Modifiers, MouseButton};
+use kassets_core::changes::{
+    self, Choices, Given, LayerChange, Mask, Setting, Share, Target, Tint,
+};
+use kassets_core::solids::Detail;
+
+use super::scripts::{trusted, workshop};
+use super::*;
+use crate::window::trials::{Change, Way};
+
+/// A top as wide as it is said, and a foot that a setting takes away.
+pub(super) const STOOL: &str = "return ka.model({ version = 1,\n\
+    settings = {\n\
+    ka.length('width', 1, { min = 0.5, max = 3 }),\n\
+    ka.switch('foot', true),\n\
+    ka.length('foot_height', 0.5, { min = 0.2, max = 1 }),\n\
+    },\n\
+    make = function(s)\n\
+    local parts = { ka.part('top', { ka.box(s.width, 0.1, 1) }) }\n\
+    if s.foot then\n\
+    table.insert(parts, ka.part('foot', { ka.box(0.1, s.foot_height, 0.1) }))\n\
+    end\n\
+    return ka.part('stool', parts)\n\
+    end })";
+
+/// The same after some work, for a hand to go on meanwhile.
+fn slow() -> String {
+    let work = "make = function(s)\nlocal sum = 0\nfor i = 1, 20000000 do sum += i end\n";
+    STOOL.replace("make = function(s)\n", work)
+}
+
+pub(super) fn stool(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    let (mut bench, folder) = trusted(&[("a.luau", text), ("b.luau", text)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    bench.press("p");
+    (bench, folder)
+}
+
+/// A window with room for the settings and a part, one over the other. That of the tests is low.
+const WIDE: f32 = 1280.0;
+const HIGH: f32 = 800.0;
+
+impl Bench {
+    fn has_settings(&mut self) -> bool {
+        self.sees("setting-width")
+    }
+
+    fn has_part(&mut self) -> bool {
+        self.sees("part-metal-track")
+    }
+
+    /// The first one under the whole model, wherever the keyboard is.
+    fn choose_a_part(&mut self) {
+        self.cx
+            .update(|window, cx| window.click(("part", 1_usize), cx));
+        self.settle();
+    }
+
+    /// The top of the foot of the panel.
+    fn over_the_foot(&mut self) -> Pixels {
+        let view = self.read(|library| library.view.clone());
+        self.cx
+            .update(|window, cx| window.viewport_size().height - view.read(cx).foot(window))
+    }
+
+    fn along(&mut self, id: &str, share: f32) -> Point<Pixels> {
+        let id = SharedString::from(id.to_owned());
+        let bounds = self.cx.update(|window, _| window.find(id).bounds());
+        let across = bounds.size.width * share;
+        gpui_kit::point(bounds.left() + across, bounds.center().y)
+    }
+
+    /// A hand takes a slider at a share of its line. It is not let go.
+    fn takes(&mut self, setting: &str, share: f32) {
+        let at = self.along(&format!("setting-{setting}-track"), share);
+        self.cx.simulate_mouse_move(at, None, Modifiers::none());
+        self.cx
+            .simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        self.cx.run_until_parked();
+    }
+
+    fn moves(&mut self, setting: &str, share: f32) {
+        let at = self.along(&format!("setting-{setting}-track"), share);
+        self.cx
+            .simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+        self.cx.run_until_parked();
+    }
+
+    fn lets_go(&mut self, setting: &str, share: f32) {
+        let at = self.along(&format!("setting-{setting}-track"), share);
+        self.cx
+            .simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        self.cx.run_until_parked();
+    }
+
+    pub(super) fn drags(&mut self, setting: &str, shares: &[f32]) {
+        self.takes(setting, shares[0]);
+        for share in shares {
+            self.moves(setting, *share);
+        }
+        self.lets_go(setting, shares[shares.len() - 1]);
+        self.rests();
+    }
+
+    /// Until nothing is made any more.
+    pub(super) fn rests(&mut self) {
+        self.wait("the last model", |bench| {
+            bench.read(|library| !library.is_awaiting() && !library.loader.is_awaited())
+        });
+        self.settle();
+    }
+
+    pub(super) fn choices(&self) -> Choices {
+        self.library.read_with(&self.cx, |library, cx| {
+            library.view.read(cx).trials.choices()
+        })
+    }
+
+    pub(super) fn number(&self, setting: &str) -> f64 {
+        match self.choices().get(setting) {
+            Some(Given::Number(number)) => *number,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn detail(&self) -> Detail {
+        self.library.read_with(&self.cx, |library, cx| {
+            let view = library.view.read(cx);
+            view.shown().expect("a model").settings.with.detail
+        })
+    }
+
+    fn goes(&mut self, way: Way) -> bool {
+        let done = self
+            .library
+            .update(&mut self.cx, |library, cx| library.travel(way, cx));
+        self.cx.run_until_parked();
+        self.rests();
+        done
+    }
+}
+
+#[gpui_kit::test]
+fn a_setting_is_dragged_and_the_model_follows(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    let (camera, before) = (bench.looks(), content(&folder));
+    let first = bench.reading();
+    bench.takes("width", 0.2);
+    bench.moves("width", 0.4);
+    bench.wait("a new shape", |bench| bench.reading() != first);
+    assert!(bench.width() > 1.0, "{}", bench.width());
+    // To the end of the line, far out of the picture: the eyes wait for the hand.
+    bench.moves("width", 1.0);
+    bench.wait("the widest", |bench| (bench.width() - 3.0).abs() < 1e-4);
+    bench.settle();
+    assert_eq!(bench.looks(), camera);
+    assert_eq!(bench.number("width"), 3.0);
+    bench.lets_go("width", 1.0);
+    bench.rests();
+    assert_ne!(bench.looks(), camera);
+    assert_eq!((bench.told(), bench.wrong()), (None, None));
+
+    // It is tried, and nothing more: the project is as it was.
+    assert!(bench.is_dotted(&folder.join("a.luau")));
+    assert_eq!(content(&folder), before);
+
+    // The foot counts it as it does the parts.
+    let foot = bench.label("part-unkept");
+    assert_eq!(foot, "Not kept, 1 setting changed: Width");
+
+    // One that stays in the picture does not move the eyes at all.
+    let camera = bench.looks();
+    bench.drags("width", &[0.9, 0.8]);
+    assert!(bench.width() < 2.9);
+    assert_eq!(bench.looks(), camera);
+
+    // It is still there when its model comes back, which is made once.
+    let width = bench.width();
+    bench.press("escape");
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.show(1, How::Alone, cx);
+    });
+    bench.wait("the other", |bench| bench.shown().as_deref() == Some("b"));
+    assert_eq!(bench.width(), 1.0);
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.show(0, How::Alone, cx);
+    });
+    bench.wait("the first", |bench| bench.shown().as_deref() == Some("a"));
+    assert_eq!(bench.width(), width);
+}
+
+#[gpui_kit::test]
+fn only_the_last_value_is_awaited(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(&slow(), cx);
+    let seen = RefCell::new(vec![bench.width()]);
+    bench.takes("width", 0.3);
+    let first = bench.number("width");
+    for share in [0.4, 0.5, 0.6, 0.7, 0.8] {
+        bench.moves("width", share);
+    }
+    bench.wait("the last", |bench| {
+        let width = bench.width();
+        let mut seen = seen.borrow_mut();
+        if seen.last() != Some(&width) {
+            seen.push(width);
+        }
+        bench.read(|library| !library.is_awaiting() && !library.loader.is_awaited())
+            && (f64::from(width) - bench.number("width")).abs() < 1e-4
+    });
+    // The one that was being made is shown, those between are not made.
+    let seen: Vec<f64> = seen.into_inner().into_iter().map(f64::from).collect();
+    let expected = [1.0, first, bench.number("width")];
+    assert_eq!(seen.len(), expected.len(), "{seen:?}");
+    let is_near = |(a, b): (&f64, &f64)| (a - b).abs() < 1e-4;
+    assert!(seen.iter().zip(&expected).all(is_near), "{seen:?}");
+    // The hand is still there.
+    assert!(!bench.sees("running"));
+    bench.lets_go("width", 0.8);
+    bench.rests();
+}
+
+#[gpui_kit::test]
+fn a_setting_that_was_not_read_is_grey(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    let height = "setting-foot_height-track";
+    assert_eq!(bench.label(height), "Foot height");
+    bench.click("setting-foot");
+    bench.rests();
+    assert_eq!(bench.label(height), "Foot height, changes nothing for now");
+    // It still works, for when it is read again.
+    bench.drags("foot_height", &[0.9]);
+    let tall = bench.number("foot_height");
+    assert!(tall > 0.8, "{tall}");
+    bench.click("setting-foot");
+    bench.rests();
+    assert_eq!(bench.label(height), "Foot height");
+    assert_eq!(bench.number("foot_height"), tall);
+    assert_eq!(bench.choices().len(), 1);
+}
+
+#[gpui_kit::test]
+fn a_setting_goes_back_as_written(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    let file = folder.join("a.luau");
+    assert!(!bench.sees("setting-width-back") && !bench.sees("settings-menu"));
+    bench.drags("width", &[0.4]);
+    assert!(bench.sees("setting-width-back") && bench.sees("setting-width-dot"));
+    bench.click("setting-width-back");
+    bench.rests();
+    assert_eq!((bench.width(), bench.choices().len()), (1.0, 0));
+    assert!(!bench.sees("setting-width-back") && !bench.sees("setting-width-dot"));
+    assert!(!bench.is_dotted(&file));
+
+    // By the keys, on the slider that was just moved.
+    bench.drags("width", &[0.4]);
+    bench.press("delete");
+    bench.rests();
+    assert_eq!((bench.width(), bench.choices().len()), (1.0, 0));
+
+    // All of them, in one step.
+    bench.drags("width", &[0.4]);
+    let width = bench.width();
+    bench.click("setting-foot");
+    bench.rests();
+    assert_eq!(bench.choices().len(), 2);
+    bench.click("settings-menu");
+    bench.click("settings-as-written");
+    bench.rests();
+    assert_eq!((bench.width(), bench.choices().len()), (1.0, 0));
+    assert!(bench.goes(Way::Undo));
+    assert_eq!((bench.width(), bench.choices().len()), (width, 2));
+}
+
+#[gpui_kit::test]
+fn one_gesture_is_one_undo(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.drags("width", &[0.3, 0.4, 0.5, 0.6]);
+    let first = bench.width();
+    bench.drags("width", &[0.7, 0.75, 0.8]);
+    let second = bench.width();
+    assert!(1.0 < first && first < second);
+    let camera = bench.looks();
+    assert!(bench.goes(Way::Undo));
+    assert_eq!(bench.width(), first);
+    assert!(bench.goes(Way::Undo));
+    assert_eq!((bench.width(), bench.choices().len()), (1.0, 0));
+    assert!(bench.goes(Way::Redo) && bench.goes(Way::Redo));
+    assert_eq!((bench.width(), bench.looks()), (second, camera));
+}
+
+#[gpui_kit::test]
+fn the_settings_stay_beside_a_part_when_there_is_room(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.resize(WIDE, HIGH);
+    assert!(bench.has_settings() && !bench.has_part());
+    bench.choose_a_part();
+    let chosen = bench.chosen_pieces();
+    assert!(!chosen.is_empty());
+    assert!(bench.has_settings() && bench.has_part());
+    // The part is whole: its last control is over the foot.
+    let foot = bench.over_the_foot();
+    assert!(bench.along("part-metal-track", 0.5).y < foot);
+
+    // They work, and the part stays chosen.
+    bench.drags("width", &[0.4]);
+    assert!(bench.width() > 1.0);
+    assert!(!bench.chosen_pieces().is_empty());
+    assert!(bench.has_settings() && bench.has_part());
+
+    // The script and back: each is as it was.
+    bench.press("ctrl-e");
+    assert!(!bench.has_settings());
+    bench.press("ctrl-e");
+    assert!(bench.has_settings() && bench.has_part());
+
+    // Nothing blinks when the part comes and goes.
+    bench.calm(false);
+    bench.tap("escape");
+    for _ in 0..40 {
+        assert!(bench.has_settings());
+        bench.pass(16);
+    }
+    bench.tap("down");
+    for _ in 0..40 {
+        assert!(bench.has_settings());
+        bench.pass(16);
+    }
+    assert!(bench.has_part());
+}
+
+#[gpui_kit::test]
+fn a_low_window_still_folds_the_settings(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    assert!(bench.has_settings() && !bench.has_part());
+    bench.choose_a_part();
+    assert!(!bench.has_settings() && bench.has_part());
+    // They are back without the part.
+    bench.press("escape");
+    assert!(bench.has_settings() && !bench.has_part());
+    bench.choose_a_part();
+
+    // They come as the window gets higher, and go as it gets lower: once each, not at one height.
+    let mut turns = Vec::new();
+    let heights: Vec<u16> = (600..=900).step_by(4).collect();
+    for height in heights.iter().chain(heights.iter().rev()) {
+        let before = bench.has_settings();
+        bench.resize(WIDE, f32::from(*height));
+        assert!(bench.has_part());
+        if bench.has_settings() != before {
+            turns.push(*height);
+        }
+    }
+    let [comes, goes] = turns[..] else {
+        panic!("{turns:?}");
+    };
+    assert!(comes > goes + 4, "{turns:?}");
+
+    // A script that has fewer of them needs less.
+    bench.resize(WIDE, f32::from(goes));
+    assert!(!bench.has_settings());
+    let text = STOOL
+        .replace("ka.switch('foot', true),\n", "")
+        .replace(
+            "ka.length('foot_height', 0.5, { min = 0.2, max = 1 }),\n",
+            "",
+        )
+        .replace("if s.foot then", "if true then")
+        .replace("s.foot_height", "0.5");
+    let (first, file) = (bench.reading(), folder.join("a.luau"));
+    bench.save(&file, &text);
+    bench.wait("the new script", |bench| bench.reading() != first);
+    bench.rests();
+    assert!(bench.has_settings() && bench.has_part());
+}
+
+#[gpui_kit::test]
+fn settings_folded_by_hand_stay_folded(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.resize(WIDE, HIGH);
+    bench.click("settings");
+    assert!(!bench.has_settings());
+    bench.choose_a_part();
+    assert!(!bench.has_settings() && bench.has_part());
+    bench.press("escape");
+    assert!(!bench.has_settings() && !bench.has_part());
+
+    // Unfolded by hand, they stay so too, and the part with them, where there is little room.
+    bench.choose_a_part();
+    bench.click("settings");
+    assert!(bench.has_settings() && bench.has_part());
+    bench.resize(1000.0, 600.0);
+    assert!(bench.has_settings() && bench.has_part());
+    // Both are over the foot, and the list has a row left.
+    let foot = bench.over_the_foot();
+    let bounds =
+        |bench: &mut Bench, id: &'static str| bench.cx.update(|window, _| window.find(id).bounds());
+    let (settings, part) = (
+        bounds(&mut bench, "setting-lines"),
+        bounds(&mut bench, "part-controls"),
+    );
+    assert!(settings.bottom() + px(28.0) < part.top());
+    assert!(part.bottom() <= foot && part.size.height > px(60.0));
+    bench.click("settings");
+    assert!(!bench.has_settings() && bench.has_part());
+
+    // Another model is as the window has room for.
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.show(1, How::Alone, cx);
+    });
+    bench.wait("the other", |bench| bench.shown().as_deref() == Some("b"));
+    bench.settle();
+    assert!(bench.has_settings());
+}
+
+#[gpui_kit::test]
+fn the_detail_is_never_kept(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    let before = content(&folder);
+    bench.click("setting-detail:-light");
+    bench.rests();
+    assert_eq!(bench.detail(), Detail::Light);
+    // It is no trial: nothing is marked, nothing can be undone.
+    assert!(bench.choices().is_empty() && !bench.is_dotted(&folder.join("a.luau")));
+    assert!(!bench.goes(Way::Undo));
+    assert_eq!(content(&folder), before);
+    // Another value is seen in the same detail, and says nothing of it.
+    bench.drags("width", &[0.4]);
+    assert_eq!((bench.detail(), bench.choices().len()), (Detail::Light, 1));
+    for index in [1, 0] {
+        bench.library.update(&mut bench.cx, |library, cx| {
+            library.show(index, How::Alone, cx);
+        });
+        bench.rests();
+        assert_eq!(bench.detail(), Detail::Fine);
+    }
+    assert_eq!(bench.choices().len(), 1);
+}
+
+#[gpui_kit::test]
+fn a_part_that_a_setting_takes_away_is_not_said_to_be_gone(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    bench.tries("stool/foot", 1.0);
+    bench.click("setting-foot");
+    bench.rests();
+    assert_eq!(bench.waiting().len(), 1);
+    let is_known = |bench: &Bench| bench.read(|library| library.making.is_at_rest());
+    bench.wait("the parts", is_known);
+    bench.settle();
+    assert!(!bench.sees("waits"));
+    // The script gives it with no settings any more.
+    let text = STOOL.replace("ka.part('foot'", "ka.part('leg'");
+    bench.save(&folder.join("a.luau"), &text);
+    bench.rests();
+    bench.wait("the parts", is_known);
+    bench.settle();
+    assert!(bench.sees("waits"));
+}
+
+#[gpui_kit::test]
+fn a_value_that_breaks_the_script_can_be_taken_back(cx: &mut TestAppContext) {
+    let text = STOOL.replace(
+        "make = function(s)\n",
+        "make = function(s)\nassert(s.width < 2, 'too wide')\n",
+    );
+    let (mut bench, folder) = stool(&text, cx);
+    bench.drags("width", &[0.3]);
+    let width = bench.width();
+    bench.drags("width", &[0.9]);
+    let (_, what) = bench.wrong().expect("an error");
+    assert!(what.contains("Too wide"), "{what}");
+    // The last good model stays, and the control keeps what was said.
+    assert_eq!((bench.width(), bench.told()), (width, None));
+    assert!(bench.number("width") > 2.0);
+    // As if it was opened again: there is still something to go back from.
+    bench.save(&folder.join("a.luau"), &format!("{text}\n"));
+    bench.rests();
+    assert!(bench.wrong().is_some() && bench.sees("setting-width"));
+    assert!(bench.goes(Way::Undo));
+    assert_eq!((bench.width(), bench.wrong()), (width, None));
+}
+
+/// With one that was never opened here: its trial comes from the disk.
+#[gpui_kit::test]
+fn a_model_whose_trial_breaks_it_is_shown_as_written(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    bench.drags("width", &[0.9]);
+    let text = STOOL.replace(
+        "make = function(s)\n",
+        "make = function(s)\nassert(s.width < 2, 'too wide')\n",
+    );
+    fs::write(folder.join("a.luau"), text).unwrap();
+    // The model that was kept in memory is of another text and other settings: it is forgotten.
+    let refused = bench.library.update(&mut bench.cx, |library, cx| {
+        library.view.update(cx, |view, cx| {
+            let page = view.shown().map(Said::nothing);
+            view.tell(page.expect("a model"), cx);
+        });
+        library.loader = Loader::with_scripts(
+            Limits::default(),
+            1 << 30,
+            library.loader.scripts().clone(),
+            || {},
+        )
+        .unwrap();
+        library.ask(cx);
+        library.is_awaiting()
+    });
+    assert!(refused);
+    bench.rests();
+    assert_eq!(bench.told(), None);
+    assert_eq!(bench.width(), 1.0);
+    assert!(
+        bench
+            .wrong()
+            .is_some_and(|(_, what)| what.contains("Too wide"))
+    );
+    assert!(bench.number("width") > 2.0);
+}
+
+impl Bench {
+    /// Whether the model that is shown has its exact light, and whether its masks were looked for.
+    fn is_whole(&self) -> [bool; 2] {
+        self.library.read_with(&self.cx, |library, cx| {
+            let view = library.view.read(cx);
+            let id = view.shown().expect("a model").id();
+            view.card()
+                .and_then(|card| card.rests(id))
+                .expect("a model")
+        })
+    }
+
+    /// Lets a hand show another width, and stay where it is. The slider is held.
+    fn stays(&mut self, share: f32) {
+        let before = self.reading();
+        self.takes("width", 0.2);
+        self.moves("width", share);
+        self.wait("a new shape", |bench| {
+            let is_made = bench.read(|library| !library.loader.is_awaited());
+            is_made && bench.reading() != before
+        });
+        self.settle();
+    }
+}
+
+#[gpui_kit::test]
+fn masks_are_not_made_while_a_setting_moves(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    let wear = |library: &mut Library, cx: &mut Context<Library>| {
+        library.view.update(cx, |view, cx| {
+            let targets = vec![Target::Object("stool/top".to_owned())];
+            let layer = view.trials.add_layer(&targets, &[]).unwrap();
+            let tint = Setting::Tint(changes::Said::To(Tint([200, 30, 30])));
+            for change in [
+                LayerChange::Setting(tint),
+                LayerChange::Strength(Share::new(1.0).unwrap()),
+                LayerChange::Mask(Mask::Edges),
+            ] {
+                let change = Change::Done(change);
+                view.trials.change(change, Some(layer), || targets.clone());
+            }
+            cx.notify();
+        });
+    };
+    bench.library.update(&mut bench.cx, wear);
+    bench.settle();
+    assert!(bench.is_whole()[1], "the masks of the model that is still");
+    bench.stays(0.5);
+    assert!(!bench.is_whole()[1], "masks under the hand");
+    bench.moves("width", 0.6);
+    bench.rests();
+    assert!(!bench.is_whole()[1], "masks under the hand");
+    bench.lets_go("width", 0.6);
+    bench.rests();
+    assert!(bench.is_whole()[1], "no masks at rest");
+}
+
+#[gpui_kit::test]
+fn the_exact_light_comes_at_rest(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    assert!(bench.is_whole()[0]);
+    bench.stays(0.5);
+    assert!(!bench.is_whole()[0], "the exact light under the hand");
+    // A hand that does not move draws nothing more.
+    let draws = bench.draws();
+    bench.settle();
+    assert_eq!(bench.draws(), draws);
+    bench.lets_go("width", 0.5);
+    bench.rests();
+    assert!(bench.is_whole()[0], "no exact light at rest");
+    let draws = bench.draws();
+    bench.settle();
+    assert_eq!(bench.draws(), draws);
+}
+
+/// Of the chair of the project: a move, then the picture of its shape.
+#[gpui_kit::test]
+fn the_chair_follows_a_hand(cx: &mut TestAppContext) {
+    let mut bench = workshop(cx);
+    bench.wait("the chair", |bench| {
+        bench.shown().as_deref() == Some("chair")
+    });
+    bench.settle();
+    bench.press("p");
+    // Away from the mark, which holds the slider.
+    bench.takes("width", 0.5);
+    bench.rests();
+    let mut all = Vec::new();
+    for share in [0.55, 0.65, 0.75, 0.85, 0.95] {
+        let (first, draws) = (bench.reading(), bench.draws());
+        let start = Instant::now();
+        bench.moves("width", share);
+        // Its pictures are sent over several images.
+        while bench.reading() == first || bench.draws() == draws {
+            assert!(start.elapsed() < Duration::from_secs(60), "the next shape");
+            bench.library.update(&mut bench.cx, Library::woken);
+            bench.cx.executor().advance_clock(Duration::from_millis(16));
+            bench.cx.run_until_parked();
+            bench.cx.update(|window, cx| window.simulate_next_frame(cx));
+            bench.cx.run_until_parked();
+        }
+        all.push(start.elapsed());
+        bench.rests();
+    }
+    all.sort();
+    println!("a move -> its picture, of the chair: {all:?}");
+    bench.lets_go("width", 0.95);
+    bench.rests();
+    assert_eq!((bench.told(), bench.wrong()), (None, None));
+}

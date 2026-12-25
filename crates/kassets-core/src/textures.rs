@@ -10,11 +10,10 @@ use std::sync::Arc;
 use glam::{Affine2, Vec3};
 
 use crate::folder::Folder;
-use crate::model::{
-    Channel, Found, Map, Material, Model, Texture, TextureSource, Transparency, Wrap,
-};
+use crate::model::{Found, Map, Material, Model, Texture, TextureSource, Transparency, Wrap};
 use crate::report::{FindingKind, Findings, quoted};
-use crate::{Reading, lfs};
+use crate::roles::{Holds, PICTURES, Role, holds, is_separator};
+use crate::{Reading, Sources, lfs};
 
 /// What a reader gives, before the search.
 pub(crate) struct Draft {
@@ -47,7 +46,12 @@ pub(crate) fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-pub(crate) fn complete(draft: Draft, folder: &Folder, file: &Path) -> Reading {
+pub(crate) fn complete(
+    draft: Draft,
+    folder: &Folder,
+    file: &Path,
+    sources: &mut Sources,
+) -> Reading {
     let Draft {
         mut model,
         findings: of_reader,
@@ -75,12 +79,49 @@ pub(crate) fn complete(draft: Draft, folder: &Folder, file: &Path) -> Reading {
         );
         findings.add(FindingKind::SearchStopped, "", what);
     }
+    // Before those that Git LFS did not download are left out: they change when they come.
+    let files = model.textures.iter().filter_map(|t| match &t.source {
+        TextureSource::File(path) => Some(path.clone()),
+        TextureSource::Embedded(_) | TextureSource::Missing(_) => None,
+    });
+    sources.files.extend(files);
+    sources.files.sort();
+    sources.files.dedup();
+    sources.names = search.asked;
+    sources.names.sort();
+    sources.names.dedup();
     lfs::report_textures(&mut model, folder, &mut findings);
     findings.append(of_reader);
     Reading {
         model,
         findings: findings.into_vec(),
     }
+}
+
+/// The pictures of the folder that a reading may have chosen among, for the names it looked for
+/// ([`Sources::names`]), sorted. As for a reading, the disk is only asked the first time: open the
+/// folder again to see what was added since.
+pub fn pictures_named(folder: &Folder, names: &[String]) -> Vec<PathBuf> {
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let index = folder.index(folder.root(), true);
+    let stems = names.iter().filter_map(|name| index.stems.get(name));
+    let roles = names.iter().filter_map(|name| index.roles.get(name));
+    let roles = roles.flatten().map(|(_, file)| file);
+    let mut files: Vec<_> = stems.flatten().chain(roles).cloned().collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// Whether a reading that looked for these names would still choose among the same pictures.
+/// `before` is the folder it was done with, and `now` the same one, which may be
+/// [listed again](Folder::listed_again): only then are the pictures looked for.
+pub fn same_pictures(before: &Folder, now: &Folder, names: &[String]) -> bool {
+    names.is_empty()
+        || before.has_lists_of(now)
+        || pictures_named(before, names) == pictures_named(now, names)
 }
 
 /// Where a file is looked for, the nearest first.
@@ -96,70 +137,10 @@ enum Scope {
 
 const SCOPES: [Scope; 3] = [Scope::Beside, Scope::Under, Scope::Anywhere];
 
-/// The kinds of picture a name is looked for among.
-const PICTURES: [&str; 11] = [
-    "png", "jpg", "jpeg", "tga", "tif", "tiff", "bmp", "webp", "dds", "exr", "hdr",
-];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Role {
-    Colour,
-    Normal,
-    Roughness,
-    Metallic,
-    Occlusion,
-    Emissive,
-    Opacity,
-}
-
-/// What a name says a picture holds.
-#[derive(Clone, Copy, Debug)]
-enum Holds {
-    One(Role),
-    /// Occlusion, roughness and metal, in red, green and blue.
-    Packed,
-    /// Something a material cannot hold.
-    Not(&'static str),
-}
-
-/// The end of a name, in lowercase and without its separators, and what it says. The same table is
-/// in `docs/textures.md`.
-fn holds(end: &str) -> Option<Holds> {
-    use Holds::{Not, One, Packed};
-    Some(match end {
-        "basecolor" | "basecolour" | "albedo" | "diffuse" | "diff" | "color" | "colour" | "col"
-        | "bc" | "albedotransparency" | "basemap" => One(Role::Colour),
-        "normal" | "normals" | "normalgl" | "normalopengl" | "nrm" | "nor" | "norgl" | "n" => {
-            One(Role::Normal)
-        }
-        "roughness" | "rough" | "rgh" => One(Role::Roughness),
-        "metallic" | "metalness" => One(Role::Metallic),
-        "ao" | "occlusion" | "ambientocclusion" => One(Role::Occlusion),
-        "emissive" | "emission" | "emit" => One(Role::Emissive),
-        "opacity" | "alpha" => One(Role::Opacity),
-        "orm" | "arm" | "occlusionroughnessmetallic" => Packed,
-        "gloss" | "glossiness" => Not("it holds gloss, and only roughness is read"),
-        "smoothness" | "smooth" | "metallicsmoothness" | "metalsmoothness" => {
-            Not("it holds smoothness, and only roughness is read")
-        }
-        "normaldx" | "normaldirectx" | "nordx" => {
-            Not("it is a normal map of DirectX, and only those of OpenGL are read")
-        }
-        "mask" | "maskmap" | "rma" | "mra" => Not("its name does not say what each channel holds"),
-        "specular" | "spec" => Not("specular pictures are not read"),
-        "height" | "displacement" | "disp" | "bump" => Not("height pictures are not read"),
-        _ => return None,
-    })
-}
-
 /// A name without case nor separators: `Chair Wood` is `chair_wood`.
 fn plain(name: &str) -> String {
     let kept = name.chars().filter(|c| !is_separator(*c));
     kept.flat_map(char::to_lowercase).collect()
-}
-
-fn is_separator(c: char) -> bool {
-    matches!(c, '_' | '-' | ' ' | '.')
 }
 
 /// The names a material may have in the names of its pictures: tools add a prefix to say what a
@@ -254,6 +235,8 @@ struct Search<'a> {
     most_looked: usize,
     /// Whether a limit of the search was reached.
     cut: bool,
+    /// The names pictures were looked for by.
+    asked: Vec<String>,
 }
 
 impl<'a> Search<'a> {
@@ -266,6 +249,7 @@ impl<'a> Search<'a> {
             looked: 0,
             most_looked: folder.search_limits().0.saturating_mul(10),
             cut: false,
+            asked: Vec::new(),
         }
     }
 
@@ -321,6 +305,7 @@ impl<'a> Search<'a> {
             Some((stem, extension)) => (stem, Some(extension)),
             None => (name.as_str(), None),
         };
+        self.asked.push(stem.to_owned());
         // What is not named as a picture is not searched for: a model must not get hold of any
         // file of the folder by its name. A source format, or no extension at all, says which
         // picture is wanted, not which file.
@@ -392,6 +377,7 @@ impl<'a> Search<'a> {
             names.extend(of_model.iter().cloned());
             names.sort();
             names.dedup();
+            self.asked.extend_from_slice(&names);
             let pictures = self.pictures_of(findings, bare, &material.name, &names);
             let material = &mut model.materials[bare.material];
             for (role, files) in by_role_of(pictures) {
@@ -451,7 +437,12 @@ impl<'a> Search<'a> {
                 let Some(Some(real)) = self.real.get(file).cloned() else {
                     continue;
                 };
-                if let Holds::Not(why) = held {
+                let not_read = match held {
+                    Holds::Not(why) => Some(*why),
+                    Holds::For(Role::Height) => Some("height pictures are not read"),
+                    Holds::For(_) => None,
+                };
+                if let Some(why) = not_read {
                     let name = file.file_name().unwrap_or_default().to_string_lossy();
                     let what = format!(
                         "the picture {} of the material {} is not used: {why}",
@@ -485,19 +476,18 @@ fn by_role_of(pictures: Vec<(Holds, PathBuf)>) -> Vec<((Role, &'static str), Can
         (Role::Emissive, "light given off"),
         (Role::Opacity, "opacity"),
     ];
-    let packed = [Role::Occlusion, Role::Roughness, Role::Metallic];
     ROLES
         .into_iter()
         .filter_map(|role| {
             let fits = |held: &Holds| match held {
-                Holds::One(one) => *one == role.0,
-                Holds::Packed => packed.contains(&role.0),
+                Holds::For(Role::Packed) => role.0.is_in_packed(),
+                Holds::For(one) => *one == role.0,
                 Holds::Not(_) => false,
             };
             let mut files: Vec<_> = pictures
                 .iter()
                 .filter(|(held, _)| fits(held))
-                .map(|(held, file)| (file.clone(), matches!(held, Holds::Packed)))
+                .map(|(held, file)| (file.clone(), matches!(held, Holds::For(Role::Packed))))
                 .collect();
             files.sort();
             files.dedup_by(|a, b| a.0 == b.0);
@@ -509,15 +499,9 @@ fn by_role_of(pictures: Vec<(Holds, PathBuf)>) -> Vec<((Role, &'static str), Can
 /// Puts a picture in its role. It gives the whole value: what a tool writes by default must not
 /// darken it.
 fn place(material: &mut Material, role: Role, texture: usize, packed: bool) {
-    let channel = match role {
-        Role::Colour | Role::Normal | Role::Emissive => Channel::Rgb,
-        Role::Roughness if packed => Channel::Green,
-        Role::Metallic if packed => Channel::Blue,
-        Role::Roughness | Role::Metallic | Role::Occlusion | Role::Opacity => Channel::Red,
-    };
     let map = Some(Map {
         texture,
-        channel,
+        channel: role.channel(packed),
         uv_set: 0,
         uv_transform: Affine2::IDENTITY,
         wrap: [Wrap::Repeat; 2],
@@ -554,5 +538,7 @@ fn place(material: &mut Material, role: Role, texture: usize, packed: bool) {
                 material.transparency = Transparency::Blend;
             }
         }
+        // No material of a model holds one, and what is packed is placed role by role.
+        Role::Height | Role::Packed => {}
     }
 }

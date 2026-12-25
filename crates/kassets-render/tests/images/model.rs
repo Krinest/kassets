@@ -19,7 +19,11 @@ use crate::shapes::{block, map, model, prepare, quad, sphere, texture, wide_text
 /// A grey that is lit is lighter than this.
 const BLACK: u8 = 40;
 
-fn chair() -> Prepared {
+pub fn chair() -> Prepared {
+    chair_and_model().0
+}
+
+pub fn chair_and_model() -> (Prepared, Model) {
     let folder = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
     let limits = Limits::default();
     let opened = Folder::open(&folder).unwrap();
@@ -28,7 +32,7 @@ fn chair() -> Prepared {
     let prepared = Prepared::new(&opened, &read.model, &limits);
     println!("the chair is prepared in {:?}", start.elapsed());
     assert_eq!(prepared.findings, []);
-    prepared
+    (prepared, read.model)
 }
 
 fn renderer(gpu: &Gpu) -> Renderer {
@@ -37,9 +41,10 @@ fn renderer(gpu: &Gpu) -> Renderer {
 
 /// Making a renderer takes seconds with a driver that draws with the processor: the tests share
 /// one.
-static SHARED: LazyLock<Mutex<Renderer>> = LazyLock::new(|| Mutex::new(renderer(&gpu())));
+pub static SHARED: LazyLock<Mutex<Renderer>> = LazyLock::new(|| Mutex::new(renderer(&GPU)));
+pub static GPU: LazyLock<Gpu> = LazyLock::new(gpu);
 
-fn draw(prepared: &Prepared, request: &Request) -> Picture {
+pub fn draw(prepared: &Prepared, request: &Request) -> Picture {
     let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
     draw_with(&mut shared, prepared, request)
 }
@@ -61,14 +66,14 @@ fn draw_with(renderer: &mut Renderer, prepared: &Prepared, request: &Request) ->
     renderer.picture(&scene, request).unwrap()
 }
 
-fn three_quarters(bounds: Option<Bounds>, width: u32, height: u32) -> Request {
+pub fn three_quarters(bounds: Option<Bounds>, width: u32, height: u32) -> Request {
     let aspect = width as f32 / height as f32;
     let camera = Camera::named(View::ThreeQuarters, &bounds.unwrap(), aspect);
     Request::new(camera, width, height)
 }
 
 /// A camera that looks at a point from the front.
-fn in_front(target: Vec3, distance: f32) -> Camera {
+pub fn in_front(target: Vec3, distance: f32) -> Camera {
     Camera {
         target,
         yaw: 0.0,
@@ -78,15 +83,15 @@ fn in_front(target: Vec3, distance: f32) -> Camera {
     }
 }
 
-fn pixel(picture: &Picture, x: u32, y: u32) -> [u8; 4] {
+pub fn pixel(picture: &Picture, x: u32, y: u32) -> [u8; 4] {
     picture.rgba.as_chunks::<4>().0[(y * picture.width + x) as usize]
 }
 
-fn largest_difference(a: &Picture, b: &Picture) -> u8 {
+pub fn largest_difference(a: &Picture, b: &Picture) -> u8 {
     Difference::between(a, b).unwrap().largest
 }
 
-fn grey(value: f32) -> Material {
+pub fn grey(value: f32) -> Material {
     Material {
         base_color: Vec3::splat(value),
         ..Material::default()
@@ -154,6 +159,8 @@ fn a_device_that_lacks_something_is_an_error() {
     let backends = wgpu::Backends::VULKAN;
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
+        // As `Gpu::open`: the other tests open devices meanwhile.
+        flags: wgpu::InstanceFlags::from_build_config() - wgpu::InstanceFlags::DEBUG,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapters = pollster::block_on(instance.enumerate_adapters(backends));
@@ -505,7 +512,7 @@ fn a_bush_of_cards_has_no_black_leaf() {
     let prepared = prepare(&bush());
     let bounds = prepared.bounds.unwrap();
     let mut views = View::ALL.map(Viewpoint::Side).to_vec();
-    views.push(Viewpoint::EyeLevel(EyeLevel::default()));
+    views.push(Viewpoint::EyeLevel(EyeLevel::default(), 35.0));
     let requests = views.iter().map(|view| {
         let mut request = Request::new(view.camera(&bounds, 1.0), 256, 256);
         request.background = Background::Transparent;
@@ -542,7 +549,7 @@ fn a_bush_of_cards_has_no_black_leaf() {
 }
 
 /// Metal then plastic from smooth to rough, glass, bumps and a cutout.
-fn materials() -> Model {
+pub fn materials() -> Model {
     let mut things = Vec::new();
     let steps = [0.0, 0.25, 0.5, 0.75, 1.0];
     let row = (0_u8..).zip(steps);
@@ -613,6 +620,32 @@ fn materials() -> Model {
         }),
     ];
     made
+}
+
+#[test]
+fn a_picture_that_is_slid_is_the_same_beside() {
+    let prepared = chair();
+    let mut request = three_quarters(prepared.bounds, 240, 160);
+    request.grid = true;
+    // 40 pixels to the left.
+    let slid = Request {
+        aside: -0.25,
+        ..request
+    };
+    let pictures = draw_each(&prepared, [request, slid]);
+    let [plain, slid] = &pictures[..] else {
+        unreachable!()
+    };
+    let part = |picture: &Picture, from: u32| Picture {
+        width: 200,
+        height: 160,
+        rgba: (0..160 * 200)
+            .flat_map(|at| pixel(picture, from + at % 200, at / 200))
+            .collect(),
+    };
+    let apart = Difference::between(&part(plain, 40), &part(slid, 0)).unwrap();
+    // The middle of a pixel is rounded otherwise: an edge may be on its other side.
+    assert!(apart.changed <= 16, "{apart:?}");
 }
 
 #[test]

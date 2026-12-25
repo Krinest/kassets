@@ -1,13 +1,20 @@
 //! The view, driven by a false mouse in a window of GPUI that has no screen. The pictures are real
 //! ones: they are drawn by a device of their own, in textures of the format of the window's.
 
+mod changes;
+mod glide;
+mod layers;
+mod parts;
+mod textures;
+mod unkept;
+
 use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use clap::Parser;
@@ -18,8 +25,10 @@ use gpui_kit::{
     Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, PlatformInput,
     Point, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, Window, point, px, size,
 };
+use kassets_core::changes::Places;
+use kassets_core::facts::Facts;
 use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::{Folder, Limits, read_model};
+use kassets_core::{Folder, Limits, Reading, read_model};
 use kassets_render::{
     Beside, COLOR_FORMAT, Camera, Driver, EyeLevel, Gpu, Light, Picture, Prepared, Renderer,
     Request, View, Viewpoint,
@@ -30,6 +39,7 @@ use super::controls::{CONTROLS, Mouse, With};
 use super::pose::{Act, Moment, Pose};
 use super::said::{Model, Page};
 use super::shared::{Draw, Shared, Shown};
+use super::trials::Opened;
 use super::view::{Current, ModelView};
 use crate::{Cli, Command, inspect, render};
 
@@ -84,7 +94,7 @@ impl Screen {
     }
 
     /// What is in the window now.
-    fn picture(&self) -> Picture {
+    pub fn picture(&self) -> Picture {
         let card = self.card();
         let shown = self.shown.borrow();
         let (texture, _) = shown.as_ref().expect("something is shown");
@@ -152,11 +162,28 @@ fn chair() -> Prepared {
     placed(1.0, Vec3::ZERO)
 }
 
+/// What the chair can be changed by, wherever it is.
+static OPENED: LazyLock<Arc<Opened>> = LazyLock::new(|| {
+    let folder = Folder::open(demo()).unwrap();
+    let file = demo().join("chair_simple.glb");
+    let reading = read_model(&folder, &file, &Limits::default()).unwrap();
+    opened(&reading, &folder)
+});
+
+fn opened(reading: &Reading, folder: &Folder) -> Arc<Opened> {
+    let facts = Facts::of(Path::new("model.glb"), reading, folder).unwrap();
+    Arc::new(Opened::of(Arc::new(Places::of(&reading.model)), &facts))
+}
+
 fn named(prepared: Prepared) -> Model {
     Model {
         name: "chair".into(),
         file: "chair.glb".into(),
         ready: Arc::new(prepared),
+        parts: Arc::default(),
+        opened: OPENED.clone(),
+        settings: Arc::default(),
+        lines: Arc::default(),
         notice: None,
     }
 }
@@ -177,22 +204,50 @@ fn placed(scale: f32, place: Vec3) -> Prepared {
     Prepared::new(&folder, &model, &limits)
 }
 
+/// The pixels of the screen, along a side, for one of a picture that no test looks at: drawn without
+/// a card, a whole one takes longer than all the rest of the test.
+pub const COARSE: u32 = 16;
+
 /// A window with a chair in a picture of 200 x 150, on a screen with 2 pixels for each of them.
 fn open(cx: &mut TestAppContext) -> (Screen, Entity<ModelView>, VisualTestContext) {
     cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
     open_on(chair(), cx)
 }
 
+/// The same for a test that does not look at the picture: it is a coarse one.
+fn open_unseen(cx: &mut TestAppContext) -> (Entity<ModelView>, VisualTestContext) {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    let (_, view, cx) = open_with(chair(), COARSE, cx);
+    (view, cx)
+}
+
 fn open_on(
     model: Prepared,
+    cx: &mut TestAppContext,
+) -> (Screen, Entity<ModelView>, VisualTestContext) {
+    open_with(model, 1, cx)
+}
+
+fn open_with(
+    model: Prepared,
+    coarse: u32,
+    cx: &mut TestAppContext,
+) -> (Screen, Entity<ModelView>, VisualTestContext) {
+    open_model(named(model), coarse, cx)
+}
+
+fn open_model(
+    model: Model,
+    coarse: u32,
     cx: &mut TestAppContext,
 ) -> (Screen, Entity<ModelView>, VisualTestContext) {
     let screen = Screen::default();
     screen.plug_a_card();
     let current = screen.current();
     let window = cx.open_window(around(200.0, 150.0), |window, cx| {
-        let mut view = ModelView::new(current, cx);
-        view.show(named(model), cx);
+        let mut view = ModelView::new(current, window, cx);
+        view.coarse = coarse;
+        view.show(model, cx);
         window.focus(&view.focus, cx);
         view
     });
@@ -244,7 +299,7 @@ fn redraw(cx: &mut VisualTestContext) {
 }
 
 /// The share of the pixels that are not the same, a rounding apart.
-fn difference(one: &Picture, other: &Picture) -> f32 {
+pub fn difference(one: &Picture, other: &Picture) -> f32 {
     assert_eq!((one.width, one.height), (other.width, other.height));
     let pixels = one.rgba.as_chunks::<4>().0.iter();
     let pixels = pixels.zip(other.rgba.as_chunks::<4>().0);
@@ -319,9 +374,11 @@ fn a_still_view_draws_nothing(cx: &mut TestAppContext) {
 
     // The window has its own reasons to be drawn: the picture that is there is shown again.
     redraw(&mut cx);
-    cx.simulate_mouse_down(at(100.0, 75.0), MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(at(100.0, 75.0), MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_up(at(100.0, 75.0), MouseButton::Left, Modifiers::none());
+    // On the background: nothing is chosen.
+    cx.simulate_mouse_down(at(3.0, 3.0), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(at(3.0, 3.0), MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(at(3.0, 3.0), MouseButton::Left, Modifiers::none());
+    settle(&mut cx);
     assert!(screen.paints.get() > paints);
     assert_eq!(state(&view, &cx).1, 1);
     assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0);
@@ -469,7 +526,7 @@ fn a_named_view_moves_the_camera_there(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_named_view_is_framed_again_in_a_window_of_another_size(cx: &mut TestAppContext) {
-    let (_, view, mut cx) = open(cx);
+    let (view, mut cx) = open_unseen(cx);
     let bounds = chair().bounds.unwrap();
     cx.simulate_resize(around(60.0, 150.0));
     settle(&mut cx);
@@ -479,7 +536,7 @@ fn a_named_view_is_framed_again_in_a_window_of_another_size(cx: &mut TestAppCont
 
 #[gpui_kit::test]
 fn many_moves_of_the_mouse_give_one_picture(cx: &mut TestAppContext) {
-    let (_, view, mut cx) = open(cx);
+    let (view, mut cx) = open_unseen(cx);
     let (first, draws) = state(&view, &cx);
     cx.simulate_mouse_down(at(100.0, 75.0), MouseButton::Left, Modifiers::none());
     // All of them before the next image.
@@ -499,6 +556,18 @@ fn many_moves_of_the_mouse_give_one_picture(cx: &mut TestAppContext) {
     assert_eq!(more, draws + 1);
 }
 
+fn double_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_click(at, Modifiers::none());
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+}
+
 /// What a thing done on the picture changes: the side it is seen from, the target, the distance
 /// and the light.
 fn changed(before: (Camera, Light), after: (Camera, Light)) -> [bool; 4] {
@@ -513,7 +582,7 @@ fn changed(before: (Camera, Light), after: (Camera, Light)) -> [bool; 4] {
 
 #[gpui_kit::test]
 fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
-    let (_, view, mut cx) = open(cx);
+    let (view, mut cx) = open_unseen(cx);
     // Wide enough for all the buttons.
     cx.simulate_resize(around(760.0, 150.0));
     // Nothing to wait for.
@@ -586,16 +655,9 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
                         ..ScrollEvent::default()
                     });
                 })],
+                // Beside the model.
                 Mouse::DoubleClick => vec![effect(&what, &mut |cx| {
-                    cx.simulate_click(middle, Modifiers::none());
-                    cx.simulate_event(MouseDownEvent {
-                        button: MouseButton::Left,
-                        position: middle,
-                        modifiers: Modifiers::none(),
-                        click_count: 2,
-                        first_mouse: false,
-                    });
-                    cx.simulate_mouse_up(middle, MouseButton::Left, Modifiers::none());
+                    double_click(at(20.0, 20.0), cx);
                 })],
                 Mouse::Button => {
                     let buttons: &[&'static str] = match name {
@@ -643,6 +705,7 @@ fn another_model_takes_the_place_of_the_one_shown(cx: &mut TestAppContext) {
         title: "No.".into(),
         file: "chair.glb".into(),
         why: "Because.".into(),
+        act: super::said::Act::Again,
     };
     view.update(&mut cx, |view, cx| view.tell(page, cx));
     settle(&mut cx);
@@ -754,6 +817,44 @@ fn what_is_beside_a_model_comes_with_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_light_of_a_large_model_ends_as_the_one_of_the_command_line(cx: &mut TestAppContext) {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    // The chair, with thirty others that are too small to be seen.
+    let folder = Folder::open(demo()).unwrap();
+    let limits = Limits::default();
+    let reading = read_model(&folder, &demo().join("chair_simple.glb"), &limits).unwrap();
+    let mut model = reading.model;
+    let parts = model.parts.clone();
+    for time in 1..=30 {
+        model.parts.extend(parts.iter().cloned().map(|mut part| {
+            part.rank += time * 1000;
+            part.world = Mat4::from_scale(Vec3::splat(0.01)) * part.world;
+            part
+        }));
+    }
+    let large = || Prepared::new(&folder, &model, &limits);
+
+    let (screen, view, mut cx) = open_on(large(), cx);
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    cx.simulate_keystrokes("l");
+    let (camera, draws) = state(&view, &cx);
+    assert_eq!(draws, 2);
+    // The hand is still, and the window goes on by itself until the light is the exact one.
+    settle(&mut cx);
+    let (_, after) = state(&view, &cx);
+    assert!(after > draws, "{after} pictures");
+    assert_eq!(cx.update(|window, cx| window.simulate_next_frame(cx)), 0);
+
+    let gpu = Gpu::open(Driver::Software).unwrap();
+    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let scene = renderer.upload(&large()).unwrap();
+    let mut request = Request::new(camera, 400, 300);
+    request.light.yaw += 30.0;
+    let picture = renderer.picture(&scene, &request).unwrap();
+    assert_eq!(difference(&picture, &screen.picture()), 0.0);
+}
+
+#[gpui_kit::test]
 fn an_eye_level_view_gives_the_picture_of_the_command_line(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open(cx);
     // The line of the three fields takes its height from the picture.
@@ -786,7 +887,7 @@ fn an_eye_level_view_gives_the_picture_of_the_command_line(cx: &mut TestAppConte
         };
         assert_eq!(difference(&picture, &screen.picture()), 0.0, "{name}");
         // Not a rounding apart: the same camera, to the last bit.
-        let eyes = Viewpoint::EyeLevel(eyes(&view, cx));
+        let eyes = Viewpoint::EyeLevel(eyes(&view, cx), View::ThreeQuarters.yaw());
         let bounds = chair().bounds.unwrap();
         assert_eq!(state(&view, cx).0, eyes.camera(&bounds, 1520.0 / 400.0));
     };
@@ -878,7 +979,7 @@ fn the_distance_is_kept_when_the_model_changes(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_digit_typed_in_a_field_does_not_change_the_view(cx: &mut TestAppContext) {
-    let (_, view, mut cx) = open(cx);
+    let (view, mut cx) = open_unseen(cx);
     // GPUI tells of a focus that leaves only in an active window.
     cx.update(|window, _| window.activate_window());
     cx.simulate_resize(around(760.0, 200.0 + bar::HEIGHT));
@@ -906,4 +1007,30 @@ fn a_digit_typed_in_a_field_does_not_change_the_view(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("e");
     settle(&mut cx);
     assert!(view.read_with(&cx, |view, _| !view.pose.is_at_eye_level()));
+}
+
+#[gpui_kit::test]
+fn the_views_are_in_a_menu_when_there_is_no_room(cx: &mut TestAppContext) {
+    let (view, mut cx) = open_unseen(cx);
+    let find = |id: &'static str, cx: &mut VisualTestContext| {
+        cx.update(|window, _| window.try_find(id).map(|found| found.bounds()))
+    };
+    let named = |cx: &VisualTestContext| view.read_with(cx, |view, _| view.pose.named());
+    // The least that the list leaves to the picture.
+    cx.simulate_resize(around(330.0, 200.0));
+    settle(&mut cx);
+    assert!(find("view-back", &mut cx).is_none());
+    click("view", &mut cx);
+    click("view-back", &mut cx);
+    assert_eq!(named(&cx), Some(View::Back));
+    // The numbers go to the next line, and the buttons have their place.
+    click("eye-level", &mut cx);
+    for id in ["eye-height-text", "eye-field-text", "sizes", "centre"] {
+        let bounds = find(id, &mut cx).expect(id);
+        assert!(bounds.right() <= px(330.0), "{id}: {bounds:?}");
+    }
+
+    cx.simulate_resize(around(760.0, 200.0));
+    settle(&mut cx);
+    assert!(find("view-back", &mut cx).is_some());
 }

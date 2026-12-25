@@ -29,6 +29,8 @@ enum End {
 #[derive(Default)]
 struct Gates {
     ends: Mutex<HashMap<String, End>>,
+    /// What the next readings say the model is made of.
+    made_of: Mutex<Sources>,
     opened: Condvar,
 }
 
@@ -67,8 +69,12 @@ impl Bench {
             let _ = wake.send(());
         };
         let doors = gates.clone();
-        let read = move |folder: &Folder, path: &Path, still_wanted: &dyn Fn() -> bool| {
+        let read = move |folder: &Folder,
+                         path: &Path,
+                         sources: &mut Sources,
+                         still_wanted: &dyn Fn() -> bool| {
             let name = name(path);
+            *sources = doors.made_of.lock().unwrap().clone();
             begin.send(name.clone()).unwrap();
             match doors.pass(&name) {
                 End::Give(bytes) => Some(Ok(ready(folder, &name, bytes))),
@@ -102,7 +108,7 @@ impl Bench {
         if !path.exists() {
             fs::write(&path, name).unwrap();
         }
-        self.loader.ask(&self.folder, &path);
+        self.loader.ask(&self.folder, &path, &With::default());
     }
 
     /// Asks for a model and waits until its reading begins.
@@ -125,7 +131,7 @@ impl Bench {
             woken.expect("no answer comes");
             // It may have been called for an answer that is no longer there.
             if let Some(answer) = self.loader.take() {
-                return answer;
+                return answer.map_err(of_file);
             }
         }
     }
@@ -154,6 +160,23 @@ impl Bench {
         }
     }
 
+    /// Reads a model until what it is made of is known well: a file that changed just before a
+    /// reading may have changed just after.
+    fn read_until_known(&self, name: &str) {
+        let start = Instant::now();
+        while self.is_read(name, 0) {
+            assert!(start.elapsed() < TOO_LONG, "it is read each time");
+        }
+    }
+
+    /// Asks after a change. Whether the model was read, whatever that gave.
+    fn is_read_again(&self, folder: &Folder, name: &str) -> bool {
+        self.loader
+            .ask_again(folder, &self.path(name), &With::default());
+        let _ = self.answer();
+        self.begun.try_recv().is_ok()
+    }
+
     /// Waits until this many readings are left.
     fn until_running(&self, count: usize) {
         let start = Instant::now();
@@ -164,6 +187,13 @@ impl Bench {
     }
 }
 
+fn of_file(error: Unread) -> ReadError {
+    match error {
+        Unread::File(error) => error,
+        other => panic!("{other}"),
+    }
+}
+
 fn name(path: &Path) -> String {
     path.file_name().unwrap().to_string_lossy().into_owned()
 }
@@ -171,10 +201,10 @@ fn name(path: &Path) -> String {
 /// A model that shows nothing and says its name.
 fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
     let mut prepared = Prepared::new(folder, &Model::default(), &Limits::default());
-    prepared.pictures = vec![Pixels {
+    prepared.pictures = vec![Arc::new(Pixels {
         levels: vec![vec![0; bytes]],
         ..Pixels::flat([0; 4])
-    }];
+    })];
     let finding = Finding {
         kind: FindingKind::NothingShown,
         place: name.to_owned(),
@@ -189,7 +219,12 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
         textures: Vec::new(),
         findings: vec![finding],
     };
-    Ready { prepared, facts }
+    Ready {
+        prepared,
+        facts,
+        places: Arc::new(Places::of(&Model::default())),
+        script: Scripted::default(),
+    }
 }
 
 #[test]
@@ -290,10 +325,88 @@ fn a_model_seen_again_is_not_read_again() {
         bench.folder.clone(),
         Folder::open(&bench.path("inside")).unwrap(),
     ] {
-        bench.loader.ask(&folder, &inside);
+        bench.loader.ask(&folder, &inside, &With::default());
         assert_eq!(bench.given(), "lamp");
         assert_eq!(bench.next_begun(), "lamp");
     }
+}
+
+#[test]
+fn a_model_is_read_again_when_a_file_it_was_read_from_changes() {
+    let bench = Bench::new(LARGE);
+    let root = bench.folder.root().to_owned();
+    let picture = root.join("wood.png");
+    fs::write(&picture, "wood").unwrap();
+    *bench.gates.made_of.lock().unwrap() = Sources {
+        files: vec![picture.clone()],
+        missing: vec!["chair.bin".to_owned()],
+        names: vec!["seat".to_owned()],
+    };
+    bench.read_until_known("chair");
+    assert!(!bench.is_read_again(&bench.folder, "chair"));
+
+    // Saved again, gone, and back.
+    fs::write(&picture, "another wood").unwrap();
+    assert!(bench.is_read("chair", 0));
+    bench.read_until_known("chair");
+    fs::remove_file(&picture).unwrap();
+    assert!(bench.is_read_again(&bench.folder, "chair"));
+    assert!(!bench.is_read_again(&bench.folder, "chair"));
+    fs::write(&picture, "wood").unwrap();
+    assert!(bench.is_read_again(&bench.folder, "chair"));
+    bench.read_until_known("chair");
+
+    // A file of another model.
+    fs::write(root.join("lamp.png"), "lamp").unwrap();
+    assert!(!bench.is_read_again(&bench.folder.listed_again(), "chair"));
+    // A picture that one of its names was looked for by, once the folder is listed again.
+    fs::write(root.join("seat.png"), "seat").unwrap();
+    assert!(!bench.is_read_again(&bench.folder, "chair"));
+    let folder = bench.folder.listed_again();
+    assert!(bench.is_read_again(&folder, "chair"));
+    assert!(!bench.is_read_again(&folder, "chair"));
+    // Geometry that was not there.
+    fs::write(root.join("chair.bin"), "corners").unwrap();
+    assert!(bench.is_read_again(&folder, "chair"));
+}
+
+#[test]
+fn a_model_that_fails_is_only_read_again_once_it_changes() {
+    let bench = Bench::new(LARGE);
+    bench.gates.open("cut", End::Fail);
+    bench.ask("cut");
+    assert_eq!(bench.error().what, "it is cut");
+    assert_eq!(bench.next_begun(), "cut");
+
+    bench
+        .loader
+        .ask_again(&bench.folder, &bench.path("cut"), &With::default());
+    assert_eq!(bench.error().what, "it is cut");
+    assert!(bench.nothing_begun());
+    // Whoever asks for it by hand has a reason to.
+    bench.ask("cut");
+    assert_eq!(bench.error().what, "it is cut");
+    assert_eq!(bench.next_begun(), "cut");
+
+    fs::write(bench.path("cut"), "whole again").unwrap();
+    bench.gates.open("cut", End::Give(0));
+    bench
+        .loader
+        .ask_again(&bench.folder, &bench.path("cut"), &With::default());
+    assert_eq!(bench.given(), "cut");
+}
+
+#[test]
+fn a_reading_begun_before_a_change_is_not_waited_for() {
+    let bench = Bench::new(LARGE);
+    bench.begin("chair");
+    // A texture changed: the model itself is the same file.
+    bench
+        .loader
+        .ask_again(&bench.folder, &bench.path("chair"), &With::default());
+    assert_eq!(bench.next_begun(), "chair");
+    bench.gates.open("chair", End::Give(0));
+    assert_eq!(bench.given(), "chair");
 }
 
 #[test]
@@ -391,8 +504,14 @@ fn a_model_that_nobody_holds_is_freed_by_another_thread() {
     let home = tempfile::tempdir().unwrap();
     let folder = Folder::open(home.path()).unwrap();
     let (freed, to_free) = mpsc::channel();
+    let (model, sources) = (Stamp::of(home.path()), Sources::default());
+    let made_of = MadeOf {
+        files: Files::new(&folder, home.path(), model, sources, SystemTime::now()),
+        names: Vec::new(),
+        folder: folder.clone(),
+    };
     let loaded = Loaded(Arc::new(Held {
-        ready: Some(ready(&folder, "chair", 0)),
+        ready: Some((ready(&folder, "chair", 0), made_of)),
         memory: 0,
         freed,
     }));
@@ -400,7 +519,7 @@ fn a_model_that_nobody_holds_is_freed_by_another_thread() {
     drop(loaded);
     assert!(matches!(to_free.try_recv(), Err(TryRecvError::Empty)));
     drop(other);
-    assert_eq!(to_free.recv().unwrap().facts.findings[0].place, "chair");
+    assert_eq!(to_free.recv().unwrap().0.facts.findings[0].place, "chair");
 }
 
 #[test]
@@ -413,7 +532,7 @@ fn a_real_model_is_read_and_measured() {
     };
     let loader = Loader::new(Limits::default(), LARGE, wake).unwrap();
 
-    loader.ask(&folder, &demo.join("chair.glb"));
+    loader.ask(&folder, &demo.join("chair.glb"), &With::default());
     woken.recv_timeout(TOO_LONG).unwrap();
     let chair = loader.take().unwrap().unwrap_or_else(|e| panic!("{e}"));
     assert!(chair.facts.triangles > 0);
@@ -427,9 +546,47 @@ fn a_real_model_is_read_and_measured() {
     assert!(least < memory && memory < 3 * least, "{memory} for {least}");
 
     let gone = demo.join("gone.glb");
-    loader.ask(&folder, &gone);
+    loader.ask(&folder, &gone, &With::default());
     woken.recv_timeout(TOO_LONG).unwrap();
-    let error = loader.take().unwrap().err().unwrap();
+    let error = of_file(loader.take().unwrap().err().unwrap());
     assert_eq!(error.file, gone);
     assert_eq!(error.what, "the file is not found");
+}
+
+#[test]
+fn a_model_is_read_again_when_its_correction_changes() {
+    let home = tempfile::tempdir().unwrap();
+    let demo = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
+    let model = home.path().join("chair.glb");
+    fs::copy(demo.join("chair_simple.glb"), &model).unwrap();
+    let folder = Folder::open(home.path()).unwrap();
+    let (wake, woken) = mpsc::channel();
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let loader = Loader::new(Limits::default(), LARGE, wake).unwrap();
+    let read = || {
+        loader.ask_again(&folder, &model, &With::default());
+        woken.recv_timeout(TOO_LONG).unwrap();
+        loader.take().unwrap().unwrap_or_else(|e| panic!("{e}"))
+    };
+    let height = |loaded: &Loaded| loaded.facts.size_m.unwrap().height;
+    let kept = |text: &str| fs::write(home.path().join("kassets.toml"), text).unwrap();
+
+    let as_said = read();
+    kept("[scale]\n\"./\" = 2\n");
+    let corrected = read();
+    assert!((height(&corrected) / height(&as_said) - 2.0).abs() < 1e-3);
+    let size = corrected.prepared.bounds.unwrap().size().y;
+    assert!((f64::from(size) - height(&corrected)).abs() < 1e-5);
+    // Another change of the file is none of the model.
+    kept("[categories]\n\"./\" = \"Seats\"\n\n[scale]\n\"./\" = 2\n");
+    assert!(Arc::ptr_eq(&read().0, &corrected.0));
+
+    // Damaged, the model is still there, and it is said.
+    kept("[scale]\n\"./\" = 0\n");
+    let damaged = read();
+    assert_eq!(height(&damaged), height(&as_said));
+    let mut findings = damaged.facts.findings.iter();
+    assert!(findings.any(|finding| finding.kind == FindingKind::NotCorrected));
 }

@@ -1,0 +1,266 @@
+//! Makes the model of `kassets-core` from the part a script gave.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use kassets_core::Model;
+use kassets_core::Role;
+use kassets_core::glam::{Affine2, Vec2, Vec3};
+use kassets_core::model::{
+    Found, Map, Material, Mesh, Part as ModelPart, Ranks, Surface, Texture, TextureSource, Wrap,
+};
+use kassets_core::solids::{Axis, Budget, Place};
+
+use crate::check::Bench;
+use crate::error::Said;
+use crate::lines::{Lead, Shaped};
+use crate::things::{Content, Held, Look, Part};
+
+/// Parts, materials and textures come in the order of the script, each part after the one that holds
+/// it. With what led to each part, in the same order.
+pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>), Said> {
+    let mut assembly = Assembly {
+        bench,
+        // Those of the shapes were counted as they were made, and what a model shows is counted with
+        // its parts: this is for the copies of them that the model holds.
+        budget: Budget {
+            triangles: bench.most_triangles,
+            ..Budget::default()
+        },
+        model: Model::default(),
+        ranks: Ranks::default(),
+        meshes: HashMap::new(),
+        materials: HashMap::new(),
+        textures: HashMap::new(),
+        leads: Vec::new(),
+        shaped: HashMap::new(),
+    };
+    assembly.add(root, None, false)?;
+    Ok((assembly.model, assembly.leads))
+}
+
+struct Assembly<'a> {
+    bench: &'a Bench,
+    budget: Budget,
+    model: Model,
+    ranks: Ranks,
+    /// By what they are made of, and whether it is mirrored: the copies of a part share one.
+    meshes: HashMap<(*const Content, bool), usize>,
+    materials: HashMap<*const Look, usize>,
+    textures: HashMap<PathBuf, usize>,
+    leads: Vec<Lead>,
+    /// What led to the shapes of a part, which its copies share.
+    shaped: HashMap<*const Content, Arc<[Shaped]>>,
+}
+
+impl Assembly<'_> {
+    /// `holder` is the index and the place of the part this one is in, and `mirrored` whether what is
+    /// in that one has to be mirrored across X.
+    ///
+    /// No part of the model is itself mirrored: many tools turn such an object inside out, and its
+    /// picture would be reversed. The mirror goes down into the shapes.
+    fn add(
+        &mut self,
+        part: &Part,
+        holder: Option<(usize, Place)>,
+        mirrored: bool,
+    ) -> Result<(), Said> {
+        self.bench.go_on()?;
+        let local = if mirrored {
+            part.place.mirrored(Axis::X)
+        } else {
+            part.place
+        };
+        let mirrored = local.is_mirrored();
+        let local = if mirrored {
+            Place::HERE.mirrored(Axis::X).inside(&local)
+        } else {
+            local
+        };
+        let world = holder.map_or(local, |(_, holder)| local.inside(&holder));
+        let parent = holder.map(|(index, _)| index);
+        let index = self.model.parts.len();
+        let mesh = self.mesh(&part.content, mirrored)?;
+        self.model.parts.push(ModelPart {
+            name: part.name.to_string(),
+            rank: self.ranks.next(parent, &part.name),
+            parent,
+            local: local.matrix(),
+            world: world.matrix(),
+            mesh,
+        });
+        let own = part.named.iter().chain([&part.content.calls]);
+        let lead = Lead {
+            own: own.cloned().collect(),
+            shapes: self.shaped(&part.content),
+        };
+        self.leads.push(lead);
+        for thing in &part.content.things {
+            if let Held::Part(part) = thing {
+                self.add(part, Some((index, world)), mirrored)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// None when the part has no shape of its own.
+    fn mesh(&mut self, content: &Rc<Content>, mirrored: bool) -> Result<Option<usize>, Said> {
+        let key = (Rc::as_ptr(content), mirrored);
+        if let Some(&known) = self.meshes.get(&key) {
+            return Ok(Some(known));
+        }
+        let mut surfaces: Vec<Surface> = Vec::new();
+        let mut by_material: HashMap<Option<usize>, usize> = HashMap::new();
+        for thing in &content.things {
+            let Held::Shape(shape) = thing else {
+                continue;
+            };
+            self.bench.go_on()?;
+            let look = shape.paint.as_deref();
+            // Without a picture its coordinates are metres, as they are.
+            let pattern = look.filter(|look| !look.said.textures.is_empty());
+            let pattern = pattern.map(pattern_of);
+            let solid = if mirrored {
+                shape.solid.mirrored(Axis::X)
+            } else {
+                shape.solid.clone()
+            };
+            let surface = solid.surface(pattern, &mut self.budget)?;
+            let material = look.map(|look| self.material(look));
+            match by_material.get(&material) {
+                Some(&at) => join(&mut surfaces[at], surface),
+                None => {
+                    by_material.insert(material, surfaces.len());
+                    surfaces.push(Surface {
+                        material,
+                        ..surface
+                    });
+                }
+            }
+        }
+        if surfaces.is_empty() {
+            return Ok(None);
+        }
+        let index = self.model.meshes.len();
+        self.model.meshes.push(Mesh {
+            name: content.name.to_string(),
+            surfaces,
+        });
+        self.meshes.insert(key, index);
+        Ok(Some(index))
+    }
+
+    /// What led to the shapes of a part whose mesh is made: its materials are known.
+    fn shaped(&mut self, content: &Rc<Content>) -> Arc<[Shaped]> {
+        let key = Rc::as_ptr(content);
+        if let Some(known) = self.shaped.get(&key) {
+            return Arc::clone(known);
+        }
+        let mut all: Vec<Shaped> = Vec::new();
+        let mut seen = HashSet::new();
+        for thing in &content.things {
+            let Held::Shape(shape) = thing else {
+                continue;
+            };
+            let material = shape.paint.as_deref().map(|look| self.material(look));
+            // Those that are alike are one: most shapes of a loop end here.
+            if !seen.insert((material, Arc::as_ptr(&shape.calls))) {
+                continue;
+            }
+            let calls = Arc::clone(&shape.calls);
+            match all.iter_mut().find(|it| it.material == material) {
+                Some(known) => known.calls.push(calls),
+                None => all.push(Shaped {
+                    material,
+                    calls: vec![calls],
+                }),
+            }
+        }
+        let all: Arc<[Shaped]> = all.into();
+        self.shaped.insert(key, Arc::clone(&all));
+        all
+    }
+
+    fn material(&mut self, look: &Look) -> usize {
+        if let Some(&known) = self.materials.get(&std::ptr::from_ref(look)) {
+            return known;
+        }
+        let neutral = Material::default();
+        let said = &look.said;
+        let has = |role| {
+            let packed = said.textures.contains_key(&Role::Packed);
+            said.textures.contains_key(&role) || packed && role != Role::Colour
+        };
+        // A picture gives its whole value.
+        let number = |said: Option<f64>, role, else_: f32| match said {
+            Some(said) => said as f32,
+            None if has(role) => 1.0,
+            None => else_,
+        };
+        let material = Material {
+            name: look.name.clone(),
+            base_color: match said.tint {
+                Some(tint) => tint.linear(),
+                None if has(Role::Colour) => Vec3::ONE,
+                None => neutral.base_color,
+            },
+            base_color_map: self.map(look, Role::Colour),
+            normal_map: self.map(look, Role::Normal),
+            roughness: number(said.roughness, Role::Roughness, neutral.roughness),
+            roughness_map: self.map(look, Role::Roughness),
+            metallic: number(said.metallic, Role::Metallic, neutral.metallic),
+            metallic_map: self.map(look, Role::Metallic),
+            occlusion_map: self.map(look, Role::Occlusion),
+            ..neutral
+        };
+        let index = self.model.materials.len();
+        self.model.materials.push(material);
+        self.materials.insert(std::ptr::from_ref(look), index);
+        index
+    }
+
+    /// The picture of a role: its own, or the one where three are packed.
+    fn map(&mut self, look: &Look, role: Role) -> Option<Map> {
+        let textures = &look.said.textures;
+        let own = textures.get(&role).map(|file| (file, false));
+        let in_packed = matches!(role, Role::Occlusion | Role::Roughness | Role::Metallic);
+        let packed = textures.get(&Role::Packed).filter(|_| in_packed);
+        let (file, is_packed) = own.or(packed.map(|file| (file, true)))?;
+        let next = self.model.textures.len();
+        let texture = *self.textures.entry(file.clone()).or_insert(next);
+        if texture == next {
+            let name = file.file_stem().unwrap_or_default();
+            self.model.textures.push(Texture {
+                name: name.to_string_lossy().into_owned(),
+                source: TextureSource::File(file.clone()),
+                found: Some(Found::Path),
+            });
+        }
+        Some(Map {
+            texture,
+            channel: role.channel(is_packed),
+            uv_set: 0,
+            uv_transform: Affine2::from_scale(Vec2::splat((1.0 / pattern_of(look)) as f32)),
+            wrap: [Wrap::Repeat; 2],
+        })
+    }
+}
+
+/// How long the pictures of a material are, in metres.
+fn pattern_of(look: &Look) -> f64 {
+    look.said.pattern.unwrap_or(1.0)
+}
+
+fn join(to: &mut Surface, from: Surface) {
+    let first = to.positions.len() as u32;
+    to.positions.extend(from.positions);
+    to.normals.extend(from.normals);
+    for (to, from) in to.uv_sets.iter_mut().zip(from.uv_sets) {
+        to.extend(from);
+    }
+    let triangles = from.triangles.into_iter();
+    to.triangles
+        .extend(triangles.map(|triangle| triangle.map(|index| index + first)));
+}

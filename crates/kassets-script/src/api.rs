@@ -1,0 +1,1047 @@
+//! What a script finds under `ka`, and what can be done with what it gives. The names, the limits and
+//! the sentences of this table are those that are checked, and those that are shown to whoever writes
+//! a script: nothing says them a second time.
+
+mod find;
+mod types;
+
+use crate::library::{self, Does};
+use crate::words::plain;
+
+pub use find::find;
+pub use types::types;
+
+/// The version of the functions: a script says the one it was written for.
+pub const VERSION: f64 = 1.0;
+
+/// Metres, farther than which a number is a mistake: that of the shapes.
+const FAR: f64 = 1e6;
+/// The smallest side of something, in metres.
+const SMALLEST: f64 = 1e-5;
+/// Whole numbers are given as they are up to there.
+const MOST_WHOLE: f64 = 1e9;
+
+/// A small script that is right, for whoever starts from nothing.
+pub const START: &str = include_str!("api/examples/start.luau");
+
+/// One function.
+#[derive(Debug)]
+pub struct Function {
+    /// `box`, for `ka.box` or `:box`.
+    pub name: &'static str,
+    pub on: On,
+    pub group: Group,
+    /// What it takes, in this order.
+    pub takes: &'static [Entry],
+    /// What it takes after that, by name, between `{ }`.
+    pub options: &'static [Entry],
+    pub gives: Gives,
+    pub says: &'static str,
+    /// The mistakes that are easily made.
+    pub errors: &'static [Mistake],
+    /// A whole script that calls it.
+    pub example: &'static str,
+    pub(crate) does: Does,
+}
+
+/// What a function is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Model,
+    Settings,
+    Parts,
+    Materials,
+    Shapes,
+    /// What is done with a shape or a part.
+    Things,
+}
+
+impl Group {
+    pub const ALL: [Self; 6] = [
+        Self::Model,
+        Self::Settings,
+        Self::Parts,
+        Self::Materials,
+        Self::Shapes,
+        Self::Things,
+    ];
+}
+
+/// What a function gives back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gives {
+    Model,
+    Setting,
+    Part,
+    Material,
+    Shape,
+    /// A list of `{ x, y, z }`.
+    Points,
+    /// What it was called on, a shape or a part.
+    Same,
+}
+
+impl Gives {
+    pub fn says(self) -> &'static str {
+        match self {
+            Self::Model => "a model",
+            Self::Setting => "a setting",
+            Self::Part => "a part",
+            Self::Material => "a material",
+            Self::Shape => "a shape",
+            Self::Points => "a list of { x, y, z }",
+            Self::Same => "another shape, or another part",
+        }
+    }
+}
+
+/// Something that is wrong, and what is said of it.
+#[derive(Debug)]
+pub struct Mistake {
+    /// An expression.
+    pub writes: &'static str,
+    pub says: &'static str,
+}
+
+/// What a function is called on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum On {
+    /// `ka.box(…)`
+    Ka,
+    /// `shape:paint(…)`
+    Shape,
+    /// `part:named(…)`
+    Part,
+    /// `:move(…)`, on a shape or on a part.
+    Both,
+    /// `model:make(…)`
+    Model,
+}
+
+/// One thing that a function takes.
+#[derive(Debug)]
+pub struct Entry {
+    pub name: &'static str,
+    pub kind: Kind,
+    pub needed: bool,
+    /// What is used when it is left out.
+    pub without: Without,
+    pub says: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Without {
+    /// It is needed, or nothing takes its place.
+    Nothing,
+    Number(f64),
+    /// In a few words.
+    Says(&'static str),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unit {
+    Metres,
+    Degrees,
+    None,
+}
+
+/// What a value has to be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Number {
+        unit: Unit,
+        min: f64,
+        max: f64,
+    },
+    /// A number for all of a line, or a list of them along it.
+    Numbers {
+        unit: Unit,
+        min: f64,
+        max: f64,
+    },
+    Whole {
+        min: f64,
+        max: f64,
+    },
+    Switch,
+    /// One of these.
+    Word(&'static [&'static str]),
+    /// The name of a part or of a material.
+    Name,
+    /// The name of a setting: letters, digits and `_`.
+    Key,
+    /// One line for whoever reads.
+    Text,
+    /// `#rrggbb`
+    Colour,
+    /// Three numbers.
+    Way,
+    /// A list of points, each a list of these numbers. Those after the first `least` may be left out.
+    Points {
+        numbers: &'static [&'static str],
+        least: usize,
+        unit: Unit,
+    },
+    /// A list of rings, each a list of `{ x, y, z }`.
+    Rings,
+    /// A list of shapes and of parts.
+    Things,
+    /// A list of what `ka.length` and the others give.
+    Settings,
+    /// A list of words.
+    Words,
+    /// Files, by what they are for: see [`TEXTURES`].
+    Textures,
+    Material,
+    Function,
+    /// Values for the settings of a model, by their names, and `detail`.
+    Values,
+}
+
+/// What a picture of a material may be for.
+pub const TEXTURES: &[&str] = &[
+    "color",
+    "normal",
+    "roughness",
+    "metallic",
+    "occlusion",
+    "occlusion_roughness_metallic",
+];
+
+/// The two values of `s.detail`.
+pub const DETAILS: [&str; 2] = ["fine", "light"];
+
+impl Kind {
+    /// What is asked for, in a sentence.
+    pub fn says(&self) -> &'static str {
+        match self {
+            Self::Number { .. } => "a number",
+            Self::Numbers { .. } => "a number, or a list of numbers",
+            Self::Whole { .. } => "a whole number",
+            Self::Switch => "true or false",
+            Self::Word(_) => "a word",
+            Self::Name | Self::Key => "a name",
+            Self::Text => "a text",
+            Self::Colour => "a colour as \"#8a5a3c\"",
+            Self::Way => "{ x, y, z }",
+            Self::Points { .. } => "a list of points",
+            Self::Rings => "a list of rings",
+            Self::Things => "a list of shapes and parts",
+            Self::Settings => "a list of settings",
+            Self::Words => "a list of words",
+            Self::Textures => "a list of files, as { color = \"./textures/oak.png\" }",
+            Self::Material => "a material",
+            Self::Function => "a function",
+            Self::Values => "a list of settings, as { width = 0.5 }",
+        }
+    }
+
+    pub fn unit(&self) -> Unit {
+        match *self {
+            Self::Number { unit, .. } | Self::Numbers { unit, .. } | Self::Points { unit, .. } => {
+                unit
+            }
+            // Those of `ka.skin`.
+            Self::Rings => Unit::Metres,
+            _ => Unit::None,
+        }
+    }
+
+    /// The smallest and the largest number.
+    pub fn limits(&self) -> Option<(f64, f64)> {
+        match *self {
+            Self::Number { min, max, .. }
+            | Self::Numbers { min, max, .. }
+            | Self::Whole { min, max } => Some((min, max)),
+            _ => None,
+        }
+    }
+
+    /// How a point is written: `{ x, y, z }`, with what may be added.
+    pub fn point(&self) -> Option<String> {
+        let (numbers, least) = match *self {
+            Self::Points { numbers, least, .. } => (numbers, least),
+            Self::Rings => (&XYZ[..], XYZ.len()),
+            _ => return None,
+        };
+        let forms = (least..=numbers.len()).map(|count| numbers[..count].join(", "));
+        let forms: Vec<_> = forms.map(|form| format!("{{ {form} }}")).collect();
+        Some(forms.join(" or "))
+    }
+
+    /// The names or the words that it takes, when they are known.
+    pub fn words(&self) -> &'static [&'static str] {
+        match self {
+            Self::Word(all) => all,
+            Self::Textures => TEXTURES,
+            _ => &[],
+        }
+    }
+
+    /// What it takes, in a few words, with its unit and its limits.
+    pub fn takes(&self) -> String {
+        let of = match self {
+            Self::Number { unit, .. } => match unit {
+                Unit::Metres => "metres",
+                Unit::Degrees => "degrees",
+                Unit::None => "a number",
+            },
+            Self::Numbers { unit, .. } => match unit {
+                Unit::Metres => "metres, or a list of them",
+                Unit::Degrees => "degrees, or a list of them",
+                Unit::None => self.says(),
+            },
+            Self::Word(all) => {
+                let all: Vec<_> = all.iter().map(|word| format!("{word:?}")).collect();
+                return all.join(" or ");
+            }
+            Self::Textures => {
+                return format!(
+                    "files, as {{ {} = \"./oak.png\" }}, under {}",
+                    TEXTURES[0],
+                    TEXTURES.join(", ")
+                );
+            }
+            Self::Points { .. } | Self::Rings => {
+                let point = self.point().unwrap_or_default();
+                return match self {
+                    Self::Rings => format!("a list of lists of {point}"),
+                    _ => format!("a list of {point}"),
+                };
+            }
+            _ => self.says(),
+        };
+        // A limit that only stops a mistake is not worth a word.
+        let far = if matches!(self, Self::Whole { .. }) {
+            MOST_WHOLE
+        } else {
+            FAR
+        };
+        let (min, max) = self.limits().unwrap_or((-far, far));
+        match (min > -far, max < far) {
+            (true, true) => format!("{of}, {} to {}", plain(min), plain(max)),
+            (true, false) if min == SMALLEST => format!("{of}, above 0"),
+            (true, false) => format!("{of}, {} at least", plain(min)),
+            (false, true) => format!("{of}, {} at most", plain(max)),
+            (false, false) => of.to_owned(),
+        }
+    }
+}
+
+const PLACE: Kind = Kind::Number {
+    unit: Unit::Metres,
+    min: -FAR,
+    max: FAR,
+};
+const SIZE: Kind = Kind::Number {
+    unit: Unit::Metres,
+    min: SMALLEST,
+    max: FAR,
+};
+const SIZES: Kind = Kind::Numbers {
+    unit: Unit::Metres,
+    min: SMALLEST,
+    max: FAR,
+};
+const RADIUS: Kind = Kind::Number {
+    unit: Unit::Metres,
+    min: 0.0,
+    max: FAR,
+};
+const ANGLE: Kind = Kind::Number {
+    unit: Unit::Degrees,
+    min: -FAR,
+    max: FAR,
+};
+const NUMBER: Kind = Kind::Number {
+    unit: Unit::None,
+    min: -FAR,
+    max: FAR,
+};
+const WHOLE: Kind = Kind::Whole {
+    min: -MOST_WHOLE,
+    max: MOST_WHOLE,
+};
+const SHARE: Kind = Kind::Number {
+    unit: Unit::None,
+    min: 0.0,
+    max: 1.0,
+};
+const SIDES: Kind = Kind::Whole {
+    min: 3.0,
+    max: 10_000.0,
+};
+const XYZ: [&str; 3] = ["x", "y", "z"];
+const AXIS: Kind = Kind::Word(&XYZ);
+const RING: Kind = Kind::Points {
+    numbers: &XYZ,
+    least: 3,
+    unit: Unit::Metres,
+};
+
+const fn needed(name: &'static str, kind: Kind, says: &'static str) -> Entry {
+    Entry {
+        name,
+        kind,
+        needed: true,
+        without: Without::Nothing,
+        says,
+    }
+}
+
+const fn may(name: &'static str, kind: Kind, says: &'static str) -> Entry {
+    Entry {
+        name,
+        kind,
+        needed: false,
+        without: Without::Nothing,
+        says,
+    }
+}
+
+/// One that has something in its place when it is left out.
+const fn or(name: &'static str, kind: Kind, without: Without, says: &'static str) -> Entry {
+    Entry {
+        name,
+        kind,
+        needed: false,
+        without,
+        says,
+    }
+}
+
+const fn mistake(writes: &'static str, says: &'static str) -> Mistake {
+    Mistake { writes, says }
+}
+
+const KEY: Entry = needed("name", Kind::Key, "How the script reads it: s.name");
+const GROUP: Entry = may("group", Kind::Text, "The title it is shown under");
+const NOTE: Entry = may("note", Kind::Text, "One line, shown when it is pointed at");
+const ROUND: Entry = or(
+    "round",
+    RADIUS,
+    Without::Number(0.0),
+    "The radius of its edges",
+);
+
+const SETTINGS_EXAMPLE: &str = include_str!("api/examples/settings.luau");
+const PARTS_EXAMPLE: &str = include_str!("api/examples/parts.luau");
+const SKIN_EXAMPLE: &str = include_str!("api/examples/skin.luau");
+const MATERIAL_EXAMPLE: &str = include_str!("api/examples/material.luau");
+
+pub const FUNCTIONS: &[Function] = &[
+    Function {
+        name: "model",
+        on: On::Ka,
+        group: Group::Model,
+        takes: &[],
+        options: &[
+            needed(
+                "version",
+                WHOLE,
+                "The version of these functions the script is written for: 1",
+            ),
+            or(
+                "settings",
+                Kind::Settings,
+                Without::Says("none"),
+                "What can be chosen",
+            ),
+            needed(
+                "make",
+                Kind::Function,
+                "Takes the settings, and gives one part: the model",
+            ),
+        ],
+        gives: Gives::Model,
+        says: "What a script gives back at its end.",
+        errors: &[
+            mistake(
+                "ka.model({ version = 1 })",
+                "ka.model needs \"make\" between { }: a function",
+            ),
+            mistake(
+                "ka.model({ version = 1, make = function(s) return ka.box(1, 1, 1) end }):make()",
+                "\"make\" gives back a shape: one part is asked for, as ka.part(\"chair\", { … })",
+            ),
+        ],
+        example: START,
+        does: library::model,
+    },
+    Function {
+        name: "make",
+        on: On::Model,
+        group: Group::Model,
+        takes: &[or(
+            "settings",
+            Kind::Values,
+            Without::Says("as its script says"),
+            "Those that change, and detail, which is else the one around",
+        )],
+        options: &[],
+        gives: Gives::Part,
+        says: "The part of a model, of another script too, as many times as wanted.",
+        errors: &[mistake(
+            "ka.model({ version = 1, make = function(s) return ka.point(\"a\") end }):make({ size = 1 })",
+            "there is no setting \"size\": there are \"detail\"",
+        )],
+        example: include_str!("api/examples/make.luau"),
+        does: library::make,
+    },
+    Function {
+        name: "length",
+        on: On::Ka,
+        group: Group::Settings,
+        takes: &[KEY, needed("value", PLACE, "The one of the script")],
+        options: &[
+            needed("min", PLACE, "The smallest one"),
+            needed("max", PLACE, "The largest one"),
+            GROUP,
+            NOTE,
+        ],
+        gives: Gives::Setting,
+        says: "A setting in metres.",
+        errors: &[
+            mistake(
+                "ka.length(\"back height\", 0.5, { min = 0.3, max = 0.7 })",
+                "the name of ka.length is \"back height\": only letters, digits and \"_\", as back_height",
+            ),
+            mistake(
+                "ka.length(\"width\", 2, { min = 0.4, max = 1 })",
+                "the setting \"width\" is 2: from 0.4 to 1 metres, by its own limits",
+            ),
+            mistake(
+                "ka.length(\"width\", 0.5)",
+                "ka.length needs \"min\" between { }: a number",
+            ),
+        ],
+        example: SETTINGS_EXAMPLE,
+        does: library::length,
+    },
+    Function {
+        name: "angle",
+        on: On::Ka,
+        group: Group::Settings,
+        takes: &[KEY, needed("value", ANGLE, "The one of the script")],
+        options: &[
+            needed("min", ANGLE, "The smallest one"),
+            needed("max", ANGLE, "The largest one"),
+            GROUP,
+            NOTE,
+        ],
+        gives: Gives::Setting,
+        says: "A setting in degrees.",
+        errors: &[],
+        example: SETTINGS_EXAMPLE,
+        does: library::angle,
+    },
+    Function {
+        name: "number",
+        on: On::Ka,
+        group: Group::Settings,
+        takes: &[KEY, needed("value", NUMBER, "The one of the script")],
+        options: &[
+            needed("min", NUMBER, "The smallest one"),
+            needed("max", NUMBER, "The largest one"),
+            GROUP,
+            NOTE,
+        ],
+        gives: Gives::Setting,
+        says: "A setting that is a number without a unit.",
+        errors: &[],
+        example: SETTINGS_EXAMPLE,
+        does: library::number,
+    },
+    Function {
+        name: "whole",
+        on: On::Ka,
+        group: Group::Settings,
+        takes: &[KEY, needed("value", WHOLE, "The one of the script")],
+        options: &[
+            or("min", WHOLE, Without::Says("no limit"), "The smallest one"),
+            or("max", WHOLE, Without::Says("no limit"), "The largest one"),
+            GROUP,
+            NOTE,
+        ],
+        gives: Gives::Setting,
+        says: "A setting that is a whole number: how many of something.",
+        errors: &[mistake(
+            "ka.whole(\"boards\", 2.5)",
+            "the value of ka.whole is 2.5: a whole number is asked for",
+        )],
+        example: SETTINGS_EXAMPLE,
+        does: library::whole,
+    },
+    Function {
+        name: "switch",
+        on: On::Ka,
+        group: Group::Settings,
+        takes: &[KEY, needed("value", Kind::Switch, "The one of the script")],
+        options: &[GROUP, NOTE],
+        gives: Gives::Setting,
+        says: "A setting that is true or false.",
+        errors: &[],
+        example: SETTINGS_EXAMPLE,
+        does: library::switch,
+    },
+    Function {
+        name: "choice",
+        on: On::Ka,
+        group: Group::Settings,
+        takes: &[
+            KEY,
+            needed("value", Kind::Text, "The one of the script"),
+            needed(
+                "choices",
+                Kind::Words,
+                "All of them, the one of the script too",
+            ),
+        ],
+        options: &[GROUP, NOTE],
+        gives: Gives::Setting,
+        says: "A setting that is one of some words, as { \"star\", \"legs\" }.",
+        errors: &[mistake(
+            "ka.choice(\"base\", \"star\", { \"legs\", \"wheels\" })",
+            "the setting \"base\" is \"star\": one of \"legs\", \"wheels\" is asked for, by its own limits",
+        )],
+        example: SETTINGS_EXAMPLE,
+        does: library::choice,
+    },
+    Function {
+        name: "part",
+        on: On::Ka,
+        group: Group::Parts,
+        takes: &[
+            needed("name", Kind::Name, "What it is found by, once exported too"),
+            needed("things", Kind::Things, "The shapes and the parts it holds"),
+        ],
+        options: &[],
+        gives: Gives::Part,
+        says: "A piece of the model that has a name.",
+        errors: &[
+            mistake(
+                "ka.part(\"seat\", ka.box(1, 1, 1))",
+                "the things of ka.part is a shape: a list of shapes and parts is asked for",
+            ),
+            mistake(
+                "ka.part(\"leg/left\", {})",
+                "the name of ka.part is \"leg/left\": a name has no \"/\", \"#\" nor \"~\"",
+            ),
+        ],
+        example: PARTS_EXAMPLE,
+        does: library::part,
+    },
+    Function {
+        name: "point",
+        on: On::Ka,
+        group: Group::Parts,
+        takes: &[needed("name", Kind::Name, "Its name")],
+        options: &[],
+        gives: Gives::Part,
+        says: "A part that holds nothing: a place to attach something to.",
+        errors: &[],
+        example: PARTS_EXAMPLE,
+        does: library::point,
+    },
+    Function {
+        name: "material",
+        on: On::Ka,
+        group: Group::Materials,
+        takes: &[needed(
+            "name",
+            Kind::Name,
+            "Two materials of one name are one, and say the same",
+        )],
+        options: &[
+            may(
+                "texture",
+                Kind::Textures,
+                "Its pictures, by their paths from the folder of the script",
+            ),
+            or(
+                "pattern",
+                Kind::Number {
+                    unit: Unit::Metres,
+                    min: 0.001,
+                    max: 1000.0,
+                },
+                Without::Number(1.0),
+                "How long the picture is on the shape",
+            ),
+            or(
+                "tint",
+                Kind::Colour,
+                Without::Says("a light grey"),
+                "Its colour, when it has no picture for it",
+            ),
+            or(
+                "roughness",
+                SHARE,
+                Without::Number(0.7),
+                "0 shines, 1 is dull, when it has no picture for it",
+            ),
+            or(
+                "metallic",
+                SHARE,
+                Without::Number(0.0),
+                "1 is a metal, when it has no picture for it",
+            ),
+        ],
+        gives: Gives::Material,
+        says: "What a shape is painted with.",
+        errors: &[
+            mistake(
+                "ka.material(\"oak\", { tint = \"brown\" })",
+                "\"tint\" of ka.material is \"brown\": a colour is written \"#8a5a3c\"",
+            ),
+            mistake(
+                "ka.material(\"oak\", { texture = { colour = \"./oak.png\" } })",
+                "\"texture\" of ka.material has no \"colour\": \"color\"?",
+            ),
+        ],
+        example: MATERIAL_EXAMPLE,
+        does: library::material,
+    },
+    Function {
+        name: "box",
+        on: On::Ka,
+        group: Group::Shapes,
+        takes: &[
+            needed("width", SIZE, "Along X"),
+            needed("height", SIZE, "Along Y"),
+            needed("depth", SIZE, "Along Z"),
+        ],
+        options: &[ROUND],
+        gives: Gives::Shape,
+        says: "A box around the origin, which is its middle.",
+        errors: &[
+            mistake(
+                "ka.box(0.1, 0.1, 0.1, { round = 0.2 })",
+                "ka.box: \"round\" is 0.2, and there is room for 0.05",
+            ),
+            mistake(
+                "ka.box(0.1, 0.1, 0.1, { rond = 0.01 })",
+                "ka.box has no option \"rond\": \"round\"?",
+            ),
+        ],
+        example: include_str!("api/examples/box.luau"),
+        does: library::cuboid,
+    },
+    Function {
+        name: "turned",
+        on: On::Ka,
+        group: Group::Shapes,
+        takes: &[needed(
+            "points",
+            Kind::Points {
+                numbers: &["radius", "height", "round"],
+                least: 2,
+                unit: Unit::Metres,
+            },
+            "The line that is turned. round is the radius of the corner there",
+        )],
+        options: &[or(
+            "sides",
+            SIDES,
+            Without::Says("round"),
+            "To see them: 6 are a nut",
+        )],
+        gives: Gives::Shape,
+        says: "A line turned around Y, closed flat at both ends.",
+        errors: &[mistake(
+            "ka.turned({ { 0.1, 0 }, { 0.1, 0.2, 0.3 }, { 0, 0.2 } })",
+            "ka.turned: the radius of point 2 is 0.3, and there is room for 0.2",
+        )],
+        example: include_str!("api/examples/turned.luau"),
+        does: library::turned,
+    },
+    Function {
+        name: "swept",
+        on: On::Ka,
+        group: Group::Shapes,
+        takes: &[needed(
+            "points",
+            Kind::Points {
+                numbers: &["x", "y", "z", "round"],
+                least: 3,
+                unit: Unit::Metres,
+            },
+            "The line it follows. round is the radius of the corner there",
+        )],
+        options: &[
+            needed("side", Kind::Way, "The way its width goes, across the line"),
+            needed("width", SIZES, "Along side. A list goes along the line"),
+            needed("height", SIZES, "Across side. A list goes along the line"),
+            ROUND,
+            or(
+                "ends",
+                RADIUS,
+                Without::Number(0.0),
+                "How far its round ends go past the line. 0 is flat",
+            ),
+        ],
+        gives: Gives::Shape,
+        says: "A bar along a line.",
+        errors: &[mistake(
+            "ka.swept({ { 0, 0, 0 }, { 0, 1, 0 } }, { side = { 0, 1, 0 }, width = 0.1, height = 0.1 })",
+            "ka.swept: the line goes the way of its side: the side is the way the width goes, across the line",
+        )],
+        example: include_str!("api/examples/swept.luau"),
+        does: library::swept,
+    },
+    Function {
+        name: "extruded",
+        on: On::Ka,
+        group: Group::Shapes,
+        takes: &[
+            needed(
+                "ring",
+                RING,
+                "The outline, all at one height, as ka.ring gives too",
+            ),
+            needed("height", SIZE, "How thick it is, upwards"),
+        ],
+        options: &[ROUND],
+        gives: Gives::Shape,
+        says: "A flat outline, made thick.",
+        errors: &[mistake(
+            "ka.extruded({ { 0, 0, 0 }, { 1, 0, 0 }, { 1, 1, 0 } }, 0.1)",
+            "ka.extruded: the outline is not flat: point 1 is at the height 0 and point 3 at 1",
+        )],
+        example: include_str!("api/examples/extruded.luau"),
+        does: library::extruded,
+    },
+    Function {
+        name: "skin",
+        on: On::Ka,
+        group: Group::Shapes,
+        takes: &[needed(
+            "rings",
+            Kind::Rings,
+            "From one end to the other, all of as many points, as ka.ring gives",
+        )],
+        options: &[or(
+            "open",
+            Kind::Word(&["start", "end", "both"]),
+            Without::Says("both are closed"),
+            "The ends that are left open",
+        )],
+        gives: Gives::Shape,
+        says: "A skin over rings.",
+        errors: &[mistake(
+            "ka.skin({ ka.ring(1, 1, 0, { sides = 8 }), ka.ring(1, 1, 1, { sides = 12 }) })",
+            "ka.skin: the rings have as many points as each other: the first has 8, and ring 2 has 12",
+        )],
+        example: SKIN_EXAMPLE,
+        does: library::skin,
+    },
+    Function {
+        name: "ring",
+        on: On::Ka,
+        group: Group::Shapes,
+        takes: &[
+            needed("width", SIZE, "Along X"),
+            needed("depth", SIZE, "Along Z"),
+            needed("y", PLACE, "Its height"),
+        ],
+        options: &[
+            or(
+                "soft",
+                Kind::Number {
+                    unit: Unit::None,
+                    min: 1.0,
+                    max: 100.0,
+                },
+                Without::Number(2.0),
+                "2 is an ellipse. Above, a rectangle with round corners",
+            ),
+            or(
+                "taper",
+                Kind::Number {
+                    unit: Unit::None,
+                    min: -0.99,
+                    max: 0.99,
+                },
+                Without::Number(0.0),
+                "The share by which it is wider in front",
+            ),
+            or(
+                "sides",
+                SIDES,
+                Without::Says("64, or 20 in light"),
+                "How many points",
+            ),
+        ],
+        gives: Gives::Points,
+        says: "The points of a ring around Y, for ka.skin and ka.extruded.",
+        errors: &[mistake(
+            "ka.ring(1, 1, 0, { soft = 0.5 })",
+            "\"soft\" of ka.ring is 0.5: from 1 to 100",
+        )],
+        example: SKIN_EXAMPLE,
+        does: library::ring,
+    },
+    Function {
+        name: "move",
+        on: On::Both,
+        group: Group::Things,
+        takes: &[
+            needed("x", PLACE, "To the right of who looks at the front"),
+            needed("y", PLACE, "Up"),
+            needed("z", PLACE, "To the front"),
+        ],
+        options: &[],
+        gives: Gives::Same,
+        says: "Moved by so much.",
+        errors: &[mistake(
+            "ka.box(1, 1, 1).move(0, 1, 0)",
+            "move is called on a shape or a part, with \":\", as thing:move(…)",
+        )],
+        example: include_str!("api/examples/box.luau"),
+        does: library::moved,
+    },
+    Function {
+        name: "turn",
+        on: On::Both,
+        group: Group::Things,
+        takes: &[
+            needed("axis", AXIS, "What it turns around, through the origin"),
+            needed("degrees", ANGLE, "By the right hand"),
+        ],
+        options: &[],
+        gives: Gives::Same,
+        says: "Turned around an axis, \"x\", \"y\" or \"z\", through the origin.",
+        errors: &[mistake(
+            "ka.box(1, 1, 1):turn(\"up\", 90)",
+            "the axis of :turn is \"up\": there are \"x\", \"y\", \"z\"",
+        )],
+        example: include_str!("api/examples/turn.luau"),
+        does: library::turn,
+    },
+    Function {
+        name: "mirror",
+        on: On::Both,
+        group: Group::Things,
+        takes: &[needed(
+            "axis",
+            AXIS,
+            "The axis whose numbers change their sign",
+        )],
+        options: &[],
+        gives: Gives::Same,
+        says: "As in a mirror at the origin: \"x\" makes the left one of the right one.",
+        errors: &[],
+        example: PARTS_EXAMPLE,
+        does: library::mirror,
+    },
+    Function {
+        name: "paint",
+        on: On::Shape,
+        group: Group::Things,
+        takes: &[needed("material", Kind::Material, "What ka.material gives")],
+        options: &[],
+        gives: Gives::Shape,
+        says: "The same shape, of that material.",
+        errors: &[mistake(
+            "ka.box(1, 1, 1):paint(\"#8a5a3c\")",
+            "the material of :paint is a text: a material is asked for",
+        )],
+        example: MATERIAL_EXAMPLE,
+        does: library::paint,
+    },
+    Function {
+        name: "warp",
+        on: On::Shape,
+        group: Group::Things,
+        takes: &[needed(
+            "function",
+            Kind::Function,
+            "Takes x, y and z, and gives back three numbers. It makes no shape",
+        )],
+        options: &[],
+        gives: Gives::Shape,
+        says: "Each point goes where the function says. A box has points at its edges only.",
+        errors: &[mistake(
+            "ka.box(1, 1, 1):warp(function(x, y, z) return x, y end)",
+            ":warp: the function gives back a number, a number, nothing: three numbers are asked for, x, y and z",
+        )],
+        example: include_str!("api/examples/warp.luau"),
+        does: library::warp,
+    },
+    Function {
+        name: "named",
+        on: On::Part,
+        group: Group::Things,
+        takes: &[needed("name", Kind::Name, "The new one")],
+        options: &[],
+        gives: Gives::Part,
+        says: "The same part under another name, for a copy.",
+        errors: &[mistake(
+            "ka.box(1, 1, 1):named(\"lid\")",
+            "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\"",
+        )],
+        example: PARTS_EXAMPLE,
+        does: library::named,
+    },
+];
+impl Function {
+    /// As it is called: `ka.box`, `:move`.
+    pub fn called(&self) -> String {
+        match self.on {
+            On::Ka => format!("ka.{}", self.name),
+            _ => format!(":{}", self.name),
+        }
+    }
+
+    /// As it is written, with all it takes: `ka.box(width, height, depth, { round? })`.
+    pub fn written(&self) -> String {
+        let named = |entry: &Entry| {
+            let mark = if entry.needed { "" } else { "?" };
+            format!("{}{mark}", entry.name)
+        };
+        let mut takes: Vec<_> = self.takes.iter().map(named).collect();
+        if !self.options.is_empty() {
+            let options: Vec<_> = self.options.iter().map(named).collect();
+            takes.push(format!("{{ {} }}", options.join(", ")));
+        }
+        format!("{}({})", self.called(), takes.join(", "))
+    }
+
+    /// All it takes, by order then by name.
+    pub fn entries(&self) -> impl Iterator<Item = &'static Entry> + use<> {
+        self.takes.iter().chain(self.options)
+    }
+
+    /// Whether it can be called on this.
+    pub(crate) fn is_on(&self, on: On) -> bool {
+        self.on == on || self.on == On::Both && matches!(on, On::Shape | On::Part)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is shown to whoever writes a script says everything, once.
+    #[test]
+    fn the_table_says_each_function_once() {
+        for (index, function) in FUNCTIONS.iter().enumerate() {
+            let called = function.called();
+            assert!(
+                !function.says.is_empty() && function.example.contains(&format!("{called}(")),
+                "{called}"
+            );
+            let same = |other: &Function| other.name == function.name && other.on == function.on;
+            assert!(!FUNCTIONS[index + 1..].iter().any(same), "{called} twice");
+            let all = || function.entries();
+            for entry in all() {
+                assert!(!entry.says.is_empty(), "{called}: {}", entry.name);
+                let same = all().filter(|other| other.name == entry.name);
+                assert_eq!(same.count(), 1, "{called}: {}", entry.name);
+            }
+            // What may be left out comes after what may not.
+            let takes = function.takes.iter().map(|entry| entry.needed);
+            assert!(takes.is_sorted_by(|one, next| one >= next), "{called}");
+        }
+    }
+}

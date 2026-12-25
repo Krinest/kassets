@@ -8,12 +8,26 @@ publish.workspace = true
 
 [dependencies]
 base64 = "=0.23.1"
+# Tangents, computed as the tools that make normal maps do. No dependency of its own.
+bevy_mikktspace = "=1.0.0"
+deunicode = "=1.6.2"
 glam = "=0.34.4"
+# A picture that glTF wants in another form is decoded, then written again.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "tga"] }
+# The same sines and powers on every machine: those of the system differ.
+libm = "=0.2.16"
 percent-encoding = "=2.3.2"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
+# Tells two models, or two textures, by what they hold.
+sha2 = { version = "=0.11.3", default-features = false }
+# What is kept in a project is written beside, then renamed.
+tempfile = "=3.27.0"
 toml_edit = "=0.25.22"
 ufbx = "=0.11.8"
+unicode-normalization = "=0.1.26"
 
-[dev-dependencies]
-tempfile = "=3.27.0"
+# The changes of the opened folder. `inotify` without its default features brings no runtime.
+[target.'cfg(target_os = "linux")'.dependencies]
+inotify = { version = "=0.11.5", default-features = false }
+rustix = { version = "=1.1.7", features = ["event", "fs", "process"] }

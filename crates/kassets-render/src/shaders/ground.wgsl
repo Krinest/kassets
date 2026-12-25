@@ -25,7 +25,17 @@ fn hidden(in: Corner) -> @location(0) vec4<f32> {
     let side = f32(textureDimensions(depth_maps).x);
     var sum = vec4(0.0);
     var open = 0.0;
-    for (var ray = 0u; ray < RAYS; ray++) {
+    let every = max(lights.main_rays.z, 1u);
+    let every_around = max(lights.main_rays.w, 1u);
+    let around = AROUND / every_around;
+    let count = around + (lights.main_rays.y - lights.main_rays.x) / every;
+    for (var index = 0u; index < count; index++) {
+        // Those of the main light are not always next to the others.
+        let ray = select(
+            lights.main_rays.x + every / 2u + (index - around) * every,
+            every_around / 2u + index * every_around,
+            index < around,
+        );
         let to_light = lights.rays[ray].to_light.xyz;
         let light = lights.rays[ray].right.w * to_light.y;
         if light <= 0.0 {
@@ -90,7 +100,7 @@ fn disc(index: u32, count: u32) -> vec2<f32> {
 
 @fragment
 fn ground(in: Corner) -> @location(0) vec4<f32> {
-    let left = 1.0 - smoothed(in.uv, true, 0.4) - smoothed(in.uv, false, 0.09);
+    let left = 1.0 - smoothed(in.uv, true, 0.4) - smoothed(in.uv, false, lights.steps);
     // Nothing is known past the edge: the light comes back before it.
     return vec4(mix(left, 1.0, smoothstep(0.55, 0.95, length(ground_place(in.uv)))));
 }

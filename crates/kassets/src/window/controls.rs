@@ -8,6 +8,7 @@ use gpui_kit::{
 };
 use kassets_render::View;
 
+use super::choice::How;
 use super::pose::{Act, Moment, Pose};
 
 /// The degrees the model turns by when the mouse moves by a pixel of the interface.
@@ -16,6 +17,8 @@ const TURN: f32 = 0.4;
 const LIGHT: f32 = 0.6;
 /// The lines that one notch of a wheel gives.
 const NOTCH: f32 = 3.0;
+/// The pixels of the interface under which a mouse that is held did not move: it is a click.
+const STILL: f32 = 4.0;
 /// The pixels of a trackpad that are as much as a notch.
 const TRACKPAD: f32 = 100.0;
 
@@ -235,6 +238,16 @@ struct Held {
     drag: Drag,
     /// Where the mouse was last seen.
     at: Point<Pixels>,
+    /// What it is if it is released there. None once it moved, and for what only drags.
+    click: Option<Click>,
+}
+
+/// The left button was pressed and released at the same place.
+#[derive(Clone, Copy, Debug)]
+pub struct Click {
+    pub at: Point<Pixels>,
+    pub how: How,
+    pub is_double: bool,
 }
 
 impl Hand {
@@ -246,17 +259,23 @@ impl Hand {
         let Some(drag) = Drag::of(event.button, event.modifiers) else {
             return;
         };
-        if event.click_count == 2 && drag == Drag::Turn {
-            self.held = None;
-            return pose.act(Act::Centre, Act::Centre.duration(), at);
-        }
         if drag != Drag::Light {
             pose.stop(at.now);
         }
+        let how = match drag {
+            Drag::Turn => Some(How::Alone),
+            Drag::Light => Some(How::Also),
+            Drag::Move => None,
+        };
         self.held = Some(Held {
             button: event.button,
             drag,
             at: event.position,
+            click: how.map(|how| Click {
+                at: event.position,
+                how,
+                is_double: event.click_count == 2,
+            }),
         });
     }
 
@@ -268,23 +287,28 @@ impl Hand {
             return;
         }
         let moved = event.position - held.at;
+        if held.click.is_some() && f32::from(moved.x).hypot(f32::from(moved.y)) < STILL {
+            return;
+        }
+        held.click = None;
         held.at = event.position;
         let height = f32::from(self.picture.size.height).max(1.0);
         let act = held.drag.act(moved.x.into(), moved.y.into(), height);
         pose.act(act, Duration::ZERO, at);
     }
 
-    pub fn release(&mut self, event: &MouseUpEvent) {
-        if (self.held.as_ref()).is_some_and(|held| held.button == event.button) {
-            self.held = None;
-        }
+    /// The click it ends, if it did not drag.
+    pub fn release(&mut self, event: &MouseUpEvent) -> Option<Click> {
+        let held = self.held.take_if(|held| held.button == event.button)?;
+        held.click
     }
 
     pub fn scroll(&mut self, event: &ScrollEvent, pose: &mut Pose, at: Moment) {
         let from_middle = event.position - self.picture.center();
         let height = f32::from(self.picture.size.height).max(1.0);
         let toward = [
-            f32::from(from_middle.x) / height,
+            // From the middle of what the camera sees.
+            f32::from(from_middle.x) / height - pose.across(at.now),
             -f32::from(from_middle.y) / height,
         ];
         let (steps, is_smooth) = match event.delta {

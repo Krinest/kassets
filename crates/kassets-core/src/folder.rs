@@ -1,6 +1,7 @@
 //! The opened folder: the only place files are read from.
 
 use std::collections::{HashMap, VecDeque};
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -11,11 +12,10 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use percent_encoding::percent_decode_str;
 
-use crate::is_model;
-
 use crate::textures::Index;
+use crate::{is_model, is_texture, scripts, variants};
 
-/// How many files are looked at before those that are models are given: each may be a question to a
+/// How many files are looked at before those that are wanted are given: each may be a question to a
 /// network disk.
 const AT_ONCE: usize = 500;
 
@@ -31,6 +31,7 @@ pub struct Folder {
     listed: Arc<Mutex<HashMap<PathBuf, Listed>>>,
     /// The names of those files, sorted once for all the models.
     indexed: Arc<Mutex<Indexes>>,
+    is_project: bool,
 }
 
 /// Empty until the disk answers.
@@ -43,7 +44,7 @@ type Indexes = HashMap<(PathBuf, bool), Arc<Index>>;
 #[derive(Debug, Default)]
 pub(crate) struct Listing {
     pub files: Vec<PathBuf>,
-    folders: Vec<PathBuf>,
+    pub folders: Vec<PathBuf>,
     /// It holds more than a search sees: none of it is given, as which part would be read first
     /// depends on the disk.
     pub too_many: bool,
@@ -68,9 +69,9 @@ struct Step {
     cut: bool,
 }
 
-/// Models of the opened folder.
+/// Models, or textures, of the opened folder.
 #[derive(Debug, Default)]
-pub struct Models {
+pub struct Files {
     /// Their paths, sorted.
     pub files: Vec<PathBuf>,
     /// The folders that could not be read: what they hold is not listed.
@@ -78,6 +79,8 @@ pub struct Models {
     /// The folder is too large or too deep: some of it was not seen.
     pub cut: bool,
 }
+
+pub type Models = Files;
 
 /// Why a file of the folder is not read.
 #[derive(Debug)]
@@ -111,6 +114,19 @@ impl fmt::Display for FolderError {
     }
 }
 
+impl Files {
+    fn all_of(parts: impl Iterator<Item = Self>) -> Self {
+        let mut all = Self::default();
+        for some in parts {
+            all.files.extend(some.files);
+            all.unread.extend(some.unread);
+            all.cut |= some.cut;
+        }
+        all.files.sort();
+        all
+    }
+}
+
 impl std::error::Error for FolderError {}
 
 impl From<io::Error> for FolderError {
@@ -134,7 +150,21 @@ impl Folder {
             deepest: 16,
             listed: Arc::default(),
             indexed: Arc::default(),
+            is_project: false,
         })
+    }
+
+    /// The same folder, that is a project when Kassets keeps nothing around it: the user gave it, or
+    /// it was found to be one. The repository it is in is then not looked for.
+    pub fn known_as_project(self) -> Self {
+        Self {
+            is_project: true,
+            ..self
+        }
+    }
+
+    pub(crate) fn is_project(&self) -> bool {
+        self.is_project
     }
 
     /// The same folder, where a search for textures sees at most `entries` files and folders, and
@@ -147,6 +177,17 @@ impl Folder {
             indexed: Arc::default(),
             ..self
         }
+    }
+
+    /// The same folder, which asks the disk again for what it holds. The disk is not asked here.
+    pub fn listed_again(&self) -> Self {
+        self.clone()
+            .searching_at_most(self.most_entries, self.deepest)
+    }
+
+    /// Whether they give the same lists, read from the disk once for both.
+    pub(crate) fn has_lists_of(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.listed, &other.listed)
     }
 
     pub(crate) fn search_limits(&self) -> (usize, usize) {
@@ -173,7 +214,10 @@ impl Folder {
         let mut indexed = self.indexed.lock().unwrap_or_else(PoisonError::into_inner);
         let index = indexed.entry(key).or_insert_with(|| {
             Arc::new(if under {
-                let Walk { files, cut } = self.walk(from);
+                let Walk { mut files, cut } = self.walk(from);
+                // To keep a variant changes no model: a copy is not the picture one looks for, nor
+                // a second one that leaves none sure.
+                files.retain(|file| !variants::is_copy(file));
                 Index::of(&files, cut)
             } else {
                 let listing = self.list(from);
@@ -186,26 +230,45 @@ impl Folder {
     /// Every model under the folder. A linked folder is not followed, a hidden one is not entered,
     /// and a link that leads out of the folder is left out.
     pub fn models(&self) -> Models {
-        let mut all = Models::default();
-        for some in self.models_as_read() {
-            all.files.extend(some.files);
-            all.unread.extend(some.unread);
-            all.cut |= some.cut;
-        }
-        all.files.sort();
-        all
+        Files::all_of(self.models_as_read())
+    }
+
+    /// The same, with the [scripts that give a model](scripts::gives_model).
+    pub fn models_and_scripts(&self) -> Models {
+        Files::all_of(self.models_and_scripts_as_read())
+    }
+
+    /// Every texture under the folder, in the same way. No picture is opened.
+    pub fn textures(&self) -> Files {
+        Files::all_of(self.textures_as_read())
     }
 
     /// The same models, a few at a time while the folders are read, the nearest first. Something
     /// is given for each folder, a model or not: whoever asks can stop there.
     pub fn models_as_read(&self) -> impl Iterator<Item = Models> {
+        self.files_as_read(|_, file| is_model(file))
+    }
+
+    /// The same models, and the [scripts that give one](scripts::gives_model): each script is read,
+    /// and none is run.
+    pub fn models_and_scripts_as_read(&self) -> impl Iterator<Item = Models> {
+        self.files_as_read(|folder, file| is_model(file) || scripts::gives_model(folder, file))
+    }
+
+    /// The textures, given as the models are. Both are listed from the disk once.
+    pub fn textures_as_read(&self) -> impl Iterator<Item = Files> {
+        self.files_as_read(|_, file| is_texture(file))
+    }
+
+    fn files_as_read(&self, is_wanted: fn(&Self, &Path) -> bool) -> impl Iterator<Item = Files> {
         self.steps(&self.root).flat_map(move |step| {
             let mut unread = Vec::from_iter(step.unread);
             let parts = step.listing.files.len().div_ceil(AT_ONCE).max(1);
             (0..parts).map(move |part| {
                 let files = step.listing.files.iter().skip(part * AT_ONCE);
-                let files = files.take(AT_ONCE).filter(|file| self.holds_model(file));
-                Models {
+                let files = files.take(AT_ONCE).filter(|file| is_wanted(self, file));
+                let files = files.filter(|file| !self.leaves_out(file));
+                Files {
                     files: files.cloned().collect(),
                     unread: mem::take(&mut unread),
                     cut: step.cut,
@@ -214,11 +277,11 @@ impl Folder {
         })
     }
 
-    fn holds_model(&self, file: &Path) -> bool {
-        // A link to a folder is listed as a file. What cannot be opened is kept: it is a model
-        // with an error.
+    /// Whether an entry that is not a folder is no file of this one. A link to a folder is listed as
+    /// a file. What cannot be opened is kept: it is a model with an error.
+    pub(crate) fn leaves_out(&self, file: &Path) -> bool {
         let left_out = |e| matches!(e, FolderError::Outside | FolderError::NotAFile);
-        is_model(file) && !self.locate(file).is_err_and(left_out)
+        self.locate(file).is_err_and(left_out)
     }
 
     /// What is under a folder, itself included.
@@ -302,37 +365,65 @@ impl Folder {
     }
 
     fn find_path(&self, from: &Path, written: &str) -> Result<PathBuf, FolderError> {
-        // Many tools write the separators of Windows, wherever they run.
-        let written = written.replace('\\', "/");
         // What leaves the folder by its name alone is refused before the disk is asked: a path can
         // be enough to wake a network drive.
-        let path = without_dots(&from.join(written)).ok_or(FolderError::Outside)?;
-        if !path.starts_with(&self.root) {
-            return Err(FolderError::Outside);
-        }
+        let path = self.whole(from, written).ok_or(FolderError::Outside)?;
         self.locate(&path)
+    }
+
+    /// The whole path of what is named from a real folder, whether it is there or not. None when it
+    /// leaves the opened folder by its name alone.
+    pub fn whole(&self, from: &Path, written: &str) -> Option<PathBuf> {
+        // Many tools write the separators of Windows, wherever they run.
+        let written = written.replace('\\', "/");
+        let path = without_dots(&from.join(written))?;
+        path.starts_with(&self.root).then_some(path)
+    }
+
+    /// The names of the files in the folder of a path, to propose one when that path is wrong. None
+    /// for a folder that is not in the opened one, once links are followed.
+    pub fn names_beside(&self, path: &Path) -> Vec<String> {
+        let folder = path.parent().and_then(|it| fs::canonicalize(it).ok());
+        let Some(folder) = folder.filter(|it| it.starts_with(&self.root)) else {
+            return Vec::new();
+        };
+        let listing = self.list(&folder);
+        let names = listing.files.iter().filter_map(|file| file.file_name());
+        names
+            .filter_map(|name| Some(name.to_str()?.to_owned()))
+            .collect()
     }
 
     /// The bytes of a file of the folder, if it has no more than `most`.
     pub fn read(&self, path: &Path, most: u64) -> Result<Vec<u8>, FolderError> {
-        let file = File::open(self.locate(path)?)?;
-        let size = file.metadata()?.len();
-        if size > most {
-            return Err(FolderError::TooLarge { size, most });
-        }
-        let mut bytes = Vec::new();
-        // Asked for in one piece: a machine that does not have it says so, and is not stopped.
-        let size = usize::try_from(size).unwrap_or(usize::MAX);
-        let room = bytes.try_reserve_exact(size);
-        room.map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
-        // The file may grow while it is read.
-        file.take(most).read_to_end(&mut bytes)?;
-        Ok(bytes)
+        read_at_most(&self.locate(path)?, most)
     }
 }
 
+/// The bytes of a file that was located, if it has no more than `most`.
+pub(crate) fn read_at_most(real: &Path, most: u64) -> Result<Vec<u8>, FolderError> {
+    let file = File::open(real)?;
+    let size = file.metadata()?.len();
+    if size > most {
+        return Err(FolderError::TooLarge { size, most });
+    }
+    let mut bytes = Vec::new();
+    // Asked for in one piece: a machine that does not have it says so, and is not stopped.
+    let size = usize::try_from(size).unwrap_or(usize::MAX);
+    let room = bytes.try_reserve_exact(size);
+    room.map_err(|_| io::Error::from(io::ErrorKind::OutOfMemory))?;
+    // The file may grow while it is read.
+    file.take(most).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// A folder that is not entered.
+pub(crate) fn is_hidden(name: &OsStr) -> bool {
+    name.as_encoded_bytes().starts_with(b".")
+}
+
 /// A folder that cannot be read holds nothing.
-fn listing_of(folder: &Path, most: usize) -> Listing {
+pub(crate) fn listing_of(folder: &Path, most: usize) -> Listing {
     let mut listing = Listing::default();
     let Ok(entries) = fs::read_dir(folder) else {
         listing.unread = true;
@@ -352,7 +443,7 @@ fn listing_of(folder: &Path, most: usize) -> Listing {
         };
         if !kind.is_dir() {
             listing.files.push(entry.path());
-        } else if !entry.file_name().as_encoded_bytes().starts_with(b".") {
+        } else if !is_hidden(&entry.file_name()) {
             listing.folders.push(entry.path());
         }
     }
@@ -444,6 +535,19 @@ mod tests {
             ]
         );
         assert!(models.unread.is_empty() && !models.cut);
+    }
+
+    #[test]
+    fn a_script_that_gives_a_model_is_given_with_the_models() {
+        let (_home, folder) = a_folder();
+        let write = |name: &str, text: &str| fs::write(folder.root().join(name), text).unwrap();
+        write("seats/stool.luau", "return ka.model({})");
+        write("seats/feet.luau", "return 5");
+        let all = folder.models_and_scripts().files;
+        let all = names(&folder, &all);
+        assert!(all.contains(&"seats/stool.luau".to_owned()), "{all:?}");
+        // The commands only know files of models.
+        assert_eq!(all.len(), folder.models().files.len() + 1);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::io::Write;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use std::{io, thread};
@@ -66,7 +67,7 @@ fn what_is_sent_in_steps_arrives_whole() {
     let mut steps = Steps::new(&gpu.device, &gpu.queue, &wanted).unwrap();
     let mut send = || {
         for ((texture, size), pixels) in textures.iter().zip(sizes).zip(&pixels) {
-            steps.level(texture, 0, size, pixels)?;
+            steps.level(texture, (0, 0), size, pixels)?;
         }
         steps.buffer(&buffer, &bytes)?;
         steps.go()
@@ -93,12 +94,12 @@ fn prepared(side: u32) -> Prepared {
     let home = tempfile::tempdir().unwrap();
     let folder = Folder::open(home.path()).unwrap();
     let mut prepared = Prepared::new(&folder, &Model::default(), &Limits::default());
-    prepared.pictures.push(Pixels {
+    prepared.pictures.push(Arc::new(Pixels {
         width: side,
         height: side,
         kind: Kind::Color,
         levels: vec![noise(side as usize * side as usize * 4)],
-    });
+    }));
     prepared
 }
 
@@ -158,7 +159,7 @@ fn the_window_does_not_wait_behind_a_large_picture() {
     let texture = texture(&gpu, side, side);
     let steps = longest_stop(&gpu, || {
         let mut steps = Steps::new(&gpu.device, &gpu.queue, &|| true).unwrap();
-        assert!(steps.level(&texture, 0, (side, side), &pixels).is_ok());
+        assert!(steps.level(&texture, (0, 0), (side, side), &pixels).is_ok());
         assert!(steps.go().is_ok());
     });
     let whole = longest_stop(&gpu, || {

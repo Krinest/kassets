@@ -108,10 +108,51 @@ struct Point {
     @location(2) tangent: vec4<f32>,
     @location(3) uvs: vec4<f32>,
     @location(4) @interpolate(flat) side: f32,
+    @location(5) @interpolate(flat) piece: u32,
+    // Where it is along the axes of the part, in metres, and the first two of these axes. Only for a
+    // texture that is laid along them.
+    @location(6) along: vec3<f32>,
+    @location(7) @interpolate(flat) axis_x: vec3<f32>,
+    @location(8) @interpolate(flat) axis_y: vec3<f32>,
+    // `scale` and `projected` of the change of the piece. They come from here: the pixels beside a
+    // triangle, which tell the size of what is read, find nothing in a buffer with lavapipe.
+    @location(9) @interpolate(flat) laid: vec2<f32>,
+}
+
+// The axes of a part, turned so that a picture is upright on it whatever tool made the model: the one
+// nearest to the height is the second, and the one nearest to the width of the others the first.
+fn axes_of(place: Place) -> array<vec3<f32>, 2> {
+    var axes = array(
+        unit(vec3(place.x.x, place.y.x, place.z.x), vec3(0.0)),
+        unit(vec3(place.x.y, place.y.y, place.z.y), vec3(0.0)),
+        unit(vec3(place.x.z, place.y.z, place.z.z), vec3(0.0)),
+    );
+    var high = 1u;
+    if abs(axes[0].y) > abs(axes[high].y) {
+        high = 0u;
+    }
+    if abs(axes[2].y) > abs(axes[high].y) {
+        high = 2u;
+    }
+    var wide = (high + 1u) % 3u;
+    let other = (high + 2u) % 3u;
+    if abs(axes[other].x) > abs(axes[wide].x) {
+        wide = other;
+    }
+    let up = unit(axes[high] * select(-1.0, 1.0, axes[high].y >= 0.0), vec3(0.0, 1.0, 0.0));
+    let across = axes[wide] * select(-1.0, 1.0, axes[wide].x >= 0.0);
+    // A flat part, or one that leans, has no such three axes.
+    let upright = unit(cross(up, vec3(0.0, 0.0, 1.0)), vec3(1.0, 0.0, 0.0));
+    return array(unit(across - up * dot(across, up), upright), up);
 }
 
 @vertex
-fn model(in: Vertex, place: Place) -> Point {
+fn model(in: Vertex, place: Place, @builtin(instance_index) piece: u32) -> Point {
+    return point_of(in, place, piece, false);
+}
+
+// `is_along` asks for its axes whatever is worn.
+fn point_of(in: Vertex, place: Place, piece: u32, is_along: bool) -> Point {
     let point = vec4(in.position, 1.0);
     let world = vec3(dot(place.x, point), dot(place.y, point), dot(place.z, point));
     let normal = vec3(
@@ -125,6 +166,18 @@ fn model(in: Vertex, place: Place) -> Point {
         dot(place.z.xyz, in.tangent.xyz),
     );
     let side = place.normal_x.w;
+    var along = vec3(0.0);
+    var axes = array(vec3(0.0), vec3(0.0));
+    let change = changes[piece];
+    if change.projected > 0.0 || is_along {
+        axes = axes_of(place);
+        let from_part = world - vec3(place.x.w, place.y.w, place.z.w);
+        along = vec3(
+            dot(from_part, axes[0]),
+            dot(from_part, axes[1]),
+            dot(from_part, cross(axes[0], axes[1])),
+        );
+    }
     return Point(
         frame.view_projection * vec4(world, 1.0),
         world,
@@ -132,6 +185,11 @@ fn model(in: Vertex, place: Place) -> Point {
         vec4(unit(tangent, vec3(0.0)), in.tangent.w * side),
         in.uvs,
         side,
+        piece,
+        along,
+        axes[0],
+        axes[1],
+        vec2(change.scale, change.projected),
     );
 }
 
@@ -171,21 +229,135 @@ const FOLLOWS: f32 = 0.95;
 const BENT: f32 = 0.7;
 const LIES: f32 = 0.3;
 
-fn surface(in: Point, front: bool) -> Surface {
-    let uvs = coordinates(in.uvs, frame.sharp != 0u);
-    let base = look.base_color.rgb * texel(0u, base_color_map, base_color_sampler, uvs).rgb;
-    let metallic = clamp(look.metallic * number(2u, metallic_map, metallic_sampler, uvs), 0.0, 1.0);
-    let roughness = look.roughness * number(3u, roughness_map, roughness_sampler, uvs);
-    let occlusion = number(5u, occlusion_map, occlusion_sampler, uvs);
-    let bump = texel(4u, normal_map, normal_sampler, uvs).xyz * 2.0 - 1.0;
+// Another axis than the one a surface faces is seen from this share of it on: 37 degrees from it.
+const NEARLY: f32 = 0.75;
 
+// The texture that is worn, seen from one side of the part: its right and its top along the axes of
+// the part, and those axes in the space of the model.
+fn from_side(
+    along: Along,
+    right: vec3<f32>,
+    up: vec3<f32>,
+    axes: mat3x3<f32>,
+    corners: vec3<f32>,
+    pattern: f32,
+) -> Side {
+    let to_right = axes * right;
+    let to_up = axes * up;
+    return Side(
+        vec2(dot(along.at, right), -dot(along.at, up)) / pattern,
+        vec2(dot(along.dx, right), -dot(along.dx, up)) / pattern,
+        vec2(dot(along.dy, right), -dot(along.dy, up)) / pattern,
+        // Only what lies on the surface leans it.
+        to_right - corners * dot(to_right, corners),
+        to_up - corners * dot(to_up, corners),
+    );
+}
+
+// Where a point is along the axes of its part, and how that changes from a pixel to the next.
+struct Along {
+    at: vec3<f32>,
+    dx: vec3<f32>,
+    dy: vec3<f32>,
+}
+
+// How the places of a surface change from a pixel to the next.
+struct Slopes {
+    across: vec3<f32>,
+    down: vec3<f32>,
+    along: Along,
+}
+
+fn slopes_of(in: Point) -> Slopes {
+    return Slopes(
+        dpdx(in.position),
+        dpdy(in.position),
+        Along(in.along, dpdx(in.along), dpdy(in.along)),
+    );
+}
+
+// How a texture is laid. `out` is the side of the triangle that is its front, `map` is the one whose
+// coordinates it has, and `laid` is as the one of `Point`. The two ways are both made, and one is
+// chosen: see `first_side`.
+fn lay(
+    in: Point,
+    uvs: Uvs,
+    slopes: Slopes,
+    corners: vec3<f32>,
+    out: vec3<f32>,
+    map: u32,
+    laid: vec2<f32>,
+) -> Laid {
+    let across = slopes.across;
+    let down = slopes.down;
+    let along = slopes.along;
+    let scale = laid.x;
+    let is_projected = laid.y > 0.0;
+    let pattern = select(1.0, laid.y, is_projected);
+
+    // With the coordinates of the model. Where they grow on the surface (Mikkelsen, 2010): the model
+    // has tangents only when it has a normal map, and they are those of its own.
+    let dx = turned(map, uvs.dx) * scale;
+    let dy = turned(map, uvs.dy) * scale;
+    let first = cross(down, corners);
+    let second = cross(corners, across);
+    let turn = select(-1.0, 1.0, dot(across, first) >= 0.0);
+    let right = unit((first * dx.x + second * dy.x) * turn, vec3(0.0));
+    // V goes down.
+    let up = unit((first * dx.y + second * dy.y) * -turn, vec3(0.0));
+
+    // Without them. The normals of leaves are bent: they do not say what a surface faces.
+    let facing = select(out, corners, dot(out, corners) >= BENT);
+    let axes = mat3x3(in.axis_x, in.axis_y, cross(in.axis_x, in.axis_y));
+    let faces = facing * axes;
+    let much = abs(faces);
+    let most = max(much.x, max(much.y, much.z));
+    let share = max(much - most * NEARLY, vec3(0.0));
+    let whole = max(share.x + share.y + share.z, 1e-20);
+    // The right and the top of the picture for who looks at each side of a box.
+    let side = select(vec3(-1.0), vec3(1.0), faces >= vec3(0.0));
+    let height = vec3(0.0, 1.0, 0.0);
+    let x = from_side(along, vec3(0.0, 0.0, -side.x), height, axes, corners, pattern);
+    return Laid(
+        Side(
+            select((turned(map, uvs.at) + look.maps[map].shift) * scale, x.at, is_projected),
+            select(dx, x.dx, is_projected),
+            select(dy, x.dy, is_projected),
+            select(right, x.right, is_projected),
+            select(up, x.up, is_projected),
+        ),
+        from_side(along, vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, -side.y), axes, corners, pattern),
+        from_side(along, vec3(side.z, 0.0, 0.0), height, axes, corners, pattern),
+        select(vec3(1.0, 0.0, 0.0), share / whole, is_projected),
+    );
+}
+
+// How a surface is seen, before what it is made of.
+struct Seen {
+    uvs: Uvs,
+    slopes: Slopes,
+    to_eye: vec3<f32>,
+    // The normal of the corners, and the side of the triangle that is seen.
+    corners: vec3<f32>,
+    plane: vec3<f32>,
+    // The side of the triangle that is its front.
+    out: vec3<f32>,
+    // -1 where the normal of the corners looks away.
+    turned: f32,
+}
+
+fn seen_at(in: Point, front: bool) -> Seen {
+    let uvs = coordinates(in.uvs, frame.sharp != 0u);
+    let slopes = slopes_of(in);
     let to_eye = normalize(frame.eye.xyz - in.position);
     let corners = unit(in.normal, vec3(0.0, 1.0, 0.0));
-    var plane = unit(cross(dpdx(in.position), dpdy(in.position)), corners);
+    var plane = unit(cross(slopes.across, slopes.down), corners);
     plane *= select(-1.0, 1.0, dot(plane, to_eye) >= 0.0);
 
+    // The plane looks at the eye, and the front of a mirrored part is turned over.
+    let side = select(-1.0, 1.0, front == (in.side > 0.0));
     // A mirrored part has its triangles turned over.
-    var turned = select(-1.0, 1.0, front == (in.side > 0.0));
+    var turned = side;
     // A bent normal says where a leaf gets its light from, on both of its sides. One that is less
     // bent is left as it is when it looks at the eye, but not when it follows the triangle: near
     // the edges of a cloth it looks at the eye by a little, and a seam would be seen there.
@@ -193,12 +365,75 @@ fn surface(in: Point, front: bool) -> Surface {
     if along > -BENT || (along > -FOLLOWS && dot(corners, to_eye) > 0.0) {
         turned = 1.0;
     }
-    let flat_normal = corners * turned;
+    return Seen(uvs, slopes, to_eye, corners, plane, plane * side, turned);
+}
+
+// What a point of a surface is made of, with its bumps.
+struct Skin {
+    color: vec3<f32>,
+    roughness: f32,
+    metallic: f32,
+    // See `Matter`.
+    own_metallic: f32,
+    occlusion: f32,
+    // The normal with the bumps, of any length.
+    bent: vec3<f32>,
+    // What makes it look rougher.
+    small: Small,
+}
+
+// Bumps too small to be seen make a surface look rougher, and so do edges thinner than a pixel.
+struct Small {
+    hidden: f32,
+    edge: f32,
+}
+
+// `long` is the length of the normal that is read, and `scale` how much its bumps count.
+fn small(long: f32, scale: f32, bent: vec3<f32>) -> Small {
+    let mean = clamp(long, 0.05, 1.0);
+    let hidden = max((1.0 - mean) / mean - 0.012, 0.0) * scale * scale;
+    let dx = dpdx(bent);
+    let dy = dpdy(bent);
+    let edge = min(0.5 * (dot(dx, dx) + dot(dy, dy)), 0.18);
+    return Small(hidden, edge);
+}
+
+// The one of the piece, under its layers.
+fn own_skin(in: Point, seen: Seen) -> Skin {
+    let map = max(look.worn, 1u) - 1u;
+    let laid = lay(in, seen.uvs, seen.slopes, seen.corners, seen.out, map, in.laid);
+    let made = matter(in.piece, seen.uvs, laid);
+    let bump = made.bump;
     // As MikkTSpace asks: the axes are used as they come between the corners.
     let bitangent = cross(in.normal, in.tangent.xyz) * in.tangent.w;
     let scale = look.normal_scale;
-    let bent = in.tangent.xyz * bump.x * scale + bitangent * bump.y * scale + in.normal * bump.z;
-    var normal = unit(bent, in.normal) * turned;
+    var bent = in.tangent.xyz * bump.x * scale + bitangent * bump.y * scale + in.normal * bump.z;
+    if look.maps[4].is_worn != 0u {
+        bent = made.slope + seen.corners * bump.z;
+    }
+    return Skin(
+        made.color,
+        made.roughness,
+        made.metallic,
+        made.own_metallic,
+        mix(1.0, made.occlusion, look.occlusion),
+        bent,
+        small(length(bump), scale, bent),
+    );
+}
+
+fn surface(in: Point, front: bool) -> Surface {
+    let seen = seen_at(in, front);
+    return surface_of(in, seen, own_skin(in, seen));
+}
+
+fn surface_of(in: Point, seen: Seen, skin: Skin) -> Surface {
+    let uvs = seen.uvs;
+    let to_eye = seen.to_eye;
+    let base = skin.color;
+    let metallic = skin.metallic;
+    let flat_normal = seen.corners * seen.turned;
+    var normal = unit(skin.bent, in.normal) * seen.turned;
 
     // Seen almost from its side, a bump may face away: it is brought back to the limit.
     let away = dot(normal, to_eye);
@@ -206,15 +441,9 @@ fn surface(in: Point, front: bool) -> Surface {
         normal = normalize(normal + to_eye * (0.02 - away));
     }
 
-    // Bumps too small to be seen make a surface look rougher, and so do edges thinner than a pixel.
-    var alpha = clamp(roughness, 0.045, 1.0);
+    var alpha = clamp(skin.roughness, 0.045, 1.0);
     alpha *= alpha;
-    let mean = clamp(length(bump), 0.05, 1.0);
-    let hidden = max((1.0 - mean) / mean - 0.012, 0.0) * scale * scale;
-    let dx = dpdx(bent);
-    let dy = dpdy(bent);
-    let edge = min(0.5 * (dot(dx, dx) + dot(dy, dy)), 0.18);
-    alpha = sqrt(clamp(alpha * alpha + 2.0 * hidden + edge, 0.0, 1.0));
+    alpha = sqrt(clamp(alpha * alpha + 2.0 * skin.small.hidden + skin.small.edge, 0.0, 1.0));
 
     // How much is reflected from every side, in the approximation of Karis (2014).
     let facing = clamp(dot(normal, to_eye), 0.0, 1.0);
@@ -226,8 +455,9 @@ fn surface(in: Point, front: bool) -> Surface {
     // Light that bounces several times between the bumps is not lost (Fdez-Agüera, 2019).
     let reflected = once * (1.0 + color * (1.0 / max(share.x + share.y, 0.1) - 1.0));
 
-    let transmission = look.emissive.w * (1.0 - metallic);
+    let transmission = look.emissive.w * (1.0 - skin.own_metallic);
     let kept = (1.0 - reflected) * (1.0 - metallic);
+    let let_through = (1.0 - reflected) * (1.0 - skin.own_metallic);
     var there = opacity(uvs);
     if look.cutoff >= 0.0 {
         // Over the width of a pixel, so that the edge has no stairs.
@@ -235,17 +465,17 @@ fn surface(in: Point, front: bool) -> Surface {
     }
     return Surface(
         in.position,
-        plane,
+        seen.plane,
         flat_normal,
         normal,
         to_eye,
         base * kept * (1.0 - transmission),
         reflected,
         alpha,
-        mix(1.0, occlusion, look.occlusion),
+        skin.occlusion,
         look.emissive.rgb * texel(6u, emissive_map, emissive_sampler, uvs).rgb,
         there,
-        base * kept * transmission,
+        base * let_through * transmission,
     );
 }
 
@@ -302,7 +532,8 @@ fn lit(s: Surface) -> vec3<f32> {
     var open = 0.0;
     var seen = 0.0;
     var looked = 1e-4;
-    for (var ray = 0u; ray < AROUND; ray++) {
+    let every_around = max(lights.main_rays.w, 1u);
+    for (var ray = every_around / 2u; ray < AROUND; ray += every_around) {
         let to_light = lights.rays[ray].to_light.xyz;
         let facing = dot(s.normal, to_light);
         if facing <= 0.0 {
@@ -322,7 +553,8 @@ fn lit(s: Surface) -> vec3<f32> {
     }
     var main = 0.0;
     var main_seen = 0.0;
-    for (var ray = AROUND; ray < RAYS; ray++) {
+    let every = max(lights.main_rays.z, 1u);
+    for (var ray = lights.main_rays.x + every / 2u; ray < lights.main_rays.y; ray += every) {
         let facing = dot(s.normal, lights.rays[ray].to_light.xyz);
         if facing <= 0.0 {
             continue;
@@ -331,7 +563,7 @@ fn lit(s: Surface) -> vec3<f32> {
         main += lights.rays[ray].right.w * facing * arrived;
         main_seen += arrived;
     }
-    main_seen /= f32(RAYS - AROUND);
+    main_seen /= f32((lights.main_rays.y - lights.main_rays.x) / every);
 
     // The ground sends back less where it is in the shadow of the model.
     let height = max(s.position.y - lights.ground, 0.0);
@@ -378,7 +610,10 @@ fn lit(s: Surface) -> vec3<f32> {
 
 @fragment
 fn solid(in: Point, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let s = surface(in, front);
+    return solid_light(surface(in, front));
+}
+
+fn solid_light(s: Surface) -> vec4<f32> {
     return vec4(lit(s) + s.emissive, 1.0);
 }
 
@@ -395,7 +630,10 @@ struct Covered {
 
 @fragment
 fn cutout(in: Point, @builtin(front_facing) front: bool) -> Covered {
-    let s = surface(in, front);
+    return cutout_light(surface(in, front));
+}
+
+fn cutout_light(s: Surface) -> Covered {
     let count = u32(round(s.opacity * 4.0));
     if count == 0u {
         discard;
@@ -406,7 +644,10 @@ fn cutout(in: Point, @builtin(front_facing) front: bool) -> Covered {
 // What is behind a surface one can see through is first dimmed and tinted by it...
 @fragment
 fn dimmed(in: Point, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let s = surface(in, front);
+    return dimming(surface(in, front));
+}
+
+fn dimming(s: Surface) -> vec4<f32> {
     let through = 1.0 - s.opacity + s.opacity * s.through;
     return vec4(through, 1.0 - dot(through, vec3(1.0 / 3.0)));
 }
@@ -414,6 +655,9 @@ fn dimmed(in: Point, @builtin(front_facing) front: bool) -> @location(0) vec4<f3
 // ...then its own light is added.
 @fragment
 fn added(in: Point, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-    let s = surface(in, front);
+    return added_light(surface(in, front));
+}
+
+fn added_light(s: Surface) -> vec4<f32> {
     return vec4((lit(s) + s.emissive) * s.opacity, 0.0);
 }

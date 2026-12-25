@@ -1,3 +1,7 @@
 # The library that reads FBX only says which of its checks failed when it is built for it.
 [env]
 CFLAGS = "-DUFBX_ENABLE_ERROR_STACK"
+# Luau takes its maths from `kassets-script`, and joins no two operations into one: the same script
+# gives the same numbers on each machine.
+LUAU_CXXFLAGS = "-include kassets_maths.h -ffp-contract=off"
+LUAU_INCLUDE_DIRS = { value = "crates/kassets-script/include", relative = true }

@@ -1,0 +1,113 @@
+# Thumbnails
+
+Each model of the opened folder has a small picture, made in the background and kept. `Thumbnails`,
+in `kassets-render`, makes, keeps and gives them. It opens no window and knows none.
+
+## The picture
+
+The one `ka render` gives without options: three quarters view, usual light and ground. One size,
+384 x 288: a tile of the largest grid, 185 x 139, on a screen of scale 2. Whoever shows it smaller
+reduces it. Textures are read whole, then kept up to 1024 pixels on a side.
+
+The model has the size its file says, also when the project [corrects it](kassets-toml.md#scale): framed
+whole and without a ruler, it gives the same picture. So a correction makes none again.
+
+## In what order
+
+1. The models in sight, the last ones asked for first. A new request takes the place of the one before.
+2. The other models of the folder.
+
+One is made at a time, and the window is told when one in sight begins and when it is there, and when
+any file is seen to have no shape. None starts, and the one being made waits between two steps, while
+the model that is looked at is read.
+When a device is lost, what was asked for waits for the next one.
+
+## The device
+
+The thumbnails are drawn with the device of the window: a second one would cost its own memory for as
+long as the window is open. So that no image of the interface is late:
+
+- the card is given small pieces, as for the model that is looked at, each waited for before the next
+  one;
+- nothing waits inside wgpu. It holds a lock while it waits, and showing an image needs that lock. The
+  device is asked every millisecond instead.
+
+A model leaves the card with its thumbnail. What all of them need there is freed after ten seconds
+without one to draw.
+
+## Where they are kept
+
+`kassets/thumbnails/<version>/` in the user's cache folder: `$XDG_CACHE_HOME`, or `~/.cache`. A file
+for each model, named after a hash of the opened folder and of the path of the model. There is no list
+beside them. The folder can be deleted at any time, also while a window is open.
+
+- A file is written beside, then renamed: two windows may keep the same one.
+- A folder that is full or cannot be written loses the cache, not the window: the models in sight still
+  get their picture, and the others are not made only to be lost.
+- 512 MiB at most, all versions together. Past it the ones used the longest ago go, down to nine tenths.
+  The date of a file is the day it was last used.
+- In memory, 96 MiB of pictures at most, unless those in sight take more: they never go.
+
+## When one is made again
+
+When any of these changed:
+
+- the size or the date of the model, or of a file it is made of: textures, geometry;
+- a file of geometry that was missing, or the pictures that the folder holds for the names the model
+  looks for;
+- the version of the pictures, `VERSION`: see [`image-tests.md`](image-tests.md).
+
+A file that changed while the model was read has its model made once more.
+
+While a folder is open, the watch says what to look at:
+
+- a file that is saved again: only the models known to be made of it are looked at, those in sight
+  first and the others in the background;
+- a picture or a geometry that comes or goes: every model is looked at, as any of them may look for
+  it by its name. So is it when some changes were lost, or when a folder that is not watched whole is
+  compared with the disk;
+- a model that is taken away is not looked at: the picture it had stays until it leaves the list.
+
+To know it costs, for each model: a file of the cache to open and read, then one question about the
+model and one about each file it is made of. No model is read. The folder is listed once, for all the
+models together. For ten thousand models with four textures each, that is ten thousand small files
+read and some fifty thousand questions, away from the interface and those in sight first.
+
+## What was measured
+
+On CI, in a build of development, with a driver that draws with the processor:
+
+| What | |
+|---|---|
+| The thumbnail of the demo chair, against the usual picture of that size | The same, to the pixel |
+| Its file | 11,586 bytes |
+| What JPEG changes in it | 0.45 out of 255 for a channel, on average |
+| Knowing that a kept one is still right, for a model with four textures | 0.07 ms, so 0.7 s for ten thousand |
+| The same, and its picture decoded | 10 ms |
+| The first one made, with the renderer | 17 s, nearly all of it drawing without a card |
+
+The files had just been written: a disk that has to look for them takes longer. The time on a graphics
+card, and that no image of the window is late, were not measured: there is no card on CI.
+
+## A model without a picture
+
+One that has no shape, only an animation, or that cannot be read is kept too, with why in a sentence. It
+is not tried again until it changes, or until Kassets does. A failure that is not the one of the
+file is not kept: rights, a disk that is away, no memory left on the card.
+
+## The pictures of the textures
+
+Those that the window proposes for a part have a small picture too, made by `Thumbnails::of_textures`
+and kept in the same place, under the same limits, with the same rules. What is not the same:
+
+- it is the texture itself made smaller, 256 pixels on its longest side and never larger than it is.
+  Nothing is drawn, and no card is needed. It is shown opaque;
+- only those in sight are made: the rest of the folder is not read;
+- the size of the picture is read first. One that would take more memory than the
+  [limits](hostile-files.md) allow is not decoded, and is said not to be shown;
+- one from elsewhere on the disk is read as the file that was chosen, and leads to no other.
+
+## What is found there is not trusted
+
+A file is refused, and its model made again, unless it is whole, about this very model, inside the
+opened folder and of the one size that is written. That is known before a pixel is decoded.

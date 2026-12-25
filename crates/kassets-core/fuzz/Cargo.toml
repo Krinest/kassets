@@ -14,11 +14,19 @@ cargo-fuzz = true
 
 [dependencies]
 kassets-core = { path = ".." }
+kassets-script = { path = "../../kassets-script" }
 libfuzzer-sys = "=0.4.13"
 tempfile = "=3.27.0"
 
 [profile.release]
 debug = 1
+
+[[bin]]
+name = "changes"
+path = "fuzz_targets/changes.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "fbx"
@@ -37,6 +45,13 @@ bench = false
 [[bin]]
 name = "gltf"
 path = "fuzz_targets/gltf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "script"
+path = "fuzz_targets/script.rs"
 test = false
 doc = false
 bench = false

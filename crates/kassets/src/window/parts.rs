@@ -1,0 +1,845 @@
+//! The parts of the model that is shown, as its file nests them, and those that are chosen. Plain
+//! values, which know nothing of a window.
+
+use std::collections::{HashMap, HashSet};
+use std::mem;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gpui_kit::SharedString;
+use kassets_core::changes::Target;
+use kassets_core::facts::Facts;
+use kassets_core::search::{Index, Query};
+use kassets_render::PieceKey;
+use kassets_script::{Calls, Line, Lines};
+
+use super::choice::How;
+use super::settings::title;
+use crate::output::shown;
+
+/// With more pieces than this, a model comes with its objects folded and has a search.
+const MANY: usize = 24;
+
+/// The objects that are said to hold a part, at most: the nearest ones.
+const HOLDERS: usize = 6;
+
+/// How many of the changed parts are named, at most.
+const LISTED: usize = 12;
+
+/// How the first row is said, with the name of the model beside.
+pub const WHOLE: &str = "Whole model";
+
+/// All that can be chosen in a model.
+#[derive(Default)]
+pub struct Tree {
+    /// Each one is followed by those it holds. The first is the whole model.
+    parts: Vec<Part>,
+    materials: Vec<SharedString>,
+    /// The path of the object that all the others are in, when there is one: it has no row, for it
+    /// is the whole model under another name.
+    root: Option<String>,
+}
+
+/// What of the list is not as it was kept.
+#[derive(Debug, Default, PartialEq)]
+pub struct Unkept {
+    /// The rows that are not as they were kept.
+    pub rows: HashSet<usize>,
+    /// The rows that hold such a part and are not one themselves.
+    pub holding: HashSet<usize>,
+    /// How many parts are changed.
+    pub count: usize,
+    /// The names of the first of them.
+    pub names: Vec<SharedString>,
+    /// The settings of the script that are not as they were kept, by their names.
+    pub settings: Vec<SharedString>,
+}
+
+impl Unkept {
+    /// What is not kept as it is read, and how much more there is.
+    pub fn listed(&self) -> Vec<SharedString> {
+        let settings = self.settings.iter().map(|name| title(name));
+        let mut all: Vec<SharedString> = settings.chain(self.names.iter().cloned()).collect();
+        all.truncate(LISTED);
+        let more = (self.settings.len() + self.count).saturating_sub(all.len());
+        if more > 0 {
+            all.push(format!("and {more} more").into());
+        }
+        all
+    }
+
+    /// How many of each: `2 parts, 1 setting`. None when nothing can be counted.
+    pub fn counted(&self) -> Option<String> {
+        let count = |count: usize, what: &str| match count {
+            0 => None,
+            1 => Some(format!("1 {what}")),
+            many => Some(format!("{many} {what}s")),
+        };
+        let parts = count(self.count, "part");
+        let all: Vec<String> = (parts.into_iter())
+            .chain(count(self.settings.len(), "setting"))
+            .collect();
+        (!all.is_empty()).then(|| all.join(", "))
+    }
+}
+
+/// The whole model, an object, or the material of one object. An object that holds nothing and has
+/// one material is one part with it.
+pub struct Part {
+    pub name: SharedString,
+    pub target: Target,
+    /// How deep it is, from 1. What is right under the whole model is beside it.
+    pub level: usize,
+    /// None for the whole model only.
+    up: Option<usize>,
+    /// The index after the last one it holds.
+    end: usize,
+    /// What the renderer calls it, when it is the material of one object.
+    pub piece: Option<PieceKey>,
+    /// Its place among the parts of the model, when it is an object and not only a material of it. That
+    /// of the single root for the whole model.
+    object: Option<usize>,
+}
+
+impl Part {
+    /// The key of the material it is.
+    fn material(&self) -> Option<&String> {
+        match &self.target {
+            Target::MaterialOf { material, .. } => Some(material),
+            _ => None,
+        }
+    }
+}
+
+impl Tree {
+    /// `name` is the one of the model.
+    pub fn of(name: &SharedString, facts: &Facts) -> Self {
+        let objects = &facts.parts;
+        let places = objects.iter().zip(0..);
+        let places: HashMap<&str, usize> = places.map(|(it, at)| (it.path.as_str(), at)).collect();
+        let keys = facts.materials.iter().zip(0..);
+        let keys: HashMap<&str, usize> = keys.map(|(it, at)| (it.key.as_str(), at)).collect();
+        let materials = facts.materials.iter().map(|it| said(&it.name, &it.key));
+        let materials: Vec<SharedString> = materials.collect();
+
+        let mut held = vec![Vec::new(); objects.len()];
+        let mut roots = Vec::new();
+        for (at, object) in objects.iter().enumerate() {
+            let holder = object.parent.as_deref().and_then(|path| places.get(path));
+            match holder {
+                Some(holder) => held[*holder].push(at),
+                None => roots.push(at),
+            }
+        }
+
+        let root = match roots[..] {
+            [root] => Some(root),
+            _ => None,
+        };
+        let mut parts = vec![Part {
+            name: name.clone(),
+            target: Target::Model,
+            level: 1,
+            up: None,
+            end: 1,
+            piece: None,
+            object: root,
+        }];
+        // Each with what holds it. The next one is the last.
+        let mut next: Vec<(usize, usize)> = roots.into_iter().rev().map(|at| (at, 0)).collect();
+        while let Some((at, up)) = next.pop() {
+            let object = &objects[at];
+            let step = object.path.rsplit('/').next().unwrap_or_default();
+            let name = said(&object.name, step);
+            let level = if up == 0 { 1 } else { parts[up].level + 1 };
+            // The single root has no row: what it holds, its materials too, comes right under the
+            // whole model.
+            let is_root = root == Some(at);
+            let worn = object.materials.iter();
+            let worn = worn.filter_map(|key| Some((key.clone(), Some(*keys.get(key.as_str())?))));
+            let bare = object.is_partly_bare.then(|| (String::new(), None));
+            let worn: Vec<(String, Option<usize>)> = worn.chain(bare).collect();
+            let is_one = !is_root && worn.len() == 1 && held[at].is_empty();
+            let of_object = if is_root { 0 } else { parts.len() };
+            if !is_one && !is_root {
+                parts.push(Part {
+                    name: name.clone(),
+                    target: Target::Object(object.path.clone()),
+                    level,
+                    up: Some(up),
+                    end: of_object + 1,
+                    piece: None,
+                    object: Some(at),
+                });
+            }
+            for (key, material) in worn {
+                let end = parts.len() + 1;
+                let (name, level, up) = match is_one {
+                    true => (name.clone(), level, up),
+                    false => {
+                        let level = if is_root { level } else { level + 1 };
+                        (named(&materials, material), level, of_object)
+                    }
+                };
+                parts.push(Part {
+                    name,
+                    target: Target::MaterialOf {
+                        object: object.path.clone(),
+                        material: key,
+                    },
+                    level,
+                    up: Some(up),
+                    end,
+                    piece: Some(PieceKey { part: at, material }),
+                    object: is_one.then_some(at),
+                });
+            }
+            next.extend(held[at].iter().rev().map(|inside| (*inside, of_object)));
+        }
+        // Those it holds come after it: they are done first.
+        for at in (1..parts.len()).rev() {
+            if let Some(up) = parts[at].up {
+                parts[up].end = parts[up].end.max(parts[at].end);
+            }
+        }
+        let root = root.map(|at| objects[at].path.clone());
+        Self {
+            parts,
+            materials,
+            root,
+        }
+    }
+
+    pub fn get(&self, part: usize) -> Option<&Part> {
+        self.parts.get(part)
+    }
+
+    /// The pieces of a part, and of all it holds.
+    pub fn pieces(&self, part: usize) -> impl Iterator<Item = PieceKey> + '_ {
+        let end = self.parts.get(part).map_or(part, |it| it.end);
+        let inside = self.parts.get(part..end).unwrap_or_default();
+        inside.iter().filter_map(|it| it.piece)
+    }
+
+    /// The lines of the scripts that made a part and all it holds, each once: first where it was made,
+    /// or for a material of an object where the first shape that wears it was. None for the whole
+    /// model, which all of the script makes.
+    pub fn lines_of(&self, part: usize, lines: &Lines) -> Vec<Line> {
+        let end = self.parts.get(part).filter(|_| part > 0);
+        let inside = end.and_then(|it| self.parts.get(part..it.end));
+        let mut seen = HashSet::new();
+        let mut found = Vec::new();
+        let mut add = |calls: &Calls| {
+            found.extend(calls.iter().filter(|line| seen.insert(**line)));
+        };
+        for row in inside.unwrap_or_default() {
+            row.object
+                .iter()
+                .flat_map(|at| lines.of_part(*at))
+                .for_each(&mut add);
+            if let Some(PieceKey { part, material }) = row.piece {
+                lines.of_shapes(part, material).for_each(&mut add);
+                lines.of_part(part).for_each(&mut add);
+            }
+        }
+        found
+    }
+
+    /// The pieces that a line of a script makes, alone or with others.
+    pub fn made_by(&self, script: &Path, line: u32, lines: &Lines) -> Vec<PieceKey> {
+        let is_it = |it: &Line| it.line == line && lines.is_of(*it, script);
+        let leads = |calls: &Calls| calls.iter().any(is_it);
+        let mut made = Vec::new();
+        let mut at = 0;
+        while let Some(row) = self.parts.get(at) {
+            let mut own = row.object.iter().flat_map(|at| lines.of_part(*at));
+            if own.any(leads) {
+                // With all it holds.
+                made.extend(self.pieces(at));
+                at = row.end;
+                continue;
+            }
+            made.extend(row.piece.filter(|piece| {
+                let mut shapes = lines.of_shapes(piece.part, piece.material);
+                shapes.any(leads)
+            }));
+            at += 1;
+        }
+        made
+    }
+
+    /// The pieces of a material, wherever they are.
+    fn of_material(&self, material: Option<usize>) -> impl Iterator<Item = PieceKey> + '_ {
+        self.pieces(0)
+            .filter(move |piece| piece.material == material)
+    }
+
+    /// How many pieces the model has.
+    pub fn count(&self) -> usize {
+        self.pieces(0).count()
+    }
+
+    fn at(&self, piece: PieceKey) -> Option<usize> {
+        let mut parts = self.parts.iter();
+        parts.position(|part| part.piece == Some(piece))
+    }
+
+    /// The rows of the pieces that are inside a place. `places` are those of [`Self::places`].
+    pub fn inside(&self, target: &Target, places: &HashMap<Target, usize>) -> Vec<usize> {
+        let rows = match target {
+            Target::Model | Target::Material(_) => 0..self.parts.len(),
+            Target::Object(_) | Target::MaterialOf { .. } => match places.get(target) {
+                Some(at) => *at..self.parts[*at].end,
+                None => 0..0,
+            },
+        };
+        let is_in = |part: &Part| match target {
+            Target::Material(key) => part.material() == Some(key),
+            _ => part.piece.is_some(),
+        };
+        rows.filter(|at| is_in(&self.parts[*at])).collect()
+    }
+
+    /// The rows nothing is seen of, and how many pieces are hidden.
+    pub fn hidden(&self, is_hidden: impl Fn(PieceKey) -> bool) -> (HashSet<usize>, usize) {
+        // Of the rows before each one: the pieces, and those that are hidden.
+        let mut before = vec![(0, 0)];
+        for part in &self.parts {
+            let (mut pieces, mut hidden) = before[before.len() - 1];
+            pieces += usize::from(part.piece.is_some());
+            hidden += usize::from(part.piece.is_some_and(&is_hidden));
+            before.push((pieces, hidden));
+        }
+        let is_all = |(at, part): &(usize, &Part)| {
+            let (from, to) = (before[*at], before[part.end]);
+            to.0 > from.0 && to.0 - from.0 == to.1 - from.1
+        };
+        let rows = self.parts.iter().enumerate().filter(is_all);
+        (rows.map(|(at, _)| at).collect(), before[self.parts.len()].1)
+    }
+
+    /// What is not as it was kept, from the pieces that do not look the same and the places that
+    /// something else is said of. A row is changed when all its pieces are, or when something else
+    /// is said of it and one of them is.
+    pub fn unkept(
+        &self,
+        is_changed: impl Fn(PieceKey) -> bool,
+        is_said: impl Fn(&Target) -> bool,
+    ) -> Unkept {
+        let mut unkept = Unkept::default();
+        // Of the rows before each one: the pieces, and those that are changed.
+        let mut before = vec![(0, 0)];
+        for part in &self.parts {
+            let (mut pieces, mut changed) = before[before.len() - 1];
+            pieces += usize::from(part.piece.is_some());
+            if part.piece.is_some_and(&is_changed) {
+                changed += 1;
+                if unkept.names.len() < LISTED {
+                    unkept.names.push(self.name_in_list(part));
+                }
+            }
+            before.push((pieces, changed));
+        }
+        unkept.count = before[self.parts.len()].1;
+        let root = self.root.clone().map(Target::Object);
+        for (at, part) in self.parts.iter().enumerate() {
+            let (from, to) = (before[at], before[part.end]);
+            let (pieces, changed) = (to.0 - from.0, to.1 - from.1);
+            if changed == 0 {
+                continue;
+            }
+            let is_root = |root: &Target| at == 0 && is_said(root);
+            if changed == pieces || is_said(&part.target) || root.as_ref().is_some_and(is_root) {
+                unkept.rows.insert(at);
+            } else {
+                unkept.holding.insert(at);
+            }
+        }
+        unkept
+    }
+
+    /// The name of a part out of the tree: a material is said with the object it is of.
+    fn name_in_list(&self, part: &Part) -> SharedString {
+        let holder = part.up.and_then(|up| self.parts.get(up));
+        let holder = holder.filter(|holder| match (&holder.target, &part.target) {
+            (Target::Object(holder), Target::MaterialOf { object, .. }) => holder == object,
+            _ => false,
+        });
+        match holder {
+            Some(holder) => format!("{} / {}", holder.name, part.name).into(),
+            None => part.name.clone(),
+        }
+    }
+
+    /// Those that hold a part, from the nearest one to the whole model.
+    fn above(&self, part: usize) -> impl Iterator<Item = usize> + '_ {
+        let up = |part: usize| self.parts.get(part).and_then(|it| it.up);
+        std::iter::successors(up(part), move |at| up(*at))
+    }
+
+    /// The first of them that is seen to be more than the part. One that is all there is to see is
+    /// the whole model.
+    fn holder(&self, part: usize) -> Option<usize> {
+        let own = self.pieces(part).count();
+        let holder = self.above(part).find(|at| self.pieces(*at).count() > own)?;
+        let is_all = self.pieces(holder).count() == self.count();
+        Some(if is_all { 0 } else { holder })
+    }
+
+    /// Whether a part is another one, or in it.
+    fn is_in(&self, part: usize, other: usize) -> bool {
+        self.parts
+            .get(other)
+            .is_some_and(|it| (other..it.end).contains(&part))
+    }
+
+    /// Whether it holds others in the list. The whole model does not fold.
+    fn is_branch(&self, part: usize) -> bool {
+        part > 0 && self.parts.get(part).is_some_and(|it| it.end > part + 1)
+    }
+
+    /// Each part by its names. An object that is one part with its material has both.
+    pub fn places(&self) -> HashMap<Target, usize> {
+        let mut places = HashMap::new();
+        for (at, part) in self.parts.iter().enumerate() {
+            if let Target::MaterialOf { object, .. } = &part.target {
+                places.entry(Target::Object(object.clone())).or_insert(at);
+            }
+            places.insert(part.target.clone(), at);
+        }
+        // What a trial or a variant says of the single root is said of all there is.
+        if let Some(root) = &self.root {
+            places.insert(Target::Object(root.clone()), 0);
+        }
+        places
+    }
+
+    /// Where the search looks for each part but the whole model: its name comes last.
+    fn paths(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        self.parts.iter().skip(1).map(|part| match &part.target {
+            Target::MaterialOf { object, material } => {
+                let up = part.up.and_then(|up| self.parts.get(up));
+                let is_row_of_material = up.is_some_and(|up| match &up.target {
+                    Target::Object(holder) => holder == object,
+                    // A material of the single root.
+                    Target::Model => self.root.as_ref() == Some(object),
+                    _ => false,
+                });
+                match is_row_of_material {
+                    true => format!("{object}/{material}").into(),
+                    false => format!("{material}/{object}").into(),
+                }
+            }
+            Target::Object(path) => path.into(),
+            Target::Model | Target::Material(_) => PathBuf::new(),
+        })
+    }
+}
+
+/// A name as it is read, with what tells it from the others of the same name in its key: `leg#2`,
+/// or `#1` when it has none.
+fn said(name: &str, key: &str) -> SharedString {
+    let rank = key.find('#').map_or("", |at| &key[at..]);
+    shown(&format!("{name}{rank}")).into()
+}
+
+fn named(materials: &[SharedString], material: Option<usize>) -> SharedString {
+    let name = material.and_then(|material| materials.get(material));
+    name.cloned().unwrap_or("No material".into())
+}
+
+/// What is said of what is chosen.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Said {
+    pub name: SharedString,
+    /// The name of the model, beside the whole of it.
+    pub of: Option<SharedString>,
+    /// The objects it is in.
+    pub place: Option<SharedString>,
+    /// What it is made of.
+    pub what: SharedString,
+    /// What contains it, up to the whole model.
+    pub holder: Option<SharedString>,
+    /// How many objects have its material, when others do.
+    pub everywhere: Option<usize>,
+}
+
+/// Those of the model that is shown: which are chosen, folded or found.
+#[derive(Default)]
+pub struct Parts {
+    tree: Arc<Tree>,
+    /// The keys of the list are on the last one.
+    chosen: Vec<usize>,
+    /// Where a choice made with Shift starts from.
+    from: Option<usize>,
+    /// The piece under the last click in the view.
+    clicked: Option<usize>,
+    /// The key of the material that is chosen wherever it is: all its pieces are.
+    material: Option<String>,
+    folded: HashSet<usize>,
+    /// What is looked for, and what is found, the best first. None when nothing is looked for.
+    words: String,
+    found: Option<Vec<usize>>,
+    /// Made by the first search.
+    index: Option<Index>,
+}
+
+impl Parts {
+    /// Those of a model that takes the place of the one before. When it is the same one, read again,
+    /// what was chosen is found by its names.
+    pub fn show(&mut self, tree: Arc<Tree>, is_same: bool) {
+        let before = mem::take(self);
+        self.tree = tree;
+        if is_same {
+            let places = self.tree.places();
+            let now = |old: &usize| places.get(&before.tree.get(*old)?.target).copied();
+            let mut seen = HashSet::new();
+            let chosen = before.chosen.iter().filter_map(now);
+            self.chosen = chosen.filter(|part| seen.insert(*part)).collect();
+            self.from = before.from.as_ref().and_then(now);
+            self.clicked = before.clicked.as_ref().and_then(now);
+            self.folded = before.folded.iter().filter_map(now).collect();
+            if let Some(key) = before.material {
+                self.take_material(key);
+            }
+            self.search(&before.words);
+        } else if self.is_many() {
+            let parts = 0..self.tree.parts.len();
+            self.folded = parts.filter(|part| self.tree.is_branch(*part)).collect();
+        }
+    }
+
+    pub fn tree(&self) -> &Arc<Tree> {
+        &self.tree
+    }
+
+    /// Whether the list needs a search.
+    pub fn is_many(&self) -> bool {
+        self.tree.count() > MANY
+    }
+
+    pub fn chosen(&self) -> &[usize] {
+        &self.chosen
+    }
+
+    /// The one the keys of the list are on.
+    pub fn on(&self) -> Option<usize> {
+        self.chosen.last().copied()
+    }
+
+    /// All that is outlined.
+    pub fn pieces(&self) -> Vec<PieceKey> {
+        let mut seen = HashSet::new();
+        let pieces = self.chosen.iter().flat_map(|part| self.tree.pieces(*part));
+        pieces.filter(|piece| seen.insert(*piece)).collect()
+    }
+
+    /// The rows of the list: what is found, or else what is not folded.
+    pub fn rows(&self) -> Vec<usize> {
+        if let Some(found) = &self.found {
+            return found.clone();
+        }
+        let mut rows = Vec::new();
+        let mut at = 0;
+        while let Some(part) = self.tree.get(at) {
+            rows.push(at);
+            at = match self.folded.contains(&at) {
+                true => part.end,
+                false => at + 1,
+            };
+        }
+        rows
+    }
+
+    /// None for a row that does not fold.
+    pub fn unfolded(&self, part: usize) -> Option<bool> {
+        let is_branch = self.tree.is_branch(part);
+        is_branch.then(|| !self.folded.contains(&part))
+    }
+
+    pub fn fold(&mut self, part: usize, unfolds: bool) {
+        match unfolds {
+            true => self.folded.remove(&part),
+            false => self.folded.insert(part),
+        };
+    }
+
+    pub fn words(&self) -> &str {
+        &self.words
+    }
+
+    /// How many are found. None when nothing is looked for.
+    pub fn found(&self) -> Option<usize> {
+        self.found.as_ref().map(Vec::len)
+    }
+
+    pub fn search(&mut self, words: &str) {
+        self.words = words.to_owned();
+        self.found = Query::new(words).map(|query| {
+            let tree = &self.tree;
+            let index = self.index.get_or_insert_with(|| Index::new(tree.paths()));
+            // The whole model has no number there.
+            let found = index.numbers(&query).into_iter();
+            found.map(|number| number + 1).collect()
+        });
+    }
+
+    /// Chooses a row of the list.
+    pub fn choose(&mut self, part: usize, how: How) {
+        // The list may have been drawn for the model before.
+        if self.tree.get(part).is_none() {
+            return;
+        }
+        self.clicked = None;
+        self.material = None;
+        match how {
+            How::Alone => self.chosen = vec![part],
+            How::Also => match self.chosen.iter().position(|one| *one == part) {
+                Some(at) => {
+                    self.chosen.remove(at);
+                }
+                None => self.chosen.push(part),
+            },
+            How::UpTo => {
+                let rows = self.rows();
+                let at = |part: usize| rows.iter().position(|row| *row == part);
+                let Some(to) = at(part) else { return };
+                let from = self.from.and_then(at).unwrap_or(to);
+                self.chosen = rows[from.min(to)..=from.max(to)].to_vec();
+                if to < from {
+                    self.chosen.reverse();
+                }
+                self.from = rows.get(from).copied();
+                return;
+            }
+        }
+        self.from = self.on();
+    }
+
+    /// A click in the view, on a piece or beside the model. The first one takes the piece, the next
+    /// one on it what contains it, up to the whole model.
+    pub fn click(&mut self, piece: Option<PieceKey>, how: How) {
+        let Some(part) = piece.and_then(|piece| self.tree.at(piece)) else {
+            if how == How::Alone {
+                self.clear();
+            }
+            return;
+        };
+        if how != How::Alone {
+            self.choose(part, how);
+            return self.reveal();
+        }
+        let wider = match self.chosen[..] {
+            [one] if one == part => self.tree.holder(one),
+            [one] if self.clicked == Some(part) && self.tree.is_in(part, one) => {
+                self.tree.holder(one)
+            }
+            _ => None,
+        };
+        self.choose(wider.unwrap_or(part), How::Alone);
+        self.clicked = Some(part);
+        self.reveal();
+    }
+
+    /// What contains the one that is chosen.
+    pub fn holder(&self) -> Option<usize> {
+        match self.chosen[..] {
+            [one] => self.tree.holder(one),
+            _ => None,
+        }
+    }
+
+    /// Chooses it. A click at the same place then goes on from there.
+    pub fn widen(&mut self) {
+        if let Some(holder) = self.holder() {
+            let clicked = self.clicked;
+            self.choose(holder, How::Alone);
+            self.clicked = clicked;
+            self.reveal();
+        }
+    }
+
+    /// How many objects have the material of all that is chosen, when others do.
+    fn everywhere(&self) -> Option<usize> {
+        let pieces = self.pieces();
+        let material = pieces.first()?.material;
+        if pieces.iter().any(|piece| piece.material != material) {
+            return None;
+        }
+        let count = self.tree.of_material(material).count();
+        (count > pieces.len()).then_some(count)
+    }
+
+    /// Chooses the material of what is chosen, wherever it is.
+    pub fn choose_material(&mut self) {
+        if self.everywhere().is_none() {
+            return;
+        }
+        // They all have it.
+        let piece = self.pieces().first().copied();
+        let row = piece.and_then(|piece| self.tree.get(self.tree.at(piece)?));
+        if let Some(key) = row.and_then(Part::material).cloned() {
+            self.take_material(key);
+        }
+    }
+
+    fn take_material(&mut self, key: String) {
+        let rows = self.tree.parts.iter().enumerate();
+        let rows = rows.filter(|(_, part)| part.material() == Some(&key));
+        let mut rows: Vec<usize> = rows.map(|(at, _)| at).collect();
+        if rows.is_empty() {
+            return;
+        }
+        // The keys of the list stay where they are.
+        if let Some(at) = rows.iter().position(|row| Some(*row) == self.on()) {
+            let on = rows.remove(at);
+            rows.push(on);
+        }
+        self.chosen = rows;
+        self.from = self.on();
+        self.clicked = None;
+        self.material = Some(key);
+    }
+
+    /// Chooses what these pieces are, and unfolds what holds them: the row that is just them, else
+    /// their material when they are all of it, else each of them.
+    pub fn choose_pieces(&mut self, pieces: &[PieceKey]) {
+        let wanted: HashSet<PieceKey> = pieces.iter().copied().collect();
+        let is_it = |found: Vec<PieceKey>| {
+            let found: HashSet<PieceKey> = found.into_iter().collect();
+            found == wanted
+        };
+        let mut rows = 0..self.tree.parts.len();
+        let row = rows.find(|part| is_it(self.tree.pieces(*part).collect()));
+        if let Some(row) = row {
+            self.choose(row, How::Alone);
+        } else {
+            let material = pieces.first().and_then(|piece| {
+                let is_all = is_it(self.tree.of_material(piece.material).collect());
+                let row = self.tree.get(self.tree.at(*piece)?)?;
+                is_all.then(|| row.material().cloned())?
+            });
+            match material {
+                Some(key) => self.take_material(key),
+                None => {
+                    let rows = pieces.iter().filter_map(|piece| self.tree.at(*piece));
+                    self.chosen = rows.collect();
+                    self.from = self.on();
+                    self.clicked = None;
+                    self.material = None;
+                }
+            }
+        }
+        for part in &self.chosen {
+            for up in self.tree.above(*part) {
+                self.folded.remove(&up);
+            }
+        }
+        self.reveal();
+    }
+
+    /// What a change of what is chosen is said of. What is inside another one is not there.
+    pub fn targets(&self) -> Vec<Target> {
+        if let Some(key) = &self.material {
+            return vec![Target::Material(key.clone())];
+        }
+        let mut rows = self.chosen.clone();
+        rows.sort_unstable();
+        let mut end = 0;
+        let mut targets = Vec::new();
+        for (at, part) in rows
+            .iter()
+            .filter_map(|at| Some((*at, self.tree.get(*at)?)))
+        {
+            if at >= end {
+                end = part.end;
+                targets.push(part.target.clone());
+            }
+        }
+        targets
+    }
+
+    pub fn clear(&mut self) {
+        self.chosen.clear();
+        self.from = None;
+        self.clicked = None;
+        self.material = None;
+    }
+
+    /// The row of the last one chosen is in the list.
+    fn reveal(&mut self) {
+        let Some(on) = self.on() else { return };
+        if self.found.as_ref().is_some_and(|it| !it.contains(&on)) {
+            self.search("");
+        }
+        for up in self.tree.above(on) {
+            self.folded.remove(&up);
+        }
+    }
+
+    /// None when nothing is chosen.
+    pub fn said(&self) -> Option<Said> {
+        let on = self.on()?;
+        let part = self.tree.get(on)?;
+        let pieces = |count: usize| match count {
+            1 => "1 part".to_owned(),
+            many => format!("{many} parts"),
+        };
+        let objects = |count: usize| match count {
+            1 => "1 object".to_owned(),
+            many => format!("{many} objects"),
+        };
+        let name_of = |material| named(&self.tree.materials, material);
+        let everywhere = self.everywhere();
+        if self.material.is_some() {
+            return Some(Said {
+                name: name_of(part.piece?.material),
+                what: objects(self.chosen.len()).into(),
+                ..Said::default()
+            });
+        }
+        if self.chosen.len() > 1 {
+            return Some(Said {
+                name: format!("{} chosen", self.chosen.len()).into(),
+                what: pieces(self.pieces().len()).into(),
+                everywhere,
+                ..Said::default()
+            });
+        }
+        let above = self.tree.above(on).filter(|up| *up > 0).take(HOLDERS);
+        let mut above: Vec<&str> = above
+            .filter_map(|up| self.tree.get(up))
+            .map(|up| up.name.as_ref())
+            .collect();
+        above.reverse();
+        let what = match part.piece {
+            Some(PieceKey { material, .. }) => {
+                match everywhere {
+                    // Said apart.
+                    Some(_) => name_of(material).to_string(),
+                    None => format!("{} · 1 object", name_of(material)),
+                }
+            }
+            None => pieces(self.tree.pieces(on).count()),
+        };
+        let holder = self.holder().and_then(|up| match up {
+            0 => Some(WHOLE.into()),
+            up => self.tree.get(up).map(|up| up.name.clone()),
+        });
+        let (name, of) = match on {
+            0 => (WHOLE.into(), Some(part.name.clone())),
+            _ => (part.name.clone(), None),
+        };
+        Some(Said {
+            name,
+            of,
+            place: (!above.is_empty()).then(|| above.join(" / ").into()),
+            what: what.into(),
+            holder,
+            everywhere,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

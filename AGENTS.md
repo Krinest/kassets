@@ -34,8 +34,8 @@ there. CI builds and tests; the binary to try is downloaded from it.
 
 - `verify` is the check to read: green when everything that had to run is. Its summary gives the
   time of each job and the step that failed.
-- `tools/ci-scope.sh` decides what is built: nothing for documents, the core alone for
-  `crates/kassets-core/`, everything for any other path.
+- `tools/ci-scope.sh` decides what is built: nothing for documents, everything for any other path,
+  `crates/kassets-core/` included.
 - A merge that gives the very files its pull request tested is not tested again
   (`tools/ci-tested.sh`): merge the base in before the last run.
 - A title corrected after a red run: `gh run rerun <id> --failed`. A title changed after a green one
@@ -46,6 +46,10 @@ there. CI builds and tests; the binary to try is downloaded from it.
   gh workflow run try --ref <branch> -f action=test -f package=kassets-core -f test=<name>
   gh workflow run try --ref <branch> -f action=build -f package=kassets
   ```
+- What fails now and then runs again and again with `-f times=20`: tests, or scenes of the window
+  with `-f action=scene -f test=<scenes>`. A scene that fails leaves a picture `failed-…` and, there,
+  what the window and the compositor said of the mouse and the keyboard. A test that a signal kills
+  says where each of its threads was (`tools/crash.sh`).
 - A change to the reading of files is [fuzzed](docs/hostile-files.md) from its branch.
 
 No window is ever opened on the maintainer's screens by an agent.
@@ -85,7 +89,7 @@ No window is ever opened on the maintainer's screens by an agent.
   commit. Once the version is accepted, `next/X.Y` becomes `main` and is deleted.
 - Nobody commits or pushes to `main` or `next/X.Y` directly.
 - Commits and pull request titles: `<type>(<scope>): <subject>`, in lowercase, 72 characters at
-  most, no final period.
+  most, no final period. The ` (#123)` that the merge adds to a title counts.
 - Types: feat, fix, refactor, test, docs, chore, build, ci, perf.
 - Scopes: `core`, `import`, `render`, `cli`, `gui`, `repo`.
 - No `Co-Authored-By`, no mention of a tool.

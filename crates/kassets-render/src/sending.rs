@@ -85,11 +85,11 @@ impl<'a> Steps<'a> {
         Ok(())
     }
 
-    /// Fills a level of a texture whose pixels take four bytes.
+    /// Fills a level of a slice of a texture whose pixels take four bytes.
     pub fn level(
         &mut self,
         texture: &wgpu::Texture,
-        level: u32,
+        (slice, level): (u32, u32),
         (width, height): (u32, u32),
         bytes: &[u8],
     ) -> Result<(), Stop> {
@@ -111,7 +111,11 @@ impl<'a> Steps<'a> {
                 },
                 wgpu::TexelCopyTextureInfo {
                     mip_level: level,
-                    origin: wgpu::Origin3d { x: 0, y: top, z: 0 },
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: top,
+                        z: slice,
+                    },
                     ..texture.as_image_copy()
                 },
                 extent(width, rows as u32),

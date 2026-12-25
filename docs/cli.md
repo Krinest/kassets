@@ -4,9 +4,26 @@
 
 ```
 ka [<folder>]
-ka inspect <model> [--folder <path>] [--json]
-ka validate <model or folder> [--folder <path>] [--json]
-ka render <model> [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>]
+ka api [<name>] [--json | --luau]
+ka new <file.luau> [--json]
+ka inspect <model or script> [--folder <path>] [--json]
+ka validate <model, script or folder> [--folder <path>] [--trust] [--json]
+ka search <words>... [--folder <path>] [--json]
+ka categories [--folder <path>] [--json]
+ka categories move <model>... --to <category>
+ka categories rename <category> <new name>
+ka categories reset <category> | --all
+ka size [--folder <path>] [--json]
+ka size set <model or folder>... --factor <n> | --width | --depth | --height <length>
+ka size reset <model or folder>...
+ka views [--folder <path>] [--json]
+ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--direction <side or degrees>] [--replace]
+ka views rename <name or file> <new name>
+ka views delete <name or file>
+ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>] [--variant <name or file>] [--trial]
+ka export <script> [--to <file.glb>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
+ka export --all [--check | --trust] [--folder <path>] [--json]
+ka trust [<folder>] [--remove] [--json]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
 ka --version
 ```
@@ -38,6 +55,58 @@ Files are only read from one folder, the model included. It is the folder of the
 `--folder <path>` when its textures are elsewhere. A model that is not in the folder given is a
 wrong command. A model reached through a link counts where it really is.
 
+## A script
+
+`inspect`, `render` and `validate` also take a `.luau` file, [a script that makes a model](scripts.md), and
+`export` takes nothing else.
+
+- **A script that is named is run**: naming it is asking, for it and for those it requires. Nothing is
+  remembered. A script that was only found in a folder is run when [its project is trusted](#trust).
+- It reads files from the root of [its project](variants.md#the-root-of-the-project), found from its folder
+  up, or from `--folder`. The paths that a command says go from there. When Kassets keeps nothing around it, that is
+  the root of its Git repository, or its folder without one. `--folder` says another one, and the repository is then
+  not looked for.
+- It is in metres: a size [corrected](kassets-toml.md#scale) by the project does not apply to one.
+- An error says the script that is wrong, which may be one it requires, as it is found from the current
+  folder, and its line:
+
+```text
+error: chair.luau:78: there is no setting "widht": "width"?
+```
+
+## `api`
+
+Says the functions that a [script](scripts.md) makes a model with. No project is needed, and nothing is run.
+
+- `ka api` is one page, and enough to write a script from nothing: one that is whole, the units and the axes,
+  every function with what it takes, what a script cannot do, and the next commands.
+- `ka api <name>` is one function: what it takes with the units, the limits and what is used without it, the
+  mistakes that are easily made and what is said of them, and a script that uses it. **From its first line,
+  `--!strict`, to the end, that script is a file as it is.** The name is `box`, `ka.box` or `:move`. That of an
+  option finds its function when only one has it. Another name is a wrong command, which proposes the right one.
+- `--json` is for a program: [see below](#api-1). With a name, that function only.
+- `--luau` is a file of types for the tools that check Luau: [how to use it](scripts.md#in-an-editor).
+
+A limit so far that it only stops a mistake, such as 1,000 km, is in the JSON and not in the text.
+
+## `new`
+
+Writes a [script](scripts.md) to start from: the one that is whole on the page of [`ka api`](#api), a stool, to
+the byte. One line says what was written and how to see it:
+
+```text
+chair.luau: written. See it: ka render chair.luau
+```
+
+- `.luau` is added to a name without an ending. Another ending is a wrong command, which says the right name.
+- **Nothing is written over**: neither a file, also one that appears meanwhile, nor a link, wherever it leads.
+  That is a wrong command. The file is written whole or not at all.
+- A folder that does not exist is not made: the code is 3, as when the file cannot be written.
+- A name that Kassets would not follow is a wrong command: one that begins with a dot, that is not UTF-8, or
+  that holds a control character or a `\`.
+- Writing a script [trusts](#trust) nothing. When its project is not trusted, a second line says it, with the
+  command.
+
 ## `inspect`
 
 Says what a model (FBX, GLB or glTF) contains: its size, its triangles, its parts, its materials, its
@@ -50,25 +119,171 @@ than where the model says is it said; one held by the model goes by its name. `d
 when the materials of the model differ.
 A list stops after 40 rows and says how many more there are.
 
+When the project [corrects the size](kassets-toml.md#scale) of the model, the size is the corrected one,
+and the factor is said with the line of `kassets.toml` it comes from. The project is found from the opened
+folder up. So do `validate` and `render`.
+
+The [variants](variants.md) of the model are listed last, by name: the file of each, how many places it
+changes, how many parts it says that the model does not have any more, and whether a trial is
+[kept](changes.md#where-a-trial-is-kept) on it. Each of those parts is under it, with the part that may
+be it when one is likely. A model without a variant has no line. The project is found from the opened
+folder up. A file of variant that is not understood is a warning, whatever model it is for, and does not
+stop the rest.
+
+**A script** is run as it is written. Its settings come before the parts, under the titles of their groups: the
+value, what each takes, and its note. One that the script did not ask for is `not read`: without armrests,
+their height changes nothing. A variant also says how many settings it gives. A part that
+[the settings take away](scripts.md#a-part-that-sleeps) is not one that is gone.
+
+```text
+settings (10)
+  Seat
+    width        0.5 m    0.42 to 0.7 m
+    depth        0.476 m  0.4 to 0.56 m
+```
+
 ## `validate`
 
 Says whether a model, or every model of a folder, can be used: the errors (it cannot be shown) and
 the warnings of each.
 
 A folder given is the opened folder, and `--folder` goes with a model only. Its models are those
-found under it, sorted by path, the same as in the window. A linked folder is not followed, a hidden
+found under it, sorted by path, and the scripts that give one: those that call `ka.model`. A linked folder is not followed, a hidden
 one is not entered, and a link that leads out of the folder is left out.
 
 A model that fails never stops the others. In a folder, one that cannot be opened is an error of
 that model: the code is 1. The code is 3 when the path given cannot be read, a model given alone
 included, with the same error as `inspect`. A folder without a model is not an error: it is said,
-and the code is 0. A folder under the one given that cannot be read, or a folder too large or too
+and the code is 0. The size that is judged is the
+[corrected](kassets-toml.md#scale) one. When `kassets.toml` is not understood, it is said once on the error
+output, and each model is judged in the size its file says. A folder under the one given that cannot be read, or a folder too large or too
 deep, is said too, without changing the code.
+
+The [variants](variants.md) of the models that are checked are read too, and listed once for the whole
+folder. A part that a variant says and that the model does not have any more is a warning of the model,
+`part_gone`, with the name of the variant and, when one is likely, the part that may be it. It is what to
+run after a model was exported again. A variant whose model should be among those checked and is not
+there is said, and so is a file of variant that is not understood, whatever model it may be for: once
+each, and neither changes the code nor counts as a model. A model checked alone has its variants only.
+Trials are not looked at. In text, and on the error output, the warnings about the parts of a model and the
+files of variants stop after 40, with how many more there are.
+
+**A script** is run as it is written, then with the settings of each of its variants, then with each setting
+at its lowest and at its highest, each other choice and the other side of each switch, one at a time. What
+gives no model then is an error of the script, with the setting that breaks it:
+
+```text
+error: chair.luau
+  chair.luau:14: with width = 0.7: too wide
+```
+
+- A warning that only comes with one of them is said once, with the first that brings it.
+- Two parts of one name in one place are a warning, `same_name`: only their order tells them apart.
+- What a variant says of the settings and that the script does not take is one too, `setting_unmet`.
+- All these runs take a minute at most for each script, and are 10,000 at most. What was left out is a
+  warning, `not_tried`.
+- Only the fine detail is made.
+
+**The scripts of a folder are run when its project is [trusted](#trust)**, or with `--trust`, for that time and
+whatever the project is. Otherwise none is run: they are listed under `not run`, with the command that trusts
+the project, or why it cannot be, and the rest of the folder is judged as usual. They do not count as models and
+do not change the code.
 
 In text, a model that is right has no line. Those with errors come first, as they are found, then
 those with warnings, then the count of the three. A folder of game assets holds many files that are
 an animation without a mesh: they have one line together, with their number. They count as warnings,
 and `--json` lists each.
+
+## `search`
+
+Lists the models of a folder, the current one or `--folder <path>`, that have every word, in any
+order, in their name or in the folders they are in. No model is opened and nothing is written. The
+folder is listed as `validate` lists it, without the scripts.
+
+Accents and case do not matter. `ß`, `œ`, `ø` and the other Latin letters that hold no accent are
+typed as `ss`, `oe`, `o`, or as they are. What separates words in a name (a space, `_`, `-`, `.` and
+the other ASCII punctuation) does not have to be typed. A word of the command is split at spaces and
+`/`. Words mistyped are not found.
+
+The best come first: the whole name (with its extension or without), then its start, then the start
+of a word in it (after a separator, a capital or between letters and digits), then inside it, then
+the folders. With several words, the worst found counts first. Ties go by path.
+
+In text, the standard output holds one path a line, from the folder searched, and nothing else:
+`ka inspect "$(ka search chair | head -1)"` works in the current folder. A name is written as it is
+on disk; in a terminal its control characters are escaped. A name with a line break is left out of
+the text, with a warning.
+
+Finding nothing is not an error: it is said on the error output, and the code is 0. A search without
+a letter or a digit is a wrong command.
+
+## `categories`
+
+Lists the categories of the models of a folder, the current one or `--folder <path>`, with the number
+of models in each. The folder is listed as `validate` lists it, without the scripts, and no model is opened: an animation
+without a mesh counts too. How a category is named, and when two names are the same one, is in
+[`kassets-toml.md`](kassets-toml.md).
+
+The changes move no file. They are kept in `kassets.toml`, at the root of
+[the project](kassets-toml.md#from-any-folder-of-the-project): the folder, or one above it.
+
+| Command | |
+|---|---|
+| `move <model>... --to <category>` | Puts models in a category, a new one if there is none of that name. The models are given as files, as for `inspect`. One put back in the category of its folder follows it again |
+| `rename <category> <new name>` | Renames a category: its folders are called so, and what is added to them follows. A name already taken merges the two, under the name of the one that was there |
+| `reset <category>` | Takes back what was changed about it: what was put in it leaves, and the folders of that name have it again |
+| `reset --all` | Takes back every change made to what the folder holds |
+
+A change says how many models it concerns and the file written. Nothing is asked: all of it can be
+taken back. When nothing had to change, it says so and the code is 0. A category that does not
+exist, or a model that is not in the folder, is a wrong command.
+
+## `size`
+
+Corrects the size of the models whose files say a wrong unit: a table of one metre that measures one
+centimetre. No model is written. What is kept, in `kassets.toml`, and which line wins, is in
+[`kassets-toml.md`](kassets-toml.md#scale). Alone, it lists the corrections of the project.
+
+| Command | |
+|---|---|
+| `set <model or folder>... --factor <n>` | They are so many times larger than their files say: `100`, `0.01`. For a folder, all that it holds |
+| `set <model>... --height <length>` | The real length of a side gives the factor. `--width` and `--depth` too, one of the three. With several models, each has that length, and its own factor. A folder has none |
+| `reset <model or folder>...` | Takes back their own correction. The one of a folder above then counts, and is said. What is not there any more can be given too |
+
+A factor is always from what the file says, never from the size already corrected: the same command twice
+changes nothing. A length has its unit: `77cm`, `1.2m` or `770mm`. The factor it gives has only the digits
+it needs to be right to a hundred thousandth.
+
+The project is the one that the models are in, [from their folder up](kassets-toml.md#from-any-folder-of-the-project),
+or else the current folder. `--folder` says another one. Those of two projects are not changed in one
+command.
+
+A [script](scripts.md) says its own size, in metres, and no factor applies to it, even through its folder.
+`set` on one is refused, with the kind `a_script` and code 2, and nothing is written. `set` on a folder
+corrects its files and says which scripts are left. A line that names a script, written by an earlier
+version or by hand, is kept until `reset` takes it back.
+
+A model is read before it is written about, and its new size is said. A factor that makes no sense is a
+wrong command: 0 or below, not a number, out of the limits, or one that leaves the model without a size. If
+one of those given is wrong, nothing is written.
+
+## `views`
+
+Lists the [views](views.md) of the project, by name: the file of each, and its numbers. A view is where
+someone looks at any model from, and `ka render --view` takes it.
+
+| Command | |
+|---|---|
+| `keep <name>` | Keeps one, with `--eye-height`, `--distance`, `--fov` and `--direction` as [`render`](#render) takes them. Those that are not given are the ones of `eye-level`. A name that is there already is refused: `--replace` gives that view these numbers, and its file stays |
+| `rename <name or file> <new name>` | The file keeps its own name. A name that is there already is refused |
+| `delete <name or file>` | Removes the file. What it said is told, so that it can be kept again |
+
+A view is given [as to `render`](#a-view-of-the-project). The project is the one of the current folder, or of
+`--folder`, [from it up](variants.md#the-root-of-the-project).
+
+A name that `--view` always has, such as `front`, is a wrong command, and so is a number out of the limits.
+A file that is not understood is a warning, with its line, and does not stop the rest. It is never written
+over.
 
 ## `render`
 
@@ -81,9 +296,14 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--force` | Replace a file that exists. Without it, it is refused |
 | `--folder <path>` | As for `inspect` |
 | `--size WxH` | In pixels, such as `1920x1080`. Each side from 1 to 8192 |
-| `--view <name>` | `three-quarters` (default), `front`, `back`, `left`, `right`, `top`: the whole model from that side. `eye-level`: from the eyes of someone |
+| `--view <name or file>` | `three-quarters` (default), `front`, `back`, `left`, `right`, `top`: the whole model from that side. `eye-level`: from the eyes of someone. Or [a view of the project](#a-view-of-the-project) |
 | `--eye-height <m>`, `--distance <m>`, `--fov <degrees>` | With `--view eye-level`: the eyes above the ground (1.6), the model that far on the ground (3), the field of view from bottom to top (60) |
+| `--direction <side or degrees>` | With `--view eye-level`: the side the eyes are on, `three-quarters` (default), `front`, `right`, `back`, `left`, or degrees around the model: 0 in front, 90 on the side of its +X |
 | `--camera <json or file>` | The exact camera, instead of `--view`: the `camera` object that `--json` gives, or a file that holds it |
+| `--set <name>=<value>` | With a script, the value of a setting: [see below](#the-settings-of-a-script) |
+| `--detail fine\|light` | With a script, how round is what is round. `fine` without it |
+| `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
+| `--trial` | With the changes tried on the model in the window, or on the variant with `--variant`, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
 | `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close |
 | `--grid` | Lines on the ground every 10 cm |
@@ -96,8 +316,123 @@ never written over, even with `--force`.
 The largest picture is 8192 x 8192. A graphics device may refuse less, or have no memory left for
 it: both are said.
 
-The eyes of `eye-level` are turned as `three-quarters`. The `camera` of `--json`, given back to `--camera` with
+The `camera` of `--json`, given back to `--camera` with
 the same other options, gives the same bytes on the same adapter.
+
+### A view of the project
+
+`--view` also takes a [view](views.md) that the project keeps. The project is found from the opened folder up,
+and the picture is the one that `--view eye-level` gives with its numbers. In this order:
+
+- **The names of the table above always win**, whatever their case, their accents and what separates their
+  words.
+- **What ends with `.toml` and is a file of one** is that file.
+- Otherwise it is compared with the names, as they are written, and with the files without their `.toml`.
+
+When it is two views, the command is wrong, and the message gives their files. When it is none, the message
+says the names that are always there and some of those of the project.
+
+`--eye-height`, `--distance`, `--fov` and `--direction` do not go with a view of the project: a picture that
+says it is from a view is from that view.
+
+### The settings of a script
+
+`--set` gives one of the settings that `ka inspect` lists, and is given once for each:
+
+```text
+ka render chair.luau --set base=legs --set width=0.62
+```
+
+- A number is written with a point, in metres or in degrees: `0.62`. A switch is `true` or `false`, and
+  a choice is its word, also one that looks like a number.
+- A name or a value that the script does not take is a wrong command, and so is a setting that is given twice.
+  The message says the limits.
+- It comes over what `--variant` or `--trial` says of the same setting. What these say and that the script does not
+  take is a warning: [the nearest it takes](scripts.md#the-settings-in-a-file) is drawn.
+
+The textures of the materials of a script are never written over, whether a shape wears them or not.
+
+### A variant
+
+`--variant` draws the model as the window shows the variant: the same textures, tints and layers. It takes
+a name or a file, and only a variant of this model:
+
+- **What ends with `.toml` and is a file of one** is that file, and nothing else.
+- Otherwise it is compared with the names, and with the files without their `.toml`. A name is taken as
+  it is written: spaces around it do not count, and `é` is the same however it is stored.
+
+When it is two variants, two of one name or a name that is the file of another, the command is wrong:
+the message gives `--variant <file>.toml` for each, to be copied. When it is none, the message says some
+of those that the model has.
+
+A part that a variant says and that the model does not have any more is a finding of the drawing,
+`part_gone`, with the part that may be it when one is likely. The picture is made all the same.
+
+With `--trial`, what is drawn is the trial of this variant, and never the one of the model. Without one,
+the variant is drawn and a warning says it. So does one when the variant was changed by something else
+since the trial began.
+
+## `export`
+
+Runs a script and writes its model in a GLB, the pictures inside, with [a record of what it was made
+from](scripts.md#an-export-and-what-it-was-made-from) in `kassets/exports/`.
+
+```text
+$ ka export furniture/chair.luau --variant "Meeting room"
+furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d1c.toml says it
+```
+
+| Option | |
+|---|---|
+| `--to <file.glb>` | The file to write, in a folder that is there. Without it, beside the script: its name, the one of the variant, and `light` |
+| `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script) |
+
+- A file is replaced only when it is the export of the same script and of the same variant, as it was written.
+  Any other is left, and the command is wrong: there is no option to force it. With other settings than the
+  export that is there, the file is to be named with `--to`.
+- An export whose file was moved in the project is written where it is now, unless `--to` says another place.
+- Out of the project, there is no record, and a warning says it. A file that Kassets did not write is left there too.
+- The first export of a repository makes `kassets/exports/` at its root, wherever the script is. `--folder` puts it
+  in another folder, which is then a project of its own.
+- Only GLB is written: `--to chair.fbx` is a wrong command, as FBX comes with 0.5. So is a model that is already a
+  file.
+- What the changes hold and a GLB does not, as the layers, is a warning. A part that the variant says and that the
+  model does not have any more is one too.
+
+**`--all` writes again the exports of the project that are out of date**, each with its variant, its settings and
+its detail. The project is the one that `--folder`, or the current folder, is in.
+
+- The scripts are run when the project is [trusted](#trust), or with `--trust` for that time. Otherwise nothing is
+  run and nothing is written: it is said, and the code is 1.
+- One that cannot be made does not stop the others, and keeps its file.
+- The record of one that was moved follows it. One that is nowhere is said, and not made again: `ka export` on its
+  script does it, or its record is to be removed.
+
+**`--check` only says them**: no script is run, trusted or not, and nothing is written.
+
+```text
+$ ka export --all --check
+out of date: furniture/chair.glb
+
+3 exports: 2 up to date, 1 out of date
+```
+
+The code is 1 when one is out of date, for a CI to use it. It is 3, whatever the others are, when one is to be looked
+at by somebody: its script or its variant is not there any more, its file is not there or was changed by something
+else, or a record is not understood. One that was only moved is right.
+
+## `trust`
+
+Lets the scripts of a project run from now on, in the commands on a folder and in the window. The project is
+the one that `<folder>`, or the current one, is in: [its root](variants.md#the-root-of-the-project), which is said.
+In a repository, it is the whole repository, unless a folder of it keeps something of Kassets.
+What comes later in it runs too, by `git pull` for instance: see [when a script runs](scripts.md#when-it-runs).
+
+`--remove` takes it back. The folder may be gone from the disk.
+
+Only the state folder of the user is written, never the project. What is already so is said, with the code 0.
+[Some projects are never remembered](scripts.md#the-list-of-the-trusted-projects), as the home folder: the message says
+why, and the code is 2. When the list itself cannot be used, it is 3.
 
 ## `update`
 
@@ -124,7 +459,7 @@ in a folder that cannot be written, is not replaced.
 | Code | Meaning |
 |---|---|
 | 0 | Done. Warnings do not change it. For `update`, also a channel without a version, and an answer of no |
-| 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder |
+| 1 | The model has errors, or one of the models of a folder: it cannot be shown. Damaged, of a kind that is not read, too large, or its geometry is outside the folder. For a script: it is not Luau, it fails, it names a file that is not there, or it takes more time or memory than [allowed](closed-scripts.md#what-bounds-it). For `validate`, also when one of its settings breaks it. For `export --all`, an export is out of date once the command ends |
 | 2 | The command is wrong |
 | 3 | A file cannot be read: it is missing or cannot be opened, or Git LFS did not download it. The model or a file it is made of. Or a file cannot be written |
 | 4 | `render`: no picture can be drawn. Vulkan finds no driver, not the one asked for, or the device fails. Without a command: no window can open |
@@ -143,6 +478,8 @@ memory](hostile-files.md).
 Errors go to the error output, one line: `error: file: place: message`. Under `--json`, warnings are
 also written there. In a text for a terminal, the control characters of a name are escaped. A closed
 pipe is not an error.
+
+An error of a script has its line after the file, as editors take it: `error: chair.luau:78: message`.
 
 ## JSON
 
@@ -163,10 +500,50 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `render`: `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views`: the same two, about the file of a view (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
+| `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
 | `message` | A sentence |
+
+### `new`
+
+```json
+{ "version": 1, "error": null, "file": "chair.luau", "project": "/projects/furniture", "trusted": false }
+```
+
+`file` is the name as given, with its ending. `project` is the [root](variants.md#the-root-of-the-project) of its
+project, `trusted` whether the commands on a folder run its scripts.
+
+### `api`
+
+| Field | |
+|---|---|
+| `functions_version` | What a script writes as `version` |
+| `functions` | One for each, or the one that was named |
+| `functions[].name`, `called`, `written` | `box`, `ka.box` and `ka.box(width, height, depth, { round? })`, where `?` marks what may be left out |
+| `functions[].on` | What it is called on: `shape`, `part`, `model`. Empty for those of `ka` |
+| `functions[].group` | `model`, `settings`, `parts`, `materials`, `shapes` or `things` (what is done with a shape or a part) |
+| `functions[].says` | A sentence |
+| `functions[].takes` | What it takes, in this order |
+| `functions[].options` | What it takes after that by name, in a table between `{ }` |
+| `functions[].gives` | `model`, `setting`, `part`, `material`, `shape`, `points` (a list of `{ x, y, z }`) or `same` (a shape for a shape, a part for a part) |
+| `functions[].errors` | Mistakes that are easily made: `writes`, and the `message` that is said of it. Not all of them |
+| `functions[].example` | The text of a whole script that uses it |
+
+Each of `takes` and of `options` has:
+
+| Field | |
+|---|---|
+| `name`, `says` | Its name, and a sentence |
+| `kind` | `number`, `numbers` (one, or a list of them), `whole`, `switch` (`true` or `false`), `word` (one of `words`), `name` (of a part or of a material), `key` (of a setting), `text`, `colour` (`"#8a5a3c"`), `way` (`{ x, y, z }`), `points`, `rings` (a list of lists of points), `things` (a list of shapes and of parts), `settings`, `words` (a list of them), `textures` (paths, by the names in `words`), `material`, `function`, or `values` (those of settings, by their names) |
+| `needed` | `false` when it may be left out |
+| `unit` | `m`, `degrees` or `null` |
+| `min`, `max` | The limits of a `number`, of each of the `numbers`, or of a `whole`. `null` for the others |
+| `words` | Those of a `word`, or the names in `textures`. `null` for the others |
+| `point` | How each point of `points` and of `rings` is written, or `null` |
+| `default` | The number that is used when it is left out, or `null` |
+| `without` | What is used when it is left out and is not one number, in a few words, or `null` |
 
 ### `inspect`
 
@@ -176,7 +553,9 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | Field | |
 |---|---|
 | `model` | The model, from the opened folder |
-| `size_m` | `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
+| `correction` | What corrected the size: `factor`, and `place`, the line of `kassets.toml` it comes from. `null` when nothing did |
+| `settings` | Those of a script, in its order: see below. `null` for a file |
+| `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown |
 | `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `materials` (keys) |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
@@ -186,19 +565,100 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 
 `inspect` and `validate` also say, as findings: `no_uvs` (a material has a picture, and a surface no
 texture coordinates to put it with), `too_small` (the longest side is under 1 cm), `too_big` (over
-1 km), `animation_only` (the file holds an animation and no mesh) and `nothing_shown` (no triangle,
-for another reason).
+1 km), `not_corrected` (the size is the one the file says: `kassets.toml` is not understood, or its factor
+is too large for the model), `animation_only` (the file holds an animation and no mesh) and
+`nothing_shown` (no triangle, for another reason).
+
+`inspect` also has:
+
+| Field | |
+|---|---|
+| `settings[].name` | As `--set` takes it |
+| `settings[].kind` | `length`, `angle`, `number`, `whole`, `switch` or `choice` |
+| `settings[].value` | As the script is written: a number, `true` or `false`, or a word |
+| `settings[].min`, `max` | The limits, or `null`: a `whole` may have none, a `switch` and a `choice` never do |
+| `settings[].unit` | `m`, `degrees` or `null` |
+| `settings[].choices` | The words of a `choice`, or `null` |
+| `settings[].group`, `note` | The title it is under and its sentence, or `null` |
+| `settings[].is_read` | `false` when the script did not ask for it: it changes nothing for now |
+| `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost` and `has_trial`. Empty without any |
+| `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
+| `unread_variants` | The files of variants that are not understood, for any model: `file` (from the root of the project) and `message` |
 
 ### `validate`
 
 | Field | |
 |---|---|
-| `models` | By path: `model` (from the opened folder), `error` (as the `error` above, or `null`), `findings` (as for `inspect`, empty with an error) |
+| `models` | By path: `model` (from the opened folder), `error` (as the `error` above, or `null`), `findings` (as for `inspect`, empty with an error), `tried` and `broken` |
+| `models[].tried` | How many times a script was run beside the first. `null` for a file, and with an error |
+| `models[].broken` | What gives no model: `setting` and `value`, or `variant` (its name) for all the settings of one, the others being `null`, and `error` (as the `error` above). Empty for a file |
 | `counts` | `models`, then `errors`, `warnings` and `right`: each model counts once, under the worst it has |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
+| `not_corrected` | Why the sizes corrected by the project are not known, or `null`: every model is then judged as its file says. No model has a finding for it |
+| `unread_variants` | As for `inspect`: `file` (from the root of the project) and `message` |
+| `variants_without_model` | The variants whose model is missing from what was checked: `name`, `file` (from the root of the project) and `model` (from the opened folder) |
+| `scripts_not_run` | `null`, or the scripts of a project that is not trusted: `scripts` (from the opened folder), `project` (its root, a whole path) and `why` (it cannot be, or `null` when nobody said that it is) |
+
+The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
+message names the variant, and `place` is the part. Those of a script also include `same_name`, `setting_unmet`
+and `not_tried`: [see above](#validate).
 
 With a model that has errors, the `error` of the document is still `null`: the command did what was
 asked.
+
+### `search`
+
+| Field | |
+|---|---|
+| `models` | The paths found, from the folder searched, the best first |
+| `complete` | `false` when a folder could not be looked into: the error output says which |
+
+### `categories`
+
+| Field | |
+|---|---|
+| `categories` | By name: `name`, `models` (paths from the folder, sorted) |
+| `complete` | `false` when a folder could not be looked into: the error output says which |
+
+After a change, they are what they became, with:
+
+| Field | |
+|---|---|
+| `action` | `written`, `removed` (the file had nothing left to keep) or `unchanged` |
+| `file` | `kassets.toml`, by the folder given, or its whole path when it is above that folder |
+| `changed` | The models whose category is another, or has another name |
+
+### `size`
+
+| Field | |
+|---|---|
+| `corrections` | As they are written, by place: `factor`, `place` (from the root of the project, with `/` at the end of a folder) |
+| `file` | `kassets.toml`, by the folder given, or its whole path when it is not in that folder. It may not be there |
+
+After a change, they are what they became, with:
+
+| Field | |
+|---|---|
+| `action` | `written`, `removed` (the file had nothing left to keep) or `unchanged` |
+| `changed` | The places whose own factor is another one, or is gone |
+| `left` | The scripts of the folders given to `set`, by place: no factor applies to them. Empty after `reset` |
+
+### `views`
+
+| Field | |
+|---|---|
+| `folder` | `kassets/views`, by the folder given, or its whole path when it is not in that folder. It may not be there |
+| `views` | By name: `name`, `file` (as `--view` takes it), `height` and `distance` (metres), `fov` and `direction` (degrees), as they are [in the file](views.md) |
+| `unread` | The files that are not understood: `file` (said as `folder` is) and `message` |
+| `complete` | `false` when there are too many files: some were not looked at |
+
+After a change, they are what they became, with:
+
+| Field | |
+|---|---|
+| `action` | `written`, `removed` or `unchanged` |
+| `file` | The file of the view, said as `folder` is |
+| `view` | The view, as in `views`. After `delete`, what it was |
 
 ### `render`
 
@@ -207,9 +667,49 @@ asked.
 | `file` | The file written, as it was given, or the name chosen |
 | `width`, `height` | In pixels |
 | `camera` | The camera used: `target` (x, y and z in metres), `yaw` and `pitch` (degrees; yaw 0 is in front, 90 on the side of +X), `distance` (metres), `field_of_view` (degrees, from bottom to top) |
+| `view` | The view of the project that was asked for: `name` and `file`. `null` for the names that are always there |
+| `variant` | The one that was drawn: `name` and `file`. `null` without `--variant` |
 | `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
 | `findings` | Those of the model, as for `inspect` |
-| `drawing_findings` | What could not be drawn as the model says, in the same form |
+| `drawing_findings` | What could not be drawn as the model says, in the same form. `part_gone`: the variant says a part that the model does not have |
+
+### `export`
+
+| Field | |
+|---|---|
+| `file` | The file, from the root of the project. A whole path when it is out of it |
+| `record` | Its record, from the root of the project. `null` when the file is out of it |
+| `project` | The root of the project, a whole path |
+| `variant` | The one that was put on: `name` and `file`. `null` without `--variant` |
+| `written` | `false` when the file and its record were the same already |
+| `findings` | Those of the model, as for `inspect` |
+| `lost` | What the file does not hold as the model does: sentences |
+
+With `--all`:
+
+| Field | |
+|---|---|
+| `project` | The same |
+| `exports` | By file, as they are once the command ends: see below |
+| `counts` | `exports`, then `up_to_date`, `out_of_date` and `unknown`, and `written`: those written now |
+| `unread_records` | The records that are not understood: `file` (from the root of the project) and `message` |
+| `complete` | `false` when a record was not read |
+| `scripts_not_run` | `null`, or the scripts of a project that is not trusted: `scripts` (from its root) and `why` (it cannot be, or `null` when nobody said that it is) |
+| `exports[].file`, `record`, `script` | From the root of the project. `file` is where it is now |
+| `exports[].variant` | The file of its variant, or `null` |
+| `exports[].state` | `up_to_date`, `out_of_date`, or `unknown` when what it was made from is not there |
+| `exports[].written` | Whether it was written now |
+| `exports[].moved_from` | Where it was before somebody moved it, or `null` |
+| `exports[].problem` | What is to be looked at, a sentence, or `null` |
+| `exports[].error` | Why it could not be written again, as the `error` above, or `null` |
+
+### `trust`
+
+| Field | |
+|---|---|
+| `action` | `trusted`, `removed` or `unchanged` |
+| `projects` | The roots of the projects it is about, whole paths. Empty when there was nothing to take back |
+| `file` | The list of the user |
 
 ### `update`
 

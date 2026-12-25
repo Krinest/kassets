@@ -4,37 +4,53 @@
 mod bar;
 mod beat;
 mod card;
+mod choice;
 mod controls;
+mod exporting;
+mod item;
 mod library;
-mod list;
+mod parts;
+mod pictures;
 mod pose;
 mod rows;
 mod said;
+mod settings;
 mod shared;
 mod sizes;
 mod tabs;
 #[cfg(test)]
 mod tests;
+mod trials;
+mod variants;
 mod view;
+mod widths;
 
 use std::cell::RefCell;
 use std::env;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_design_system::Identity;
 use gpui_design_system::omarchy::Omarchy;
+use gpui_kit::base::Theme;
 use gpui_kit::{
-    App, AppContext, AsyncApp, GraphicalEnvironment, TitlebarOptions, WindowBounds, WindowOptions,
-    WindowingRequest, px, size,
+    App, AppContext, AsyncApp, GraphicalEnvironment, TitlebarOptions, WindowOptions,
+    WindowingRequest,
 };
+use kassets_core::state::WindowState;
+use kassets_core::trust::Trust;
 use kassets_core::{Limits, state};
-use kassets_render::Loader;
+use kassets_render::thumbnails::Cache;
+use kassets_render::{Loader, Scripts, Thumbnails};
 
 use crate::output::{Code, Failure, message_line};
 use bar::Assets;
 use library::Library;
+use library::back::{self, Keeper};
+use pictures::Pictures;
 use view::ModelView;
 
 /// The bytes that the models seen may take, for each to come back at once.
@@ -60,6 +76,8 @@ pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
         env::var_os("HOME").as_deref(),
     );
     let folder = folder.or_else(|| last_folder(state.as_deref()?));
+    let keeper = state.map(|state| Arc::new(Keeper::new(state)));
+    let kept = keeper.clone();
     let failure = Rc::new(RefCell::new(None));
     let failed = failure.clone();
     gpui_kit::application()
@@ -68,13 +86,17 @@ pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
         .with_windowing(WindowingRequest::Headless)
         .run(move |cx| {
             cx.spawn(async move |cx| {
-                if let Err(message) = open(screen, folder, state, cx).await {
+                if let Err(message) = open(screen, folder, keeper, cx).await {
                     *failed.borrow_mut() = Some(no_window(message));
                     cx.update(|cx| cx.quit());
                 }
             })
             .detach();
         });
+    // What the window left as it closed.
+    if let Some(kept) = kept {
+        kept.end();
+    }
     match failure.take() {
         Some(failure) => Err(failure),
         None => Ok(Code::Done),
@@ -109,27 +131,42 @@ fn last_folder(state: &Path) -> Option<PathBuf> {
 async fn open(
     screen: GraphicalEnvironment,
     folder: Option<PathBuf>,
-    state: Option<PathBuf>,
+    keeper: Option<Arc<Keeper>>,
     cx: &mut AsyncApp,
 ) -> Result<(), String> {
     let connected = cx.update(|cx| cx.request_windowing(WindowingRequest::Windowed(screen)));
     connected
         .await
         .map_err(|error| format!("the screen does not answer: {error:#}"))?;
-    // One word waiting is enough: the last answer is the only one that is given.
+    // One word waiting is enough: all that is there is taken at once.
     let (tell, answers) = async_channel::bounded(1);
     let wake = move || {
         let _ = tell.try_send(());
     };
-    let loader = Loader::new(Limits::default(), SEEN, wake)
+    let changed = wake.clone();
+    let scripts = Scripts::new(Trust::of(
+        env::var_os("XDG_STATE_HOME").as_deref(),
+        env::var_os("HOME").as_deref(),
+    ));
+    let loader = Loader::with_scripts(Limits::default(), SEEN, scripts.clone(), wake.clone())
         .map_err(|error| format!("models cannot be read in the background: {error}"))?;
+    let [models, textures] =
+        [Of::Models(scripts), Of::Textures].map(|of| pictures(of, wake.clone()));
+    let kept = keeper.as_deref().map(Keeper::window).unwrap_or_default();
     let window = cx.update(|cx| {
         let identity = Identity::new("Kassets").desktop(Omarchy::from_system());
         gpui_design_system::init(identity, cx);
-        gpui_kit::open_window(options(cx), cx, |_, cx| {
-            let view = cx.new(|cx| ModelView::new(Box::new(shared::current), cx));
+        rest_the_caret(cx);
+        gpui_kit::open_window(options(kept, cx), cx, move |window, cx| {
+            let view = cx.new(|cx| {
+                let mut view = ModelView::new(Box::new(shared::current), window, cx);
+                view.read_with(Arc::new(wake), textures);
+                view.want_panel(kept.has_panel);
+                view
+            });
             cx.new(|cx| {
-                let mut library = Library::new(view, loader, state, cx);
+                let mut library = Library::new(view, loader, models, keeper, window, cx);
+                library.watch(changed);
                 if let Some(folder) = folder {
                     library.open(folder, cx);
                 }
@@ -145,9 +182,7 @@ async fn open(
         library.update(cx, |_, cx| {
             cx.spawn(async move |library, cx| {
                 // Until the window is closed.
-                while answers.recv().await.is_ok() && library.update(cx, Library::answered).is_ok()
-                {
-                }
+                while answers.recv().await.is_ok() && library.update(cx, Library::woken).is_ok() {}
             })
             .detach();
         });
@@ -155,13 +190,43 @@ async fn open(
     Ok(())
 }
 
-fn options(cx: &App) -> WindowOptions {
+/// What small pictures are of.
+enum Of {
+    /// Of files, and of scripts.
+    Models(Scripts),
+    Textures,
+}
+
+/// The window opens without them when they cannot be made.
+fn pictures(of: Of, wake: impl Fn() + Send + Sync + 'static) -> Option<Pictures> {
+    let cache = Cache::folder(
+        env::var_os("XDG_CACHE_HOME").as_deref(),
+        env::var_os("HOME").as_deref(),
+    );
+    let thumbnails = match of {
+        Of::Models(scripts) => Thumbnails::with_scripts(cache, Limits::default(), scripts, wake),
+        Of::Textures => Thumbnails::of_textures(cache, Limits::default(), wake),
+    };
+    match thumbnails {
+        Ok(thumbnails) => Some(Pictures::new(thumbnails, Box::new(shared::current))),
+        Err(error) => {
+            let what = format!("the pictures of a list cannot be made: {error}");
+            message_line("warning", None, None, &what);
+            None
+        }
+    }
+}
+
+/// The caret stops blinking, still seen, a while after what is typed: a window that is left with the
+/// keyboard in a text draws nothing more.
+fn rest_the_caret(cx: &mut App) {
+    let blink = &mut Theme::global_mut(cx).cursor_blink;
+    *blink = blink.with_idle_timeout(Duration::from_secs(5));
+}
+
+fn options(size: WindowState, cx: &App) -> WindowOptions {
     WindowOptions {
-        window_bounds: Some(WindowBounds::centered(
-            None,
-            size(px(1280.0), px(800.0)),
-            cx,
-        )),
+        window_bounds: Some(back::bounds(size, cx)),
         titlebar: Some(TitlebarOptions {
             title: Some("Kassets".into()),
             ..TitlebarOptions::default()

@@ -13,19 +13,26 @@ for set in "$@"; do
     build) packages+=(pkg-config libfontconfig-dev libfreetype-dev libxkbcommon-dev
       libxkbcommon-x11-dev libxcb1-dev) ;;
     run) packages+=(libfontconfig1 libfreetype6 libxkbcommon0 libxkbcommon-x11-0 libxcb1
-      libwayland-client0 libvulkan1 fonts-dejavu-core) ;;
+      libwayland-client0 libvulkan1 libstdc++6 fonts-dejavu-core) ;;
     driver) packages+=(mesa-vulkan-drivers libvulkan1); driver=1 ;;
     smoke) packages+=(sway grim wtype) ;;
     *) echo "usage: packages.sh build|run|driver|smoke..." >&2; exit 2 ;;
   esac
 done
 
-# The package servers do not always answer, so it is tried again.
+install=(apt-get install -y -qq --no-install-recommends)
+
+# The package servers do not always answer, or give a few bytes at a time, so it is tried again, and
+# waited for longer each time. What was downloaded is kept, and nothing is cut once the packages are being
+# put in place.
 for attempt in 1 2 3; do
-  if sudo apt-get update -qq \
-    && sudo apt-get install -y -qq --no-install-recommends "${packages[@]}" >/dev/null; then
+  if sudo timeout $((attempt * 120)) apt-get update -qq \
+    && sudo timeout $((attempt * 180)) "${install[@]}" --download-only "${packages[@]}" >/dev/null \
+    && sudo "${install[@]}" "${packages[@]}" >/dev/null; then
     [ -n "$driver" ] || exit 0
     dpkg-query -W mesa-vulkan-drivers
+    # Its speed is that of the processor, which is not the same from a run to the next.
+    grep -m1 'model name' /proc/cpuinfo
     # The width it takes from the processor changes the picture: the driver of Ubuntu 22.04 draws
     # black stripes over textures with 128.
     [ -z "${GITHUB_ENV:-}" ] || echo LP_NATIVE_VECTOR_WIDTH=256 >>"$GITHUB_ENV"

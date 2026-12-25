@@ -1,15 +1,44 @@
-//! What the window finds again at the next start: one TOML file in the state folder of the user.
-//! What the file holds that is not known here is kept as it is.
+//! What the window finds again at the next start: TOML files in the state folder of the user, one for
+//! the window and one for each folder. What they hold that is not known here is kept as it is. One
+//! that is not TOML is set aside, and is an error only once.
+
+mod folders;
 
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use toml_edit::value;
+use toml_edit::{Item, value};
 
+pub use self::folders::{Aim, Eyes, FolderState, Look, Tab, folder, keep_favourites, keep_folder};
+use self::folders::{decimal, is, number, put};
 use crate::own_file;
 
 const LAST_FOLDER: &str = "last_folder";
+const WINDOW: &str = "window";
+
+/// The size of the window, whether it takes the whole screen, and whether its panel is there. Its
+/// place is not known: the desktop chooses it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowState {
+    /// When it does not take the whole screen.
+    pub width: f32,
+    pub height: f32,
+    pub is_maximized: bool,
+    /// The panel at the right was not closed by hand.
+    pub has_panel: bool,
+}
+
+impl Default for WindowState {
+    fn default() -> Self {
+        Self {
+            width: 1280.0,
+            height: 800.0,
+            is_maximized: false,
+            has_panel: true,
+        }
+    }
+}
 
 /// Where the file is, from `XDG_STATE_HOME` and `HOME`.
 pub fn path(state_home: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
@@ -18,24 +47,52 @@ pub fn path(state_home: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf>
 
 /// The folder opened last, which may be gone.
 pub fn last_folder(state: &Path) -> io::Result<Option<PathBuf>> {
-    let document = own_file::read(state)?;
+    let document = own_file::read_or_set_aside(state)?;
     let last = document.get(LAST_FOLDER).and_then(|item| item.as_str());
     Ok(last.map(PathBuf::from))
 }
 
-/// The file is read again first: another window may have written in it. One that is not understood
-/// is left as it is, and is an error. A path that is not UTF-8 has no place in TOML: the folder
-/// before it stays the last one.
+/// The file is read again first: another window may have written in it. A path that is not UTF-8 has
+/// no place in TOML: the folder before it stays the last one.
 pub fn keep_last_folder(state: &Path, folder: &Path) -> io::Result<()> {
     let Some(folder) = folder.to_str() else {
         return Ok(());
     };
-    let mut document = own_file::read(state)?;
+    let mut document = own_file::read_or_set_aside(state)?;
     let last = document.get(LAST_FOLDER).and_then(|item| item.as_str());
     if last == Some(folder) {
         return Ok(());
     }
     document[LAST_FOLDER] = value(folder);
+    own_file::write(&document, state)
+}
+
+/// What is absent, or out of its limits, is as when the window first opens.
+pub fn window(state: &Path) -> io::Result<WindowState> {
+    let document = own_file::read_or_set_aside(state)?;
+    let usual = WindowState::default();
+    let Some(table) = document.get(WINDOW).and_then(Item::as_table_like) else {
+        return Ok(usual);
+    };
+    let length = |key, least: f32, usual| {
+        let length = number(table, key).filter(|length| (least..=16384.0).contains(length));
+        length.unwrap_or(usual)
+    };
+    Ok(WindowState {
+        width: length("width", 400.0, usual.width),
+        height: length("height", 300.0, usual.height),
+        is_maximized: is(table, "maximized"),
+        has_panel: (table.get("panel").and_then(Item::as_bool)).unwrap_or(usual.has_panel),
+    })
+}
+
+pub fn keep_window(state: &Path, kept: &WindowState) -> io::Result<()> {
+    let mut document = own_file::read_or_set_aside(state)?;
+    let table = folders::table(&mut document, WINDOW);
+    put(table, "width", Some(decimal(kept.width)));
+    put(table, "height", Some(decimal(kept.height)));
+    put(table, "maximized", Some(kept.is_maximized.into()));
+    put(table, "panel", Some(kept.has_panel.into()));
     own_file::write(&document, state)
 }
 
@@ -63,16 +120,55 @@ mod tests {
     }
 
     #[test]
-    fn a_state_that_is_not_understood_is_left_as_it_is() {
+    fn a_state_that_is_not_understood_is_set_aside() {
         let home = tempfile::tempdir().unwrap();
         let state = home.path().join("state.toml");
         fs::write(&state, "last_folder = ").unwrap();
-        assert!(last_folder(&state).is_err());
-        assert!(keep_last_folder(&state, Path::new("/new")).is_err());
-        assert_eq!(fs::read_to_string(&state).unwrap(), "last_folder = ");
+        let error = last_folder(&state).unwrap_err().to_string();
+        assert!(error.contains("state.toml.damaged"), "{error}");
+        assert_eq!(last_folder(&state).unwrap(), None);
+        keep_last_folder(&state, Path::new("/new")).unwrap();
+        assert_eq!(last_folder(&state).unwrap(), Some("/new".into()));
+        let aside = home.path().join("state.toml.damaged");
+        assert_eq!(fs::read_to_string(aside).unwrap(), "last_folder = ");
 
         fs::write(&state, "last_folder = 3\n").unwrap();
         assert_eq!(last_folder(&state).unwrap(), None);
+    }
+
+    #[test]
+    fn the_size_of_the_window_is_read_back_within_its_limits() {
+        let home = tempfile::tempdir().unwrap();
+        let state = home.path().join("state.toml");
+        let usual = WindowState::default();
+        assert_eq!(window(&state).unwrap(), usual);
+        keep_last_folder(&state, Path::new("/a")).unwrap();
+        let kept = WindowState {
+            width: 1100.5,
+            height: 700.0,
+            is_maximized: true,
+            has_panel: false,
+        };
+        keep_window(&state, &kept).unwrap();
+        assert_eq!(window(&state).unwrap(), kept);
+        assert_eq!(last_folder(&state).unwrap(), Some("/a".into()));
+
+        for text in [
+            "window = 3",
+            "[window]\nwidth = -900\nheight = nan\nmaximized = 1",
+            "[window]\nwidth = 1e9\nheight = \"tall\"\npanel = 0",
+        ] {
+            fs::write(&state, text).unwrap();
+            assert_eq!(window(&state).unwrap(), usual, "{text}");
+        }
+        fs::write(&state, "[window]\nwidth = 900\nheight = 2").unwrap();
+        let expected = WindowState {
+            width: 900.0,
+            ..usual
+        };
+        assert_eq!(window(&state).unwrap(), expected);
+        keep_window(&state, &kept).unwrap();
+        assert_eq!(window(&state).unwrap(), kept);
     }
 
     #[cfg(unix)]

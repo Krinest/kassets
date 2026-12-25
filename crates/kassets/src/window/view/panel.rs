@@ -1,0 +1,821 @@
+//! The panel at the right of the view: the parts of the model, then what is chosen of them. On its
+//! other side is the script that the model comes from. It comes over the picture, where only a model
+//! that it would cut moves: a second click lands where the first one did.
+//!
+//! It is there from the start, and closing it is a choice that the window keeps. A part that is chosen
+//! brings it all the same, for as long as one is.
+
+use std::collections::HashSet;
+use std::mem;
+use std::rc::Rc;
+
+use gpui_design_system::motion::{HOVER, PANEL};
+use gpui_design_system::{
+    Button, CutText, Icon, KeyList, ListKeys, SearchField, Segmented, Tooltip, TreeNode, TreeRow,
+    Type, enter, fade, follow_theme, palette, presence, quoted_title,
+};
+use gpui_kit::base::input::{InputEvent, InputState};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::{
+    AnyElement, App, AppContext, Context, Div, Entity, FocusHandle, Focusable, FontWeight,
+    InteractiveElement, IntoElement, Keystroke, Modifiers, ParentElement, Pixels, Role,
+    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt,
+    Window, div, point, px,
+};
+
+use super::changing::eye;
+use super::script::{NOT_SAVED, NeedsRoom};
+use super::{ModelView, moment};
+use crate::window::choice::How;
+use crate::window::parts::{Said, WHOLE};
+use crate::window::variants::NOT_KEPT;
+
+/// With the parts. The script takes more.
+pub const WIDTH: f32 = 300.0;
+pub const HEAD: f32 = 46.0;
+/// The height of a row, which is the one of the kit.
+pub const ROW: f32 = 28.0;
+/// What is left of the dot of a row that only holds a changed part.
+const HELD_DOT: f32 = 0.45;
+
+pub struct Panel {
+    /// The hand did not close it. It is what the window keeps.
+    is_wanted: bool,
+    /// It would leave enough to the model, and comes by itself.
+    pub has_room: bool,
+    /// The hand opened it where it does not come by itself.
+    is_forced: bool,
+    /// The one of the list.
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+    /// The height the list had.
+    tall: Pixels,
+    /// The keys of the search that move in the list.
+    keys: ListKeys,
+    input: Entity<InputState>,
+    _typed: Subscription,
+    /// Stays while the block that says it folds away.
+    said: Said,
+    /// The side that the last image had: that of the script.
+    was_script: bool,
+}
+
+impl Panel {
+    pub fn new(window: &mut Window, cx: &mut Context<ModelView>) -> Self {
+        let input = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            follow_theme(&mut input, cx);
+            input
+        });
+        let typed = cx.subscribe(
+            &input,
+            |view: &mut ModelView, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let words = input.read(cx).value();
+                    view.parts.search(&words);
+                    // The best are there.
+                    view.panel.scroll.set_offset(point(px(0.0), px(0.0)));
+                    cx.notify();
+                }
+            },
+        );
+        Self {
+            is_wanted: true,
+            // Until the window says how much there is.
+            has_room: false,
+            is_forced: false,
+            focus: cx.focus_handle().tab_stop(true),
+            scroll: ScrollHandle::new(),
+            tall: px(0.0),
+            keys: ListKeys::new(),
+            input,
+            _typed: typed,
+            said: Said::default(),
+            was_script: false,
+        }
+    }
+
+    /// What is chosen, or was while the block that says it folds away.
+    pub fn said(&self) -> Said {
+        self.said.clone()
+    }
+
+    /// By the hand: it is there from now on.
+    pub fn open(&mut self) {
+        self.is_wanted = true;
+        self.is_forced |= !self.has_room;
+    }
+
+    fn close(&mut self) {
+        self.is_wanted = false;
+        self.is_forced = false;
+    }
+
+    /// Whether the keyboard is on its search.
+    pub fn is_typed(&self, window: &Window, cx: &App) -> bool {
+        self.input.focus_handle(cx).contains_focused(window, cx)
+    }
+
+    fn has_keys(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx) || self.is_typed(window, cx)
+    }
+
+    /// Whether the keys move in its list.
+    pub fn is_moved_in(&self, window: &Window) -> bool {
+        self.focus.is_focused(window) && window.last_input_was_keyboard()
+    }
+
+    /// Gives the keyboard to its list.
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        window.focus(&self.focus, cx);
+    }
+
+    /// The list got lower, for the window did or something unfolded under it: the row that is
+    /// chosen stays in sight, if it was.
+    fn keep_in_sight(&mut self, row: Option<usize>) {
+        let tall = self.scroll.bounds().size.height;
+        let before = mem::replace(&mut self.tall, tall);
+        let Some(row) = row.filter(|_| tall > px(0.0) && tall < before) else {
+            return;
+        };
+        let from = self.scroll.offset();
+        let top = from.y + px(ROW) * row as f32;
+        let bottom = top + px(ROW);
+        // A pixel for what is rounded.
+        if top >= px(-1.0) && bottom <= before + px(1.0) && bottom > tall {
+            self.scroll
+                .set_offset(point(from.x, from.y - (bottom - tall)));
+        }
+    }
+}
+
+impl ModelView {
+    /// How much of the right of the picture the panel covers, once it is there.
+    pub(super) fn taken(&self, window: &Window) -> f32 {
+        match (self.has_panel(), self.is_script_side()) {
+            (false, _) => 0.0,
+            (true, false) => WIDTH,
+            (true, true) => Self::script_width(window),
+        }
+    }
+
+    /// Whether the panel is there. Without a model there is only its script to show.
+    pub fn has_panel(&self) -> bool {
+        let is_script = self.is_script_side();
+        let has_room = is_script || self.panel.has_room || self.panel.is_forced;
+        // For itself, and gone with it.
+        let is_called = self.parts.on().is_some() || self.keeping.is_asked();
+        let is_there = self.panel.is_wanted && has_room || is_called;
+        is_there && (self.shown.is_some() || is_script)
+    }
+
+    /// Whether there is something to show in it, or to close.
+    pub fn can_turn_panel(&self) -> bool {
+        self.shown.is_some() || self.has_panel()
+    }
+
+    /// Whether it was left open, there or not.
+    pub fn is_panel_wanted(&self) -> bool {
+        self.panel.is_wanted
+    }
+
+    /// As it was left.
+    pub fn want_panel(&mut self, is_wanted: bool) {
+        self.panel.is_wanted = is_wanted;
+    }
+
+    /// Whether the keyboard is on the side of the parts.
+    fn has_parts_keys(&self, window: &Window, cx: &App) -> bool {
+        self.texturing.has_keys(window, cx)
+            || self.deciding.has_keys(window, cx)
+            || self.panel.has_keys(window, cx)
+            || self.changing.has_keys(window, cx)
+    }
+
+    /// Whether it shows its other side since the last image.
+    pub(super) fn has_turned(&mut self) -> bool {
+        let is_script = self.is_script_side();
+        mem::replace(&mut self.panel.was_script, is_script) != is_script
+    }
+
+    /// From the parts to the script, or back.
+    pub fn turn_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.scripting.has_script() {
+            let is_there = self.has_panel() && self.is_script_side();
+            self.turn_side(!is_there, true, window, cx);
+        }
+    }
+
+    /// Shows the script, or the parts. Nothing of the other side is lost, nor moves in the picture.
+    /// The keyboard follows when it `takes_keys`, or when it was on the side that goes.
+    pub(super) fn turn_side(
+        &mut self,
+        to_script: bool,
+        takes_keys: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.notify();
+        self.scripting.is_on = to_script;
+        if !to_script {
+            let takes_keys = takes_keys || self.scripting.has_keys(window, cx);
+            self.scripting.wants_keys = false;
+            self.scripting.goes_nowhere();
+            if self.shown.is_some() {
+                if self.panel.is_wanted {
+                    self.panel.open();
+                }
+                if takes_keys {
+                    self.panel.focus(window, cx);
+                }
+            }
+            return;
+        }
+        let was_there = self.has_parts_keys(window, cx);
+        self.shut_textures(cx);
+        self.changing.pointed = None;
+        self.panel.is_wanted = true;
+        if was_there {
+            window.focus(&self.focus, cx);
+        }
+        self.scripting.wants_keys = takes_keys || was_there;
+        if !self.is_script_side() {
+            cx.emit(NeedsRoom);
+        }
+    }
+
+    /// The choice changed.
+    pub(super) fn chose(&mut self, cx: &mut Context<Self>) {
+        if self.parts.on().is_some() {
+            self.outlined.0 = self.parts.pieces();
+            self.changing.is_judged = false;
+            self.pose.look_again(moment(cx));
+        }
+        self.stack_of_another();
+        self.textures_of_another(cx);
+        cx.notify();
+    }
+
+    /// The same, from the picture or the list: the text follows when it is there.
+    pub(super) fn chose_by_hand(&mut self, cx: &mut Context<Self>) {
+        self.chose(cx);
+        if self.has_panel() && self.is_script_side() {
+            self.goes_to_part();
+        }
+    }
+
+    fn choose_part(&mut self, part: usize, how: How, cx: &mut Context<Self>) {
+        self.parts.choose(part, how);
+        self.chose_by_hand(cx);
+    }
+
+    /// By the hand: it stays so, from a model to the next and at the next start.
+    pub fn turn_panel(&mut self, is_open: bool, cx: &mut Context<Self>) {
+        if is_open {
+            self.panel.open();
+        } else {
+            self.panel.close();
+            // What would bring it back.
+            self.parts.clear();
+            self.keeping.give_up();
+        }
+        cx.notify();
+    }
+
+    /// Whether the key was one of the panel, there or not.
+    pub(super) fn panel_key(
+        &mut self,
+        pressed: &Keystroke,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let shift = Modifiers::shift();
+        if pressed.modifiers.modified() && pressed.modifiers != shift {
+            return false;
+        }
+        let is_shift = pressed.modifiers.shift;
+        let is_escape = pressed.key == "escape" && !is_shift;
+        if self.panel.is_typed(window, cx) {
+            // The field keeps the first one, as long as it holds something.
+            if is_escape {
+                window.focus(&self.panel.focus, cx);
+            }
+            return is_escape;
+        }
+        if self.texturing.is_open() && is_escape {
+            self.close_textures(window, cx);
+            return true;
+        }
+        if self.is_typed(window, cx) {
+            return false;
+        }
+        if is_shift {
+            let is_all = pressed.key == "h" && self.trials.hidden_count() > 0;
+            if is_all {
+                self.show_all(cx);
+            }
+            return is_all;
+        }
+        // What these do is on the side of the parts.
+        let is_of_parts = matches!(pressed.key.as_str(), "n" | "t" | "f2");
+        if is_of_parts && self.is_script_side() && self.parts.on().is_some() {
+            self.turn_side(false, false, window, cx);
+        }
+        match pressed.key.as_str() {
+            "enter" if self.texturing.is_in_list(window) => self.take_hot(window, cx),
+            "escape" if self.leave_layer(window, cx) => {}
+            "escape" if self.changing.has_keys(window, cx) => self.panel.focus(window, cx),
+            "escape" if self.deciding.has_keys(window, cx) => self.panel.focus(window, cx),
+            "escape" if self.parts.on().is_some() => {
+                self.parts.clear();
+                cx.notify();
+            }
+            // It closes nothing: pressed once too many, it would for good.
+            "escape" if self.has_parts_keys(window, cx) => window.focus(&self.focus, cx),
+            "p" => {
+                let is_open = !self.has_panel();
+                self.turn_panel(is_open, cx);
+                // The text would keep the key that closes it again.
+                if is_open && !self.is_script_side() {
+                    self.panel.focus(window, cx);
+                }
+            }
+            "u" if self.parts.holder().is_some() => self.widen(cx),
+            "n" if self.parts.on().is_some() => self.add_layer(window, cx),
+            "f2" if self.name_chosen(window, cx) => {}
+            "t" if self.parts.on().is_some() => self.open_textures(window, cx),
+            "h" if self.can_hide() => self.turn_chosen(cx),
+            "m" if self
+                .parts
+                .said()
+                .is_some_and(|said| said.everywhere.is_some()) =>
+            {
+                self.choose_material(cx);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn widen(&mut self, cx: &mut Context<Self>) {
+        self.parts.widen();
+        self.chose_by_hand(cx);
+    }
+
+    pub(super) fn choose_material(&mut self, cx: &mut Context<Self>) {
+        self.parts.choose_material();
+        self.chose_by_hand(cx);
+    }
+
+    /// None when it is away, and how much of the picture it covers in this image.
+    pub(super) fn panel(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Option<AnyElement>, f32) {
+        self.settle_script(window, cx);
+        let is_there = self.has_panel();
+        // The keyboard does not go away with it.
+        if !is_there && self.has_parts_keys(window, cx) {
+            window.focus(&self.focus, cx);
+        }
+        // The page may be about a layer that is not there any more.
+        let is_lost = self.hold_stack(cx);
+        if self.texturing.is_open() && (is_lost || !(is_there && self.parts.on().is_some())) {
+            if is_there && self.texturing.has_keys(window, cx) {
+                self.panel.focus(window, cx);
+            }
+            self.shut_textures(cx);
+        }
+        let share = fade("parts-there", is_there, PANEL, window, cx);
+        self.begin_pictures();
+        if !is_there && share <= 0.0 {
+            self.end_pictures(window);
+            return (None, 0.0);
+        }
+        // A part that is chosen in the view without being found, or another model, empties it.
+        let input = self.panel.input.clone();
+        if *input.read(cx).value() != *self.parts.words() {
+            let words = self.parts.words().to_owned();
+            input.update(cx, |input, cx| input.set_value(words, window, cx));
+        }
+        let is_script = self.is_script_side();
+        // A panel that comes has its width from the start.
+        let script = fade("script-side", is_script, PANEL, window, cx);
+        let wide = Self::script_width(window);
+        let width = WIDTH + (wide - WIDTH) * script;
+        let colors = palette(cx);
+        let parts = (script < 1.0).then(|| {
+            let parts = self.parts_side(window, cx);
+            let place = div().absolute().top_0().bottom_0().right_0().w(px(WIDTH));
+            place.opacity(1.0 - script).child(parts)
+        });
+        if parts.is_none() {
+            self.end_pictures(window);
+        }
+        let text = (script > 0.0).then(|| {
+            let place = div().absolute().top_0().bottom_0().left_0().w(px(wide));
+            // The other one is under it, and goes away.
+            let place = place.when(is_script, InteractiveElement::occlude);
+            place.opacity(script).child(self.script_side(window, cx))
+        });
+        let panel = div()
+            .id("parts-panel")
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(px((share - 1.0) * width))
+            .w(px(width))
+            // What is done on it is not done on the picture.
+            .occlude()
+            .flex()
+            .flex_col()
+            .bg(colors.side)
+            .border_l_1()
+            .border_color(colors.line)
+            .child(self.panel_head(script, cx))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .children(parts)
+                    .children(text),
+            )
+            .test_support();
+        (Some(panel.into_any_element()), share * width)
+    }
+
+    /// The parts, what is chosen of them, and what can be done of it all.
+    fn parts_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let said = self.parts.said();
+        let is_chosen = said.is_some();
+        if let Some(said) = said {
+            self.panel.said = said;
+        }
+        self.hold_values();
+        let on = self.parts.on();
+        let row = on.and_then(|on| self.parts.rows().iter().position(|part| *part == on));
+        self.panel.keep_in_sight(row);
+        // It takes the place of all that is between the head and the foot, which goes on behind it
+        // until it is whole.
+        let (covered, page) = self.texture_page(window, cx);
+        let parts = (covered < 1.0).then(|| {
+            let settings = self.settings(window, cx);
+            let chosen = self.chosen_part(window, cx);
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .children(settings)
+                .child(
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .child(div().size_full().p(px(6.0)).child(self.parts_list(cx)))
+                        .children(self.no_part_found(cx)),
+                )
+                .child(presence("part-chosen", is_chosen, chosen))
+        });
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_hidden()
+                    .children(parts)
+                    .children(page),
+            )
+            .child(self.panel_foot(window, cx))
+            .child(self.pictures_end(cx))
+    }
+
+    /// `script` is how much of the script is there, in the place of the parts.
+    fn panel_head(&self, script: f32, cx: &mut Context<Self>) -> Div {
+        let colors = palette(cx);
+        let count = match (self.parts.found(), self.parts.tree().count()) {
+            (Some(found), _) => format!("{found} found"),
+            (None, 1) => "1 part".to_owned(),
+            (None, many) => format!("{many} parts"),
+        };
+        let has_script = self.scripting.has_script();
+        let search = (self.parts.is_many() && script < 1.0).then(|| {
+            let field = SearchField::new("parts-search", &self.panel.input, "Search the parts");
+            let field = field.placeholder("Search").moves(&self.panel.keys);
+            // What says the side is never cut.
+            let place = match has_script {
+                true => div().flex_1().min_w_0().max_w(px(150.0)),
+                false => div().flex_none().w(px(150.0)),
+            };
+            place.opacity(1.0 - script).child(field)
+        });
+        // The room of the count is for the two sides.
+        let title = match has_script {
+            true => div().flex_1().flex().child(self.sides(cx)),
+            false => div()
+                .flex_1()
+                .min_w_0()
+                .whitespace_nowrap()
+                .ui_text()
+                .text_size(px(13.0))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.text)
+                .child(count),
+        };
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .h(px(HEAD))
+            .pl(px(if has_script { 9.0 } else { 14.0 }))
+            .pr(px(9.0))
+            .border_b_1()
+            .border_color(colors.line)
+            .child(title)
+            .children(search)
+    }
+
+    /// `Parts | Script`.
+    fn sides(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let view = cx.weak_entity();
+        let at = usize::from(self.is_script_side());
+        let options = [("parts", "Parts"), ("script", "Script")];
+        let sides = Segmented::new("panel-side", "Side of the panel", options, at);
+        let is_tried = self.trials.history().is_unkept;
+        let sides = match is_tried {
+            true => sides.unkept(0, NOT_KEPT),
+            false => sides,
+        };
+        let sides = match self.has_unsaved(cx) {
+            true => sides.unkept(1, NOT_SAVED),
+            false => sides,
+        };
+        let sides = match self.shown {
+            Some(_) => sides,
+            None => sides.unavailable(0),
+        };
+        let sides = sides.on_choose(move |at, window, cx| {
+            // It is what is drawn: it is there.
+            let _ = view.update(cx, |view, cx| view.turn_side(at == 1, false, window, cx));
+        });
+        div()
+            .id("panel-sides")
+            .flex_none()
+            .tooltip(|_, cx| Tooltip::view("Parts or script (Ctrl E)".into(), cx))
+            .child(sides)
+    }
+
+    fn no_part_found(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.parts.found().filter(|found| *found == 0)?;
+        let model = self.shown.as_ref()?.name.as_ref();
+        let words = quoted_title(self.parts.words());
+        let title = format!("“{words}” is not in {}", quoted_title(model));
+        let title = SharedString::from(title);
+        let said = div()
+            .w_full()
+            .ui_text()
+            .text_size(px(13.0))
+            .line_height(px(19.0))
+            .text_color(palette(cx).mute)
+            .child(title.clone());
+        let nothing = div()
+            .id("no-part-found")
+            .role(Role::Status)
+            .aria_label(title)
+            .absolute()
+            .inset_0()
+            .overflow_hidden()
+            .pt(px(40.0))
+            .px(px(16.0))
+            .text_center()
+            .child(enter("no-part-said", 0, said));
+        Some(nothing.test_support().into_any_element())
+    }
+
+    /// The tree of the parts, or those that are found, without what holds them.
+    fn parts_list(&self, cx: &mut Context<Self>) -> KeyList {
+        let is_found = self.parts.found().is_some();
+        let tree = self.parts.tree().clone();
+        let node = |part: usize| {
+            let level = tree.get(part).map_or(1, |it| it.level);
+            match self.parts.unfolded(part) {
+                Some(is_unfolded) => TreeNode::branch(level, is_unfolded),
+                None => TreeNode::leaf(level),
+            }
+        };
+        let rows = self.parts.rows().into_iter();
+        // The rows that leave are drawn by what was given before: all of it is in these.
+        let rows: Rc<[(usize, TreeNode)]> = rows.map(|part| (part, node(part))).collect();
+        let chosen: Rc<HashSet<usize>> = Rc::new(self.parts.chosen().iter().copied().collect());
+        let hidden = self.trials.hidden();
+        let unkept = self.trials.unkept();
+        // What holds a changed part says so once the part is not seen under it.
+        let holding = rows.iter().map(|(part, _)| *part).filter(|part| {
+            let is_under = is_found || self.parts.unfolded(*part) == Some(false);
+            is_under && unkept.holding.contains(part)
+        });
+        let holding: HashSet<usize> = holding.collect();
+        let faint = palette(cx).faint;
+        let on = self.parts.on();
+        let on = on.and_then(|on| rows.iter().position(|(part, _)| *part == on));
+
+        let (view, there) = (cx.weak_entity(), rows.clone());
+        let on_choose = move |at: usize, held: Modifiers, _: &mut Window, cx: &mut App| {
+            // Of those held, only Shift chooses by the keys.
+            if !held.control {
+                // It is what is drawn: it is there.
+                let _ = view.update(cx, |view, cx| {
+                    view.choose_part(there[at].0, How::held(held), cx);
+                });
+            }
+        };
+        let (view, there) = (cx.weak_entity(), rows.clone());
+        let row = move |at: usize, window: &mut Window, cx: &mut App| {
+            let (part, _) = there[at];
+            let name = tree.get(part).map(|it| it.name.clone());
+            let is_hidden = hidden.contains(&part);
+            let name = name.unwrap_or_default();
+            // The first one is seen as the whole model, with its name beside.
+            let (name, of) = match part {
+                0 => (WHOLE.into(), Some(name)),
+                _ => (name, None),
+            };
+            let mut row = TreeRow::new(("part", part), name)
+                .cut_middle()
+                .selected(chosen.contains(&part))
+                .faint(is_hidden)
+                .on_click({
+                    let view = view.clone();
+                    move |event, _, cx| {
+                        let how = How::held(event.modifiers());
+                        let _ = view.update(cx, |view, cx| view.choose_part(part, how, cx));
+                    }
+                });
+            let is_changed = unkept.rows.contains(&part);
+            let dot = dot(part, is_changed, holding.contains(&part), window, cx);
+            let of = of.map(|of| {
+                div()
+                    .max_w(px(150.0))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(12.0))
+                    .text_color(faint)
+                    .child(of)
+            });
+            if of.is_some() || dot.is_some() {
+                let trailing = div().flex().items_center().gap(px(6.0));
+                row = row.trailing(trailing.children(of).children(dot));
+            }
+            // The whole model is never hidden.
+            if part > 0 {
+                let view = view.clone();
+                let eye = eye(("part-eye", part), is_hidden, "").on_click(move |_, _, cx| {
+                    let _ = view.update(cx, |view, cx| view.turn_part(part, cx));
+                });
+                row = row.actions(eye, is_hidden);
+            }
+            let view = view.clone();
+            div()
+                .id(("part-around", part))
+                .w_full()
+                .on_hover(move |is_there, _, cx| {
+                    let _ = view.update(cx, |view, cx| view.point_at(part, *is_there, cx));
+                })
+                .child(row)
+        };
+        let there = rows.clone();
+        // Another list for what is found: the rows of the tree do not fold into it.
+        let id = if is_found { "parts-found" } else { "parts" };
+        let list = KeyList::new(id, "Parts", &self.panel.scroll, None)
+            .track_focus(&self.panel.focus)
+            .moved_by(&self.panel.keys)
+            .chosen(on)
+            .on_choose_with(on_choose)
+            .uniform_rows(rows.len(), px(ROW), move |at| there[at].0.into(), row);
+        if is_found {
+            return list;
+        }
+        let (view, there) = (cx.weak_entity(), rows.clone());
+        list.tree(
+            move |at| rows[at].1,
+            move |at, unfolds, _, cx| {
+                let _ = view.update(cx, |view, cx| {
+                    view.parts.fold(there[at].0, unfolds);
+                    cx.notify();
+                });
+            },
+        )
+    }
+
+    /// What is chosen: its name and where it is, then what it is made of and what changes it.
+    fn chosen_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let colors = palette(cx);
+        let said = self.panel.said.clone();
+        let line = |text: Div| {
+            text.text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(colors.mute)
+        };
+        // All of the script makes the whole model.
+        let lines = match said.of {
+            Some(_) => None,
+            None => self.lines_button(cx),
+        };
+        let holder = said.holder.map(|name| {
+            let what = format!("What contains it: {name} (U)");
+            Button::icon("part-holder", Icon::Lucide("corner-left-up"), what)
+                .on_click(cx.listener(|view, _, _, cx| view.widen(cx)))
+        });
+        let name = div()
+            .min_w_0()
+            .text_size(px(13.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.text);
+        // The name of the model takes what `Whole model` leaves, which is never cut.
+        let name = match said.of {
+            Some(_) => name.flex_none().child(said.name),
+            None => name.flex_1().child(CutText::new("part-name", said.name)),
+        };
+        let of = said.of.map(|of| {
+            line(div())
+                .flex_1()
+                .min_w_0()
+                .ml(px(4.0))
+                .child(CutText::new("part-model", of))
+        });
+        let head = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .pl(px(14.0))
+            .pr(px(9.0))
+            .pt(px(9.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.0))
+                    .min_h(px(26.0))
+                    .child(name)
+                    .children(of)
+                    .children(holder)
+                    .children(lines)
+                    .children(self.hide_button(cx)),
+            )
+            .children(
+                said.place
+                    .map(|place| line(div()).child(CutText::new("part-place", place))),
+            )
+            .child(self.measure_part(true));
+        div()
+            .flex()
+            .flex_col()
+            .border_t_1()
+            .border_color(colors.line)
+            .ui_text()
+            .child(head)
+            .children(self.part_controls(window, cx))
+    }
+}
+
+/// The dot of a row that is not kept, as the tab has it, or fainter for one that only holds such a
+/// part. Each comes and goes by itself.
+fn dot(
+    part: usize,
+    is_changed: bool,
+    is_holding: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let changed = fade(("part-dot-changed", part), is_changed, HOVER, window, cx);
+    let holding = fade(("part-dot-holding", part), is_holding, HOVER, window, cx);
+    let shown = changed.max(holding * HELD_DOT);
+    if shown <= 0.0 {
+        return None;
+    }
+    let what = match is_holding {
+        true => "Holds a changed part",
+        false => "Changed, not kept",
+    };
+    let dot = div()
+        .id(("part-dot", part))
+        .role(Role::Image)
+        .aria_label(what)
+        .tooltip(move |_, cx| Tooltip::view(what.into(), cx))
+        .flex_none()
+        .size(px(6.0))
+        .rounded_full()
+        .bg(palette(cx).text)
+        .opacity(shown)
+        .test_support();
+    Some(dot.into_any_element())
+}

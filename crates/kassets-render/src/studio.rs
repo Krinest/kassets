@@ -74,16 +74,16 @@ pub fn rays(yaw: f32, pitch: f32) -> Vec<Ray> {
         ray.light *= SKY / level;
     }
 
-    rays.extend(main_rays(yaw, pitch));
+    rays.extend(main_rays(yaw, pitch, MAIN));
     rays
 }
 
-/// Directions spread over the main light.
-fn main_rays(yaw: f32, pitch: f32) -> impl Iterator<Item = Ray> {
+/// Directions spread over the main light. Whatever their number, they bring its whole light.
+pub fn main_rays(yaw: f32, pitch: f32, count: usize) -> impl Iterator<Item = Ray> {
     let golden = PI * (3.0 - 5_f32.sqrt());
     let [right, up, back] = camera::axes(yaw, pitch);
     let ray = move |index: usize| {
-        let out = ((index as f32 + 0.5) / MAIN as f32).sqrt() * MAIN_SPREAD.to_radians().tan();
+        let out = ((index as f32 + 0.5) / count as f32).sqrt() * MAIN_SPREAD.to_radians().tan();
         let (sin, cos) = (index as f32 * golden).sin_cos();
         let to_light = (back + (right * cos + up * sin) * out).normalize();
         let right = up.cross(to_light).normalize();
@@ -91,11 +91,22 @@ fn main_rays(yaw: f32, pitch: f32) -> impl Iterator<Item = Ray> {
             right,
             up: to_light.cross(right),
             to_light,
-            light: MAIN_LIGHT / MAIN as f32,
+            light: MAIN_LIGHT / count as f32,
             threshold: threshold(index),
         }
     };
-    (0..MAIN).map(ray)
+    (0..count).map(ray)
+}
+
+/// Lets one direction of `step` bring the light of all of them, from the first that it takes on:
+/// those of the middle of each step, so that they stay spread as the others were.
+pub fn gather(rays: &mut [Ray], step: usize) {
+    let level = |ray: &Ray| ray.light * ray.to_light.y.abs();
+    let all: f32 = rays.iter().map(level).sum();
+    let few: f32 = rays.iter().skip(step / 2).step_by(step).map(level).sum();
+    for ray in rays {
+        ray.light *= all / few.max(1e-6);
+    }
 }
 
 fn threshold(index: usize) -> f32 {
@@ -185,6 +196,42 @@ mod tests {
             let side = Quat::from_rotation_y((degrees as f32).to_radians()) * Vec3::Z;
             let lit = lit(&rays, side);
             assert!((0.32..1.06).contains(&lit), "{degrees}: {lit}");
+        }
+    }
+
+    #[test]
+    fn fewer_directions_bring_as_much_light_from_the_same_place() {
+        let all: Vec<_> = main_rays(-42.0, 50.0, MAIN).collect();
+        let middle = |rays: &[Ray]| {
+            rays.iter()
+                .map(|ray| ray.to_light * ray.light)
+                .sum::<Vec3>()
+        };
+        for count in 8..=16 {
+            let few: Vec<_> = main_rays(-42.0, 50.0, count).collect();
+            let apart = middle(&few).angle_between(middle(&all)).to_degrees();
+            assert!(apart < 1.5, "{count}: {apart} degrees");
+            for normal in [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(-0.6, 0.8, 0.0)] {
+                let (few, all) = (lit(&few, normal), lit(&all, normal));
+                assert!((few - all).abs() < 0.02, "{count}: {few}, not {all}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_direction_of_four_brings_the_light_of_all() {
+        let all = rays(-42.0, 50.0);
+        let mut few = all.clone();
+        let (around, main) = few.split_at_mut(AROUND);
+        let (above, below) = around.split_at_mut(AROUND / 2);
+        for rays in [above, below, main] {
+            gather(rays, 4);
+        }
+        let few: Vec<_> = few.into_iter().skip(2).step_by(4).collect();
+        assert_eq!(few.len(), RAYS / 4);
+        for normal in [Vec3::Y, Vec3::Z, Vec3::X, Vec3::NEG_X, Vec3::NEG_Z] {
+            let (few, all) = (lit(&few, normal), lit(&all, normal));
+            assert!((few - all).abs() < 0.08, "{normal}: {few}, not {all}");
         }
     }
 

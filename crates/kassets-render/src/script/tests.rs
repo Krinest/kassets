@@ -1,0 +1,510 @@
+//! Real scripts, run for real. The delays are only there for a test that fails to end, and for the
+//! dates of files, which follow a clock that is a little late.
+
+use std::fs;
+use std::mem;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+use std::time::Instant;
+
+use kassets_core::changes::Given as Value;
+use kassets_core::glam::Vec3;
+use tempfile::TempDir;
+
+use super::*;
+use crate::{COLOR_FORMAT, Driver, Gpu, Loaded, Loader, Renderer, Scene};
+
+const TOO_LONG: Duration = Duration::from_secs(60);
+const ENDLESS: &str = "while true do end return ka.model({})";
+
+struct Bench {
+    _home: TempDir,
+    folder: Folder,
+    scripts: Scripts,
+    loader: Loader,
+    woken: Receiver<()>,
+}
+
+/// A script that gives a box so many metres wide.
+fn a_box(width: &str) -> String {
+    format!(
+        "return ka.model({{ version = 1, make = function()
+            return ka.part('box', {{ ka.box({width}, 1, 1) }})
+        end }})"
+    )
+}
+
+impl Bench {
+    /// A project that is not trusted yet.
+    fn new(files: &[(&str, &str)]) -> Self {
+        let home = tempfile::tempdir().unwrap();
+        let project = home.path().join("project");
+        fs::create_dir(&project).unwrap();
+        for (name, text) in files {
+            fs::write(project.join(name), text).unwrap();
+        }
+        let state = home.path().join("state");
+        let trust = Trust::of(Some(state.as_os_str()), Some(home.path().as_os_str()));
+        let scripts = Scripts::new(trust);
+        let (wake, woken) = mpsc::channel();
+        let wake = move || {
+            let _ = wake.send(());
+        };
+        let loader = Loader::with_scripts(Limits::default(), 1 << 30, scripts.clone(), wake);
+        Self {
+            folder: Folder::open(&project).unwrap(),
+            _home: home,
+            scripts,
+            loader: loader.unwrap(),
+            woken,
+        }
+    }
+
+    fn trusted(files: &[(&str, &str)]) -> Self {
+        let bench = Self::new(files);
+        let Unread::Untrusted(project) = bench.error(files[0].0) else {
+            panic!("it is not asked");
+        };
+        bench.scripts.trust(&project).unwrap();
+        bench
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.folder.root().join(name)
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        fs::write(self.path(name), text).unwrap();
+        // One that is read sooner may have changed again since: it would be read twice.
+        thread::sleep(Duration::from_millis(50));
+    }
+
+    fn answer(&self) -> Result<Loaded, Unread> {
+        loop {
+            let woken = self.woken.recv_timeout(TOO_LONG);
+            woken.expect("no answer comes");
+            if let Some(answer) = self.loader.take() {
+                return answer;
+            }
+        }
+    }
+
+    fn ask(&self, name: &str) -> Result<Loaded, Unread> {
+        self.loader
+            .ask(&self.folder, &self.path(name), &With::default());
+        self.answer()
+    }
+
+    /// Once something changed.
+    fn ask_again(&self, name: &str) -> Result<Loaded, Unread> {
+        self.loader
+            .ask_again(&self.folder, &self.path(name), &With::default());
+        self.answer()
+    }
+
+    fn error(&self, name: &str) -> Unread {
+        self.ask(name).err().expect("a model is given")
+    }
+
+    /// Asks for a script that never ends, until it runs.
+    fn begin(&self, name: &str) {
+        self.loader
+            .ask(&self.folder, &self.path(name), &With::default());
+        self.until_run_for(Who::Looked);
+    }
+
+    fn until_run_for(&self, who: Who) {
+        let start = Instant::now();
+        let is_running = || {
+            let turns = self.scripts.0.lock();
+            turns.running.as_ref().map(|(who, _)| *who)
+        };
+        while is_running() != Some(who) {
+            assert!(start.elapsed() < TOO_LONG, "it is not run");
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+fn width(read: Result<Loaded, Unread>) -> f32 {
+    let loaded = read.unwrap_or_else(|error| panic!("{error}"));
+    loaded.prepared.bounds.unwrap().size().x
+}
+
+fn script_error(read: Result<Loaded, Unread>) -> ScriptError {
+    match read.err().expect("a model is given") {
+        Unread::Script(error) => error,
+        other => panic!("{other}"),
+    }
+}
+
+#[test]
+fn a_script_runs_only_once_its_project_is_trusted() {
+    // It would never end.
+    let bench = Bench::new(&[("a.luau", ENDLESS), ("b.luau", &a_box("2"))]);
+    for name in ["a.luau", "b.luau"] {
+        let Unread::Untrusted(project) = bench.error(name) else {
+            panic!("it is not asked");
+        };
+        assert_eq!(project.root, bench.folder.root());
+        assert!(project.why.is_none() && project.can_be_trusted());
+    }
+    let Unread::Untrusted(project) = bench.error("b.luau") else {
+        panic!("it is not asked");
+    };
+    bench.scripts.trust(&project).unwrap();
+    assert_eq!(width(bench.ask_again("b.luau")), 2.0);
+    // It is one of this project, not of another folder.
+    let gone = bench.error("gone.luau");
+    assert!(gone.is_not_there(), "{gone}");
+}
+
+#[test]
+fn nothing_runs_without_a_list_of_the_trusted_projects() {
+    let bench = Bench::new(&[("a.luau", &a_box("1"))]);
+    let how = How {
+        who: Who::Looked,
+        with: &With::default(),
+        is_stopped: &|| false,
+    };
+    let (path, mut sources) = (bench.path("a.luau"), Sources::default());
+    let read = Scripts::default().read(
+        &bench.folder,
+        &path,
+        &Limits::default(),
+        how,
+        &mut sources,
+        &|| true,
+    );
+    let Some(Err(Unread::Untrusted(project))) = read else {
+        panic!("it ran");
+    };
+    assert!(!project.can_be_trusted() && project.why.is_some());
+}
+
+#[test]
+fn a_model_is_made_of_all_that_its_script_used() {
+    let asks = a_box("require('./wide')");
+    let bench = Bench::trusted(&[("a.luau", &asks), ("wide.luau", "return 2")]);
+    thread::sleep(Duration::from_millis(50));
+    let first = bench
+        .ask("a.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        first.prepared.bounds.unwrap().size(),
+        Vec3::new(2.0, 1.0, 1.0)
+    );
+    // The same one, which was not run again.
+    let same = bench.ask_again("a.luau").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(same.prepared.id, first.prepared.id);
+
+    bench.write("wide.luau", "return 3");
+    assert_eq!(width(bench.ask_again("a.luau")), 3.0);
+
+    // Wrong, it is said once for all, and followed all the same.
+    bench.write("wide.luau", "return 3 +");
+    let error = script_error(bench.ask_again("a.luau"));
+    assert_eq!(error.kind, ScriptErrorKind::NotUnderstood);
+    assert_eq!(error.file, Path::new("wide.luau"));
+    assert_eq!(script_error(bench.ask_again("a.luau")), error);
+    let last = bench.loader.last(&bench.folder, &bench.path("a.luau"));
+    assert_eq!(last.unwrap().prepared.bounds.unwrap().size().x, 3.0);
+    bench.write("wide.luau", "return 4");
+    assert_eq!(width(bench.ask_again("a.luau")), 4.0);
+
+    // Gone, then back.
+    fs::remove_file(bench.path("wide.luau")).unwrap();
+    let error = script_error(bench.ask_again("a.luau"));
+    assert_eq!(error.kind, ScriptErrorKind::Unreadable, "{error}");
+    bench.write("wide.luau", "return 5");
+    assert_eq!(width(bench.ask_again("a.luau")), 5.0);
+}
+
+#[test]
+fn a_script_above_the_opened_folder_is_followed_too() {
+    let bench = Bench::new(&[("wide.luau", "return 2"), ("kassets.toml", "")]);
+    let below = bench.folder.root().join("seats");
+    fs::create_dir(&below).unwrap();
+    let path = below.join("a.luau");
+    fs::write(&path, a_box("require('../wide')")).unwrap();
+    let folder = Folder::open(&below).unwrap();
+    let ask = || {
+        bench.loader.ask_again(&folder, &path, &With::default());
+        bench.answer()
+    };
+    let Some(Unread::Untrusted(project)) = ask().err() else {
+        panic!("it is not asked");
+    };
+    // What a yes would trust is the whole project.
+    assert_eq!(project.root, bench.folder.root());
+    bench.scripts.trust(&project).unwrap();
+    assert_eq!(width(ask()), 2.0);
+    bench.write("wide.luau", "return 3");
+    assert_eq!(width(ask()), 3.0);
+}
+
+#[test]
+fn another_model_asked_for_stops_the_script() {
+    let bench = Bench::trusted(&[("a.luau", ENDLESS), ("b.luau", &a_box("2"))]);
+    bench.begin("a.luau");
+    let start = Instant::now();
+    assert_eq!(width(bench.ask("b.luau")), 2.0);
+    // The one before would have taken all the time that a script has.
+    let least = kassets_script::Limits::default().time;
+    assert!(start.elapsed() < least, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_script_stopped_by_hand_stays_so() {
+    let bench = Bench::trusted(&[("a.luau", ENDLESS)]);
+    bench.begin("a.luau");
+    bench.loader.stop();
+    let error = script_error(bench.answer());
+    assert_eq!(error.kind, ScriptErrorKind::Stopped);
+    // Something else changed on the disk: it is not run again for that.
+    let start = Instant::now();
+    assert_eq!(script_error(bench.ask_again("a.luau")), error);
+    let least = kassets_script::Limits::default().time;
+    assert!(start.elapsed() < least, "{:?}", start.elapsed());
+    // The user asks for it: it is.
+    bench.begin("a.luau");
+    bench.loader.stop();
+}
+
+#[test]
+fn a_script_stopped_before_it_runs_stays_so() {
+    let bench = Bench::trusted(&[("a.luau", ENDLESS), ("b.luau", &a_box("2"))]);
+    let start = Instant::now();
+    let with = With::default();
+    (bench.loader).ask(&bench.folder, &bench.path("a.luau"), &with);
+    bench.loader.stop();
+    let error = script_error(bench.answer());
+    assert_eq!(error.kind, ScriptErrorKind::Stopped);
+    let least = kassets_script::Limits::default().time;
+    assert!(start.elapsed() < least, "{:?}", start.elapsed());
+    // Only that one was stopped.
+    assert_eq!(width(bench.ask("b.luau")), 2.0);
+}
+
+#[test]
+fn a_small_picture_lets_the_model_that_is_looked_at_go_first() {
+    let bench = Bench::trusted(&[("a.luau", ENDLESS), ("b.luau", &a_box("2"))]);
+    let (scripts, folder) = (bench.scripts.clone(), bench.folder.clone());
+    let path = bench.path("a.luau");
+    // As a thumbnail asks: it is held as long as a model is read.
+    let is_held = Arc::new(Mutex::new(()));
+    let holds = is_held.clone();
+    let thread = thread::spawn(move || {
+        let mut sources = Sources::default();
+        let go_on = || {
+            let _held = holds.lock();
+            true
+        };
+        let limits = Limits::default();
+        let small = How {
+            who: Who::Small,
+            with: &With::default(),
+            is_stopped: &|| false,
+        };
+        let read = scripts.read(&folder, &path, &limits, small, &mut sources, &go_on);
+        read.is_none()
+    });
+    bench.until_run_for(Who::Small);
+    let held = is_held.lock().unwrap();
+    assert_eq!(width(bench.ask("b.luau")), 2.0);
+    drop(held);
+    assert!(thread.join().unwrap(), "it was not given up");
+}
+
+/// What a trial says of the setting `width`.
+fn wide(width: f64) -> With {
+    let mut with = With::default();
+    (with.kept).put("width", Some(Value::Number(width)), &["width"]);
+    with
+}
+
+#[test]
+fn a_hand_sees_what_is_being_made_then_the_last_value() {
+    // Long enough for the hand to go on meanwhile.
+    let slow = "return ka.model({ version = 1, settings = { ka.length('width', 1, { min = 0.5, max = 9 }) },\n\
+                make = function(s)\n\
+                local sum = 0\n\
+                for i = 1, 20000000 do sum += i end\n\
+                return ka.part('top', { ka.box(s.width, 0.1, 1) })\n\
+                end })";
+    let bench = Bench::trusted(&[("a.luau", slow)]);
+    let path = bench.path("a.luau");
+    bench.begin("a.luau");
+    for width in [2.0, 3.0, 4.0] {
+        bench.loader.follow(&bench.folder, &path, &wide(width));
+        assert!(bench.loader.is_awaited());
+    }
+    assert_eq!(width(bench.answer()), 1.0);
+    let last = bench.answer();
+    let settings = |read: &Result<Loaded, Unread>| read.as_ref().unwrap().script.settings.clone();
+    assert_eq!(settings(&last)[0].value, Value::Number(4.0));
+    assert_eq!(width(last), 4.0);
+    assert!(!bench.loader.is_awaited());
+
+    // One that was seen comes back as it is.
+    let first = bench
+        .ask("a.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    bench.loader.follow(&bench.folder, &path, &wide(4.0));
+    assert_eq!(width(bench.answer()), 4.0);
+    let same = bench
+        .ask("a.luau")
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(same.prepared.id, first.prepared.id);
+}
+
+/// A box so many metres wide, with a picture for its colour.
+const PAINTED: &str = "return ka.model({ version = 1,
+    settings = { ka.length('width', 1, { min = 0.5, max = 200 }) },
+    make = function(s)
+        local cloth = ka.material('cloth', { texture = { color = './cloth.png' } })
+        return ka.part('box', { ka.box(s.width, 1, 1):paint(cloth) })
+    end })";
+
+fn cloth(path: &Path, color: [u8; 3]) {
+    let picture = image::RgbImage::from_pixel(64, 64, image::Rgb(color));
+    picture.save(path).unwrap();
+    // The next reading must not take it for one that changed meanwhile.
+    thread::sleep(Duration::from_millis(50));
+}
+
+#[test]
+fn a_picture_that_did_not_change_is_neither_decoded_nor_sent_again() {
+    let bench = Bench::trusted(&[("a.luau", PAINTED)]);
+    let (path, file) = (bench.path("a.luau"), bench.path("cloth.png"));
+    cloth(&file, [200, 40, 30]);
+    let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+    let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let common = &renderer.common;
+    let make = |value: f64| {
+        bench.loader.follow(&bench.folder, &path, &wide(value));
+        let loaded = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+        let scene = Scene::new(common, &loaded.prepared, 16, &|| true);
+        (loaded, scene.unwrap_or_else(|_| panic!("it is not sent")))
+    };
+    let own = |loaded: &Loaded| loaded.prepared.pictures.last().unwrap().clone();
+
+    let mut before = make(1.0);
+    let first = own(&before.0);
+    // Each lock on its own: it is held to the end of what it is asked in.
+    let sent = common.sent().count;
+    let there = common.sent().there();
+    // The usual ones, and its own.
+    assert_eq!((sent, there), (4, 4));
+    for step in 1..=100 {
+        let now = make(1.0 + f64::from(step));
+        assert_eq!(now.0.prepared.bounds.unwrap().size().x, 1.0 + step as f32);
+        assert!(
+            Arc::ptr_eq(&own(&now.0), &first),
+            "decoded again, at {step}"
+        );
+        let count = common.sent().count;
+        assert_eq!(count, sent, "sent again, at {step}");
+        assert_eq!(common.sent().there(), there);
+        mem::replace(&mut before, now).1.free();
+    }
+
+    // Under the same name, another picture is another one.
+    cloth(&file, [30, 40, 200]);
+    let now = make(150.0);
+    let other = own(&now.0);
+    assert!(!Arc::ptr_eq(&other, &first) && other.levels != first.levels);
+    assert_eq!(common.sent().count, sent + 1);
+    // Nothing is left of those that nobody has.
+    drop((before, now));
+    drop(make(151.0));
+    assert_eq!(common.sent().there(), 0);
+}
+
+/// Where the time goes from a value to its model, of the chair of the project.
+#[test]
+fn the_chair_is_made_with_another_width() {
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/demo");
+    let texts = ["chair.luau", "caster.luau"].map(|name| {
+        let text = fs::read_to_string(demo.join(name)).unwrap();
+        (name, text)
+    });
+    let bench = Bench::trusted(&texts.each_ref().map(|(name, text)| (*name, &**text)));
+    fs::create_dir(bench.path("textures")).unwrap();
+    for texture in fs::read_dir(demo.join("textures")).unwrap() {
+        let texture = texture.unwrap();
+        let to = bench.path("textures").join(texture.file_name());
+        fs::copy(texture.path(), to).unwrap();
+    }
+    let path = bench.path("chair.luau");
+    for detail in [Detail::Fine, Detail::Light] {
+        for width in [0.52, 0.56, 0.6] {
+            let mut with = wide(width);
+            with.detail = detail;
+            let start = Instant::now();
+            bench.loader.follow(&bench.folder, &path, &with);
+            let loaded = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+            let whole = start.elapsed();
+            assert_eq!(loaded.script.with, with);
+            let took = loaded.script.took;
+            let rest = whole.saturating_sub(took.script + took.shapes);
+            println!(
+                "a width of the chair, {detail:?}: {whole:?}, of which {took:?}, and {rest:?} to prepare"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_address_of_a_file_is_found_again() {
+    let home = tempfile::tempdir().unwrap();
+    let folder = Folder::open(home.path()).unwrap();
+    let root = folder.root();
+    let from = root.join("seats/old");
+    fs::create_dir_all(&from).unwrap();
+    fs::create_dir_all(root.join("maps")).unwrap();
+    for name in ["seats/old/a b.luau", "seats/100%25.luau", "maps/c:d.png"] {
+        let file = root.join(name);
+        let written = address(&from, &file).unwrap();
+        assert!(folder.find_uri(&from, &written).is_err());
+        fs::write(&file, "").unwrap();
+        let found = folder.find_uri(&from, &written);
+        assert_eq!(found.unwrap(), file, "{written}");
+    }
+}
+
+#[test]
+fn a_model_to_write_waits_for_those_that_are_looked_at() {
+    let bench = Bench::trusted(&[
+        ("a.luau", &a_box("1")),
+        ("long.luau", ENDLESS),
+        ("wide.luau", &a_box("require('./size')")),
+        ("size.luau", "return 2"),
+    ]);
+    let is_wanted = AtomicBool::new(true);
+    let (scripts, folder) = (&bench.scripts, &bench.folder);
+    let [long, wide] = ["long.luau", "wide.luau"].map(|name| bench.path(name));
+    let make = |path: &Path| {
+        let go_on = || is_wanted.load(Ordering::Relaxed);
+        scripts.make(folder, path, &Asked::default(), &go_on)
+    };
+    thread::scope(|scope| {
+        let long = scope.spawn(|| make(&long));
+        bench.until_run_for(Who::Small);
+        // It is stopped for the one that is looked at, and is not given up.
+        assert_eq!(width(bench.ask("a.luau")), 1.0);
+        bench.until_run_for(Who::Small);
+        assert!(!long.is_finished());
+        is_wanted.store(false, Ordering::Relaxed);
+        assert!(long.join().unwrap().is_none());
+    });
+
+    is_wanted.store(true, Ordering::Relaxed);
+    let made = make(&wide).expect("it is wanted").unwrap();
+    let bounds = made.made.reading.model.bounds().unwrap();
+    assert_eq!(bounds.size().x, 2.0);
+    assert_eq!(made.script, wide);
+    assert_eq!(made.folder.root(), bench.folder.root());
+    let used = ["wide.luau", "size.luau"].map(|name| bench.path(name));
+    assert_eq!(made.files.scripts, used);
+}

@@ -45,8 +45,17 @@ picture is always one of lavapipe.
 
 `model.rs` draws the demo chair and small models with the renderer itself. Two of its pictures are
 kept: `chair.png`, 384 x 384, and `materials.png`, 384 x 256, with metal and plastic from smooth to
-rough, glass, bumps and holes. The other tests measure what they are about in the picture: a height,
-a colour, the share of flat pixels.
+rough, glass, bumps and holes. `parts.rs` asks what is under a point and draws outlines, and keeps
+two more of the chair, 384 x 384: `chosen.png` and `chosen-base.png`. `changes.rs` changes parts, and
+keeps `changed.png`, the chair with two tints, a metal and a hidden armrest. `worn.rs` gives textures to parts, and keeps `dressed.png`, the
+chair with a wood on its legs and bumps on its seat. `layers.rs` measures each mask against what the
+core says of the same points, and keeps `layered.png`, the chair with dust, dirt, patches and worn
+edges. `export.rs` draws a model with its changes beside the GLB it is exported to, and keeps
+`exported.png`, the two chairs side by side. `specks.rs` compares a picture that repeats with a box whose tiles are true squares, each of one
+colour. `solids.rs` draws the shapes of a [script](scripts.md#the-shapes), and keeps `solids.png`, `seat.png` and
+`star.png`. `scripts.rs` runs the script of the demo chair, and keeps `scripted.png` and `scripted-legs.png`, seen
+as `chair.png`. The other tests measure what
+they are about in the picture: a height, a colour, the share of flat pixels.
 
 A renderer takes seconds to make with lavapipe, so these tests share one, except those about devices.
 `how_long_a_picture_takes` prints the times of the chair at 1280 x 800, and fails for none of them:
@@ -58,6 +67,25 @@ A renderer takes seconds to make with lavapipe, so these tests share one, except
 | The chair sent to the card | 0.9 s |
 | Its first picture, with its shadows | 6.5 s |
 | The next ones, with another camera | 1.4 s |
+
+`how_long_an_image_with_layers_takes` does the same for the layers, on every part of the chair at 1280 x 800:
+
+| Layers | An image, on CI | Until the first whole one |
+|---|---|---|
+| None | 0.65 s | |
+| One, a colour | 0.96 s | 0.34 s |
+| Five, with two pictures each and the five masks | 1.03 s | 4.1 s |
+
+What is waited for is made in the background: the pipelines, the pictures, and the edges and hollows
+of the chair, which take most of it here.
+
+## What is drawn otherwise without a card
+
+Textures are filtered along the side they are seen from (anisotropy, 8 times) on a card only. Lavapipe
+23.2 has a defect there: where this filter mixes two levels of a texture, it reads some pixels far from
+their place, and a repeated picture has specks of a wrong colour. With `anisotropy_clamp` at 1 they are
+gone, and the pictures are those of lavapipe 25.2, which leaves the filter out by itself. A texture seen
+from its side is thus a little softer in a picture made without a card.
 
 ## Rules
 
@@ -81,7 +109,9 @@ gh api --allow-escape-sequences repos/{owner}/{repo}/actions/jobs/<job>/logs | c
 ```
 
 When the change is wanted, the picture obtained replaces the kept one in the same pull request,
-after a look at both.
+after a look at both. When it is `chair.png` or `materials.png`, the thumbnails that users have kept are
+wrong too: `VERSION` in `thumbnails.rs` goes up, and a test fails until it does. A change that shows in
+neither has nothing to remind of it: raise it then too.
 
 ## On a card
 

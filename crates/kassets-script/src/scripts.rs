@@ -1,0 +1,255 @@
+//! The scripts of a project: how one is read and run, and how it asks for another.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+use kassets_core::Folder;
+use kassets_core::folder::FolderError;
+use kassets_core::scripts::MOST_BYTES;
+use kassets_core::typed::{Typed, shown};
+use kassets_core::unsaved::number_of;
+use mlua::{Lua, MultiValue, Result, Table, Value};
+
+use crate::check::Bench;
+use crate::error::{Said, ScriptErrorKind};
+use crate::files::Used;
+use crate::given;
+use crate::library::{self, Desk};
+use crate::lines::RanScript;
+use crate::words::quoted;
+
+/// How a script asks for another one, by its path from the folder it is in.
+const ASK: &str = "require";
+
+/// What is added to that path when it does not end so.
+const ENDING: &str = ".luau";
+
+/// Scripts read for the one that is run: a circle aside, each is read once.
+const MOST_SCRIPTS: usize = 100;
+
+/// Where Luau keeps, out of reach of the scripts, what is given to them and what they gave.
+const GIVEN: &str = "given";
+const GIVEN_BACK: &str = "given back";
+
+pub struct Scripts {
+    folder: Folder,
+    /// Those that are not read from the disk.
+    typed: Typed,
+    /// By their rank.
+    ran: RefCell<Vec<RanScript>>,
+    /// The rank of those that gave their value. None while one runs.
+    known: RefCell<HashMap<PathBuf, Option<usize>>>,
+    bench: Rc<Bench>,
+    used: Used,
+    /// The models that were made.
+    models: Rc<Cell<usize>>,
+}
+
+impl Scripts {
+    pub fn new(
+        lua: &Lua,
+        (folder, typed): (Folder, Typed),
+        given: Table,
+        bench: Rc<Bench>,
+        used: Used,
+    ) -> Result<Rc<Self>> {
+        lua.set_named_registry_value(GIVEN, given)?;
+        lua.set_named_registry_value(GIVEN_BACK, lua.create_table()?)?;
+        let scripts = Self {
+            folder,
+            typed,
+            ran: RefCell::default(),
+            known: RefCell::default(),
+            bench,
+            used,
+            models: Rc::default(),
+        };
+        scripts.desk(scripts.folder.root()).give_methods(lua)?;
+        Ok(Rc::new(scripts))
+    }
+
+    /// What the functions of the scripts of a folder work with.
+    fn desk(&self, from: &Path) -> Rc<Desk> {
+        Rc::new(Desk {
+            bench: Rc::clone(&self.bench),
+            folder: self.folder.clone(),
+            used: self.used.clone(),
+            from: from.into(),
+            models: Rc::clone(&self.models),
+        })
+    }
+
+    /// Runs one by its path, and gives what it gives back.
+    pub fn run(self: &Rc<Self>, lua: &Lua, path: &Path) -> Result<Value> {
+        let path = self.folder.locate(path).map_err(|error| unread(&error))?;
+        self.value_of(lua, path)
+    }
+
+    /// Those that ran, by their rank.
+    pub fn ran(&self) -> Vec<RanScript> {
+        self.ran.borrow().clone()
+    }
+
+    /// An error with the names of the scripts. `first` is the one that was run, as it was asked for:
+    /// it may not have been found.
+    pub fn named(&self, said: Said, first: &Path) -> crate::ScriptError {
+        let ran = self.ran.borrow();
+        let mut paths: Vec<PathBuf> = ran.iter().map(|ran| ran.path.clone()).collect();
+        if paths.is_empty() {
+            paths.push(first.to_owned());
+        }
+        said.named(&paths, self.folder.root())
+    }
+
+    fn asked(self: &Rc<Self>, lua: &Lua, from: &Path, written: &Value) -> Result<Value> {
+        let Value::String(written) = written else {
+            let what = format!("{ASK} takes a text, the path of a script");
+            return Err(Said::failed(what).into());
+        };
+        let mut name = written.to_string_lossy();
+        if !name.ends_with(ENDING) {
+            name.push_str(ENDING);
+        }
+        let folder = from.parent().unwrap_or(from);
+        let path = self.folder.find(folder, &name);
+        let path = path.map_err(|refused| {
+            let why = library::why_not(&self.folder, &self.used, folder, &name, &refused);
+            Said {
+                kind: ScriptErrorKind::Unreadable,
+                ..Said::failed(format!("{}: {why}", quoted(&name)))
+            }
+        })?;
+        self.value_of(lua, path)
+    }
+
+    /// What a script gives back, by its real path. It is run once.
+    fn value_of(self: &Rc<Self>, lua: &Lua, path: PathBuf) -> Result<Value> {
+        let known = self.known.borrow().get(&path).copied();
+        match known {
+            Some(Some(rank)) => {
+                let given_back: Table = lua.named_registry_value(GIVEN_BACK)?;
+                return given_back.raw_get(rank + 1);
+            }
+            Some(None) => {
+                let name = path.strip_prefix(self.folder.root()).unwrap_or(&path);
+                let what = format!("{} asks for itself, in a circle", name.display());
+                return Err(Said::failed(what).into());
+            }
+            None => {}
+        }
+        let rank = self.ran.borrow().len();
+        if rank == MOST_SCRIPTS {
+            let what = format!("more than {MOST_SCRIPTS} scripts are asked for");
+            return Err(Said::failed(what).into());
+        }
+        self.ran.borrow_mut().push(RanScript {
+            path: path.clone(),
+            number: String::new(),
+        });
+        self.used.script(&path);
+        self.known.borrow_mut().insert(path.clone(), None);
+        let value = self.value(lua, rank, &path);
+        // One that failed is read again if it is asked for again: it is no circle.
+        let mut known = self.known.borrow_mut();
+        match &value {
+            Ok(_) => known.insert(path, Some(rank)),
+            Err(_) => known.remove(&path),
+        };
+        value
+    }
+
+    fn value(self: &Rc<Self>, lua: &Lua, rank: usize, path: &Path) -> Result<Value> {
+        // The reader of Luau takes up to some hundred times the bytes of a script, not counted.
+        let source = match self.typed.get(path) {
+            Some(text) if text.len() as u64 > MOST_BYTES => {
+                let (size, most) = (text.len() as u64, MOST_BYTES);
+                return Err(unread(&FolderError::TooLarge { size, most }).into());
+            }
+            Some(text) => text.as_bytes().to_vec(),
+            None => {
+                let read = self.folder.read(path, MOST_BYTES);
+                read.map_err(|error| unread(&error))?
+            }
+        };
+        if let Ok(text) = str::from_utf8(&source) {
+            self.ran.borrow_mut()[rank].number = number_of(&shown(text));
+        }
+        let own = given::globals_of_its_own(lua, &lua.named_registry_value(GIVEN)?)?;
+        let (scripts, from) = (Rc::clone(self), path.to_owned());
+        let ask = move |lua: &Lua, written: Value| scripts.asked(lua, &from, &written);
+        own.raw_set(ASK, lua.create_function(ask)?)?;
+        let desk = self.desk(path.parent().unwrap_or(path));
+        own.raw_set(library::NAME, desk.library(lua)?)?;
+        let script = given::load(lua, source, &format!("=@{rank}"), Some(own));
+        let script = script.map_err(|error| Said::not_understood(rank, &error))?;
+        let mut values: MultiValue = script.call(())?;
+        if values.len() > 1 {
+            let what = format!(
+                "it gives back {} values: one table can hold them",
+                values.len()
+            );
+            return Err(Said::failed(what).into());
+        }
+        let value = values.pop_front().unwrap_or(Value::Nil);
+        let given_back: Table = lua.named_registry_value(GIVEN_BACK)?;
+        given_back.raw_set(rank + 1, &value)?;
+        Ok(value)
+    }
+}
+
+fn unread(error: &FolderError) -> Said {
+    Said {
+        kind: ScriptErrorKind::Unreadable,
+        ..Said::failed(error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use kassets_core::solids::{Budget, Detail};
+
+    use super::*;
+    use crate::api::{FUNCTIONS, On};
+    use crate::things::METHODS;
+
+    /// The machine is asked what a script finds: a function that is there and not said is seen, and
+    /// one that is said and not there too.
+    #[test]
+    fn what_a_script_finds_is_what_the_table_says() {
+        let around = tempfile::tempdir().unwrap();
+        let folder = Folder::open(around.path()).unwrap();
+        let (lua, given) = crate::given::machine(0).unwrap();
+        let bench = Bench::new(Budget::default(), Detail::Fine, Arc::default());
+        let scripts = Scripts::new(
+            &lua,
+            (folder, Typed::default()),
+            given,
+            Rc::new(bench),
+            Used::default(),
+        )
+        .unwrap();
+        let names = |table: Table| {
+            let names = table.pairs::<String, Value>().map(|pair| pair.unwrap().0);
+            let mut names: Vec<_> = names.collect();
+            names.sort();
+            names
+        };
+        let said = |on: On| {
+            let names = FUNCTIONS.iter().filter(|it| it.is_on(on));
+            let mut names: Vec<_> = names.map(|it| it.name.to_owned()).collect();
+            names.sort();
+            names
+        };
+        let library = scripts.desk(around.path()).library(&lua).unwrap();
+        assert_eq!(names(library), said(On::Ka));
+        let methods: Table = lua.named_registry_value(METHODS).unwrap();
+        for on in [On::Shape, On::Part, On::Model] {
+            let own: Table = methods.raw_get(on as usize + 1).unwrap();
+            assert_eq!(names(own), said(on), "{on:?}");
+        }
+    }
+}

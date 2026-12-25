@@ -1,0 +1,524 @@
+//! The models that scripts give, read as those of the files. A script runs only when the user said
+//! that its project may: [`Trust`] is asked before each run.
+//!
+//! One script runs at a time. That of the model that is looked at goes first: one that runs for a
+//! small picture is stopped, and is run again later.
+
+use std::fmt;
+use std::path::{Component, Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use kassets_core::changes::{Changes, Choices, Known, Places};
+use kassets_core::folder::FolderError;
+use kassets_core::project::root_of;
+use kassets_core::scripts::is_script;
+use kassets_core::solids::Detail;
+use kassets_core::trust::{Answer, Question, Runnable, Trust, TrustError};
+use kassets_core::typed::Typed;
+use kassets_core::{Folder, Limits, ReadError, Reading, Sources, read_with_sources};
+use kassets_script::{
+    Asked, Chosen, Files, Inscribed, Lines, Made, ScriptError, ScriptErrorKind, Sleeping, Stop,
+    Took, Unmet, inscribe,
+};
+
+/// How often it is asked whether a model is still wanted.
+const STEP: Duration = Duration::from_millis(10);
+
+/// Runs the scripts of the projects that are trusted. Every clone shares the same turns.
+#[derive(Clone, Default)]
+pub struct Scripts(Arc<Inner>);
+
+#[derive(Default)]
+struct Inner {
+    /// None when nothing can be trusted: no script is run.
+    trust: Option<Trust>,
+    limits: kassets_script::Limits,
+    turns: Mutex<Turns>,
+    /// A script has ended, or has to.
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Turns {
+    running: Option<(Who, Stop)>,
+    /// Those of the models that are looked at, which wait or run.
+    looked_at: Vec<u64>,
+    /// How many of these there were.
+    begun: u64,
+}
+
+/// Whom a script is run for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Who {
+    /// The user looks at its model.
+    Looked,
+    /// A small picture or a file to write, which can wait.
+    Small,
+}
+
+/// Why there is no model.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Unread {
+    File(ReadError),
+    Script(ScriptError),
+    /// It is a script, and its project was not said to be trusted.
+    Untrusted(Untrusted),
+}
+
+/// The scripts of a project are not run.
+#[derive(Clone, Debug)]
+pub struct Untrusted {
+    /// The folder that would be trusted. It may be above the opened one: it is to be shown.
+    pub root: PathBuf,
+    /// What is wrong, when the project is not merely one that nobody was asked about.
+    pub why: Option<String>,
+    question: Option<Arc<Question>>,
+}
+
+impl Untrusted {
+    fn new(question: Question) -> Self {
+        let can_be = matches!(question.why(), None | Some(TrustError::Damaged(_)));
+        Self {
+            root: question.root().to_owned(),
+            why: question.why().map(ToString::to_string),
+            question: can_be.then(|| Arc::new(question)),
+        }
+    }
+
+    /// Whether a yes would change something.
+    pub fn can_be_trusted(&self) -> bool {
+        self.question.is_some()
+    }
+}
+
+/// Two questions about the same folder are the same for whoever answers.
+impl PartialEq for Untrusted {
+    fn eq(&self, other: &Self) -> bool {
+        let of = |it: &Self| (it.root.clone(), it.why.clone(), it.can_be_trusted());
+        of(self) == of(other)
+    }
+}
+
+impl From<ReadError> for Unread {
+    fn from(error: ReadError) -> Self {
+        Self::File(error)
+    }
+}
+
+impl From<ScriptError> for Unread {
+    fn from(error: ScriptError) -> Self {
+        Self::Script(error)
+    }
+}
+
+impl Unread {
+    /// Whether the model itself is not there, and not a file it needs.
+    pub fn is_not_there(&self) -> bool {
+        matches!(self, Self::File(error) if error.is_not_there())
+    }
+}
+
+impl fmt::Display for Unread {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::File(error) => error.fmt(f),
+            Self::Script(error) => error.fmt(f),
+            Self::Untrusted(it) => {
+                f.write_str("the scripts of this project are not run")?;
+                (it.why.iter()).try_for_each(|why| write!(f, ": {why}"))
+            }
+        }
+    }
+}
+
+impl std::error::Error for Unread {}
+
+/// What a script is run with. Nothing for a file, nor for a script as it is written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct With {
+    /// What a variant or a trial says of its settings.
+    pub kept: Choices,
+    pub detail: Detail,
+    /// The texts that are not saved, which stand for those of the disk.
+    pub typed: Typed,
+}
+
+impl Default for With {
+    fn default() -> Self {
+        Self {
+            kept: Choices::default(),
+            detail: Detail::Fine,
+            typed: Typed::default(),
+        }
+    }
+}
+
+/// What a script says beside its model. Empty for a file.
+#[derive(Clone, Debug, Default)]
+pub struct Scripted {
+    pub with: With,
+    /// All its settings, in its order.
+    pub settings: Vec<Chosen>,
+    /// What was kept of them, and that it does not take as it is.
+    pub unmet: Vec<Unmet>,
+    /// The lines that led to each of its parts.
+    pub lines: Arc<Lines>,
+    pub took: Took,
+}
+
+/// How a model is read.
+#[derive(Clone, Copy)]
+pub(crate) struct How<'a> {
+    pub who: Who,
+    pub with: &'a With,
+    /// Whether the user stopped it. It may be so before it runs.
+    pub is_stopped: &'a dyn Fn() -> bool,
+}
+
+/// A model that was read.
+#[derive(Debug)]
+pub(crate) struct Given {
+    pub reading: Reading,
+    /// Its textures are read from it: that of the project for a script, which may be above the
+    /// opened one.
+    pub textures: Folder,
+    pub script: Scripted,
+}
+
+/// A model that was made to be written in a file.
+#[derive(Debug)]
+pub struct ToWrite {
+    pub made: Made,
+    /// What it was made from.
+    pub files: Files,
+    /// The real path of the script.
+    pub script: PathBuf,
+    /// The root of its project: what it was read from.
+    pub folder: Folder,
+}
+
+/// The turn of a script, which ends when it is dropped.
+struct Turn<'a> {
+    inner: &'a Inner,
+    /// None for a small picture.
+    number: Option<u64>,
+    is_running: bool,
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        let mut turns = self.inner.lock();
+        if self.is_running {
+            turns.running = None;
+        }
+        turns
+            .looked_at
+            .retain(|number| Some(*number) != self.number);
+        drop(turns);
+        self.inner.changed.notify_all();
+    }
+}
+
+impl Scripts {
+    pub fn new(trust: Option<Trust>) -> Self {
+        Self(Arc::new(Inner {
+            trust,
+            ..Inner::default()
+        }))
+    }
+
+    /// The yes of the user: the scripts of this project may run from now on, in the next windows
+    /// too. It writes on the disk, so it is for the background.
+    pub fn trust(&self, project: &Untrusted) -> Result<(), String> {
+        let (Some(trust), Some(question)) = (&self.0.trust, &project.question) else {
+            return Err("nothing can be trusted here".to_owned());
+        };
+        let trusted = trust.trust(question);
+        trusted.map(drop).map_err(|error| error.to_string())
+    }
+
+    /// Whether the scripts of the project of a folder may run. It asks the disk.
+    pub fn may_run(&self, folder: &Folder) -> bool {
+        let answer = self.0.trust.as_ref().map(|trust| trust.ask(folder));
+        matches!(answer, Some(Answer::Trusted(_)))
+    }
+
+    /// Reads a model, from a file or from a script, in the size it says. None when `go_on` said no
+    /// on the way, or when a small picture has to wait.
+    pub(crate) fn read(
+        &self,
+        folder: &Folder,
+        path: &Path,
+        limits: &Limits,
+        how: How<'_>,
+        sources: &mut Sources,
+        go_on: &dyn Fn() -> bool,
+    ) -> Option<Result<Given, Unread>> {
+        if !is_script(path) {
+            let reading = read_with_sources(folder, path, limits, sources);
+            let given = reading.map(|reading| Given {
+                reading,
+                textures: folder.clone(),
+                script: Scripted::default(),
+            });
+            return Some(given.map_err(Unread::File));
+        }
+        let script = match self.runnable(folder, path) {
+            Ok(script) => script.with(how.with.typed.clone()),
+            Err(error) => return Some(Err(error)),
+        };
+        let asked = Asked {
+            kept: how.with.kept.clone(),
+            detail: how.with.detail,
+            ..Asked::default()
+        };
+        let (made, files) = self.run(&script, how.who, &asked, (how.is_stopped, go_on))?;
+        *sources = sources_of(files, script.path());
+        let given = made.map(|made| Given {
+            reading: made.reading,
+            textures: script.folder().clone(),
+            script: Scripted {
+                with: how.with.clone(),
+                settings: made.settings,
+                unmet: made.unmet,
+                lines: Arc::new(made.lines),
+                took: made.took,
+            },
+        });
+        Some(given.map_err(Unread::Script))
+    }
+
+    /// What a script is known to give, for the changes whose part is not in what is shown: see
+    /// [`Sleeping::known_for`]. None when a model that is looked at goes first, which it always
+    /// does, or when the script is not run. What was learnt on the way is not lost.
+    pub fn known_for(
+        &self,
+        folder: &Folder,
+        (path, typed): (&Path, &Typed),
+        sleeping: &mut Sleeping,
+        shown: &Places,
+        all: &[Changes],
+    ) -> Option<Known> {
+        let script = self.runnable(folder, path).ok()?.with(typed.clone());
+        let stop = Stop::default();
+        let _turn = self.0.turn(Who::Small, &stop, &|| true)?;
+        let known = sleeping.known_for(&script, shown, all, &self.0.limits, &stop);
+        (!stop.is_asked()).then_some(known)
+    }
+
+    /// Makes the model of a script to write it in a file. It waits for the models that are looked at,
+    /// and begins again when one of them comes meanwhile. None once `go_on` says no.
+    pub fn make(
+        &self,
+        folder: &Folder,
+        path: &Path,
+        asked: &Asked,
+        go_on: &dyn Fn() -> bool,
+    ) -> Option<Result<ToWrite, Unread>> {
+        while go_on() {
+            // Asked each time: a script that waited may not be trusted any more.
+            let script = match self.runnable(folder, path) {
+                Ok(script) => script,
+                Err(error) => return Some(Err(error)),
+            };
+            let Some((made, files)) = self.run(&script, Who::Small, asked, (&|| false, go_on))
+            else {
+                continue;
+            };
+            let to_write = made.map(|made| ToWrite {
+                made,
+                files,
+                script: script.path().to_owned(),
+                folder: script.folder().clone(),
+            });
+            return Some(to_write.map_err(Unread::Script));
+        }
+        None
+    }
+
+    /// Puts the settings that are tried in the text of a script, which stands for what its file holds:
+    /// see [`inscribe`]. The other texts are those of `with`. It waits for the models that are looked
+    /// at, and begins again when one of them comes meanwhile. No file is written.
+    pub fn inscribe(
+        &self,
+        folder: &Folder,
+        (path, text): (&Path, &Arc<str>),
+        with: &With,
+    ) -> Result<Inscribed, Unread> {
+        loop {
+            // Asked each time: a script that waited may not be trusted any more.
+            let script = self.runnable(folder, path)?.with(with.typed.clone());
+            let stop = Stop::default();
+            let Some(_turn) = self.0.turn(Who::Small, &stop, &|| true) else {
+                continue;
+            };
+            let done = inscribe(&script, text, &with.kept, &self.0.limits, &stop);
+            if !stop.is_asked() {
+                return done.map_err(Unread::Script);
+            }
+        }
+    }
+
+    fn runnable(&self, folder: &Folder, path: &Path) -> Result<Runnable, Unread> {
+        let unread = |error: FolderError| Unread::File(ReadError::of_file(path, error));
+        // One that is gone is said to be, whether it could run or not.
+        folder.locate(path).map_err(unread)?;
+        let Some(trust) = &self.0.trust else {
+            return Err(Unread::Untrusted(Untrusted {
+                root: root_of(folder).to_owned(),
+                why: Some("there is no folder to keep the list of the trusted projects in".into()),
+                question: None,
+            }));
+        };
+        match trust.ask(folder) {
+            Answer::Trusted(trusted) => trusted.script(path).map_err(unread),
+            Answer::Not(question) => Err(Unread::Untrusted(Untrusted::new(question))),
+        }
+    }
+
+    /// Runs a script in its turn. None when it is not wanted any more, or has to wait.
+    fn run(
+        &self,
+        script: &Runnable,
+        who: Who,
+        asked: &Asked,
+        (is_stopped, go_on): (&dyn Fn() -> bool, &dyn Fn() -> bool),
+    ) -> Option<(Result<Made, ScriptError>, Files)> {
+        let stop = Stop::default();
+        let turn = self.0.turn(who, &stop, go_on)?;
+        if is_stopped() {
+            stop.stop();
+        }
+        let limits = &self.0.limits;
+        thread::scope(|scope| {
+            let (sender, answer) = mpsc::channel();
+            let theirs = stop.clone();
+            let work = move || {
+                let mut files = Files::default();
+                let made = kassets_script::model(script, asked, limits, &theirs, &mut files);
+                // Before it is told: `go_on` may hold whoever hears it, for a model that waits for
+                // this turn.
+                drop(turn);
+                // Nobody listens any more when it failed.
+                let _ = sender.send((made, files));
+            };
+            let thread = thread::Builder::new().name("run a script".into());
+            if let Err(error) = thread.spawn_scoped(scope, work) {
+                let error = ScriptError {
+                    kind: ScriptErrorKind::NotRun,
+                    file: script.path().to_owned(),
+                    line: None,
+                    what: format!("it is not started: {error}"),
+                };
+                return Some((Err(error), Files::default()));
+            }
+            let mut is_wanted = true;
+            loop {
+                match answer.recv_timeout(STEP) {
+                    Ok((made, files)) => {
+                        let is_stopped = made
+                            .as_ref()
+                            .is_err_and(|error| error.kind == ScriptErrorKind::Stopped);
+                        // Only one that is looked at is stopped by the user.
+                        let has_to_wait = who == Who::Small && is_stopped;
+                        return (is_wanted && !has_to_wait).then_some((made, files));
+                    }
+                    Err(RecvTimeoutError::Timeout) => {
+                        if is_stopped() {
+                            stop.stop();
+                        }
+                        if is_wanted && !go_on() {
+                            is_wanted = false;
+                            stop.stop();
+                        }
+                    }
+                    // It panicked, and so does the scope.
+                    Err(RecvTimeoutError::Disconnected) => return None,
+                }
+            }
+        })
+    }
+}
+
+impl Inner {
+    fn lock(&self) -> MutexGuard<'_, Turns> {
+        // Nothing that can panic is done while it is held.
+        self.turns.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits until no other script runs. None when `go_on` said no meanwhile.
+    fn turn(&self, who: Who, stop: &Stop, go_on: &dyn Fn() -> bool) -> Option<Turn<'_>> {
+        let mut turn = Turn {
+            inner: self,
+            number: None,
+            is_running: false,
+        };
+        if who == Who::Looked {
+            let mut turns = self.lock();
+            turns.begun += 1;
+            turn.number = Some(turns.begun);
+            let mine = turns.begun;
+            turns.looked_at.push(mine);
+            if let Some((Who::Small, small)) = &turns.running {
+                small.stop();
+            }
+        }
+        loop {
+            {
+                let mut turns = self.lock();
+                let is_free = turns.running.is_none();
+                if is_free && (who == Who::Looked || turns.looked_at.is_empty()) {
+                    turns.running = Some((who, stop.clone()));
+                    turn.is_running = true;
+                    drop(turns);
+                    return Some(turn);
+                }
+                let woken = self.changed.wait_timeout(turns, STEP);
+                drop(woken.unwrap_or_else(PoisonError::into_inner));
+            }
+            // Out of the lock: it may wait for the model that is looked at.
+            if !go_on() {
+                return None;
+            }
+        }
+    }
+}
+
+/// What a run used, as a reader says it.
+fn sources_of(files: Files, script: &Path) -> Sources {
+    let from = script.parent().unwrap_or(script);
+    let scripts = files.scripts.into_iter().filter(|it| it != script);
+    Sources {
+        files: scripts.chain(files.textures).collect(),
+        missing: files
+            .missing
+            .iter()
+            .filter_map(|it| address(from, it))
+            .collect(),
+        names: Vec::new(),
+    }
+}
+
+/// The address of a file from a folder, as a model may write it: [`Folder::find_uri`] finds it.
+fn address(from: &Path, file: &Path) -> Option<String> {
+    let alike = from.components().zip(file.components());
+    let alike = alike.take_while(|(a, b)| a == b).count();
+    let mut written = ".".to_owned();
+    for _ in from.components().skip(alike) {
+        written.push_str("/..");
+    }
+    for step in file.components().skip(alike) {
+        let Component::Normal(step) = step else {
+            return None;
+        };
+        written.push('/');
+        written.push_str(&step.to_str()?.replace('%', "%25"));
+    }
+    Some(written)
+}
+
+#[cfg(test)]
+mod tests;

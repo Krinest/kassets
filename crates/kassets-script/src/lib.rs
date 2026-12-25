@@ -1,0 +1,428 @@
+//! Runs a script in Luau, closed in, and takes the model it gives back: the same as the one of a file.
+//! What a script may write is in `docs/scripts.md`, and what closes it in is in
+//! `docs/closed-scripts.md`.
+
+pub mod api;
+mod assemble;
+mod check;
+mod error;
+mod files;
+mod given;
+mod library;
+mod lines;
+mod maths;
+mod scripts;
+mod settings;
+mod sleeping;
+mod things;
+mod value;
+mod words;
+mod writing;
+
+use std::cell::OnceCell;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use kassets_core::changes::Choices;
+use kassets_core::solids::{Budget, Detail};
+use kassets_core::trust::Runnable;
+use kassets_core::typed::Typed;
+use kassets_core::{Folder, Reading};
+use mlua::InterruptHandle;
+
+pub use error::{ScriptError, ScriptErrorKind};
+pub use files::Files;
+pub use lines::{Calls, Line, Lines, RanScript};
+pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose};
+pub use sleeping::Sleeping;
+pub use value::Value;
+pub use words::plain;
+pub use writing::{Inscribed, inscribe};
+
+use check::Bench;
+use error::Said;
+use files::Used;
+use scripts::Scripts;
+use value::Taking;
+
+/// Where the random numbers of a script start. It is always there: the same script gives the same
+/// model.
+const SEED: u32 = 7;
+
+/// The reader of Luau, and its machine when a call goes through one of ours, take a real stack.
+const STACK: usize = 64 << 20;
+
+/// How often it is looked whether a script has to stop.
+const STEP: Duration = Duration::from_millis(10);
+
+/// What a script that has to stop is given to do so. After that its thread is left to itself.
+const GRACE: Duration = Duration::from_secs(2);
+
+/// Threads left to themselves at once: no script is run while there are so many.
+const MOST_LEFT: usize = 2;
+
+static LEFT: AtomicUsize = AtomicUsize::new(0);
+
+/// What a script may ask for before it is stopped.
+#[derive(Clone, Debug)]
+pub struct Limits {
+    /// Bytes of the values that Luau holds for the script.
+    pub memory: usize,
+    /// How long it may run, the scripts it asks for included.
+    pub time: Duration,
+    /// What the shapes may take, and what the parts and the materials hold. Its triangles are also
+    /// the most that a model may show.
+    pub shapes: Budget,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            memory: 256 << 20,
+            time: Duration::from_secs(5),
+            shapes: Budget::default(),
+        }
+    }
+}
+
+/// Stops a script, from any thread: every clone stops the same one.
+#[derive(Clone, Debug, Default)]
+pub struct Stop(Arc<AtomicBool>);
+
+impl Stop {
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub fn is_asked(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// What a model is asked with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asked {
+    /// What a variant or a trial says of the settings. What the script does not take is told in
+    /// [`Made::unmet`], and is no error: it may have changed since.
+    pub kept: Choices,
+    /// The values of the settings that are not as the script says, by their names. They come over
+    /// those that were kept. One that the script does not take is an error.
+    pub settings: BTreeMap<String, Given>,
+    /// The same as someone types them, `0.7` or `true`: the kind of the setting says how each is read.
+    /// They come over all the others.
+    pub typed: BTreeMap<String, String>,
+    pub detail: Detail,
+}
+
+impl Default for Asked {
+    /// As written.
+    fn default() -> Self {
+        Self {
+            kept: Choices::default(),
+            settings: BTreeMap::new(),
+            typed: BTreeMap::new(),
+            detail: Detail::Fine,
+        }
+    }
+}
+
+/// A model, and what a file does not say of it.
+#[derive(Clone, Debug)]
+pub struct Made {
+    /// As a reader gives it.
+    pub reading: Reading,
+    /// All the settings of the script, in its order.
+    pub settings: Vec<Chosen>,
+    /// What was kept of the settings, and that the script does not take as it is.
+    pub unmet: Vec<Unmet>,
+    /// The lines that led to each part.
+    pub lines: Lines,
+    pub took: Took,
+}
+
+/// How long a model took to make.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Took {
+    /// The scripts, without the shapes.
+    pub script: Duration,
+    /// The shapes, with the functions that `:warp` calls, and what the model holds of them.
+    pub shapes: Duration,
+}
+
+/// Runs a script that may run, and waits for its model. It may ask for the others of the project, and
+/// name its textures: nothing else is read. `files` is replaced by what it used, whatever happens.
+///
+/// The answer comes in the time of the limits, and two seconds at most: see
+/// `docs/closed-scripts.md` for what becomes of a script that no stop reaches.
+pub fn model(
+    script: &Runnable,
+    asked: &Asked,
+    limits: &Limits,
+    stop: &Stop,
+    files: &mut Files,
+) -> Result<Made, ScriptError> {
+    let used = Used::default();
+    let work = Work::new(script, limits, asked.detail, used.clone());
+    let asked = asked.clone();
+    let made = watched(work, limits, stop, move |ran| ran.model(asked));
+    *files = used.so_far();
+    if files.scripts.is_empty() {
+        // Not even started.
+        files.scripts.push(script.path().to_owned());
+    }
+    made
+}
+
+/// The same for a script that gives back plain values.
+pub fn run(script: &Runnable, limits: &Limits, stop: &Stop) -> Result<Value, ScriptError> {
+    let work = Work::new(script, limits, Detail::Fine, Used::default());
+    watched(work, limits, stop, |ran| ran.value())
+}
+
+/// Runs in a thread of its own what is done of a script, and looks at the time and at the stop.
+fn watched<T: Send + 'static>(
+    work: Work,
+    limits: &Limits,
+    stop: &Stop,
+    take: impl FnOnce(Ran) -> Result<T, Said> + Send + 'static,
+) -> Result<T, ScriptError> {
+    let file = work.path.strip_prefix(work.folder.root());
+    let file = file.unwrap_or(&work.path).to_owned();
+    let error = |kind, what: &str| ScriptError {
+        kind,
+        file: file.clone(),
+        line: None,
+        what: what.to_owned(),
+    };
+    if LEFT.load(Ordering::SeqCst) >= MOST_LEFT {
+        let what = "it is not started: scripts that were stopped have not ended yet";
+        return Err(error(ScriptErrorKind::NotRun, what));
+    }
+    let start = Instant::now();
+    let (sender, receiver) = mpsc::channel();
+    let is_over = Arc::clone(&work.is_over);
+    let place = Arc::new(AtomicBool::new(false));
+    let end = End(Arc::clone(&place));
+    let thread = thread::Builder::new()
+        .name("script".into())
+        .stack_size(STACK);
+    let thread = thread.spawn(move || {
+        let _end = end;
+        let value = work.run(&sender, take);
+        let _ = sender.send(Sent::Done(value));
+    });
+    if let Err(refused) = thread {
+        let what = format!("it is not started: {refused}");
+        return Err(error(ScriptErrorKind::NotRun, &what));
+    }
+
+    let mut handle: Option<InterruptHandle> = None;
+    // Why it has to stop, and since when.
+    let mut over: Option<(ScriptErrorKind, &str, Instant)> = None;
+    loop {
+        match receiver.recv_timeout(STEP) {
+            Ok(Sent::Ready(ready)) => {
+                if over.is_some() {
+                    ready.arm();
+                }
+                handle = Some(ready);
+            }
+            Ok(Sent::Done(value)) => {
+                let Some((kind, what, _)) = over else {
+                    return value;
+                };
+                // Where it was when it stopped.
+                let at = value.err().unwrap_or_else(|| error(kind, what));
+                let what = what.to_owned();
+                return Err(ScriptError { kind, what, ..at });
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                let what = "Kassets failed while it ran the script";
+                return Err(error(ScriptErrorKind::NotRun, what));
+            }
+        }
+        if let Some((kind, what, since)) = over {
+            if since.elapsed() > GRACE {
+                leave(&place);
+                return Err(error(kind, what));
+            }
+        } else {
+            let (kind, what) = if stop.is_asked() {
+                (ScriptErrorKind::Stopped, "it was stopped")
+            } else if start.elapsed() > limits.time {
+                (ScriptErrorKind::TooLong, "it takes longer than allowed")
+            } else {
+                continue;
+            };
+            over = Some((kind, what, Instant::now()));
+            is_over.store(true, Ordering::Relaxed);
+            if let Some(handle) = &handle {
+                handle.arm();
+            }
+        }
+    }
+}
+
+/// What the thread of a script says.
+enum Sent<T> {
+    /// The script can be stopped through this.
+    Ready(InterruptHandle),
+    Done(Result<T, ScriptError>),
+}
+
+/// Taken by the thread as it ends, or by whoever leaves it: the second to come knows of the other.
+fn leave(place: &AtomicBool) {
+    LEFT.fetch_add(1, Ordering::SeqCst);
+    if place.swap(true, Ordering::SeqCst) {
+        LEFT.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+struct End(Arc<AtomicBool>);
+
+impl Drop for End {
+    fn drop(&mut self) {
+        if self.0.swap(true, Ordering::SeqCst) {
+            LEFT.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+/// What the thread of a script does.
+struct Work {
+    folder: Folder,
+    typed: Typed,
+    path: PathBuf,
+    memory: usize,
+    shapes: Budget,
+    detail: Detail,
+    used: Used,
+    is_over: Arc<AtomicBool>,
+}
+
+/// A script that ended, before what it gave is taken.
+struct Ran<'a> {
+    value: mlua::Value,
+    bench: &'a Bench,
+    folder: &'a Folder,
+    scripts: &'a Scripts,
+    memory: usize,
+    start: Instant,
+}
+
+impl Work {
+    fn new(script: &Runnable, limits: &Limits, detail: Detail, used: Used) -> Self {
+        Self {
+            folder: script.folder().clone(),
+            typed: script.typed().clone(),
+            path: script.path().to_owned(),
+            memory: limits.memory,
+            shapes: limits.shapes.clone(),
+            detail,
+            used,
+            is_over: Arc::default(),
+        }
+    }
+
+    /// The memory of the script is given back when this ends.
+    fn run<T>(
+        self,
+        sender: &Sender<Sent<T>>,
+        take: impl FnOnce(Ran) -> Result<T, Said>,
+    ) -> Result<T, ScriptError> {
+        let start = Instant::now();
+        let not_run = |error: mlua::Error| ScriptError {
+            kind: ScriptErrorKind::NotRun,
+            file: self.path.clone(),
+            line: None,
+            what: format!("Luau does not start: {error}"),
+        };
+        let (lua, given) = given::machine(SEED).map_err(not_run)?;
+        let bench = Bench::new(self.shapes, self.detail, self.is_over);
+        let bench = Rc::new(bench);
+        let scripts = Scripts::new(
+            &lua,
+            (self.folder.clone(), self.typed),
+            given,
+            Rc::clone(&bench),
+            self.used,
+        );
+        let scripts = scripts.map_err(not_run)?;
+        // It is seen once, and a script can catch the error it gives: so it asks for the next one.
+        let again = Rc::new(OnceCell::<InterruptHandle>::new());
+        let own = Rc::clone(&again);
+        let handle = lua.set_interrupt_oneshot(move |lua| {
+            if let Some(handle) = own.get() {
+                handle.arm();
+            }
+            Err(Said::stopped(lua).into())
+        });
+        let _ = again.set(handle.clone());
+        let _ = sender.send(Sent::Ready(handle));
+        lua.set_memory_limit(self.memory).map_err(not_run)?;
+
+        let value = scripts.run(&lua, &self.path);
+        let value = value.map_err(|error| Said::of(&error)).and_then(|value| {
+            take(Ran {
+                value,
+                bench: &bench,
+                folder: &self.folder,
+                scripts: &scripts,
+                memory: self.memory,
+                start,
+            })
+        });
+        value.map_err(|said| scripts.named(said, &self.path))
+    }
+}
+
+impl Ran<'_> {
+    fn value(self) -> Result<Value, Said> {
+        Taking::new(self.memory, &self.bench.is_over).take(&self.value)
+    }
+
+    fn model(self, asked: Asked) -> Result<Made, Said> {
+        let Some(things::Model(making)) = things::held(&self.value) else {
+            let is = words::kind_of(&self.value);
+            return Err(Said::failed(format!(
+                "the script gives back {is}, and no model: it ends with return ka.model({{ … }})"
+            )));
+        };
+        let settings: Vec<&Setting> = making.settings.iter().map(|it| &**it).collect();
+        let (mut given, unmet) = settings::met(&settings, &asked.kept);
+        let over = settings::asked(&settings, asked.settings, asked.typed);
+        given.extend(over.map_err(|why| Said {
+            kind: ScriptErrorKind::Refused,
+            ..Said::failed(why)
+        })?);
+        let detail = self.bench.detail.get();
+        let (part, values) = library::part_of_model(self.bench, &making, given, detail)?;
+        let assembling = Instant::now();
+        let (model, leads) = assemble::model(&part, self.bench)?;
+        let shapes = self.bench.shaping.get();
+        let took = Took {
+            script: (assembling - self.start).saturating_sub(shapes),
+            shapes: shapes + assembling.elapsed(),
+        };
+        let settings = making.settings.iter().zip(values.iter());
+        let settings = settings.map(|(setting, valued)| Chosen {
+            setting: Setting::clone(setting),
+            value: valued.value.clone(),
+            is_read: valued.is_read.get(),
+        });
+        Ok(Made {
+            reading: Reading::made(model, self.folder),
+            settings: settings.collect(),
+            unmet,
+            lines: Lines::new(self.scripts.ran(), leads),
+            took,
+        })
+    }
+}

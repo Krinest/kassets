@@ -14,6 +14,12 @@ use tempfile::TempDir;
 
 use common::{command, demo, document, gltf, run, text};
 use compare::Difference;
+use kassets_core::changes::{
+    Changes, Layer, LayerId, Layers, Mask, Said, Settings, Share, Target, TextureFile, Tint, Worn,
+};
+use kassets_core::trials::Trials;
+use kassets_core::variants::Variants;
+use kassets_core::{Folder, Role, state};
 use kassets_render::Picture;
 
 /// The faces of the cube, in the order +X, -X, +Y, -Y, +Z, -Z: a colour says which side is seen.
@@ -223,6 +229,103 @@ fn the_json_gives_the_camera_used() {
 }
 
 #[test]
+fn the_command_line_renders_from_a_view() {
+    let project = TempDir::new().unwrap();
+    let folder = project.path().join("cubes");
+    fs::create_dir(&folder).unwrap();
+    let made = cube();
+    for entry in fs::read_dir(made.path()).unwrap() {
+        let path = entry.unwrap().path();
+        fs::copy(&path, folder.join(path.file_name().unwrap())).unwrap();
+    }
+    let numbers = [
+        "--eye-height",
+        "0.45",
+        "--distance",
+        "2.2",
+        "--fov",
+        "47.5",
+        "--direction",
+        "-72.3",
+    ];
+    // At the root of the project, above the folder of the model.
+    let keep = [&["views", "keep", "Across the table"][..], &numbers].concat();
+    done(&run(project.path(), &keep));
+    let kept = fs::read_dir(project.path().join("kassets/views")).unwrap();
+    let file = kept.last().unwrap().unwrap().file_name();
+    let file = file.to_str().unwrap();
+
+    let drawn = |name: &str, args: &[&str]| {
+        let args = [args, &["--output", name, "--json"]].concat();
+        let output = render(&folder, &args);
+        done(&output);
+        let bytes = fs::read(folder.join(name)).unwrap();
+        (bytes, document(&output))
+    };
+    let (expected, said) = drawn(
+        "numbers.png",
+        &[&["--view", "eye-level"][..], &numbers].concat(),
+    );
+    assert_eq!(said["view"], Value::Null);
+    let camera = &said["camera"];
+    assert_eq!(
+        faces(&picture(&folder.join("numbers.png"))),
+        ["blue", "cyan"]
+    );
+    let stem = file.strip_suffix(".toml").unwrap();
+    for (at, given) in ["Across the table", file, stem].into_iter().enumerate() {
+        let (bytes, said) = drawn(&format!("{at}.png"), &["--view", given]);
+        assert!(bytes == expected, "{given}");
+        assert_eq!(&said["camera"], camera);
+        assert_eq!(
+            said["view"],
+            json!({"name": "Across the table", "file": file})
+        );
+    }
+
+    // Those that are always there win over a file written by hand.
+    let front = project.path().join("kassets/views/front.toml");
+    let by_hand = "name = \"Front\"\nheight = 1\ndistance = 9\nfov = 20\ndirection = 180\n";
+    fs::write(&front, by_hand).unwrap();
+    for given in ["front", "Front"] {
+        let (_, said) = drawn(&format!("{given}.png"), &["--view", given]);
+        assert_eq!(
+            (&said["view"], &said["camera"]["yaw"]),
+            (&Value::Null, &json!(0.0))
+        );
+    }
+    assert_eq!(
+        drawn("file.png", &["--view", "front.toml"]).1["camera"]["yaw"],
+        180.0
+    );
+
+    let refused = |args: &[&str], code: i32| {
+        let output = render(&folder, &[args, &["--output", "refused.png"]].concat());
+        let why = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {why}");
+        assert!(!folder.join("refused.png").exists(), "{args:?}");
+        why
+    };
+    let why = refused(&["--view", "Table"], 2);
+    assert!(
+        why.contains("three-quarters") && why.contains("Across the table"),
+        "{why}"
+    );
+    refused(&["--view", "Across the table", "--fov", "50"], 2);
+    refused(&["--view", "Across the table", "--camera", "{}"], 2);
+    fs::copy(
+        front.with_file_name(file),
+        front.with_file_name("twin.toml"),
+    )
+    .unwrap();
+    let why = refused(&["--view", "Across the table"], 2);
+    assert!(why.contains(file) && why.contains("twin.toml"), "{why}");
+    fs::write(&front, by_hand.replace("20", "0")).unwrap();
+    let why = refused(&["--view", "front.toml"], 3);
+    assert!(why.contains("line 4"), "{why}");
+}
+
+#[test]
 fn an_existing_file_is_not_replaced() {
     let folder = cube();
     let path = folder.path().join("cube.png");
@@ -352,6 +455,107 @@ fn the_options_change_the_picture() {
 }
 
 #[test]
+fn a_model_is_drawn_with_its_trial() {
+    let (folder, home) = (cube(), TempDir::new().unwrap());
+    let run = |more: &[&str]| {
+        let mut args = vec!["render", "cube.gltf", "--driver", "software"];
+        args.extend(["--size", "128x128", "--force"]);
+        args.extend(more);
+        let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+        let output = command(binary, folder.path(), &home).args(args).output();
+        output.expect("kassets starts")
+    };
+    let render = |more: &[&str]| {
+        let output = run(&[&["--output", "a.png"][..], more].concat());
+        done(&output);
+        (picture(&folder.path().join("a.png")), text(&output.stderr))
+    };
+    let (opened, _) = render(&[]);
+    let (same, said) = render(&["--trial"]);
+    assert!(same == opened);
+    assert!(said.contains("nothing is changed"), "{said}");
+
+    let state = state::path(Some(home.path().as_os_str()), None).unwrap();
+    let real = fs::canonicalize(folder.path()).unwrap();
+    let real_folder = Folder::open(&real).unwrap();
+    let trial = Trials::beside(&state).open(&real_folder, &real.join("cube.gltf"));
+    let file = trial.unwrap().file;
+    let mut changes = Changes::default();
+    let blue = Settings {
+        tint: Some(Said::To(Tint([0, 0, 220]))),
+        ..Settings::default()
+    };
+    changes.put(Target::Model, blue);
+    file.give(changes);
+    file.write().unwrap();
+    // Only when it is asked for.
+    assert!(render(&[]).0 == opened);
+    assert_eq!(faces(&render(&["--trial"]).0), ["blue"]);
+
+    // With a texture: the last picture is one, of a cube seen on a grey. Then one that is gone.
+    let worn = |name: &str| {
+        let color = TextureFile::inside(Path::new(name)).unwrap();
+        let texture = Worn::new([(Role::Colour, color)].into()).unwrap();
+        let mut changes = Changes::default();
+        let settings = Settings {
+            texture: Some(Said::To(texture)),
+            ..Settings::default()
+        };
+        changes.put(Target::Model, settings);
+        file.give(changes);
+        file.write().unwrap();
+    };
+    fs::copy(folder.path().join("a.png"), folder.path().join("wood.png")).unwrap();
+    worn("wood.png");
+    let (dressed, said) = render(&["--trial"]);
+    assert!(dressed != opened, "{said}");
+    let before = fs::read(folder.path().join("wood.png")).unwrap();
+    let refused = run(&["--trial", "--output", "wood.png"]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(fs::read(folder.path().join("wood.png")).unwrap() == before);
+    worn("gone.png");
+    let (same, said) = render(&["--trial"]);
+    assert!(same == opened);
+    assert!(
+        said.contains("gone.png") && said.contains("cannot be worn"),
+        "{said}"
+    );
+
+    // With layers: one too many, and the picture of one of them is never written over.
+    let layered = |count: u64| {
+        let color = TextureFile::inside(Path::new("wood.png")).unwrap();
+        let layer = |id: u64| Layer {
+            id: LayerId::new(id).unwrap(),
+            name: "made".into(),
+            strength: Share::new(1.0).unwrap(),
+            mask: Mask::Everywhere,
+            settings: Settings {
+                tint: Some(Said::To(Tint([0, 0, 220]))),
+                texture: Worn::new([(Role::Colour, color.clone())].into()).map(Said::To),
+                ..Settings::default()
+            },
+        };
+        let mut changes = Changes::default();
+        let layers = Layers {
+            list: (1..=count).map(layer).collect(),
+            ..Layers::default()
+        };
+        changes.put_layers(Target::Model, layers);
+        file.give(changes);
+        file.write().unwrap();
+    };
+    layered(1);
+    let (picture, said) = render(&["--trial"]);
+    assert_eq!(faces(&picture), ["blue"]);
+    assert!(!said.contains("layers"), "{said}");
+    let refused = run(&["--trial", "--output", "wood.png"]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(fs::read(folder.path().join("wood.png")).unwrap() == before);
+    layered(6);
+    assert!(render(&["--trial"]).1.contains("more than 5 layers"));
+}
+
+#[test]
 fn a_wrong_command_is_refused_before_anything_is_written() {
     let folder = cube();
     let camera = r#"{"target":[0,0,0],"yaw":0,"pitch":0,"distance":-1,"field_of_view":30}"#;
@@ -366,6 +570,8 @@ fn a_wrong_command_is_refused_before_anything_is_written() {
         &["--eye-height", "1"],
         &["--view", "eye-level", "--fov", "200"],
         &["--view", "eye-level", "--distance", "0"],
+        &["--view", "eye-level", "--direction", "top"],
+        &["--view", "front", "--direction", "0"],
         &["--view", "front", "--camera", "{}"],
         &["--camera", "{}"],
         &["--camera", camera],
@@ -399,4 +605,149 @@ fn a_model_that_shows_nothing_has_no_picture() {
     let output = run(folder.path(), &["render", "model.gltf", "--json"]);
     assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
     assert_eq!(document(&output)["error"]["kind"], "nothing_shown");
+}
+
+/// Runs `ka render` on the cube in a home that stays, for its trials.
+fn render_in(folder: &Path, home: &TempDir, more: &[&str]) -> Output {
+    let mut args = vec!["render", "cube.gltf", "--driver", "software"];
+    args.extend(["--size", "128x128", "--force", "--output", "a.png"]);
+    args.extend(more);
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let output = command(binary, folder, home).args(args).output();
+    output.expect("kassets starts")
+}
+
+/// The faces seen on the cube, and what was said.
+fn seen(folder: &Path, home: &TempDir, more: &[&str]) -> (Vec<&'static str>, String) {
+    let output = render_in(folder, home, more);
+    done(&output);
+    let picture = picture(&folder.join("a.png"));
+    (faces(&picture), text(&output.stderr))
+}
+
+fn tinted(target: Target, color: [u8; 3]) -> Changes {
+    let mut changes = Changes::default();
+    let settings = Settings {
+        tint: Some(Said::To(Tint(color))),
+        ..Settings::default()
+    };
+    changes.put(target, settings);
+    changes
+}
+
+const BLUE_TINT: [u8; 3] = [0, 0, 220];
+const GREEN_TINT: [u8; 3] = [0, 220, 0];
+
+/// The variants of the folder, and the real path of its cube.
+fn variants_of(folder: &Path) -> (Variants, std::path::PathBuf) {
+    let real = fs::canonicalize(folder).unwrap();
+    let variants = Variants::of(&Folder::open(&real).unwrap()).unwrap();
+    (variants, real.join("cube.gltf"))
+}
+
+#[test]
+fn a_variant_is_rendered_by_its_name() {
+    let (folder, home) = (cube(), TempDir::new().unwrap());
+    let from = folder.path();
+    let (variants, model) = variants_of(from);
+    let blue = tinted(Target::Model, BLUE_TINT);
+    let kept = variants.keep(&model, "\u{c9}t\u{e9}", &blue).unwrap();
+
+    // The name however its accents are stored, with spaces around it, or the file.
+    let file = format!("{}.toml", kept.file);
+    for given in [" E\u{301}te\u{301} ", "\u{c9}t\u{e9}", &kept.file, &file] {
+        let (faces, said) = seen(from, &home, &["--variant", given]);
+        assert_eq!(faces, ["blue"], "{given}: {said}");
+    }
+    let drawn = document(&render_in(from, &home, &["--variant", &file, "--json"]));
+    let expected = json!({"name": "\u{c9}t\u{e9}", "file": file});
+    assert_eq!(drawn["variant"], expected, "{drawn}");
+    let without = document(&render_in(from, &home, &["--json"]));
+    assert_eq!(without["variant"], Value::Null);
+
+    // Without a trial of its own, the variant is drawn, and it is said.
+    let (faces, said) = seen(from, &home, &["--variant", &file, "--trial"]);
+    assert_eq!(faces, ["blue"]);
+    assert!(said.contains("nothing is tried on this variant"), "{said}");
+
+    // Its trial, and not the one of the model.
+    let state = state::path(Some(home.path().as_os_str()), None).unwrap();
+    let trials = Trials::beside(&state);
+    let opened_folder = Folder::open(model.parent().unwrap()).unwrap();
+    let trial = trials.open_on(&opened_folder, &kept).unwrap().file;
+    trial.give(tinted(Target::Model, GREEN_TINT));
+    trial.write().unwrap();
+    let (faces, said) = seen(from, &home, &["--variant", &file, "--trial"]);
+    assert_eq!(faces, ["green"], "{said}");
+    assert!(!said.contains("changed by something else"), "{said}");
+    assert_eq!(seen(from, &home, &["--variant", &file]).0, ["blue"]);
+    assert!(
+        seen(from, &home, &["--trial"])
+            .1
+            .contains("nothing is changed")
+    );
+
+    // The variant was changed under its trial.
+    let red = tinted(Target::Model, [220, 0, 0]);
+    variants.keep_over(&kept, &red).unwrap();
+    let (faces, said) = seen(from, &home, &["--variant", &file, "--trial"]);
+    assert_eq!(faces, ["green"]);
+    assert!(said.contains("changed by something else"), "{said}");
+
+    // A name the model does not have: those it has are said. Those of another model are not taken.
+    fs::copy(&model, model.with_file_name("other.gltf")).unwrap();
+    let other = model.with_file_name("other.gltf");
+    variants.keep(&other, "Elsewhere", &blue).unwrap();
+    let refused = render_in(from, &home, &["--variant", "Elsewhere"]);
+    assert_eq!(refused.status.code(), Some(2));
+    let said = text(&refused.stderr);
+    assert!(said.contains("\u{c9}t\u{e9}"), "{said}");
+}
+
+#[test]
+fn two_of_the_same_name_are_told_apart() {
+    let (folder, home) = (cube(), TempDir::new().unwrap());
+    let from = folder.path();
+    let (variants, model) = variants_of(from);
+    let blue = variants.keep(&model, "Seat", &tinted(Target::Model, BLUE_TINT));
+    let green = variants.keep(&model, "Seat", &tinted(Target::Model, GREEN_TINT));
+    let (blue, green) = (blue.unwrap().file, green.unwrap().file);
+
+    let refused = render_in(from, &home, &["--variant", "Seat", "--json"]);
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(!from.join("a.png").exists());
+    let error = &document(&refused)["error"];
+    assert_eq!(error["kind"], "usage");
+    let message = error["message"].as_str().unwrap();
+    // Each one as it is to be given.
+    for (file, face) in [(blue, "blue"), (green, "green")] {
+        let file = format!("{file}.toml");
+        assert!(message.contains(&format!("--variant {file}")), "{message}");
+        assert_eq!(seen(from, &home, &["--variant", &file]).0, [face]);
+    }
+}
+
+#[test]
+fn a_variant_that_does_not_fit_any_more_is_said() {
+    let (folder, home) = (cube(), TempDir::new().unwrap());
+    let from = folder.path();
+    let (variants, model) = variants_of(from);
+    let mut changes = tinted(Target::Model, BLUE_TINT);
+    let gone = Target::Object("cube_left".into());
+    let green = Settings {
+        tint: Some(Said::To(Tint(GREEN_TINT))),
+        ..Settings::default()
+    };
+    changes.put(gone, green);
+    variants.keep(&model, "Old", &changes).unwrap();
+
+    // The picture is made all the same.
+    let (faces, said) = seen(from, &home, &["--variant", "Old"]);
+    assert_eq!(faces, ["blue"]);
+    assert!(said.contains("cube_left"), "{said}");
+    assert!(said.contains("It may be object `cube`"), "{said}");
+    let drawn = document(&render_in(from, &home, &["--variant", "Old", "--json"]));
+    let finding = &drawn["drawing_findings"][0];
+    assert_eq!(finding["kind"], "part_gone", "{drawn}");
+    assert_eq!(finding["place"], "object `cube_left`");
 }

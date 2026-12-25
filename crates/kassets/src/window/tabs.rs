@@ -67,6 +67,19 @@ impl OpenTabs {
         tab.map(|tab| &tab.row)
     }
 
+    /// The tabs of the models, from left to right.
+    pub fn models(&self) -> impl Iterator<Item = (Id, &Row)> {
+        self.models.iter().map(|tab| (tab.id, &tab.row))
+    }
+
+    /// The model of each tab, by the last time it was shown. None for the library.
+    pub fn used(&self) -> impl Iterator<Item = Option<&Row>> {
+        self.used.iter().map(|id| {
+            let tab = self.models.iter().find(|tab| tab.id == *id);
+            tab.map(|tab| &tab.row)
+        })
+    }
+
     /// The tab of a model.
     pub fn of(&self, path: &Path) -> Option<Id> {
         let tab = self.models.iter().find(|tab| tab.row.place.path == path);
@@ -84,6 +97,20 @@ impl OpenTabs {
         });
         self.used.push(id);
         id
+    }
+
+    /// Gives a tab to a model that has none, and leaves the one that is shown.
+    pub fn open_behind(&mut self, row: Row, pose: &Pose) {
+        let shown = self.shown();
+        let id = self.open(row);
+        self.keep(id, pose);
+        self.show(shown);
+    }
+
+    /// The model of a tab. None for the library.
+    pub fn row(&self, id: Id) -> Option<&Row> {
+        let tab = self.models.iter().find(|tab| tab.id == id);
+        tab.map(|tab| &tab.row)
     }
 
     pub fn show(&mut self, id: Id) {
@@ -162,7 +189,7 @@ impl OpenTabs {
 }
 
 /// The last folders on the way to a file.
-fn end(file: &Path, length: usize) -> PathBuf {
+pub(super) fn end(file: &Path, length: usize) -> PathBuf {
     let folders: Vec<Component> = file
         .parent()
         .into_iter()

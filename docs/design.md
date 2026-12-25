@@ -9,6 +9,11 @@ From one window: find all the chairs, look at one from every side, change only i
 result at the distance it will be seen from, and find that configuration again later. The command
 line gives the same results, so that a script or an agent can do it too.
 
+**A model is made by a script**, whose settings are changed in the window and which exports a GLB or an
+FBX: see [`scripts.md`](scripts.md). The window shows such a model with its text beside it, changes its settings
+and exports it, and the commands inspect, draw, check and export it, as a GLB; its text is only read in the
+window yet. A file that has no script is read and changed as this page says.
+
 Kassets is generic. It knows models, parts, materials, textures and layers. It knows no game, no
 engine and no naming scheme of a given project. "Wear", "rust" or "snow" are names a user gives to
 a layer, never notions of the code.
@@ -19,54 +24,101 @@ a layer, never notions of the code.
    are read from it, and each of them has the same controls: texture, tint, roughness, metal,
    shown or hidden.
 2. **The sources are never modified.** Models and textures are read only. Kassets writes only files
-   of its own.
+   of its own. A script is the exception: it is written in the window, and only when it is saved.
 3. **Nobody writes TOML.** Kassets writes its files when something is kept. They are text, stable
    and readable, so that they can be versioned and read by a script.
 4. **One picture.** The window and the command line render through the same request: the same model,
    variant, camera and light give the same image.
 5. **Real sizes.** The camera works in metres. Two objects shown at the same scale keep their real
-   ratio.
+   ratio. A file that says a wrong unit is [corrected](kassets-toml.md#scale) by the project, once, where
+   the model is read.
 6. **The window never waits.** Reading, decoding and indexing happen away from the interface. When
    several models are asked for, the last one wins.
 7. **A file is not trusted.** A broken or hostile model gives an error that says where, never a
    crash, a hang or an unbounded use of memory. Nothing outside the opened folder is read through a
-   model, and the network is never used, with one exception: `ka update`, when it is typed.
+   model, and the network is never used, with one exception: `ka update`, when it is typed. A script is
+   [run only when it is asked](scripts.md#closed-in), and reaches nothing.
 8. **The same things in the window and on the command line**, except what only makes sense for a
    script.
 
 How rule 6 is kept: the `Loader` of `kassets-render` reads and prepares with a fixed number of
 threads. What is no longer wanted is given up as soon as it can be, and when all the threads are
 held only the last model asked for waits. The last models seen are kept within a limit in bytes, by
-their real path, date and size, and by the opened folder. Whoever draws never frees a model: that
-takes time too.
+their real path, date and size, by those of the files they use, by what the project says of their
+size, and by the opened folder. Whoever draws never frees a model: that takes time too.
 
 The card is shared with the window, which waits behind whatever is asked of it. So an `Uploader` of
 `kassets-render` sends a model from another thread, 8 MB at a time, waits for the card between two
 steps without holding what the window needs, and gives up there once the model is no longer wanted.
 The light of a model is found there too, a few directions at a time: its first picture costs no more
-than the next ones. The card keeps the model that is shown and, within 512 MB, the last ones before it, whatever tabs
+than the next ones. While the light of a very large model moves, an image asks the card for 8
+million triangles at most to light it: the main light then has 8 to 16 directions instead of 64, and
+the exact ones are drawn over the images that follow the end of the move. Only the window does so.
+A model whose settings are under a hand is lit from one direction of four, the exact ones among them,
+until the hand rests. Its textures are those of the model before, on the card too, when their files
+did not change.
+The card keeps the model that is shown and, within 512 MB, the last ones before it, whatever tabs
 they are in: there is one view for all the tabs, and one that is not shown holds neither a model nor
 anything of the card. When it has no memory left, those leave first, then the one that is shown; a
 model that does not fit alone is said not to.
+
+What is under the pointer is asked of the card too, which draws that one pixel, with the same faces
+and the same holes as the picture, and answers some images later: nothing more is kept for a model.
+The outline of what is chosen is given beside the request of a picture, never in it: only the window
+has one.
+
+The changes of a model are 32 bytes on the card for each of its pieces, read by all that draws them.
+One change is one write, from the first piece it touches to the last: a slider on a whole model of
+5,000 pieces writes 160 KB an image, and on one of them 32 bytes. Nothing else is sent, and the light
+is not looked for again. What is hidden is not drawn, by the light either, which then has to be drawn
+again: at once for a model of a usual size; over the next images for a very large one, its main shadow
+first. Neither the camera nor the ground moves for it.
+
+The textures of the changes are files, so a `Wardrobe` of `kassets-render` reads them, with two threads of its
+own that decode them and send them as a model is sent. A part is drawn as it was until its texture is
+there. Only what was asked for last is read: a pointer that goes over twenty textures reads the last one,
+and at most two that it left, which are given up on the way (a JPEG only once it is decoded). A file
+is on the card once, whoever wears it. Those that nobody wears any more are kept within a number of
+bytes given by the caller, the last ones worn first. They take the places of the pictures of the
+material in the shader, so a part that wears one uses no more pictures than another.
+
+What a model was read from is kept with it: its file, those it uses, and what was looked for and not
+found. After any change in the opened folder, or when a tab is shown, a thread asks the disk whether
+all of it is as it was, and only then is a model given again without being read. So no change is
+matched with a model by its path, and one that nobody told of is seen the next time too.
+
+How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.md).
 
 ## Words
 
 | Word | Meaning |
 |---|---|
-| Model | A file that holds geometry: FBX, GLB or glTF |
+| Model | What a script makes, or a file that holds geometry: FBX, GLB or glTF |
+| Script | A `.luau` file that [makes a model](scripts.md) |
+| Setting | What a script lets one choose: a width, with or without armrests |
+| Export | A GLB or an FBX written from a script |
 | Part | A piece of the model that can be chosen: an object, a material, or a zone drawn by the user |
 | Layer | A texture or a colour put over a material, with its strength and its mask |
 | Variant | The differences from the model as it was opened, kept under a name |
-| View | A camera kept under a name |
-| Project | The opened folder |
+| View | Where someone looks at any model from, kept under a name |
+| Project | The folder around the opened one that [holds what is kept](variants.md#the-root-of-the-project), or else its repository, or else the opened folder |
+| Category | What a model is filed under: the name of its folder, unless it was changed |
 
 ## Where things are kept
 
 | What | Where |
 |---|---|
-| Variants, views, rules of the project | In the project, in files Kassets owns: `kassets.toml` and the `kassets/` folder |
+| Categories, sizes that are corrected | In the project: [`kassets.toml`](kassets-toml.md) |
+| Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
+| Scripts, and what they export | In the project, where one puts them. A file for each export says [what it was made from](scripts.md#an-export-and-what-it-was-made-from): `kassets/exports/` |
+| Views | In the project, a file for each: [`kassets/views/`](views.md) |
+| The projects whose scripts may run | The user's state folder (XDG), never the project: [`kassets/trusted.toml`](scripts.md#the-list-of-the-trusted-projects) |
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
-| The last folder, favourites, tabs, window state | The user's state folder (XDG): `kassets/state.toml` |
+| The last folder, the size of the window, whether its panel is closed | The user's state folder (XDG): `kassets/state.toml` |
+| How each folder was left: its tabs, their cameras, its search, its list | A file each beside it, in `kassets/folders/`, named by a hash of the path of the folder, which is written in it |
+| The favourites of a folder | In the same file: they are personal |
+| The trials that are not finished | A file for each model, and for each variant, in the user's state folder (XDG): [`kassets/trials/`](changes.md#where-a-trial-is-kept) |
+| The texts of the scripts that are not saved | A file for each script, in the user's state folder (XDG): [`kassets/texts/`](scripts.md#a-text-that-is-not-saved) |
 | Index and thumbnails | The user's cache folder (XDG): can be deleted at any time |
 
 Opening a folder writes nothing in it. The first file appears when something is kept.
@@ -84,11 +136,24 @@ know nothing else of a file.
 - A picture that a model does not name rightly is looked for by its name, never guessed:
   [`textures.md`](textures.md).
 
+## The changes of a model
+
+What is changed is data of its own, in `kassets-core`: the differences only, by the names of the
+parts. The model is never copied nor modified. The renderer, the window and the command line read the
+same one: see [`changes.md`](changes.md).
+
+A zone is chosen on the shape of a mesh, by a click or a brush, and is a weight for each corner of its
+triangles: see [`zones.md`](zones.md).
+
+Where a layer goes is told from the shape too: the distance of each place to the edges and to the
+hollows, computed once for a model, and two formulas. See [`masks.md`](masks.md).
+
 ## Stack
 
-- Rust 2024. Three crates: `kassets-core` (reading, model, variants, checks: no GPU, no window),
-  `kassets-render` (wgpu) and `kassets` (command line and window). The core is tested without
-  building the interface.
+- Rust 2024. Four crates: `kassets-core` (reading, model, variants, checks: no GPU, no window),
+  `kassets-script` (runs a script in Luau, [closed in](closed-scripts.md)), `kassets-render` (wgpu)
+  and `kassets` (command line and window). The core is tested without building the interface, nor
+  Luau, which is C++.
 - Window: GPUI, through [`gpui-design-system`](https://github.com/KristenJestin/gpui-design-system).
   That kit serves several applications: what goes into it is generic, and the 3D view and all that
   concerns assets stay here.
@@ -103,5 +168,5 @@ know nothing else of a file.
 
 ## Not now
 
-Assemblies and anchors, generators in Luau, scenes, engine adapters. They are in the `Later`
+Assemblies and anchors, scenes, engine adapters. They are in the `Later`
 milestone and nothing is prepared for them in the code.

@@ -1,0 +1,947 @@
+//! The variants of the models: read with their model and again when something else writes them, kept
+//! when the user asks for it and only then, and worn from the list over the view.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::mem;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gpui_design_system::color::mix;
+use gpui_design_system::motion::HOVER;
+use gpui_design_system::{
+    Align, CutText, Icon, PointedList, PointedRow, Pointing, Toast, Type, changed, enter, fade,
+    icon, look, palette, pressable, toast,
+};
+use gpui_kit::{
+    AnyElement, App, AppContext, Context, Div, ElementId, InteractiveElement, IntoElement,
+    ParentElement, RenderImage, Role, SharedString, StatefulInteractiveElement, Styled, Window,
+    div, px,
+};
+use kassets_core::Folder;
+use kassets_core::changes::{Changes, Looks};
+use kassets_core::scripts::is_script;
+use kassets_core::trials::TrialError;
+use kassets_core::variants::{Variant, VariantError, Variants};
+
+use super::exports::Gone;
+use super::filing::DONE;
+use super::setting::Artist;
+use super::unsaved::SavedScript;
+use super::written::{Disk, Place, Read};
+use super::{Library, kept};
+use crate::output::{message_line, shown};
+use crate::window::rows::Row;
+use crate::window::said::sentence;
+use crate::window::trials::Step;
+use crate::window::variants::{NOT_KEPT, Of, as_was};
+use crate::window::view::Keep;
+
+/// The toast of what could not be kept.
+const REFUSED: &str = "variant-not-kept";
+
+/// What the exports that can be taken back hold in memory, together.
+const MOST_HELD: usize = 256 << 20;
+
+/// The longest name over the view is cut there.
+const LONGEST: f32 = 180.0;
+
+/// By how much a portrait is divided: it is seen 48 pixels wide, on a screen that may be dense.
+const SMALLER: u32 = 4;
+
+/// The files of the variants of each model, by its real path.
+pub type Index = HashMap<PathBuf, Vec<String>>;
+
+/// What the window knows of the variants of a folder.
+#[derive(Default)]
+pub struct Varying {
+    round: u64,
+    /// None until they are listed.
+    index: Option<Arc<Index>>,
+    /// Goes up with what is written here: a listing that began before does not know of it.
+    writes: u64,
+    is_listing: bool,
+    /// They have to be listed once more.
+    is_due: bool,
+    /// The files that were said not to be read.
+    told: HashSet<PathBuf>,
+    /// Something is being kept, or taken back: one at a time.
+    is_busy: bool,
+    /// What `Undo` takes back, the last one at the end.
+    steps: Vec<Done>,
+    drawn: HashMap<Of, Drawn>,
+    /// Goes up with each round of pictures: the one before stops.
+    drawing: u64,
+    /// Those that nobody shows any more.
+    gone: Vec<Arc<RenderImage>>,
+}
+
+enum Done {
+    /// A change of the categories, which knows what it was.
+    Filed,
+    Kept(Box<(PathBuf, Step)>),
+    /// Scripts that were saved together.
+    Saved(Vec<SavedScript>),
+    /// One export, or several that were asked for together.
+    Exported(Box<Gone>),
+}
+
+/// The small picture of a variant.
+struct Drawn {
+    /// Of the model it is of, as it was read. Of the text of a script, which gives several.
+    model: u64,
+    changes: Changes,
+    picture: Arc<RenderImage>,
+}
+
+/// The variants of a folder, as they are on the disk.
+#[derive(Default)]
+pub struct Listing {
+    index: Index,
+    /// Those that are not understood, and why.
+    unread: Vec<(PathBuf, String)>,
+}
+
+impl Listing {
+    /// None when the disk refuses, which is said.
+    pub fn read(folder: &Folder) -> Option<Self> {
+        let read = Variants::of(folder).and_then(|variants| variants.list());
+        let listed = match read {
+            Ok(listed) => listed,
+            // Nothing can be kept there: it is said to who tries.
+            Err(VariantError::NotUtf8) => return Some(Self::default()),
+            Err(error) => {
+                let what = format!("the variants are not listed: {error}");
+                message_line("warning", None, None, &what);
+                return None;
+            }
+        };
+        let mut index = Index::new();
+        for of_model in listed.variants.chunk_by(|a, b| a.model == b.model) {
+            let model = &of_model[0].model;
+            let real = fs::canonicalize(model).unwrap_or_else(|_| model.clone());
+            let files = of_model.iter().map(|variant| variant.file.clone());
+            index.entry(real).or_default().extend(files);
+        }
+        let unread = listed.unread.into_iter();
+        Some(Self {
+            index,
+            unread: unread.map(|(path, why)| (path, why.to_string())).collect(),
+        })
+    }
+}
+
+/// A variant that was read, and its trial.
+type Tried = (Arc<Variant>, Option<Result<Read, TrialError>>);
+
+/// What the disk has of a model.
+pub struct Came {
+    /// Its own trial, when it was asked for.
+    opened: Option<Result<Read, TrialError>>,
+    /// All of its variants. None when the disk does not say them.
+    variants: Option<Vec<Tried>>,
+    unread: Vec<(PathBuf, String)>,
+}
+
+impl Came {
+    /// `known` are the variants whose trial is here already: when it is given, only what is new is
+    /// asked for.
+    pub fn read(
+        disk: Option<&Disk>,
+        folder: &Folder,
+        model: &Path,
+        index: Option<&Index>,
+        known: Option<&HashSet<String>>,
+    ) -> Self {
+        let place = |variant: Option<Arc<Variant>>| Place {
+            folder: folder.clone(),
+            model: model.to_owned(),
+            variant,
+        };
+        let mut came = Self {
+            opened: disk
+                .filter(|_| known.is_none())
+                .map(|disk| disk.read(&place(None))),
+            variants: None,
+            unread: Vec::new(),
+        };
+        let listing = match index {
+            Some(_) => None,
+            None => match Listing::read(folder) {
+                Some(listing) => Some(listing.index),
+                None => return came,
+            },
+        };
+        let Some(index) = index.or(listing.as_ref()) else {
+            return came;
+        };
+        let real = fs::canonicalize(model).unwrap_or_else(|_| model.to_owned());
+        let files = index.get(&real).map(Vec::as_slice).unwrap_or_default();
+        if files.is_empty() {
+            came.variants = Some(Vec::new());
+            return came;
+        }
+        let Ok(variants) = Variants::of(folder) else {
+            return came;
+        };
+        let mut all = Vec::new();
+        for file in files {
+            match variants.open(file) {
+                Ok(variant) => {
+                    let variant = Arc::new(variant);
+                    let is_new = known.is_none_or(|known| !known.contains(file));
+                    let disk = disk.filter(|_| is_new);
+                    let trial = disk.map(|disk| disk.read(&place(Some(variant.clone()))));
+                    all.push((variant, trial));
+                }
+                // It was taken away since.
+                Err(VariantError::NotThere) => {}
+                Err(why) => {
+                    let path = variants.root().join(kassets_core::variants::VARIANTS);
+                    let path = path.join(format!("{file}.toml"));
+                    came.unread.push((path, why.to_string()));
+                }
+            }
+        }
+        came.variants = Some(all);
+        came
+    }
+}
+
+/// What is to be kept.
+#[derive(Clone)]
+struct Writing {
+    folder: Folder,
+    model: PathBuf,
+    /// What it was tried on.
+    from: Of,
+    changes: Changes,
+    on: Option<Arc<Variant>>,
+    /// The variant it takes the place of. None for a new one.
+    over: Option<Arc<Variant>>,
+    name: SharedString,
+    /// The name was asked for.
+    is_named: bool,
+    then_export: bool,
+}
+
+impl Writing {
+    /// For the background.
+    fn write(&self) -> Result<Variant, VariantError> {
+        let variants = Variants::of(&self.folder)?;
+        match (&self.over, &self.on) {
+            (Some(over), _) => variants.keep_over(over, &self.changes),
+            (None, Some(on)) => variants.keep_as_new(on, &self.name, &self.changes),
+            (None, None) => variants.keep(&self.model, &self.name, &self.changes),
+        }
+    }
+}
+
+impl Varying {
+    /// Another folder is opened.
+    pub fn leave(&mut self) {
+        let drawn = mem::take(&mut self.drawn).into_values();
+        let mut gone = mem::take(&mut self.gone);
+        gone.extend(drawn.map(|drawn| drawn.picture));
+        *self = Self {
+            round: self.round + 1,
+            gone,
+            ..Self::default()
+        };
+    }
+
+    pub fn index(&self) -> Option<Arc<Index>> {
+        self.index.clone()
+    }
+
+    /// A picture that nobody shows any more.
+    pub fn gone(&mut self, picture: Option<Arc<RenderImage>>) {
+        self.gone.extend(picture);
+    }
+
+    /// The categories were changed.
+    pub fn filed(&mut self) {
+        self.steps.push(Done::Filed);
+    }
+
+    /// What was asked of the categories changed nothing.
+    pub fn not_filed(&mut self) {
+        let at = self.steps.iter().rposition(|it| matches!(it, Done::Filed));
+        if let Some(at) = at {
+            self.steps.remove(at);
+        }
+    }
+
+    /// Some files were exported. They are held to be taken back, which may be a lot: the oldest are
+    /// let go, and never the last.
+    pub fn exported(&mut self, last: Gone) {
+        let mut held = last.undo.size();
+        let mut kept = Vec::new();
+        for step in mem::take(&mut self.steps).into_iter().rev() {
+            if let Done::Exported(gone) = &step {
+                held += gone.undo.size();
+                if held > MOST_HELD {
+                    continue;
+                }
+            }
+            kept.push(step);
+        }
+        kept.reverse();
+        kept.push(Done::Exported(Box::new(last)));
+        self.steps = kept;
+    }
+
+    /// The disk may let it be taken back later.
+    pub fn not_taken_back(&mut self, last: Box<Gone>) {
+        self.steps.push(Done::Exported(last));
+    }
+
+    /// Whether something may be written or taken back now. It is then said to be.
+    pub fn begin(&mut self) -> bool {
+        !mem::replace(&mut self.is_busy, true)
+    }
+
+    pub fn end(&mut self) {
+        self.is_busy = false;
+    }
+}
+
+impl Library {
+    /// The variants of the folder that was opened.
+    pub(super) fn variants_listed(&mut self, listing: Listing, cx: &mut Context<Self>) {
+        self.varying.index = Some(Arc::new(listing.index));
+        self.say_unread(listing.unread, cx);
+    }
+
+    fn say_unread(&mut self, unread: Vec<(PathBuf, String)>, cx: &mut Context<Self>) {
+        let unread = unread.into_iter();
+        let new = unread.filter(|(path, _)| self.varying.told.insert(path.clone()));
+        let new: Vec<(PathBuf, String)> = new.collect();
+        for (path, why) in &new {
+            message_line("warning", Some(&path.to_string_lossy()), None, why);
+        }
+        if let Some((path, why)) = new.first() {
+            let title = match new.len() {
+                1 => "1 variant cannot be read".to_owned(),
+                many => format!("{many} variants cannot be read"),
+            };
+            let file = path.file_name().unwrap_or_default().to_string_lossy();
+            let detail = format!("{}: {}", shown(&file), sentence(why));
+            toast(Toast::failure(title).detail(detail), cx);
+        }
+    }
+
+    /// Something wrote among the variants, maybe this window: they are read again. What did not
+    /// change stays as it is.
+    pub(super) fn variants_again(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = self.folder().cloned() else {
+            return;
+        };
+        if mem::replace(&mut self.varying.is_listing, true) {
+            self.varying.is_due = true;
+            return;
+        }
+        let trials = &self.view.read(cx).trials;
+        let models = self.kept.known().map(|(file, model)| {
+            let known = trials.variants.list(file).iter();
+            let known: HashSet<String> = known.map(|variant| variant.file.clone()).collect();
+            (file.clone(), model.to_owned(), known)
+        });
+        let models: Vec<_> = models.collect();
+        let (round, writes, disk) = (self.varying.round, self.varying.writes, self.back.disk());
+        cx.spawn(async move |library, cx| {
+            let read = cx.background_spawn(async move {
+                let listing = Listing::read(&folder)?;
+                let models = models.into_iter().filter_map(|(file, model, known)| {
+                    let index = Some(&listing.index);
+                    let came = Came::read(disk.as_deref(), &folder, &model, index, Some(&known));
+                    // Most models have none, before and after.
+                    let has_none = came.variants.as_ref().is_some_and(Vec::is_empty);
+                    (!has_none || !known.is_empty()).then_some((file, model, came))
+                });
+                let models: Vec<_> = models.collect();
+                Some((listing, models))
+            });
+            let read = read.await;
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| {
+                if library.varying.round != round {
+                    return;
+                }
+                library.varying.is_listing = false;
+                let is_due = mem::take(&mut library.varying.is_due);
+                if is_due || library.varying.writes != writes {
+                    return library.variants_again(cx);
+                }
+                if let Some((listing, models)) = read {
+                    library.variants_listed(listing, cx);
+                    for (file, model, came) in models {
+                        library.came(&file, &model, came, cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// What was read of a model takes its place, but for what goes on here.
+    pub(super) fn came(
+        &mut self,
+        file: &SharedString,
+        model: &Path,
+        came: Came,
+        cx: &mut Context<Self>,
+    ) {
+        self.say_unread(came.unread, cx);
+        if let Some(variants) = came.variants {
+            let trials = &self.view.read(cx).trials;
+            let worn = trials.variants.worn(file);
+            let was_worn = trials.variants.get(&worn).cloned();
+            let before = trials.variants.list(file).iter();
+            let before: Vec<String> = before.map(|variant| variant.file.clone()).collect();
+            let all = variants
+                .iter()
+                .map(|(variant, _)| variant.clone())
+                .collect();
+            let now = self.view.update(cx, |view, cx| {
+                view.trials.read_again(file, all);
+                cx.notify();
+                view.trials.variants.worn(file)
+            });
+            for (variant, trial) in variants {
+                let of = Of::on(file, &variant);
+                let place = Place {
+                    variant: Some(variant.clone()),
+                    ..match self.place_of(model, &of, cx) {
+                        Some(place) => place,
+                        None => return,
+                    }
+                };
+                self.say_wrong(&kept::called(&place), &place, &variant.wrong, cx);
+                if let Some(trial) = trial {
+                    self.trial_read(&of, &place, trial, cx);
+                }
+            }
+            // The dot of one that is gone goes with it, unless something is still tried on it here.
+            let trials = &self.view.read(cx).trials;
+            let gone = before.into_iter().filter(|before| {
+                let mut all = trials.variants.list(file).iter();
+                !all.any(|variant| variant.file == *before)
+            });
+            for gone in gone.collect::<Vec<_>>() {
+                self.kept.mark(model, Some(&gone), false);
+            }
+            if let Some(was_worn) = was_worn.filter(|_| now != worn) {
+                let title = format!("{} is not there any more", shown(&was_worn.name));
+                let said = Toast::notice(title).detail("Something else took it away.");
+                toast(said, cx);
+            }
+            self.draw_again(file, cx);
+            cx.notify();
+        }
+        if let Some(opened) = came.opened {
+            let of = Of::opened(file);
+            if let Some(place) = self.place_of(model, &of, cx) {
+                self.trial_read(&of, &place, opened, cx);
+            }
+        }
+    }
+
+    /// Writes what is seen of the model in the project: the one place where that is done.
+    pub(super) fn keep(&mut self, asked: &Keep, cx: &mut Context<Self>) {
+        if self.varying.is_busy {
+            return;
+        }
+        self.view.update(cx, |view, _| view.trials.finish());
+        self.keep_trials(cx);
+        let trials = &self.view.read(cx).trials;
+        let Some(from) = trials.worn() else { return };
+        let model = self.kept.known().find(|(file, _)| **file == from.file);
+        let (Some(model), Some(folder)) = (model.map(|it| it.1.to_owned()), self.folder()) else {
+            return;
+        };
+        let folder = folder.clone();
+        let changes = trials.of(&from).cloned().unwrap_or_default();
+        let on = trials.variants.get(&from).cloned();
+        let over = match &asked.name {
+            Some(name) => trials.variants.named(&from.file, name).cloned(),
+            None => on.clone(),
+        };
+        let called = over.as_ref().map(|it| it.name.clone().into());
+        let Some(name) = called.or_else(|| asked.name.clone()) else {
+            return;
+        };
+        let writing = Writing {
+            folder,
+            model,
+            from,
+            changes,
+            on,
+            over,
+            name,
+            is_named: asked.name.is_some(),
+            then_export: asked.then_export,
+        };
+        self.write(writing, cx);
+    }
+
+    fn write(&mut self, writing: Writing, cx: &mut Context<Self>) {
+        self.varying.is_busy = true;
+        let round = self.varying.round;
+        cx.spawn(async move |library, cx| {
+            let given = writing.clone();
+            let written = cx.background_spawn(async move { given.write() });
+            let written = written.await;
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| {
+                let is_here = library.varying.round == round;
+                if is_here {
+                    library.varying.is_busy = false;
+                }
+                match written {
+                    Ok(kept) if is_here => library.written(writing, Arc::new(kept), cx),
+                    Ok(_) => {}
+                    Err(why) => {
+                        if is_here && writing.is_named {
+                            // It is not to be typed again.
+                            let name = writing.name.clone();
+                            library.view.update(cx, |view, _| view.propose(name));
+                        }
+                        say_not_kept(&writing.name, &why, cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn written(&mut self, writing: Writing, kept: Arc<Variant>, cx: &mut Context<Self>) {
+        self.varying.writes += 1;
+        if let Some(index) = &mut self.varying.index {
+            let files = Arc::make_mut(index).entry(kept.model.clone()).or_default();
+            if !files.contains(&kept.file) {
+                files.push(kept.file.clone());
+            }
+        }
+        let Writing {
+            model,
+            from,
+            changes,
+            over,
+            then_export,
+            ..
+        } = writing;
+        let script = then_export.then(|| model.clone());
+        let step = self.view.update(cx, |view, cx| {
+            cx.notify();
+            view.was_kept();
+            view.trials.keep(&from, &changes, kept.clone(), over)
+        });
+        self.varying.steps.push(Done::Kept(Box::new((model, step))));
+        self.say_last(cx);
+        toast::withdraw(REFUSED, cx);
+        let textures = kept.copied.iter().map(|copied| copied.folder() + "/");
+        let textures: Vec<String> = textures.collect();
+        let detail = match textures.is_empty() {
+            true => kept.path(),
+            false => format!("Copied in {}", textures.join(", ")),
+        };
+        let library = cx.weak_entity();
+        let said = Toast::success(format!("{} kept", shown(&kept.name)))
+            .detail(shown(&detail))
+            .action("Undo", move |_, cx: &mut App| {
+                // The window may be closed.
+                let _ = library.update(cx, Self::undo);
+            });
+        toast(said.keyed(DONE), cx);
+        match script {
+            Some(script) => self.export_kept(script, &kept, cx),
+            None => self.count_exports(cx),
+        }
+    }
+
+    /// The view knows whether its `Undo` is for what was kept.
+    pub(super) fn say_last(&mut self, cx: &mut Context<Self>) {
+        let last = match self.varying.steps.last() {
+            Some(Done::Kept(last)) => Some(last.1.to()),
+            Some(Done::Filed | Done::Saved(_) | Done::Exported(_)) | None => None,
+        };
+        self.view.update(cx, |view, cx| {
+            view.trials.just_kept = last;
+            cx.notify();
+        });
+    }
+
+    /// Scripts are saved.
+    pub(super) fn saved_some(&mut self, saved: Vec<SavedScript>, cx: &mut Context<Self>) {
+        self.varying.steps.push(Done::Saved(saved));
+        self.say_last(cx);
+    }
+
+    /// A change of the categories is the last thing that was done, or no longer is.
+    pub(super) fn filed_one(&mut self, is_one: bool, cx: &mut Context<Self>) {
+        match is_one {
+            true => self.varying.filed(),
+            false => self.varying.not_filed(),
+        }
+        self.say_last(cx);
+    }
+
+    /// Takes back the last thing that was done: a variant that was kept, files that were exported, or a
+    /// change of the categories.
+    pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
+        if self.varying.is_busy || self.kept.is_saving {
+            return;
+        }
+        match self.varying.steps.pop() {
+            Some(Done::Kept(last)) => self.take_back(last, cx),
+            Some(Done::Saved(last)) => self.unsave(last, cx),
+            Some(Done::Exported(last)) => self.take_exports_back(last, cx),
+            // Asked for without one too: some are not known yet.
+            Some(Done::Filed) | None => self.unfile(cx),
+        }
+        self.say_last(cx);
+    }
+
+    fn take_back(&mut self, last: Box<(PathBuf, Step)>, cx: &mut Context<Self>) {
+        let (model, step) = &*last;
+        let trials = &self.view.read(cx).trials;
+        if !trials.can_take_back(step) {
+            let what = Row::of(Path::new(""), model.clone()).name;
+            let nothing = Toast::notice("Nothing was undone");
+            let why = format!("Something else is tried on {what} since. Take it back first.");
+            toast(nothing.detail(why), cx);
+            return self.varying.steps.push(Done::Kept(last));
+        }
+        let worn: Vec<Changes> = trials.every_without(&step.to()).cloned().collect();
+        let Some(folder) = self.folder().cloned() else {
+            return;
+        };
+        toast::withdraw(DONE, cx);
+        let (kept, before) = (step.kept.clone(), step.before.clone());
+        self.varying.is_busy = true;
+        let round = self.varying.round;
+        cx.spawn(async move |library, cx| {
+            let done = cx.background_spawn(async move {
+                Variants::of(&folder)?.take_back_kept(&kept, before.as_deref(), &worn)
+            });
+            let done = done.await;
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| {
+                if library.varying.round != round {
+                    return;
+                }
+                library.varying.is_busy = false;
+                match done {
+                    Ok(()) => library.taken_back(last, cx),
+                    Err(why) => library.say_not_undone(last, &why, cx),
+                }
+                library.say_last(cx);
+            });
+        })
+        .detach();
+    }
+
+    fn taken_back(&mut self, last: Box<(PathBuf, Step)>, cx: &mut Context<Self>) {
+        self.varying.writes += 1;
+        let (model, step) = *last;
+        let (kept, to) = (step.kept.clone(), step.to());
+        if step.before.is_none() {
+            if let Some(index) = &mut self.varying.index
+                && let Some(files) = Arc::make_mut(index).get_mut(&kept.model)
+            {
+                files.retain(|file| *file != kept.file);
+            }
+            // Nothing is tried on it any more.
+            if let (Some(disk), Some(place)) = (self.back.disk(), self.place_of(&model, &to, cx)) {
+                disk.give(place, kept.changes.clone());
+            }
+            self.kept.mark(&model, to.variant.as_deref(), false);
+        }
+        let is_shown = self.view.update(cx, |view, cx| {
+            cx.notify();
+            view.trials.take_back(step);
+            view.trials.worn().is_some_and(|worn| worn.file == to.file)
+        });
+        self.write_trials_soon(cx);
+        if !is_shown {
+            // Nothing else tells it.
+            let title = format!("{} is taken back", shown(&kept.name));
+            toast(Toast::notice(title).keyed(DONE), cx);
+        }
+        self.count_exports(cx);
+    }
+
+    fn say_not_undone(
+        &mut self,
+        last: Box<(PathBuf, Step)>,
+        why: &VariantError,
+        cx: &mut Context<Self>,
+    ) {
+        let nothing = Toast::notice("Nothing was undone");
+        let detail = match why {
+            VariantError::Changed | VariantError::NotThere => {
+                "It was changed elsewhere since.".to_owned()
+            }
+            why => {
+                // The disk may allow it later.
+                self.varying.steps.push(Done::Kept(last));
+                sentence(&shown(&why.to_string()))
+            }
+        };
+        toast(nothing.detail(detail), cx);
+    }
+
+    /// The name of what the model wears, over the view, and the list of the others. None as long as
+    /// it has no variant.
+    pub(super) fn variant_pill(
+        &mut self,
+        model: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        for picture in self.varying.gone.drain(..) {
+            // The window waits by itself until it is not painted any more.
+            let _ = window.drop_image(picture);
+        }
+        let file = self.file_of(model)?;
+        let trials = &self.view.read(cx).trials;
+        let variants = trials.variants.list(&file);
+        if variants.is_empty() {
+            return None;
+        }
+        let opened = Of::opened(&file);
+        let as_opened = match trials.is_unkept(&opened) {
+            true => NOT_KEPT,
+            false => as_was(&file),
+        };
+        let mut all: Vec<(Of, SharedString)> = vec![(opened, as_opened.into())];
+        let of = |variant: &Arc<Variant>| (Of::on(&file, variant), shown(&variant.name).into());
+        all.extend(variants.iter().map(of));
+        let worn = trials.variants.worn(&file);
+        let at = all.iter().position(|(of, _)| *of == worn).unwrap_or(0);
+        let rows = all.iter().map(|(of, name)| {
+            let key = of.variant.clone().unwrap_or("as-opened".into());
+            let picture = self.varying.drawn.get(of).map(|it| it.picture.clone());
+            let row = PointedRow::new(key, name.clone()).picture(picture);
+            match trials.is_unkept(of) {
+                true => row.trailing(|_, cx| dot(cx)),
+                false => row,
+            }
+        });
+        let rows: Vec<PointedRow> = rows.collect();
+        let (name, is_unkept) = (all[at].1.clone(), trials.is_unkept(&worn));
+        let (library, listed) = (cx.weak_entity(), cx.weak_entity());
+        let list = PointedList::new(
+            "variant",
+            "Variants",
+            rows,
+            move |open, toggle, window, cx| {
+                let there = fade("variant-dot", is_unkept, HOVER, window, cx);
+                let read = changed(&ElementId::from("variant-name"), &name, window, cx);
+                let has_keys =
+                    toggle.focus().is_focused(window) && window.last_input_was_keyboard();
+                let lit = fade("variant-lit", open || has_keys, HOVER, window, cx);
+                let (colors, sizes) = (palette(cx), look().sizes);
+                let said = match is_unkept {
+                    true => format!("Variant: {name}, changed"),
+                    false => format!("Variant: {name}"),
+                };
+                let pill = div()
+                    .id("variant-pill")
+                    .role(Role::Button)
+                    .aria_label(said)
+                    .aria_expanded(open)
+                    .track_focus(toggle.focus())
+                    .flex_none()
+                    .max_w(px(LONGEST))
+                    .h(sizes.pill)
+                    .px(sizes.pill_padding)
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .ui_text()
+                    .text_size(px(11.5))
+                    .text_color(colors.text)
+                    .cursor_pointer()
+                    .on_click(move |_, window, cx| {
+                        // It is what is drawn: it is there.
+                        let _ = listed.update(cx, |library, cx| library.draw_variants(cx));
+                        toggle.call(window, cx);
+                    });
+                let pill = pressable(pill, move |pill, hover, pressed| {
+                    let on = lit.max(hover).max(pressed);
+                    let name = CutText::new("variant-name", name);
+                    pill.rounded(px(7.0))
+                        .border_1()
+                        .bg(colors.field)
+                        .border_color(mix(colors.field_line, colors.focus_line, on))
+                        .children((there > 0.0).then(|| dot_of(colors.text).opacity(there)))
+                        .child(div().min_w_0().opacity(read).child(name))
+                        .child(icon(Icon::Chevron).size(px(10.0)).text_color(colors.mute))
+                });
+                pill.into_any_element()
+            },
+        )
+        .current(Some(at))
+        .search("Search the variants")
+        .align(Align::End)
+        .on_change(move |pointing, _, cx| {
+            // The list may outlive the window.
+            let _ = library.update(cx, |library, cx| {
+                let of = |at: usize| all.get(at).map(|(of, _)| of.clone());
+                library.view.update(cx, |view, cx| {
+                    match pointing {
+                        Pointing::At(at) => view.trials.point_at(of(at)),
+                        Pointing::Left | Pointing::Escaped | Pointing::Outside => {
+                            view.trials.point_at(None);
+                        }
+                        Pointing::Chosen(at) => {
+                            if let Some(of) = of(at) {
+                                view.trials.wear(&of);
+                            }
+                        }
+                    }
+                    cx.notify();
+                });
+                cx.notify();
+            });
+        });
+        let list = div().flex_none().child(list);
+        Some(enter("variants-there", 0, list).into_any_element())
+    }
+
+    /// Those that were drawn once are drawn again when they changed.
+    fn draw_again(&mut self, file: &SharedString, cx: &mut Context<Self>) {
+        if self.varying.drawn.keys().any(|of| of.file == *file) {
+            self.draw_variants(cx);
+        }
+    }
+
+    /// Makes the pictures of the list that are not there or say no more what is tried, one after the
+    /// other and away from the window.
+    fn draw_variants(&mut self, cx: &mut Context<Self>) {
+        let Some(folder) = self.folder().cloned() else {
+            return;
+        };
+        let view = self.view.read(cx);
+        let Some((file, model)) = view.in_picture() else {
+            return;
+        };
+        let Some(sitter) = view.sitter(&file) else {
+            return;
+        };
+        let Some(seen) = sitter.seen else {
+            return;
+        };
+        // Its settings make another model of it, which the changes say.
+        let model = match is_script(Path::new(&*file)) {
+            true => self.making.texts(),
+            false => model,
+        };
+        let variants = view.trials.variants.list(&file).iter();
+        let all = [Of::opened(&file)].into_iter();
+        let all = all.chain(variants.map(|variant| Of::on(&file, variant)));
+        let due = all.filter_map(|of| {
+            let changes = view.trials.of(&of).cloned().unwrap_or_default();
+            let drawn = self.varying.drawn.get(&of);
+            if drawn.is_some_and(|it| it.model == model && it.changes == changes) {
+                return None;
+            }
+            let looks = view.trials.looks_with(&file, Some(&changes))?;
+            Some((of, changes, looks))
+        });
+        let due: Vec<(Of, Changes, Looks)> = due.collect();
+        if due.is_empty() {
+            return;
+        }
+        let artist = Artist {
+            device: sitter.device,
+            queue: sitter.queue,
+            folder,
+            scripts: self.loader.scripts().clone(),
+            typed: self.view.read(cx).typed(),
+        };
+        let Some(path) = self.kept.known().find(|(known, _)| **known == file) else {
+            return;
+        };
+        let path = path.1.to_owned();
+        self.varying.drawing += 1;
+        let (round, drawing) = (self.varying.round, self.varying.drawing);
+        cx.spawn(async move |library, cx| {
+            for (of, changes, looks) in due {
+                let drawn = match seen.choices == *changes.choices() {
+                    true => {
+                        let (ready, looks) = (seen.ready.clone(), Arc::new(looks));
+                        artist.draw(ready, looks, SMALLER, cx).await
+                    }
+                    false => artist.read(&path, &changes, SMALLER, cx).await,
+                };
+                let picture = match drawn {
+                    Ok(Some(picture)) => picture,
+                    Ok(None) => continue,
+                    Err(why) => {
+                        let what = format!("a variant has no picture: {why}");
+                        message_line("warning", None, None, &what);
+                        // The script of another one may be right.
+                        continue;
+                    }
+                };
+                let drawn = Drawn {
+                    model,
+                    changes,
+                    picture,
+                };
+                let is_wanted = library.update(cx, |library, cx| {
+                    let varying = &mut library.varying;
+                    if varying.round != round {
+                        return false;
+                    }
+                    if let Some(old) = varying.drawn.insert(of, drawn) {
+                        varying.gone.push(old.picture);
+                    }
+                    cx.notify();
+                    varying.drawing == drawing
+                });
+                // The window may be closed.
+                if !is_wanted.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+}
+
+/// What is tried stays as it is.
+fn say_not_kept(name: &SharedString, why: &VariantError, cx: &mut App) {
+    message_line(
+        "warning",
+        None,
+        None,
+        &format!("a variant is not kept: {why}"),
+    );
+    let detail = match why {
+        VariantError::Changed => {
+            "Something else has changed it since. As new keeps this under another name.".into()
+        }
+        VariantError::NotThere => {
+            "It is not there any more. As new keeps this under another name.".into()
+        }
+        why => format!(
+            "{} What is tried stays.",
+            sentence(&shown(&why.to_string()))
+        ),
+    };
+    let failure = Toast::failure(format!("{} was not kept", shown(name)));
+    toast(failure.detail(detail).keyed(REFUSED), cx);
+}
+
+/// What is not kept.
+fn dot(cx: &App) -> Div {
+    dot_of(palette(cx).text)
+}
+
+fn dot_of(color: gpui_kit::Hsla) -> Div {
+    div().flex_none().size(px(6.0)).rounded_full().bg(color)
+}
