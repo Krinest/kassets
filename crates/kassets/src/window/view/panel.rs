@@ -1,6 +1,9 @@
 //! The panel at the right of the view: the parts of the model, then what is chosen of them. On its
 //! other side is the script that the model comes from. It comes over the picture, where only a model
 //! that it would cut moves: a second click lands where the first one did.
+//!
+//! It is there from the start, and closing it is a choice that the window keeps. A part that is chosen
+//! brings it all the same, for as long as one is.
 
 use std::collections::HashSet;
 use std::mem;
@@ -28,7 +31,7 @@ use crate::window::parts::{Said, WHOLE};
 use crate::window::variants::NOT_KEPT;
 
 /// With the parts. The script takes more.
-const WIDTH: f32 = 300.0;
+pub const WIDTH: f32 = 300.0;
 pub const HEAD: f32 = 46.0;
 /// The height of a row, which is the one of the kit.
 pub const ROW: f32 = 28.0;
@@ -36,7 +39,12 @@ pub const ROW: f32 = 28.0;
 const HELD_DOT: f32 = 0.45;
 
 pub struct Panel {
-    is_open: bool,
+    /// The hand did not close it. It is what the window keeps.
+    is_wanted: bool,
+    /// It would leave enough to the model, and comes by itself.
+    pub has_room: bool,
+    /// The hand opened it where it does not come by itself.
+    is_forced: bool,
     /// The one of the list.
     focus: FocusHandle,
     scroll: ScrollHandle,
@@ -72,7 +80,10 @@ impl Panel {
             },
         );
         Self {
-            is_open: false,
+            is_wanted: true,
+            // Until the window says how much there is.
+            has_room: false,
+            is_forced: false,
             focus: cx.focus_handle().tab_stop(true),
             scroll: ScrollHandle::new(),
             tall: px(0.0),
@@ -89,8 +100,15 @@ impl Panel {
         self.said.clone()
     }
 
-    pub fn is_open(&self) -> bool {
-        self.is_open
+    /// By the hand: it is there from now on.
+    pub fn open(&mut self) {
+        self.is_wanted = true;
+        self.is_forced |= !self.has_room;
+    }
+
+    fn close(&mut self) {
+        self.is_wanted = false;
+        self.is_forced = false;
     }
 
     /// Whether the keyboard is on its search.
@@ -142,8 +160,36 @@ impl ModelView {
     }
 
     /// Whether the panel is there. Without a model there is only its script to show.
-    pub(super) fn has_panel(&self) -> bool {
-        self.panel.is_open && (self.shown.is_some() || self.is_script_side())
+    pub fn has_panel(&self) -> bool {
+        let is_script = self.is_script_side();
+        let has_room = is_script || self.panel.has_room || self.panel.is_forced;
+        // For itself, and gone with it.
+        let is_called = self.parts.on().is_some() || self.keeping.is_asked();
+        let is_there = self.panel.is_wanted && has_room || is_called;
+        is_there && (self.shown.is_some() || is_script)
+    }
+
+    /// Whether there is something to show in it, or to close.
+    pub fn can_turn_panel(&self) -> bool {
+        self.shown.is_some() || self.has_panel()
+    }
+
+    /// Whether it was left open, there or not.
+    pub fn is_panel_wanted(&self) -> bool {
+        self.panel.is_wanted
+    }
+
+    /// As it was left.
+    pub fn want_panel(&mut self, is_wanted: bool) {
+        self.panel.is_wanted = is_wanted;
+    }
+
+    /// Whether the keyboard is on the side of the parts.
+    fn has_parts_keys(&self, window: &Window, cx: &App) -> bool {
+        self.texturing.has_keys(window, cx)
+            || self.deciding.has_keys(window, cx)
+            || self.panel.has_keys(window, cx)
+            || self.changing.has_keys(window, cx)
     }
 
     /// Whether it shows its other side since the last image.
@@ -174,20 +220,20 @@ impl ModelView {
         if !to_script {
             let takes_keys = takes_keys || self.scripting.has_keys(window, cx);
             self.scripting.wants_keys = false;
-            if self.shown.is_none() {
-                self.turn_panel(false, window, cx);
-            } else if takes_keys {
-                self.panel.focus(window, cx);
+            if self.shown.is_some() {
+                if self.panel.is_wanted {
+                    self.panel.open();
+                }
+                if takes_keys {
+                    self.panel.focus(window, cx);
+                }
             }
             return;
         }
-        let was_there = self.texturing.has_keys(window, cx)
-            || self.deciding.has_keys(window, cx)
-            || self.panel.has_keys(window, cx)
-            || self.changing.has_keys(window, cx);
+        let was_there = self.has_parts_keys(window, cx);
         self.shut_textures(cx);
         self.changing.pointed = None;
-        self.panel.is_open = true;
+        self.panel.is_wanted = true;
         if was_there {
             window.focus(&self.focus, cx);
         }
@@ -197,11 +243,10 @@ impl ModelView {
         }
     }
 
-    /// The choice changed. The panel comes with the first one, and stays without any.
+    /// The choice changed.
     pub(super) fn chose(&mut self, cx: &mut Context<Self>) {
         if self.parts.on().is_some() {
             self.outlined.0 = self.parts.pieces();
-            self.panel.is_open = true;
             self.changing.is_judged = false;
             self.pose.look_again(moment(cx));
         }
@@ -215,27 +260,15 @@ impl ModelView {
         self.chose(cx);
     }
 
-    pub(super) fn turn_panel(
-        &mut self,
-        is_open: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.panel.is_open = is_open;
+    /// By the hand: it stays so, from a model to the next and at the next start.
+    pub fn turn_panel(&mut self, is_open: bool, cx: &mut Context<Self>) {
         if is_open {
-            // The text would keep the key that closes it again.
-            if !self.is_script_side() {
-                window.focus(&self.panel.focus, cx);
-            }
+            self.panel.open();
         } else {
+            self.panel.close();
+            // What would bring it back.
             self.parts.clear();
-            let is_on_page = self.texturing.has_keys(window, cx)
-                || self.scripting.has_keys(window, cx)
-                || self.deciding.has_keys(window, cx);
-            self.shut_textures(cx);
-            if is_on_page || self.panel.has_keys(window, cx) || self.changing.has_keys(window, cx) {
-                window.focus(&self.focus, cx);
-            }
+            self.keeping.give_up();
         }
         cx.notify();
     }
@@ -288,8 +321,16 @@ impl ModelView {
                 self.parts.clear();
                 cx.notify();
             }
-            "escape" if self.panel.is_open => self.turn_panel(false, window, cx),
-            "p" => self.turn_panel(!self.panel.is_open, window, cx),
+            // It closes nothing: pressed once too many, it would for good.
+            "escape" if self.has_parts_keys(window, cx) => window.focus(&self.focus, cx),
+            "p" => {
+                let is_open = !self.has_panel();
+                self.turn_panel(is_open, cx);
+                // The text would keep the key that closes it again.
+                if is_open && !self.is_script_side() {
+                    self.panel.focus(window, cx);
+                }
+            }
             "u" if self.parts.holder().is_some() => self.widen(cx),
             "n" if self.parts.on().is_some() => self.add_layer(window, cx),
             "f2" if self.name_chosen(window, cx) => {}
@@ -317,26 +358,23 @@ impl ModelView {
         self.chose(cx);
     }
 
-    /// None when it is away.
+    /// None when it is away, and how much of the picture it covers in this image.
     pub(super) fn panel(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> (Option<AnyElement>, f32) {
         self.settle_script(window, cx);
         let is_there = self.has_panel();
+        // The keyboard does not go away with it.
+        if !is_there && self.has_parts_keys(window, cx) {
+            window.focus(&self.focus, cx);
+        }
         // The page may be about a layer that is not there any more.
         let is_lost = self.hold_stack(cx);
         if self.texturing.is_open() && (is_lost || !(is_there && self.parts.on().is_some())) {
-            if self.texturing.has_keys(window, cx) {
-                window.focus(
-                    if is_there {
-                        &self.panel.focus
-                    } else {
-                        &self.focus
-                    },
-                    cx,
-                );
+            if is_there && self.texturing.has_keys(window, cx) {
+                self.panel.focus(window, cx);
             }
             self.shut_textures(cx);
         }
@@ -344,7 +382,7 @@ impl ModelView {
         self.begin_pictures();
         if !is_there && share <= 0.0 {
             self.end_pictures(window);
-            return None;
+            return (None, 0.0);
         }
         // A part that is chosen in the view without being found, or another model, empties it.
         let input = self.panel.input.clone();
@@ -397,7 +435,7 @@ impl ModelView {
                     .children(text),
             )
             .test_support();
-        Some(panel.into_any_element())
+        (Some(panel.into_any_element()), share * width)
     }
 
     /// The parts, what is chosen of them, and what can be done of it all.
@@ -468,12 +506,6 @@ impl ModelView {
             };
             place.opacity(1.0 - script).child(field)
         });
-        let close = Button::icon("parts-close", Icon::Close, "Close (P)");
-        let close = close.on_click(cx.listener(|view, _, window, cx| {
-            view.turn_panel(false, window, cx);
-            // The cross goes away with the keyboard, if it has it.
-            window.focus(&view.focus, cx);
-        }));
         // The room of the count is for the two sides.
         let title = match has_script {
             true => div().flex_1().flex().child(self.sides(cx)),
@@ -499,7 +531,6 @@ impl ModelView {
             .border_color(colors.line)
             .child(title)
             .children(search)
-            .child(close)
     }
 
     /// `Parts | Script`.

@@ -152,15 +152,16 @@ async fn open(
         .map_err(|error| format!("models cannot be read in the background: {error}"))?;
     let [models, textures] =
         [Of::Models(scripts), Of::Textures].map(|of| pictures(of, wake.clone()));
-    let size = keeper.as_deref().map(Keeper::window).unwrap_or_default();
+    let kept = keeper.as_deref().map(Keeper::window).unwrap_or_default();
     let window = cx.update(|cx| {
         let identity = Identity::new("Kassets").desktop(Omarchy::from_system());
         gpui_design_system::init(identity, cx);
         rest_the_caret(cx);
-        gpui_kit::open_window(options(size, cx), cx, |window, cx| {
+        gpui_kit::open_window(options(kept, cx), cx, move |window, cx| {
             let view = cx.new(|cx| {
                 let mut view = ModelView::new(Box::new(shared::current), window, cx);
                 view.read_with(Arc::new(wake), textures);
+                view.want_panel(kept.has_panel);
                 view
             });
             cx.new(|cx| {
