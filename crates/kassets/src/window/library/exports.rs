@@ -46,7 +46,7 @@ const NO_CHOOSER: &str =
     "No window to choose a folder opens on this desktop. The name may be a path from here.";
 
 /// The least width of the line for the button to have its word.
-const WORD: f32 = 460.0;
+const WORD: f32 = 500.0;
 /// The width of the list, inside the panel that holds it.
 const WIDTH: f32 = 322.0;
 /// The names of what is chosen for an export.

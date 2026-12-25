@@ -80,7 +80,7 @@ fn bench_at(
     cx: &mut TestAppContext,
 ) -> Bench {
     let keeper = Arc::new(Keeper::new(state_in(&home)));
-    let keeps = keeper.clone();
+    let (keeps, kept) = (keeper.clone(), keeper.window());
     let screen = Screen::default();
     screen.plug_a_card();
     let current = screen.current();
@@ -90,6 +90,7 @@ fn bench_at(
         let view = cx.new(|cx| {
             let mut view = ModelView::new(current, window, cx);
             view.coarse = COARSE;
+            view.want_panel(kept.has_panel);
             view
         });
         let library = cx.new(|cx| Library::new(view, loader, pictures, Some(keeps), window, cx));

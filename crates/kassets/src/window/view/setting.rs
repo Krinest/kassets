@@ -140,6 +140,10 @@ impl ModelView {
     fn turn_settings(&mut self, is_open: bool, cx: &mut Context<Self>) {
         self.deciding.is_shut = !is_open;
         if is_open {
+            if self.parts.on().is_some() {
+                // It may only be there for the part.
+                self.panel.open();
+            }
             self.parts.clear();
             self.shut_textures(cx);
         }

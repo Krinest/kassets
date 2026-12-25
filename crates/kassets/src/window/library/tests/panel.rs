@@ -1,7 +1,7 @@
 //! The panel at the right of the picture: there from the start, closed by a choice that is kept, and
 //! back for a part that is chosen.
 
-use super::kept::chair;
+use super::kept::{SEAT, chair};
 use super::scripts::{a_box, scripts};
 use super::*;
 
@@ -175,6 +175,8 @@ fn a_part_that_is_chosen_opens_a_closed_panel_for_itself(cx: &mut TestAppContext
     bench.press("escape");
     assert!(bench.chosen_pieces().is_empty());
     assert!(!bench.sees("parts-panel"));
+    bench.rest();
+    assert!(!bench.keeper.window().has_panel);
 
     // Closed while a part is chosen, it takes the choice with it.
     bench.click_a_part();
@@ -186,4 +188,16 @@ fn a_part_that_is_chosen_opens_a_closed_panel_for_itself(cx: &mut TestAppContext
     bench.click_a_part();
     bench.press("escape");
     assert!(bench.sees("parts-panel"));
+}
+
+#[gpui_kit::test]
+fn a_name_that_is_asked_brings_a_closed_panel(cx: &mut TestAppContext) {
+    let (mut bench, _) = chair(cx);
+    bench.resize(WIDE, 800.0);
+    bench.click("panel-button");
+    bench.tries(SEAT, 0.5);
+    bench.press("ctrl-s");
+    assert!(bench.sees("part-name-field"));
+    bench.press("escape");
+    assert!(!bench.sees("part-name-field") && !bench.sees("parts-panel"));
 }

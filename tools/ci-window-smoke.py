@@ -6,18 +6,20 @@ tab. Closes the window on a turned camera, and starts it again on the same pictu
 again while its model is looked at. Puts a model in the folder and takes it away. Shows the pictures
 of a list and of a grid. Carries a model over a category, and drops one where a new category is made.
 Shows models of the same name and favourites, in a list, a grid and a narrow grid, in both themes.
-Chooses parts of a model by clicks, and one that is hidden by a search, then changes some and hides
-them, in both themes. Looks at a model glide beside the panel of the parts, and come back. Takes back
-what was tried, and shows the model as it was opened. Points at a texture of the folder, leaves it,
-then chooses it and measures its pattern, in both themes. Puts layers over a part, names them, says
-where they are, carries one under the other and hides it, in both themes. Kills the window while
-something is tried on a model, finds it again, and closes its tab, in both themes. Keeps what is
-tried under a name, over it and as a new one, points at a variant in the list, and takes one back, in
-both themes. Lets the scripts of a folder run, looks at the model of one, saves it wrong then right,
-stops one that has no end, and reads why another gives no model, in both themes. Reads a script that
-may not run, then looks at it beside its model, at one that it uses, at a line that is wrong, and in a
-narrow window, in both themes. Exports a script, keeps what is tried for it, takes that back, and looks
-at forty exports of one script, in both themes.
+Looks at the panel that is there from the start, closes it by its button, starts again without it,
+and has it back for a part that is chosen, in both themes. Chooses parts of a model by clicks, and
+one that is hidden by a search, then changes some and hides them, in both themes. Looks at a model
+glide beside the panel of the parts, and come back. Takes back what was tried, and shows the model
+as it was opened. Points at a texture of the folder, leaves it, then chooses it and measures its
+pattern, in both themes. Puts layers over a part, names them, says where they are, carries one under
+the other and hides it, in both themes. Kills the window while something is tried on a model, finds
+it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
+one, points at a variant in the list, and takes one back, in both themes. Lets the scripts of a
+folder run, looks at the model of one, saves it wrong then right, stops one that has no end, and
+reads why another gives no model, in both themes. Reads a script that may not run, then looks at it
+beside its model, at one that it uses, at a line that is wrong, and in a narrow window, in both
+themes. Exports a script, keeps what is tried for it, takes that back, and looks at forty exports of
+one script, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -53,6 +55,8 @@ LINE = 46
 TABS = 35
 # The panel of the parts, over the right of the picture, and its first line.
 PANEL = 300
+# From the right of the window to the middle of the button of the panel, on the line over it.
+TURNS = 23
 # The same with the script: its share of the window.
 SCRIPT = round(WIDTH * 0.42)
 HEAD = 46
@@ -332,7 +336,7 @@ def several(binary, folder, home, environment, mouse):
         # The window answers no click while the last of them comes.
         window.model("several")
         # Their category, with those there are.
-        mouse.move(WIDTH - 100, TABS + LINE // 2)
+        mouse.move(WIDTH - 140, TABS + LINE // 2)
         mouse.left(1)
         mouse.left(0)
         time.sleep(1)
@@ -381,6 +385,11 @@ def saved(binary, folder, home, environment, mouse):
 @scene
 def follows(binary, folder, home, environment, mouse):
     followed(binary, folder, home, environment)
+
+
+@scene
+def panel_dark(binary, folder, home, environment, mouse):
+    panel(binary, folder, home, environment, mouse)
 
 
 @scene
@@ -579,6 +588,12 @@ def same_name_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def panel_light(binary, folder, home, environment, mouse):
+    with light(home):
+        panel(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def parts_light(binary, folder, home, environment, mouse):
     with light(home):
         parts(binary, folder, home, environment, mouse, "-light")
@@ -756,6 +771,50 @@ def models_with_parts(home):
     return opened
 
 
+def panel(binary, folder, home, environment, mouse, theme=""):
+    """The panel at the first start, closed by its button, at the next start, then for a part."""
+    opened = models_with_parts(home)
+    place = WIDTH - PANEL + 1
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+    def turn(wide=WIDTH, high=HEIGHT):
+        # The false mouse counts in shares of the screen.
+        click(mouse, (wide - TURNS) * WIDTH // wide, (TABS + LINE // 2) * HEIGHT // high)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+
+    with Kassets(binary, folder, environment, opened, has_panel=True) as window:
+        there = window.model(f"panel-start{theme}")
+        window.is_idle()
+        turn()
+        closed = window.shot(f"panel-closed{theme}")
+        changed = difference(there, closed, place)
+        print(f"the panel that is closed: {changed:.1%} of its place changed")
+        if changed < 0.5:
+            fail("the panel is not there from the start, or its button does not close it")
+        # It comes with a part, and goes with it.
+        click(mouse, COLUMN + (WIDTH - COLUMN) // 2, 420)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        if difference(closed, window.shot(f"panel-part{theme}"), place) < 0.5:
+            fail("a part that is chosen does not bring the panel")
+        window.key("Escape")
+        if difference(closed, window.shot(f"panel-part-left{theme}"), COLUMN + 1) > 0.01:
+            fail("the panel does not go away with the part")
+    with Kassets(binary, folder, environment, is_again=True) as window:
+        if difference(closed, window.model(f"panel-again{theme}"), COLUMN + 1) > 0.01:
+            fail("the panel that was closed is there again at the next start")
+        turn()
+        window.shot(f"panel-open{theme}")
+        # Not enough would be left to the model: it only comes when it is asked for.
+        screen(environment, 1100, 700, 1)
+        window.shot(f"panel-1100{theme}")
+        turn(1100, 700)
+        window.shot(f"panel-1100-open{theme}")
+        window.key("Return")
+        window.shot(f"panel-1100-tab{theme}")
+        window.is_idle()
+        screen(environment, WIDTH, HEIGHT, 1)
+
+
 def parts(binary, folder, home, environment, mouse, theme=""):
     """Chooses parts by clicks, beside the list and in a tab, then a hidden one by a search."""
     opened = models_with_parts(home)
@@ -793,8 +852,7 @@ def parts(binary, folder, home, environment, mouse, theme=""):
             time.sleep(10)
             window.glance(f"{name}-nothing{theme}")
             keyboard.wait()
-            # The cross of the panel.
-            click(mouse, WIDTH - 22, TABS + LINE + HEAD // 2)
+            click(mouse, WIDTH - TURNS, TABS + LINE // 2)
             mouse.move(WIDTH - 1, HEIGHT - 1)
             # A key is lost while a picture is still drawn.
             window.shot(f"{name}-away{theme}")
@@ -837,7 +895,7 @@ def glides(binary, folder, home, environment, mouse, theme=""):
             window.is_idle()
             if difference(before, window.shot(f"glide-{name}{theme}"), wide - PANEL + 1) < 0.5:
                 fail(f"{name}: the click does not bring the panel of the parts")
-            point(wide - 22, TABS + LINE + HEAD // 2)
+            point(wide - TURNS, TABS + LINE // 2)
             changed = difference(before, window.shot(f"glide-{name}-after{theme}"), left + 1)
             print(f"{name}, without the panel again: {changed:.2%} of the picture changed")
             # The ring of the keyboard may have been around it.
@@ -852,7 +910,7 @@ def glides(binary, folder, home, environment, mouse, theme=""):
         turn("library", WIDTH, HEIGHT, COLUMN)
         screen(environment, 1100, 700, 1)
         turn("library-1100", 1100, 700, COLUMN)
-        # The cross gave the keys to the picture: the list has them again.
+        # The panel gave the keys to the picture: the list has them again.
         click(mouse, (COLUMN - 150) * WIDTH // 1100, 182 * HEIGHT // 700)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.key("Return")
@@ -951,6 +1009,9 @@ def kept(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"kept-dot{theme}")
         until("the trial on the disk", 20, lambda: list(trials.glob("*.toml")))
         # What is said of the folder is written a moment after it.
+        # The panel goes as it was, for the two pictures to be of the same thing.
+        window.key("p")
+        window.shot(f"kept-part-away{theme}")
         time.sleep(3)
         window.crash()
     with Kassets(binary, folder, environment, is_again=True) as window:
@@ -990,7 +1051,7 @@ def variants(binary, folder, home, environment, mouse, theme=""):
     metal, roughness, tint = (HEIGHT - BAR - FOOT - 27 - 34 * row for row in range(3))
     line, foot = WIDTH - PANEL + 160, HEIGHT - BAR - FOOT // 2
     # The name over the view, at the left of the category, and the rows of its list.
-    pill, over = WIDTH - 250, TABS + LINE // 2
+    pill, over = WIDTH - 290, TABS + LINE // 2
     rows = [TABS + LINE + 22 + 46 * row for row in range(3)]
     until_kept = lambda count: until(
         f"{count} variants", 20, lambda: len(list(files.glob("*.toml"))) == count
@@ -1456,7 +1517,7 @@ def settings(binary, folder, home, environment, mouse, theme=""):
     top = 163
     width, arms = top + 26 + 15, top + 3 * 26 + 5 * 31 + 15
     line = WIDTH - PANEL + 100
-    with Kassets(binary, folder, environment, opened) as window:
+    with Kassets(binary, folder, environment, opened, has_panel=True) as window:
         window.key("Down")
         for y in range(440, 600, 12):
             click(mouse, COLUMN + (WIDTH - COLUMN) // 2, y)
@@ -1469,8 +1530,6 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         until("the chair", 60, window.drawn)
         window.model(f"settings-first{theme}")
         window.key("Return")
-        window.shot(f"settings-tab{theme}")
-        window.key("p")
         written = window.shot(f"settings-written{theme}")
         window.is_idle()
 
@@ -1605,7 +1664,7 @@ def exports(binary, folder, home, environment, mouse, theme=""):
     names = [f"stand_{number:02}" for number in range(39)] + ["a_stand_" + "of_the_long_table_" * 5 + "end"]
     for name in names:
         said("export", stool, "--to", opened / f"{name}.glb")
-    pill, over = WIDTH - 50, TABS + LINE // 2
+    pill, over = WIDTH - 90, TABS + LINE // 2
     metal = HEIGHT - BAR - FOOT - 27
 
     with Kassets(binary, folder, environment, opened) as window:
@@ -1961,10 +2020,18 @@ def screen(environment, width, height, scale):
 class Kassets:
     """The window, from its start to the end of its process."""
 
-    def __init__(self, binary, folder, environment, *arguments, is_again=False):
+    def __init__(
+        self, binary, folder, environment, *arguments, is_again=False, has_panel=False
+    ):
         # Each part starts as the first time, but for the last folder.
+        kept = pathlib.Path(environment["HOME"], "kassets")
         if not is_again:
-            shutil.rmtree(pathlib.Path(environment["HOME"], "kassets/folders"), ignore_errors=True)
+            shutil.rmtree(kept / "folders", ignore_errors=True)
+        # Most scenes look at a whole picture, or at the panel that a part brings: they start as after
+        # the hand has closed it. `panel` starts as the first time.
+        if arguments and not is_again and not has_panel:
+            kept.mkdir(exist_ok=True)
+            (kept / "state.toml").write_text("[window]\npanel = false\n")
         self.folder = folder
         self.environment = environment
         self.command = [binary, *arguments]
@@ -2130,6 +2197,7 @@ GROUPS = {
         scripts_light,
     ],
     "parts": [
+        panel_dark,
         parts_dark,
         glides_dark,
         changes_dark,
@@ -2146,6 +2214,7 @@ GROUPS = {
         library_light,
         grid_light,
         same_name_light,
+        panel_light,
         parts_light,
         glides_light,
         changes_light,

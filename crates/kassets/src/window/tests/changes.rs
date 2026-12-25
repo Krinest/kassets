@@ -317,7 +317,7 @@ fn the_colour_that_is_picked_is_the_one_that_is_drawn(cx: &mut TestAppContext) {
     type_in("part-tint-picker-hex-input", "#8a5a3c", &mut window);
     press("enter", &mut window);
     // The model goes back to the middle.
-    click("parts-close", &mut window);
+    close_the_panel(&view, &mut window);
     let tint = Settings {
         tint: Some(Said::To(picked)),
         ..Settings::default()

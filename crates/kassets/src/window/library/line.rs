@@ -1,5 +1,6 @@
 //! The line over the view: the name, the folder and the category of what is chosen, or how many
-//! are. It is where the category and the star are changed, in the library and in the tab of a model.
+//! are. It is where the category and the star are changed, and the panel of the view opened and closed,
+//! in the library and in the tab of a model.
 
 use std::path::Path;
 
@@ -91,6 +92,21 @@ impl Library {
         });
         let path = one.map(|row| row.place.path.clone());
         let export = path.and_then(|path| self.export_pill(&path));
+        let view = self.view.read(cx);
+        let (has_panel, can_turn) = (view.has_panel(), view.can_turn_panel());
+        // Right over the corner of the panel: the hand that closed it finds it again.
+        let panel = Button::choice("panel-button", "Show the panel", has_panel)
+            .ghost()
+            .icon_only(true)
+            .leading(Icon::Lucide("panel-right"))
+            .tooltip("Panel (P)")
+            .disabled(!can_turn)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.view.update(cx, |view, cx| {
+                    let is_there = view.has_panel();
+                    view.turn_panel(!is_there, cx);
+                });
+            }));
         div()
             .flex_none()
             .h(px(HEIGHT))
@@ -117,6 +133,7 @@ impl Library {
             .children(category)
             .children(star)
             .children(export)
+            .child(panel)
     }
 
     /// How wide the line is.
