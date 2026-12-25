@@ -2381,6 +2381,27 @@ def scripts(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"script-wrong{theme}")
         window.is_idle()
 
+    # The first model of a folder, which takes its time: what is on its way is said over nothing.
+    opened = pathlib.Path(home, "awaited")
+    opened.mkdir()
+    (opened / "endless.luau").write_text("while true do end\nreturn ka.model({})\n")
+    crate(opened / "stool.luau")
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    with Kassets(binary, folder, environment, opened) as window:
+        # It is stopped after five seconds: it is looked at before.
+        time.sleep(1.5)
+        window.glance(f"script-awaited{theme}")
+        if window.drawn():
+            fail("there is a picture before the first model")
+        window.key("Down")
+        window.model(f"script-first{theme}")
+        # The other one, as a guest.
+        words = ["-k", "x", "-s", "1500", "-k", "End", "-s", "1000", "-k", "Return", "-s", "500"]
+        subprocess.check_call(["wtype", "-s", "500", *words], env=environment)
+        # The list leaves first.
+        time.sleep(1.5)
+        window.glance(f"script-guest-awaited{theme}")
+
 
 def exports(binary, folder, home, environment, mouse, theme=""):
     """The exports of a chair, one that is kept for it and undone, then forty of one script."""

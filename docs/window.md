@@ -21,7 +21,8 @@ line. Shift Tab goes to the search, then to the column of the categories.
 
 The one before stays, and can be turned, until the next one is ready. It is dimmed, and the name of
 the next one is said, only when that takes more than 120 ms. With a key held down, the models that are
-ready in time are seen on the way, and the others are given up.
+ready in time are seen on the way, and the others are given up. With none before, the name is in the
+middle, until the first picture. A script is said as a file is.
 
 With several chosen, the picture is the one of the model the keys are on, and that one is opened by
 Enter. The others stay chosen meanwhile.
@@ -208,7 +209,8 @@ whole project: see [when it runs](scripts.md#when-it-runs). Until then a sign ho
 pictures.
 
 - One script runs at a time, in the background. After half a second it is said at the foot of the picture, with
-  its time and `Stop`. Another model that is chosen stops it too, and so does a script that is saved.
+  its time and `Stop`: over a picture, in place of the name of what comes. Another model that is chosen stops it
+  too, and so does a script that is saved.
 - It runs again when its file, another script it uses or a texture is saved, by any editor. The camera, the
   chosen part, what is compared and what is tried stay.
 - **An error takes nothing away.** The last model it gave stays, under the line of the script that is wrong and
@@ -1094,7 +1096,8 @@ model that is not as it was kept can be compared with itself as it is kept.
 A script gives the guest a model of its own, with the settings of its variant, made in the background
 after what is looked at. It wears what it wore when it was chosen: what is tried since is seen on the
 first one only. Saved again, by this window or by another tool, it is read again; when it cannot be, it
-stays as it was and the line says why.
+stays as it was and the line says why. One that takes more than 120 ms to come has a wheel beside its
+name.
 
 ## Keyboards
 
