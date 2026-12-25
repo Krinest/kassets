@@ -7,6 +7,7 @@ mod data;
 mod json;
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::Path;
 
 use glam::{Affine2, Mat4, Quat, Vec2, Vec3, Vec4};
@@ -22,7 +23,9 @@ use crate::model::{
     Channel, DEEPEST, FARTHEST, Found, Map, Material, Mesh, Model, Part, Ranks, RawPart, Surface,
     Texture, TextureSource, Transparency, Wrap, too_deep, tree,
 };
-use crate::report::{FindingKind, Findings, Problem, ReadErrorKind, quoted, shortened};
+use crate::report::{
+    About, FindingKind, Findings, Naming, Problem, ReadErrorKind, quoted, shortened,
+};
 use crate::textures::{Bare, Draft, Lost, file_name};
 use crate::{Limits, Sources};
 
@@ -81,6 +84,8 @@ pub(crate) fn read(
         findings,
         limits,
         lost: Vec::new(),
+        part_of_node: HashMap::new(),
+        part_of_mesh: HashMap::new(),
     };
     let textures = reader.textures(folder, from)?;
     let (materials, bare) = reader.materials()?;
@@ -97,6 +102,22 @@ pub(crate) fn read(
         findings: reader.findings,
         lost: reader.lost,
         bare,
+        about: about(reader.part_of_node, reader.part_of_mesh),
+    })
+}
+
+/// What a place is in the model: `nodes[3]`, `materials[0]`, or `meshes[2].primitives[0]`, which is
+/// at the first part that shows it.
+fn about(part_of_node: HashMap<usize, usize>, part_of_mesh: HashMap<usize, usize>) -> Naming {
+    Box::new(move |place| {
+        let (list, rest) = place.split_once('[')?;
+        let index = rest.split_once(']')?.0.parse().ok()?;
+        match list {
+            "materials" => Some(About::Material(index)),
+            "nodes" => part_of_node.get(&index).copied().map(About::Part),
+            "meshes" => part_of_mesh.get(&index).copied().map(About::Part),
+            _ => None,
+        }
     })
 }
 
@@ -268,6 +289,9 @@ struct Reader<'a> {
     limits: &'a Limits,
     /// The pictures that are not where the file says.
     lost: Vec<Lost>,
+    /// The part each node became, and the first one that shows each mesh.
+    part_of_node: HashMap<usize, usize>,
+    part_of_mesh: HashMap<usize, usize>,
 }
 
 impl Reader<'_> {
@@ -551,10 +575,17 @@ impl Reader<'_> {
         }
         // What shows nothing in a file of Kassets was a part when it was written.
         let is_ours = root.asset.generator == GENERATOR;
-        let parts = tree(raw, is_ours).map_err(|part| {
+        let (parts, part_of) = tree(raw, is_ours).map_err(|part| {
             let what = "its place is not a number, or is far too large";
             Problem::damaged(format!("nodes[{}]", origin[part]), what)
         })?;
+        for (node, part) in origin.into_iter().zip(part_of) {
+            let Some(part) = part else { continue };
+            self.part_of_node.insert(node, part);
+            if let Some(mesh) = nodes[node].mesh {
+                self.part_of_mesh.entry(mesh).or_insert(part);
+            }
+        }
         Ok((parts, meshes))
     }
 

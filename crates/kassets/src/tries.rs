@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
-use kassets_core::facts::Facts;
-use kassets_core::{Finding, FindingKind, Model};
+use kassets_core::facts::{Facts, Memory};
+use kassets_core::{Finding, FindingKind, Limits, Model};
+use kassets_render::memory;
 use kassets_script::{
     Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Sleeping,
 };
@@ -49,6 +50,8 @@ impl Broken {
 pub struct Tried {
     pub findings: Vec<Finding>,
     pub broken: Vec<Broken>,
+    /// Of the model as the script is written.
+    pub memory: Memory,
     /// The runs that ended, without the first.
     pub count: usize,
 }
@@ -77,6 +80,7 @@ pub fn check(
         longest,
         tried: Tried {
             findings: findings(script, &made)?,
+            memory: memory(script.folder(), &made.reading.model, &Limits::default()),
             ..Tried::default()
         },
         over: None,
@@ -97,11 +101,9 @@ pub fn check(
             match tries.run(&asked, &with) {
                 Some(Ok(made)) => {
                     sleeping.saw(kept, &Places::of(&made.reading.model));
-                    let unmet = made.unmet.iter().map(|unmet| Finding {
-                        kind: FindingKind::SettingUnmet,
-                        place: String::new(),
-                        what: format!("{with}, {}", shown(&unmet.to_string())),
-                        count: 1,
+                    let unmet = made.unmet.iter().map(|unmet| {
+                        let what = format!("{with}, {}", shown(&unmet.to_string()));
+                        Finding::new(FindingKind::SettingUnmet, "", what)
                     });
                     tries.tried.findings.extend(unmet);
                 }
@@ -150,12 +152,10 @@ pub fn check(
             1 => "1 value of the settings was not tried".to_owned(),
             count => format!("{count} values of the settings were not tried"),
         };
-        tried.findings.push(Finding {
-            kind: FindingKind::NotTried,
-            place: String::new(),
-            what: format!("{what}: {why}"),
-            count: 1,
-        });
+        let what = format!("{what}: {why}");
+        tried
+            .findings
+            .push(Finding::new(FindingKind::NotTried, "", what));
     }
     Ok(tried)
 }
@@ -199,8 +199,16 @@ impl Tries<'_> {
             Err(failure) => return Some(Err(failure.into_error())),
         };
         for mut finding in found {
-            let mut known = self.tried.findings.iter();
-            if !known.any(|it| it.kind == finding.kind && it.place == finding.place) {
+            let is_it = |it: &Finding| {
+                (it.kind, &it.place, &it.object, &it.material)
+                    == (
+                        finding.kind,
+                        &finding.place,
+                        &finding.object,
+                        &finding.material,
+                    )
+            };
+            if !self.tried.findings.iter().any(is_it) {
                 finding.what = format!("{with}, {}", finding.what);
                 self.tried.findings.push(finding);
             }
@@ -236,11 +244,10 @@ fn same_names(model: &Model) -> Vec<Finding> {
     let several = names.into_values().filter(|(_, count)| *count > 1);
     let mut several: Vec<_> = several.collect();
     several.sort_unstable();
-    let finding = |(first, count)| Finding {
-        kind: FindingKind::SameName,
-        place: model.part_path(first),
-        what: format!("{count} parts have this name here: only their order tells them apart"),
-        count: 1,
+    let finding = |(first, count)| {
+        let path = model.part_path(first);
+        let what = format!("{count} parts have this name here: only their order tells them apart");
+        Finding::new(FindingKind::SameName, path.clone(), what).about(Some(path), None)
     };
     several.into_iter().map(finding).collect()
 }

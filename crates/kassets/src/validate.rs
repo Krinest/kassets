@@ -4,12 +4,13 @@ use std::fs;
 use std::path::Path;
 
 use kassets_core::changes::{Known, Places};
-use kassets_core::facts::{self, Facts};
+use kassets_core::facts::{self, Facts, Memory};
 use kassets_core::folder::Models;
 use kassets_core::project;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Sizes;
 use kassets_core::{Finding, FindingKind, Folder, Limits, read_model};
+use kassets_render::memory;
 use serde::Serialize;
 
 use crate::inspect::{counted, open};
@@ -55,6 +56,8 @@ struct Checked {
     model: String,
     error: Option<output::Error>,
     findings: Vec<Finding>,
+    /// As for `inspect`. None with an error.
+    memory_bytes: Option<Memory>,
     /// How many times a script was run with other settings. None for a file.
     tried: Option<usize>,
     /// The settings, and the variants, that give no model.
@@ -65,6 +68,7 @@ struct Checked {
 #[derive(Default)]
 struct Found {
     findings: Vec<Finding>,
+    memory: Option<Memory>,
     /// For a script.
     tried: Option<usize>,
     broken: Vec<Broken>,
@@ -74,6 +78,7 @@ impl From<Tried> for Found {
     fn from(tried: Tried) -> Self {
         Self {
             findings: tried.findings,
+            memory: Some(tried.memory),
             tried: Some(tried.count),
             broken: tried.broken,
         }
@@ -221,6 +226,7 @@ fn check(
     let size = sizes.and_then(|sizes| sizes.of(&folder.locate(file).ok()?));
     let (reading, _) = reading.corrected(Ok(size));
     let mut findings = Facts::of(file, &reading, folder)?.findings;
+    let memory = memory(folder, &reading.model, &Limits::default());
     if !of_model.is_empty() {
         let places = Places::of(&reading.model);
         for (summary, variant) in of_model {
@@ -231,6 +237,7 @@ fn check(
     }
     Ok(Found {
         findings,
+        memory: Some(memory),
         ..Found::default()
     })
 }
@@ -282,6 +289,7 @@ impl Report {
         };
         let Found {
             findings,
+            memory,
             tried,
             broken,
         } = found;
@@ -324,6 +332,7 @@ impl Report {
                 model,
                 error,
                 findings,
+                memory_bytes: memory,
                 tried,
                 broken,
             });
@@ -467,11 +476,17 @@ impl Report {
 }
 
 /// The findings that are said one by one, and how many of those of parts are left out: the variants of a
-/// model may have lost thousands, and a script may give thousands of one name.
+/// model may have lost thousands, a script may give thousands of one name, and a tool may have turned
+/// all of them over.
 fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize) {
     let mut parts = 0;
     let said = findings.iter().filter(|finding| {
-        if !matches!(finding.kind, FindingKind::PartGone | FindingKind::SameName) {
+        let of_part = [
+            FindingKind::PartGone,
+            FindingKind::SameName,
+            FindingKind::InsideOut,
+        ];
+        if !of_part.contains(&finding.kind) {
             return true;
         }
         parts += 1;

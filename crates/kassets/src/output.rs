@@ -280,6 +280,18 @@ pub fn length(metres: f64) -> String {
     format!("{number} {unit}")
 }
 
+/// So many bytes, as they are read.
+pub fn bytes(count: u64) -> String {
+    let count = count as f64;
+    let (number, unit) = match count {
+        ..999.5 => return format!("{count} B"),
+        ..999_950.0 => (count / 1e3, "kB"),
+        ..999_950_000.0 => (count / 1e6, "MB"),
+        _ => (count / 1e9, "GB"),
+    };
+    format!("{number:.1} {unit}")
+}
+
 /// A text from a file or from the disk, fit for a terminal: what would act on it is escaped.
 pub fn shown(text: &str) -> String {
     let acts = |c: char| {
@@ -300,6 +312,21 @@ pub fn shown(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_of_bytes_is_read_in_the_unit_that_suits_it() {
+        for (count, expected) in [
+            (0, "0 B"),
+            (999, "999 B"),
+            (1_000, "1.0 kB"),
+            (999_949, "999.9 kB"),
+            (999_950, "1.0 MB"),
+            (44_736_000, "44.7 MB"),
+            (2_400_000_000, "2.4 GB"),
+        ] {
+            assert_eq!(bytes(count), expected);
+        }
+    }
 
     #[test]
     fn a_length_is_read_in_the_unit_that_suits_it() {

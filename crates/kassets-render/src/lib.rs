@@ -30,6 +30,7 @@ mod gpu;
 mod layers;
 mod lighting;
 mod loader;
+mod memory;
 mod near;
 mod offscreen;
 mod parts;
@@ -57,6 +58,7 @@ pub use kassets_core::changes::Piece as PieceKey;
 /// The numbers of someone who looks at a model, as a view of the project holds them.
 pub use kassets_core::eyes::EyeLevel;
 pub use loader::{Loaded, Loader, Ready};
+pub use memory::memory;
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
 pub use parts::{Answer, Marked, Outline, Question};
 pub use portrait::Portrait;

@@ -1,12 +1,14 @@
 //! What a reader has to say: a finding when the model is still shown, an error when it is not.
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::{Serialize, Serializer};
 
 use crate::folder::FolderError;
+use crate::model::Model;
 
 /// Something to know about a model that was read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -21,6 +23,33 @@ pub struct Finding {
     pub what: String,
     /// In how many places.
     pub count: usize,
+    /// The part it is about, by its path, the first one when there are several. None when it is about
+    /// something else, or when the place does not tell which one it is.
+    pub object: Option<String>,
+    /// The material it is about, by its key. With `object`, the material of that part.
+    pub material: Option<String>,
+}
+
+impl Finding {
+    /// One that is true in one place, about no part and no material.
+    pub fn new(kind: FindingKind, place: impl Into<String>, what: impl Into<String>) -> Self {
+        Self {
+            kind,
+            place: place.into(),
+            what: what.into(),
+            count: 1,
+            object: None,
+            material: None,
+        }
+    }
+
+    pub fn about(self, object: Option<String>, material: Option<String>) -> Self {
+        Self {
+            object,
+            material,
+            ..self
+        }
+    }
 }
 
 fn or_null<S: Serializer>(place: &str, serializer: S) -> Result<S::Ok, S::Error> {
@@ -46,6 +75,8 @@ pub enum FindingKind {
     SearchStopped,
     /// A material has a picture, and a surface has no texture coordinates to put it with.
     NoUvs,
+    /// Triangles of a part show their back where their front should be.
+    InsideOut,
     /// The model is under a centimetre.
     TooSmall,
     /// The model is over a kilometre.
@@ -80,6 +111,7 @@ impl FindingKind {
             | Self::Ambiguous
             | Self::SearchStopped
             | Self::NoUvs
+            | Self::InsideOut
             | Self::TooSmall
             | Self::TooBig
             | Self::NotCorrected
@@ -187,6 +219,20 @@ impl Problem {
 /// there.
 const MOST_FINDINGS: usize = 100_000;
 
+/// The bytes the names of the parts and of the materials may take in the findings of a reading: a
+/// thousand of them may be about one material whose name is as long as the file.
+const MOST_NAMES: usize = 16 << 20;
+
+/// What a place of a file is in the model, by its index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum About {
+    Part(usize),
+    Material(usize),
+}
+
+/// Tells what a place is, if it is one thing of the model.
+pub(crate) type Naming = Box<dyn Fn(&str) -> Option<About> + Send>;
+
 /// The findings of a reading: the same sentence is kept once, with its count.
 #[derive(Default)]
 pub(crate) struct Findings {
@@ -194,27 +240,64 @@ pub(crate) struct Findings {
     known: HashMap<(FindingKind, String), usize>,
 }
 
+/// What the places of a file are in the model, for those that have one name each.
+#[derive(Default)]
+pub(crate) struct Named(HashMap<String, (u32, Option<About>)>);
+
+impl Named {
+    /// `id` is the one of the thing in the file. Two things of one name cannot be told apart, and
+    /// one that is at several places of the model is at the first.
+    pub fn add(&mut self, place: String, id: u32, about: About) {
+        match self.0.entry(place) {
+            Entry::Vacant(new) => {
+                new.insert((id, Some(about)));
+            }
+            Entry::Occupied(mut known) if known.get().0 != id => known.get_mut().1 = None,
+            Entry::Occupied(_) => {}
+        }
+    }
+
+    pub fn get(&self, place: &str) -> Option<About> {
+        self.0.get(place)?.1
+    }
+}
+
 impl Findings {
     pub fn add(&mut self, kind: FindingKind, place: impl Into<String>, what: impl Into<String>) {
-        let mut key = (kind, what.into());
+        self.push(Finding::new(kind, place, what));
+    }
+
+    /// The same for one that says what it is about.
+    pub fn push(&mut self, mut finding: Finding) {
+        let mut key = (finding.kind, finding.what.clone());
         if self.list.len() >= MOST_FINDINGS && !self.known.contains_key(&key) {
-            key = (
-                FindingKind::NotRead,
-                "what else there is to say is not listed".into(),
-            );
+            let what = "what else there is to say is not listed";
+            finding = Finding::new(FindingKind::NotRead, "", what);
+            key = (finding.kind, finding.what.clone());
         }
         if let Some(&at) = self.known.get(&key) {
             self.list[at].count += 1;
             return;
         }
-        let (kind, what) = key;
-        self.known.insert((kind, what.clone()), self.list.len());
-        self.list.push(Finding {
-            kind,
-            place: place.into(),
-            what,
-            count: 1,
-        });
+        self.known.insert(key, self.list.len());
+        self.list.push(finding);
+    }
+
+    /// Says which part, or which material, each of them is about, by its place.
+    pub fn name(&mut self, model: &Model, about: impl Fn(&str) -> Option<About>) {
+        let mut left = MOST_NAMES;
+        for finding in &mut self.list {
+            let (name, named) = match about(&finding.place) {
+                Some(About::Part(part)) => (model.part_path(part), &mut finding.object),
+                Some(About::Material(at)) => (model.material_key(at), &mut finding.material),
+                None => continue,
+            };
+            let Some(after) = left.checked_sub(name.len()) else {
+                return;
+            };
+            left = after;
+            *named = Some(name);
+        }
     }
 
     /// Puts others after these. No two readings of one thing say the same sentence.

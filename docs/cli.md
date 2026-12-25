@@ -123,6 +123,14 @@ than where the model says is it said; one held by the model goes by its name. `d
 when the materials of the model differ.
 A list stops after 40 rows and says how many more there are.
 
+`memory` is what the model takes on a graphics card: its shapes, and its textures with their smaller copies.
+It is counted as the renderer lays them out, without a card and without decoding a picture. It is a fact,
+never a warning.
+
+```text
+memory     8.4 MB on the card: shapes 1.0 MB, textures 7.3 MB
+```
+
 When the project [corrects the size](kassets-toml.md#scale) of the model, the size is the corrected one,
 and the factor is said with the line of `kassets.toml` it comes from. The project is found from the opened
 folder up. So do `validate` and `render`.
@@ -145,6 +153,35 @@ settings (10)
     width        0.5 m    0.42 to 0.7 m
     depth        0.476 m  0.4 to 0.56 m
 ```
+
+### What is inside out
+
+`inspect` and `validate` say, as the warning `inside_out`, the part that shows the back of its triangles where
+their front should be: an engine that draws one side only shows holes there. A part is judged as it is drawn: one
+that is mirrored, its scale below zero, has its triangles turned over with it, and is right when its mesh is.
+
+A part is cut in pieces: the triangles that go on from one to the next, once the corners that are at one place
+are joined, whatever their materials.
+
+- **A closed piece**, whose every edge is between exactly two triangles, has an inside. Its triangles that look
+  inward are said. When its material is drawn on both sides, they are said only if they also look against the
+  normals of the file.
+- **The other pieces** have no inside. They are said when their triangles, nine tenths of their area at least, look
+  against the normals the file gives.
+
+A false alarm is worse than nothing said. So this is not judged:
+
+- an open piece whose normals follow its triangles, a plane or a curtain: nothing tells which side was meant;
+- a closed piece drawn on both sides, when its normals follow its triangles;
+- a closed piece with next to no volume, under a thousandth of the box around it: a sheet and its back;
+- a piece wholly inside another one of the same part: it may be the wall of a hollow;
+- a few panels turned over among others that are open and right;
+- corners that are not exactly at one place: the piece counts as open;
+- a mesh of more than 4 million triangles;
+- the last pieces of a model with so many wrong ones that telling which are inside others would take
+  seconds: they are left out of the count.
+
+A shell that is made to be seen from the inside, such as a room or a sky, is said: it does look inward.
 
 ## `validate`
 
@@ -582,13 +619,18 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `settings` | Those of a script, in its order: see below. `null` for a file |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown |
+| `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
 | `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `materials` (keys) |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
-| `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`, `ambiguous`, `search_stopped`), `place` (or `null`), `message`, `count` (how many places) |
+| `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`, `ambiguous`, `search_stopped`), `place` (in the words of the file, or `null`), `message`, `count` (how many places), `object` (the `path` of the part it is about, or `null`), `material` (the `key` of the material it is about, or `null`) |
 
-`inspect` and `validate` also say, as findings: `no_uvs` (a material has a picture, and a surface no
+A finding in several places names the first. `object` and `material` are both `null` when it is about something
+else, such as a picture, or when two things of the file have the name that is in `place`.
+
+`inspect` and `validate` also say, as findings: `inside_out` (triangles of a part show their back:
+[see above](#what-is-inside-out)), `no_uvs` (a material has a picture, and a surface no
 texture coordinates to put it with), `too_small` (the longest side is under 1 cm), `too_big` (over
 1 km), `not_corrected` (the size is the one the file says: `kassets.toml` is not understood, or its factor
 is too large for the model), `animation_only` (the file holds an animation and no mesh) and
@@ -614,7 +656,7 @@ is too large for the model), `animation_only` (the file holds an animation and n
 
 | Field | |
 |---|---|
-| `models` | By path: `model` (from the opened folder), `error` (as the `error` above, or `null`), `findings` (as for `inspect`, empty with an error), `tried` and `broken` |
+| `models` | By path: `model` (from the opened folder), `error` (as the `error` above, or `null`), `findings` (as for `inspect`, empty with an error), `memory_bytes` (as for `inspect`, `null` with an error), `tried` and `broken` |
 | `models[].tried` | How many times a script was run beside the first. `null` for a file, and with an error |
 | `models[].broken` | What gives no model: `setting` and `value`, or `variant` (its name) for all the settings of one, the others being `null`, and `error` (as the `error` above). Empty for a file |
 | `counts` | `models`, then `errors`, `warnings` and `right`: each model counts once, under the worst it has |
@@ -625,7 +667,7 @@ is too large for the model), `animation_only` (the file holds an animation and n
 | `scripts_not_run` | `null`, or the scripts of a project that is not trusted: `scripts` (from the opened folder), `project` (its root, a whole path) and `why` (it cannot be, or `null` when nobody said that it is) |
 
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
-message names the variant, and `place` is the part. Those of a script also include `same_name`, `setting_unmet`
+message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`, `setting_unmet`
 and `not_tried`: [see above](#validate).
 
 With a model that has errors, the `error` of the document is still `null`: the command did what was
