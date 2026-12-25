@@ -23,6 +23,7 @@ mod starting;
 mod tests;
 mod unsaved;
 mod variants;
+mod views;
 mod waiting;
 mod written;
 
@@ -67,6 +68,7 @@ use self::listing::List;
 use self::setting::Making;
 use self::starting::Starting;
 use self::variants::{Listing, Varying};
+use self::views::Viewing;
 use self::waiting::Waiting;
 use super::choice::How;
 use super::item::ROW;
@@ -76,8 +78,8 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    Ask, Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, Save, StopRun, TakeBack, Trouble,
-    WriteSettings,
+    Ask, Keep, Left, ModelView, NeedsRoom, OnView, Retry, RunScripts, Save, StopRun, TakeBack,
+    Trouble, WriteSettings,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -133,6 +135,8 @@ pub struct Library {
     making: Making,
     /// The variants of the models, and what can be taken back.
     varying: Varying,
+    /// The views of the project.
+    viewing: Viewing,
     /// What the model is compared with.
     guests: Guests,
     /// The files made from the script that is looked at.
@@ -159,6 +163,7 @@ pub struct Library {
     _trouble: Subscription,
     _left: Subscription,
     _keep: Subscription,
+    _views: Subscription,
     _save: Subscription,
     _write: Subscription,
     _take_back: Subscription,
@@ -275,7 +280,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
                 // A change of a model that is in reach comes before the rest.
-                // Unless a variant was renamed, copied or deleted since.
+                // Unless a variant or a view was changed since.
                 if !library.is_writing(window, cx)
                     && (library.varying.is_last() || !library.travel(Way::Undo, cx))
                 {
@@ -359,6 +364,9 @@ impl Library {
             this.tabs.keep(left.tab, &left.pose);
         });
         let keep = cx.subscribe(&view, |this, _, asked: &Keep, cx| this.keep(asked, cx));
+        let views = cx.subscribe(&view, |this, _, asked: &OnView, cx| {
+            this.view_asked(asked, cx);
+        });
         let save = cx.subscribe(&view, |this, _, asked: &Save, cx| {
             this.save_script(asked, cx);
         });
@@ -416,6 +424,7 @@ impl Library {
             kept: Kept::default(),
             making: Making::default(),
             varying: Varying::default(),
+            viewing: Viewing::default(),
             guests: Guests::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
@@ -433,6 +442,7 @@ impl Library {
             _trouble: trouble,
             _left: left,
             _keep: keep,
+            _views: views,
             _save: save,
             _write: write,
             _take_back: take_back,
@@ -549,6 +559,7 @@ impl Library {
         self.kept.leave();
         self.making.leave();
         self.varying.leave();
+        self.viewing = Viewing::default();
         self.guests.leave();
         self.exporting.leave();
         self.starting.leave();
@@ -593,6 +604,7 @@ impl Library {
         let mut tried = Listed::default();
         let mut typed = (Typed::default(), BTreeSet::new());
         let mut varied = None;
+        let mut is_opened = false;
         for news in news {
             match news {
                 News::Opened(folder, kept) => {
@@ -603,6 +615,7 @@ impl Library {
                     self.view.update(cx, |view, _| view.open_folder(&folder));
                     self.again.follow(&folder);
                     open.folder = Some(folder);
+                    is_opened = true;
                 }
                 News::Typed(listed, gone) => typed = (listed, gone),
                 News::Tried(listed) => tried = listed,
@@ -627,6 +640,9 @@ impl Library {
                     self.is_cut |= is_cut;
                 }
             }
+        }
+        if is_opened {
+            self.views_again(cx);
         }
         self.texts_listed(typed, cx);
         self.trials_listed(tried);

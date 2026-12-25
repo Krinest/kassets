@@ -61,7 +61,7 @@ pub(super) fn seats(cx: &mut TestAppContext) -> (Bench, [PathBuf; 3]) {
 
 impl Bench {
     /// The `Undo` of the last message that has one.
-    fn undoes(&mut self) {
+    pub(super) fn undoes(&mut self) {
         let mut all = (1..64).rev().map(|number| format!("toast-{number}-action"));
         let last = all.find(|id| self.sees(id));
         self.click(&last.expect("nothing offers to undo"));

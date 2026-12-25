@@ -153,6 +153,9 @@ impl Library {
         if changes.variants || changes.list_again || has_begun {
             self.variants_again(cx);
         }
+        if changes.views || changes.list_again || has_begun {
+            self.views_again(cx);
+        }
         self.follow_changes(changes, cx);
         // Any file may be one that went in an export, or one that was made.
         self.count_exports(cx);
@@ -173,6 +176,7 @@ impl Library {
         if self.again.is_blind {
             self.compare_soon(cx);
             self.variants_again(cx);
+            self.views_again(cx);
             self.count_exports(cx);
             self.view.update(cx, |view, cx| view.scripts_changed(cx));
         }

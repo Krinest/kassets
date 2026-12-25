@@ -332,6 +332,37 @@ fn a_deleted_view_is_put_back() {
     assert_eq!(home.count(), 1);
 }
 
+#[test]
+fn what_was_written_last_is_taken_back() {
+    let home = Home::new();
+    let views = home.views();
+    let made = views.not_there();
+    let kept = views.keep("Table", EYES, 0.0).unwrap();
+    // Nothing is left of the first one, nor of its folders.
+    views.take_back(&kept, None, &made).unwrap();
+    assert!(!home.path("project/kassets").exists());
+
+    let kept = views.keep("Table", EYES, 0.0).unwrap();
+    let odd = format!("# mine\r\n{}", home.text(&kept));
+    fs::write(home.file(&kept), &odd).unwrap();
+    let read = views.open(&kept.file).unwrap();
+    let renamed = views.rename(&read, "Bar").unwrap();
+    let over = views.keep_over(&renamed, EYES, 90.0).unwrap();
+    views.take_back(&over, Some(&renamed), &[]).unwrap();
+    assert_eq!(views.open(&kept.file).unwrap(), renamed);
+    views.take_back(&renamed, Some(&read), &[]).unwrap();
+    assert_eq!(home.text(&kept), odd);
+
+    // What something else wrote since is left.
+    fs::write(home.file(&kept), "mine").unwrap();
+    for before in [None, Some(&read)] {
+        let taken = views.take_back(&renamed, before, &[]);
+        let is_said = matches!(taken, Err(ViewError::Kept(KeptError::Changed)));
+        assert!(is_said, "{taken:?}");
+    }
+    assert_eq!(home.text(&kept), "mine");
+}
+
 #[cfg(unix)]
 #[test]
 fn no_link_is_followed_to_a_view() {

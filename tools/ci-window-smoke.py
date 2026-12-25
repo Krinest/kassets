@@ -554,6 +554,17 @@ def compared_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def eyes_dark(binary, folder, home, environment, mouse):
+    eyes(binary, folder, home, environment, mouse)
+
+
+@scene
+def eyes_light(binary, folder, home, environment, mouse):
+    with light(home):
+        eyes(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def script_side_dark(binary, folder, home, environment, mouse):
     script_side(binary, folder, home, environment, mouse)
 
@@ -2009,6 +2020,93 @@ def compared(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+def eyes(binary, folder, home, environment, mouse, theme=""):
+    """Keeps an eye level under a name, looks from it at another model, renames it and deletes it."""
+    opened = pathlib.Path(home, "eyes")
+    opened.mkdir()
+    shutil.copy(ASSETS / "demo/chair.glb", opened / "a.glb")
+    shutil.copy(ASSETS / "demo/chair_simple.glb", opened / "b.glb")
+    # The numbers are over the bar, and `Keep` is at their end.
+    row, keep = HEIGHT - BAR - 23, COLUMN + 690
+
+    def files():
+        return {path: path.read_text() for path in opened.glob("kassets/views/*.toml")}
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def typed(*words):
+            """In one go: a list and a field are done with once the keyboard is gone."""
+            return subprocess.Popen(["wtype", "-s", "500", *words], env=environment)
+
+        def named(name, glance):
+            """What is typed once `Keep` is clicked."""
+            keyboard = typed("-s", "2000", name, "-s", "4000", "-k", "Return", "-s", "1500")
+            time.sleep(1.5)
+            click(mouse, keep, row)
+            mouse.move(WIDTH - 1, HEIGHT - 1)
+            time.sleep(3)
+            window.glance(glance)
+            keyboard.wait()
+
+        def listed(glance, *then):
+            """The list, then what is done in it."""
+            keys = ["-M", "shift", "-k", "e", "-m", "shift", "-s", "4000"]
+            keyboard = typed(*keys, *then)
+            time.sleep(3)
+            window.glance(glance)
+            return keyboard
+
+        window.model(f"eyes-first{theme}")
+        window.key("e")
+        window.key("4")
+        window.shot(f"eyes-tried{theme}")
+        window.is_idle()
+        if files():
+            fail("a view is kept before it is asked for")
+        named("Across the table", f"eyes-name{theme}")
+        # The message is over the bar, for four seconds.
+        time.sleep(6)
+        window.shot(f"eyes-kept{theme}")
+        window.is_idle()
+        if [text.count('name = "Across the table"') for text in files().values()] != [1]:
+            fail(f"the view is not kept: {files()}")
+        window.key("5")
+        named("From the counter", f"eyes-name-again{theme}")
+        if len(files()) != 2:
+            fail(f"the second view is not kept: {files()}")
+
+        # Another model, from the view of the first one.
+        window.key("Down")
+        window.shot(f"eyes-other{theme}")
+        listed(f"eyes-list{theme}", "-k", "Home", "-k", "Down", "-k", "Return", "-s", "500").wait()
+        window.shot(f"eyes-worn{theme}")
+        # The name has no room, then the numbers have none.
+        for wide in [1100, 900]:
+            screen(environment, wide, 700, 1)
+            window.shot(f"eyes-{wide}{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"eyes-1280{theme}")
+
+        ends = ["-k", "F2", "-s", "3000", "On a chair", "-k", "Return", "-s", "1500"]
+        keyboard = listed(f"eyes-list-worn{theme}", *ends)
+        time.sleep(3)
+        window.glance(f"eyes-rename{theme}")
+        keyboard.wait()
+        if not any('name = "On a chair"' in text for text in files().values()):
+            fail(f"the view is not renamed: {files()}")
+        window.key("Escape")
+        listed(f"eyes-renamed{theme}", "-k", "Delete", "-s", "1500", "-k", "Escape", "-s", "500").wait()
+        window.shot(f"eyes-deleted{theme}")
+        if len(files()) != 1:
+            fail(f"the view is not deleted: {files()}")
+        window.key("z", "ctrl")
+        time.sleep(10)
+        window.shot(f"eyes-back{theme}")
+        window.is_idle()
+        if len(files()) != 2:
+            fail(f"the view does not come back: {files()}")
+
+
 def scripts(binary, folder, home, environment, mouse, theme=""):
     """The first model that a script makes, then what is wrong with some."""
     opened = pathlib.Path(home, "workshop")
@@ -3192,6 +3290,7 @@ GROUPS = {
         shapes_dark,
         inscribed_dark,
         compared_dark,
+        eyes_dark,
         thousands,
         long_folders_dark,
         list_and_grid,
@@ -3218,6 +3317,7 @@ GROUPS = {
         shapes_light,
         inscribed_light,
         compared_light,
+        eyes_light,
         kept_light,
         variants_light,
         library_of_variants_light,

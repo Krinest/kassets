@@ -25,6 +25,7 @@ mod settings_kept;
 mod starting;
 mod typing;
 mod variants;
+mod views;
 mod waiting;
 mod wrong;
 

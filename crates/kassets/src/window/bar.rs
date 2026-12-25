@@ -4,8 +4,8 @@
 use std::borrow::Cow;
 
 use gpui_design_system::{
-    Button, Icon, Icons, NumberField, Segmented, Select, SelectOption, Type, look, palette,
-    presence, tipped,
+    AskedName, Button, Icon, Icons, NumberField, Segmented, Select, SelectOption, Type, look,
+    palette, presence, tipped,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -14,9 +14,7 @@ use gpui_kit::{
 };
 use kassets_render::{EyeLevel, View};
 
-use super::controls::{
-    CENTRE_CONTROL, Control, EYE_CONTROL, LIGHT_CONTROL, SIZES_CONTROL, VIEWS_CONTROL,
-};
+use super::controls::{CENTRE_CONTROL, Control, LIGHT_CONTROL, SIZES_CONTROL, VIEWS_CONTROL};
 use super::pose::{Act, DISTANCE, FIELD, HEIGHT as EYES, Pose, Scale};
 use super::tabs::Id;
 use super::view::ModelView;
@@ -52,14 +50,17 @@ gpui_kit::assets::icon_assets!(
         Upload,
         RefreshCw,
         PanelRight,
-        Columns2
+        Columns2,
+        Ruler
     ]
 );
 
 /// How wide the view is for the views to stand side by side, and for the numbers of the eye level to
 /// be on one line. Under the least that the list leaves to it, nothing more is done.
 const VIEWS: f32 = 510.0;
-const NUMBERS: f32 = 660.0;
+const NUMBERS: f32 = 740.0;
+/// The same for the button of the eye level to say the name of a view.
+const NAMES: f32 = 640.0;
 /// The width of the menu.
 const MENU: f32 = 76.0;
 
@@ -70,6 +71,8 @@ pub struct Folded {
     views: bool,
     /// The numbers are on several lines.
     numbers: bool,
+    /// A view that is worn has no room for its name.
+    names: bool,
 }
 
 impl Folded {
@@ -78,17 +81,27 @@ impl Folded {
         self.views
     }
 
+    pub fn has_no_room_for_names(self) -> bool {
+        self.names
+    }
+
     /// In a view of this width.
     pub fn of(width: f32) -> Self {
         Self {
             views: width > 0.0 && width < VIEWS,
             numbers: (LEAST_VIEW..NUMBERS).contains(&width),
+            names: width > 0.0 && width < NAMES,
         }
     }
 }
 
 /// What the view adds to it.
 pub struct Extras {
+    /// The button of the eye level, with the views that are kept.
+    pub eyes: AnyElement,
+    /// What keeps the eye level, at the end of its numbers, and the name that is asked over them.
+    pub keep: Option<AnyElement>,
+    pub asked: AskedName,
     pub before: Option<AnyElement>,
     pub compare: AnyElement,
     pub is_comparing: bool,
@@ -133,6 +146,7 @@ fn fields(
     view: &Entity<ModelView>,
     (tab, pose): (Id, &Pose),
     focus: &FocusHandle,
+    (keep, asked): (Option<AnyElement>, AskedName),
     is_folded: bool,
     cx: &mut App,
 ) -> impl IntoElement + use<> {
@@ -175,6 +189,14 @@ fn fields(
             .child(div().whitespace_nowrap().child(label))
             .child(div().w(px(132.0)).child(field))
     });
+    let row = div()
+        .flex()
+        .items_center()
+        .gap_x(px(22.0))
+        .text_color(colors.mute)
+        .when(is_folded, |line| line.flex_wrap().gap_y(px(6.0)))
+        .children(fields)
+        .children(keep);
     div()
         // Each tab has its own: what is being typed does not go from one to the other.
         .id(("eye-fields-of", tab.0))
@@ -183,9 +205,8 @@ fn fields(
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .flex()
         .items_center()
-        .gap_x(px(22.0))
         .map(|line| match is_folded {
-            true => line.w_full().flex_wrap().gap_y(px(6.0)).py(px(6.0)),
+            true => line.w_full().py(px(6.0)),
             false => line.h(px(HEIGHT)),
         })
         .px(px(12.0))
@@ -194,8 +215,9 @@ fn fields(
         .border_color(colors.line)
         .ui_text()
         .text_size(px(12.5))
-        .text_color(colors.mute)
-        .children(fields)
+        // The field of the name has none of its own.
+        .text_color(colors.text)
+        .child(div().w_full().max_w(px(NUMBERS)).child(asked.child(row)))
 }
 
 /// `pose` is the one of `tab`, and `focus` is around the fields where something is typed.
@@ -273,28 +295,29 @@ pub fn bar(
             .disabled(!has_model || !works)
             .on_click(move |_, _, cx| act(cx))
     };
-    let eyes = choice("eye-level", &EYE_CONTROL, is_at_eye_level);
-    let eyes = match folded.views {
-        true => eyes.icon_only(true).leading(Icon::Lucide("eye")),
-        false => eyes,
+    let sizes = choice("sizes", &SIZES_CONTROL, pose.has_sizes());
+    let sizes = match folded.views {
+        true => sizes.icon_only(true).leading(Icon::Lucide("ruler")),
+        false => sizes,
     };
     let line = div()
         .flex()
         .items_center()
-        .gap(px(if folded.views { 4.0 } else { 8.0 }))
+        .gap(px(if folded.views { 2.0 } else { 8.0 }))
         // The border of the bar is the last pixel.
         .h(px(HEIGHT - 1.0))
         .px(px(if folded.views { 8.0 } else { 10.0 }))
         .child(views)
-        .child(eyes)
+        .child(extras.eyes)
         .child(div().flex_1())
         .children(extras.before)
         .child(extras.compare)
-        .child(choice("sizes", &SIZES_CONTROL, pose.has_sizes()))
+        .child(sizes)
         .child(button("turn-light", "sun", &LIGHT_CONTROL, true))
         // The eyes always look at the middle.
         .child(button("centre", "focus", &CENTRE_CONTROL, !is_at_eye_level));
-    let fields = fields(view, (tab, pose), focus, folded.numbers, cx);
+    let named = (extras.keep, extras.asked);
+    let fields = fields(view, (tab, pose), focus, named, folded.numbers, cx);
     div()
         .flex_none()
         .bg(colors.rail)

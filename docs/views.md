@@ -29,6 +29,9 @@ direction = 35
 | `fov` | The field of view from the bottom of the picture to its top, in degrees, from 1 to 179 |
 | `direction` | Where the eyes are around the model, in degrees: `0` in front of it, `90` on the side of its +X (`right`), `180` behind it, `-90` on the other side (`left`). `35` is `three-quarters`. More than a turn is a number like another |
 
+[The window](window.md#a-view-under-a-name) keeps them, lists them and looks from them, and so do `ka views`
+and `ka render --view`.
+
 The eyes look at the middle of the model. These are the numbers of [`--view eye-level`](cli.md#render), with
 the same limits. **All of them are written, and all of them have to be there**: a view does not change with
 what Kassets takes when nothing is said.

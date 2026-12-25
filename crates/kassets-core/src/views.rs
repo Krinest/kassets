@@ -212,6 +212,33 @@ impl Views {
         Ok(view)
     }
 
+    /// The folders that keeping a first view makes.
+    pub fn not_there(&self) -> Vec<PathBuf> {
+        kept::not_there(&self.root, &[VIEWS])
+    }
+
+    /// Takes back what was written last, a name or numbers: the file is again what it was before, to
+    /// the byte. One that is new is removed, with the folders that were `made` for it. What something
+    /// else has changed since is left.
+    pub fn take_back(
+        &self,
+        now: &View,
+        before: Option<&View>,
+        made: &[PathBuf],
+    ) -> Result<(), ViewError> {
+        match before {
+            Some(before) => {
+                self.files.is_as_read(&now.file, &now.bytes)?;
+                (self.files).replace(&now.file, &now.bytes, &before.bytes, || {})?;
+            }
+            None => {
+                self.files.delete(&now.file, &now.bytes)?;
+                kept::remove_empty(made);
+            }
+        }
+        Ok(())
+    }
+
     /// Writes other values under some keys of a view that is still as it was read. No other byte
     /// changes.
     fn write(&self, view: &View, own: &[(&str, Value)]) -> Result<View, ViewError> {

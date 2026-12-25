@@ -34,6 +34,7 @@ use super::setting::Artist;
 use super::shots::Shots;
 use super::starting::Started;
 use super::unsaved::SavedScript;
+use super::views::Viewed;
 use super::waiting::GivenUp;
 use super::written::{Disk, Place, Read};
 use super::{Library, kept};
@@ -117,6 +118,8 @@ pub(super) enum Done {
     /// A variant was renamed, copied or deleted.
     Acted(Box<Acted>),
     Started(Box<Started>),
+    /// A view was kept, renamed or deleted.
+    Viewed(Box<Viewed>),
     /// The text of a script that is gone.
     GivenUp(Box<GivenUp>),
 }
@@ -334,9 +337,15 @@ impl Varying {
         }
     }
 
-    /// Whether a variant was renamed, copied or deleted, and nothing was tried since.
+    /// Whether a variant was renamed, copied or deleted, or something was done to a view, and nothing
+    /// was tried since.
     pub fn is_last(&self) -> bool {
-        matches!(self.steps.last(), Some(Done::Acted(last)) if last.after == self.tries)
+        let after = match self.steps.last() {
+            Some(Done::Acted(last)) => last.after,
+            Some(Done::Viewed(last)) => last.after,
+            _ => return false,
+        };
+        after == self.tries
     }
 
     /// A picture that nobody shows any more.
@@ -734,8 +743,8 @@ impl Library {
         self.say_last(cx);
     }
 
-    /// Takes back the last thing that was done: a variant that was kept, files that were exported, a
-    /// script that was started, a text that was given up, or a change of the categories.
+    /// Takes back the last thing that was done: a variant or a view that was kept, files that were
+    /// exported, a script that was started, a text that was given up, or a change of the categories.
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
         if self.varying.is_busy || self.kept.is_saving {
             return;
@@ -746,6 +755,7 @@ impl Library {
             Some(Done::Exported(last)) => self.take_exports_back(last, cx),
             Some(Done::Acted(last)) => self.take_act_back(last, cx),
             Some(Done::Started(last)) => self.take_script_back(last, cx),
+            Some(Done::Viewed(last)) => self.take_view_back(last, cx),
             Some(Done::GivenUp(last)) => self.bring_back(*last, cx),
             // Asked for without one too: some are not known yet.
             Some(Done::Filed) | None => self.unfile(cx),
