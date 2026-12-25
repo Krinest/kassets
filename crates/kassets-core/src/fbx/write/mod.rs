@@ -1,29 +1,30 @@
 //! Writes a model as an FBX, for the tools that read nothing else: binary, version 7400, without
 //! compression, in centimetres, Y up and the front towards +Z.
 //!
-//! One part, for now, without its materials. What the records are is in `records`.
+//! The tree of the parts and their shapes, for now, without the materials. What the records are is in
+//! `records`.
 
 mod geometry;
+mod place;
 mod records;
 
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
 
-use glam::Mat4;
-
 use self::records::{CREATION_TIME, FILE_ID, Record, VERSION, record};
 use super::BINARY;
 use crate::Model;
 use crate::glb::disk::{self, GENERATOR};
 use crate::glb::{WriteError, Written};
-use crate::model::{Mesh, Part};
+use crate::model::{DEEPEST, Mesh, Part, too_deep};
 
 /// In a metre. A unit of the file is one: it is what most tools take for granted.
 const CENTIMETRES: f64 = 100.0;
 
 /// The object that holds those at the root. It is not in the file.
 const ROOT: i64 = 0;
+const DOCUMENT: i64 = 1;
 
 fn model(what: impl Into<String>) -> WriteError {
     WriteError::Model(what.into())
@@ -58,61 +59,140 @@ fn is_ours(path: &Path) -> bool {
 
 /// The bytes of the file, and what it does not hold as the model does.
 fn bytes(model: &Model) -> Result<(Vec<u8>, Vec<String>), WriteError> {
-    let (part, mesh) = only_part(model)?;
+    let tree = Tree::of(model)?;
     let mut lost = Vec::new();
     if !model.materials.is_empty() {
         lost.push("the materials are not written".to_owned());
     }
-    if mesh.surfaces.iter().any(|s| !s.tangents.is_empty()) {
+    let mut surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
+    if surfaces.any(|surface| !surface.tangents.is_empty()) {
         lost.push("the tangents are not written".to_owned());
     }
-
-    // Counted, and not drawn: the same model has the same ones.
-    let (document, shape, object) = (1, 2, 3);
-    let objects = vec![
-        named("Geometry", shape, &mesh.name, "Mesh")?
-            .holds(geometry::records(mesh, model.materials.len())?),
-        named("Model", object, &part.name, "Mesh")?.holds([
-            record("Version").value(232),
-            properties([
-                property("DefaultAttributeIndex", "int", "Integer").value(0),
-                // Turned, then sized, as a matrix does it.
-                property("InheritType", "enum", "").value(1),
-            ]),
-            record("Shading").value(true),
-            record("Culling").value("CullingOff"),
-        ]),
+    let kinds = [
+        ("NodeAttribute", &tree.points),
+        ("Geometry", &tree.shapes),
+        ("Model", &tree.parts),
     ];
-    let connections = [link(object, ROOT), link(shape, object)];
+    // A file that fits its 4 GiB has fewer objects than this number can say.
+    let kinds = kinds.map(|(kind, objects)| (kind, objects.len() as i32));
     let bytes = records::file(&[
         header(),
         record("FileId").value(FILE_ID),
         record("CreationTime").value(CREATION_TIME),
         record("Creator").value(GENERATOR),
         settings(),
-        documents(document),
+        documents(DOCUMENT),
         record("References"),
-        definitions(&[("Geometry", 1), ("Model", 1)]),
-        record("Objects").holds(objects),
-        record("Connections").holds(connections),
+        definitions(&kinds),
+        record("Objects")
+            .holds(tree.points)
+            .holds(tree.shapes)
+            .holds(tree.parts),
+        record("Connections").holds(tree.links),
     ])?;
     Ok((bytes, lost))
 }
 
-/// The one part of a model that can be written.
-fn only_part(model: &Model) -> Result<(&Part, &Mesh), WriteError> {
-    let [part] = &model.parts[..] else {
-        return Err(self::model("an FBX is written with one part only, for now"));
-    };
-    if part.local != Mat4::IDENTITY {
-        return Err(self::model(
-            "an FBX is written of a part that is not moved, for now",
-        ));
+/// The objects of the parts, and what holds what.
+struct Tree {
+    /// What a part without a mesh has in its place.
+    points: Vec<Record>,
+    shapes: Vec<Record>,
+    /// In the order of the model: those that one part holds are read in the order of the file.
+    parts: Vec<Record>,
+    links: Vec<Record>,
+    /// The number of the last object. They are counted, and not drawn: the same model has the same
+    /// ones.
+    last: i64,
+}
+
+impl Tree {
+    fn of(model: &Model) -> Result<Self, WriteError> {
+        let mut tree = Self {
+            points: Vec::new(),
+            shapes: Vec::new(),
+            parts: Vec::with_capacity(model.parts.len()),
+            links: Vec::new(),
+            last: DOCUMENT,
+        };
+        // The number of each part, and how many are around it with itself.
+        let mut parts: Vec<(i64, u32)> = Vec::with_capacity(model.parts.len());
+        // By mesh of the model: it is written once, however many parts use it.
+        let mut shapes: Vec<Option<i64>> = vec![None; model.meshes.len()];
+        for part in &model.parts {
+            let (parent, around) = match part.parent {
+                None => (ROOT, 0),
+                Some(at) => *parts
+                    .get(at)
+                    .ok_or_else(|| self::model("a part comes before the one that holds it"))?,
+            };
+            if around >= DEEPEST {
+                return Err(self::model(too_deep()));
+            }
+            let mesh = part.mesh.map(|at| {
+                let what = || format!("a part uses mesh {at}, which does not exist");
+                let mesh = model.meshes.get(at).ok_or_else(|| self::model(what()));
+                mesh.map(|mesh| (at, mesh))
+            });
+            // One without a triangle is not written, as in a GLB.
+            let mesh = mesh.transpose()?.filter(|(_, mesh)| has_triangles(mesh));
+            let (kind, held) = match mesh {
+                None => ("Null", tree.point(part)?),
+                Some((at, mesh)) => {
+                    let shape = match shapes[at] {
+                        Some(shape) => shape,
+                        None => *shapes[at].insert(tree.shape(mesh, model.materials.len())?),
+                    };
+                    ("Mesh", shape)
+                }
+            };
+            let object = tree.next();
+            tree.parts.push(object_of(part, object, kind)?);
+            tree.links
+                .extend([link(object, parent), link(held, object)]);
+            parts.push((object, around + 1));
+        }
+        Ok(tree)
     }
-    let mesh = part.mesh.and_then(|at| model.meshes.get(at));
-    let mesh = mesh.filter(|mesh| mesh.surfaces.iter().any(|s| !s.triangles.is_empty()));
-    let mesh = mesh.ok_or_else(|| self::model("the part has no triangle"))?;
-    Ok((part, mesh))
+
+    fn next(&mut self) -> i64 {
+        self.last += 1;
+        self.last
+    }
+
+    fn point(&mut self, part: &Part) -> Result<i64, WriteError> {
+        let number = self.next();
+        let point = named("NodeAttribute", number, &part.name, "Null")?;
+        self.points
+            .push(point.holds([record("TypeFlags").value("Null")]));
+        Ok(number)
+    }
+
+    fn shape(&mut self, mesh: &Mesh, materials: usize) -> Result<i64, WriteError> {
+        let number = self.next();
+        let shape = named("Geometry", number, &mesh.name, "Mesh")?;
+        self.shapes
+            .push(shape.holds(geometry::records(mesh, materials)?));
+        Ok(number)
+    }
+}
+
+fn has_triangles(mesh: &Mesh) -> bool {
+    mesh.surfaces.iter().any(|s| !s.triangles.is_empty())
+}
+
+fn object_of(part: &Part, number: i64, kind: &str) -> Result<Record, WriteError> {
+    let settings = [
+        property("DefaultAttributeIndex", "int", "Integer").value(0),
+        // Turned, then sized, as a matrix does it.
+        property("InheritType", "enum", "").value(1),
+    ];
+    Ok(named("Model", number, &part.name, kind)?.holds([
+        record("Version").value(232),
+        properties(place::place(part)?.into_iter().chain(settings)),
+        record("Shading").value(true),
+        record("Culling").value("CullingOff"),
+    ]))
 }
 
 /// The date is no date: the file would be another each time. It is the one of [`CREATION_TIME`].
@@ -167,6 +247,7 @@ fn documents(id: i64) -> Record {
 /// How many objects of each kind there are. What a kind holds when an object does not say it is left
 /// to who reads.
 fn definitions(kinds: &[(&'static str, i32)]) -> Record {
+    let kinds = kinds.iter().filter(|(_, count)| *count > 0);
     let kinds = [("GlobalSettings", 1)].iter().chain(kinds);
     let all = kinds.clone().map(|(_, count)| count).sum::<i32>();
     record("Definitions")

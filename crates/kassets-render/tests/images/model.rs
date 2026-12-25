@@ -159,6 +159,8 @@ fn a_device_that_lacks_something_is_an_error() {
     let backends = wgpu::Backends::VULKAN;
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
+        // As `Gpu::open`: the other tests open devices meanwhile.
+        flags: wgpu::InstanceFlags::from_build_config() - wgpu::InstanceFlags::DEBUG,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapters = pollster::block_on(instance.enumerate_adapters(backends));

@@ -759,10 +759,21 @@ wrote](https://code.blender.org/2013/08/fbx-binary-file-format-specification/), 
   `ShininessExponent`, as its exporter does; metal has none. Engines read it each in their own way, if at
   all.
 
-**The records and one box are there**: `kassets_core::fbx::write` takes a model of one part that is not moved,
-and refuses the others. Its corners at the same place are one, its normals and its places on the picture are
-written, its materials are not, which it says. The numbers of the objects are counted and the date is always the
-same: a model gives the same bytes each time.
+**The tree of the parts and their shapes are there**: `kassets_core::fbx::write` takes a whole model. The
+corners at the same place are one, the normals and the places on the picture are written, the materials are not,
+which it says. The numbers of the objects are counted and the date is always the same: a model gives the same
+bytes each time.
+
+- **A place is a move, a turn and a size** (`Lcl Translation` in centimetres, `Lcl Rotation` in degrees around
+  X, then Y, then Z, `Lcl Scaling`). A mirror is a negative size. A part that is sheared by more than a tenth of a
+  millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
+- **A mesh that several parts use is written once.** Its surfaces are one after the other, in their order.
+- **A part without a mesh is a `Null`.** Kassets reads it again as a point from a file of its own only.
+- **Two parts of the same name keep it**, and are read back in their order: `leg`, then `leg#2`. A tool that
+  finds a part by its name alone finds one of the two.
+- **A file of Kassets is read as it declares**: in that of another tool, the axes and the unit are guessed from
+  the parts at the root.
+- **1,000 parts inside each other at most**, as when it is read.
 
 In order: one box; the tree; the materials; the pictures. Each step is read back by Kassets, then once by
 hand in an engine. [`fbxcel`](https://docs.rs/fbxcel) 0.9 says it writes the records; it is of 2022 and was
