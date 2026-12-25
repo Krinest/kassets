@@ -1714,9 +1714,10 @@ def exports(binary, folder, home, environment, mouse, theme=""):
     metal = HEIGHT - BAR - FOOT - 27
 
     with Kassets(binary, folder, environment, opened) as window:
-        # The row of the script, once the list is whole: a key is lost while the window is busy.
+        # The row of the script, once the list is whole: a key is lost while the window is busy. The
+        # exports are not in it.
         window.shot(f"export-opened{theme}")
-        click(mouse, CATEGORIES + 150, 352)
+        click(mouse, CATEGORIES + 150, 182)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.model(f"export-none{theme}")
         window.is_idle()
@@ -1756,7 +1757,7 @@ def exports(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"export-undone{theme}")
         window.key("w", "ctrl")
         window.shot(f"export-closed{theme}")
-        click(mouse, CATEGORIES + 150, 352)
+        click(mouse, CATEGORIES + 150, 182)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.key("End")
         time.sleep(2)

@@ -14,13 +14,15 @@ use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::PANEL;
 use gpui_kit::{Context, SharedString, Task};
+use kassets_core::exports::{Exports, Filed, Numbers};
 use kassets_core::scripts::{gives_model, is_script};
 use kassets_core::watch::{Changes, Unwatched};
 use kassets_core::{Folder, is_model};
+use kassets_render::Scripts;
 
 use super::again::PATIENCE;
 use super::{Library, Page};
-use crate::window::rows::Row;
+use crate::window::rows::{Row, Rows};
 
 /// More than this at once come and go without being animated.
 const FEW: usize = 20;
@@ -42,6 +44,10 @@ pub struct Following {
     /// taking a file away and writing another one.
     absent: BTreeMap<PathBuf, Instant>,
     leaving: Option<Task<()>>,
+    /// The exports that were read, but while others are looked at.
+    numbers: Numbers,
+    /// Until those that fade are under their scripts.
+    filing: Option<Task<()>>,
     /// When the whole folder was last compared as the window came back, and the next time.
     compared: Option<Instant>,
     comparing: Option<Task<()>>,
@@ -57,13 +63,18 @@ struct Due {
     removed: BTreeSet<PathBuf>,
     /// Scripts that were saved: one may give a model from now on, or not any more.
     saved: BTreeSet<PathBuf>,
+    /// Which files are exports has to be looked at again.
+    exports: bool,
+    /// The files that something happened to, among which some may be exports.
+    touched: BTreeSet<PathBuf>,
     /// All of them have to be looked for.
     is_whole: bool,
 }
 
 impl Due {
     fn is_empty(&self) -> bool {
-        !self.is_whole && self.added.is_empty() && self.removed.is_empty() && self.saved.is_empty()
+        let has_none = self.added.is_empty() && self.removed.is_empty() && self.saved.is_empty();
+        !self.is_whole && !self.exports && has_none
     }
 }
 
@@ -73,6 +84,38 @@ impl Following {
     pub(super) fn look_at_all(&mut self) {
         self.due.is_whole = true;
     }
+
+    /// Which files are exports is looked at next.
+    pub(super) fn look_at_exports(&mut self) {
+        self.due.exports = true;
+    }
+}
+
+/// The files of the opened folder that are the exports of its scripts. None as long as these do not
+/// run: they would lead to nothing. A list that cannot be read hides nothing.
+fn filed(folder: &Folder, scripts: &Scripts, numbers: &mut Numbers) -> Filed {
+    of_exports(folder, scripts, |exports| {
+        Some(exports.filed(&exports.list().ok()?, numbers))
+    })
+}
+
+/// The same for the first image of a folder: see [`Exports::filed_by_size`].
+pub(super) fn filed_by_size(folder: &Folder, scripts: &Scripts) -> Filed {
+    of_exports(folder, scripts, |exports| {
+        Some(exports.filed_by_size(&exports.list().ok()?))
+    })
+}
+
+fn of_exports(
+    folder: &Folder,
+    scripts: &Scripts,
+    look: impl FnOnce(&Exports) -> Option<Filed>,
+) -> Filed {
+    if !scripts.may_run(folder) {
+        return Filed::new();
+    }
+    let exports = Exports::of(folder).ok();
+    exports.as_ref().and_then(look).unwrap_or_default()
 }
 
 /// What the disk says.
@@ -81,6 +124,8 @@ struct Found {
     gone: Vec<PathBuf>,
     /// What could not be listed, when all was looked for. None when the folder is not there.
     whole: Option<Option<(Vec<PathBuf>, bool)>>,
+    /// The files that are exports, when that was looked at.
+    exports: Option<Filed>,
 }
 
 impl Found {
@@ -106,6 +151,7 @@ impl Found {
                 came,
                 gone,
                 whole: None,
+                exports: None,
             };
         }
         // A disk that is away does not empty the list.
@@ -114,6 +160,7 @@ impl Found {
                 came: Vec::new(),
                 gone: Vec::new(),
                 whole: Some(None),
+                exports: None,
             };
         }
         let models = folder.models_and_scripts();
@@ -133,6 +180,7 @@ impl Found {
             came: came.map(row).collect(),
             gone,
             whole: Some(Some((models.unread, models.cut))),
+            exports: None,
         }
     }
 }
@@ -153,6 +201,10 @@ impl Library {
             pictures.look_again(&changed);
         }
         let due = &mut self.following.due;
+        let moved = changes.added.iter().chain(&changes.removed);
+        let touched = moved.chain(&changes.changed).filter(|path| is_model(path));
+        due.touched.extend(touched.cloned());
+        due.exports |= changes.exports || !due.touched.is_empty();
         let is_listed = |path: &&PathBuf| is_model(path) || is_script(path);
         for path in changes.added.iter().filter(is_listed) {
             due.removed.remove(path);
@@ -217,7 +269,9 @@ impl Library {
         if self.following.working.is_some() || self.following.due.is_empty() {
             return;
         }
-        let due = mem::take(&mut self.following.due);
+        let mut due = mem::take(&mut self.following.due);
+        let mut numbers = mem::take(&mut self.following.numbers);
+        let scripts = self.loader.scripts().clone();
         let known: Vec<PathBuf> = match due.is_whole {
             true => self
                 .rows
@@ -243,12 +297,24 @@ impl Library {
             for path in &absent {
                 known.remove(path);
             }
-            Found::of(&folder, due, &known)
+            for path in mem::take(&mut due.touched) {
+                numbers.forget(&path);
+            }
+            // After the files: what is written meanwhile is told once more.
+            let looks = due.exports || due.is_whole;
+            let mut found = Found::of(&folder, due, &known);
+            if looks && !matches!(found.whole, Some(None)) {
+                found.exports = Some(filed(&folder, &scripts, &mut numbers));
+            }
+            (found, numbers)
         });
         self.following.working = Some(cx.spawn(async move |library, cx| {
-            let found = find.await;
+            let (found, numbers) = find.await;
             // The window may be closed.
-            let _ = library.update(cx, |library, cx| library.caught_up(found, cx));
+            let _ = library.update(cx, |library, cx| {
+                library.following.numbers = numbers;
+                library.caught_up(found, cx);
+            });
         }));
     }
 
@@ -274,8 +340,20 @@ impl Library {
             }
             None => {}
         }
-        if !found.gone.is_empty() {
-            self.miss(found.gone, cx);
+        // An export was not in the list: it is not waited for there.
+        let gone = found.gone.into_iter();
+        let (exports, gone): (Vec<_>, Vec<_>) = gone.partition(|path| self.rows.is_export(path));
+        if !exports.is_empty() {
+            if let Some(pictures) = &mut self.pictures {
+                pictures.without(&exports);
+            }
+            self.take_away(&exports, cx);
+        }
+        if let Some(exports) = found.exports {
+            self.file_exports(exports, cx);
+        }
+        if !gone.is_empty() {
+            self.miss(gone, cx);
         }
         if !found.came.is_empty() {
             self.welcome(found.came, cx);
@@ -304,16 +382,54 @@ impl Library {
             row.arrived = is_few.then_some(now);
             self.following.absent.remove(&row.place.path);
         }
+        let mut paths: Vec<_> = came.iter().map(|row| row.place.path.clone()).collect();
+        let is_more = self.rows.add(came);
+        paths.retain(|path| !self.rows.is_export(path));
         if let Some(pictures) = &self.pictures {
-            let paths: Vec<_> = came.iter().map(|row| row.place.path.clone()).collect();
             pictures.also(&paths);
         }
-        if !self.rows.add(came) {
+        self.greet(cx);
+        if !is_more {
             return;
         }
         self.say_count(cx);
         self.choose_first(true, cx);
         self.models_changed();
+    }
+
+    /// The files that are exports are these now: they go under their scripts, and those that are no more
+    /// come in the list.
+    fn file_exports(&mut self, exports: Filed, cx: &mut Context<Self>) {
+        if !self.rows.set_exports(exports) {
+            return;
+        }
+        let now = cx.background_executor().now();
+        if !self.rows.fade_exports(FEW, now) {
+            return self.exports_filed(cx);
+        }
+        let wait = cx.background_executor().timer(PANEL);
+        self.following.filing = Some(cx.spawn(async move |library, cx| {
+            wait.await;
+            // The window may be closed.
+            let _ = library.update(cx, Self::exports_filed);
+        }));
+    }
+
+    fn exports_filed(&mut self, cx: &mut Context<Self>) {
+        self.relist(cx, Rows::follow_exports);
+        self.greet(cx);
+        self.leave_no_favourite(cx);
+        self.choose_first(true, cx);
+        self.models_changed();
+    }
+
+    /// The files that are exports no more have just come.
+    fn greet(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let out = self.rows.take_out(FEW, now);
+        if let Some(pictures) = self.pictures.as_ref().filter(|_| !out.is_empty()) {
+            pictures.also(&out);
+        }
     }
 
     /// Another model is chosen: the one before leaves the list, if it is no longer in the folder.
@@ -367,6 +483,7 @@ impl Library {
     fn take_away(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         let before = self.rows.chosen().cloned();
         self.rows.remove(paths);
+        self.greet(cx);
         if self.rows.chosen() != before.as_ref() && self.tabs.is_library() {
             // It was one of several, and the keys go to another one.
             self.list.leave_chosen();

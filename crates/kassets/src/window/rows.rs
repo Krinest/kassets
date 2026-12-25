@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui_kit::SharedString;
+use kassets_core::exports::Filed;
 use kassets_core::search::{Entry, Index, Query};
 
 use super::choice::{Choice, How};
@@ -59,6 +60,8 @@ pub struct Row {
     pub is_lost: bool,
     /// Only right for a row of the list: a tab has its own copy.
     pub is_favourite: bool,
+    /// It is under the script it was exported from, and not in the list. The same.
+    pub is_export: bool,
     /// What tells it apart from the others of the same name, if any. Only right for a row of the
     /// list too.
     pub apart: Option<SharedString>,
@@ -96,6 +99,7 @@ impl Row {
             leaving: None,
             is_lost: false,
             is_favourite: false,
+            is_export: false,
             apart: None,
             entry: Some(entry),
             number: 0,
@@ -107,7 +111,7 @@ impl Row {
 /// What tells each of these models of the same name from the others: its folder, or its format when
 /// others are in its folder, or both when neither is enough. A long folder is only said by as much
 /// of its end as no other has.
-fn apart(models: &[Row]) -> Vec<SharedString> {
+fn apart(models: &[&Row]) -> Vec<SharedString> {
     let mut formats: HashMap<&str, usize> = HashMap::new();
     let mut folders: HashMap<Option<&Path>, usize> = HashMap::new();
     // A file of each folder whose end is still the one of another.
@@ -208,6 +212,14 @@ pub struct Rows {
     shapeless: HashSet<usize>,
     /// Whether their model is there or not.
     favourites: HashSet<PathBuf>,
+    /// The files that are exports, each with its script.
+    exports: Filed,
+    /// Every model came: a script that is not there is not on its way.
+    is_whole: bool,
+    /// The numbers of the exports that are about to go under their script, and of the files that came
+    /// out from under it.
+    going: Vec<usize>,
+    out: Vec<usize>,
     /// The number of each model that is shown, in the order of the list. A model keeps its own
     /// wherever it goes.
     order: Rc<[usize]>,
@@ -240,6 +252,9 @@ impl Rows {
             false
         });
         if rows.is_empty() {
+            if is_back {
+                self.follow_exports();
+            }
             return is_back;
         }
         let mut back = HashSet::new();
@@ -262,9 +277,123 @@ impl Rows {
             .add(rows.iter_mut().filter_map(|row| row.entry.take()));
         self.list.extend(rows);
         self.list.sort_by(|one, other| one.place.cmp(&other.place));
-        self.tell_apart();
         self.put();
         true
+    }
+
+    /// Every model of the folder is there.
+    pub fn end(&mut self) {
+        self.is_whole = true;
+        self.follow_exports();
+        // They came with the others.
+        self.out.clear();
+    }
+
+    /// The exports are these now. Whether some are to go under their script, or to come out from there:
+    /// [`Self::follow_exports`] does it.
+    pub fn set_exports(&mut self, exports: Filed) -> bool {
+        self.exports = exports;
+        let under = self.under();
+        let is_other = |row: &Row| row.is_export != under.contains(&row.number);
+        self.list.iter().any(|row| !row.is_lost && is_other(row))
+    }
+
+    /// Those of the list that are to go under their script begin to leave it, when they are few.
+    /// Whether some do.
+    pub fn fade_exports(&mut self, most: usize, now: Instant) -> bool {
+        self.stay();
+        let under = self.under().into_iter();
+        let going = under.filter(|number| self.shown.get(*number).is_some_and(Option::is_some));
+        let going: Vec<usize> = going.collect();
+        if going.len() > most {
+            return false;
+        }
+        for number in &going {
+            self.list[self.places[*number]].leaving = Some(now);
+        }
+        self.going = going;
+        !self.going.is_empty()
+    }
+
+    /// Exports go under their scripts, and what is an export no more comes out.
+    pub fn follow_exports(&mut self) {
+        if self.sort_exports() {
+            self.tell_apart();
+            self.seek();
+            self.leave_hidden();
+        }
+    }
+
+    /// The numbers of those whose script is there: nothing else would show the others.
+    fn under(&self) -> HashSet<usize> {
+        let is_there = |script: &Path| match self.find(script) {
+            Some(row) => !row.is_lost,
+            None => !self.is_whole,
+        };
+        let exports = self.exports.iter();
+        let exports = exports.filter(|(_, script)| is_there(script));
+        exports
+            .filter_map(|(file, _)| Some(self.find(file)?.number))
+            .collect()
+    }
+
+    /// None is about to go any more.
+    fn stay(&mut self) {
+        for number in mem::take(&mut self.going) {
+            if let Some(row) = self.list.get_mut(self.places[number]) {
+                row.leaving = None;
+            }
+        }
+    }
+
+    /// Whether some went under their script, or came out. The list is to be filled again then.
+    fn sort_exports(&mut self) -> bool {
+        self.stay();
+        let under = self.under();
+        let (mut went, mut out) = (HashSet::new(), HashSet::new());
+        for row in &mut self.list {
+            let is_export = under.contains(&row.number);
+            // One that is lost stays where it is until it leaves.
+            if row.is_lost || row.is_export == is_export {
+                continue;
+            }
+            row.is_export = is_export;
+            let of = if is_export { &mut went } else { &mut out };
+            of.insert(row.number);
+        }
+        if !went.is_empty() {
+            self.index.leave(&went);
+        }
+        if !out.is_empty() {
+            self.index.come_back(&out);
+        }
+        self.out.extend(&out);
+        !(went.is_empty() && out.is_empty())
+    }
+
+    /// The files that came out from under their script since the last time. They are said to have just
+    /// come, when they are few.
+    pub fn take_out(&mut self, most: usize, now: Instant) -> Vec<PathBuf> {
+        let mut out = mem::take(&mut self.out);
+        out.retain(|number| self.of_number(*number).is_some_and(|row| !row.is_export));
+        let is_few = out.len() <= most;
+        let out = out.into_iter().map(|number| {
+            let row = &mut self.list[self.places[number]];
+            row.arrived = is_few.then_some(now);
+            row.place.path.clone()
+        });
+        out.collect()
+    }
+
+    /// Whether a file is under its script.
+    pub fn is_export(&self, path: &Path) -> bool {
+        self.find(path).is_some_and(|row| row.is_export)
+    }
+
+    /// The script that a file is under.
+    pub fn script_of(&self, path: &Path) -> Option<&Path> {
+        let script = self.exports.get(path)?;
+        self.is_export(path).then_some(script)
     }
 
     /// Those of the same name are one after the other. It is about the whole folder: what a model
@@ -272,13 +401,15 @@ impl Rows {
     fn tell_apart(&mut self) {
         let is_same = |one: &Row, other: &Row| one.place.name == other.place.name;
         for models in self.list.chunk_by_mut(is_same) {
-            if let [row] = models {
-                row.apart = None;
-                continue;
-            }
-            let said = apart(models);
-            for (row, said) in models.iter_mut().zip(said) {
-                row.apart = Some(said);
+            // An export is not beside its script.
+            let there: Vec<&Row> = models.iter().filter(|row| !row.is_export).collect();
+            let said = match there.len() {
+                0 | 1 => Vec::new(),
+                _ => apart(&there),
+            };
+            let mut said = said.into_iter();
+            for row in models {
+                row.apart = if row.is_export { None } else { said.next() };
             }
         }
     }
@@ -288,7 +419,12 @@ impl Rows {
         for (at, row) in self.list.iter().enumerate() {
             self.places[row.number] = at;
         }
+        let is_other = self.sort_exports();
+        self.tell_apart();
         self.seek();
+        if is_other {
+            self.leave_hidden();
+        }
     }
 
     /// Takes models out of the list. They are not chosen any more, but for one that is chosen alone:
@@ -308,7 +444,8 @@ impl Rows {
             row.leaving = None;
         }
         if out.is_empty() {
-            return;
+            // The exports of a script that is lost are files.
+            return self.follow_exports();
         }
         for number in &out {
             let path = &self.list[self.places[*number]].place.path;
@@ -318,7 +455,6 @@ impl Rows {
         }
         self.list.retain(|row| !out.contains(&row.number));
         self.index.leave(&out);
-        self.tell_apart();
         self.put();
     }
 
@@ -419,7 +555,8 @@ impl Rows {
 
     /// Whether there is a favourite, found or not.
     pub fn has_favourite(&self) -> bool {
-        self.list.iter().any(|row| row.is_favourite)
+        let mut favourites = self.list.iter().filter(|row| row.is_favourite);
+        favourites.any(|row| !row.is_export)
     }
 
     /// What is out of sight is not chosen any more: nothing is changed there.
@@ -452,7 +589,8 @@ impl Rows {
             categories: vec![0; self.kinds],
             ..Counts::default()
         };
-        let every = || self.list.iter().map(|row| row.number).collect();
+        let there = self.list.iter().filter(|row| !row.is_export);
+        let every = || there.map(|row| row.number).collect();
         let every: Vec<usize> = self.found.clone().unwrap_or_else(every);
         let mut order = Vec::with_capacity(every.len());
         for number in every {
@@ -540,9 +678,9 @@ impl Rows {
         self.order.len()
     }
 
-    /// How many there are, in the list or not.
+    /// How many there are, in the list or not, but for the exports.
     pub fn total(&self) -> usize {
-        self.list.len()
+        self.list.iter().filter(|row| !row.is_export).count()
     }
 
     pub fn counts(&self) -> &Counts {
@@ -587,20 +725,21 @@ impl Rows {
         self.at_path(path).map(|at| &self.list[at])
     }
 
-    /// Every model of the list, with its number. One that is lost keeps its category meanwhile.
+    /// Every model, with its number, but for the exports. One that is lost keeps its category meanwhile.
     pub fn every(&self) -> Vec<(usize, PathBuf)> {
-        let rows = self.list.iter();
+        let rows = self.list.iter().filter(|row| !row.is_export);
         rows.map(|row| (row.number, row.place.path.clone()))
             .collect()
     }
 
-    /// Of these models, by their numbers, those that are in the folder.
+    /// Of these models, by their numbers, those that are in the folder, and not under their script.
     pub fn there(&self, mut models: Vec<usize>) -> Vec<usize> {
-        models.retain(|model| self.of_number(*model).is_some_and(|row| !row.is_lost));
+        let is_there = |row: &Row| !row.is_lost && !row.is_export;
+        models.retain(|model| self.of_number(*model).is_some_and(is_there));
         models
     }
 
-    /// Every model of the folder, with its number.
+    /// Every model of the folder, with its number, the exports too.
     pub fn paths(&self) -> Vec<(usize, PathBuf)> {
         let rows = self.list.iter().filter(|row| !row.is_lost);
         rows.map(|row| (row.number, row.place.path.clone()))

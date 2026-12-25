@@ -304,9 +304,15 @@ impl Library {
         if is_script(path) {
             exporting.is_trusted = !is_untrusted;
         }
+        let is_other = exporting.is_trusted != was_trusted;
         // A setting that is dragged gives many models of one script: its exports are what they were.
-        if exporting.of.as_deref() != Some(path) || exporting.is_trusted != was_trusted {
+        if exporting.of.as_deref() != Some(path) || is_other {
             self.count_exports(cx);
+        }
+        // Their exports are under the scripts as long as these run.
+        if is_other {
+            self.following.look_at_exports();
+            self.catch_up(cx);
         }
     }
 

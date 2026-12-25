@@ -32,7 +32,7 @@ impl Library {
             Some(row) => self.rows.number_of(&row.place).into_iter().collect(),
             None => self.rows.chosen_numbers(),
         };
-        // None when its file is gone.
+        // None when its file is gone, or is an export.
         self.rows.there(models)
     }
 
