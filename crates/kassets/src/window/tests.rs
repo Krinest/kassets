@@ -886,6 +886,31 @@ fn the_light_of_a_large_model_ends_as_the_one_of_the_command_line(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn the_window_and_the_command_light_the_inside_the_same(cx: &mut TestAppContext) {
+    let (screen, _view, mut cx) = open(cx);
+    // It is the same wherever the main light comes from.
+    cx.simulate_keystrokes("l");
+    settle(&mut cx);
+    let usual = screen.picture();
+    cx.simulate_keystrokes("shift-i");
+    settle(&mut cx);
+    let inside = screen.picture();
+    let changed = difference(&usual, &inside);
+    assert!(changed > 0.05, "{changed} of the pixels: the light stays");
+
+    let home = tempfile::tempdir().unwrap();
+    let model = demo().join("chair_simple.glb");
+    let options = ["--size", "400x300", "--light", "inside"];
+    let picture = rendered(&model, &home.path().join("inside.png"), &options);
+    assert_eq!(difference(&picture, &inside), 0.0);
+
+    // The direction is found again as it was left.
+    cx.simulate_keystrokes("shift-i");
+    settle(&mut cx);
+    assert_eq!(difference(&usual, &screen.picture()), 0.0);
+}
+
+#[gpui_kit::test]
 fn a_render_beside_is_the_picture_of_the_window(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open(cx);
     // The line over the bar has room for its buttons.

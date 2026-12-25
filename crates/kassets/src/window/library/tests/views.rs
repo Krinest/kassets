@@ -9,6 +9,7 @@ use kassets_render::EyeLevel;
 use super::kept::SEAT;
 use super::*;
 use crate::window::pose::Act;
+use crate::window::tests::difference;
 
 /// The field of the name, in the row of the numbers.
 const NAME: &str = "eye-name-field";
@@ -157,6 +158,30 @@ fn a_view_is_kept_and_used_on_another_model(cx: &mut TestAppContext) {
     let (height, distance) = (TABLE.height, TABLE.distance);
     let expected = Camera::at_eye_level(&bounds, 90.0, height, distance, TABLE.field_of_view);
     assert_eq!(bench.looks().0, expected);
+}
+
+#[gpui_kit::test]
+fn a_kept_view_keeps_the_light_of_the_inside(cx: &mut TestAppContext) {
+    let (mut bench, folder) = two(&[], cx);
+    bench.press("e");
+    bench.does(Act::Eyes(TABLE));
+    let usual = bench.screen.picture();
+    bench.press("shift-i");
+    let inside = bench.screen.picture();
+    bench.keeps_view("In the room");
+    let kept = the_only(&folder);
+    let text = text_of(&folder, &kept);
+    assert!(text.ends_with("\nlight = \"inside\"\n"), "{text}");
+    assert_eq!(bench.button(), "In the room");
+
+    // In the usual light, it is not that view any more.
+    bench.press("shift-i");
+    assert_eq!(bench.button(), USUAL);
+    assert_eq!(difference(&usual, &bench.screen.picture()), 0.0);
+    bench.lists_views();
+    bench.click(&row(&kept));
+    assert_eq!(bench.button(), "In the room");
+    assert_eq!(difference(&inside, &bench.screen.picture()), 0.0);
 }
 
 #[gpui_kit::test]
