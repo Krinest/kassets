@@ -4148,18 +4148,8 @@ GROUPS = {
         long_folders_dark,
         list_and_grid,
         same_name_dark,
-        script_side_dark,
-        typing_dark,
-        wrong_dark,
-        lines_dark,
-        new_script_dark,
-        same_dark,
-        findings_dark,
-        checks_dark,
 
 
-        limits_dark,
-        lost_text_dark,
     ],
     "light": [
         library_light,
@@ -4185,6 +4175,20 @@ GROUPS = {
         library_of_variants_light,
         exports_light,
         long_folders_light,
+
+
+    ],
+    "scripts": [
+        script_side_dark,
+        typing_dark,
+        wrong_dark,
+        lines_dark,
+        new_script_dark,
+        same_dark,
+        findings_dark,
+        checks_dark,
+        limits_dark,
+        lost_text_dark,
         script_side_light,
         typing_light,
         wrong_light,
@@ -4193,8 +4197,6 @@ GROUPS = {
         same_light,
         findings_light,
         checks_light,
-
-
         limits_light,
         lost_text_light,
     ],
