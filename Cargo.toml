@@ -19,7 +19,11 @@ debug = "line-tables-only"
 
 # Its tests go through models of a million faces: they took longer to run than to build.
 [profile.dev.package.kassets-core]
-opt-level = 1
+opt-level = 3
+[profile.dev.package.kassets-render]
+opt-level = 3
+[profile.dev.package.glam]
+opt-level = 3
 
 # It builds Luau, which is slow to read a script without it.
 [profile.dev.package.mlua-sys]
