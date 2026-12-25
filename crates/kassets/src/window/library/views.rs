@@ -56,7 +56,7 @@ enum Step {
         before: Arc<View>,
     },
     Deleted {
-        name: String,
+        view: Arc<View>,
         deleted: Deleted,
     },
 }
@@ -141,8 +141,8 @@ fn write(folder: &Folder, asked: OnView) -> Result<Step, Refused> {
             }
         }
         OnView::Delete(view) => Step::Deleted {
-            name: view.name.clone(),
             deleted: views.delete(&view)?,
+            view,
         },
     })
 }
@@ -157,8 +157,8 @@ impl Step {
                 is_free(&views, &before.name, Some(&before.file))?;
                 views.take_back(now, Some(before), &[])?;
             }
-            Self::Deleted { name, deleted } => {
-                is_free(&views, name, None)?;
+            Self::Deleted { view, deleted } => {
+                is_free(&views, &view.name, None)?;
                 views.put_back(deleted)?;
             }
         }
@@ -175,7 +175,7 @@ impl Step {
             Self::Renamed { now, before } => {
                 format!("{} is {} again", shown(&now.name), shown(&before.name))
             }
-            Self::Deleted { name, .. } => format!("{} is there again", shown(name)),
+            Self::Deleted { view, .. } => format!("{} is there again", shown(&view.name)),
         }
     }
 }
@@ -295,9 +295,9 @@ impl Library {
                     all.push(Arc::new(now.clone()));
                     format!("{} is now {}", shown(&before.name), shown(&now.name))
                 }
-                Step::Deleted { name, deleted } => {
-                    all.retain(|it| it.file != deleted.file);
-                    format!("{} deleted", shown(name))
+                Step::Deleted { view: gone, .. } => {
+                    all.retain(|it| it.file != gone.file);
+                    format!("{} deleted", shown(&gone.name))
                 }
             };
             view.has_views(all, cx);
