@@ -154,7 +154,7 @@ impl Version {
             model,
             files: files.collect(),
             missing,
-            pictures: named(folder, &sources.names),
+            pictures: named(folder, path, &sources.names),
             names: sources.names,
         }
     }
@@ -180,7 +180,7 @@ impl Version {
         Stamp::of(path) == self.model
             && files()
             && self.still_missing(folder, path)
-            && named(folder, &self.names) == self.pictures
+            && named(folder, path, &self.names) == self.pictures
     }
 
     fn still_missing(&self, folder: &Folder, path: &Path) -> bool {
@@ -196,10 +196,10 @@ impl Version {
     }
 }
 
-/// A number for the pictures that the folder holds for these names. The disk is asked once for the
-/// whole folder.
-fn named(folder: &Folder, names: &[String]) -> u128 {
-    let files = pictures_named(folder, names);
+/// A number for the pictures that the folder holds for these names of a model. The folder is listed
+/// from the disk once for all of them.
+fn named(folder: &Folder, path: &Path, names: &[String]) -> u128 {
+    let files = pictures_named(folder, path, names);
     let mut hash = Fnv::new();
     for file in &files {
         let inside = file.strip_prefix(folder.root()).unwrap_or(file);

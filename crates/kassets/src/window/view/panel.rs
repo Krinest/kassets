@@ -18,16 +18,16 @@ use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, Entity, FocusHandle, Focusable, FontWeight,
-    InteractiveElement, IntoElement, Keystroke, Modifiers, ParentElement, Pixels, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt,
-    Window, div, point, px,
+    InteractiveElement, IntoElement, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+    ParentElement, Pixels, Point, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
+    Styled, Subscription, TestSupportExt, Window, div, point, px,
 };
 
 use super::changing::eye;
 use super::script::{NOT_SAVED, NeedsRoom};
 use super::{ModelView, moment};
 use crate::window::choice::How;
-use crate::window::parts::{Said, WHOLE};
+use crate::window::parts::{Said, Twins, WHOLE};
 use crate::window::variants::NOT_KEPT;
 
 /// With the parts. The script takes more.
@@ -35,6 +35,8 @@ pub const WIDTH: f32 = 300.0;
 pub const HEAD: f32 = 46.0;
 /// The height of a row, which is the one of the kit.
 pub const ROW: f32 = 28.0;
+/// The least height of the line that names what is chosen.
+const NAME: f32 = 26.0;
 /// What is left of the dot of a row that only holds a changed part.
 const HELD_DOT: f32 = 0.45;
 
@@ -56,6 +58,8 @@ pub struct Panel {
     _typed: Subscription,
     /// Stays while the block that says it folds away.
     said: Said,
+    /// The objects of a model are being compared.
+    is_comparing: bool,
     /// The side that the last image had: that of the script.
     was_script: bool,
 }
@@ -91,6 +95,7 @@ impl Panel {
             input,
             _typed: typed,
             said: Said::default(),
+            is_comparing: false,
             was_script: false,
         }
     }
@@ -128,6 +133,13 @@ impl Panel {
     /// Gives the keyboard to its list.
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.focus, cx);
+    }
+
+    /// The left of the list, under one of its rows.
+    pub fn under(&self, row: usize) -> Point<Pixels> {
+        let bounds = self.scroll.bounds();
+        let top = self.scroll.offset().y + px(ROW) * (row + 1) as f32;
+        point(bounds.left(), bounds.top() + top)
     }
 
     /// The list got lower, for the window did or something unfolded under it: the row that is
@@ -264,7 +276,7 @@ impl ModelView {
         }
     }
 
-    fn choose_part(&mut self, part: usize, how: How, cx: &mut Context<Self>) {
+    pub(super) fn choose_part(&mut self, part: usize, how: How, cx: &mut Context<Self>) {
         self.parts.choose(part, how);
         self.chose_by_hand(cx);
     }
@@ -289,6 +301,9 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if !self.is_typed(window, cx) && self.look_key(pressed, window, cx) {
+            return true;
+        }
         let shift = Modifiers::shift();
         if pressed.modifiers.modified() && pressed.modifiers != shift {
             return false;
@@ -304,6 +319,15 @@ impl ModelView {
         }
         if self.texturing.is_open() && is_escape {
             self.close_textures(window, cx);
+            return true;
+        }
+        // From the search too, which has no use for it.
+        if self.texturing.is_open()
+            && pressed.key == "f2"
+            && !is_shift
+            && let Some(file) = self.hot_look()
+        {
+            self.name_look(Some(file), cx);
             return true;
         }
         if self.is_typed(window, cx) {
@@ -323,6 +347,10 @@ impl ModelView {
         }
         match pressed.key.as_str() {
             "enter" if self.texturing.is_in_list(window) => self.take_hot(window, cx),
+            "delete" if self.texturing.is_in_list(window) => match self.hot_look() {
+                Some(file) => self.delete_look(file, cx),
+                None => return false,
+            },
             "escape" if self.leave_layer(window, cx) => {}
             "escape" if self.changing.has_keys(window, cx) => self.panel.focus(window, cx),
             "escape" if self.deciding.has_keys(window, cx) => self.panel.focus(window, cx),
@@ -352,6 +380,7 @@ impl ModelView {
             {
                 self.choose_material(cx);
             }
+            "a" if self.has_same() => self.choose_same(cx),
             _ => return false,
         }
         true
@@ -360,6 +389,45 @@ impl ModelView {
     fn widen(&mut self, cx: &mut Context<Self>) {
         self.parts.widen();
         self.chose_by_hand(cx);
+    }
+
+    /// Whether others are known to be the same as what is chosen.
+    fn has_same(&self) -> bool {
+        let same = self.parts.said().and_then(|said| said.same);
+        same.is_some_and(|same| same.are_known)
+    }
+
+    fn choose_same(&mut self, cx: &mut Context<Self>) {
+        self.parts.choose_same();
+        self.chose_by_hand(cx);
+    }
+
+    /// Compares the objects of the model that is shown, once for each model and when one of them is
+    /// first chosen: a model that is only looked at costs nothing.
+    fn look_for_same(&mut self, cx: &mut Context<Self>) {
+        let Some(model) = self.shown.as_ref().filter(|_| self.parts.wants_same()) else {
+            return;
+        };
+        let ready = model.ready.clone();
+        if let Some(same) = (*ready).as_ref().known_same() {
+            return self.parts.knows_same(same);
+        }
+        // One at a time, and none for the models that come and go under a hand.
+        if self.panel.is_comparing || self.trials.is_choosing() {
+            return;
+        }
+        self.panel.is_comparing = true;
+        let compared = cx.background_spawn(async move {
+            (*ready).as_ref().same();
+        });
+        cx.spawn(async move |view, cx| {
+            compared.await;
+            let _ = view.update(cx, |view, cx| {
+                view.panel.is_comparing = false;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn choose_material(&mut self, cx: &mut Context<Self>) {
@@ -449,6 +517,7 @@ impl ModelView {
 
     /// The parts, what is chosen of them, and what can be done of it all.
     fn parts_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.look_for_same(cx);
         let said = self.parts.said();
         let is_chosen = said.is_some();
         if let Some(said) = said {
@@ -494,6 +563,7 @@ impl ModelView {
             )
             .child(self.panel_foot(window, cx))
             .child(self.pictures_end(cx))
+            .child(div().absolute().children(self.looking.menu.clone()))
     }
 
     /// `script` is how much of the script is there, in the place of the parts.
@@ -682,10 +752,19 @@ impl ModelView {
                 });
                 row = row.actions(eye, is_hidden);
             }
-            let view = view.clone();
+            let (view, asked) = (view.clone(), view.clone());
             div()
                 .id(("part-around", part))
                 .w_full()
+                .on_mouse_down(
+                    MouseButton::Right,
+                    move |event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        let _ = asked.update(cx, |view, cx| {
+                            view.open_part_menu(part, event.position, window, cx);
+                        });
+                    },
+                )
                 .on_hover(move |is_there, _, cx| {
                     let _ = view.update(cx, |view, cx| view.point_at(part, *is_there, cx));
                 })
@@ -713,6 +792,30 @@ impl ModelView {
                 });
             },
         )
+    }
+
+    /// How many times it is there, which chooses them all. It is counted in the background: it fades
+    /// in on the line of the name, without making it taller, for nothing to move under a hand. It
+    /// goes at once, as the name does.
+    fn same_count(
+        &self,
+        same: Option<Twins>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let shown = fade("part-same-there", same.is_some(), HOVER, window, cx);
+        let Twins {
+            count, mirrored, ..
+        } = same?;
+        let what = match mirrored {
+            0 => format!("All {count} that are the same (A)"),
+            some => format!("All {count} that are the same, {some} mirrored (A)"),
+        };
+        let button = Button::quiet("part-same", format!("×{count} the same"))
+            .tooltip(what)
+            .on_click(cx.listener(|view, _, _, cx| view.choose_same(cx)));
+        let line = div().flex_none().flex().items_center().h(px(NAME));
+        Some(line.opacity(shown).child(button))
     }
 
     /// What is chosen: its name and where it is, then what it is made of and what changes it.
@@ -751,6 +854,7 @@ impl ModelView {
                 .ml(px(4.0))
                 .child(CutText::new("part-model", of))
         });
+        let same = self.same_count(said.same, window, cx);
         let head = div()
             .relative()
             .flex()
@@ -764,9 +868,10 @@ impl ModelView {
                     .flex()
                     .items_center()
                     .gap(px(2.0))
-                    .min_h(px(26.0))
+                    .min_h(px(NAME))
                     .child(name)
                     .children(of)
+                    .children(same)
                     .children(holder)
                     .children(lines)
                     .children(self.hide_button(cx)),

@@ -8,6 +8,7 @@ mod copies;
 mod given;
 mod moved;
 
+use std::collections::HashSet;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -22,8 +23,8 @@ use crate::kept::{self, Files, HEAD, KeptError};
 use crate::{Folder, content, project, trials};
 
 pub use crate::kept::{Deleted, LONGEST_NAME, folded, name_of};
-pub(crate) use copies::is_copy;
 pub use copies::{Copied, TEXTURES};
+pub(crate) use copies::{CopyError, Shelf, is_copy, write_made};
 pub use given::{AllChanges, GiveError, Given, Holder, Losses};
 pub use moved::Found;
 
@@ -75,8 +76,8 @@ pub struct Variant {
     pub copied: Vec<Copied>,
     /// The folders that were made then.
     made: Vec<PathBuf>,
-    /// Of its changes, as the file says them.
-    pub(crate) number: String,
+    /// Of its changes, as the file says them: another name, or a comment, does not change it.
+    pub number: String,
     unknown: Unknown,
     bytes: Vec<u8>,
 }
@@ -90,6 +91,25 @@ impl Variant {
     /// Its file, from the root of the project.
     pub fn path(&self) -> String {
         format!("{VARIANTS}/{}.toml", self.file)
+    }
+}
+
+/// `Blue 2` for `Blue`, or the next number that is free, and so for `Blue 2`. `taken` are the names
+/// that are not, [folded].
+pub fn next_name(name: &str, taken: &HashSet<String>) -> String {
+    let numbered = name.rsplit_once(' ').filter(|(_, number)| {
+        !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit())
+    });
+    let name = numbered.map_or(name, |(name, _)| name);
+    let mut rank = 2;
+    loop {
+        let end = format!(" {rank}");
+        let start: String = name.chars().take(LONGEST_NAME - end.len()).collect();
+        let free = start.trim_end().to_owned() + &end;
+        if !taken.contains(&folded(&free)) {
+            return free;
+        }
+        rank += 1;
     }
 }
 
@@ -124,6 +144,9 @@ pub struct Summary {
 pub enum VariantError {
     /// It is not one to [`LONGEST_NAME`] characters on one line.
     NotAName,
+    /// Another variant of the model has this name, as it writes it. Neither the case nor the accents
+    /// tell two of them apart.
+    Taken(String),
     /// The model is not one of the project.
     Model(FolderError),
     /// A path that has to be written is not UTF-8.
@@ -146,6 +169,7 @@ impl fmt::Display for VariantError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotAName => write!(f, "a name is 1 to {LONGEST_NAME} characters on one line"),
+            Self::Taken(name) => write!(f, "a variant of this model is called `{name}` already"),
             Self::Model(error) => write!(f, "the model: {error}"),
             Self::NotUtf8 => f.write_str("a path is not UTF-8"),
             Self::Texture(file, error) => write!(f, "the texture {}: {error}", file.display()),
@@ -170,6 +194,15 @@ impl From<KeptError> for VariantError {
             KeptError::Changed => Self::Changed,
             KeptError::Link(path) => Self::Link(path),
             KeptError::Io(error) => Self::Io(error),
+        }
+    }
+}
+
+impl From<CopyError> for VariantError {
+    fn from(error: CopyError) -> Self {
+        match error {
+            CopyError::Texture(file, why) => Self::Texture(file, why),
+            CopyError::Kept(error) => error.into(),
         }
     }
 }
@@ -326,10 +359,10 @@ impl Variants {
         })
     }
 
-    /// Undoes what was just kept: the file is again the one of `before`, to the byte, or is not
-    /// there when it is None. So are the textures that were copied for it, unless another variant or
-    /// some of the changes `worn` in the opened folder have them. A file that something else has
-    /// written since is left, and nothing is done.
+    /// Undoes what was just kept, renamed or copied: the file is again the one of `before`, to the
+    /// byte, or is not there when it is None. So are the textures that were copied for it, unless
+    /// another variant or some of the changes `worn` in the opened folder have them. A file that
+    /// something else has written since is left, and nothing is done.
     pub fn take_back_kept(
         &self,
         kept: &Variant,
@@ -339,28 +372,58 @@ impl Variants {
         match before {
             Some(before) => {
                 self.is_as_read(kept)?;
+                if before.name != kept.name {
+                    self.is_free(before, &before.name, Some(&before.file))?;
+                }
                 let (read, new) = (&kept.bytes, &before.bytes);
                 self.files.replace(&kept.file, read, new, || {})?;
             }
             None => drop(self.files.delete(&kept.file, &kept.bytes)?),
         }
         let worn = worn.iter().map(|it| it.rebased(&self.opened, &self.root));
-        self.remove_copies(&kept.copied, &worn.collect::<Vec<_>>());
+        Shelf(&self.project).remove_copies(&kept.copied, &worn.collect::<Vec<_>>());
         kept::remove_empty(&kept.made);
         Ok(())
     }
 
-    /// Changes one line of the file, which keeps its own name.
+    /// Changes one line of the file, which keeps its own name. One that another variant of the model
+    /// has is refused.
     pub fn rename(&self, variant: &Variant, name: &str) -> Result<Variant, VariantError> {
         self.is_as_read(variant)?;
-        let (_, text) = renamed(variant, name)?;
+        let (name, text) = renamed(variant, name)?;
+        self.is_free(variant, &name, Some(&variant.file))?;
         self.replace(variant, text, || {})
     }
 
-    /// The same variant under another name, in a new file, with all that was read in it.
+    /// The same variant under another name, in a new file, with all that was read in it. The name is
+    /// one that no variant of the model has.
     pub fn duplicate(&self, variant: &Variant, name: &str) -> Result<Variant, VariantError> {
         let (name, text) = renamed(variant, name)?;
+        self.is_free(variant, &name, None)?;
         self.or_no_folder(|| self.add(&name, text))
+    }
+
+    /// The name of a copy: `Blue 2` for `Blue`, or the next number that is free. So it is for
+    /// `Blue 2`.
+    pub fn free_name(&self, variant: &Variant) -> Result<String, VariantError> {
+        let taken = self.beside(variant)?;
+        let taken = taken.iter().map(|it| folded(&it.name)).collect();
+        Ok(next_name(&variant.name, &taken))
+    }
+
+    /// Whether no variant of the same model has this name, but for the one of the file `but`.
+    fn is_free(&self, of: &Variant, name: &str, but: Option<&str>) -> Result<(), VariantError> {
+        let name = folded(name);
+        let mut others = self.beside(of)?.into_iter();
+        let other = others.find(|it| Some(&*it.file) != but && folded(&it.name) == name);
+        other.map_or(Ok(()), |it| Err(VariantError::Taken(it.name)))
+    }
+
+    /// The variants of the model of this one, itself included when it is there.
+    fn beside(&self, variant: &Variant) -> Result<Vec<Summary>, VariantError> {
+        let model = self.project.locate(&variant.model);
+        let model = model.unwrap_or_else(|_| variant.model.clone());
+        Ok(self.of_model(&model)?.variants)
     }
 
     /// Removes the file. The textures that were copied for it stay: another variant may wear them,
@@ -369,9 +432,11 @@ impl Variants {
         Ok(self.files.delete(&variant.file, &variant.bytes)?)
     }
 
-    /// The same file again, to the byte. One that took its place meanwhile is left.
+    /// The same file again, to the byte. One that took its place meanwhile is left, and so is one that
+    /// took its name.
     pub fn put_back(&self, deleted: &Deleted) -> Result<Variant, VariantError> {
         let variant = self.understood(&deleted.file, deleted.bytes.clone())?;
+        self.is_free(&variant, &variant.name, Some(&variant.file))?;
         self.files.put_back(deleted)?;
         Ok(variant)
     }
@@ -402,7 +467,9 @@ impl Variants {
         let made = kept::not_there(self.root(), &FOLDERS);
         let mut copied = Vec::new();
         let changes = changes.rebased(&self.opened, &self.root);
-        let written = self.with_copies(&changes, &mut copied).and_then(write);
+        let shelf = Shelf(&self.project);
+        let inside = shelf.with_copies(&changes, &mut copied);
+        let written = inside.map_err(VariantError::from).and_then(write);
         match written {
             Ok(variant) => Ok(Variant {
                 copied,
@@ -410,7 +477,7 @@ impl Variants {
                 ..variant
             }),
             Err(why) => {
-                self.remove_copies(&copied, &[]);
+                shelf.remove_copies(&copied, &[]);
                 kept::remove_empty(&made);
                 Err(why)
             }

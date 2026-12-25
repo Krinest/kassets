@@ -59,13 +59,19 @@ until the hand rests. Its textures are those of the model before, on the card to
 did not change.
 The card keeps the model that is shown and, within 512 MB, the last ones before it, whatever tabs
 they are in: there is one view for all the tabs, and one that is not shown holds neither a model nor
-anything of the card. When it has no memory left, those leave first, then the one that is shown; a
-model that does not fit alone is said not to.
+anything of the card. The model it is compared with is kept beside them as long as it is, and counts in
+the 512 MB. When the card has no memory left, the last ones leave first, then the one that is compared,
+then the one that is shown; a model that does not fit alone is said not to.
 
 What is under the pointer is asked of the card too, which draws that one pixel, with the same faces
 and the same holes as the picture, and answers some images later: nothing more is kept for a model.
 The outline of what is chosen is given beside the request of a picture, never in it: only the window
 has one.
+
+Another model may take a side of a picture. It is drawn after the first one, by the same camera and in
+the same light, and each only fills its columns: a line that moves costs no more than the picture. The
+two have their middle at the same place of one ground, in their real sizes, whatever each file says of
+where its model is.
 
 The changes of a model are 32 bytes on the card for each of its pieces, read by all that draws them.
 One change is one write, from the first piece it touches to the last: a slider on a whole model of
@@ -87,6 +93,8 @@ found. After any change in the opened folder, or when a tab is shown, a thread a
 all of it is as it was, and only then is a model given again without being read. So no change is
 matched with a model by its path, and one that nobody told of is seen the next time too.
 
+Which objects of a model are the same piece: see [`same.md`](same.md).
+
 How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.md).
 
 ## Words
@@ -100,6 +108,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Part | A piece of the model that can be chosen: an object, a material, or a zone drawn by the user |
 | Layer | A texture or a colour put over a material, with its strength and its mask |
 | Variant | The differences from the model as it was opened, kept under a name |
+| Look | What a part looks like, without the part, to be put on others |
 | View | Where someone looks at any model from, kept under a name |
 | Project | The folder around the opened one that [holds what is kept](variants.md#the-root-of-the-project), or else its repository, or else the opened folder |
 | Category | What a model is filed under: the name of its folder, unless it was changed |
@@ -112,6 +121,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
 | Scripts, and what they export | In the project, where one puts them. A file for each export says [what it was made from](scripts.md#an-export-and-what-it-was-made-from): `kassets/exports/` |
 | Views | In the project, a file for each: [`kassets/views/`](views.md) |
+| Looks | In the project, a file for each: [`kassets/looks/`](looks.md) |
 | The projects whose scripts may run | The user's state folder (XDG), never the project: [`kassets/trusted.toml`](scripts.md#the-list-of-the-trusted-projects) |
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
 | The last folder, the size of the window, whether its panel is closed | The user's state folder (XDG): `kassets/state.toml` |
@@ -119,6 +129,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | The favourites of a folder | In the same file: they are personal |
 | The trials that are not finished | A file for each model, and for each variant, in the user's state folder (XDG): [`kassets/trials/`](changes.md#where-a-trial-is-kept) |
 | The texts of the scripts that are not saved | A file for each script, in the user's state folder (XDG): [`kassets/texts/`](scripts.md#a-text-that-is-not-saved) |
+| The pictures of a look that was copied from inside a model | A folder for each texture, in the user's state folder (XDG): [`kassets/pictures/`](looks.md#the-pictures-that-are-inside-a-model) |
 | Index and thumbnails | The user's cache folder (XDG): can be deleted at any time |
 
 Opening a folder writes nothing in it. The first file appears when something is kept.

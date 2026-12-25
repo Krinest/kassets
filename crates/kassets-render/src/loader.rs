@@ -89,6 +89,7 @@ type Known = Result<Loaded, (Arc<MadeOf>, Unread)>;
 /// wanted: the last argument says whether it still is. The one beside the settings says whether the
 /// user stopped its script. It says what the model is made of, even when it fails.
 type Read = dyn Fn(
+        Who,
         &Folder,
         &Path,
         (&SaidSize, &With, &dyn Fn() -> bool),
@@ -98,12 +99,16 @@ type Read = dyn Fn(
     + Send
     + Sync;
 
+type Wake = dyn Fn() + Send + Sync;
+
 struct Shared {
     state: Mutex<State>,
     /// Something was asked for, is to be read, or the loader is dropped.
     changed: Condvar,
-    read: Box<Read>,
-    wake: Box<dyn Fn() + Send + Sync>,
+    read: Arc<Read>,
+    wake: Arc<Wake>,
+    /// Whose scripts go first.
+    who: Who,
     /// The bytes that the models seen may take.
     memory: u64,
     freed: Sender<(Ready, MadeOf)>,
@@ -201,15 +206,26 @@ impl Loader {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
         let (theirs, decoded) = (scripts.clone(), Decoded::default());
-        let read = move |folder: &Folder,
+        let read = move |who: Who,
+                         folder: &Folder,
                          path: &Path,
                          as_asked: (&SaidSize, &With, &dyn Fn() -> bool),
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
             let how = (&limits, &theirs, &decoded);
-            read(folder, path, how, as_asked, sources, still_wanted)
+            read((who, folder, path), how, as_asked, sources, still_wanted)
         };
-        Self::with(memory, scripts, Box::new(wake), Box::new(read))
+        let (wake, read) = (Arc::new(wake), Arc::new(read));
+        Self::with(memory, Who::Looked, scripts, wake, read)
+    }
+
+    /// Another one that reads in the same way and wakes the same window, for a model beside the one
+    /// that is looked at. Neither takes the answer of the other. Its scripts let those of the first
+    /// one go first, and begin again after them. The pictures that both models have are decoded once,
+    /// and what it read is only held by who takes it.
+    pub fn beside(&self) -> io::Result<Self> {
+        let (wake, read) = (self.shared.wake.clone(), self.shared.read.clone());
+        Self::with(0, Who::Small, self.scripts.clone(), wake, read)
     }
 
     /// With another way to read, so that a test holds it as long as it wants. It returns nothing
@@ -227,7 +243,8 @@ impl Loader {
         + Sync
         + 'static,
     ) -> io::Result<Self> {
-        let read = move |folder: &Folder,
+        let read = move |_: Who,
+                         folder: &Folder,
                          path: &Path,
                          _: (&SaidSize, &With, &dyn Fn() -> bool),
                          sources: &mut Sources,
@@ -235,14 +252,16 @@ impl Loader {
             let read = read(folder, path, sources, still_wanted);
             read.map(|result| result.map_err(Unread::File))
         };
-        Self::with(memory, Scripts::default(), Box::new(wake), Box::new(read))
+        let (wake, read) = (Arc::new(wake), Arc::new(read));
+        Self::with(memory, Who::Looked, Scripts::default(), wake, read)
     }
 
     fn with(
         memory: u64,
+        who: Who,
         scripts: Scripts,
-        wake: Box<dyn Fn() + Send + Sync>,
-        read: Box<Read>,
+        wake: Arc<Wake>,
+        read: Arc<Read>,
     ) -> io::Result<Self> {
         let (freed, to_free) = mpsc::channel::<(Ready, MadeOf)>();
         // It ends with the last model, which may outlive the loader.
@@ -254,6 +273,7 @@ impl Loader {
                 changed: Condvar::new(),
                 read,
                 wake,
+                who,
                 memory,
                 freed,
             }),
@@ -389,15 +409,14 @@ pub(crate) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> io::Res
 }
 
 fn read(
-    folder: &Folder,
-    path: &Path,
+    (who, folder, path): (Who, &Folder, &Path),
     (limits, scripts, decoded): (&Limits, &Scripts, &Decoded),
     (size, with, is_stopped): (&SaidSize, &With, &dyn Fn() -> bool),
     sources: &mut Sources,
     still_wanted: &dyn Fn() -> bool,
 ) -> Option<Result<Ready, Unread>> {
     let how = How {
-        who: Who::Looked,
+        who,
         with,
         is_stopped,
     };
@@ -500,6 +519,7 @@ impl Shared {
                 let (model, began) = (Stamp::of(&key.file), SystemTime::now());
                 let read = || {
                     (self.read)(
+                        self.who,
                         &ask.folder,
                         &ask.path,
                         (&key.size, &key.with, &is_stopped),
@@ -665,7 +685,8 @@ impl State {
 impl MadeOf {
     /// Whether the model would be read the same now. It costs a question to the disk for each file.
     fn is_current(&self, folder: &Folder, file: &Path) -> bool {
-        self.files.is_current(folder, file) && same_pictures(&self.folder, folder, &self.names)
+        self.files.is_current(folder, file)
+            && same_pictures(&self.folder, folder, file, &self.names)
     }
 }
 

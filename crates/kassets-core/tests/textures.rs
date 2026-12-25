@@ -470,6 +470,85 @@ fn a_single_material_takes_the_pictures_named_after_the_model() {
 }
 
 #[test]
+fn a_picture_beside_another_model_is_not_taken() {
+    for format in FORMATS {
+        for (holder, text) in [
+            ("other/lamp.glb", "a model"),
+            ("other/LAMP.FBX", "a model"),
+            ("other/lamp.luau", "return ka.model({})"),
+        ] {
+            let bench = Bench::with(&["other/Material_basecolor.png", "other/Material_gloss.png"]);
+            bench.write(holder, text.as_bytes());
+            let reading = bench.read(format, &[("Material", None)]);
+            assert_eq!(bench.colour(&reading), None, "{format:?} {holder}");
+            assert_eq!(reading.findings, [], "{format:?} {holder}");
+        }
+    }
+}
+
+#[test]
+fn a_picture_under_the_folder_of_another_model_is_not_taken() {
+    for format in FORMATS {
+        let bench = Bench::with(&["other/lamp.glb", "other/maps/2k/Material_basecolor.png"]);
+        let reading = bench.read(format, &[("Material", None)]);
+        assert_eq!(bench.colour(&reading), None, "{format:?}");
+    }
+}
+
+#[test]
+fn a_picture_in_a_shared_folder_is_taken() {
+    for format in FORMATS {
+        let shared = "textures/Material_basecolor.png";
+        // The one of another model does not make two of them, and a script that only serves others
+        // is no model.
+        let bench = Bench::with(&[shared, "other/lamp.glb", "other/Material_basecolor.png"]);
+        bench.write("textures/sizes.luau", b"return 5");
+        let reading = bench.read(format, &[("Material", None)]);
+        assert_eq!(bench.colour(&reading), found(shared, Found::Role));
+        assert_eq!(reading.findings, [], "{format:?}");
+    }
+}
+
+#[test]
+fn a_picture_above_the_model_beside_other_models_is_taken() {
+    for format in FORMATS {
+        for picture in ["Material_basecolor.png", "maps/Material_basecolor.png"] {
+            let bench = Bench::with(&["lamp.glb", picture]);
+            let reading = bench.read(format, &[("Material", None)]);
+            let wanted = found(picture, Found::Role);
+            assert_eq!(bench.colour(&reading), wanted, "{format:?}");
+        }
+    }
+}
+
+#[test]
+fn a_named_picture_is_still_found_beside_another_model() {
+    for format in FORMATS {
+        let bench = Bench::with(&["other/lamp.glb", "other/wood.png"]);
+        let reading = bench.read(format, &[("Material", Some("C:/somebody/wood.png"))]);
+        let wanted = found("other/wood.png", Found::Name);
+        assert_eq!(bench.colour(&reading), wanted, "{format:?}");
+    }
+}
+
+#[test]
+fn a_search_that_is_cut_still_knows_whose_a_picture_is() {
+    let bench = Bench::with(&[
+        "other/lamp.glb",
+        "other/maps/Material_basecolor.png",
+        "other/maps/deep/chair.png",
+    ]);
+    let path = bench.write(
+        "models/chair.glb",
+        &model(Format::Glb, &[("Material", None)]),
+    );
+    let folder = bench.folder.clone().searching_at_most(1_000, 2);
+    let reading = read_model(&folder, &path, &Limits::default()).unwrap();
+    assert_eq!(bench.colour(&reading), None);
+    assert_eq!(kinds(&reading), [FindingKind::SearchStopped]);
+}
+
+#[test]
 fn a_packed_picture_gives_its_three_roles() {
     for (format, name) in FORMATS.into_iter().zip(["seat_ORM", "seat_arm"]) {
         let file = format!("models/{name}.png");

@@ -13,7 +13,7 @@ use gpui_kit::{AppContext, Bounds, Context, Pixels, Task, Window};
 use kassets_core::changes::Looks;
 use kassets_core::{Folder, Limits};
 use kassets_render::{
-    Answer, Beside, Companion, Dressed, Error, Light, Outline, Prepared, Question, Renderer,
+    Answer, Beside, Companion, Dressed, Error, Guest, Light, Outline, Prepared, Question, Renderer,
     Request, Scene, Wardrobe,
 };
 
@@ -44,12 +44,14 @@ pub struct Card {
     wake: Wake,
     /// By the number of what was sent. The last one shown is the last.
     scenes: Vec<(u64, Scene)>,
+    /// The model that the one that is shown is compared with. It is no part of those that were seen.
+    guest: Option<Seated>,
     sending: Option<Sending>,
     /// What could not be made beside a model: the model is shown without it.
     not_beside: Option<Beside>,
     texture: Option<((u32, u32), Box<dyn Shown>)>,
     /// What was last drawn: the same is not drawn again. None while its light is not the exact one.
-    drawn: Option<(u64, Request, Outline)>,
+    drawn: Option<Drawn>,
     /// The last changes that were put on a model, and on which one.
     worn: Option<(u64, Arc<Looks>)>,
     /// Some of their textures are still read, or some of their masks computed.
@@ -61,9 +63,40 @@ pub struct Card {
     pub counts: [usize; 2],
 }
 
+/// All that a picture depends on, but for what the models wear.
+type Drawn = (u64, Request, Outline, Option<Part>);
+
+/// What the guest has of a picture.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    /// Which model it is.
+    pub id: u64,
+    /// Where the line is, as a share of the width: the guest is on its right.
+    pub from: f32,
+    /// How far to the right the guest is slid, in shares of the height.
+    pub aside: f32,
+}
+
+struct Seated {
+    id: u64,
+    scene: Scene,
+    worn: Option<Arc<Looks>>,
+    is_waiting: bool,
+}
+
+/// What a model is sent for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum As {
+    Shown,
+    /// A hand is changing it: see [`Card::hold`].
+    Held,
+    Guest,
+}
+
 /// A model on its way. Dropped, it is given up at its next step.
 struct Sending {
     id: u64,
+    is_guest: bool,
     is_wanted: Arc<AtomicBool>,
     _task: Task<()>,
 }
@@ -76,6 +109,7 @@ impl Drop for Sending {
 
 /// What a sending ends with.
 pub struct Sent {
+    is_guest: bool,
     /// It was made on the way.
     renderer: Option<Renderer>,
     /// None when it was given up, or was there already.
@@ -91,6 +125,7 @@ impl Card {
             wardrobe: None,
             wake,
             scenes: Vec::new(),
+            guest: None,
             sending: None,
             not_beside: None,
             texture: None,
@@ -125,21 +160,24 @@ impl Card {
         self.not_beside.as_ref() == Some(beside) || self.has_beside(beside)
     }
 
-    /// Says which model is wanted: another one that is on its way is given up.
-    pub fn want(&self, id: Option<u64>) {
+    /// Says which model is wanted, and which guest: another one that is on its way is given up. So
+    /// is a guest as long as there is something to send for the model, which does not wait for it.
+    pub fn want(&self, id: Option<u64>, guest: Option<u64>) {
         if let Some(sending) = &self.sending {
-            let is_wanted = Some(sending.id) == id;
+            let is_wanted = match sending.is_guest {
+                true => Some(sending.id) == guest && id.is_none_or(|id| self.has(id)),
+                false => Some(sending.id) == id,
+            };
             sending.is_wanted.store(is_wanted, Ordering::Relaxed);
         }
     }
 
     /// Sends a model and what is beside it, or the one of them that is not there, unless one is
     /// still on its way: only one is at a time. `before` is freed first. The view is told of the
-    /// end by [`ModelView::sent`]. `is_held` is for one that a hand is changing: see
-    /// [`Self::hold`].
+    /// end by [`ModelView::sent`].
     pub fn send(
         &mut self,
-        (ready, is_held): (Ready, bool),
+        (ready, sent_as): (Ready, As),
         light: Light,
         beside: Option<Beside>,
         before: Vec<Scene>,
@@ -149,7 +187,8 @@ impl Card {
             return;
         }
         let id = (*ready).as_ref().id;
-        let is_there = self.has(id);
+        let is_guest = sent_as == As::Guest;
+        let is_there = !is_guest && self.has(id);
         let beside = beside.filter(|beside| !self.is_beside_known(beside));
         let is_wanted = Arc::new(AtomicBool::new(true));
         let still_wanted = is_wanted.clone();
@@ -168,6 +207,7 @@ impl Card {
                     }
                     Err(error) => {
                         return Sent {
+                            is_guest,
                             renderer: None,
                             scene: Some(Err(error)),
                             beside: None,
@@ -178,12 +218,15 @@ impl Card {
             let still_wanted = || still_wanted.load(Ordering::Relaxed);
             let scene = match is_there {
                 true => None,
-                false if is_held => uploader.upload_held((*ready).as_ref(), light, &still_wanted),
+                false if sent_as == As::Held => {
+                    uploader.upload_held((*ready).as_ref(), light, &still_wanted)
+                }
                 false => uploader.upload((*ready).as_ref(), light, &still_wanted),
             };
             let is_shown = is_there || matches!(scene, Some(Ok(_)));
             let beside = beside.filter(|_| is_shown && still_wanted());
             Sent {
+                is_guest,
                 renderer,
                 scene,
                 beside: beside.map(|beside| (beside, uploader.beside(&beside, light))),
@@ -196,6 +239,7 @@ impl Card {
         });
         self.sending = Some(Sending {
             id,
+            is_guest,
             is_wanted,
             _task: task,
         });
@@ -229,6 +273,17 @@ impl Card {
             _ => {}
         }
         if let Some(scene) = sent.scene {
+            if sent.is_guest {
+                let seated = Seated {
+                    id,
+                    scene: scene?,
+                    worn: None,
+                    is_waiting: false,
+                };
+                let before = self.guest.replace(seated);
+                free(before.map(|it| it.scene).into_iter().collect(), cx);
+                return Ok(());
+            }
             self.scenes.push((id, scene?));
             // It is as it was opened, even one that was there before.
             self.worn = None;
@@ -240,13 +295,36 @@ impl Card {
         Ok(())
     }
 
-    /// Takes the models that are not `shown` away, to make room for another. That one goes too when
-    /// there is no other.
+    pub fn has_guest(&self, id: u64) -> bool {
+        self.guest.as_ref().is_some_and(|guest| guest.id == id)
+    }
+
+    /// Nothing is compared any more.
+    pub fn forget_guest(&mut self, cx: &Context<ModelView>) {
+        let guest = self.guest.take().map(|guest| guest.scene);
+        free(guest.into_iter().collect(), cx);
+    }
+
+    /// Takes the models that are neither shown nor compared away, to make room for the guest.
+    pub fn make_room_for_guest(&mut self, shown: Option<u64>) -> Vec<Scene> {
+        let is_shown = |(id, _): &(u64, Scene)| Some(*id) == shown;
+        let (kept, before) = mem::take(&mut self.scenes).into_iter().partition(is_shown);
+        self.scenes = kept;
+        let before: Vec<(u64, Scene)> = before;
+        before.into_iter().map(|(_, scene)| scene).collect()
+    }
+
+    /// Takes the models that are not `shown` away, to make room for another. When there is no other,
+    /// the guest goes, and that one after it.
     pub fn make_room(&mut self, shown: Option<u64>) -> Vec<Scene> {
         let (kept, mut before): (Vec<_>, Vec<_>) = mem::take(&mut self.scenes)
             .into_iter()
             .partition(|(id, _)| Some(*id) == shown);
         if before.is_empty() {
+            if let Some(guest) = self.guest.take() {
+                self.scenes = kept;
+                return vec![guest.scene];
+            }
             before = kept;
         } else {
             self.scenes = kept;
@@ -261,7 +339,9 @@ impl Card {
             self.scenes.push(shown);
         }
         let others = &self.scenes[..self.scenes.len().saturating_sub(1)];
-        let too_many = beyond(SEEN, others.iter().map(|(_, scene)| scene.memory));
+        let guest = self.guest.as_ref().map_or(0, |guest| guest.scene.memory);
+        let most = SEEN.saturating_sub(guest);
+        let too_many = beyond(most, others.iter().map(|(_, scene)| scene.memory));
         let oldest = self.scenes.drain(..too_many);
         free(oldest.map(|(_, scene)| scene).collect(), cx);
     }
@@ -277,6 +357,7 @@ impl Card {
 
     /// Lets go of everything, away from the interface.
     pub fn leave(mut self, cx: &Context<ModelView>) {
+        self.forget_guest(cx);
         let scenes = mem::take(&mut self.scenes);
         free(scenes.into_iter().map(|(_, scene)| scene).collect(), cx);
     }
@@ -319,13 +400,7 @@ impl Card {
         let Some((_, scene)) = scene else {
             return Dressed::default();
         };
-        let dressed = match (&self.wardrobe, folder) {
-            (Some(wardrobe), Some(folder)) => wardrobe.dress(scene, folder, looks),
-            _ => Dressed {
-                is_changed: scene.wear(looks),
-                ..Dressed::default()
-            },
-        };
+        let dressed = put_on(self.wardrobe.as_ref(), scene, folder, looks);
         if dressed.is_changed {
             self.drawn = None;
         }
@@ -340,9 +415,32 @@ impl Card {
         dressed
     }
 
+    /// The same for the guest, with what it wears. The wardrobe only looks for the textures of the
+    /// last one it dressed: the guest lets the model have its own first.
+    pub fn dress_guest(&mut self, folder: Option<&Folder>, looks: &Arc<Looks>) {
+        let Some(guest) = self.guest.as_mut().filter(|_| !self.is_waiting) else {
+            return;
+        };
+        let is_same = (guest.worn.as_ref()).is_some_and(|worn| Arc::ptr_eq(worn, looks));
+        if is_same && !guest.is_waiting {
+            return;
+        }
+        let dressed = put_on(self.wardrobe.as_ref(), &mut guest.scene, folder, looks);
+        if dressed.is_changed {
+            self.drawn = None;
+        }
+        guest.is_waiting = dressed.is_waiting;
+        guest.worn = Some(looks.clone());
+    }
+
     /// Whether some textures of the model, or some masks, are on their way.
     pub fn is_waiting(&self) -> bool {
         self.is_waiting
+    }
+
+    /// The same for the guest.
+    pub fn is_guest_waiting(&self) -> bool {
+        self.guest.as_ref().is_some_and(|guest| guest.is_waiting)
     }
 
     /// The files of the textures changed: they are read again. What is worn stays until then.
@@ -350,26 +448,37 @@ impl Card {
         if let Some(wardrobe) = &self.wardrobe {
             wardrobe.look_again();
         }
+        if let Some(guest) = &mut self.guest {
+            guest.worn = None;
+        }
         self.worn = None;
     }
 
     /// Whether this picture has to be drawn: it is not the one that is there.
-    pub fn is_new(&self, id: u64, request: &Request, outline: &Outline) -> bool {
-        let is_it = |(drawn, asked, marked): &(u64, Request, Outline)| {
-            *drawn == id && asked == request && marked == outline
+    pub fn is_new(
+        &self,
+        id: u64,
+        request: &Request,
+        outline: &Outline,
+        guest: Option<Part>,
+    ) -> bool {
+        let is_it = |(drawn, asked, marked, with): &Drawn| {
+            *drawn == id && asked == request && marked == outline && *with == guest
         };
         !self.drawn.as_ref().is_some_and(is_it)
     }
 
-    /// Draws a model that is there. The time the card was waited for, when it is measured.
+    /// Draws a model that is there, and what a guest that is there has of the picture. The time the
+    /// card was waited for, when it is measured.
     pub fn draw(
         &mut self,
         id: u64,
         request: &Request,
         outline: &Outline,
+        guest: Option<Part>,
         window: &mut Window,
     ) -> Result<Duration, String> {
-        self.drawn = Some((id, *request, outline.clone()));
+        self.drawn = Some((id, *request, outline.clone(), guest));
         let scene = self.scenes.iter().find(|(there, _)| *there == id);
         let (Some((_, scene)), Some(renderer)) = (scene, &mut self.renderer) else {
             return Ok(Duration::ZERO);
@@ -381,10 +490,21 @@ impl Card {
             self.texture = Some((size, self.shared.texture(size.0, size.1)?));
         }
         let (_, texture) = self.texture.as_ref().expect("it was just made");
+        let guest = guest.and_then(|part| {
+            let seated = self.guest.as_ref().filter(|guest| guest.id == part.id)?;
+            Some(Guest {
+                scene: &seated.scene,
+                from: part.from,
+                aside: part.aside,
+            })
+        });
         let start = Instant::now();
         let mut is_exact = false;
         texture.draw(window, &mut |view| {
-            is_exact = renderer.follow(scene, request, outline, view)?;
+            is_exact = match &guest {
+                Some(guest) => renderer.follow_with(scene, request, outline, guest, view)?,
+                None => renderer.follow(scene, request, outline, view)?,
+            };
             Ok(())
         })?;
         if !is_exact {
@@ -454,6 +574,21 @@ impl Card {
 /// Whether the times are written on the error output.
 pub fn is_measured() -> bool {
     env::var_os("KASSETS_TIMES").is_some()
+}
+
+fn put_on(
+    wardrobe: Option<&Wardrobe>,
+    scene: &mut Scene,
+    folder: Option<&Folder>,
+    looks: &Arc<Looks>,
+) -> Dressed {
+    match (wardrobe, folder) {
+        (Some(wardrobe), Some(folder)) => wardrobe.dress(scene, folder, looks),
+        _ => Dressed {
+            is_changed: scene.wear(looks),
+            ..Dressed::default()
+        },
+    }
 }
 
 fn free(scenes: Vec<Scene>, cx: &Context<ModelView>) {

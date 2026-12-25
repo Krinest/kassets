@@ -96,6 +96,37 @@ pub(crate) fn in_range(
     Ok(kept)
 }
 
+/// The maps of the colour and of the opacity that are there, for a file that holds the two in one
+/// picture.
+pub(crate) fn colour_and_opacity<'m>(
+    images: &mut Images,
+    material: &'m Material,
+    called: &str,
+) -> Result<(Option<&'m Map>, Option<&'m Map>), WriteError> {
+    let seen_through = material.transparency != Transparency::Opaque;
+    let mut base = material.base_color_map.as_ref();
+    let mut opacity = material.opacity_map.as_ref().filter(|_| seen_through);
+    if let Some(map) = base
+        && !images.load(map.texture)?
+    {
+        base = None;
+    }
+    if let Some(map) = opacity
+        && !images.load(map.texture)?
+    {
+        opacity = None;
+    }
+    if let (Some(a), Some(b)) = (base, opacity)
+        && !same_place(a, b)
+    {
+        let said =
+            format!("the opacity picture of {called} is not placed as its colour: it is left out");
+        images.lost.push(said);
+        opacity = None;
+    }
+    Ok((base, opacity))
+}
+
 /// A picture and how it is put on a surface.
 struct Placed<'a> {
     image: usize,
@@ -249,27 +280,7 @@ impl<'a> Materials<'a> {
         called: &str,
     ) -> Result<Option<Placed<'m>>, WriteError> {
         let seen_through = material.transparency != Transparency::Opaque;
-        let mut base = material.base_color_map.as_ref();
-        let mut opacity = material.opacity_map.as_ref().filter(|_| seen_through);
-        if let Some(map) = base
-            && !self.images.load(map.texture)?
-        {
-            base = None;
-        }
-        if let Some(map) = opacity
-            && !self.images.load(map.texture)?
-        {
-            opacity = None;
-        }
-        if let (Some(a), Some(b)) = (base, opacity)
-            && !same_place(a, b)
-        {
-            let said = format!(
-                "the opacity picture of {called} is not placed as its colour: it is left out"
-            );
-            self.images.lost.push(said);
-            opacity = None;
-        }
+        let (base, opacity) = colour_and_opacity(&mut self.images, material, called)?;
         let Some(map) = base.or(opacity) else {
             return Ok(None);
         };
@@ -416,24 +427,27 @@ impl<'a> Materials<'a> {
     }
 }
 
-/// `KHR_texture_transform`: a size, a turn, then a move. None for what is sheared.
-fn transform(place: Affine2) -> Option<Value> {
+/// A size, then a turn from the first axis to the second. None for what is sheared.
+pub(crate) fn turned(place: Affine2) -> Option<(f32, Vec2)> {
     let [x, y] = [place.matrix2.x_axis, place.matrix2.y_axis];
     if !place.is_finite() {
         return None;
     }
-    let (turn, scale) = if x.y == 0.0 && y.x == 0.0 {
-        (0.0, Vec2::new(x.x, y.y))
-    } else {
-        let angle = x.y.atan2(x.x);
-        let across = Vec2::new(-angle.sin(), angle.cos());
-        let scale = Vec2::new(x.length(), y.dot(across));
-        if (y - across * scale.y).length() > 1e-5 * y.length().max(1.0) {
-            return None;
-        }
-        // Counter-clockwise as the picture is seen, and V goes down.
-        (-angle, scale)
-    };
+    if x.y == 0.0 && y.x == 0.0 {
+        return Some((0.0, Vec2::new(x.x, y.y)));
+    }
+    let angle = x.y.atan2(x.x);
+    let across = Vec2::new(-angle.sin(), angle.cos());
+    let scale = Vec2::new(x.length(), y.dot(across));
+    let is_sheared = (y - across * scale.y).length() > 1e-5 * y.length().max(1.0);
+    (!is_sheared).then_some((angle, scale))
+}
+
+/// `KHR_texture_transform`: a size, a turn, then a move. None for what is sheared.
+fn transform(place: Affine2) -> Option<Value> {
+    let (turn, scale) = turned(place)?;
+    // Counter-clockwise as the picture is seen, and V goes down.
+    let turn = -turn;
     let mut transform =
         json!({ "offset": place.translation.to_array(), "scale": scale.to_array() });
     if turn != 0.0 {

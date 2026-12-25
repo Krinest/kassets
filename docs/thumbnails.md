@@ -54,7 +54,8 @@ When any of these changed:
 
 - the size or the date of the model, or of a file it is made of: textures, geometry;
 - a file of geometry that was missing, or the pictures that the folder holds for the names the model
-  looks for;
+  looks for, without those that are
+  [kept with other models](textures.md#a-material-without-any-picture);
 - the version of the pictures, `VERSION`: see [`image-tests.md`](image-tests.md).
 
 A file that changed while the model was read has its model made once more.
@@ -69,9 +70,10 @@ While a folder is open, the watch says what to look at:
 - a model that is taken away is not looked at: the picture it had stays until it leaves the list.
 
 To know it costs, for each model: a file of the cache to open and read, then one question about the
-model and one about each file it is made of. No model is read. The folder is listed once, for all the
-models together. For ten thousand models with four textures each, that is ten thousand small files
-read and some fifty thousand questions, away from the interface and those in sight first.
+model, one more when it looks for pictures by a name, and one about each file it is made of. No model
+is read. The folder is listed once, for all the models together. For ten thousand models with four
+textures each, all named by their models, that is ten thousand small files read and some fifty thousand
+questions, away from the interface and those in sight first.
 
 ## What was measured
 

@@ -20,8 +20,15 @@ ka views [--folder <path>] [--json]
 ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--direction <side or degrees>] [--replace]
 ka views rename <name or file> <new name>
 ka views delete <name or file>
+ka looks [--folder <path>] [--json]
+ka looks rename <name or file> <new name>
+ka looks delete <name or file>
+ka variants [--folder <path>] [--json]
+ka variants rename <name or file> <new name>
+ka variants duplicate <name or file> [<new name>]
+ka variants delete <name or file>
 ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>] [--variant <name or file>] [--trial]
-ka export <script> [--to <file.glb>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
+ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka export --all [--check | --trust] [--folder <path>] [--json]
 ka trust [<folder>] [--remove] [--json]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
@@ -285,6 +292,42 @@ A name that `--view` always has, such as `front`, is a wrong command, and so is 
 A file that is not understood is a warning, with its line, and does not stop the rest. It is never written
 over.
 
+## `looks`
+
+Lists the [looks](looks.md) of the project, by name: the file of each, and what it holds. A look is what a part
+looks like, to be put on others.
+
+| Command | |
+|---|---|
+| `rename <name or file> <new name>` | The file keeps its own name. A name that is there already, whatever the case and the accents, is refused |
+| `delete <name or file>` | Removes the file. The parts that took the look keep what they have, and so do the textures |
+
+A look is given by its name, or by its file, with or without `.toml`. When several have the name, the command is
+wrong, and the message gives their files. The project is the one of the current folder, or of `--folder`,
+[from it up](variants.md#the-root-of-the-project).
+
+A file that is not understood is a warning, with its line, and does not stop the rest. It is never written
+over.
+
+## `variants`
+
+Lists the [variants](variants.md) of the project, by model and then by name: the model, the name and the file
+of each. `ka variant` is the same command.
+
+| Command | |
+|---|---|
+| `rename <name or file> <new name>` | The file keeps its own name |
+| `duplicate <name or file> [<new name>]` | Another file with the same changes. Without a name, it is the one of the variant with the next number that is free: `Blue 2` |
+| `delete <name or file>` | Removes the file. The command line does not bring it back, Git may. When something was [tried](changes.md#where-a-trial-is-kept) on it and not kept, it is said, and stays for the day the file is back |
+
+A variant is given by its name, or by its file, with or without `.toml`. When several have the name, of one model
+or not, the command is wrong, and the message gives their files with their models. The project is the one of the
+current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read, and a
+variant whose model is gone can be changed too.
+
+A name that another variant of the same model has, whatever the case and the accents, is a wrong command. A file
+that is not understood is a warning, and does not stop the rest. It is never written over.
+
 ## `render`
 
 Makes a PNG of a model, without a window. `ka render chair.fbx` alone writes `chair.png` in the
@@ -374,7 +417,7 @@ since the trial began.
 
 ## `export`
 
-Runs a script and writes its model in a GLB, the pictures inside, with [a record of what it was made
+Runs a script and writes its model in a GLB, the pictures inside, or in an FBX, the pictures beside, with [a record of what it was made
 from](scripts.md#an-export-and-what-it-was-made-from) in `kassets/exports/`.
 
 ```text
@@ -384,7 +427,7 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 
 | Option | |
 |---|---|
-| `--to <file.glb>` | The file to write, in a folder that is there. Without it, beside the script: its name, the one of the variant, and `light` |
+| `--to <file.glb\|file.fbx>` | The file to write, in a folder that is there. Its end says the format. Without it, a GLB beside the script: its name, the one of the variant, and `light` |
 | `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script) |
 
 - A file is replaced only when it is the export of the same script and of the same variant, as it was written.
@@ -394,9 +437,10 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 - Out of the project, there is no record, and a warning says it. A file that Kassets did not write is left there too.
 - The first export of a repository makes `kassets/exports/` at its root, wherever the script is. `--folder` puts it
   in another folder, which is then a project of its own.
-- Only GLB is written: `--to chair.fbx` is a wrong command, as FBX comes with 0.5. So is a model that is already a
-  file.
-- What the changes hold and a GLB does not, as the layers, is a warning. A part that the variant says and that the
+- `--to chair.fbx` writes the pictures too, in `chair_textures/` beside it: the two go together. A picture there that
+  somebody changed is left, and nothing is written. Those of an export of before stay.
+- Another end than `.glb` or `.fbx` is a wrong command. So is a model that is already a file.
+- What the model holds and the file does not, as the layers, is a warning. A part that the variant says and that the
   model does not have any more is one too.
 
 **`--all` writes again the exports of the project that are out of date**, each with its variant, its settings and
@@ -419,7 +463,8 @@ out of date: furniture/chair.glb
 
 The code is 1 when one is out of date, for a CI to use it. It is 3, whatever the others are, when one is to be looked
 at by somebody: its script or its variant is not there any more, its file is not there or was changed by something
-else, or a record is not understood. One that was only moved is right.
+else, or a record is not understood. One that was only moved is right, and an FBX that lacks one of its pictures is
+out of date.
 
 ## `trust`
 
@@ -500,7 +545,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views`: the same two, about the file of a view (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views`, `looks` and `variants`: the same two, about the file of a view, of a look or of a variant (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -659,6 +704,40 @@ After a change, they are what they became, with:
 | `action` | `written`, `removed` or `unchanged` |
 | `file` | The file of the view, said as `folder` is |
 | `view` | The view, as in `views`. After `delete`, what it was |
+
+### `looks`
+
+| Field | |
+|---|---|
+| `folder` | `kassets/looks`, by the folder given, or its whole path when it is not in that folder. It may not be there |
+| `looks` | By name: `name`, `file`, `texture` (the path of each picture from the root of the project, by what it is for), `pattern` (metres), `tint`, `roughness` and `metallic`, as they are [in the file](looks.md) and `null` for what it does not say, and `layers` (how many) |
+| `unread` | The files that are not understood: `file` (said as `folder` is) and `message` |
+| `complete` | `false` when there are too many files: some were not looked at |
+
+After a change, they are what they became, with:
+
+| Field | |
+|---|---|
+| `action` | `written`, `removed` or `unchanged` |
+| `file` | The file of the look, said as `folder` is |
+| `look` | The look, as in `looks`. After `delete`, what it was |
+
+### `variants`
+
+| Field | |
+|---|---|
+| `folder` | `kassets/variants`, by the folder given, or its whole path when it is not in that folder. It may not be there |
+| `variants` | By model, then by name: `model` (said as `folder` is), `name`, `file` (as `--variant` takes it) and `is_there` (whether the model is) |
+| `unread` | The files that are not understood: `file` (said as `folder` is) and `message` |
+| `complete` | `false` when there are too many files: some were not looked at |
+
+After a change, they are what they became, with:
+
+| Field | |
+|---|---|
+| `action` | `written`, `removed` or `unchanged` |
+| `file` | The file of the variant, said as `folder` is |
+| `variant` | The variant, as in `variants`: the copy after `duplicate`. After `delete`, what it was |
 
 ### `render`
 

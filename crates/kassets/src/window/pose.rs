@@ -2,6 +2,7 @@
 //! nothing of a window. The time is given to them.
 
 mod aside;
+mod company;
 mod kept;
 
 use std::time::{Duration, Instant};
@@ -13,6 +14,7 @@ use kassets_core::model::Bounds;
 use kassets_render::{Beside, Camera, EyeLevel, FIELD_OF_VIEW, Light, View};
 
 use aside::Aside;
+pub use company::Company;
 
 /// The distance after one step closer, for a distance of 1.
 const CLOSER: f32 = 0.87;
@@ -51,6 +53,8 @@ pub enum Act {
     /// Someone looks at the model, or no longer.
     EyeLevel,
     Eyes(EyeLevel),
+    /// Someone looks at the model with these numbers, from this side of it, in degrees.
+    From(EyeLevel, f32),
     /// The sizes of the model and something beside it, or no longer.
     Sizes,
 }
@@ -60,7 +64,12 @@ impl Act {
     pub fn duration(self) -> Duration {
         match self {
             Self::Turn(..) | Self::Move(..) | Self::Closer { .. } | Self::Eyes(_) => HOVER,
-            Self::Light(_) | Self::Centre | Self::Look(_) | Self::EyeLevel | Self::Sizes => COVER,
+            Self::Light(_)
+            | Self::Centre
+            | Self::Look(_)
+            | Self::EyeLevel
+            | Self::From(..)
+            | Self::Sizes => COVER,
         }
     }
 }
@@ -159,6 +168,7 @@ pub struct Pose {
     aside: Aside,
     /// Whether all of the model was in the picture before a hand changed its shape.
     was_whole: Option<bool>,
+    company: Option<Company>,
 }
 
 /// Of use once a model is shown.
@@ -194,6 +204,7 @@ impl Default for Pose {
             light: Motion::settled(Light::default().yaw),
             aside: Aside::default(),
             was_whole: None,
+            company: None,
         }
     }
 }
@@ -297,16 +308,23 @@ impl Pose {
     /// The numbers of the eye level, as they are written: `ka render`, given what is read in the
     /// window, draws the same.
     pub fn eyes(&self) -> EyeLevel {
-        let EyeLevel {
-            height,
-            distance,
-            field_of_view,
-        } = self.eyes.values;
-        EyeLevel {
-            height: HEIGHT.written(height) as f32,
-            distance: DISTANCE.written(distance) as f32,
-            field_of_view: FIELD.written(field_of_view) as f32,
-        }
+        written(self.eyes.values)
+    }
+
+    /// The side the eyes are on, in degrees as they are written: from -180 to 180.
+    pub fn side(&self) -> f32 {
+        let round = |yaw: f32| (yaw * 100.0).round() / 100.0;
+        let around = round(self.eyes.yaw).rem_euclid(360.0);
+        round(if around > 180.0 {
+            around - 360.0
+        } else {
+            around
+        })
+    }
+
+    /// Whether someone looks at the model with these numbers, as they are written, from this side.
+    pub fn looks_from(&self, eyes: &EyeLevel, yaw: f32) -> bool {
+        self.is_at_eye_level && self.eyes() == written(*eyes) && is_same_side(self.eyes.yaw, yaw)
     }
 
     pub fn has_sizes(&self) -> bool {
@@ -395,6 +413,7 @@ impl Pose {
         match act {
             Act::Light(degrees) => self.turn_light(degrees, over, at),
             Act::EyeLevel => self.change_level(over, at),
+            Act::From(values, yaw) => self.look_from(values, yaw, over, at),
             Act::Sizes => self.change_sizes(over, at),
             _ if self.is_at_eye_level => self.act_at_eye_level(act, over, at),
             Act::Look(view) => {
@@ -438,6 +457,20 @@ impl Pose {
         self.place_again(over, at);
     }
 
+    /// The numbers are those of a view that is kept: they are not brought back to the limits of the
+    /// fields, which a view written by hand may pass.
+    fn look_from(&mut self, values: EyeLevel, yaw: f32, over: Duration, at: Moment) {
+        let mut sides = View::ALL.into_iter().filter(|view| *view != View::Top);
+        self.is_at_eye_level = true;
+        self.eyes = Eyes {
+            values,
+            yaw,
+            named: sides.find(|view| is_same_side(view.yaw(), yaw)),
+        };
+        self.travel(over, at);
+        self.place_again(over, at);
+    }
+
     /// The camera steps back for what is beside the model to be seen, or comes forward again. What
     /// was done by hand meanwhile stays.
     fn change_sizes(&mut self, over: Duration, at: Moment) {
@@ -452,7 +485,8 @@ impl Pose {
             let mut camera = *now;
             let mut back = (1.0, Vec3::ZERO);
             if self.has_sizes {
-                let framed = self.framed(now.yaw, now.pitch, self.aspect);
+                let aspect = self.part_of(self.aspect);
+                let framed = self.framed(now.yaw, now.pitch, aspect);
                 camera.target = framed.target;
                 camera.distance = framed.distance.max(now.distance);
                 back = (camera.distance / now.distance, camera.target - now.target);
@@ -487,7 +521,9 @@ impl Pose {
                 eyes.named = Some(view);
                 is_travel = true;
             }
-            Act::Light(_) | Act::EyeLevel | Act::Sizes => unreachable!("done by its own"),
+            Act::Light(_) | Act::EyeLevel | Act::From(..) | Act::Sizes => {
+                unreachable!("done by its own")
+            }
         }
         eyes.values = within(eyes.values);
         self.eyes = eyes;
@@ -600,10 +636,11 @@ impl Pose {
     /// The same for a picture of that shape, and what is done in it for what is beside the model.
     fn framed_in(&self, aspect: f32) -> (Camera, (f32, Vec3)) {
         let Camera { yaw, pitch, .. } = self.free.camera;
+        let (both, aspect) = (self.both(), self.part_of(aspect));
         let mut camera = match self.free.named {
             // The same as `ka render --view`: nothing is changed in it.
-            Some(view) => Camera::named(view, &self.bounds, aspect),
-            None => Camera::framing(&self.bounds, yaw, pitch, aspect),
+            Some(view) => Camera::named(view, &both, aspect),
+            None => Camera::framing(&both, yaw, pitch, aspect),
         };
         let mut back = (1.0, Vec3::ZERO);
         if self.has_sizes {
@@ -629,9 +666,10 @@ impl Pose {
 
     /// The box of all that is there.
     fn around(&self) -> Bounds {
-        match self.has_sizes {
+        // The other model is what tells the size: nobody stands beside the two.
+        match self.has_sizes && self.company.is_none() {
             true => self.bounds.and(Beside::of(&self.bounds).bounds()),
-            false => self.bounds,
+            false => self.both(),
         }
     }
 
@@ -647,6 +685,20 @@ impl Pose {
     fn lowest(&self) -> f32 {
         self.bounds.min.y + radius(&self.bounds) * ABOVE_GROUND
     }
+}
+
+/// The numbers as the fields write them.
+fn written(eyes: EyeLevel) -> EyeLevel {
+    EyeLevel {
+        height: HEIGHT.written(eyes.height) as f32,
+        distance: DISTANCE.written(eyes.distance) as f32,
+        field_of_view: FIELD.written(eyes.field_of_view) as f32,
+    }
+}
+
+/// Whether two yaws are the same once written, whatever the turns between them.
+fn is_same_side(a: f32, b: f32) -> bool {
+    ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs() < 0.01
 }
 
 /// The numbers brought back to their limits.
@@ -733,6 +785,36 @@ mod tests {
             assert_eq!(pose.light(at.now), Light::default());
             assert!(!pose.is_moving(at.now));
         }
+    }
+
+    #[test]
+    fn someone_looks_from_where_a_view_says() {
+        let (mut pose, at) = pose(chair());
+        let values = EyeLevel {
+            height: 1.2,
+            distance: 1.4,
+            field_of_view: 50.0,
+        };
+        assert!(!pose.looks_from(&values, 35.0));
+        // More than a turn is a side like another, and the camera goes the shortest way.
+        for (yaw, side, named) in [
+            (-270.0, 90.0, Some(View::Right)),
+            (540.0, 180.0, Some(View::Back)),
+            (-180.0, 180.0, Some(View::Back)),
+            (0.0, 0.0, Some(View::Front)),
+            (-12.3, -12.3, None),
+        ] {
+            pose.act(Act::From(values, yaw), COVER, at);
+            assert!(pose.looks_from(&values, yaw) && pose.looks_from(&values, side));
+            assert_eq!((pose.side(), pose.named()), (side, named), "{yaw}");
+            assert!((pose.from.yaw - pose.goal.yaw).abs() <= 180.1, "{yaw}");
+            let there = pose.camera(after(at, COVER * 2).now);
+            let expected = Camera::at_eye_level(&chair(), yaw, 1.2, 1.4, 50.0);
+            assert_eq!(there, expected, "{yaw}");
+        }
+        assert!(!pose.looks_from(&values, -12.0));
+        pose.act(Act::Turn(10.0, 0.0), Duration::ZERO, at);
+        assert!(!pose.looks_from(&values, -12.3));
     }
 
     #[test]

@@ -53,6 +53,9 @@ pub struct Opened {
     /// The variant does not say any more what it did when the trial began: something else has
     /// changed it. It stays so until the trial is taken away, or the same as the variant.
     pub has_moved: bool,
+    /// The number of the changes of the variant when the trial began. None when the file does not say
+    /// it, and for the model as opened.
+    pub base: Option<String>,
     /// What is left out of the changes, and of the file once it is written again.
     pub wrong: Vec<Wrong>,
     /// A file was there and is not understood.
@@ -300,6 +303,7 @@ impl Trials {
         Ok(Opened {
             changes: on_disk.changes.clone(),
             has_moved: start.number.is_some() && on_disk.base != start.number,
+            base: on_disk.base.clone(),
             wrong,
             set_aside,
             file: TrialFile {
@@ -483,6 +487,12 @@ impl TrialFile {
                 number: Some(variant.number.clone()),
             };
         }
+    }
+
+    /// The trial was made on what the variant said then, by its number: [`Opened::base`]. A file that was
+    /// taken away and comes back says it again. The disk is not asked.
+    pub fn stood_on(&self, base: Option<String>) {
+        held(&self.on_disk).base = base;
     }
 
     /// Writes what was given last, if it is not what the file holds. When it is what is seen without

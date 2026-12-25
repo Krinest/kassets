@@ -50,6 +50,8 @@ pub(crate) struct Listing {
     pub too_many: bool,
     /// The folder, or an entry of it, could not be read.
     unread: bool,
+    /// What [`Folder::nearest_with_a_model`] answered.
+    nearest_with_a_model: OnceLock<Option<Arc<Path>>>,
 }
 
 /// What is under a folder.
@@ -225,6 +227,29 @@ impl Folder {
             })
         });
         index.clone()
+    }
+
+    /// The nearest folder that holds a model, from this one of the opened folder up to its root. It
+    /// is looked for once, as the listings are: many models look at the same pictures. A search that
+    /// saw a file has listed all the folders above it, so its limits change nothing here.
+    pub(crate) fn nearest_with_a_model(&self, folder: &Path) -> Option<Arc<Path>> {
+        let listing = self.list(folder);
+        let find = || {
+            if self.holds_a_model(&listing) {
+                return Some(Arc::from(folder));
+            }
+            let above = folder.parent().filter(|it| it.starts_with(&self.root))?;
+            self.nearest_with_a_model(above)
+        };
+        listing.nearest_with_a_model.get_or_init(find).clone()
+    }
+
+    /// Whether one of its files would be given by [`Self::models_and_scripts`].
+    fn holds_a_model(&self, listing: &Listing) -> bool {
+        let mut models = listing.files.iter().filter(|file| is_model(file));
+        // The scripts last: each has to be read.
+        models.any(|file| !self.leaves_out(file))
+            || (listing.files.iter()).any(|file| scripts::gives_model(self, file))
     }
 
     /// Every model under the folder. A linked folder is not followed, a hidden one is not entered,

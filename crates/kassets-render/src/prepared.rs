@@ -9,10 +9,11 @@ use std::time::SystemTime;
 
 use kassets_core::coordinates::Coordinates;
 use kassets_core::folder::FolderError;
-use kassets_core::glam::{Mat2, Mat3, Mat4, Vec2, Vec3};
+use kassets_core::glam::{Mat2, Mat3, Mat4, Vec2, Vec3, Vec4};
 use kassets_core::model::{
     Bounds, Channel, Map, Material, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
+use kassets_core::same::{self, Object, Same};
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, tangents};
 
 use crate::PieceKey;
@@ -49,6 +50,8 @@ pub struct Prepared {
     pub(crate) shapes: Arc<Vec<Shape>>,
     /// Of each part.
     pub(crate) places: Arc<Vec<[f32; PLACE_FLOATS]>>,
+    /// The part that holds each part.
+    parents: Vec<Option<usize>>,
     pub(crate) pieces: Vec<Piece>,
     pub(crate) materials: Vec<Look>,
     /// Shared with the models made from the same files, and on the card too.
@@ -57,6 +60,7 @@ pub struct Prepared {
     pub bounds: Option<Bounds>,
     /// What could not be shown as the model says.
     pub findings: Vec<Finding>,
+    same: OnceLock<Arc<Same>>,
 }
 
 /// How far the pictures of a model are read.
@@ -374,11 +378,13 @@ impl Prepared {
             id: next(),
             shapes: Arc::new(shapes),
             places: Arc::new(places),
+            parents: model.parts.iter().map(|part| part.parent).collect(),
             pieces,
             materials: looks,
             pictures,
             bounds: model.bounds(),
             findings,
+            same: OnceLock::new(),
         }
     }
 
@@ -412,11 +418,41 @@ impl Prepared {
             pieces: vec![Piece::new(key, 0, 0, &shape, world)],
             shapes: Arc::new(vec![shape]),
             places: Arc::new(vec![place(&part)]),
+            parents: vec![None],
             materials: vec![look(material, &known, &mut Vec::new())],
             pictures: usual_pictures(),
             bounds: Some(bounds),
             findings: Vec::new(),
+            same: OnceLock::new(),
         }
+    }
+
+    /// Which parts are the same, by their indices. The first call may take seconds on a large model:
+    /// away from the window. The next ones have its answer.
+    pub fn same(&self) -> Arc<Same> {
+        let same = self.same.get_or_init(|| {
+            let parts = self.parents.iter().zip(self.places.iter());
+            let object = |(parent, place): (&Option<usize>, &[f32; PLACE_FLOATS])| {
+                let row = |row: usize| Vec4::from_slice(&place[row * 4..]);
+                Object {
+                    parent: *parent,
+                    world: Mat4::from_cols(row(0), row(1), row(2), Vec4::W).transpose(),
+                    shows: Vec::new(),
+                }
+            };
+            let mut objects: Vec<Object> = parts.map(object).collect();
+            for piece in &self.pieces {
+                let shows = &mut objects[piece.key.part].shows;
+                shows.push((piece.shape, piece.key.material));
+            }
+            Arc::new(Same::of(&objects, &self.shapes))
+        });
+        same.clone()
+    }
+
+    /// The same, when it was asked for already.
+    pub fn known_same(&self) -> Option<Arc<Same>> {
+        self.same.get().cloned()
     }
 }
 
@@ -466,6 +502,20 @@ fn around(shape: &Shape) -> [Vec3; 2] {
         high = high.max(position);
     }
     [low, high]
+}
+
+impl same::Shape for Shape {
+    fn triangles(&self) -> &[[u32; 3]] {
+        &self.triangles
+    }
+
+    fn place(&self, vertex: u32) -> Vec3 {
+        Vec3::from_slice(&self.vertices[vertex as usize])
+    }
+
+    fn normal(&self, vertex: u32) -> Vec3 {
+        Vec3::from_slice(&self.vertices[vertex as usize][3..])
+    }
 }
 
 impl Shape {

@@ -19,7 +19,7 @@
 mod geometry;
 mod material;
 mod text;
-mod write;
+pub(crate) mod write;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -33,6 +33,7 @@ use ufbx::{
     SpaceConversion, WarningType,
 };
 
+pub(crate) use self::write::document;
 pub use self::write::write;
 use crate::Limits;
 use crate::folder::Folder;

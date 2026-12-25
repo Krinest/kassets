@@ -15,6 +15,7 @@ pub mod glb;
 mod gltf;
 mod kept;
 mod lfs;
+pub mod looks;
 pub mod masks;
 mod memory;
 pub mod model;
@@ -23,6 +24,7 @@ pub mod project;
 pub mod report;
 mod rewrite;
 mod roles;
+pub mod same;
 pub mod scripts;
 pub mod search;
 pub mod settings;
@@ -68,7 +70,8 @@ pub fn is_model(path: &Path) -> bool {
     is_fbx(path) || is_gltf(path)
 }
 
-fn is_fbx(path: &Path) -> bool {
+/// Whether a file is an FBX, judged on its name alone.
+pub fn is_fbx(path: &Path) -> bool {
     has_extension(path, "fbx")
 }
 

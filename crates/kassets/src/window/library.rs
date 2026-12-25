@@ -1,26 +1,35 @@
 //! The opened folder: its models in a column at the left, and the chosen one beside it. Then the
 //! models that were opened from it, each alone in its tab.
 
+mod acting;
 mod again;
 pub mod back;
+mod closing;
 mod column;
 mod exports;
 mod filing;
 mod finding;
 mod following;
+mod guests;
 mod inscribing;
 mod kept;
 mod line;
 mod listing;
+mod looks;
 mod scripts;
 mod setting;
 mod shelf;
+mod shots;
+mod starting;
 #[cfg(test)]
 mod tests;
 mod unsaved;
 mod variants;
+mod views;
+mod waiting;
 mod written;
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -50,15 +59,21 @@ use kassets_render::{Loaded, Loader, Unread};
 
 use self::again::Again;
 use self::back::{Back, Keeper};
+use self::closing::Closing;
 use self::column::{Column, HEAD};
 use self::exports::Exporting;
 use self::filing::Filing;
 use self::finding::{Find, Finding};
 use self::following::Following;
+use self::guests::Guests;
 use self::kept::Kept;
 use self::listing::List;
+use self::looks::Styling;
 use self::setting::Making;
+use self::starting::Starting;
 use self::variants::{Listing, Varying};
+use self::views::Viewing;
+use self::waiting::Waiting;
 use super::choice::How;
 use super::item::ROW;
 use super::pictures::Pictures;
@@ -67,8 +82,8 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, Save, StopRun, TakeBack, Trouble,
-    WriteSettings,
+    AboutLook, Ask, Keep, Left, ModelView, NeedsRoom, OnView, Retry, RunScripts, Save, StopRun,
+    TakeBack, Trouble, WriteSettings,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -84,7 +99,8 @@ actions!(
         UndoChange,
         RedoChange,
         KeepChanges,
-        KeepAsNew
+        KeepAsNew,
+        NewScript
     ]
 );
 
@@ -119,12 +135,24 @@ pub struct Library {
     filing: Filing,
     /// What is tried on the models, for the disk and for the tabs.
     kept: Kept,
+    /// The question of a tab that is closed.
+    closing: Closing,
     /// How the model of a script is made.
     making: Making,
     /// The variants of the models, and what can be taken back.
     varying: Varying,
+    /// The looks of the parts.
+    styling: Styling,
+    /// The views of the project.
+    viewing: Viewing,
+    /// What the model is compared with.
+    guests: Guests,
     /// The files made from the script that is looked at.
     exporting: Exporting,
+    /// The script that is about to be started.
+    starting: Starting,
+    /// The texts whose script is gone.
+    waiting: Waiting,
     /// The categories, at the left of the list.
     column: Column,
     toasts: Entity<ToastStack>,
@@ -143,12 +171,15 @@ pub struct Library {
     _trouble: Subscription,
     _left: Subscription,
     _keep: Subscription,
+    _looks: Subscription,
+    _views: Subscription,
     _save: Subscription,
     _write: Subscription,
     _take_back: Subscription,
     _run: Subscription,
     _stop: Subscription,
     _room: Subscription,
+    _guests: Subscription,
     _active: Subscription,
     _changed: Subscription,
     _sized: Subscription,
@@ -180,8 +211,8 @@ enum News {
     /// The folder, and how it was left.
     Opened(Folder, Option<Box<FolderState>>),
     Refused(io::Error),
-    /// The texts that are not saved.
-    Typed(Typed),
+    /// The texts that are not saved, and the scripts of them that are gone.
+    Typed(Typed, BTreeSet<PathBuf>),
     /// The models something is tried on.
     Tried(Listed),
     /// Their variants.
@@ -195,11 +226,12 @@ enum News {
     },
 }
 
-/// Ctrl O, Ctrl F, Ctrl E, Ctrl S, Ctrl Z, what does again and the keys of the tabs, wherever the
-/// keyboard is.
+/// Ctrl O, Ctrl N, Ctrl F, Ctrl E, Ctrl S, Ctrl Z, what does again and the keys of the tabs, wherever
+/// the keyboard is.
 pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-o", OpenFolder, None),
+        KeyBinding::new("ctrl-n", NewScript, None),
         KeyBinding::new("ctrl-f", Find, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-pagedown", NextTab, None),
@@ -226,7 +258,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             let _ = window.update(cx, |_, window, cx| {
                 let _ = library.update(cx, |library, cx| {
                     // What is asked comes first.
-                    if !library.kept.is_asked() {
+                    if !library.closing.is_asked() && !library.waiting.is_open() {
                         act(library, window, cx);
                     }
                 });
@@ -236,9 +268,19 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
     let [open, find, undo] = [act.clone(), act.clone(), act.clone()];
     let [redo, turn] = [act.clone(), act.clone()];
     let [next, previous] = [act.clone(), act.clone()];
-    let [keep, keep_as_new] = [act.clone(), act.clone()];
+    let [keep, keep_as_new, start] = [act.clone(), act.clone(), act.clone()];
     cx.on_action(move |_: &OpenFolder, cx| {
         open(|library, _, cx| library.choose_folder(cx), cx);
+    });
+    cx.on_action(move |_: &NewScript, cx| {
+        start(
+            |library, window, cx| {
+                if !library.is_writing(window, cx) {
+                    library.ask_for_a_name(window, cx);
+                }
+            },
+            cx,
+        );
     });
     cx.on_action(move |_: &Find, cx| find(Library::find, cx));
     cx.on_action(move |_: &TurnSide, cx| turn(Library::turn_side, cx));
@@ -247,7 +289,10 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
                 // A change of a model that is in reach comes before the rest.
-                if !library.is_writing(window, cx) && !library.travel(Way::Undo, cx) {
+                // Unless a variant, a view or a look was changed since.
+                if !library.is_writing(window, cx)
+                    && (library.varying.is_last() || !library.travel(Way::Undo, cx))
+                {
                     library.undo(cx);
                 }
             },
@@ -328,6 +373,12 @@ impl Library {
             this.tabs.keep(left.tab, &left.pose);
         });
         let keep = cx.subscribe(&view, |this, _, asked: &Keep, cx| this.keep(asked, cx));
+        let looks = cx.subscribe(&view, |this, _, asked: &AboutLook, cx| {
+            this.look_asked(asked, cx);
+        });
+        let views = cx.subscribe(&view, |this, _, asked: &OnView, cx| {
+            this.view_asked(asked, cx);
+        });
         let save = cx.subscribe(&view, |this, _, asked: &Save, cx| {
             this.save_script(asked, cx);
         });
@@ -345,6 +396,9 @@ impl Library {
         let room = cx.subscribe_in(&view, window, |this, _, _: &NeedsRoom, window, cx| {
             this.open_chosen(window, cx);
         });
+        let guests = cx.subscribe(&view, |this, _, asked: &Ask, cx| {
+            this.guest_asked(asked, cx);
+        });
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.came_back(cx);
@@ -353,6 +407,7 @@ impl Library {
         let changed = cx.observe(&view, |this, _, cx| {
             this.stir(cx);
             this.keep_trials(cx);
+            this.follow_worn(cx);
             this.keep_texts(cx);
             this.follow_settings(cx);
         });
@@ -379,9 +434,15 @@ impl Library {
             finding: Finding::new(window, cx),
             filing: Filing::default(),
             kept: Kept::default(),
+            closing: Closing::default(),
             making: Making::default(),
             varying: Varying::default(),
+            styling: Styling::default(),
+            viewing: Viewing::default(),
+            guests: Guests::default(),
             exporting: Exporting::new(window, cx),
+            starting: Starting::new(window, cx),
+            waiting: Waiting::new(cx),
             column: Column::new(cx),
             toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
@@ -395,12 +456,15 @@ impl Library {
             _trouble: trouble,
             _left: left,
             _keep: keep,
+            _looks: looks,
+            _views: views,
             _save: save,
             _write: write,
             _take_back: take_back,
             _run: run,
             _stop: stop,
             _room: room,
+            _guests: guests,
             _active: active,
             _changed: changed,
             _sized: sized,
@@ -441,10 +505,11 @@ impl Library {
                 return;
             }
             // Before any script runs: it runs with them.
-            if let Some(texts) = &texts
-                && say.send(News::Typed(texts.list(&folder))).await.is_err()
-            {
-                return;
+            if let Some(texts) = &texts {
+                let (listed, gone) = texts.list(&folder);
+                if say.send(News::Typed(listed, gone)).await.is_err() {
+                    return;
+                }
             }
             if let Some(disk) = &disk
                 && say.send(News::Tried(disk.list(&folder))).await.is_err()
@@ -508,8 +573,16 @@ impl Library {
         self.filing.leave();
         self.kept.leave();
         self.making.leave();
+        for picture in self.closing.leave() {
+            self.varying.gone(Some(picture));
+        }
         self.varying.leave();
+        self.styling = Styling::default();
+        self.viewing = Viewing::default();
+        self.guests.leave();
         self.exporting.leave();
+        self.starting.leave();
+        self.leave_waiting(cx);
         self.column.leave();
         self.back.leave();
         self.list.back_to_the_top();
@@ -548,8 +621,9 @@ impl Library {
         let mut found = Vec::new();
         let mut before = None;
         let mut tried = Listed::default();
-        let mut typed = Typed::default();
+        let mut typed = (Typed::default(), BTreeSet::new());
         let mut varied = None;
+        let mut is_opened = false;
         for news in news {
             match news {
                 News::Opened(folder, kept) => {
@@ -560,8 +634,9 @@ impl Library {
                     self.view.update(cx, |view, _| view.open_folder(&folder));
                     self.again.follow(&folder);
                     open.folder = Some(folder);
+                    is_opened = true;
                 }
-                News::Typed(listed) => typed = listed,
+                News::Typed(listed, gone) => typed = (listed, gone),
                 News::Tried(listed) => tried = listed,
                 News::Varied(listing) => varied = Some(listing),
                 News::Filed(filed) => {
@@ -584,6 +659,10 @@ impl Library {
                     self.is_cut |= is_cut;
                 }
             }
+        }
+        if is_opened {
+            self.looks_again(cx);
+            self.views_again(cx);
         }
         self.texts_listed(typed, cx);
         self.trials_listed(tried);
@@ -630,6 +709,8 @@ impl Library {
         self.sort_shapes(cx);
         self.read_categories(cx);
         self.catch_up(cx);
+        // The folder may be another one than when it was typed.
+        self.name_typed(cx);
         cx.notify();
     }
 
@@ -650,6 +731,10 @@ impl Library {
         if !self.tabs.is_library() {
             return;
         }
+        if self.wear_chosen(cx) {
+            // Its model is there already.
+            return cx.notify();
+        }
         self.view.update(cx, |view, _| view.expect_another());
         self.let_go(cx);
         self.ask(cx);
@@ -665,6 +750,10 @@ impl Library {
         let Some(row) = self.wanted().filter(|_| self.folder().is_some()) else {
             return;
         };
+        let row = row.clone();
+        // A variant of the list is one of its model.
+        let model = self.rows.find(&row.place.path).cloned();
+        self.guests.look_at(model.as_ref().unwrap_or(&row));
         let (path, name) = (row.place.path.clone(), row.name.clone());
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
@@ -740,7 +829,12 @@ impl Library {
         self.view.update(cx, |view, _| view.turn_to(id, pose));
         if self.tabs.is_library() {
             self.list.come_back();
+            self.follow_worn(cx);
+            if self.rows.chosen() != self.varying.on.as_ref() {
+                self.wear_chosen(cx);
+            }
         }
+        self.varying.naming = None;
         self.ask(cx);
         self.give_keys(window, cx);
         cx.notify();
@@ -909,7 +1003,7 @@ impl Library {
     }
 
     /// The page that takes the whole window when there is no list to show.
-    fn blank(&self, cx: &mut Context<Self>) -> Option<EmptyState> {
+    fn blank(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let open = |id: &'static str, label: &'static str, first: bool, cx: &mut Context<Self>| {
             let button = match first {
                 true => Button::primary(id, label),
@@ -922,23 +1016,13 @@ impl Library {
             let said = self.notice.map(SharedString::from).or(or);
             page.when_some(said, EmptyState::line)
         };
-        Some(match &self.page {
+        let page = match &self.page {
             Page::NoFolder => {
                 let page = EmptyState::new("no-folder", Icon::Folder, "No folder opened");
-                notice(page, None).action(open("open-first", "Open folder", true, cx))
+                let page = notice(page, None);
+                page.action(open("open-first", "Open folder", true, cx))
             }
-            Page::Open(open_folder) if open_folder.is_whole && self.rows.total() == 0 => {
-                let page = EmptyState::new("no-model", Icon::Folder, "No model in this folder");
-                let expected = self.missing();
-                let expected = expected
-                    .unwrap_or("Kassets opens FBX, GLB and glTF files, and scripts.".into());
-                notice(page.line(text(&open_folder.path)), Some(expected)).action(open(
-                    "open-another",
-                    "Open another folder",
-                    false,
-                    cx,
-                ))
-            }
+            Page::Open(_) if self.is_bare() => return Some(self.first_script()),
             Page::Open(_) => return None,
             Page::Refused(path, error) => {
                 let (title, why, again) = match error.kind() {
@@ -961,7 +1045,13 @@ impl Library {
                     })
                     .action(open("open-another", "Open another folder", false, cx))
             }
-        })
+        };
+        Some(page.into_any_element())
+    }
+
+    /// Whether every model of the folder is known, and there is none.
+    fn is_bare(&self) -> bool {
+        matches!(&self.page, Page::Open(open) if open.is_whole) && self.rows.total() == 0
     }
 
     /// The models, under the search. `width` is its own from the start, also while it comes or its
@@ -976,6 +1066,7 @@ impl Library {
             .h(px(HEAD))
             .px(px(8.0))
             .child(div().flex_1().min_w_0().child(self.find_line()))
+            .child(self.start_button())
             .children(self.turn_button(cx));
         let nothing = self.nothing_found(cx);
         let list = if self.rows.total() == 0 {
@@ -1034,6 +1125,7 @@ impl Library {
                     .children(nothing),
             )
             .child(presence("foot-shown", is_said, foot))
+            .child(div().absolute().children(self.varying.menu.clone()))
     }
 
     /// The categories, the list and the picture, and the line between these two that is dragged.
@@ -1049,6 +1141,7 @@ impl Library {
         let left = if is_library { room - width } else { whole };
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
+        self.offer_guests(cx);
         let column = (is_library || share > 0.0).then(|| self.models_pane(width, cx));
         if column.is_none()
             && let Some(pictures) = &mut self.pictures
@@ -1190,6 +1283,7 @@ impl Render for Library {
             return whole
                 .child(blank)
                 .child(self.toasts.clone())
+                .child(self.waiting_texts(window, cx))
                 .into_any_element();
         }
         let whole = whole
@@ -1206,6 +1300,7 @@ impl Render for Library {
             .child(self.toasts.clone());
         // Beside the rest: its keys are not for the list nor for the picture.
         let all = div().size_full().child(whole).child(self.leaving(cx));
+        let all = all.child(self.waiting_texts(window, cx));
         all.into_any_element()
     }
 }

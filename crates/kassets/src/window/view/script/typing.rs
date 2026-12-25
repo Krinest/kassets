@@ -20,7 +20,7 @@ use kassets_core::typed::{Typed, shown as as_shown, written};
 use kassets_core::unsaved::{self, number_of};
 
 use super::super::ModelView;
-use super::name_of;
+use super::{NOT_FOUND, name_of};
 
 /// The model follows what is typed this long after the last key.
 const REST: Duration = Duration::from_millis(250);
@@ -362,6 +362,22 @@ impl ModelView {
         cx.notify();
     }
 
+    /// The text of a script that is gone is to be saved again, as it was typed.
+    pub fn waits_again(&mut self, script: &Path, draft: &Draft, cx: &mut Context<Self>) {
+        self.take_draft(script, cx);
+        if let Some(sheet) = self.scripting.sheets.get_mut(script) {
+            sheet.disk = Err(NOT_FOUND.into());
+        }
+        let typing = &mut self.scripting.typing;
+        let draft = Draft {
+            is_disputed: false,
+            ..typing.draft(script).unwrap_or(draft).clone()
+        };
+        typing.put(script, Some(draft));
+        self.scripting.read_again();
+        cx.notify();
+    }
+
     fn is_on_disk(&mut self, script: &Path, text: &Arc<str>, cx: &mut Context<Self>) {
         let Some(sheet) = self.scripting.sheets.get_mut(script) else {
             return;
@@ -399,6 +415,29 @@ impl ModelView {
             });
             sheet.number = None;
         }
+        cx.notify();
+    }
+
+    /// A text that was given up is to be saved again, as it was typed.
+    pub fn type_again(
+        &mut self,
+        script: &Path,
+        draft: Draft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let scripting = &mut self.scripting;
+        if let Some(sheet) = scripting.sheets.get_mut(script) {
+            if let Some(editor) = &sheet.editor {
+                let text = as_shown(&draft.text).into_owned();
+                editor.update(cx, |editor, cx| editor.set_text(text, window, cx));
+            }
+            sheet.number = None;
+        }
+        scripting.typing.put(script, Some(draft));
+        // Its file may be another one since.
+        scripting.read_again();
+        self.judge_draft(script);
         cx.notify();
     }
 

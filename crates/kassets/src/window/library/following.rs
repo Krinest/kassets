@@ -199,6 +199,10 @@ impl Library {
         {
             let changed: Vec<PathBuf> = changes.changed.iter().cloned().collect();
             pictures.look_again(&changed);
+            // A texture, or a script that others use, may be of any of them.
+            let is_any = !changed.iter().all(|path| is_model(path));
+            let shots = &mut self.varying.shots;
+            shots.draw_again(|model| is_any || changes.changed.contains(model));
         }
         let due = &mut self.following.due;
         let moved = changes.added.iter().chain(&changes.removed);
@@ -375,7 +379,7 @@ impl Library {
     }
 
     /// These models came, or came back.
-    fn welcome(&mut self, mut came: Vec<Row>, cx: &mut Context<Self>) {
+    pub(super) fn welcome(&mut self, mut came: Vec<Row>, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         let is_few = came.len() <= FEW;
         for row in &mut came {
@@ -480,7 +484,7 @@ impl Library {
         cx.notify();
     }
 
-    fn take_away(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+    pub(super) fn take_away(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         let before = self.rows.chosen().cloned();
         self.rows.remove(paths);
         self.greet(cx);

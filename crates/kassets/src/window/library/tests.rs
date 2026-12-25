@@ -3,6 +3,8 @@
 
 mod again;
 mod back;
+mod both_sides;
+mod closing;
 mod column;
 mod exports;
 mod favourites;
@@ -10,18 +12,24 @@ mod filed;
 mod folder;
 mod following;
 mod grid;
+mod guests;
 mod history;
 mod inscribing;
 mod keeping;
 mod kept;
 mod line;
 mod lines;
+mod looks;
 mod panel;
 mod script_side;
 mod scripts;
 mod settings;
 mod settings_kept;
+mod starting;
 mod typing;
+mod variants;
+mod views;
+mod waiting;
 mod wrong;
 
 use std::collections::{BTreeMap, HashMap};

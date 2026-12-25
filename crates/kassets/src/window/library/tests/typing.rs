@@ -25,7 +25,7 @@ pub(super) fn typing(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
 }
 
 /// What is written of the texts in the state folder.
-fn kept_texts(state: &Path) -> Vec<PathBuf> {
+pub(super) fn kept_texts(state: &Path) -> Vec<PathBuf> {
     let entries = fs::read_dir(state.with_file_name("texts"));
     let entries = entries.into_iter().flatten();
     let paths = entries.map(|entry| entry.unwrap().path());
@@ -34,7 +34,7 @@ fn kept_texts(state: &Path) -> Vec<PathBuf> {
 
 impl Bench {
     /// Another window on a folder, whose state is the one of `home`.
-    fn starts_scripts(home: TempDir, folder: &Path, cx: &mut TestAppContext) -> Self {
+    pub(super) fn starts_scripts(home: TempDir, folder: &Path, cx: &mut TestAppContext) -> Self {
         let trust = Trust::of(
             Some(home.path().join("state").as_os_str()),
             Some(home.path().as_os_str()),
@@ -91,11 +91,11 @@ impl Bench {
     }
 
     fn is_asked_to_leave(&self) -> bool {
-        self.read(|library| library.kept.is_asked())
+        self.read(|library| library.closing.is_asked())
     }
 
     /// Nothing is awaited of the scripts any more.
-    fn is_done(&mut self) {
+    pub(super) fn is_done(&mut self) {
         self.wait("the last run", |bench| {
             bench.read(|library| !library.is_awaiting() && !library.loader.is_awaited())
         });
@@ -302,11 +302,10 @@ fn a_closed_tab_asks_and_shows_the_lines(cx: &mut TestAppContext) {
     bench.types("3");
     // Something is tried on it too: there is one question.
     bench.tries("stool/foot", 0.5);
-    let tried = bench.tried();
     bench.press("ctrl-w");
     assert!(bench.is_asked_to_leave());
-    assert!(bench.sees("leave-lines-0") && !bench.sees("leave-picture-tried"));
-    let lost = bench.read(|library| library.kept.lost_lines());
+    assert!(bench.sees("leave-lines-0") && bench.sees("leave-picture-as-opened"));
+    let lost = bench.read(|library| library.closing.lost_lines());
     assert_eq!(lost, ["-local wide = 1", "+local wide = 3"]);
 
     // Cancel: nothing moved.
@@ -314,13 +313,13 @@ fn a_closed_tab_asks_and_shows_the_lines(cx: &mut TestAppContext) {
     assert!(!bench.is_asked_to_leave() && bench.is_unsaved(&file));
     assert_eq!(bench.tabs().1, 1);
 
-    // Do not save: the text is the one of the file, and the trial stays with its model.
+    // Thrown away: the text is the one of the file, and the model is as it is written.
     bench.press("ctrl-w");
     bench.click("leave-danger");
     bench.is_done();
     assert!(bench.tabs().0.is_empty() && !bench.is_asked_to_leave());
     assert_eq!(fs::read_to_string(&file).unwrap(), first);
-    assert_eq!(bench.tried(), tried);
+    assert!(bench.tried().is_empty());
     assert!(kept_texts(&state_in(&bench.home)).is_empty());
     bench.wait_for_width(1.0);
 
@@ -329,9 +328,12 @@ fn a_closed_tab_asks_and_shows_the_lines(cx: &mut TestAppContext) {
     bench.types_at(1, "2");
     bench.press("ctrl-w");
     assert!(bench.is_asked_to_leave());
+    assert_eq!(bench.label("leave-action"), "Save");
+    assert!(!bench.sees("leave-picture-as-opened"));
     bench.click("leave-action");
     bench.is_done();
-    assert!(bench.tabs().0.is_empty());
+    assert!(!bench.is_asked_to_leave());
+    assert!(bench.tabs().0.is_empty(), "{:?}", bench.toasts());
     assert_eq!(fs::read_to_string(&file).unwrap(), wide("2"));
 
     // What cannot be saved keeps its tab.
@@ -355,7 +357,7 @@ fn many_lost_lines_are_counted(cx: &mut TestAppContext) {
     bench.cx.update(|window, cx| window.input(&lines, cx));
     bench.settle();
     bench.press("ctrl-w");
-    let lost = bench.read(|library| library.kept.lost_lines());
+    let lost = bench.read(|library| library.closing.lost_lines());
     assert_eq!((lost.len(), &*lost[8]), (9, "and 12 more"));
 }
 

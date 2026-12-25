@@ -5,6 +5,7 @@
 | | Mouse | Keys |
 |---|---|---|
 | Open a folder | The name of the folder | Ctrl O |
+| [Start a script](#starting-a-script) | `New script`, the sheet with a plus beside the search | Ctrl N, also from the tab of a model |
 | Another model | Click | ↑ ↓, Page Up, Page Down, Home, End |
 | The one beside, in the grid | Click | ← → |
 | Several: all those on the way | Shift and click | Shift and the same keys |
@@ -83,13 +84,35 @@ what the other did, but each only sees it once it opens the folder again. A favo
 not in the folder, or is now the export of a script, is neither shown nor counted, and is one again when
 the model is back.
 
+## The variants in the library
+
+| | Mouse | Keys |
+|---|---|---|
+| All the variants | `Variants`, over the categories | In the column: ↑ ↓ |
+| Wear one | Click on it | ↑ ↓ |
+| Open its model in a tab, with it | Two clicks | Enter |
+| Those of a model | The count on it, which opens the list over the picture | |
+| Rename, duplicate or delete one | Right click | F2, Ctrl D, Delete; the Menu key |
+
+`Variants` is only there when there is one. They are together by model, in a list or in a grid, each
+with its picture: the one of its model with what the variant keeps, and with its own settings when a
+script makes it. What is tried on it is not in that picture, and gives it the dot. The one that is
+chosen is worn by its model, in the picture beside; when another one is worn from the list over the
+picture, that one is chosen.
+
+Among the models they are not unfolded. A model that has some says how many. The star and the category
+of a variant are those of its model.
+
+What is done to them is told in [Renaming, duplicating and deleting](#renaming-duplicating-and-deleting).
+
 ## The list and the grid
 
 Each model has a small picture, in a row while the list is narrow, in a tile once it is 400 px wide.
 The line between the list and the picture goes from the one to the other, and so does G; each keeps
 the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
-level go to the next line.
+level go to the next line. Before that, the button of the eye level shows an eye
+instead of the name of a view.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -123,6 +146,9 @@ Only what is in sight is built, and 64 pictures more at most stay on the card.
 The list follows what is typed, as `ka search` does and in the same order: the best first, and the
 letters found stand out in the names. The search goes on while the folder is read, and only another
 folder empties it.
+
+A variant is found by its name, after the models: one word at least is in its own, the others may be in
+the one of its model, which is then said under it.
 
 What is typed chooses nothing: the picture stays, even of a model that is no longer in the list. When
 nothing is found, each word is offered alone, with how many models it finds.
@@ -193,6 +219,23 @@ pictures.
 - A script that does not call `ka.model` any more leaves the list once another model is looked at and it is
   saved again, or the folder opened again.
 
+### Starting a script
+
+A model starts as a script. `New script` asks for its name under the button, and writes the file that [`ka
+new`](cli.md) writes: a stool, with three settings. A folder without a model offers it first, in the middle of the
+window.
+
+- **What is under the name is where the file goes.** A name goes in the folder of the category that is looked at,
+  when all its models are in the same one, else at the root of the opened folder. A path, `furniture/chair`, is from
+  that root: its folder has to be there. `.luau` is added.
+- What cannot be is said as it is typed: a file that is there already, a name that is hidden, a folder that is not
+  there. Nothing is ever written over, and a link leads nowhere out of the opened folder.
+- `Create`, or Enter, writes it. The script is chosen in the list, and its text is beside it with the keyboard. The
+  words of the search go, and so does the category when the script is not in it. Where a project is not trusted, the
+  text can be read, and it does not run before a yes.
+- **`Undo`, in the message, takes the file away as long as it is as it was written**, and Ctrl Z does the same out of
+  the text. Once something else is in it, it stays. What is typed in it and not saved comes first.
+
 ### Its settings
 
 They are over the list of the parts, in [the panel](#the-panel), each with the control that its limits allow:
@@ -215,8 +258,8 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 - The arrow at the end of a line gives the setting back as written, and so does Delete on that line. `As
   written`, in the menu of the title, does it for all of them in one step. The title says how many are changed.
 - **`Write them in the script`**, in the same menu, makes them the values of the script, [in its
-  text](#writing-it), which is shown where it changed and is still to be saved. They are tried no more, and the model
-  is the same. A value that is [not written as such](scripts.md#settings-written-in-the-text) stays tried, and is said
+  text](#writing-it), which is shown where it changed, in the middle, and is still to be saved. They are tried no
+  more, and the model is the same: the settings that leave keep the values they had. A value that is [not written as such](scripts.md#settings-written-in-the-text) stays tried, and is said
   by its name. One undo of the text takes all of them back; `Undo`, in the message, also tries them again. The
   settings of a variant stay in it.
 - **A setting that did nothing is grey**, and still works: the height of armrests that are not there. Pointing
@@ -317,13 +360,32 @@ wrote the file since. A file that cannot be written is said, and the text stays.
 `Take it`, which one undo of the text takes back, and `Keep mine`, which is then still to be saved. The file is
 read again just before each save, so this is asked too when nobody told the window.
 
-**Closing the tab of the model asks**, with the lines that would be lost: `Save`, `Do not save` or `Cancel`. When
-something is tried on the model too, there is no second question: the trial stays with it. A script that cannot be
-saved keeps the tab open. A text belongs to the model it was typed beside.
+**Closing the tab of the model asks**, with the lines that would be lost: `Save`, `Leave it`, `Do not save` or
+`Cancel`. When something is tried on the model too, it is [one question for both](#closing-a-tab): `Save and keep`,
+`Leave it` or `Throw away`. A script that cannot be saved keeps the tab open. A text belongs to the model it was
+typed beside.
 
 **Closing the window asks nothing.** A text is written [in the state folder of the
 user](scripts.md#a-text-that-is-not-saved) a moment after the last key, and is there again at the next start, after
 a crash too.
+
+#### A text without its script
+
+A script that was taken away, or renamed by another tool, may leave a text that is not saved. When a folder is opened,
+one message says how many scripts are not there any more, and `See it` shows their texts over the window, whole and
+only to be read. Several are a list at the left. The message stays until it is answered, and comes again the next time
+the folder is opened.
+
+| | What it does |
+|---|---|
+| `Save` | The file is made again at its place, with the folders that are missing |
+| `Do not save` | The text is given up |
+| Escape, or a click beside | Nothing: the texts go on waiting |
+
+**Both have their `Undo`**, in the message: the file goes away again as long as it is as it was written, and the text
+waits. **Nothing is ever written over**, nor through a link, nor out of the project. When the script came back
+meanwhile it is left as it is, and its text waits in the tab of the model, where [it is asked](#writing-it) which one
+stays. `Save` beside a model whose script has just gone makes it again too.
 
 #### Where it is wrong
 
@@ -354,7 +416,8 @@ closes.
 - One that nobody can tell is there with its reason and has no button: its file was changed by something else,
   is gone, or what it was made from is gone. It is not in the number.
 - **What the next one is made of**: the variant that is worn, `Fine` or `Light`, the name of the file and
-  its folder, beside the script until another one is chosen. A name without an end is given `.glb`. The folder is one of the
+  its folder, beside the script until another one is chosen. A name without an end is given `.glb`; one that ends with `.fbx`
+  makes an FBX, its pictures beside it. The folder is one of the
   project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
   name may be a path from there.
 - **What the file will not hold** of what is seen is said beside the button, before.
@@ -439,7 +502,8 @@ one shown before it. The keyboard goes with it, to the list or to the picture, a
 of the tabs when it is there.
 
 A model gets a tab by its first change too, and its tab then has a dot: see
-[what is tried is not lost](#what-is-tried-is-not-lost).
+[what is tried is not lost](#what-is-tried-is-not-lost). Closing such a tab [asks](#closing-a-tab), and
+`Undo` brings it back at its place.
 
 Each tab keeps its camera, its light, its sizes and its eye level. The three numbers of the eyes are
 of the tab too: they are where its camera is, which nothing done in another tab moves. A new tab
@@ -497,7 +561,9 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Centre: the whole model, from the same side | Double click beside the model | 0 |
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
 | Eye level, or back to where the camera was | The bar | E |
+| The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |
 | Sizes, with something of a known size beside the model | The bar | S |
+| [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 
 A named view is the one of `ka render --view`, for the shape the picture has: it is framed again when
 the window changes size. Once the model is turned, moved or brought closer by hand, no view is chosen
@@ -548,6 +614,7 @@ command line names the object as before.
 | One more, or one less | Ctrl and click | |
 | All those on the way, in the list | Shift and click | Shift and the same keys |
 | Fold or unfold an object | The arrow of its row | ← → |
+| All those that are [the same](same.md) | `×5 the same`, beside its name | A |
 | Nothing chosen | Click beside the model | Escape |
 
 What is chosen has an outline, fainter where something hides it, and its row is in sight in the list.
@@ -563,6 +630,13 @@ it](#changing-a-part).
 Of a model of more than 24 parts, the objects come folded and the list has a search, which looks in
 the names of the objects and of the materials. Escape goes from it to the list. When nothing is
 found, it says `“velvet” is not in chair`.
+
+An object that is there several times says so beside its name: `×5 the same`. The five are then chosen
+as if each was by hand: what is done is done to all in one step, and each keeps its own changes. The
+words over the button say how many of them are mirrored. A material of such an object goes to the same
+material of the others. The objects are compared the first time that a part of a model is chosen, away
+from the window: the count comes once that is done, and moves nothing. A long name is cut for it. What
+is the same, and what is missed: [`same.md`](same.md).
 
 Two parts of the same name are told apart as in [`changes.md`](changes.md): `leg` and `leg#2`. One
 without a name is `#1`.
@@ -605,6 +679,7 @@ Every part of any model has the same controls, under its name:
 | Hide, or show again | The eye beside its name, or the one of its row | H |
 | Show all that is hidden | The count of what is hidden, over the picture | Shift H |
 | All the objects that have its material | `×14`, beside the material | M |
+| Copy [its look](#using-the-look-of-a-part-again), put the one that was copied | Right click on its row | Ctrl C, Ctrl V |
 
 Tab goes from the list to the controls and from one to the next, and Escape back to the list. The
 keys of the picture still work there, but those that a control has a use for, and but in a field:
@@ -682,7 +757,8 @@ found by choosing their part alone.
 ## Choosing a texture
 
 The textures of the opened folder take the place of the list of the parts, by folder, each with its
-picture. `As opened`, the first one, gives back what the model has.
+picture. `As opened`, over them, gives back what the model has. The first ones are
+[the looks that are kept](#using-the-look-of-a-part-again), when there are some, but for a layer.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -711,6 +787,37 @@ not how long it is. See [the length of a pattern](changes.md#the-length-of-a-pat
 The textures are listed in the background, and only the pictures of those in sight are made: see
 [`thumbnails.md`](thumbnails.md#the-pictures-of-the-textures). One that cannot be read has a sign, with
 why in its tooltip. One that is put on the model and cannot be read is said once.
+
+## Using the look of a part again
+
+What a part looks like, its texture, its settings and its layers, goes on another part, of the same model or
+not. [`looks.md`](looks.md) says what a look holds, and what of it stays with its model.
+
+| | Mouse | Keys |
+|---|---|---|
+| Copy the look of a part | Right click on its row, `Copy the look` | Ctrl C |
+| Put it on what is chosen | Right click, `Put the look` | Ctrl V |
+| Keep the look of what is chosen under a name | `Keep this one`, at the top of [the textures](#choosing-a-texture) | Enter on it |
+| Put one that is kept | Click on it, there | Enter |
+| Rename it | Right click, `Rename` | F2 |
+| Delete it | Right click, `Delete` | Tab to the tiles, then Delete |
+
+**It is put like any change**: tried, in one step that Ctrl Z takes back, and [kept](#keeping-it-as-a-variant) when
+that is asked. A kept look is worn while it is pointed at, as a texture is. It takes the place of all that was
+changed on the part, and what is hidden stays so.
+
+**It is a copy.** A look that is changed, renamed or deleted later changes no part that took it.
+
+- The look that is copied is that of the row that was clicked, or of the last one that was chosen; of a group whose
+  pieces differ, that of the first one.
+- It goes through the clipboard of the desktop, so to another window too. Anything else that is there does
+  nothing, and the two keys stay those of the text in a field and in the script.
+- To copy writes nothing in the project. The pictures that are inside a model are
+  [beside the trials](looks.md#the-pictures-that-are-inside-a-model) until the look, or a variant that wears it, is
+  kept. The message says what the look does not hold.
+- The name is asked at the top of the page. That of another look takes its place, which the button says: `Replace`.
+- What is kept, renamed or deleted has its `Undo` in the message, and Ctrl Z as long as nothing was tried since.
+- The looks that something else writes are on the page at once.
 
 ## Taking it back
 
@@ -793,9 +900,58 @@ the categories are undone in the order they were done, once nothing of the trial
 **When it cannot be written**, because the disk is read-only, full or gone, what is tried stays as it
 is, it is said, and the name is not to be typed again.
 
-**What another writes** among the variants is in the list at once. The one that is worn is seen as
-they wrote it, unless something is tried on it: the trial then stays, and `Keep` refuses to write over
-theirs; `As new` keeps it beside.
+### What another writes
+
+By Git or by the command line, it is in the list at once. The variant that is worn is seen as they wrote it,
+when nothing is tried on it.
+
+**When something is tried on it**, a line over the picture says `Blue seat changed on the disk`, and waits. The
+trial goes on meanwhile, and it can be answered later: it is asked again when the variant is worn, and at the next
+start.
+
+| | What it does |
+|---|---|
+| `Take it` | The variant is worn as they wrote it. Ctrl Z gives back what was tried, which `Keep` can then write over theirs |
+| `Keep mine as new`, `As new`, or Ctrl S | Asks for the name of another variant. Theirs stays as it is, and cannot be the name |
+
+- There is no `Keep` until then: nothing is kept over what was not seen. The file is read again just before each
+  `Keep`, so this is asked too when nobody told the window.
+- The dots, and what is `Not kept`, are said from what they wrote.
+- The settings of a script count as the rest.
+- The same change on both sides asks nothing, nor does another name or a comment, nor a variant that says again
+  what it did, as when a branch is left then taken again.
+- Only the variant that is looked at asks. A branch that changes fifty of them says nothing more.
+
+**One that is removed** leaves the list, and what was tried on it is tried on the model, with its steps: what is
+seen does not change. When something else is tried on the model already, it waits in its own file, and takes its
+place the next time the model is looked at with nothing tried on it. One message says it, however many went. A
+variant that cannot be read, as Git leaves one that two people changed, is not removed: what is tried on it stays.
+
+## Renaming, duplicating and deleting
+
+| | Mouse | Keys |
+|---|---|---|
+| Rename | Right click, `Rename` | F2 |
+| Duplicate | Right click, `Duplicate` | Ctrl D |
+| Delete | Right click, `Delete` | Delete |
+| Undo any of them | `Undo`, in the message | Ctrl Z, as long as the folder is open |
+
+They are for a variant [of the library](#the-variants-in-the-library), and for a line of the list over the
+picture: the one that is pointed at, or else the one that is worn. Nothing is asked: all can be undone.
+
+**Its name is typed in its place**, in the row of the library or over the picture. Enter and a click
+elsewhere keep it, Escape gives up. A name that another variant of the model has is refused under the field,
+whatever its case and its accents. The file keeps its own name.
+
+**A copy** is of what is kept, under the next name that is free: `Blue 2` for `Blue`. It is worn, and what was
+tried stays on the first one. Once something is tried on the copy, taking the copy back is refused.
+
+**A variant that is deleted** leaves its model as it was opened, and what was tried on it goes with it. Undone, its
+file is there again to the byte, and it is worn with what was tried on it. The pictures that were copied for it stay in the project.
+
+What something else has changed since is neither renamed nor deleted, and it is said. So it is with undoing,
+and a deletion can then be undone later. The last thing that was done is undone first: a step of a trial made
+since comes before.
 
 ## What is tried is not lost
 
@@ -811,17 +967,6 @@ variant, takes everything back.
 says that something is not kept, and the cross is there again under the pointer or the keyboard. The
 same dot is on the model in the list and in the grid.
 
-**Closing that tab asks**, whichever way it is closed, with a picture of the model as it is now, in the
-shape that its settings give. It counts what is not kept as the foot of the panel does: `1 part, 2
-settings`. The parts of a model that is not the one shown are not counted: it is then `some parts`. When a
-script is not saved either, the question is [about its text](#writing-it).
-
-| | What it does |
-|---|---|
-| `Close and leave it`, or Enter | The tab goes, the trial stays with the model |
-| `Cancel`, or Escape | Nothing |
-| `Throw away` | The trial goes too, for good |
-
 **A file saved by another tool** takes its trial back: each change finds its part by its names. Those
 of a part that is not in the file any more are not lost. They are said over the picture, in a line
 that unfolds on their places and what was changed there, and they come back with the part. A model
@@ -834,6 +979,32 @@ is not understood in the file of a trial is said too.
 **Two windows on one folder** do not cover each other. When the other one has changed the trial of the
 same model, this one says it and writes nothing of it until one of the two is chosen: `Keep this one`
 or `Take the other`. Without an answer, the one on the disk stays.
+
+### Closing a tab
+
+**It asks once for all that is not kept**, whichever way the tab is closed: what is tried on the model and on each
+of its variants, worn or not, each with its picture, in the shape that its settings give, and its name. The lines of
+[the scripts that are not saved](#writing-it) are there too. One trial is counted as the foot of the panel does:
+`1 part, 2 settings`. The parts of a model that is not the one shown are not counted: it is then `some parts`.
+
+| | What it does |
+|---|---|
+| `Keep`, or Enter | Each trial is written in its variant, and the scripts are saved |
+| `Leave it` | Nothing is written: all of it stays with the model, with its dot |
+| `Throw away` | The model and its variants are as they were kept, the scripts as they were saved |
+| `Cancel`, or Escape | The tab stays |
+
+- **What is tried on the model has no name yet**: it is typed under its picture. The name of a variant that is
+  there takes its place, and the button says `Replace`.
+- **A variant that something else wrote meanwhile is not written over.** What is tried on it is kept beside it,
+  under the name that is said: `Blue 2`. What waits for a variant that is gone makes it again.
+- When something cannot be written, the tab stays, with what is not kept.
+
+**`Undo` brings the tab back**, in the message or by `Ctrl Z` as long as nothing else is tried: at its place, seen
+from where it was, with all that was not kept, whatever was answered. It does nothing once something else is tried on
+the model.
+
+Closing the window asks nothing.
 
 ## Eye level
 
@@ -856,6 +1027,30 @@ the top have no meaning there and do nothing. Leaving comes back to where the ca
 What is typed in a field is for that field: the keys of the picture come back once the picture is
 clicked. A number out of its limits is brought back to them: 0.1 to 10 m, 0.3 to 100 m, 10 to 120°.
 
+### A view under a name
+
+The three numbers and the side they are seen from, kept in the project as a [view](views.md). It is of no
+model: it serves them all, a comparison, and `ka render --view`.
+
+| | Mouse | Keys |
+|---|---|---|
+| Keep the eye level | `Keep`, at the end of its numbers, then a name | Enter keeps it, Escape leaves it |
+| Look from a view | The arrow beside the eye level, then its line | Shift E, then ↑ ↓ and Enter |
+| Rename it | Double click on its line, or its menu | F2 in the list |
+| Delete it | Its menu | Delete in the list |
+| Undo any of them | `Undo`, in the message | Ctrl Z, as long as the folder is open |
+
+**The button takes the name of the view that is worn**, as long as its numbers and its side are those of the
+view. Turned around, or with another number, it is the eye level again, and `Keep` is back: nothing is
+written before it is asked for. The first line of the list is the usual eye level, from the side that is seen.
+
+**The name of the view it comes from is proposed**, and `Replace` says that its numbers are the ones that
+change. There are never two views of one name: another one that has it, even written meanwhile by something
+else, refuses it.
+
+**The files are followed.** A view that is changed or removed outside the window leaves the camera where it
+is: its numbers stay, without a name. A turn around a model that is framed, such as `3/4`, is not kept.
+
 ## Sizes
 
 The width, the depth and the height of the model, those of `ka inspect`, on the sides that face the
@@ -868,6 +1063,38 @@ for both to be seen, but not at eye level, where the numbers hold it.
 The figure is made in the background like the model, and comes with it when another one is chosen.
 
 The lines and the figure are of the window: `ka render` makes the picture of the model alone.
+
+## Comparing two models
+
+Another model beside the one that is worked on, in real sizes: a variant of it, the model as its script
+is written, or any other of the folder.
+
+| | Mouse | Keys |
+|---|---|---|
+| Choose what to compare with | `Compare` in the bar, then a line of its list | X, then type or ↑ ↓, and Enter |
+| Compare two models of the library | | X, once both are [chosen](#the-models) |
+| Compare with another one | The name in the line over the bar | |
+| One beside the other, or one over the other | `Beside`, `Curtain` | |
+| Move the line of the curtain | Drag it, two clicks for the middle | On the line: ← →, Shift ← →, Home, End |
+| Stop | The cross at the end of the line, or `Compare` again | X or Escape |
+
+The other one is a guest. It is looked at, and nothing here changes it: the panel, the keys, the clicks
+and what is undone are those of the first one, and only the view moves both. It stays while the list is
+walked and from a tab to another, until it is sent away or another folder is opened.
+
+One camera sees both, in one light and on one ground, and each has its real size, with the
+[scale](kassets-toml.md) that the project gives it. A named view is framed for the two of them. `Sizes`
+measures both when they are beside each other, the first one alone under the curtain, and shows nobody
+beside them. The curtain cuts the picture and moves nothing.
+
+The list has the variants of the model first, then the last models that were looked at, then those of
+the list, sixty lines in all: two models, or two variants, chosen in the library reach the others. A
+model that is not as it was kept can be compared with itself as it is kept.
+
+A script gives the guest a model of its own, with the settings of its variant, made in the background
+after what is looked at. It wears what it wore when it was chosen: what is tried since is seen on the
+first one only. Saved again, by this window or by another tool, it is read again; when it cannot be, it
+stays as it was and the line says why.
 
 ## Keyboards
 

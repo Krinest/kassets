@@ -111,6 +111,7 @@ impl Library {
     /// The loader or the watch has something to say, or a picture of the list changes.
     pub fn woken(&mut self, cx: &mut Context<Self>) {
         self.answered(cx);
+        self.guest_answered(cx);
         self.sort_shapes(cx);
         let changes = self.again.watcher.as_ref().and_then(Watcher::take);
         if let Some(changes) = changes {
@@ -125,7 +126,8 @@ impl Library {
     /// All that the watch says comes here.
     pub(super) fn changed(&mut self, changes: &Changes, cx: &mut Context<Self>) {
         self.again.is_blind |= changes.unwatched.is_some() || changes.gone;
-        // This list is only of use to find pictures: a model that comes or goes changes nothing in it.
+        // This list is only of use to find pictures. A model that comes or goes may change whose they
+        // are, which is seen the next time: listing all again for each one would be long.
         let mut moved = changes.added.iter().chain(&changes.removed);
         let has_moved = moved.any(|path| !is_model(path));
         // What came between the first list and the start of the watch was never told.
@@ -152,6 +154,12 @@ impl Library {
         if changes.variants || changes.list_again || has_begun {
             self.variants_again(cx);
         }
+        if changes.views || changes.list_again || has_begun {
+            self.views_again(cx);
+        }
+        if changes.looks || changes.list_again || has_begun {
+            self.looks_again(cx);
+        }
         self.follow_changes(changes, cx);
         // Any file may be one that went in an export, or one that was made.
         self.count_exports(cx);
@@ -164,6 +172,7 @@ impl Library {
             self.view.update(cx, |view, cx| view.scripts_changed(cx));
         }
         self.look(has_script, cx);
+        self.look_at_guest(cx);
     }
 
     /// The window has the focus again.
@@ -171,11 +180,14 @@ impl Library {
         if self.again.is_blind {
             self.compare_soon(cx);
             self.variants_again(cx);
+            self.looks_again(cx);
+            self.views_again(cx);
             self.count_exports(cx);
             self.view.update(cx, |view, cx| view.scripts_changed(cx));
         }
         // Also when it is watched: a texture in a hidden folder is not.
         self.look_again(cx);
+        self.look_at_guest(cx);
     }
 
     /// Pictures that came since the folder was listed are found from now on.

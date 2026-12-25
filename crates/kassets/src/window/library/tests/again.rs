@@ -409,7 +409,7 @@ fn a_texture_that_is_worn_is_followed_on_the_disk(cx: &mut TestAppContext) {
     let red = file.with_file_name("red.png");
     let tiles = |bench: &Bench| {
         bench.library.read_with(&bench.cx, |library, cx| {
-            library.view.read(cx).texture_tiles_there()
+            library.view.read(cx).textures_there()
         })
     };
     let is_read = |bench: &Bench| {

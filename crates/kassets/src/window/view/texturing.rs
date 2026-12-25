@@ -3,11 +3,13 @@
 //!
 //! A texture is worn as soon as it is pointed at, by the pointer or by the arrows, and goes away
 //! with them: only a click or Enter leaves something behind. The page knows nothing of what wears
-//! the texture but for two functions, [`ModelView::worn_there`] and [`ModelView::wear_there`].
+//! the texture but for two functions, [`ModelView::worn_there`] and [`ModelView::wear_there`]. The
+//! looks that are kept come first in it, and are worn like them.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_design_system::color::mix;
@@ -21,19 +23,23 @@ use gpui_design_system::{
 use gpui_kit::base::input::{InputEvent, InputState, MoveLeft, MoveRight};
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, ElementId, Entity, EventEmitter, FocusHandle,
-    Focusable, FontWeight, InteractiveElement, IntoElement, ObjectFit, ParentElement,
-    PathPromptOptions, Role, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement,
-    Styled, StyledImage, Subscription, Task, TestSupportExt, Window, canvas, div, img, point, px,
+    Focusable, FontWeight, Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
+    ObjectFit, ParentElement, PathPromptOptions, Role, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, StyledImage, Subscription, Task, TestSupportExt, Window,
+    canvas, div, img, point, px,
 };
 use kassets_core::Folder;
-use kassets_core::changes::{LayerChange, Said, Setting, Worn};
+use kassets_core::changes::{Appearance, LayerChange, Said, Setting, Worn};
+use kassets_core::looks::KeptLook;
 use kassets_core::search::{Index, Query};
 use kassets_core::sisters::{Entry, Set, Textures};
 use kassets_render::Wrong;
 
 use super::ModelView;
+use super::changing::colour_of;
 use super::panel::HEAD;
 use crate::output::{message_line, shown};
+use crate::window::card::Card;
 use crate::window::item::since;
 use crate::window::pictures::{Pictures, Shown};
 use crate::window::trials::{Change, Texture, Wearing, first};
@@ -59,6 +65,8 @@ const SLIDE: f32 = 24.0;
 
 /// The tile that gives back what the model has.
 const AS_OPENED: &str = "texture-as-opened";
+/// The one that keeps the look of what is chosen.
+const KEEP: &str = "look-keep";
 
 const NO_CHOOSER: &str = "No window to choose a file opens on this desktop.";
 
@@ -139,6 +147,16 @@ enum Tile {
     /// By its place among them.
     Elsewhere(usize),
     Listed(usize),
+    Look(usize),
+    /// Asks for a name.
+    Keep,
+}
+
+/// What a tile puts on what is chosen.
+enum Put {
+    /// None is what the model has.
+    Texture(Option<Worn>),
+    Look(Arc<Appearance>),
 }
 
 /// The tiles, with what tells each from the others, and the names of their groups.
@@ -199,6 +217,10 @@ impl Listed {
 /// What tells a texture from the others, by the file it is known by.
 fn key_of(path: &str) -> SharedString {
     format!("texture-{path}").into()
+}
+
+fn key_of_look(look: &KeptLook) -> SharedString {
+    format!("look-of-{}", look.file).into()
 }
 
 impl Texturing {
@@ -305,13 +327,28 @@ impl Texturing {
 
     /// Finds the tiles again: the folder, what is looked for or what came from elsewhere is not the
     /// same.
-    fn arrange(&mut self, root: Option<&Path>, is_layer: bool, cx: &App) {
+    fn arrange(&mut self, root: Option<&Path>, looks: Option<&[KeptLook]>, cx: &App) {
         let query = Query::new(&self.input.read(cx).value());
         let mut shelf = Shelf::default();
+        // A layer has none.
+        let is_layer = looks.is_none();
+        // There is a project to keep it in.
+        let is_new = !is_layer && query.is_none() && root.is_some();
+        let mut new = is_new.then_some((KEEP.into(), Tile::Keep));
+        // Without one that is kept, it takes no line of its own: the textures would be further down.
+        if let Some(looks) = looks.filter(|looks| !looks.is_empty()) {
+            let is_found = |look: &KeptLook| {
+                let name = || Index::new([PathBuf::from(&look.name)]);
+                query.as_ref().is_none_or(|query| name().count(query) > 0)
+            };
+            let found = looks.iter().enumerate().filter(|(_, it)| is_found(it));
+            let found = found.map(|(at, look)| (key_of_look(look), Tile::Look(at)));
+            shelf.put("Looks".into(), found.chain(new.take()));
+        }
         if query.is_none() {
             let as_opened = (SharedString::from(AS_OPENED), Tile::AsOpened);
             let name = if is_layer { "Layer" } else { "Model" };
-            shelf.put(name.into(), [as_opened].into_iter());
+            shelf.put(name.into(), new.into_iter().chain([as_opened]));
         }
         let is_found = |it: &Elsewhere| {
             let found = |query| it.index.count(query) > 0;
@@ -335,17 +372,22 @@ impl Texturing {
         self.shelf = Rc::new(shelf);
     }
 
-    /// The texture of a tile: None in it is what the model has. None when the tile is not there any
-    /// more, or cannot be written in the changes.
-    fn texture_of(&self, key: &SharedString) -> Option<Option<Worn>> {
-        let (_, tile) = self.shelf.tiles[self.shelf.at(key)?];
-        Some(match tile {
-            Tile::AsOpened => None,
-            Tile::Elsewhere(at) => Some(self.elsewhere.get(at)?.worn.clone()),
+    fn tile(&self, key: &SharedString) -> Option<Tile> {
+        Some(self.shelf.tiles[self.shelf.at(key)?].1)
+    }
+
+    /// What a tile puts there. None when it puts nothing, is not there any more, or cannot be written
+    /// in the changes.
+    fn put_by(&self, key: &SharedString, looks: &[KeptLook]) -> Option<Put> {
+        Some(match self.tile(key)? {
+            Tile::AsOpened => Put::Texture(None),
+            Tile::Elsewhere(at) => Put::Texture(Some(self.elsewhere.get(at)?.worn.clone())),
             Tile::Listed(at) => {
                 let set = self.listed.as_ref()?.sets.get(at)?;
-                Some(Worn::inside(&set.files)?)
+                Put::Texture(Some(Worn::inside(&set.files)?))
             }
+            Tile::Look(at) => Put::Look(Arc::new(looks.get(at)?.look.clone())),
+            Tile::Keep => return None,
         })
     }
 
@@ -374,6 +416,13 @@ impl ModelView {
     pub fn texture_tiles_there(&self) -> Vec<String> {
         let tiles = self.texturing.shelf.tiles.iter();
         tiles.map(|(key, _)| key.to_string()).collect()
+    }
+
+    /// The same without the looks.
+    pub fn textures_there(&self) -> Vec<String> {
+        let mut tiles = self.texture_tiles_there();
+        tiles.retain(|key| !key.starts_with("look-"));
+        tiles
     }
 
     /// The textures whose pictures are asked for.
@@ -412,6 +461,7 @@ impl ModelView {
     pub(super) fn leave_folder(&mut self) {
         self.texturing.is_open = false;
         self.texturing.leave();
+        self.looking.leave();
         self.stacking.forget();
         self.folder = None;
     }
@@ -439,7 +489,8 @@ impl ModelView {
 
     /// Something was read in the background: a texture that is worn, or a picture of the page.
     pub fn woken(&mut self, cx: &mut Context<Self>) {
-        let is_waiting = self.card.as_ref().is_some_and(|card| card.is_waiting());
+        let is_waiting = |card: &Card| card.is_waiting() || card.is_guest_waiting();
+        let is_waiting = self.card.as_ref().is_some_and(is_waiting);
         if is_waiting || self.has_panel() {
             cx.notify();
         }
@@ -472,8 +523,24 @@ impl ModelView {
     fn arrange_textures(&mut self, cx: &mut Context<Self>) {
         let root = self.folder.as_ref().map(Folder::root);
         let is_layer = self.stacking.on().is_some();
-        self.texturing.arrange(root, is_layer, cx);
+        let looks = (!is_layer).then(|| self.looking.kept());
+        self.texturing.arrange(root, looks, cx);
         cx.notify();
+    }
+
+    /// The looks of the project are others.
+    pub(super) fn looks_changed(&mut self, cx: &mut Context<Self>) {
+        self.arrange_textures(cx);
+        // The one that is pointed at may be another one.
+        self.try_again(cx);
+    }
+
+    /// The file of the kept look the keys are on.
+    pub(super) fn hot_look(&self) -> Option<String> {
+        match self.texturing.tile(self.texturing.hot()?)? {
+            Tile::Look(at) => Some(self.looking.kept().get(at)?.file.clone()),
+            _ => None,
+        }
     }
 
     /// Shows the page over the list of the parts. Something has to be chosen.
@@ -511,6 +578,7 @@ impl ModelView {
     /// The same, and the keyboard is left where it is.
     pub(super) fn shut_textures(&mut self, cx: &mut Context<Self>) {
         self.let_go(cx);
+        self.looking.give_up();
         self.texturing.is_open = false;
         cx.notify();
     }
@@ -529,6 +597,7 @@ impl ModelView {
     /// Something else is chosen while the page is there: it is about that from now on.
     pub(super) fn textures_of_another(&mut self, cx: &mut Context<Self>) {
         self.let_go(cx);
+        self.looking.give_up();
         self.texturing.hot = None;
         if self.texturing.is_open {
             self.arrange_textures(cx);
@@ -557,8 +626,10 @@ impl ModelView {
             let _ = view.update(cx, |view, cx| {
                 view.texturing.resting = None;
                 let wanted = view.texturing.wanted.as_ref();
-                match wanted.and_then(|key| view.texturing.texture_of(key)) {
-                    Some(worn) => view.wear_there(Change::Tried, worn, cx),
+                let looks = view.looking.kept();
+                match wanted.and_then(|key| view.texturing.put_by(key, looks)) {
+                    Some(Put::Texture(worn)) => view.wear_there(Change::Tried, worn, cx),
+                    Some(Put::Look(look)) => view.tell_look(Change::TriedLook(look), cx),
                     None if view.trials.is_trying() => view.tell_change(Change::GivenUp, cx),
                     None => {}
                 }
@@ -595,15 +666,22 @@ impl ModelView {
         }
     }
 
-    /// Puts the texture of a tile there, in one step.
+    /// Puts what a tile has there, in one step, or asks for the name of what is kept.
     fn take_texture(&mut self, key: SharedString, cx: &mut Context<Self>) {
-        let Some(worn) = self.texturing.texture_of(&key) else {
+        if self.texturing.tile(&key) == Some(Tile::Keep) {
+            self.texturing.hot = Some(key);
+            return self.name_look(None, cx);
+        }
+        let Some(put) = self.texturing.put_by(&key, self.looking.kept()) else {
             return;
         };
         self.texturing.wanted = None;
         self.texturing.resting = None;
         self.texturing.hot = Some(key);
-        self.wear_there(Change::Done, worn, cx);
+        match put {
+            Put::Texture(worn) => self.wear_there(Change::Done, worn, cx),
+            Put::Look(look) => self.tell_look(Change::DoneLook(look), cx),
+        }
     }
 
     /// Enter: takes what the keys are on, and goes back.
@@ -615,9 +693,11 @@ impl ModelView {
         let Some(at) = self.texturing.hot_at() else {
             return;
         };
-        let (key, _) = self.texturing.shelf.tiles[at].clone();
+        let (key, tile) = self.texturing.shelf.tiles[at].clone();
         self.take_texture(key, cx);
-        self.close_textures(window, cx);
+        if tile != Tile::Keep {
+            self.close_textures(window, cx);
+        }
     }
 
     fn texture_typed(&mut self, cx: &mut Context<Self>) {
@@ -942,16 +1022,22 @@ impl ModelView {
                 }
             })
             .child(field);
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .child(back)
+            .child(field)
+            .child(elsewhere);
         div()
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(4.0))
             .h(px(HEAD))
             .px(px(9.0))
-            .child(back)
-            .child(field)
-            .child(elsewhere)
+            // The field of a name takes the colour of what is around it.
+            .text_color(palette(cx).text)
+            .child(self.asked_look(row, cx))
     }
 
     fn texture_tiles(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1010,7 +1096,21 @@ impl ModelView {
             let texture = Texture::Worn(worn.clone());
             (texture.name(), Some(PathBuf::from(first(worn))))
         };
+        let mut tint: Option<Hsla> = None;
         let (name, file, words) = match tile {
+            Tile::Look(at) => {
+                let look = self.looking.kept().get(at)?;
+                let said = look.look.settings();
+                let worn = said.texture.clone().and_then(Said::value);
+                tint = said.tint.and_then(Said::value).map(colour_of);
+                let file = worn.as_ref().and_then(|worn| of_worn(worn).1);
+                (shown(&look.name).into(), file, None)
+            }
+            Tile::Keep => {
+                let texture = self.texturing.wearing.as_ref();
+                let texture = texture.and_then(|it| it.texture.clone());
+                ("Keep this one".into(), self.file_of(texture.as_ref()), None)
+            }
             Tile::AsOpened => {
                 let wearing = self.texturing.wearing.as_ref();
                 let own = wearing.and_then(|it| it.opened.clone());
@@ -1034,6 +1134,7 @@ impl ModelView {
         };
         // One from elsewhere is whole already.
         let file = root.zip(file).map(|(root, file)| root.join(file));
+        let has_no_file = file.is_none();
         let picture = file.and_then(|file| self.texturing.look(file, PICTURE, window, cx));
         let glyph = Icon::Lucide("image");
         let picture = square(&key, picture, PICTURE, glyph, window, cx);
@@ -1041,13 +1142,21 @@ impl ModelView {
         let is_hot = self.texturing.hot() == Some(&key);
         let part = |name: &str| SharedString::from(format!("{key}-{name}"));
         let ring = fade(part("chosen"), is_chosen, HOVER, window, cx);
-        let own = (tile == Tile::AsOpened && !is_layer).then(|| {
+        let mark = match tile {
+            Tile::AsOpened if !is_layer => Some(Icon::Lucide("rotate-ccw")),
+            Tile::Keep => Some(Icon::Plus),
+            _ => None,
+        };
+        // A look without a picture is the colour it gives.
+        let plain = tint.filter(|_| has_no_file);
+        let plain = plain.map(|tint| div().absolute().inset_0().rounded(px(5.0)).bg(tint));
+        let own = mark.map(|glyph| {
             let mark = div().size(px(22.0)).rounded_full().bg(colors.card);
-            let mark = mark.flex().items_center().justify_center().child(
-                icon(Icon::Lucide("rotate-ccw"))
-                    .size(px(13.0))
-                    .text_color(colors.text),
-            );
+            let mark = mark
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(glyph).size(px(13.0)).text_color(colors.text));
             let middle = div().absolute().inset_0().flex();
             middle.items_center().justify_center().child(mark)
         });
@@ -1055,6 +1164,7 @@ impl ModelView {
             .relative()
             .size(px(PICTURE))
             .child(picture)
+            .children(plain)
             .children(own)
             .children((ring > 0.0).then(|| {
                 let frame = div().absolute().inset(px(-3.0)).rounded(px(8.0));
@@ -1098,9 +1208,22 @@ impl ModelView {
         let element = selectable(element, is_hot, move |element, hover, hot| {
             element.bg(mix(colors.hover.opacity(hover), colors.sel, hot))
         });
+        let kept = match tile {
+            Tile::Look(at) => self.looking.kept().get(at).map(|look| look.file.clone()),
+            _ => None,
+        };
         let around = div()
             .id(part("around"))
             .w_full()
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |view, event: &MouseDownEvent, window, cx| {
+                    if let Some(file) = kept.clone() {
+                        cx.stop_propagation();
+                        view.open_kept_menu(file, event.position, window, cx);
+                    }
+                }),
+            )
             .on_hover(cx.listener(move |view, is_there, _, cx| {
                 view.point_at_texture(at, &key, *is_there, cx);
             }))
@@ -1134,7 +1257,14 @@ impl ModelView {
             .text_color(palette(cx).mute)
             .child(title.clone());
         // Under the tiles that are always there.
-        let above = if id == "no-texture" { 320.0 } else { 40.0 };
+        let above = match id {
+            "no-texture" => {
+                let groups = self.texturing.shelf.groups.iter();
+                let lines: usize = groups.map(|(_, count)| count.div_ceil(3)).sum();
+                120.0 + lines as f32 * (TILE + 40.0)
+            }
+            _ => 40.0,
+        };
         let nothing = div()
             .id(id)
             .role(Role::Status)

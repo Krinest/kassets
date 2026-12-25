@@ -4,9 +4,9 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::{fmt, io};
+use std::{fmt, fs, io};
 
 use crate::Folder;
 use crate::folder::FolderError;
@@ -216,6 +216,8 @@ pub enum NotSaved {
     Moved,
     /// It does not hold what was read, or saved: something else wrote it.
     Changed,
+    /// It was gone, and something has its place, or the one of a folder that leads to it.
+    Taken,
     /// Its path or its place.
     File(FolderError),
     /// The text is larger than a script may be.
@@ -228,6 +230,7 @@ impl fmt::Display for NotSaved {
         match self {
             Self::Moved => f.write_str("the file is not where it was any more"),
             Self::Changed => f.write_str("the file was changed by something else"),
+            Self::Taken => f.write_str("something is at its place: it is left as it is"),
             Self::File(error) => error.fmt(f),
             Self::TooLarge => write!(f, "the text is larger than the {MOST_BYTES} bytes allowed"),
             Self::Io(error) if error.kind() == io::ErrorKind::StorageFull => {
@@ -245,6 +248,8 @@ impl std::error::Error for NotSaved {}
 pub struct Saved {
     folder: Folder,
     step: Step,
+    /// The folders that were made for it, the first one holding the others.
+    made: Vec<PathBuf>,
 }
 
 /// Writes a script of a project in place of what was read of it, whole or not at all. `script` is
@@ -262,13 +267,111 @@ pub fn save(folder: &Folder, script: &Path, before: &str, after: &str) -> Result
     Ok(Saved {
         folder: folder.clone(),
         step,
+        made: Vec::new(),
     })
 }
 
+/// Whether a script of a project is not at its place any more: nothing leads to its text. When the
+/// disk does not say it, it may be there.
+pub fn is_gone(folder: &Folder, script: &Path) -> bool {
+    match folder.locate(script) {
+        Ok(real) => real != script,
+        Err(FolderError::Io(_)) => false,
+        Err(_) => true,
+    }
+}
+
+/// Writes a script of a project that is gone at its place again, over nothing: neither a file that
+/// came back, nor a link, wherever it leads. The folders that are missing are made, in the project
+/// alone. `script` is the real path it had. It is for the background.
+pub fn save_again(folder: &Folder, script: &Path, text: &str) -> Result<Saved, NotSaved> {
+    save_again_while(folder, script, text, || {})
+}
+
+/// `meanwhile` is what happens before the file is written: nothing, but for a test.
+fn save_again_while(
+    folder: &Folder,
+    script: &Path,
+    text: &str,
+    meanwhile: impl FnOnce(),
+) -> Result<Saved, NotSaved> {
+    if text.len() as u64 > MOST_BYTES {
+        return Err(NotSaved::TooLarge);
+    }
+    let below = script.strip_prefix(folder.root()).ok();
+    let is_plain = |below: &&Path| {
+        let mut names = below.components();
+        names.all(|name| matches!(name, Component::Normal(_)))
+    };
+    let below = below.filter(is_plain).and_then(Path::parent);
+    let below = below.ok_or(NotSaved::File(FolderError::Outside))?;
+    let mut saved = Saved::of_new(folder, script, text);
+    let done = make_folders(folder.root(), below, &mut saved.made).and_then(|()| {
+        meanwhile();
+        let parent = folder.root().join(below);
+        // One of them may have become a link to elsewhere.
+        if fs::canonicalize(&parent).map_err(NotSaved::Io)? != parent {
+            return Err(NotSaved::Taken);
+        }
+        rewritten(&saved.step).map_err(|why| match why {
+            NotSaved::Changed => NotSaved::Taken,
+            why => why,
+        })
+    });
+    if let Err(why) = done {
+        saved.leave_folders();
+        return Err(why);
+    }
+    Ok(saved)
+}
+
+/// Makes the folders of a path that are missing, one in the other, and says which.
+fn make_folders(root: &Path, below: &Path, made: &mut Vec<PathBuf>) -> Result<(), NotSaved> {
+    let mut at = root.to_owned();
+    for name in below {
+        at.push(name);
+        match fs::create_dir(&at) {
+            Ok(()) => made.push(at.clone()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                // A link is not entered, wherever it leads.
+                if !fs::symlink_metadata(&at).map_err(NotSaved::Io)?.is_dir() {
+                    return Err(NotSaved::Taken);
+                }
+            }
+            Err(error) => return Err(NotSaved::Io(error)),
+        }
+    }
+    Ok(())
+}
+
 impl Saved {
-    /// Puts back the bytes of before, unless something else wrote the file since.
+    /// A script that was just written where there was nothing: to take it back takes its file away.
+    pub fn of_new(folder: &Folder, script: &Path, text: &str) -> Self {
+        Self {
+            folder: folder.clone(),
+            step: Step {
+                path: script.to_owned(),
+                before: None,
+                after: Some(text.into()),
+            },
+            made: Vec::new(),
+        }
+    }
+
+    /// Puts back the bytes of before, unless something else wrote the file since. The folders that
+    /// were made for it go with it.
     pub fn undo(&self) -> Result<(), NotSaved> {
-        write(&self.folder, &self.step.reversed())
+        write(&self.folder, &self.step.reversed())?;
+        self.leave_folders();
+        Ok(())
+    }
+
+    /// Takes away the folders that were made, but for those that hold something.
+    fn leave_folders(&self) {
+        for made in self.made.iter().rev() {
+            // It refuses one that is not empty.
+            let _ = fs::remove_dir(made);
+        }
     }
 }
 
@@ -277,8 +380,48 @@ fn write(folder: &Folder, step: &Step) -> Result<(), NotSaved> {
     if folder.locate(&step.path).map_err(NotSaved::File)? != step.path {
         return Err(NotSaved::Moved);
     }
+    rewritten(step)
+}
+
+fn rewritten(step: &Step) -> Result<(), NotSaved> {
     rewrite::all(std::slice::from_ref(step)).map_err(|stopped| match stopped.why {
         Why::Changed => NotSaved::Changed,
         Why::Io(error) => NotSaved::Io(error),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    #[test]
+    fn what_comes_while_a_script_is_made_again_is_left() {
+        let home = tempfile::tempdir().unwrap();
+        let home = fs::canonicalize(home.path()).unwrap();
+        let (root, elsewhere) = (home.join("project"), home.join("elsewhere"));
+        for folder in [&root, &elsewhere] {
+            fs::create_dir(folder).unwrap();
+        }
+        let folder = Folder::open(&root).unwrap();
+        let seats = root.join("seats");
+        let script = seats.join("chair.luau");
+
+        let comes = || fs::write(&script, "theirs").unwrap();
+        let refused = save_again_while(&folder, &script, "mine", comes).unwrap_err();
+        assert!(matches!(refused, NotSaved::Taken), "{refused}");
+        // Nor is its folder taken away, as it holds something now.
+        assert_eq!(fs::read_to_string(&script).unwrap(), "theirs");
+        assert_eq!(fs::read_dir(&seats).unwrap().count(), 1);
+        fs::remove_dir_all(&seats).unwrap();
+
+        let turns = || {
+            fs::remove_dir(&seats).unwrap();
+            symlink(&elsewhere, &seats).unwrap();
+        };
+        let refused = save_again_while(&folder, &script, "mine", turns).unwrap_err();
+        assert!(matches!(refused, NotSaved::Taken), "{refused}");
+        assert!(seats.is_symlink() && fs::read_dir(&elsewhere).unwrap().count() == 0);
+    }
 }

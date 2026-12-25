@@ -18,6 +18,7 @@ use crate::Folder;
 use crate::categories::{Change, Rules};
 use crate::exports::EXPORTS;
 use crate::folder::FolderError;
+use crate::looks::LOOKS;
 use crate::sizes::{self, SaidSize, Sizes};
 use crate::toml_text::{self, Refused};
 use crate::trust;
@@ -120,7 +121,7 @@ fn repository(folder: &Folder) -> Option<&Path> {
 
 /// Whether something was kept there under a name.
 fn keeps_files(root: &Path) -> bool {
-    let mut kept = [VARIANTS, VIEWS, EXPORTS].iter();
+    let mut kept = [VARIANTS, VIEWS, LOOKS, EXPORTS].iter();
     kept.any(|it| root.join(it).is_dir())
 }
 

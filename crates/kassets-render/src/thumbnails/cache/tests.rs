@@ -210,6 +210,25 @@ fn the_folder_is_in_the_cache_of_the_user() {
     assert_eq!(Cache::folder(None, None), None);
 }
 
+#[test]
+fn a_model_that_loses_a_picture_to_another_one_is_drawn_again() {
+    let bench = Bench::new();
+    bench.write("other/wood_normal.png", b"wood");
+    let path = bench.write("chairs/chair.glb", b"not a model");
+    let sources = Sources {
+        names: vec!["wood".to_owned()],
+        ..Sources::default()
+    };
+    let folder = bench.folder();
+    let version = Version::new(&folder, &path, Stamp::of(&path), sources, later());
+    assert!(bench.cache.keep(&folder, &path, &version, &picture(120)));
+    let is_there = || bench.cache.find(&bench.folder(), &path, true).is_some();
+    assert!(is_there());
+    // The picture is kept with a model now.
+    bench.write("other/lamp.glb", b"not a model");
+    assert!(!is_there());
+}
+
 /// Prints what finding the pictures again costs at the start of a window. It fails for no time.
 #[test]
 fn how_long_the_pictures_of_a_folder_take_to_find_again() {

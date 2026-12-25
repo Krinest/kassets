@@ -1,9 +1,12 @@
 //! The view of a model: its picture, the panel of its parts and the bar under it.
 
 mod changing;
+mod eyes;
+mod guest;
 mod history;
 mod keeping;
 mod kept;
+mod looking;
 mod luau;
 mod panel;
 mod running;
@@ -29,9 +32,9 @@ use kassets_core::Folder;
 use kassets_core::model::Bounds as Bounds3;
 use kassets_render::{Beside, Camera, Error, Marked, Outline, PieceKey, Request};
 
-use super::bar::{Folded, bar};
+use super::bar::{Extras, Folded, bar};
 use super::beat::{Beat, PERIOD};
-use super::card::{Card, Sent, Wake, is_measured};
+use super::card::{As, Card, Sent, Wake, is_measured};
 use super::choice::How;
 use super::controls::{self, Click, Hand};
 use super::parts::Parts;
@@ -44,17 +47,25 @@ use super::tabs::{Id, LIBRARY};
 use super::trials::Trials;
 use crate::output::message_line;
 use changing::Changing;
+use eyes::Eyeing;
+pub use eyes::{OnView, SAME};
+use guest::Guesting;
+pub use guest::{Ask, Guest, Offer, Who};
 use history::Comparing;
 use keeping::Keeping;
 pub use keeping::{Keep, TakeBack};
 use kept::{Waits, end_gestures};
+use looking::Looking;
+pub use looking::{AboutLook, Onto, Seen};
 use panel::Panel;
 #[cfg(test)]
 pub use running::RUN_LATE;
 pub use running::{RunScripts, StopRun};
 use running::{Running, Stale};
 use script::Scripting;
-pub use script::{Answer, Base, Draft, Inscription, NeedsRoom, Save, WriteSettings};
+pub use script::{
+    Answer, Base, Draft, Inscription, NeedsRoom, Save, WriteSettings, script_to_read,
+};
 use setting::Deciding;
 use stacking::Stacking;
 use texturing::Texturing;
@@ -140,10 +151,15 @@ pub struct ModelView {
     stacking: Stacking,
     waits: Waits,
     texturing: Texturing,
+    looking: Looking,
     /// The name that is asked for what is tried.
     keeping: Keeping,
+    /// The views of the project, and the name that is asked for a new one.
+    eyeing: Eyeing,
     /// The model is seen as it was opened, as long as something holds it.
     comparing: Comparing,
+    /// The other model it is compared with.
+    pub guesting: Guesting,
     /// The last click, until the card is asked what is under it.
     click: Option<Click>,
     /// The one that was asked about: the camera of the user, then what the picture was drawn with.
@@ -231,8 +247,11 @@ impl ModelView {
             stacking: Stacking::new(cx),
             waits: Waits::default(),
             texturing: Texturing::new(window, cx),
+            looking: Looking::default(),
             keeping: Keeping::default(),
+            eyeing: Eyeing::new(window, cx),
             comparing: Comparing::new(cx),
+            guesting: Guesting::default(),
             click: None,
             asked: None,
             outlined: (Vec::new(), 0.0),
@@ -433,8 +452,13 @@ impl ModelView {
         }
         self.run_ends(cx);
         self.empty(cx);
+        self.guesting.leave();
+        if let Some(card) = &mut self.card {
+            card.forget_guest(cx);
+        }
         self.trials.forget();
         self.scripting.leave();
+        self.eyeing.leave();
         self.leave_folder();
         self.beat = None;
     }
@@ -475,20 +499,22 @@ impl ModelView {
         let light = pose.light(moment(cx).now);
         let has_sizes = pose.has_sizes();
         let is_held = self.trials.is_choosing();
+        let guest = self.guesting.wanted();
         let card = self
             .card
             .get_or_insert_with(|| Card::new(shared, self.wake.clone()));
         let coming = self.coming.as_ref().map(|coming| &coming.model);
         let Some(model) = coming.or(self.shown.as_ref()) else {
-            return card.want(None);
+            return card.want(None, guest);
         };
-        card.want(Some(model.id()));
+        card.want(Some(model.id()), guest);
         let bounds = (*model.ready).as_ref().bounds;
         let beside = bounds.filter(|_| has_sizes).as_ref().map(Beside::of);
         // What is beside it comes with it: it does not leave, then come back.
         let is_beside = beside.is_none_or(|beside| card.is_beside_known(&beside));
         if !card.has(model.id()) || !is_beside {
-            let ready = (model.ready.clone(), is_held);
+            let sent_as = if is_held { As::Held } else { As::Shown };
+            let ready = (model.ready.clone(), sent_as);
             card.send(ready, light, beside, Vec::new(), cx);
         } else if let Some(Coming { model, is_last }) = self.coming.take() {
             card.show(model.id(), cx);
@@ -548,6 +574,8 @@ impl ModelView {
                 self.coming = Some(Coming { model, is_last });
                 self.advance(cx);
             }
+        } else {
+            self.send_guest(cx);
         }
     }
 
@@ -561,11 +589,20 @@ impl ModelView {
                 self.not_sent(id, &error, cx);
             }
         }
+        self.guest_is_there(cx);
+        if self.guesting.wanted().is_none()
+            && let Some(card) = &mut self.card
+        {
+            card.forget_guest(cx);
+        }
         self.advance(cx);
         cx.notify();
     }
 
     fn not_sent(&mut self, id: u64, error: &Error, cx: &mut Context<Self>) {
+        if self.guest_not_sent(id, error, cx) {
+            return;
+        }
         // Another one was chosen since: nobody waits for this one.
         self.coming.take_if(|coming| !coming.is_last);
         let coming = self.coming.as_ref().map(|coming| &coming.model);
@@ -583,7 +620,11 @@ impl ModelView {
                 }
                 let pose = self.next.as_ref().map_or(&self.pose, |(_, pose)| pose);
                 let light = pose.light(moment(cx).now);
-                let ready = (model.ready, self.trials.is_choosing());
+                let sent_as = match self.trials.is_choosing() {
+                    true => As::Held,
+                    false => As::Shown,
+                };
+                let ready = (model.ready, sent_as);
                 return card.send(ready, light, None, before, cx);
             }
         }
@@ -631,7 +672,6 @@ impl ModelView {
         self.tab
     }
 
-    #[cfg(test)]
     pub fn told(&self) -> Option<&Page> {
         self.page.as_ref()
     }
@@ -717,6 +757,12 @@ impl ModelView {
         if self.before_key(event, window, cx) {
             return cx.stop_propagation();
         }
+        if self.eyes_key(&event.keystroke, window, cx) {
+            return cx.stop_propagation();
+        }
+        if !event.keystroke.modifiers.modified() && self.guest_key(&event.keystroke.key, cx) {
+            return cx.stop_propagation();
+        }
         if let Some(act) = controls::of_key(&event.keystroke) {
             cx.stop_propagation();
             self.act(act, cx);
@@ -774,7 +820,13 @@ impl ModelView {
         if self.shown.is_none() {
             return;
         }
-        self.hand.scroll(event, &mut self.pose, moment(cx));
+        // From the middle of the model that is under the pointer.
+        let is_on_guest = self.is_on_guest(event.position.x, self.hand.picture);
+        let aside = self.cut().map_or(0.0, |cut| match is_on_guest {
+            true => cut.guest,
+            false => cut.host,
+        });
+        self.hand.scroll(event, &mut self.pose, aside, moment(cx));
         cx.notify();
     }
 
@@ -789,7 +841,7 @@ impl ModelView {
         bounds: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Overlay {
+    ) -> Vec<Overlay> {
         // What the panel holds was laid out by the height the picture had.
         let is_as_high = bounds.size.height == self.hand.picture.size.height;
         if !is_as_high || Folded::of(bounds.size.width.into()) != self.folded() {
@@ -803,6 +855,7 @@ impl ModelView {
             self.pose.shape(width as f32 / height as f32);
             let was_moving = self.pose.is_moving(self.now);
             let taken = self.taken(window) / f32::from(bounds.size.height);
+            self.seat_guest(taken, cx);
             match (mem::take(&mut self.comes_alone), self.has_turned()) {
                 (true, _) => self.pose.come_beside(taken),
                 (false, true) => self.pose.slide_room(taken, moment(cx)),
@@ -817,8 +870,34 @@ impl ModelView {
             .is_some_and(|(model, card)| card.has(model.id()));
         let beside = self.pose.beside(self.now).filter(|_| is_there);
         let overlay = beside.map(|beside| {
-            let framing = Framing::new(self.pose.seen(self.now), bounds.size, self.taken(window));
-            Overlay::new(&framing, self.pose.bounds(), &beside, bounds, window, cx)
+            let (camera, across) = self.pose.seen(self.now);
+            let taken = self.taken(window);
+            let framing = |aside| Framing::new((camera, across + aside), bounds.size, taken);
+            let Some(cut) = self.cut() else {
+                let framing = framing(0.0);
+                let own = Overlay::new(&framing, self.pose.bounds(), &beside, bounds, window, cx);
+                return vec![own];
+            };
+            let whole = f32::from(bounds.size.width);
+            let line = whole * cut.line;
+            let host = framing(cut.host).without_reference(1.0 - cut.there);
+            let host = if cut.apart > 0.0 {
+                host.within([0.0, line])
+            } else {
+                host
+            };
+            let own = Overlay::new(&host, self.pose.bounds(), &beside, bounds, window, cx);
+            // One over the other, the lines of both would be mixed.
+            let theirs = Beside {
+                shown: beside.shown * cut.there * cut.apart,
+                ..beside
+            };
+            let guest = framing(cut.guest).without_reference(0.0);
+            let guest = guest.within([line, whole - taken]);
+            let guest = self
+                .guest_bounds()
+                .map(|bound| Overlay::new(&guest, &bound, &theirs, bounds, window, cx));
+            [own].into_iter().chain(guest).collect()
         });
         overlay.unwrap_or_default()
     }
@@ -833,6 +912,9 @@ impl ModelView {
         }
         // Once the device is replaced, the window draws everything again, this view included.
         self.advance(cx);
+        let cut = self.cut();
+        let seen = self.pose.seen(self.now);
+        let part = self.guest_part(cut, seen.1);
         let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
             return;
         };
@@ -853,6 +935,10 @@ impl ModelView {
                 cx.emit(trouble);
             }
         }
+        self.dress_guest();
+        let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
+            return;
+        };
 
         let (width, height) = pixels(bounds, window);
         if width == 0 || height == 0 {
@@ -860,11 +946,17 @@ impl ModelView {
         }
         #[cfg(test)]
         let (width, height) = (width.div_ceil(self.coarse), height.div_ceil(self.coarse));
-        let seen = self.pose.seen(self.now);
         let mut request = Request::new(seen.0, width, height);
-        request.aside = seen.1;
+        request.aside = seen.1 + cut.map_or(0.0, |cut| cut.host);
         request.light = self.pose.light(self.now);
         request.beside = self.pose.beside(self.now).filter(|it| card.has_beside(it));
+        if let Some(cut) = cut {
+            // The guest is what tells the size.
+            request.beside = request.beside.filter(|_| cut.there < 1.0).map(|it| Beside {
+                shown: it.shown * (1.0 - cut.there),
+                ..it
+            });
+        }
         let marked = |(pieces, shown): &(Vec<PieceKey>, f32)| {
             let is_there = *shown > 0.0 && !pieces.is_empty();
             is_there.then(|| Marked {
@@ -879,10 +971,16 @@ impl ModelView {
         }
         outline.chosen = chosen.unwrap_or_default();
         outline.pointed = pointed.unwrap_or_default();
+        if let Some(cut) = cut {
+            // The guest is only looked at.
+            let line = bounds.left() + bounds.size.width * cut.line;
+            self.click.take_if(|click| click.at.x >= line);
+        }
         let mut painted = Ok(());
-        if card.is_new(id, &request, &outline) {
-            painted = card.draw(id, &request, &outline, window).map(|measuring| {
-                if card.is_new(id, &request, &outline) {
+        if card.is_new(id, &request, &outline, part) {
+            let drawn = card.draw(id, &request, &outline, part, window);
+            painted = drawn.map(|measuring| {
+                if card.is_new(id, &request, &outline, part) {
                     // The light of a large model takes several images.
                     cx.on_next_frame(window, |_, _, cx| cx.notify());
                 }
@@ -911,7 +1009,7 @@ impl ModelView {
                 Some((asked, seen)) if click.is_double && asked == camera => {
                     (request.camera, request.aside) = seen;
                 }
-                _ => self.asked = Some((camera, seen)),
+                _ => self.asked = Some((camera, (seen.0, request.aside))),
             }
             card.ask(id, &request, at, click);
             cx.on_next_frame(window, Self::hear);
@@ -935,7 +1033,9 @@ impl Render for ModelView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = palette(cx);
         let view = cx.entity();
-        if self.pose.is_moving(moment(cx).now) {
+        self.settle_guest(cx);
+        let now = moment(cx).now;
+        if self.pose.is_moving(now) || self.guesting.is_moving(now) {
             window.request_animation_frame();
         }
         let is_held = self.hand.is_holding();
@@ -955,8 +1055,20 @@ impl Render for ModelView {
         let hidden = self.all_hidden(window, cx);
         let waits = self.waits(window, cx);
         let unmet = self.unmet(cx);
+        let moved = self.moved_card(window, cx);
         let (panel, covered) = self.panel(window, cx);
         let before = self.before_button(window, cx);
+        let guest_over = self.guest_over(window, cx);
+        let compare = self.compare_button(cx);
+        let extras = Extras {
+            eyes: self.eyes_in_bar(),
+            keep: self.eye_keep(window, cx),
+            asked: self.eye_name(cx),
+            before,
+            compare,
+            is_comparing: self.guesting.is_on(),
+            guest: self.guest_row(window, cx).into_any_element(),
+        };
         let prepare = {
             let view = view.clone();
             move |bounds, window: &mut Window, cx: &mut App| {
@@ -965,14 +1077,19 @@ impl Render for ModelView {
         };
         let picture = canvas(prepare, {
             let view = view.clone();
-            move |bounds, overlay: Overlay, window, cx| {
+            move |bounds, overlays: Vec<Overlay>, window, cx| {
                 view.update(cx, |this, cx| {
                     this.paint(bounds, window, cx);
                     this.wait_for_layers(window, cx);
                 });
                 #[cfg(test)]
-                view.update(cx, |this, _| this.said.clone_from(&overlay.said));
-                overlay.paint(bounds, window, cx);
+                view.update(cx, |this, _| {
+                    let said = overlays.iter().flat_map(|overlay| overlay.said.clone());
+                    this.said = said.collect();
+                });
+                for overlay in overlays {
+                    overlay.paint(bounds, window, cx);
+                }
                 end_gestures(view.clone(), window);
                 if is_held {
                     follow_everywhere(view, window);
@@ -1010,6 +1127,7 @@ impl Render for ModelView {
             enter(("notice-of", self.over), 0, card)
         });
         let is_said = notice.is_some() || waits.is_some() || unmet.is_some() || wrong.is_some();
+        let is_said = is_said || moved.is_some();
         let notices = is_said.then(|| {
             // No wider than what the panel leaves.
             let cards = div()
@@ -1017,6 +1135,7 @@ impl Render for ModelView {
                 .flex()
                 .flex_col()
                 .gap(space::SM)
+                .children(moved)
                 .children(wrong)
                 .children(notice)
                 .children(waits)
@@ -1057,6 +1176,7 @@ impl Render for ModelView {
                     .opacity(1.0 - (1.0 - DIMMED) * late)
                     .child(picture.size_full()),
             )
+            .children(guest_over)
             .child(
                 div()
                     .absolute()
@@ -1096,7 +1216,7 @@ impl Render for ModelView {
                 &view,
                 (self.tab, &self.pose),
                 &self.fields,
-                (self.shown.is_some(), before),
+                (self.shown.is_some(), extras),
                 self.folded(),
                 window,
                 cx,

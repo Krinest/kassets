@@ -13,7 +13,7 @@ use super::*;
 const TOP: &str = "stool/top";
 
 /// What the question says after how much is not kept.
-const STAYS: &str = "What is tried on it can stay with it, and be there the next time.";
+const STAYS: &str = "Left as it is, it is there the next time.";
 
 /// What a variant is on the disk.
 fn text_of(folder: &Path, name: &str) -> String {
@@ -61,13 +61,13 @@ impl Bench {
     }
 
     fn asks(&self) -> String {
-        self.read(|library| library.kept.sentence())
+        self.read(|library| library.closing.sentence())
     }
 
     /// The picture of the question, once it is drawn.
     fn asks_with(&mut self) -> Vec<u8> {
         let drawn = |library: &Library| {
-            let picture = library.kept.picture()?;
+            let picture = library.closing.picture()?;
             (picture.size(0).width.0 == 640).then(|| picture.as_bytes(0).unwrap().to_vec())
         };
         self.wait("the picture", |bench| bench.read(drawn).is_some());
@@ -283,7 +283,7 @@ fn a_tab_closed_asks_for_its_settings(cx: &mut TestAppContext) {
     let asked = format!("Not kept: some parts, 2 settings. {STAYS}");
     assert_eq!(bench.asks(), asked);
     assert!(bench.asks_with() != plain);
-    bench.click("leave-action");
+    bench.click("leave-stay");
     assert!(bench.tabs().0.is_empty() && bench.is_dotted(&file));
     bench.looks_at(0, "a");
     assert_eq!((bench.width(), bench.choices().len()), (width, 2));

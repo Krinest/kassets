@@ -191,12 +191,13 @@ impl Library {
     }
 
     /// The small pictures go on once nothing is made for who looks, and no hand is on a setting.
-    pub(super) fn pictures_go_on(&mut self, cx: &App) {
+    pub(super) fn pictures_go_on(&mut self, cx: &mut Context<Self>) {
         self.making.is_held = self.view.read(cx).trials.is_choosing();
         if !self.making.is_held
             && let Some(pictures) = &mut self.pictures
         {
             pictures.go_on();
+            self.shots_go_on(cx);
         }
     }
 

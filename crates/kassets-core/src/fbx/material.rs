@@ -29,6 +29,9 @@ pub(super) const CUTOFF: &str = "KassetsCutoff";
 pub(super) const TRANSMISSION: &str = "KassetsTransmission";
 pub(super) const DOUBLE_SIDED: &str = "KassetsDoubleSided";
 
+/// How strong the occlusion is. Its picture is put on it.
+pub(crate) const OCCLUSION: &str = "KassetsOcclusion";
+
 /// The pictures of the file, and which one each texture of the file shows.
 pub(super) struct Textures {
     pub list: Vec<Texture>,
@@ -112,7 +115,8 @@ impl Reader<'_> {
         let mut materials = Vec::with_capacity(scene.materials.len());
         let mut bare = Vec::new();
         for material in &scene.materials {
-            if material.textures.is_empty() {
+            // One of Kassets that names none has none.
+            if material.textures.is_empty() && !is_ours(scene) {
                 bare.push(Bare {
                     material: materials.len(),
                     place: place("Material", &material.element),
@@ -220,8 +224,9 @@ impl MaterialReader<'_> {
 
         let normal_map = self.map(&pbr.normal_map, Channel::Rgb);
         // Blender writes 0 where there is no picture.
+        let writes_strength = self.is_blender() || self.is_ours;
         let strength = &fbx.bump_factor;
-        let normal_scale = if normal_map.is_some() && self.is_blender() && strength.has_value {
+        let normal_scale = if normal_map.is_some() && writes_strength && strength.has_value {
             first(strength) as f32
         } else {
             1.0
@@ -265,8 +270,15 @@ impl MaterialReader<'_> {
     }
 
     /// With what only a file of Kassets says. One that it does not say stays as it was read.
-    fn with_ours(&self, read: Material) -> Material {
-        let find = |name: &str| self.material.element.props.find_prop(name);
+    fn with_ours(&mut self, read: Material) -> Material {
+        let material = self.material;
+        let occlusion = material.textures.iter();
+        let occlusion = occlusion
+            .map(|it| (&*it.material_prop == OCCLUSION, &*it.texture))
+            .find(|(is_it, texture)| *is_it && texture.type_ == TextureType::File);
+        let occlusion_map =
+            occlusion.and_then(|(_, texture)| self.map_of(texture, texture, Channel::Red));
+        let find = |name: &str| material.element.props.find_prop(name);
         let number = |name: &str| find(name).map(|found| found.value_vec4.x);
         let transparency = find(TRANSPARENCY).map(|found| found.value_str.to_string());
         Material {
@@ -283,6 +295,8 @@ impl MaterialReader<'_> {
             transmission: number(TRANSMISSION).map_or(read.transmission, share),
             double_sided: find(DOUBLE_SIDED)
                 .map_or(read.double_sided, |found| found.value_int != 0),
+            occlusion_strength: number(OCCLUSION).map_or(read.occlusion_strength, share),
+            occlusion_map: occlusion_map.or(read.occlusion_map),
             ..read
         }
     }
@@ -379,8 +393,17 @@ impl MaterialReader<'_> {
 
     fn map(&mut self, map: &MaterialMap, channel: Channel) -> Option<Map> {
         let picture = self.picture(map)?;
+        self.map_of(map.texture.as_deref()?, picture, channel)
+    }
+
+    /// `picture` is the file that shows `outer`, which may be made of several.
+    fn map_of(
+        &mut self,
+        outer: &ufbx::Texture,
+        picture: &ufbx::Texture,
+        channel: Channel,
+    ) -> Option<Map> {
         let texture = *self.textures.of.get(&picture.element.typed_id)?;
-        let outer = map.texture.as_deref()?;
         if outer.type_ != TextureType::File {
             let what = "a picture made of several is not read: the first one is shown";
             self.findings.add(FindingKind::NotRead, &self.here, what);

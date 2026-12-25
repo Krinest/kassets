@@ -61,8 +61,28 @@ const MOST_SHEETS: usize = 60;
 /// How long the desktop has to say that nothing opens a file.
 const OPENS: Duration = Duration::from_secs(3);
 
+/// What is said of a script whose file is gone.
+const NOT_FOUND: &str = "The file is not found.";
+
 /// Opens a file with the program of the user, or says why not. It may wait: it is for the background.
 pub type Opener = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+
+/// The text of a script, out of the panel, where nothing is typed.
+pub fn script_to_read(
+    script: &Path,
+    text: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<CodeEditor> {
+    let label = format!("The text of {}", name_of(script));
+    let text = SharedString::from(as_shown(text).into_owned());
+    cx.new(|cx| {
+        let mut editor = CodeEditor::new("script-to-read", label, text, window, cx);
+        editor.set_colouring(luau::colour, cx);
+        editor.set_read_only(true, cx);
+        editor
+    })
+}
 
 /// The script is asked for where there is no room for it beside the model.
 pub struct NeedsRoom;
@@ -114,6 +134,8 @@ pub struct Scripting {
     made: usize,
     /// The keyboard goes to the text once it is there.
     pub wants_keys: bool,
+    /// The same, once the text is the one of this script.
+    awaits: Option<PathBuf>,
     pub opener: Opener,
 }
 
@@ -159,6 +181,7 @@ impl Default for Scripting {
             typing: Typing::default(),
             made: 0,
             wants_keys: false,
+            awaits: None,
             opener: Arc::new(open_outside),
         }
     }
@@ -287,10 +310,24 @@ impl ModelView {
         self.panel.has_room = width - WIDTH >= LEAST_MODEL;
     }
 
+    /// A script was just started, and is asked for: its text is shown beside its model, with the
+    /// keyboard, once it is there.
+    pub fn await_script(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.shut_textures(cx);
+        self.want_panel(true);
+        self.scripting.is_on = true;
+        self.scripting.awaits = Some(path);
+        if !self.scripting.has_room {
+            cx.emit(NeedsRoom);
+        }
+        cx.notify();
+    }
+
     /// The script of the model that is looked at was run, or could not be. None for a file.
     pub fn script_answers(&mut self, answer: Option<Answer>, cx: &mut Context<Self>) {
         let scripting = &mut self.scripting;
         let before = scripting.of.take();
+        let awaited = scripting.awaits.take();
         scripting.typing.is_locked = answer.as_ref().is_some_and(|answer| answer.is_locked);
         scripting.typing.is_told &= scripting.typing.is_locked;
         let Some(mut answer) = answer else {
@@ -300,6 +337,7 @@ impl ModelView {
             }
             return;
         };
+        scripting.wants_keys |= awaited.is_some_and(|awaited| awaited == answer.path);
         let before = before.filter(|before| before.path == answer.path);
         let was_wrong = before.as_ref().and_then(|before| before.wrong.as_ref());
         let at = |wrong: &Wrong| (wrong.file.clone(), wrong.line);
@@ -423,7 +461,7 @@ impl ModelView {
         for path in typed {
             if !self.scripting.tabs.contains(&path) {
                 self.scripting.tabs.push(path.clone());
-                self.take_text(path, Err("The file is not found.".into()), window, cx);
+                self.take_text(path, Err(NOT_FOUND.into()), window, cx);
             }
         }
         self.scripting.tabs_of = of;

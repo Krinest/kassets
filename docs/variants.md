@@ -33,7 +33,8 @@ tint = "#3f6a8c"
 | `[[change]]` | [The changes](changes.md), to the letter. There may be none |
 
 [The window](window.md#keeping-it-as-a-variant) makes them with `Keep`, at the foot of the panel of the
-parts, and lists those of a model over its picture.
+parts, and lists those of a model over its picture. [`ka variants`](cli.md#variants) lists those of the
+project, and renames, copies or deletes one.
 
 **One file for each, and no list of them**: two people who each keep a variant write two files, and
 Git has nothing to join.
@@ -42,7 +43,8 @@ Git has nothing to join.
 
 The paths go from the root of the project, whatever folder of it is opened. It is the nearest folder,
 from the opened one up, that has a [`kassets.toml`](kassets-toml.md), a `kassets/variants/`, a
-[`kassets/views/`](views.md) or a [`kassets/exports/`](scripts.md#an-export-and-what-it-was-made-from). A folder that has a `.git` is the last one looked at: the project
+[`kassets/views/`](views.md), a [`kassets/looks/`](looks.md) or a
+[`kassets/exports/`](scripts.md#an-export-and-what-it-was-made-from). A folder that has a `.git` is the last one looked at: the project
 does not leave its repository.
 
 When none has, it is the root of the repository: the folder with the `.git`, which is a file in a worktree or a
@@ -61,11 +63,11 @@ Kassets. A project inside another one has its own variants, and the one around d
 
 ## What another writes
 
-A variant or a [view](views.md) that is written, renamed or removed by somebody else, by Git or by the
+A variant, a [view](views.md) or a [look](looks.md) that is written, renamed or removed by somebody else, by Git or by the
 command line is told to the window while the folder is open, once nothing changed for half a second.
 So are the pictures of `kassets/textures/`. A switch of branch is told once.
 
-When the root is above the opened folder, `kassets.toml`, `kassets/` and its three folders are watched
+When the root is above the opened folder, `kassets.toml`, `kassets/` and its five folders are watched
 there, and nothing else. Two things are then not told:
 
 - a picture painted again inside a folder of `kassets/textures/`: only the folders that come and go
@@ -87,7 +89,8 @@ change there join by themselves in Git. The file may end up saying an old name: 
   made by hand can have any name.
 
 **Two variants of a model may have the same name**, kept on two branches. Both are there, it is said,
-and one is to be renamed. `ka render` [takes each by its file](cli.md#a-variant).
+and one is to be renamed. A rename and a copy never make two: a name that another variant of the model has,
+whatever the case and the accents, is refused. `ka render` [takes each by its file](cli.md#a-variant).
 
 ## `content`: the number of the model
 
@@ -170,7 +173,8 @@ as when another one is put in its place.
   or `model` is wrong or absent, it takes more than 8 MiB, or it is of a later version.
 - Nothing is written out of `kassets/`, whose folders are made with the first thing that is kept. No
   link is followed there, neither for a folder nor for a variant.
-- A variant that is deleted can be put back, to the byte, unless another file took its place.
+- A variant that is deleted can be put back, to the byte, unless another file took its place or
+  another variant of the model took its name.
 - One that was just kept can be taken back, to the byte too, unless its file was written since: it is
   as it was before, or is not there when it was new.
 - After a crash, a hidden file or folder may stay beside, `.blue-seat-8s6p.toml.…` or `.copy-…`. It
