@@ -59,8 +59,9 @@ until the hand rests. Its textures are those of the model before, on the card to
 did not change.
 The card keeps the model that is shown and, within 512 MB, the last ones before it, whatever tabs
 they are in: there is one view for all the tabs, and one that is not shown holds neither a model nor
-anything of the card. When it has no memory left, those leave first, then the one that is shown; a
-model that does not fit alone is said not to.
+anything of the card. The model it is compared with is kept beside them as long as it is, and counts in
+the 512 MB. When the card has no memory left, the last ones leave first, then the one that is compared,
+then the one that is shown; a model that does not fit alone is said not to.
 
 What is under the pointer is asked of the card too, which draws that one pixel, with the same faces
 and the same holes as the picture, and answers some images later: nothing more is kept for a model.

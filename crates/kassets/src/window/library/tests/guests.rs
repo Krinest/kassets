@@ -76,7 +76,7 @@ impl Bench {
     }
 
     /// What is on the left of the line, and on its right.
-    fn sides(&self) -> [kassets_render::Picture; 2] {
+    fn halves(&self) -> [kassets_render::Picture; 2] {
         let (picture, line) = (self.screen.picture(), self.line_at());
         let line = (picture.width as f32 * line).round() as u32;
         // The line itself is of none.
@@ -149,10 +149,10 @@ fn the_guest_is_never_changed(cx: &mut TestAppContext) {
     bench.settle();
 
     // What is tried is on one of them only.
-    let [host, guest] = bench.sides();
+    let [host, guest] = bench.halves();
     bench.tries(SEAT, 0.5);
     bench.settle();
-    let [tried, after] = bench.sides();
+    let [tried, after] = bench.halves();
     assert!(difference(&host, &tried) > 0.0);
     assert_eq!(difference(&guest, &after), 0.0);
     assert_eq!(bench.guest_changes(), Changes::default());
