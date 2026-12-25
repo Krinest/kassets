@@ -46,6 +46,10 @@ there. CI builds and tests; the binary to try is downloaded from it.
   gh workflow run try --ref <branch> -f action=test -f package=kassets-core -f test=<name>
   gh workflow run try --ref <branch> -f action=build -f package=kassets
   ```
+- What fails now and then runs again and again with `-f times=20`: tests, or scenes of the window
+  with `-f action=scene -f test=<scenes>`. A scene that fails leaves a picture `failed-…` and, there,
+  what the window and the compositor said of the mouse and the keyboard. A test that a signal kills
+  says where each of its threads was (`tools/crash.sh`).
 - A change to the reading of files is [fuzzed](docs/hostile-files.md) from its branch.
 
 No window is ever opened on the maintainer's screens by an agent.

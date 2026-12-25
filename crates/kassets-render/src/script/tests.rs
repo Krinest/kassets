@@ -2,6 +2,7 @@
 //! dates of files, which follow a clock that is a little late.
 
 use std::fs;
+use std::mem;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
@@ -11,7 +12,7 @@ use kassets_core::glam::Vec3;
 use tempfile::TempDir;
 
 use super::*;
-use crate::{Loaded, Loader};
+use crate::{COLOR_FORMAT, Driver, Gpu, Loaded, Loader, Renderer, Scene};
 
 const TOO_LONG: Duration = Duration::from_secs(60);
 const ENDLESS: &str = "while true do end return ka.model({})";
@@ -164,6 +165,7 @@ fn nothing_runs_without_a_list_of_the_trusted_projects() {
     let how = How {
         who: Who::Looked,
         with: &With::default(),
+        is_stopped: &|| false,
     };
     let (path, mut sources) = (bench.path("a.luau"), Sources::default());
     let read = Scripts::default().read(
@@ -256,7 +258,7 @@ fn another_model_asked_for_stops_the_script() {
 fn a_script_stopped_by_hand_stays_so() {
     let bench = Bench::trusted(&[("a.luau", ENDLESS)]);
     bench.begin("a.luau");
-    bench.scripts.stop();
+    bench.loader.stop();
     let error = script_error(bench.answer());
     assert_eq!(error.kind, ScriptErrorKind::Stopped);
     // Something else changed on the disk: it is not run again for that.
@@ -266,7 +268,22 @@ fn a_script_stopped_by_hand_stays_so() {
     assert!(start.elapsed() < least, "{:?}", start.elapsed());
     // The user asks for it: it is.
     bench.begin("a.luau");
-    bench.scripts.stop();
+    bench.loader.stop();
+}
+
+#[test]
+fn a_script_stopped_before_it_runs_stays_so() {
+    let bench = Bench::trusted(&[("a.luau", ENDLESS), ("b.luau", &a_box("2"))]);
+    let start = Instant::now();
+    let with = With::default();
+    (bench.loader).ask(&bench.folder, &bench.path("a.luau"), &with);
+    bench.loader.stop();
+    let error = script_error(bench.answer());
+    assert_eq!(error.kind, ScriptErrorKind::Stopped);
+    let least = kassets_script::Limits::default().time;
+    assert!(start.elapsed() < least, "{:?}", start.elapsed());
+    // Only that one was stopped.
+    assert_eq!(width(bench.ask("b.luau")), 2.0);
 }
 
 #[test]
@@ -287,6 +304,7 @@ fn a_small_picture_lets_the_model_that_is_looked_at_go_first() {
         let small = How {
             who: Who::Small,
             with: &With::default(),
+            is_stopped: &|| false,
         };
         let read = scripts.read(&folder, &path, &limits, small, &mut sources, &go_on);
         read.is_none()
@@ -338,6 +356,69 @@ fn a_hand_sees_what_is_being_made_then_the_last_value() {
         .ask("a.luau")
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(same.prepared.id, first.prepared.id);
+}
+
+/// A box so many metres wide, with a picture for its colour.
+const PAINTED: &str = "return ka.model({ version = 1,
+    settings = { ka.length('width', 1, { min = 0.5, max = 200 }) },
+    make = function(s)
+        local cloth = ka.material('cloth', { texture = { color = './cloth.png' } })
+        return ka.part('box', { ka.box(s.width, 1, 1):paint(cloth) })
+    end })";
+
+fn cloth(path: &Path, color: [u8; 3]) {
+    let picture = image::RgbImage::from_pixel(64, 64, image::Rgb(color));
+    picture.save(path).unwrap();
+    // The next reading must not take it for one that changed meanwhile.
+    thread::sleep(Duration::from_millis(50));
+}
+
+#[test]
+fn a_picture_that_did_not_change_is_neither_decoded_nor_sent_again() {
+    let bench = Bench::trusted(&[("a.luau", PAINTED)]);
+    let (path, file) = (bench.path("a.luau"), bench.path("cloth.png"));
+    cloth(&file, [200, 40, 30]);
+    let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+    let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let common = &renderer.common;
+    let make = |value: f64| {
+        bench.loader.follow(&bench.folder, &path, &wide(value));
+        let loaded = bench.answer().unwrap_or_else(|error| panic!("{error}"));
+        let scene = Scene::new(common, &loaded.prepared, 16, &|| true);
+        (loaded, scene.unwrap_or_else(|_| panic!("it is not sent")))
+    };
+    let own = |loaded: &Loaded| loaded.prepared.pictures.last().unwrap().clone();
+
+    let mut before = make(1.0);
+    let first = own(&before.0);
+    // Each lock on its own: it is held to the end of what it is asked in.
+    let sent = common.sent().count;
+    let there = common.sent().there();
+    // The usual ones, and its own.
+    assert_eq!((sent, there), (4, 4));
+    for step in 1..=100 {
+        let now = make(1.0 + f64::from(step));
+        assert_eq!(now.0.prepared.bounds.unwrap().size().x, 1.0 + step as f32);
+        assert!(
+            Arc::ptr_eq(&own(&now.0), &first),
+            "decoded again, at {step}"
+        );
+        let count = common.sent().count;
+        assert_eq!(count, sent, "sent again, at {step}");
+        assert_eq!(common.sent().there(), there);
+        mem::replace(&mut before, now).1.free();
+    }
+
+    // Under the same name, another picture is another one.
+    cloth(&file, [30, 40, 200]);
+    let now = make(150.0);
+    let other = own(&now.0);
+    assert!(!Arc::ptr_eq(&other, &first) && other.levels != first.levels);
+    assert_eq!(common.sent().count, sent + 1);
+    // Nothing is left of those that nobody has.
+    drop((before, now));
+    drop(make(151.0));
+    assert_eq!(common.sent().there(), 0);
 }
 
 /// Where the time goes from a value to its model, of the chair of the project.

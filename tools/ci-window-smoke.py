@@ -14,16 +14,16 @@ as it was opened. Points at a texture of the folder, leaves it, then chooses it 
 pattern, in both themes. Puts layers over a part, names them, says where they are, carries one under
 the other and hides it, in both themes. Kills the window while something is tried on a model, finds
 it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
-one, points at a variant in the list, and takes one back, in both themes. Lets the scripts of a
-folder run, looks at the model of one, saves it wrong then right, stops one that has no end, and
-reads why another gives no model, in both themes. Reads a script that may not run, then looks at it
-beside its model, at one that it uses, at a line that is wrong, and in a narrow window, in both
-themes. Types in a script, kills the window and finds the text again, closes its tab, lets another
-tool write the file, keeps the text and saves it, in both themes. Keeps three shapes of a script as
-variants, sees them in their list, and closes its tab on a fourth, in both themes. Exports a script,
-keeps what is tried for it, takes that back, and looks at forty exports of one script, in both
-themes. Types what is wrong in a script, reads why, and goes to the line of another one, in both
-themes.
+one, points at a variant in the list, and takes one back, in both themes. Clicks on what shows a
+hidden part while the picture without it is drawn. Lets the scripts of a folder run, looks at the
+model of one, saves it wrong then right, stops one that has no end, and reads why another gives no
+model, in both themes. Reads a script that may not run, then looks at it beside its model, at one
+that it uses, at a line that is wrong, and in a narrow window, in both themes. Types in a script,
+kills the window and finds the text again, closes its tab, lets another tool write the file, keeps
+the text and saves it, in both themes. Keeps three shapes of a script as variants, sees them in
+their list, and closes its tab on a fourth, in both themes. Exports a script, keeps what is tried
+for it, takes that back, and looks at forty exports of one script, in both themes. Types what is
+wrong in a script, reads why, and goes to the line of another one, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -38,6 +38,7 @@ import base64
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import struct
@@ -77,6 +78,9 @@ accent = "#1c1c1c"
 """
 TICKS = os.sysconf("SC_CLK_TCK")
 SCENES = []
+# What WAYLAND_DEBUG writes, and in it what is about the mouse and the keyboard.
+WIRE = re.compile(r"\[ *\d+\.\d+\]")
+SEAT = re.compile(r"wl_(seat|pointer|keyboard)\b")
 
 
 def scene(function):
@@ -233,7 +237,8 @@ def turn(binary, folder, run, environment, sway, chosen):
         # Out of the way: a row under it would be lit.
         mouse.move(WIDTH - 1, HEIGHT - 1)
         start = time.monotonic()
-        play(binary, folder, home, environment | own | {"HOME": home}, mouse)
+        own |= {"HOME": home, "SCENE": play.__name__}
+        play(binary, folder, home, environment | own, mouse)
         times.append((time.monotonic() - start, play.__name__))
     for seconds, name in sorted(times, reverse=True):
         print(f"{seconds:6.1f} s  {name}")
@@ -424,6 +429,42 @@ def kept_dark(binary, folder, home, environment, mouse):
 @scene
 def variants_dark(binary, folder, home, environment, mouse):
     variants(binary, folder, home, environment, mouse)
+
+
+@scene
+def a_click_during_a_new_picture_is_not_lost(binary, folder, home, environment, mouse):
+    """Hides a part, then clicks to show it while the picture without it is still drawn."""
+    eye = WIDTH - 24, 435
+    with Kassets(binary, folder, environment, models_with_parts(home)) as window:
+
+        def is_hidden():
+            """Whether what counts the hidden parts is there, darker than the studio."""
+            wide, pixels = window.shot("click-now")
+            row = wide * (HEIGHT - BAR - 30)
+            return sum(pixels[3 * (row + x)] < 90 for x in range(20, 90)) > 30
+
+        def hide_by_key():
+            # Its keyboard leaves at once.
+            subprocess.check_call(["wtype", "-s", "300", "-k", "h"], env=environment)
+
+        window.model("click-closed")
+        window.key("Return")
+        window.shot("click-tab")
+        click(mouse, WIDTH // 2, 420)
+        window.shot("click-chosen")
+        window.key("h")
+        if not is_hidden():
+            fail("the key does not hide the part")
+        window.key("h")
+        for hide in (hide_by_key, lambda: click(mouse, *eye)):
+            for later in (0, 0.2, 0.4, 0.6):
+                mouse.move(WIDTH // 2, 120)
+                hide()
+                time.sleep(later)
+                click(mouse, *eye)
+                if is_hidden():
+                    fail(f"a click is lost, {later} s after what changed the picture")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
 @scene
@@ -1076,7 +1117,12 @@ def kept(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"kept-question-1100{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
         window.key("Return")
-        window.shot(f"kept-left{theme}")
+        left = window.shot(f"kept-left{theme}")
+        # The library as it was before the tab: neither the question nor the tab is there.
+        share = difference(again, left, COLUMN + 1)
+        print(f"once the tab is closed: {share:.1%} of the picture changed")
+        if share > 0.02:
+            fail("the question or the tab is still there")
         if not list(trials.glob("*.toml")):
             fail("the trial went away with its tab")
 
@@ -2318,6 +2364,18 @@ def ask(environment, *words):
     return subprocess.check_output(["swaymsg", *words], env=environment, text=True)
 
 
+def stays(environment):
+    """A keyboard that types nothing and stays, once it is on the seat."""
+
+    def count():
+        return ask(environment, "-t", "get_inputs").count('"type": "keyboard"')
+
+    before = count()
+    keyboard = subprocess.Popen(["wtype", "-s", "3600000", "-k", "Shift_L"], env=environment)
+    until("the keyboard", 20, lambda: count() > before)
+    return keyboard
+
+
 def screen(environment, width, height, scale):
     # In one word: swaymsg would take --custom for itself.
     ask(environment, f"output * mode --custom {width}x{height}@60Hz")
@@ -2345,8 +2403,23 @@ class Kassets:
         self.is_killed = False
 
     def __enter__(self):
+        # As on a real machine, the keyboard stays. The one of `wtype` leaves after each key, and when
+        # it is the last of the seat GPUI takes another pointer: what the mouse does until the window has
+        # drawn its next image is then lost. It is a new one for each window: when the last keyboard used
+        # is gone, sway tells a new window which keys are held but not the layout, and GPUI panics.
+        self.keyboard = stays(self.environment)
+        try:
+            return self.start()
+        except BaseException:
+            self.keyboard.kill()
+            raise
+
+    def start(self):
         start = time.monotonic()
         environment = self.environment | {"KASSETS_TIMES": "1"}
+        # Every message to and from the compositor, for who looks for what is lost on the way.
+        if "WAYLAND_DEBUG" in os.environ:
+            environment["WAYLAND_DEBUG"] = os.environ["WAYLAND_DEBUG"]
         self.log = pathlib.Path(self.environment["HOME"], "window.log")
         with open(self.log, "w") as errors:
             self.process = subprocess.Popen(self.command, env=environment, stderr=errors)
@@ -2367,9 +2440,16 @@ class Kassets:
                 if code != 0:
                     fail(f"closing the window gives the code {code}")
                 print("closed")
+            elif self.process.poll() is None:
+                self.glance(f"failed-{self.environment['SCENE']}")
         finally:
             self.process.kill()
-            print("\n".join(self.said()))
+            self.keyboard.kill()
+            said = self.said()
+            print("\n".join(line for line in said if not WIRE.match(line)))
+            if kind is not None:
+                heard = [line for line in said if WIRE.match(line) and SEAT.search(line)]
+                print("\n".join(heard[-150:]))
 
     def crash(self):
         """Ends the process at once: nothing of it runs any more, as when it fails."""
@@ -2535,6 +2615,7 @@ GROUPS = {
         parts_light,
         glides_light,
         changes_light,
+        a_click_during_a_new_picture_is_not_lost,
         history_light,
         settings_light,
         shapes_light,

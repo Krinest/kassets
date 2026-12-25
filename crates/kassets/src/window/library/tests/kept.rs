@@ -489,6 +489,25 @@ fn closing_a_tab_with_a_trial_asks(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_question_keeps_the_keyboard_when_the_window_changes_size(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    bench.press("enter");
+    bench.tries(SEAT, 0.5);
+    bench.press("ctrl-w");
+    bench.wait("the picture", |bench| {
+        bench.read(|library| library.kept.picture().is_some())
+    });
+    for (width, height) in [(1100.0, 700.0), (1280.0, 800.0)] {
+        bench.cx.simulate_resize(size(px(width), px(height)));
+        bench.settle();
+        assert!(bench.is_asked() && bench.sees("leave-action"));
+    }
+    bench.press("enter");
+    assert!(!bench.is_asked() && bench.tabs().0.is_empty());
+    assert!(bench.is_dotted(&file));
+}
+
+#[gpui_kit::test]
 fn a_file_saved_again_takes_its_trial_back(cx: &mut TestAppContext) {
     let (mut bench, file) = chair(cx);
     bench.tries(BACK, 0.5);
