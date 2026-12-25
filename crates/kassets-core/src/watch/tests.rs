@@ -421,6 +421,35 @@ fn those_of_a_root_above_are_told_alone() {
 }
 
 #[test]
+fn a_record_of_an_export_is_told() {
+    let exports = || Changes {
+        exports: true,
+        ..Changes::default()
+    };
+    let record = "kassets/exports/chair-9d1c.toml";
+    let mut it = watching(&[record, "chair.luau"]);
+    save(&it.path(record), "second");
+    assert_eq!(it.settle(), exports());
+    fs::remove_file(it.path(record)).unwrap();
+    assert_eq!(it.settle(), exports());
+
+    // From a folder of the project too, where the folder of the records may come later.
+    let (mut it, root) = below(&["kassets.toml", "seats/chair.luau"], "seats");
+    write(&root.join(record), "first");
+    let told = it.settle();
+    assert!(told.exports && !told.variants, "{told:?}");
+    assert!(told.added.is_empty());
+    save(&root.join(record), "second");
+    assert_eq!(it.settle(), exports());
+    // Neither what is beside it, nor the file that is exported there.
+    write(&root.join("kassets/exports/notes.txt"), "text");
+    write(&root.join("lamps/lamp.glb"), "model");
+    assert_eq!(it.settle(), Changes::default());
+    fs::remove_dir_all(root.join("kassets")).unwrap();
+    assert_eq!(it.settle(), exports());
+}
+
+#[test]
 fn a_switch_of_branch_is_told_once() {
     let files = [
         "kassets.toml",

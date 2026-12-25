@@ -151,6 +151,20 @@ impl ModelView {
             .collect()
     }
 
+    /// The drafts that the model of a script is made with, or that were typed beside it.
+    pub fn drafts_used(&self, model: &Path) -> Vec<(PathBuf, Draft)> {
+        let scripting = &self.scripting;
+        let of = scripting.of.as_ref().filter(|of| of.path == model);
+        let used = of.and_then(|of| of.used.as_ref());
+        let is_used = |script: &PathBuf| {
+            script == model || used.is_some_and(|used| used.iter().any(|one| one == script))
+        };
+        let all = scripting.typing.drafts.iter();
+        let own = all.filter(|(script, draft)| draft.model == model || is_used(script));
+        own.map(|(script, draft)| (script.clone(), draft.clone()))
+            .collect()
+    }
+
     pub fn draft_of(&self, script: &Path) -> Option<&Draft> {
         self.scripting.typing.draft(script)
     }

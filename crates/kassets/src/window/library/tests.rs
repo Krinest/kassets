@@ -4,6 +4,7 @@
 mod again;
 mod back;
 mod column;
+mod exports;
 mod favourites;
 mod folder;
 mod following;

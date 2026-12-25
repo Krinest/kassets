@@ -210,7 +210,14 @@ mod tests {
         let folder = Folder::open(around.path()).unwrap();
         let (lua, given) = crate::given::machine(0).unwrap();
         let bench = Bench::new(Budget::default(), Detail::Fine, Arc::default());
-        let scripts = Scripts::new(&lua, folder, given, Rc::new(bench), Used::default()).unwrap();
+        let scripts = Scripts::new(
+            &lua,
+            (folder, Typed::default()),
+            given,
+            Rc::new(bench),
+            Used::default(),
+        )
+        .unwrap();
         let names = |table: Table| {
             let names = table.pairs::<String, Value>().map(|pair| pair.unwrap().0);
             let mut names: Vec<_> = names.collect();

@@ -4,10 +4,11 @@ use gpui_design_system::CodeEditor;
 use kassets_core::trust::Trust;
 use kassets_render::Scripts;
 
+use super::exports::{records, width_of};
+use super::keeping::the_only;
 use super::kept::copy_all;
 use super::scripts::{a_box, scripts, trusted, workshop};
 use super::*;
-use crate::window::pose::Pose;
 
 /// A script whose first line says how wide its box is.
 fn wide(width: &str) -> String {
@@ -87,11 +88,6 @@ impl Bench {
             self.read(|library| library.kept.unkept(&model) == Some("Script not saved"));
         assert_eq!(is_said, is_dotted);
         is_said
-    }
-
-    fn pose(&self) -> Pose {
-        let pose = |library: &Library, cx: &App| library.view.read(cx).pose.clone();
-        self.library.read_with(&self.cx, pose)
     }
 
     fn is_asked_to_leave(&self) -> bool {
@@ -553,6 +549,62 @@ fn the_keys_of_the_text_are_its_own(cx: &mut TestAppContext) {
     assert!(!bench.is_unsaved(&file));
     bench.click("script-undo");
     assert!(bench.text().contains('\t') && bench.is_unsaved(&file));
+}
+
+#[gpui_kit::test]
+fn a_text_is_saved_to_be_exported(cx: &mut TestAppContext) {
+    let (mut bench, file) = typing(&wide("1"), cx);
+    let folder = file.parent().unwrap().to_owned();
+    let made = folder.join("a.glb");
+    bench.types("3");
+    bench.click("export-pill");
+    assert_eq!(bench.label("export-do"), "Save and export");
+    assert_eq!(bench.label("export-first"), "First saves a.luau");
+    assert_eq!(fs::read_to_string(&file).unwrap(), wide("1"));
+    bench.click("export-do");
+    assert_eq!(fs::read_to_string(&file).unwrap(), wide("3"));
+    assert_eq!(bench.toasts(), ["a.glb exported | a.luau saved. In opened"]);
+    assert!((width_of(&made) - 3.0).abs() < 1e-4);
+    bench.is_done();
+    assert!(!bench.is_unsaved(&file));
+
+    // What is typed puts no export out of date.
+    bench.press("ctrl-e");
+    bench.press("ctrl-e");
+    bench.types("2");
+    bench.wait_for_width_of_typed(2.0);
+    assert_eq!(bench.label("export-pill"), "Export");
+    assert_eq!(records(&folder)[0].1.is_current, Ok(true));
+
+    // Something is tried too: one word, and a name is asked for it.
+    bench.tries("stool/foot", 0.5);
+    bench.click("export-pill");
+    assert_eq!(bench.label("export-do"), "Save and export");
+    let said = "First saves a.luau, and keeps what is tried";
+    assert_eq!(bench.label("export-first"), said);
+    bench.click("export-do");
+    assert!(bench.sees("part-name-field"), "no name is asked");
+    bench.write("Metal");
+    bench.press("enter");
+    bench.settle();
+    assert_eq!(fs::read_to_string(&file).unwrap(), wide("2"));
+    assert_eq!(the_only(&file).name, "Metal");
+    assert!((width_of(&folder.join("a-metal.glb")) - 2.0).abs() < 1e-4);
+    assert!((width_of(&made) - 3.0).abs() < 1e-4);
+
+    // A text that cannot be saved is not exported.
+    bench.press("ctrl-e");
+    bench.types("5");
+    fs::write(&file, wide("6")).unwrap();
+    let before = fs::read(folder.join("a-metal.glb")).unwrap();
+    bench.click("export-pill");
+    bench.click("export-do");
+    bench.is_done();
+    assert_eq!(fs::read_to_string(&file).unwrap(), wide("6"));
+    assert_eq!(fs::read(folder.join("a-metal.glb")).unwrap(), before);
+    let said = bench.toasts();
+    let is_said = |said: &String| said.starts_with("a.luau is not saved | ");
+    assert!(said.iter().any(is_said), "{said:?}");
 }
 
 #[gpui_kit::test]

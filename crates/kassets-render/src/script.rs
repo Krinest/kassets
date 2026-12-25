@@ -54,7 +54,7 @@ struct Turns {
 pub(crate) enum Who {
     /// The user looks at its model.
     Looked,
-    /// A small picture, which can wait.
+    /// A small picture or a file to write, which can wait.
     Small,
 }
 
@@ -183,6 +183,18 @@ pub(crate) struct Given {
     pub script: Scripted,
 }
 
+/// A model that was made to be written in a file.
+#[derive(Debug)]
+pub struct ToWrite {
+    pub made: Made,
+    /// What it was made from.
+    pub files: Files,
+    /// The real path of the script.
+    pub script: PathBuf,
+    /// The root of its project: what it was read from.
+    pub folder: Folder,
+}
+
 /// The turn of a script, which ends when it is dropped.
 struct Turn<'a> {
     inner: &'a Inner,
@@ -254,7 +266,12 @@ impl Scripts {
             Ok(script) => script.with(how.with.typed.clone()),
             Err(error) => return Some(Err(error)),
         };
-        let (made, files) = self.run(&script, how, go_on)?;
+        let asked = Asked {
+            kept: how.with.kept.clone(),
+            detail: how.with.detail,
+            ..Asked::default()
+        };
+        let (made, files) = self.run(&script, how.who, &asked, go_on)?;
         *sources = sources_of(files, script.path());
         let given = made.map(|made| Given {
             reading: made.reading,
@@ -287,6 +304,35 @@ impl Scripts {
         (!stop.is_asked()).then_some(known)
     }
 
+    /// Makes the model of a script to write it in a file. It waits for the models that are looked at,
+    /// and begins again when one of them comes meanwhile. None once `go_on` says no.
+    pub fn make(
+        &self,
+        folder: &Folder,
+        path: &Path,
+        asked: &Asked,
+        go_on: &dyn Fn() -> bool,
+    ) -> Option<Result<ToWrite, Unread>> {
+        while go_on() {
+            // Asked each time: a script that waited may not be trusted any more.
+            let script = match self.runnable(folder, path) {
+                Ok(script) => script,
+                Err(error) => return Some(Err(error)),
+            };
+            let Some((made, files)) = self.run(&script, Who::Small, asked, go_on) else {
+                continue;
+            };
+            let to_write = made.map(|made| ToWrite {
+                made,
+                files,
+                script: script.path().to_owned(),
+                folder: script.folder().clone(),
+            });
+            return Some(to_write.map_err(Unread::Script));
+        }
+        None
+    }
+
     fn runnable(&self, folder: &Folder, path: &Path) -> Result<Runnable, Unread> {
         let unread = |error: FolderError| Unread::File(ReadError::of_file(path, error));
         // One that is gone is said to be, whether it could run or not.
@@ -308,23 +354,19 @@ impl Scripts {
     fn run(
         &self,
         script: &Runnable,
-        how: How<'_>,
+        who: Who,
+        asked: &Asked,
         go_on: &dyn Fn() -> bool,
     ) -> Option<(Result<Made, ScriptError>, Files)> {
         let stop = Stop::default();
-        let turn = self.0.turn(how.who, &stop, go_on)?;
-        let asked = Asked {
-            kept: how.with.kept.clone(),
-            detail: how.with.detail,
-            ..Asked::default()
-        };
+        let turn = self.0.turn(who, &stop, go_on)?;
         let limits = &self.0.limits;
         thread::scope(|scope| {
             let (sender, answer) = mpsc::channel();
             let theirs = stop.clone();
             let work = move || {
                 let mut files = Files::default();
-                let made = kassets_script::model(script, &asked, limits, &theirs, &mut files);
+                let made = kassets_script::model(script, asked, limits, &theirs, &mut files);
                 // Before it is told: `go_on` may hold whoever hears it, for a model that waits for
                 // this turn.
                 drop(turn);
@@ -349,7 +391,7 @@ impl Scripts {
                             .as_ref()
                             .is_err_and(|error| error.kind == ScriptErrorKind::Stopped);
                         // Only one that is looked at is stopped by the user.
-                        let has_to_wait = how.who == Who::Small && is_stopped;
+                        let has_to_wait = who == Who::Small && is_stopped;
                         return (is_wanted && !has_to_wait).then_some((made, files));
                     }
                     Err(RecvTimeoutError::Timeout) => {

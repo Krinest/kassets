@@ -2,6 +2,7 @@
 //! dates of files, which follow a clock that is a little late.
 
 use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
@@ -389,4 +390,40 @@ fn the_address_of_a_file_is_found_again() {
         let found = folder.find_uri(&from, &written);
         assert_eq!(found.unwrap(), file, "{written}");
     }
+}
+
+#[test]
+fn a_model_to_write_waits_for_those_that_are_looked_at() {
+    let bench = Bench::trusted(&[
+        ("a.luau", &a_box("1")),
+        ("long.luau", ENDLESS),
+        ("wide.luau", &a_box("require('./size')")),
+        ("size.luau", "return 2"),
+    ]);
+    let is_wanted = AtomicBool::new(true);
+    let (scripts, folder) = (&bench.scripts, &bench.folder);
+    let [long, wide] = ["long.luau", "wide.luau"].map(|name| bench.path(name));
+    let make = |path: &Path| {
+        let go_on = || is_wanted.load(Ordering::Relaxed);
+        scripts.make(folder, path, &Asked::default(), &go_on)
+    };
+    thread::scope(|scope| {
+        let long = scope.spawn(|| make(&long));
+        bench.until_run_for(Who::Small);
+        // It is stopped for the one that is looked at, and is not given up.
+        assert_eq!(width(bench.ask("a.luau")), 1.0);
+        bench.until_run_for(Who::Small);
+        assert!(!long.is_finished());
+        is_wanted.store(false, Ordering::Relaxed);
+        assert!(long.join().unwrap().is_none());
+    });
+
+    is_wanted.store(true, Ordering::Relaxed);
+    let made = make(&wide).expect("it is wanted").unwrap();
+    let bounds = made.made.reading.model.bounds().unwrap();
+    assert_eq!(bounds.size().x, 2.0);
+    assert_eq!(made.script, wide);
+    assert_eq!(made.folder.root(), bench.folder.root());
+    let used = ["wide.luau", "size.luau"].map(|name| bench.path(name));
+    assert_eq!(made.files.scripts, used);
 }

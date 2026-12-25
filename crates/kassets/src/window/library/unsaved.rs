@@ -207,7 +207,8 @@ fn lost(folder: &Folder, drafts: Vec<(PathBuf, Draft)>) -> Vec<Lost> {
     drafts.into_iter().map(of).collect()
 }
 
-fn name_of(script: &Path) -> SharedString {
+/// A script, as it is called when it is spoken of.
+pub fn name_of(script: &Path) -> SharedString {
     let name = script.file_name().unwrap_or_default();
     shown(&name.to_string_lossy()).into()
 }
@@ -378,7 +379,7 @@ impl Library {
 
     /// Writes scripts of the project: the one place where that is done. `then` is told whether all
     /// of them are.
-    fn save_scripts(
+    pub(super) fn save_scripts(
         &mut self,
         drafts: Vec<(PathBuf, Draft)>,
         then: impl FnOnce(&mut Self, bool, &mut Context<Self>) + 'static,

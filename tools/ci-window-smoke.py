@@ -17,7 +17,8 @@ both themes. Lets the scripts of a folder run, looks at the model of one, saves 
 stops one that has no end, and reads why another gives no model, in both themes. Reads a script that
 may not run, then looks at it beside its model, at one that it uses, at a line that is wrong, and in a
 narrow window, in both themes. Types in a script, kills the window and finds the text again, closes its
-tab, lets another tool write the file, keeps the text and saves it, in both themes.
+tab, lets another tool write the file, keeps the text and saves it, in both themes. Exports a script, keeps what is tried for it, takes that back, and looks
+at forty exports of one script, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -427,6 +428,17 @@ def scripts_dark(binary, folder, home, environment, mouse):
 def scripts_light(binary, folder, home, environment, mouse):
     with light(home):
         scripts(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def exports_dark(binary, folder, home, environment, mouse):
+    exports(binary, folder, home, environment, mouse)
+
+
+@scene
+def exports_light(binary, folder, home, environment, mouse):
+    with light(home):
+        exports(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1588,6 +1600,94 @@ def scripts(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
 
 
+def exports(binary, folder, home, environment, mouse, theme=""):
+    """The exports of a chair, one that is kept for it and undone, then forty of one script."""
+    opened = pathlib.Path(home, "workshop")
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    for name in ["chair.luau", "caster.luau"]:
+        shutil.copy(ASSETS / "demo" / name, opened / name)
+    chair, stool = opened / "chair.luau", opened / "stool.luau"
+    made = "ka.part('stool', {{ ka.box({}, 0.45, 0.4) }})"
+    top = "return ka.model({{ version = 1, make = function()\n\treturn " + made + "\nend }})\n"
+    stool.write_text(top.format(0.4))
+    said = lambda *words: subprocess.check_call([binary, *words], env=environment, stdout=subprocess.DEVNULL)
+    said("trust", opened)
+    for more in [[], ["--detail", "light"], ["--to", opened / "textures/chair_for_the_shop.glb"]]:
+        said("export", chair, *more)
+    names = [f"stand_{number:02}" for number in range(39)] + ["a_stand_" + "of_the_long_table_" * 5 + "end"]
+    for name in names:
+        said("export", stool, "--to", opened / f"{name}.glb")
+    pill, over = WIDTH - 50, TABS + LINE // 2
+    metal = HEIGHT - BAR - FOOT - 27
+
+    with Kassets(binary, folder, environment, opened) as window:
+        # The row of the script, once the list is whole: a key is lost while the window is busy.
+        window.shot(f"export-opened{theme}")
+        click(mouse, CATEGORIES + 150, 352)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model(f"export-none{theme}")
+        window.is_idle()
+        # Two are out of date, one of which is made again, and one is somebody else's from now on.
+        chair.write_text(chair.read_text() + "-- another line\n")
+        said("export", chair)
+        (opened / "chair-light.glb").write_bytes(b"by hand")
+        time.sleep(5)
+        window.shot(f"export-late{theme}")
+        window.key("Return")
+        window.shot(f"export-tab{theme}")
+        click(mouse, pill, over)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(1)
+        window.glance(f"export-list{theme}")
+        window.key("Escape")
+
+        # What is tried is kept first, under a name that is asked.
+        click(mouse, WIDTH // 2, 420)
+        window.shot(f"export-part{theme}")
+        click(mouse, WIDTH - PANEL + 160, metal)
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"export-tried{theme}")
+        click(mouse, pill, over)
+        time.sleep(4)
+        window.glance(f"export-keep{theme}")
+        kept = opened / "chair-metal-seat.glb"
+        words = ["-s", "500", "-k", "Return", "-s", "1500", "Metal seat"]
+        words += ["-s", "500", "-k", "Return", "-s", "500"]
+        subprocess.check_call(["wtype", *words], env=environment)
+        until("the export of what is kept", 60, kept.exists)
+        time.sleep(1)
+        window.glance(f"export-done{theme}")
+        window.key("z", "ctrl")
+        until("the export taken back", 20, lambda: not kept.exists())
+        time.sleep(1)
+        window.glance(f"export-undone{theme}")
+        window.key("w", "ctrl")
+        window.shot(f"export-closed{theme}")
+        click(mouse, CATEGORIES + 150, 352)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.key("End")
+        time.sleep(2)
+        stool.write_text(top.format(0.5))
+        time.sleep(5)
+        window.shot(f"export-forty{theme}")
+        click(mouse, pill, over)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(1)
+        window.glance(f"export-forty-list{theme}")
+        window.key("Escape")
+        screen(environment, 1100, 700, 1)
+        window.shot(f"export-1100{theme}")
+        # The false mouse counts in shares of the screen.
+        click(mouse, (pill - WIDTH + 1100) * WIDTH // 1100, over * HEIGHT // 700)
+        time.sleep(1)
+        window.glance(f"export-1100-list{theme}")
+        window.key("Escape")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"export-wide{theme}")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 def script_side(binary, folder, home, environment, mouse, theme=""):
     """The text of a script, in the place of the parts of its model."""
     opened = pathlib.Path(home, "drawings")
@@ -1748,6 +1848,8 @@ def typing(binary, folder, home, environment, mouse, theme=""):
         if stool.read_text() != STOOL.replace("wide = 0.4", "wide = 0.7"):
             fail("the text is not saved")
         window.shot(f"typing-after{theme}")
+        # The message goes away by itself.
+        time.sleep(10)
         window.is_idle()
 
 
@@ -2143,6 +2245,7 @@ GROUPS = {
         glides_dark,
         changes_dark,
         history_dark,
+        exports_dark,
         settings_dark,
         thousands,
         long_folders_dark,
@@ -2162,6 +2265,7 @@ GROUPS = {
         settings_light,
         kept_light,
         variants_light,
+        exports_light,
         long_folders_light,
         script_side_light,
         typing_light,

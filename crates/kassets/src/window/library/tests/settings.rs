@@ -12,7 +12,7 @@ use super::*;
 use crate::window::trials::Way;
 
 /// A top as wide as it is said, and a foot that a setting takes away.
-const STOOL: &str = "return ka.model({ version = 1,\n\
+pub(super) const STOOL: &str = "return ka.model({ version = 1,\n\
     settings = {\n\
     ka.length('width', 1, { min = 0.5, max = 3 }),\n\
     ka.switch('foot', true),\n\
@@ -71,7 +71,7 @@ impl Bench {
         self.cx.run_until_parked();
     }
 
-    fn drags(&mut self, setting: &str, shares: &[f32]) {
+    pub(super) fn drags(&mut self, setting: &str, shares: &[f32]) {
         self.takes(setting, shares[0]);
         for share in shares {
             self.moves(setting, *share);
@@ -88,7 +88,7 @@ impl Bench {
         self.settle();
     }
 
-    fn choices(&self) -> Choices {
+    pub(super) fn choices(&self) -> Choices {
         self.library.read_with(&self.cx, |library, cx| {
             library.view.read(cx).trials.choices()
         })
