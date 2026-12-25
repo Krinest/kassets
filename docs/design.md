@@ -67,6 +67,11 @@ and the same holes as the picture, and answers some images later: nothing more i
 The outline of what is chosen is given beside the request of a picture, never in it: only the window
 has one.
 
+Another model may take a side of a picture. It is drawn after the first one, by the same camera and in
+the same light, and each only fills its columns: a line that moves costs no more than the picture. The
+two have their middle at the same place of one ground, in their real sizes, whatever each file says of
+where its model is.
+
 The changes of a model are 32 bytes on the card for each of its pieces, read by all that draws them.
 One change is one write, from the first piece it touches to the last: a slider on a whole model of
 5,000 pieces writes 160 KB an image, and on one of them 32 bytes. Nothing else is sent, and the light

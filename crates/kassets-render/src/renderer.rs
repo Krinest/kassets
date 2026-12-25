@@ -151,6 +151,19 @@ impl Uploader {
     }
 }
 
+/// Another model in the same picture: the same camera, the same light and one ground, on which both
+/// have their middle at the same place. Each has its side of a line, and nothing else tells them
+/// apart: neither is resized.
+#[derive(Clone, Copy)]
+pub struct Guest<'a> {
+    pub scene: &'a Scene,
+    /// The line, in shares of the width: the guest is on its right.
+    pub from: f32,
+    /// The same as [`Request::aside`], for the guest: with the one of the request, the line cuts one
+    /// picture. With others, the two are beside each other.
+    pub aside: f32,
+}
+
 /// Where the light of a picture is drawn, before it is a picture.
 struct Target {
     size: (u32, u32),
@@ -320,6 +333,50 @@ impl Renderer {
         self.draw_lit(scene, request, outline, picture, true)
     }
 
+    /// The same as [`Self::follow`], with another model on a side of the picture. Only the first one
+    /// has an outline, and something beside it.
+    pub fn follow_with(
+        &mut self,
+        scene: &Scene,
+        request: &Request,
+        outline: &Outline,
+        guest: &Guest,
+        picture: &wgpu::TextureView,
+    ) -> Result<bool, Error> {
+        self.draw_two(scene, request, outline, guest, picture, true)
+    }
+
+    fn draw_two(
+        &mut self,
+        scene: &Scene,
+        request: &Request,
+        outline: &Outline,
+        guest: &Guest,
+        picture: &wgpu::TextureView,
+        is_bounded: bool,
+    ) -> Result<bool, Error> {
+        check_size(&self.common.device, request.width, request.height)?;
+        let width = request.width;
+        let line = (guest.from.clamp(0.0, 1.0) * width as f32).round() as u32;
+        let mut theirs = *request;
+        theirs.beside = None;
+        theirs.aside = guest.aside;
+        // The camera is where it is for the first one: it is the guest that is brought there.
+        theirs.camera.target += guest.scene.stands_at() - scene.stands_at();
+        let sides = [
+            (scene, request, outline, 0..line),
+            (guest.scene, &theirs, &Outline::default(), line..width),
+        ];
+        let mut is_exact = true;
+        for (scene, request, outline, columns) in sides {
+            if !columns.is_empty() {
+                let drawn = self.draw_side(scene, request, outline, picture, (is_bounded, columns));
+                is_exact &= drawn?;
+            }
+        }
+        Ok(is_exact)
+    }
+
     fn draw_lit(
         &mut self,
         scene: &Scene,
@@ -327,6 +384,20 @@ impl Renderer {
         outline: &Outline,
         picture: &wgpu::TextureView,
         is_bounded: bool,
+    ) -> Result<bool, Error> {
+        let columns = 0..request.width;
+        self.draw_side(scene, request, outline, picture, (is_bounded, columns))
+    }
+
+    /// Draws those columns of a picture. The others stay as they are, but for the first ones, which
+    /// come first and empty them.
+    fn draw_side(
+        &mut self,
+        scene: &Scene,
+        request: &Request,
+        outline: &Outline,
+        picture: &wgpu::TextureView,
+        (is_bounded, columns): (bool, Range<u32>),
     ) -> Result<bool, Error> {
         check_size(&self.common.device, request.width, request.height)?;
         let size = (request.width, request.height);
@@ -416,6 +487,9 @@ impl Renderer {
                 .filter(move |piece| scene.materials[piece.material].kind == kind)
         };
         let cull = |piece| scene.cull(piece);
+        let within = |pass: &mut wgpu::RenderPass| {
+            pass.set_scissor_rect(columns.start, 0, columns.len() as u32, request.height);
+        };
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("depth"),
@@ -426,6 +500,7 @@ impl Renderer {
             )),
             ..Default::default()
         });
+        within(&mut pass);
         bind_frame(&mut pass, scene, frame_group);
         for piece in by_kind(LookKind::Opaque) {
             pass.set_pipeline(common.pipelines.depth.get(cull(piece)));
@@ -454,6 +529,7 @@ impl Renderer {
             )),
             ..Default::default()
         });
+        within(&mut pass);
         bind_frame(&mut pass, scene, frame_group);
         for piece in by_kind(LookKind::Opaque) {
             put_lit(
@@ -524,17 +600,25 @@ impl Renderer {
                 (outline, outlined),
             );
         }
-        let mut pass = whole_pass(&mut encoder, "tone", picture);
+        let load = match columns.start {
+            0 => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            _ => wgpu::LoadOp::Load,
+        };
+        let mut pass = pass_from(&mut encoder, "tone", picture, load);
+        within(&mut pass);
         pass.set_pipeline(&common.pipelines.tone);
         pass.set_bind_group(0, &target.group, &[]);
         pass.draw(0..3, 0..1);
         if let Some((marks, outlined)) = &outlined {
             // Again, only where it may be.
             let [x, y] = &outlined.place;
-            pass.set_scissor_rect(x.start, y.start, x.len() as u32, y.len() as u32);
-            pass.set_pipeline(&common.pipelines.outlined);
-            pass.set_bind_group(1, &marks.group, &[]);
-            pass.draw(0..3, 0..1);
+            let x = x.start.max(columns.start)..x.end.min(columns.end);
+            if !x.is_empty() {
+                pass.set_scissor_rect(x.start, y.start, x.len() as u32, y.len() as u32);
+                pass.set_pipeline(&common.pipelines.outlined);
+                pass.set_bind_group(1, &marks.group, &[]);
+                pass.draw(0..3, 0..1);
+            }
         }
         drop(pass);
         common.queue.submit([encoder.finish()]);
@@ -543,6 +627,30 @@ impl Renderer {
 
     /// Draws without a window, and reads the picture.
     pub fn picture(&mut self, scene: &Scene, request: &Request) -> Result<Picture, Error> {
+        self.read(request, |renderer, view| {
+            renderer.draw(scene, request, view)
+        })
+    }
+
+    /// The same, with another model on a side of the picture.
+    pub fn picture_with(
+        &mut self,
+        scene: &Scene,
+        request: &Request,
+        guest: &Guest,
+    ) -> Result<Picture, Error> {
+        let outline = Outline::default();
+        self.read(request, |renderer, view| {
+            let drawn = renderer.draw_two(scene, request, &outline, guest, view, false);
+            drawn.map(|_| ())
+        })
+    }
+
+    fn read(
+        &mut self,
+        request: &Request,
+        draw: impl FnOnce(&mut Self, &wgpu::TextureView) -> Result<(), Error>,
+    ) -> Result<Picture, Error> {
         check_size(&self.common.device, request.width, request.height)?;
         let texture = with_memory(&self.common.device, || {
             self.common.device.create_texture(&wgpu::TextureDescriptor {
@@ -557,7 +665,7 @@ impl Renderer {
                 texture_binding_view_dimension: None,
             })
         })?;
-        self.draw(scene, request, &texture.create_view(&Default::default()))?;
+        draw(self, &texture.create_view(&Default::default()))?;
         Picture::read(&self.common.device, &self.common.queue, &texture)
     }
 
@@ -699,6 +807,17 @@ pub(crate) fn whole_pass<'encoder>(
     label: &str,
     view: &wgpu::TextureView,
 ) -> wgpu::RenderPass<'encoder> {
+    let empty = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+    pass_from(encoder, label, view, empty)
+}
+
+/// The same, over what is there or not.
+fn pass_from<'encoder>(
+    encoder: &'encoder mut wgpu::CommandEncoder,
+    label: &str,
+    view: &wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+) -> wgpu::RenderPass<'encoder> {
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -706,7 +825,7 @@ pub(crate) fn whole_pass<'encoder>(
             depth_slice: None,
             resolve_target: None,
             ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                load,
                 store: wgpu::StoreOp::Store,
             },
         })],

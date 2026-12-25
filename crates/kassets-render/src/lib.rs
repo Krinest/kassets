@@ -14,7 +14,7 @@
 //! background.
 //!
 //! A window draws with [`Renderer::follow`], which also takes an [`Outline`], and asks what is under
-//! its pointer with [`Renderer::ask`].
+//! its pointer with [`Renderer::ask`]. With a [`Guest`], another model takes a side of the picture.
 //!
 //! A [`Loader`] does the first step in the background, from the file on, or from the script that gives
 //! the model, which [`Scripts`] runs when its project is trusted. [`Thumbnails`] do all of
@@ -62,7 +62,7 @@ pub use parts::{Answer, Marked, Outline, Question};
 pub use portrait::Portrait;
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
-pub use renderer::{Companion, Renderer, Uploader};
+pub use renderer::{Companion, Guest, Renderer, Uploader};
 pub use request::{Background, Filter, Light, Request};
 pub use scene::Scene;
 pub use script::{Scripted, Scripts, ToWrite, Unread, Untrusted, With};
