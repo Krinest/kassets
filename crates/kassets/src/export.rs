@@ -12,7 +12,7 @@ use kassets_core::facts::{self, Facts};
 use kassets_core::glb::{self, WriteError};
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
-use kassets_core::{Finding, Folder, Limits, Model, changes::Places, fbx, is_fbx, is_model};
+use kassets_core::{Finding, Folder, Limits, Model, changes::Places, fbx, is_fbx, is_model, zones};
 use serde::Serialize;
 
 use crate::asked::{Asked, Making, Opened};
@@ -85,6 +85,11 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
     if !is_script(model) {
         let what = "only the model of a script is exported: this file is one already";
         return Err(Failure::usage_of(model, what));
+    }
+    if options.making.has_zones() {
+        // The record of the export could not say it, and the next one would be without it.
+        let what = "a zone is exported with the variant that holds it, and not with --set";
+        return Err(Failure::usage(what));
     }
     if let Some(to) = &options.to {
         exports::check_format(to).map_err(|error| refused(to, &error))?;
@@ -202,9 +207,8 @@ impl Made {
             asked.warn(&what);
         }
 
-        let model = &opened.reading.model;
         let findings = Facts::of(asked.model, &opened.reading, &opened.folder)?.findings;
-        let seen = seen(asked, opened, &Places::of(model))?;
+        let seen = seen(asked, opened)?;
         Ok(Self {
             origin,
             seen: seen.model,
@@ -216,13 +220,17 @@ impl Made {
 
 /// The model with its changes, as a file holds it. The parts that they say and that are gone are said
 /// on the error output.
-pub(crate) fn seen(asked: &Asked, opened: &Opened, places: &Places) -> Result<Seen, Failure> {
-    for gone in variants::gone(places, &opened.known, &opened.changes) {
+pub(crate) fn seen(asked: &Asked, opened: &Opened) -> Result<Seen, Failure> {
+    let (model, unfound) = zones::on(&opened.reading.model, &opened.changes);
+    let places = Places::of(&model);
+    for gone in variants::gone(&model, &places, &opened.known, &opened.changes) {
         asked.warn(&variants::line(&gone));
     }
+    for unfound in &unfound {
+        asked.warn(&shown(&variants::unfound(unfound)));
+    }
     let looks = places.looks(&opened.changes);
-    let model = &opened.reading.model;
-    let seen = export::as_seen(model, &looks, &opened.folder, &Limits::default());
+    let seen = export::as_seen(&model, &looks, &opened.folder, &Limits::default());
     seen.map_err(|error| refused(asked.model, &ExportError::Model(error)))
 }
 

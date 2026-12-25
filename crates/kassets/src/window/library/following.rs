@@ -264,6 +264,9 @@ impl Library {
             pictures.look_again(&changed);
             // A texture, or a script that others use, may be of any of them.
             let is_any = !changed.iter().all(|path| is_model(path));
+            for path in &changed {
+                self.moving.numbers.forget(path);
+            }
             let shots = &mut self.varying.shots;
             shots.draw_again(|model| is_any || changes.changed.contains(model));
         }
@@ -457,6 +460,7 @@ impl Library {
         if let Some(pictures) = &mut self.pictures {
             pictures.without(&gone);
         }
+        self.models_left(&gone, cx);
         let due = cx.background_executor().now() + PATIENCE;
         for path in gone {
             self.following.absent.entry(path).or_insert(due);
@@ -474,6 +478,7 @@ impl Library {
         }
         let mut paths: Vec<_> = came.iter().map(|row| row.place.path.clone()).collect();
         let is_more = self.rows.add(came);
+        self.models_came(&paths, cx);
         self.follow_files(cx);
         paths.retain(|path| !self.rows.is_export(path));
         if let Some(pictures) = &self.pictures {

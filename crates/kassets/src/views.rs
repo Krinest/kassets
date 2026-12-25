@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueEnum};
 use kassets_core::Folder;
 use kassets_core::eyes::{self, EyeLevel};
 use kassets_core::views::{KeptError, TAKEN, VIEWS, View, ViewError, Views, name_of};
@@ -13,6 +13,7 @@ use crate::categories::by_folder;
 use crate::inspect::table;
 use crate::named::{ENDING, is_file, matching, some_of, word};
 use crate::output::{self, Code, Failure, shown};
+use crate::render::INSIDE;
 use crate::validate::listable;
 
 #[derive(Args)]
@@ -31,6 +32,10 @@ enum Change {
         name: String,
         #[command(flatten)]
         eyes: Eyes,
+        /// The light it is drawn in, when it is not the usual one: `inside` comes from every side, for
+        /// what is under a roof
+        #[arg(long)]
+        light: Option<LightName>,
         /// Give these numbers to the view that has this name already
         #[arg(long)]
         replace: bool,
@@ -47,6 +52,11 @@ enum Change {
         #[arg(value_name = "NAME OR FILE")]
         view: String,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum LightName {
+    Inside,
 }
 
 // The numbers of the eye level, the same for `render`. Not for the help, where it would be the one of
@@ -121,6 +131,8 @@ struct Entry {
     distance: f32,
     fov: f32,
     direction: f32,
+    /// `inside`, or None for the usual one.
+    light: Option<&'static str>,
 }
 
 impl From<&View> for Entry {
@@ -132,6 +144,7 @@ impl From<&View> for Entry {
             distance: view.eyes.distance,
             fov: view.eyes.field_of_view,
             direction: view.direction,
+            light: view.is_inside.then_some(INSIDE),
         }
     }
 }
@@ -266,19 +279,21 @@ impl Change {
             Self::Keep {
                 name,
                 eyes,
+                light,
                 replace,
             } => {
+                let is_inside = light.is_some();
                 let (eyes, direction) = eyes.values();
                 let same = named(&before.views, name);
                 match same[..] {
                     [] => {
-                        let kept = views.keep(name, eyes, direction);
+                        let kept = views.keep(name, eyes, direction, is_inside);
                         let folder = PathBuf::from(&before.listing.folder);
                         let kept = kept.map_err(|why| failed(&folder, &why, "unwritable"))?;
                         Ok((kept, "written"))
                     }
                     [one] if *replace => {
-                        let kept = views.keep_over(one, eyes, direction);
+                        let kept = views.keep_over(one, eyes, direction, is_inside);
                         Ok(after(one, kept.map_err(|why| refused(one, why))?))
                     }
                     [one] => {
@@ -407,6 +422,7 @@ fn row(view: &Entry) -> Vec<String> {
         format!("{} m away", view.distance),
         format!("{}°", view.fov),
         direction_words(view.direction),
+        view.light.unwrap_or_default().to_owned(),
     ]
 }
 

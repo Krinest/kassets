@@ -9,6 +9,15 @@
 //!
 //! Not for each vertex: where two faces meet at a hard edge and share their vertices, the zone has
 //! to stop on the edge, and a vertex is on both sides. No face is ever cut.
+//!
+//! # A zone that is kept
+//!
+//! It is kept as what was done, in [`Steps`], and not as its weights: they are found again on any mesh
+//! of the same shape. [`put()`] does it, and makes a part of the model of each zone of the changes.
+
+mod nearest;
+mod put;
+mod steps;
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
@@ -16,6 +25,11 @@ use std::collections::{BinaryHeap, HashSet};
 use glam::{DVec3, Vec3};
 
 pub use crate::shape::Shape;
+pub use put::{Unfound, Worked, on, owners, put};
+pub use steps::{MOST_PLACES, MOST_STEPS, Step, Steps};
+
+/// The zones of a model.
+pub const MOST_ZONES: usize = 64;
 
 /// How far before the limit of a region its border begins, and how far after it ends: a share of
 /// the limit.
@@ -232,10 +246,10 @@ impl Shape {
 
     /// Adds to a stroke what a ball around a point touches, going along the surface: neither what is
     /// behind, nor what is only near. A face too large for the ball to hold a corner of it is taken
-    /// whole when it is the one under the brush.
-    pub fn brush(&self, spot: Spot, radius: f32, stroke: &mut Weights) {
+    /// whole when it is the one under the brush. Gives how many faces were looked at.
+    pub fn brush(&self, spot: Spot, radius: f32, stroke: &mut Weights) -> usize {
         if radius.is_nan() || radius <= 0.0 {
-            return;
+            return 0;
         }
         let centre = spot.point.as_dvec3();
         let under = &self.faces[spot.face];
@@ -263,6 +277,7 @@ impl Shape {
                 }
             }
         }
+        seen.len()
     }
 
     /// Whether a ball touches an edge of a face: it is by an edge that one goes to it.

@@ -55,6 +55,8 @@ const PLACE_ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
     4 => Float32x4, 5 => Float32x4, 6 => Float32x4,
     7 => Float32x4, 8 => Float32x4, 9 => Float32x4
 ];
+/// How much of a zone there is.
+const ZONE_ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![10 => Float32];
 
 /// The faces that are left out. A mirrored part has its triangles turned over, so what is its front
 /// for everyone else is its back for the card.
@@ -85,6 +87,13 @@ pub struct Lit {
     pub cutout: ByCull,
     pub dimmed: ByCull,
     pub added: ByCull,
+}
+
+/// The light of the pieces of the zones, over those that are there: as much of it as there is of the
+/// zone.
+pub struct Zones {
+    pub solid: ByCull,
+    pub cutout: ByCull,
 }
 
 pub struct Layouts {
@@ -229,6 +238,9 @@ enum Reads {
     Model,
     /// Where the pieces are. Their vertices are read by the shader itself.
     Places,
+    /// The same as the last two, with how much of a zone there is.
+    ModelOfZone,
+    PlacesOfZone,
 }
 
 /// What changes from a pipeline to another.
@@ -263,10 +275,17 @@ fn pipeline(device: &wgpu::Device, recipe: Recipe) -> RenderPipeline {
         step_mode: wgpu::VertexStepMode::Instance,
         attributes: &PLACE_ATTRIBUTES,
     };
+    let zones = wgpu::VertexBufferLayout {
+        array_stride: 4,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &ZONE_ATTRIBUTES,
+    };
     let buffers: &[Option<wgpu::VertexBufferLayout>] = match recipe.reads {
         Reads::Nothing => &[],
         Reads::Model => &[Some(vertices), Some(places)],
         Reads::Places => &[None, Some(places)],
+        Reads::ModelOfZone => &[Some(vertices), Some(places), Some(zones)],
+        Reads::PlacesOfZone => &[None, Some(places), Some(zones)],
     };
     let options = wgpu::PipelineCompilationOptions {
         constants: recipe.constants,
@@ -379,6 +398,49 @@ impl Lit {
                 "layered_added",
             ],
         )
+    }
+}
+
+impl Zones {
+    /// `by_faces` is as in [`Lit::layered`].
+    pub fn new(device: &wgpu::Device, layouts: &Layouts, by_faces: bool) -> Self {
+        let shader = shader(device, "zones", LAYERS_SHADER);
+        let groups = [
+            &layouts.lights,
+            &layouts.material,
+            &layouts.frame,
+            &layouts.layers,
+        ];
+        let (vertex, reads) = if by_faces {
+            ("zone_by_faces", Reads::PlacesOfZone)
+        } else {
+            ("zone", Reads::ModelOfZone)
+        };
+        let lit = |fragment| {
+            ByCull::new(|cull| {
+                pipeline(
+                    device,
+                    Recipe {
+                        label: fragment,
+                        groups: &groups,
+                        shader: &shader,
+                        vertex,
+                        fragment: Some(fragment),
+                        reads,
+                        cull,
+                        // At the very place of what is under it.
+                        depth: Some(depth(wgpu::CompareFunction::GreaterEqual, false)),
+                        samples: SAMPLES,
+                        target: Some(light(Some(wgpu::BlendState::ALPHA_BLENDING))),
+                        constants: &[],
+                    },
+                )
+            })
+        };
+        Self {
+            solid: lit("zone_solid"),
+            cutout: lit("zone_cutout"),
+        }
     }
 }
 

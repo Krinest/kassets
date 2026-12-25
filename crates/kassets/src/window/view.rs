@@ -2,6 +2,7 @@
 
 mod changing;
 mod eyes;
+mod giving;
 mod guest;
 mod history;
 mod keeping;
@@ -19,6 +20,7 @@ mod references;
 mod running;
 mod script;
 mod setting;
+mod sizing;
 mod stacking;
 mod texturing;
 
@@ -56,12 +58,14 @@ use crate::output::message_line;
 use changing::Changing;
 use eyes::Eyeing;
 pub use eyes::{OnView, SAME};
+use giving::Giving;
+pub use giving::{Adrift, Give, Taker, last_of};
 use guest::Guesting;
 pub use guest::{Ask, Guest, Offer, Who};
 use history::Comparing;
 use keeping::Keeping;
 pub use keeping::{Keep, TakeBack};
-use kept::{Waits, end_gestures};
+use kept::end_gestures;
 use knowing::Knowing;
 pub use knowing::Sought;
 use limiting::Limiting;
@@ -85,6 +89,8 @@ pub use script::{
     Answer, Base, Draft, Inscription, NeedsRoom, Save, WriteSettings, script_to_read,
 };
 use setting::Deciding;
+pub use sizing::Resize;
+use sizing::Sizing;
 use stacking::Stacking;
 use texturing::Texturing;
 pub use texturing::Trouble;
@@ -165,7 +171,7 @@ pub struct ModelView {
     scripting: Scripting,
     changing: Changing,
     stacking: Stacking,
-    waits: Waits,
+    giving: Giving,
     texturing: Texturing,
     looking: Looking,
     /// The name that is asked for what is tried.
@@ -178,6 +184,8 @@ pub struct ModelView {
     eyeing: Eyeing,
     /// How the textures look from close.
     pixels: Seeing,
+    /// The number of the picture that is typed.
+    sizing: Sizing,
     /// The model is seen as it was opened, as long as something holds it.
     comparing: Comparing,
     /// The other model it is compared with.
@@ -269,7 +277,7 @@ impl ModelView {
             scripting: Scripting::default(),
             changing: Changing::new(cx),
             stacking: Stacking::new(cx),
-            waits: Waits::default(),
+            giving: Giving::default(),
             texturing: Texturing::new(window, cx),
             looking: Looking::default(),
             keeping: Keeping::default(),
@@ -277,6 +285,7 @@ impl ModelView {
             limiting: Limiting::new(cx),
             eyeing: Eyeing::new(window, cx),
             pixels: Seeing::default(),
+            sizing: Sizing::new(cx),
             comparing: Comparing::new(cx),
             guesting: Guesting::default(),
             placing: Placing::default(),
@@ -421,8 +430,9 @@ impl ModelView {
             self.waiting = None;
             self.is_new = false;
             self.is_gone = false;
+            let is_there = self.next.is_none();
             self.arrive(true, cx);
-            self.frame(bounds, &model.file, false);
+            self.frame(bounds, &model, (false, is_there), cx);
             cx.notify();
         } else {
             self.measure(&model.name, cx);
@@ -435,18 +445,45 @@ impl ModelView {
     }
 
     /// Frames the model that is there from now on, if it is not the one the pose is of. A hand that
-    /// changes its settings keeps what it looks at.
-    fn frame(&mut self, bounds: Bounds3, file: &SharedString, is_by_hand: bool) {
+    /// changes its settings keeps what it looks at. One that the project corrects otherwise goes to its
+    /// new size when it `is_there`, in the picture of this tab.
+    fn frame(
+        &mut self,
+        bounds: Bounds3,
+        model: &Model,
+        (is_by_hand, is_there): (bool, bool),
+        cx: &App,
+    ) {
+        let (is_same, factor) = (self.pose.file == model.file, model.factor());
+        let before = self.pose.factor.filter(|_| is_same && !self.is_new);
+        if let Some(before) = before.filter(|before| *before != factor) {
+            if is_there && self.sizing.is_sent() {
+                // It was read before the size that it is going to was written.
+                return;
+            }
+            let by = (factor / before) as f32;
+            match is_there {
+                true => self.pose.resize(bounds, by, moment(cx)),
+                false => self.pose.rescale(bounds, by),
+            }
+            self.pose.factor = Some(factor);
+            self.sizing.was_guessed();
+            return;
+        }
+        let was_guessed = self.sizing.was_guessed();
         if self.is_new {
             self.pose.show(bounds);
         } else if *self.pose.bounds() != bounds {
-            match self.pose.file == *file {
+            match is_same {
+                // It is on its way there, or is there already.
+                true if was_guessed => self.pose.stay(bounds),
                 true if is_by_hand => self.pose.hold(bounds),
                 true => self.pose.reshape(bounds),
                 false => self.pose.show(bounds),
             }
         }
-        self.pose.file = file.clone();
+        self.pose.file = model.file.clone();
+        self.pose.factor = Some(factor);
     }
 
     /// Says over the picture that its file is not there any more. Whether there is a picture of it.
@@ -500,7 +537,9 @@ impl ModelView {
         self.is_gone = false;
         self.parts = Parts::default();
         self.stacking.leave();
+        self.giving.leave();
         self.keeping = Keeping::default();
+        self.sizing.leave();
         self.knowing.leave();
         self.trials.leave();
         self.comparing.release();
@@ -546,7 +585,12 @@ impl ModelView {
         };
         card.want(Some(model.id()), guest);
         let bounds = (*model.ready).as_ref().bounds;
-        let beside = bounds.filter(|_| has_sizes).as_ref().map(Beside::of);
+        // The one that is there may be on its way to another size.
+        let standing = match &self.coming {
+            Some(_) => bounds,
+            None => bounds.map(|_| *self.pose.bounds()),
+        };
+        let beside = standing.filter(|_| has_sizes).as_ref().map(Beside::of);
         // What is beside it comes with it: it does not leave, then come back.
         let is_beside = beside.is_none_or(|beside| card.is_beside_known(&beside));
         if !card.has(model.id()) || !is_beside {
@@ -582,11 +626,12 @@ impl ModelView {
         {
             card.forget(before.id(), cx);
         }
+        let is_there = before.is_some() && self.next.is_none();
         self.arrive(false, cx);
         if let Some(bounds) = bounds {
             match is_typed && !self.is_new {
                 true => self.pose.stay(bounds),
-                false => self.frame(bounds, &model.file, is_by_hand),
+                false => self.frame(bounds, &model, (is_by_hand, is_there), cx),
             }
         }
         self.parts.show(model.parts.clone(), before.is_some());
@@ -594,6 +639,7 @@ impl ModelView {
         let is_same = before.is_some();
         if !is_same {
             self.comparing.release();
+            self.sizing.leave();
         }
         self.outlined.0 = self.parts.pieces();
         self.pointed.0.clear();
@@ -615,6 +661,7 @@ impl ModelView {
                 self.shut_textures(cx);
                 self.stacking.leave();
                 self.deciding.let_go();
+                self.giving.leave();
                 self.keeping = Keeping::default();
             }
         }
@@ -768,6 +815,7 @@ impl ModelView {
             || self.texturing.is_typed(window, cx)
             || self.limiting.is_typed(window, cx)
             || self.referring.is_typed(window, cx)
+            || self.sizing.is_typed(window, cx)
     }
 
     /// A key that is not one of the picture goes on to who wants it.
@@ -776,6 +824,11 @@ impl ModelView {
             return;
         }
         if self.limits_key(&event.keystroke, window, cx) {
+            return cx.stop_propagation();
+        }
+        let is_escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
+        if is_escape && self.giving.is_taking() && !self.is_typed(window, cx) {
+            self.take_nothing(cx);
             return cx.stop_propagation();
         }
         if self.shown.is_none() {
@@ -868,6 +921,12 @@ impl ModelView {
         if id != Some(answer.model) || !is_same {
             return;
         }
+        if self.giving.is_taking() {
+            if let Some(piece) = answer.piece {
+                self.give_to_piece(piece, cx);
+            }
+            return;
+        }
         if answer.piece.is_none() && click.is_double && click.how == How::Alone {
             return self.act(Act::Centre, cx);
         }
@@ -933,10 +992,13 @@ impl ModelView {
         let overlay = beside.map(|beside| {
             let (camera, across) = self.pose.seen(self.now);
             let taken = self.taken(window);
+            let numbers = self.numbers_in_place(cx);
+            let own = self.pose.bounds_now(self.now);
+            let sizes = (&own, &beside);
             let framing = |aside| Framing::new((camera, across + aside), bounds.size, taken);
             let Some(cut) = self.cut() else {
                 let framing = framing(0.0);
-                let own = Overlay::new(&framing, self.pose.bounds(), &beside, bounds, window, cx);
+                let own = Overlay::new(&framing, sizes, numbers.as_ref(), bounds, window, cx);
                 return vec![own];
             };
             let whole = f32::from(bounds.size.width);
@@ -947,7 +1009,7 @@ impl ModelView {
             } else {
                 host
             };
-            let own = Overlay::new(&host, self.pose.bounds(), &beside, bounds, window, cx);
+            let own = Overlay::new(&host, sizes, numbers.as_ref(), bounds, window, cx);
             // One over the other, the lines of both would be mixed.
             let theirs = Beside {
                 shown: beside.shown * cut.there * cut.apart,
@@ -957,7 +1019,7 @@ impl ModelView {
             let guest = guest.within([line, whole - taken]);
             let guest = self
                 .guest_bounds()
-                .map(|bound| Overlay::new(&guest, &bound, &theirs, bounds, window, cx));
+                .map(|bound| Overlay::new(&guest, (&bound, &theirs), None, bounds, window, cx));
             [own].into_iter().chain(guest).collect()
         });
         overlay.unwrap_or_default()
@@ -976,6 +1038,7 @@ impl ModelView {
         let cut = self.cut();
         let seen = self.pose.seen(self.now);
         let part = self.guest_part(cut, seen.1);
+        let growth = self.growth(self.now);
         let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
             return;
         };
@@ -1010,8 +1073,24 @@ impl ModelView {
         let mut request = Request::new(seen.0, width, height);
         request.aside = seen.1 + cut.map_or(0.0, |cut| cut.host);
         request.light = self.pose.light(self.now);
+        request.inside = self.pose.inside(self.now);
         request.textures = self.pixels.seen();
-        request.beside = self.pose.beside(self.now).filter(|it| card.has_beside(it));
+        request.growth = growth;
+        request.beside = self.pose.beside(self.now).and_then(|it| {
+            if card.has_beside(&it) {
+                return Some(it);
+            }
+            // It stays where it stands as the model grows, whatever the place it was made for.
+            let there = card.last_beside().filter(|there| {
+                let is_growing = self.pose.is_growing();
+                is_growing && there.reference == it.reference
+            })?;
+            request.growth.apart = it.place - there.place;
+            Some(Beside {
+                shown: it.shown,
+                ..there
+            })
+        });
         if let Some(cut) = cut {
             // The guest is what tells the size.
             request.beside = request.beside.filter(|_| cut.there < 1.0).map(|it| Beside {
@@ -1104,6 +1183,7 @@ impl Render for ModelView {
         }
         let is_held = self.hand.is_holding() || self.is_dragging_reference();
         self.trials.settle();
+        self.pose.end_growth(moment(cx));
         self.settle_known();
         self.settle_sought(window, cx);
         if !self.trials.is_choosing() && !self.comparing.is_on() {
@@ -1111,7 +1191,8 @@ impl Render for ModelView {
         }
         let is_outlined = self.parts.on().is_some() && !self.changing.is_judged;
         self.outlined.1 = fade("outlined", is_outlined, HOVER, window, cx);
-        let is_pointed = self.point(window) || self.point_from_text(window, cx);
+        let is_pointed =
+            self.point_taker() || self.point(window) || self.point_from_text(window, cx);
         self.pointed.1 = fade("pointed", is_pointed, HOVER, window, cx);
         self.compare(window, cx);
         // Nothing is around what is compared.
@@ -1119,7 +1200,7 @@ impl Render for ModelView {
             (self.outlined.1, self.pointed.1) = (0.0, 0.0);
         }
         let hidden = self.all_hidden(window, cx);
-        let waits = self.waits(window, cx);
+        let not_there = self.lost_card(window, cx);
         let unmet = self.unmet(cx);
         let moved = self.moved_card(window, cx);
         let (panel, covered) = self.panel(window, cx);
@@ -1191,12 +1272,21 @@ impl Render for ModelView {
         // Over a picture they are where a run is said: that one can be stopped, and has the name too.
         let is_covered = id.is_some() && self.is_run_said();
         let said = fade(place, is_late && !is_covered, HOVER, window, cx);
+        let adrift = self.adrift_card(cx);
+        let page = match self.adrift_page(cx) {
+            Some(page) => Some(page),
+            None => (self.page.as_ref())
+                .map(|page| said::page(page, (can_read, is_told), cx).into_any_element()),
+        };
         let gone = fade("gone-said", self.is_gone, HOVER, window, cx);
         let gone = shown.filter(|_| gone > 0.0).map(|model| {
-            let gone_card = said::gone(&model.name, cx);
+            let gone_card = match adrift {
+                Some(adrift) => adrift,
+                None => said::gone(&model.name, cx).into_any_element(),
+            };
             div().absolute().inset_0().opacity(gone).child(gone_card)
         });
-        let is_said = moved.is_some() || waits.is_some() || unmet.is_some() || wrong.is_some();
+        let is_said = moved.is_some() || not_there.is_some() || unmet.is_some() || wrong.is_some();
         let notices = is_said.then(|| {
             // No wider than what the panel leaves.
             let cards = div()
@@ -1206,7 +1296,7 @@ impl Render for ModelView {
                 .gap(space::SM)
                 .children(moved)
                 .children(wrong)
-                .children(waits)
+                .children(not_there)
                 .children(unmet);
             div()
                 .absolute()
@@ -1244,6 +1334,9 @@ impl Render for ModelView {
                 (false, _) => picture,
                 (true, _) if self.holds_reference() => picture.bg(rgb(STUDIO)).cursor_move(),
                 (true, true) => picture.bg(rgb(STUDIO)).cursor_grabbing(),
+                (true, false) if self.giving.is_taking() => {
+                    picture.bg(rgb(STUDIO)).cursor_crosshair()
+                }
                 (true, false) => picture.bg(rgb(STUDIO)).cursor_grab(),
             })
             .child(
@@ -1260,9 +1353,7 @@ impl Render for ModelView {
                     .absolute()
                     .inset_0()
                     .right(px(covered))
-                    .children(
-                        (self.page.as_ref()).map(|page| said::page(page, (can_read, is_told), cx)),
-                    )
+                    .children(page)
                     .children(lost)
                     .children(notices.map(|notices| div().opacity(1.0 - late).child(notices)))
                     .children(gone)

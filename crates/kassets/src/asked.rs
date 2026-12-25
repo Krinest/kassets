@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, ValueEnum};
+use kassets_core::changes::text::read_zone;
 use kassets_core::changes::{Changes, Choices, Given, Known, Places};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
@@ -21,8 +22,9 @@ use crate::variants;
 /// What only a script takes.
 #[derive(Args, Default)]
 pub struct Making {
-    /// With a script, the value of one of its settings, as `ka inspect` lists them. It may be given
-    /// several times
+    /// With a script, the value of one of its settings, as `ka inspect` lists them. With any model, a
+    /// zone: `zone.Seat={ object = "chair", steps = [{ region = [0, 0.45, 0.1] }], tint = "#3f6a8c" }`.
+    /// It may be given several times
     #[arg(long = "set", value_name = "NAME=VALUE", value_parser = setting)]
     settings: Vec<(String, String)>,
     /// With a script, how round what is round is made [default: fine]
@@ -41,6 +43,9 @@ enum DetailName {
     Fine,
     Light,
 }
+
+/// What the name of a zone starts with. No setting has a point in its name.
+const ZONE: &str = "zone.";
 
 pub fn setting(text: &str) -> Result<(String, String), String> {
     match text.split_once('=') {
@@ -103,7 +108,8 @@ impl Making {
         } else {
             "--set"
         };
-        is_given(!self.settings.is_empty(), set)?;
+        let is_zone = |(name, _): &(String, String)| name.starts_with(ZONE);
+        is_given(!self.settings.iter().all(is_zone), set)?;
         is_given(self.detail.is_some(), "--detail")?;
         for (at, (name, _)) in self.settings.iter().enumerate() {
             if name == "detail" {
@@ -125,7 +131,31 @@ impl Making {
     }
 
     fn typed(&self) -> BTreeMap<String, String> {
-        self.settings.iter().cloned().collect()
+        let settings = self.settings.iter();
+        settings
+            .filter(|(name, _)| !name.starts_with(ZONE))
+            .cloned()
+            .collect()
+    }
+
+    /// The zones that were typed: their names, and what each is.
+    fn zones(&self) -> impl Iterator<Item = (&str, &str)> {
+        let settings = self.settings.iter();
+        settings.filter_map(|(name, value)| Some((name.strip_prefix(ZONE)?, value.as_str())))
+    }
+
+    pub fn has_zones(&self) -> bool {
+        self.zones().next().is_some()
+    }
+
+    /// Puts them over those of a variant or of a trial.
+    fn put_zones(&self, changes: &mut Changes) -> Result<(), Failure> {
+        for (name, value) in self.zones() {
+            let zone = read_zone(name, value);
+            let zone = zone.map_err(|what| Failure::usage(format!("{ZONE}{name}: {what}")))?;
+            changes.take_zones(&zone);
+        }
+        Ok(())
     }
 
     pub fn detail(&self) -> Detail {
@@ -181,7 +211,8 @@ impl Asked<'_> {
         }
         let (folder, real) = open(self.model, self.folder)?;
         let (reading, correction) = read(&folder, self.model, &real, limits)?;
-        let (variant, changes) = self.changes(&folder, &real)?;
+        let (variant, mut changes) = self.changes(&folder, &real)?;
+        self.making.put_zones(&mut changes)?;
         Ok(Opened {
             folder,
             real,
@@ -201,7 +232,8 @@ impl Asked<'_> {
     pub fn open_script(&self, script: &Script) -> Result<Opened, Failure> {
         self.making.check(self.model)?;
         let (folder, real) = (script.folder().clone(), script.path().to_owned());
-        let (variant, changes) = self.changes(&folder, &real)?;
+        let (variant, mut changes) = self.changes(&folder, &real)?;
+        self.making.put_zones(&mut changes)?;
         let asked = kassets_script::Asked {
             kept: changes.choices().clone(),
             settings: self.making.named(),
