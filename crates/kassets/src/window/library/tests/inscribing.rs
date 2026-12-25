@@ -84,6 +84,11 @@ fn the_settings_are_written_in_the_text(cx: &mut TestAppContext) {
 fn the_settings_that_leave_keep_what_was_tried(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
     let tried = Some((bench.tries_two(), false));
+    // In its tab, where the panel is the same one from one side to the other.
+    for _ in 0..2 {
+        bench.press("ctrl-e");
+        bench.rests();
+    }
     assert_eq!(bench.shows(), tried);
     bench.calm(false);
     bench.click("settings-menu");
@@ -112,6 +117,22 @@ fn the_settings_that_leave_keep_what_was_tried(cx: &mut TestAppContext) {
     bench.rests();
     assert_eq!(bench.shows(), tried);
     assert!(!bench.sees("setting-width-back"));
+}
+
+#[gpui_kit::test]
+fn the_first_line_shown_is_in_the_middle(cx: &mut TestAppContext) {
+    let around = "-- Nothing.\n".repeat(200);
+    let (mut bench, _) = stool(&format!("{around}{STOOL}\n{around}"), cx);
+    bench.tries_two();
+    // The text was never shown before.
+    bench.writes_them();
+    assert!(bench.is_on_script());
+    let (line, first) = bench.place();
+    assert_eq!(line, 203, "the one of the width");
+    // Where a text that is there already shows it, coming from out of sight.
+    bench.go_to_line(1);
+    bench.go_to_line(line);
+    assert_eq!(bench.place(), (line, first));
 }
 
 #[gpui_kit::test]
