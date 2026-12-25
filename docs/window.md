@@ -233,8 +233,8 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 - The arrow at the end of a line gives the setting back as written, and so does Delete on that line. `As
   written`, in the menu of the title, does it for all of them in one step. The title says how many are changed.
 - **`Write them in the script`**, in the same menu, makes them the values of the script, [in its
-  text](#writing-it), which is shown where it changed and is still to be saved. They are tried no more, and the model
-  is the same. A value that is [not written as such](scripts.md#settings-written-in-the-text) stays tried, and is said
+  text](#writing-it), which is shown where it changed, in the middle, and is still to be saved. They are tried no
+  more, and the model is the same: the settings that leave keep the values they had. A value that is [not written as such](scripts.md#settings-written-in-the-text) stays tried, and is said
   by its name. One undo of the text takes all of them back; `Undo`, in the message, also tries them again. The
   settings of a variant stay in it.
 - **A setting that did nothing is grey**, and still works: the height of armrests that are not there. Pointing
