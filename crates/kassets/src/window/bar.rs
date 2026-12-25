@@ -57,6 +57,7 @@ gpui_kit::assets::icon_assets!(
         Columns2,
         Move,
         Ruler,
+        Scaling,
         Blend,
         Grid2x2,
         Save,

@@ -59,6 +59,7 @@ fn a_folder_of_five_thousand_models_builds_what_is_in_sight(cx: &mut TestAppCont
                 facts: Arc::new(Facts::of(path, &reading, folder).unwrap()),
                 measures: Arc::default(),
                 places: Arc::new(Places::of(&reading.model)),
+                correction: None,
                 script: Scripted::default(),
             }))
         };
