@@ -98,7 +98,7 @@ fn the_lines_are_those_of_the_text_that_ran() {
 
 /// The same for the demo chair.
 #[test]
-fn what_the_demo_chair_takes() {
+fn what_the_lines_of_the_demo_chair_take() {
     let root = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..");
     let project = Project::new(&[]);
     for name in ["chair.luau", "caster.luau"] {

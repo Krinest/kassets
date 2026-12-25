@@ -92,8 +92,7 @@ impl Bench {
 
     /// The lines that lead to what is being made.
     pub fn calls(&self, lua: &Lua) -> Result<Calls, Said> {
-        let running: Vec<lines::Line> = Vec::new();
-        let _ = (lua, lines::running);
+        let running = lines::running(lua);
         if let Some(known) = self.calls.borrow().get(running.as_slice()) {
             return Ok(Arc::clone(known));
         }
