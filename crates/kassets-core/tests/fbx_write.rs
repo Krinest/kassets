@@ -7,9 +7,12 @@ use std::fs;
 use std::path::Path;
 
 use kassets_core::fbx;
-use kassets_core::glam::{EulerRot, Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
+use kassets_core::glam::{Affine2, EulerRot, Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
 use kassets_core::glb::{self, WriteError};
-use kassets_core::model::{Material, Mesh, Model, Part, Ranks, Surface};
+use kassets_core::model::{
+    Channel, Map, Material, Mesh, Model, Part, Ranks, Surface, Texture, TextureSource,
+    Transparency, Wrap,
+};
 use kassets_core::solids::{Budget, Detail, cuboid};
 use kassets_core::{Folder, Limits, read_model};
 use tempfile::TempDir;
@@ -93,22 +96,36 @@ fn add(
     model.parts.len() - 1
 }
 
-/// The corners of the triangles, one surface after the other: until the materials are written, what
-/// is read has one surface only.
-fn corners(mesh: &Mesh) -> impl Iterator<Item = (&Surface, usize)> {
-    mesh.surfaces.iter().flat_map(|surface| {
+/// The corners of the triangles of each material, in the order they come in. Two surfaces of the same
+/// one are one in an FBX.
+fn by_material(mesh: &Mesh) -> Vec<(Option<usize>, Vec<(&Surface, usize)>)> {
+    let mut all: Vec<(Option<usize>, Vec<_>)> = Vec::new();
+    for surface in mesh.surfaces.iter().filter(|s| !s.triangles.is_empty()) {
         let corners = surface.triangles.iter().flatten();
-        corners.map(move |&at| (surface, at as usize))
-    })
+        let corners = corners.map(|&at| (surface, at as usize));
+        match all.iter_mut().find(|(known, _)| *known == surface.material) {
+            Some((_, known)) => known.extend(corners),
+            None => all.push((surface.material, corners.collect())),
+        }
+    }
+    all
 }
 
 /// What the corners hold, in their order: the vertices may have other numbers.
 fn same_mesh(one: &Mesh, other: &Mesh) {
     assert_eq!(one.name, other.name);
-    assert_eq!(one.triangle_count(), other.triangle_count(), "{}", one.name);
     let sets = |mesh: &Mesh| mesh.surfaces.iter().map(|s| s.uv_sets.len()).max();
     assert_eq!(sets(one), sets(other), "{}", one.name);
-    for ((one, a), (other, b)) in corners(one).zip(corners(other)) {
+    let (here, there) = (by_material(one), by_material(other));
+    let sizes = |list: &[(Option<usize>, Vec<_>)]| -> Vec<(Option<usize>, usize)> {
+        list.iter()
+            .map(|(at, corners)| (*at, corners.len()))
+            .collect()
+    };
+    assert_eq!(sizes(&here), sizes(&there), "{}", one.name);
+    let here = here.into_iter().flat_map(|(_, corners)| corners);
+    let there = there.into_iter().flat_map(|(_, corners)| corners);
+    for ((one, a), (other, b)) in here.zip(there) {
         assert_eq!(one.positions[a], other.positions[b]);
         assert!(one.normals[a].abs_diff_eq(other.normals[b], 1e-5));
         for set in 0..one.uv_sets.len().max(other.uv_sets.len()) {
@@ -117,6 +134,27 @@ fn same_mesh(one: &Mesh, other: &Mesh) {
             assert!(uv(one, a).abs_diff_eq(uv(other, b), 1e-6));
         }
     }
+}
+
+/// What a material is without its pictures, which are not written yet.
+fn same_material(one: &Material, other: &Material) {
+    let name = &one.name;
+    assert_eq!((name, one.rank), (&other.name, other.rank));
+    assert_eq!(one.transparency, other.transparency, "{name}");
+    assert_eq!(one.double_sided, other.double_sided, "{name}");
+    assert!(one.base_color.abs_diff_eq(other.base_color, 1e-6), "{name}");
+    let most = 1e-6 * one.emissive.max_element().max(1.0);
+    assert!(one.emissive.abs_diff_eq(other.emissive, most), "{name}");
+    let numbers = |m: &Material| {
+        let is_opaque = m.transparency == Transparency::Opaque;
+        let opacity = if is_opaque { 1.0 } else { m.opacity };
+        Vec4::new(opacity, m.transmission, m.metallic, m.roughness)
+    };
+    let (here, there) = (numbers(one), numbers(other));
+    assert!(
+        here.abs_diff_eq(there, 1e-6),
+        "{name}: {here} is now {there}"
+    );
 }
 
 /// To a millionth of each axis, however small it is, and of a metre for the move.
@@ -152,6 +190,10 @@ fn same(one: &Model, other: &Model) {
     }
     for (a, b) in meshes {
         same_mesh(&one.meshes[a], &other.meshes[b]);
+    }
+    assert_eq!(one.materials.len(), other.materials.len());
+    for (one, other) in one.materials.iter().zip(&other.materials) {
+        same_material(one, other);
     }
     let (a, b) = (one.bounds(), other.bounds());
     assert_eq!(a.is_some(), b.is_some());
@@ -476,28 +518,249 @@ fn every_set_of_places_on_the_picture_reads_back() {
     same(&model, &read(&path));
 }
 
+/// Every kind of material, the last one on nothing.
+fn materials() -> Vec<Material> {
+    let named = |name: &str| Material {
+        name: name.into(),
+        ..Material::default()
+    };
+    let mut all = vec![
+        Material {
+            base_color: Vec3::new(0.8, 0.25, 0.05),
+            roughness: 0.35,
+            ..named("paint")
+        },
+        Material {
+            base_color: Vec3::new(0.9, 0.7, 0.3),
+            metallic: 1.0,
+            roughness: 0.0,
+            ..named("brass é")
+        },
+        Material {
+            opacity: 0.25,
+            transparency: Transparency::Blend,
+            ..named("veil")
+        },
+        // Seen through by its picture only, or not at all.
+        Material {
+            transparency: Transparency::Blend,
+            ..named("clear")
+        },
+        Material {
+            opacity: 0.0,
+            transparency: Transparency::Blend,
+            ..named("nothing")
+        },
+        Material {
+            opacity: 0.75,
+            transparency: Transparency::Cutout(0.3),
+            ..named("leaf")
+        },
+        Material {
+            transmission: 0.9,
+            roughness: 1.0,
+            ..named("glass")
+        },
+        Material {
+            emissive: Vec3::new(12.0, 6.0, 0.5),
+            ..named("lamp")
+        },
+        Material {
+            emissive: Vec3::new(0.1, 0.0, 0.5),
+            metallic: 0.4,
+            ..named("ember")
+        },
+        Material {
+            double_sided: true,
+            base_color: Vec3::ZERO,
+            ..named("cloth")
+        },
+        // Another one of the same name, one without a name, and one that nothing uses.
+        Material {
+            base_color: Vec3::ONE,
+            ..named("paint")
+        },
+        named(""),
+        named("unused"),
+    ];
+    let mut ranks = Ranks::default();
+    for material in &mut all {
+        material.rank = ranks.next(None, &material.name);
+    }
+    all
+}
+
+/// A mesh with a surface of two triangles for each of these.
+fn mesh_of(name: &str, materials: &[Option<usize>]) -> Mesh {
+    let surface = one_box().meshes.remove(0).surfaces.remove(0);
+    let surfaces = materials.iter().enumerate().map(|(at, &material)| {
+        let mut surface = surface.clone();
+        surface.triangles = surface.triangles[at % 5..][..2].to_vec();
+        for position in &mut surface.positions {
+            position.y += at as f32;
+        }
+        Surface {
+            material,
+            ..surface
+        }
+    });
+    Mesh {
+        name: name.into(),
+        surfaces: surfaces.collect(),
+    }
+}
+
+/// Parts that share a mesh of several materials, others with the same materials in another order,
+/// and one without any.
+fn painted() -> Model {
+    let mut model = one_box();
+    model.materials = materials();
+    let several = [5, 0, 10, 1, 5, 3, 0].map(Some);
+    let all: Vec<_> = (0..model.materials.len() - 1).rev().map(Some).collect();
+    model.meshes = vec![
+        mesh_of("several", &several),
+        mesh_of("all", &all),
+        mesh_of("bare", &[None, None]),
+        mesh_of("one", &[Some(9)]),
+    ];
+    // Without a triangle, it is not in the file: nothing is said of its material.
+    model.meshes[3].surfaces.push(Surface {
+        material: Some(12),
+        ..Surface::default()
+    });
+    model.parts.clear();
+    for (at, mesh) in [0, 1, 0, 2, 3, 0, 3].into_iter().enumerate() {
+        let place = Mat4::from_translation(Vec3::X * at as f32);
+        let parent = at.checked_sub(3);
+        add(&mut model, "part", parent, place, Some(mesh));
+    }
+    // The order of a reader: what a part holds comes after it.
+    let order = [0, 3, 6, 1, 4, 2, 5];
+    let parts = order.map(|at| {
+        let part = model.parts[at].clone();
+        let parent = part.parent.map(|at| order.iter().position(|&o| o == at));
+        Part {
+            parent: parent.map(Option::unwrap),
+            ..part
+        }
+    });
+    model.parts = parts.to_vec();
+    model
+}
+
 #[test]
-fn what_an_fbx_does_not_hold_yet_is_said() {
+fn each_surface_has_its_material() {
+    // The large chair is the one its script makes.
+    let [chair, simple] = ["chair.glb", "chair_simple.glb"].map(demo);
+    assert!(chair.materials.len() > 2 && simple.materials.len() > 1);
+    for (name, model) in [("painted", painted()), ("chair", chair), ("simple", simple)] {
+        println!("{name}");
+        let back = read_back(&model);
+        same(&model, &back);
+        // The same as the GLB of the same model.
+        same(&read_back_from_glb(&model), &back);
+    }
+}
+
+/// What a tool reads that knows nothing of the properties of Kassets.
+#[test]
+fn another_tool_reads_the_usual_values() {
+    let home = TempDir::new().unwrap();
+    let path = home.path().join("painted.fbx");
+    let model = painted();
+    fbx::write(&model, &path, false).unwrap();
+    let mut file = fs::read(&path).unwrap();
+    for at in 0..file.len() - 7 {
+        if &file[at..at + 7] == b"Kassets" {
+            file[at..at + 7].copy_from_slice(b"Another");
+        }
+    }
+    fs::write(&path, &file).unwrap();
+
+    let back = read(&path);
+    assert_eq!(back.materials.len(), model.materials.len());
+    for (one, other) in model.materials.iter().zip(&back.materials) {
+        let name = &one.name;
+        assert_eq!(name, &other.name);
+        assert!(one.base_color.abs_diff_eq(other.base_color, 1e-6), "{name}");
+        assert!(one.emissive.abs_diff_eq(other.emissive, 1e-5), "{name}");
+        assert!((one.roughness - other.roughness).abs() < 1e-6, "{name}");
+        assert!((one.opacity - other.opacity).abs() < 1e-6, "{name}");
+        let blends = other.transparency == Transparency::Blend;
+        assert_eq!(blends, one.opacity < 1.0, "{name}");
+    }
+}
+
+#[test]
+fn a_surface_without_a_material_beside_others_is_neutral() {
+    let home = TempDir::new().unwrap();
+    let path = home.path().join("mixed.fbx");
+    let mut model = one_box();
+    model.materials = materials();
+    model.meshes[0] = mesh_of("mixed", &[Some(1), None, Some(0), None]);
+    let written = fbx::write(&model, &path, false).unwrap();
+    let [.., said] = &written.lost[..] else {
+        panic!("nothing is said")
+    };
+    assert!(said.contains("without a material"), "{said}");
+
+    // Otherwise they would take the first material of the mesh.
+    model.materials.push(Material {
+        name: "no material".into(),
+        ..Material::default()
+    });
+    let neutral = Some(model.materials.len() - 1);
+    for at in [1, 3] {
+        model.meshes[0].surfaces[at].material = neutral;
+    }
+    same(&model, &read(&path));
+}
+
+#[test]
+fn what_an_fbx_does_not_hold_is_said_once() {
     let home = TempDir::new().unwrap();
     let path = home.path().join("box.fbx");
-    let mut model = one_box();
-    model.materials.push(Material::default());
-    let surface = &mut model.meshes[0].surfaces[0];
-    surface.material = Some(0);
-    surface.tangents = vec![Vec4::ONE; surface.positions.len()];
+    let mut model = painted();
+    model.textures.push(Texture {
+        name: "red".into(),
+        found: None,
+        source: TextureSource::Missing("red.png".into()),
+    });
+    let map = Map {
+        texture: 0,
+        channel: Channel::Rgb,
+        uv_set: 0,
+        uv_transform: Affine2::IDENTITY,
+        wrap: [Wrap::Repeat; 2],
+    };
+    for at in [0, 1] {
+        model.materials[at].base_color_map = Some(map.clone());
+    }
+    model.materials[0].base_color = Vec3::new(1.5, 2.0, -1.0);
+    for surface in &mut model.meshes[0].surfaces {
+        surface.tangents = vec![Vec4::ONE; surface.positions.len()];
+    }
     let written = fbx::write(&model, &path, false).unwrap();
     let said = [
-        "the materials are not written",
+        "the colour of the material \"paint\" is brought between 0 and 1",
+        "only Kassets reads in an FBX that the material \"leaf\" is cut out",
+        "only Kassets reads in an FBX that the material \"glass\" lets light through",
+        "only Kassets reads in an FBX that the material \"cloth\" is seen from both sides",
+        "the pictures of the materials are not written",
         "the tangents are not written",
     ];
     assert_eq!(written.lost, said);
+    assert_eq!(
+        read(&path).materials[0].base_color,
+        Vec3::new(1.0, 1.0, 0.0)
+    );
 }
 
 #[test]
 fn what_cannot_be_right_is_not_written_in_an_fbx() {
     let home = TempDir::new().unwrap();
     let path = home.path().join("box.fbx");
-    let wrong: [fn(&mut Model); 11] = [
+    let wrong: [fn(&mut Model); 17] = [
         |m| m.meshes[0].surfaces[0].positions[0].x = f32::NAN,
         |m| m.meshes[0].surfaces[0].normals[0].y = f32::INFINITY,
         |m| m.meshes[0].surfaces[0].uv_sets[0][0].y = f32::NAN,
@@ -511,9 +774,16 @@ fn what_cannot_be_right_is_not_written_in_an_fbx() {
         // Sheared: an FBX has a turn and a size.
         |m| m.parts[0].local.y_axis.x = 0.5,
         |m| m.parts[0].local.y_axis.x = 0.001,
+        |m| m.meshes[0].surfaces[0].material = Some(1),
+        |m| m.materials[0].name.push('\0'),
+        |m| m.materials[0].base_color.y = f32::NAN,
+        |m| m.materials[0].roughness = f32::INFINITY,
+        |m| m.materials[0].emissive.z = f32::NAN,
+        |m| m.materials[0].transparency = Transparency::Cutout(f32::NAN),
     ];
     for (at, change) in wrong.into_iter().enumerate() {
         let mut model = one_box();
+        model.materials.push(Material::default());
         change(&mut model);
         let refused = fbx::write(&model, &path, false);
         assert!(matches!(refused, Err(WriteError::Model(_))), "{at}");
