@@ -13,8 +13,8 @@ then chooses it and measures its pattern, in both themes. Puts layers over a par
 where they are, carries one under the other and hides it, in both themes. Kills the window while
 something is tried on a model, finds it again, and closes its tab, in both themes. Keeps what is
 tried under a name, over it and as a new one, points at a variant in the list, and takes one back, in
-both themes. Clicks on what shows a hidden part while the picture without it is drawn. Lets the scripts of a folder run, looks at the model of one, saves it wrong then right,
-stops one that has no end, and reads why another gives no model, in both themes. Reads a script that
+both themes. Clicks on what shows a hidden part while the picture without it is drawn. Lets the
+scripts of a folder run, looks at the model of one, saves it wrong then right, stops one that has no end, and reads why another gives no model, in both themes. Reads a script that
 may not run, then looks at it beside its model, at one that it uses, at a line that is wrong, and in a
 narrow window, in both themes. Exports a script, keeps what is tried for it, takes that back, and looks
 at forty exports of one script, in both themes.
@@ -217,19 +217,8 @@ def turn(binary, folder, run, environment, sway, chosen):
     display = until("the screen", 20, lambda: socket_of("wayland-*"))
     environment["WAYLAND_DISPLAY"] = display.name
 
-    # There before the window, as the mouse and the keyboard of a real machine. The keyboard stays: the
-    # one of `wtype` leaves after each key, and when it was the last of the seat GPUI takes another
-    # pointer. What the mouse does until the window has drawn its next image was then lost.
+    # There before the window, as the mouse of a real machine.
     mouse = Mouse(str(display))
-    keyboard = subprocess.Popen(["wtype", "-s", "3600000", "-k", "Shift_L"], env=environment)
-    try:
-        until("the keyboard", 20, lambda: '"keyboard"' in ask(environment, "-t", "get_inputs"))
-        plays(binary, folder, run, environment, mouse, chosen)
-    finally:
-        keyboard.kill()
-
-
-def plays(binary, folder, run, environment, mouse, chosen):
     times = []
     for play in chosen:
         print(f"--- {play.__name__}")
@@ -2004,6 +1993,18 @@ def ask(environment, *words):
     return subprocess.check_output(["swaymsg", *words], env=environment, text=True)
 
 
+def stays(environment):
+    """A keyboard that types nothing and stays, once it is on the seat."""
+
+    def count():
+        return ask(environment, "-t", "get_inputs").count('"type": "keyboard"')
+
+    before = count()
+    keyboard = subprocess.Popen(["wtype", "-s", "3600000", "-k", "Shift_L"], env=environment)
+    until("the keyboard", 20, lambda: count() > before)
+    return keyboard
+
+
 def screen(environment, width, height, scale):
     # In one word: swaymsg would take --custom for itself.
     ask(environment, f"output * mode --custom {width}x{height}@60Hz")
@@ -2023,6 +2024,18 @@ class Kassets:
         self.is_killed = False
 
     def __enter__(self):
+        # As on a real machine, the keyboard stays. The one of `wtype` leaves after each key, and when
+        # it is the last of the seat GPUI takes another pointer: what the mouse does until the window has
+        # drawn its next image is then lost. It is a new one for each window: when the last keyboard used
+        # is gone, sway tells a new window which keys are held but not the layout, and GPUI panics.
+        self.keyboard = stays(self.environment)
+        try:
+            return self.start()
+        except BaseException:
+            self.keyboard.kill()
+            raise
+
+    def start(self):
         start = time.monotonic()
         environment = self.environment | {"KASSETS_TIMES": "1"}
         # Every message to and from the compositor, for who looks for what is lost on the way.
@@ -2052,6 +2065,7 @@ class Kassets:
                 self.glance(f"failed-{self.environment['SCENE']}")
         finally:
             self.process.kill()
+            self.keyboard.kill()
             said = self.said()
             print("\n".join(line for line in said if not WIRE.match(line)))
             if kind is not None:
