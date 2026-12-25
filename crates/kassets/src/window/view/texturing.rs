@@ -34,6 +34,7 @@ use kassets_render::Wrong;
 use super::ModelView;
 use super::panel::HEAD;
 use crate::output::{message_line, shown};
+use crate::window::card::Card;
 use crate::window::item::since;
 use crate::window::pictures::{Pictures, Shown};
 use crate::window::trials::{Change, Texture, Wearing, first};
@@ -439,7 +440,8 @@ impl ModelView {
 
     /// Something was read in the background: a texture that is worn, or a picture of the page.
     pub fn woken(&mut self, cx: &mut Context<Self>) {
-        let is_waiting = self.card.as_ref().is_some_and(|card| card.is_waiting());
+        let is_waiting = |card: &Card| card.is_waiting() || card.is_guest_waiting();
+        let is_waiting = self.card.as_ref().is_some_and(is_waiting);
         if is_waiting || self.has_panel() {
             cx.notify();
         }

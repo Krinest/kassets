@@ -199,6 +199,11 @@ impl Pictures {
         }
     }
 
+    /// The image of a model, if it is there already: nothing is asked for.
+    pub fn there(&self, path: &Path) -> Option<Arc<RenderImage>> {
+        self.images.get(path).map(|image| image.image.clone())
+    }
+
     /// The models in sight, the first to make first. Nothing is asked for twice.
     pub fn in_sight(&mut self, paths: Vec<PathBuf>) {
         if self.asked.as_ref() != Some(&paths) {

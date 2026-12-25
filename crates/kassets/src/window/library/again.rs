@@ -111,6 +111,7 @@ impl Library {
     /// The loader or the watch has something to say, or a picture of the list changes.
     pub fn woken(&mut self, cx: &mut Context<Self>) {
         self.answered(cx);
+        self.guest_answered(cx);
         self.sort_shapes(cx);
         let changes = self.again.watcher.as_ref().and_then(Watcher::take);
         if let Some(changes) = changes {
@@ -164,6 +165,7 @@ impl Library {
             self.view.update(cx, |view, cx| view.scripts_changed(cx));
         }
         self.look(has_script, cx);
+        self.look_at_guest(cx);
     }
 
     /// The window has the focus again.
@@ -176,6 +178,7 @@ impl Library {
         }
         // Also when it is watched: a texture in a hidden folder is not.
         self.look_again(cx);
+        self.look_at_guest(cx);
     }
 
     /// Pictures that came since the folder was listed are found from now on.

@@ -22,7 +22,7 @@ use super::tabs::Id;
 use super::view::ModelView;
 use super::widths::LEAST_VIEW;
 
-/// Of each of its two lines. The one of the eye level comes and goes.
+/// Of each of its lines. Those of the eye level and of the comparison come and go.
 pub const HEIGHT: f32 = 46.0;
 
 gpui_kit::assets::icon_assets!(
@@ -49,7 +49,8 @@ gpui_kit::assets::icon_assets!(
         Image,
         Upload,
         RefreshCw,
-        PanelRight
+        PanelRight,
+        Columns2
     ]
 );
 
@@ -82,6 +83,15 @@ impl Folded {
             numbers: (LEAST_VIEW..NUMBERS).contains(&width),
         }
     }
+}
+
+/// What the view adds to it.
+pub struct Extras {
+    pub before: Option<AnyElement>,
+    pub compare: AnyElement,
+    pub is_comparing: bool,
+    /// The line of the comparison.
+    pub guest: AnyElement,
 }
 
 /// The icons of the kit, and those it does not have.
@@ -191,7 +201,7 @@ pub fn bar(
     view: &Entity<ModelView>,
     (tab, pose): (Id, &Pose),
     focus: &FocusHandle,
-    (has_model, before): (bool, Option<AnyElement>),
+    (has_model, extras): (bool, Extras),
     folded: Folded,
     window: &mut Window,
     cx: &mut App,
@@ -271,7 +281,8 @@ pub fn bar(
         .child(views)
         .child(choice("eye-level", &EYE_CONTROL, is_at_eye_level))
         .child(div().flex_1())
-        .children(before)
+        .children(extras.before)
+        .child(extras.compare)
         .child(choice("sizes", &SIZES_CONTROL, pose.has_sizes()))
         .child(button("turn-light", "sun", &LIGHT_CONTROL, true))
         // The eyes always look at the middle.
@@ -282,6 +293,7 @@ pub fn bar(
         .bg(colors.rail)
         .border_t_1()
         .border_color(colors.line)
+        .child(presence("guest-row", extras.is_comparing, extras.guest))
         .child(presence("eye-fields", is_at_eye_level && has_model, fields))
         .child(line)
         .into_any_element()
