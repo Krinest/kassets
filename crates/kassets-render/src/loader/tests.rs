@@ -1,6 +1,8 @@
 //! No time decides of a result: the reader stops at each model until the test lets it go. The
 //! delays are only there for a test that fails to end.
 
+mod large;
+
 use std::collections::HashMap;
 use std::fs::File;
 use std::sync::mpsc::{Receiver, TryRecvError};
