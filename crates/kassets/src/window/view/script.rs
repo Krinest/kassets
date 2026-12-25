@@ -114,6 +114,8 @@ pub struct Scripting {
     made: usize,
     /// The keyboard goes to the text once it is there.
     pub wants_keys: bool,
+    /// The same, once the text is the one of this script.
+    awaits: Option<PathBuf>,
     pub opener: Opener,
 }
 
@@ -159,6 +161,7 @@ impl Default for Scripting {
             typing: Typing::default(),
             made: 0,
             wants_keys: false,
+            awaits: None,
             opener: Arc::new(open_outside),
         }
     }
@@ -287,10 +290,24 @@ impl ModelView {
         self.panel.has_room = width - WIDTH >= LEAST_MODEL;
     }
 
+    /// A script was just started, and is asked for: its text is shown beside its model, with the
+    /// keyboard, once it is there.
+    pub fn await_script(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.shut_textures(cx);
+        self.want_panel(true);
+        self.scripting.is_on = true;
+        self.scripting.awaits = Some(path);
+        if !self.scripting.has_room {
+            cx.emit(NeedsRoom);
+        }
+        cx.notify();
+    }
+
     /// The script of the model that is looked at was run, or could not be. None for a file.
     pub fn script_answers(&mut self, answer: Option<Answer>, cx: &mut Context<Self>) {
         let scripting = &mut self.scripting;
         let before = scripting.of.take();
+        let awaited = scripting.awaits.take();
         scripting.typing.is_locked = answer.as_ref().is_some_and(|answer| answer.is_locked);
         scripting.typing.is_told &= scripting.typing.is_locked;
         let Some(mut answer) = answer else {
@@ -300,6 +317,7 @@ impl ModelView {
             }
             return;
         };
+        scripting.wants_keys |= awaited.is_some_and(|awaited| awaited == answer.path);
         let before = before.filter(|before| before.path == answer.path);
         let was_wrong = before.as_ref().and_then(|before| before.wrong.as_ref());
         let at = |wrong: &Wrong| (wrong.file.clone(), wrong.line);

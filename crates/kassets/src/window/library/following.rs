@@ -375,7 +375,7 @@ impl Library {
     }
 
     /// These models came, or came back.
-    fn welcome(&mut self, mut came: Vec<Row>, cx: &mut Context<Self>) {
+    pub(super) fn welcome(&mut self, mut came: Vec<Row>, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         let is_few = came.len() <= FEW;
         for row in &mut came {
@@ -480,7 +480,7 @@ impl Library {
         cx.notify();
     }
 
-    fn take_away(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+    pub(super) fn take_away(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
         let before = self.rows.chosen().cloned();
         self.rows.remove(paths);
         self.greet(cx);

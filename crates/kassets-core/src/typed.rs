@@ -266,6 +266,18 @@ pub fn save(folder: &Folder, script: &Path, before: &str, after: &str) -> Result
 }
 
 impl Saved {
+    /// A script that was just written where there was nothing: to take it back takes its file away.
+    pub fn of_new(folder: &Folder, script: &Path, text: &str) -> Self {
+        Self {
+            folder: folder.clone(),
+            step: Step {
+                path: script.to_owned(),
+                before: None,
+                after: Some(text.into()),
+            },
+        }
+    }
+
     /// Puts back the bytes of before, unless something else wrote the file since.
     pub fn undo(&self) -> Result<(), NotSaved> {
         write(&self.folder, &self.step.reversed())

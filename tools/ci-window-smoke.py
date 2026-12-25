@@ -26,7 +26,8 @@ for it, takes that back, and looks at forty exports of one script, in both theme
 wrong in a script, reads why, and goes to the line of another one, in both themes. Writes the
 settings that are tried in the text of their script, but for one that is computed, and saves it, in
 both themes. Goes from a line of a script to the parts it makes, and from parts to their lines, in
-both themes.
+both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
+another one in a folder and takes it back, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -572,6 +573,17 @@ def lines_dark(binary, folder, home, environment, mouse):
 def lines_light(binary, folder, home, environment, mouse):
     with light(home):
         lines(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def new_script_dark(binary, folder, home, environment, mouse):
+    new_script(binary, folder, home, environment, mouse)
+
+
+@scene
+def new_script_light(binary, folder, home, environment, mouse):
+    with light(home):
+        new_script(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -2104,6 +2116,65 @@ end
 """
 
 
+def new_script(binary, folder, home, environment, mouse, theme=""):
+    """A script that is started from the window, in an empty folder and beside others."""
+    opened = pathlib.Path(home, "workshop")
+    (opened / "seats").mkdir(parents=True)
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    beside = WIDTH - SCRIPT
+
+    def ask(words, *ends):
+        """The name of a script, typed in the popover that a key opens. In one go, as any field."""
+        keys = ["-M", "ctrl", "-k", "n", "-m", "ctrl", "-s", "800", words]
+        return subprocess.Popen(["wtype", "-s", "500", *keys, "-s", "3000", *ends], env=environment)
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.shot(f"new-empty{theme}")
+        window.is_idle()
+        keyboard = ask("chair", "-k", "Return", "-s", "1500")
+        time.sleep(3)
+        window.glance(f"new-first{theme}")
+        if list(opened.glob("*.luau")):
+            fail("a script is written before it is asked for")
+        keyboard.wait()
+        chair = opened / "chair.luau"
+        until("the first script", 20, chair.exists)
+        window.glance(f"new-read{theme}")
+        if window.drawn() or trusted.exists():
+            fail("a new script runs in a project that is not trusted")
+        for y in range(420, 600, 12):
+            click(mouse, beside // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run beside the text")
+        mouse.move(beside // 2, HEIGHT - 1)
+        until("the first model", 60, window.drawn)
+        window.shot(f"new-made{theme}")
+        window.is_idle()
+
+        # From the tab of a model: the library is there first. The text would keep the key.
+        window.key("Escape")
+        keyboard = ask("chair", "-k", "Return", "-s", "500", "-k", "Escape", "-s", "500")
+        time.sleep(3.5)
+        window.glance(f"new-taken{theme}")
+        keyboard.wait()
+
+        keyboard = ask("seats/arm", "-k", "Return", "-s", "3000")
+        keyboard.wait()
+        until("the second script", 20, (opened / "seats/arm.luau").exists)
+        window.glance(f"new-beside{theme}")
+        # The text has the keys of its own until it is left.
+        window.key("Escape")
+        window.key("z", "ctrl")
+        until("the script taken away", 20, lambda: not (opened / "seats/arm.luau").exists())
+        time.sleep(1)
+        window.glance(f"new-undone{theme}")
+        if not chair.exists():
+            fail("the other script went with it")
+
+
 def typing(binary, folder, home, environment, mouse, theme=""):
     """A script that is typed in, and what becomes of its text."""
     opened = pathlib.Path(home, "typed")
@@ -2806,6 +2877,7 @@ GROUPS = {
         typing_dark,
         wrong_dark,
         lines_dark,
+        new_script_dark,
     ],
     "light": [
         library_light,
@@ -2828,6 +2900,7 @@ GROUPS = {
         typing_light,
         wrong_light,
         lines_light,
+        new_script_light,
     ],
 }
 
