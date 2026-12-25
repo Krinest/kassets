@@ -114,7 +114,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Views | In the project, a file for each: [`kassets/views/`](views.md) |
 | The projects whose scripts may run | The user's state folder (XDG), never the project: [`kassets/trusted.toml`](scripts.md#the-list-of-the-trusted-projects) |
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
-| The last folder, the size of the window | The user's state folder (XDG): `kassets/state.toml` |
+| The last folder, the size of the window, whether its panel is closed | The user's state folder (XDG): `kassets/state.toml` |
 | How each folder was left: its tabs, their cameras, its search, its list | A file each beside it, in `kassets/folders/`, named by a hash of the path of the folder, which is written in it |
 | The favourites of a folder | In the same file: they are personal |
 | The trials that are not finished | A file for each model, and for each variant, in the user's state folder (XDG): [`kassets/trials/`](changes.md#where-a-trial-is-kept) |

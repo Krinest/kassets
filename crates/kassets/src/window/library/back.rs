@@ -149,6 +149,8 @@ fn state_of(window: &Window) -> WindowState {
         width: size.width.into(),
         height: size.height.into(),
         is_maximized: matches!(bounds, WindowBounds::Maximized(_)),
+        // The view knows it.
+        ..WindowState::default()
     }
 }
 
@@ -344,7 +346,10 @@ impl Library {
             favourites: BTreeSet::new(),
         };
         Some(Kept {
-            window: self.back.window,
+            window: WindowState {
+                has_panel: view.is_panel_wanted(),
+                ..self.back.window
+            },
             root: root.to_owned(),
             folder,
         })

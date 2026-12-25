@@ -499,7 +499,7 @@ fn the_window_opens_as_large_as_it_was(cx: &mut TestAppContext) {
     let expected = WindowState {
         width: 900.0,
         height: 520.0,
-        is_maximized: false,
+        ..WindowState::default()
     };
     assert_eq!(bench.keeper.window(), expected);
 
