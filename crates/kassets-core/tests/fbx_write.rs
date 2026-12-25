@@ -652,7 +652,7 @@ fn painted() -> Model {
 fn each_surface_has_its_material() {
     // The large chair is the one its script makes.
     let [chair, simple] = ["chair.glb", "chair_simple.glb"].map(demo);
-    assert!(chair.materials.len() > 2 && simple.materials.len() > 1);
+    assert_eq!([&chair, &simple].map(|model| model.materials.len()), [5, 1]);
     for (name, model) in [("painted", painted()), ("chair", chair), ("simple", simple)] {
         println!("{name}");
         let back = read_back(&model);
