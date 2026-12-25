@@ -1,12 +1,15 @@
 //! `ka validate`: whether a model, or every model of a folder, can be used.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::slice;
 
+use kassets_core::categories::Categories;
 use kassets_core::changes::{Known, Places};
 use kassets_core::facts::{self, Facts, Memory};
 use kassets_core::folder::Models;
-use kassets_core::project;
+use kassets_core::limits::{ModelLimits, ProjectLimits};
+use kassets_core::project::{self, ProjectError};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Sizes;
 use kassets_core::{Finding, FindingKind, Folder, Limits, read_model};
@@ -32,6 +35,8 @@ struct Validation {
     complete: bool,
     /// Why the sizes corrected in `kassets.toml` are not known.
     not_corrected: Option<String>,
+    /// Why the limits in `kassets.toml` are not known.
+    not_judged: Option<String>,
     /// The files of variants that are not understood.
     unread_variants: Vec<Unread>,
     variants_without_model: Vec<WithoutModel>,
@@ -122,8 +127,9 @@ fn one(path: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> 
     let (folder, real) = open(path, folder)?;
     let mut report = Report::new(json);
     let sizes = report.sizes(&folder);
+    let allowed = report.limits(&folder, slice::from_ref(&real)).of(0);
     let mut of_folder = OfFolder::list(&folder);
-    let findings = match check(&folder, path, sizes.as_ref(), &mut of_folder) {
+    let findings = match check(&folder, path, sizes.as_ref(), &allowed, &mut of_folder) {
         // The path given itself: there is nothing to report on.
         Err(failure) if failure.is_unreadable() => return Err(failure),
         checked => checked,
@@ -137,8 +143,10 @@ fn one(path: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> 
 fn one_script(script: &Script, json: bool) -> Result<Code, Failure> {
     let folder = script.folder();
     let mut report = Report::new(json);
+    let file = script.path().to_owned();
+    let allowed = report.limits(folder, slice::from_ref(&file)).of(0);
     let mut of_folder = OfFolder::list(folder);
-    let found = match tries::check(script, &mut of_folder, tries::LONGEST) {
+    let found = match tries::check(script, &allowed, &mut of_folder, tries::LONGEST) {
         Err(failure) if failure.is_unreadable() => return Err(failure),
         checked => checked.map(Found::from),
     };
@@ -158,19 +166,27 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<Code, Failure> {
     let mut not_run = Vec::new();
     let mut report = Report::new(json);
     let sizes = report.sizes(&folder);
+    let limits = report.limits(&folder, &found.files);
     let mut of_folder = OfFolder::list(&folder);
-    for file in &found.files {
+    for (at, file) in found.files.iter().enumerate() {
         let name = facts::relative(&folder, file);
         let given = path.join(&name);
         let checked = if !is_script(file) {
-            check(&folder, file, sizes.as_ref(), &mut of_folder)
-                .map_err(|failure| failure.of(&given))
+            check(
+                &folder,
+                file,
+                sizes.as_ref(),
+                &limits.of(at),
+                &mut of_folder,
+            )
+            .map_err(|failure| failure.of(&given))
         } else if let Some(Ok(trusted)) = &trusted {
             let script = trusted.script(file);
             let script = script.map_err(|error| Failure::unreadable(&given, error.to_string()));
             script.and_then(|script| {
                 let script = Script::of(script, &given);
-                tries::check(&script, &mut of_folder, tries::LONGEST).map(Found::from)
+                let allowed = limits.of(at);
+                tries::check(&script, &allowed, &mut of_folder, tries::LONGEST).map(Found::from)
             })
         } else {
             not_run.push(name);
@@ -218,6 +234,7 @@ fn check(
     folder: &Folder,
     file: &Path,
     sizes: Option<&Sizes>,
+    allowed: &ModelLimits,
     of_folder: &mut OfFolder,
 ) -> Result<Found, Failure> {
     // Before the model is read: a variant that is not understood is said all the same.
@@ -225,8 +242,11 @@ fn check(
     let reading = read_model(folder, file, &Limits::default())?;
     let size = sizes.and_then(|sizes| sizes.of(&folder.locate(file).ok()?));
     let (reading, _) = reading.corrected(Ok(size));
-    let mut findings = Facts::of(file, &reading, folder)?.findings;
+    let facts = Facts::of(file, &reading, folder)?;
     let memory = memory(folder, &reading.model, &Limits::default());
+    let over = allowed.judge(file, &facts, &reading.model, folder, || memory);
+    let mut findings = facts.findings;
+    findings.extend(over);
     if !of_model.is_empty() {
         let places = Places::of(&reading.model);
         for (summary, variant) in of_model {
@@ -242,6 +262,38 @@ fn check(
     })
 }
 
+/// What the project says that the models that are checked may be.
+#[derive(Default)]
+struct Judges {
+    limits: ProjectLimits,
+    /// None when no limit is for a category.
+    categories: Option<Categories>,
+}
+
+impl Judges {
+    /// `files` are the models, of the opened folder and by path.
+    fn read(folder: &Folder, files: &[PathBuf]) -> Result<Self, ProjectError> {
+        let limits = project::limits(folder)?;
+        let categories = if limits.has_categories() {
+            let below = files.iter().map(|file| {
+                let below = file.strip_prefix(folder.root()).unwrap_or(file);
+                below.to_owned()
+            });
+            let rules = project::read(folder)?;
+            Some(Categories::new(folder.root(), below.collect(), rules))
+        } else {
+            None
+        };
+        Ok(Self { limits, categories })
+    }
+
+    /// What a model may be, by its rank among the files.
+    fn of(&self, model: usize) -> ModelLimits {
+        let categories = self.categories.as_ref();
+        self.limits.of(categories.map(|all| all.of(model).key()))
+    }
+}
+
 /// The text form is written model by model, those with errors first: their lines go out at once,
 /// and those of the warnings wait for the end. JSON is one document, written at the end.
 struct Report {
@@ -253,6 +305,7 @@ struct Report {
     animations: usize,
     counts: Counts,
     not_corrected: Option<String>,
+    not_judged: Option<String>,
 }
 
 impl Report {
@@ -265,6 +318,7 @@ impl Report {
             animations: 0,
             counts: Counts::default(),
             not_corrected: None,
+            not_judged: None,
         }
     }
 
@@ -281,6 +335,19 @@ impl Report {
         None
     }
 
+    /// The limits of the project, read once for all the models. When one of them is not understood, it
+    /// is said once, and none is judged: the others alone would look as if all were well.
+    fn limits(&mut self, folder: &Folder, files: &[PathBuf]) -> Judges {
+        let error = match Judges::read(folder, files) {
+            Ok(judges) => return judges,
+            Err(error) => error.to_string(),
+        };
+        let what = format!("{error}. No limit is judged");
+        output::message_line("warning", Some(project::FILE), None, &what);
+        self.not_judged = Some(error);
+        Judges::default()
+    }
+
     /// `given` names the model in the messages.
     fn add(&mut self, model: String, given: &Path, checked: Result<Found, Failure>) {
         let (error, found) = match checked {
@@ -288,11 +355,13 @@ impl Report {
             Err(failure) => (Some(failure.into_error()), Found::default()),
         };
         let Found {
-            findings,
+            mut findings,
             memory,
             tried,
             broken,
         } = found;
+        // What makes the model wrong is read first.
+        findings.sort_by_key(|finding| !finding.kind.is_error());
         let has_errors =
             error.is_some() || !broken.is_empty() || findings.iter().any(|f| f.kind.is_error());
         let more_broken = broken.len().saturating_sub(MOST_LINES);
@@ -321,8 +390,13 @@ impl Report {
             }
             let (said, left) = listed(&findings);
             for finding in said {
+                let level = if finding.kind.is_error() {
+                    "error"
+                } else {
+                    "warning"
+                };
                 let message = counted(finding);
-                output::message_line("warning", Some(&file), Some(&finding.place), &message);
+                output::message_line(level, Some(&file), Some(&finding.place), &message);
             }
             if left > 0 {
                 let message = format!("{left} more warnings of parts, all in the JSON");
@@ -381,6 +455,9 @@ impl Report {
     ) -> Code {
         let code = if self.counts.errors > 0 {
             Code::ModelErrors
+        } else if self.not_judged.is_some() {
+            // A mistake in a line must not pass for models that are right.
+            Code::Unreadable
         } else {
             Code::Done
         };
@@ -418,6 +495,7 @@ impl Report {
                 counts: self.counts,
                 complete: unseen.is_empty(),
                 not_corrected: self.not_corrected,
+                not_judged: self.not_judged,
                 unread_variants: unread,
                 variants_without_model: without_model,
                 scripts_not_run: not_run.map(|(scripts, not_trusted)| NotRun {

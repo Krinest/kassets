@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Serialize, Serializer};
 
 use crate::folder::FolderError;
+use crate::limits::Over;
 use crate::model::Model;
 
 /// Something to know about a model that was read.
@@ -32,6 +33,8 @@ pub struct Finding {
     /// not say it.
     #[serde(skip)]
     pub texture: Option<usize>,
+    /// The limit of the project that the model goes over. None for anything else.
+    pub limit: Option<Box<Over>>,
 }
 
 impl Finding {
@@ -45,6 +48,7 @@ impl Finding {
             object: None,
             material: None,
             texture: None,
+            limit: None,
         }
     }
 
@@ -126,12 +130,14 @@ pub enum FindingKind {
     SettingUnmet,
     /// Not all the settings of a script were tried.
     NotTried,
+    /// The model goes over a limit of its project.
+    OverLimit,
 }
 
 impl FindingKind {
-    /// Whether this is an error of the model rather than a warning. A finding goes with a model
-    /// that is shown, so none is today: what stops a model from being shown is a [`ReadError`].
-    /// Every command asks here, and a new kind has to answer.
+    /// Whether this is an error of the model rather than a warning. A finding goes with a model that
+    /// is shown, so only what the project forbids is one: what stops a model from being shown is a
+    /// [`ReadError`]. Every command asks here, and a new kind has to answer.
     pub fn is_error(self) -> bool {
         match self {
             Self::NotRead
@@ -152,6 +158,7 @@ impl FindingKind {
             | Self::SameName
             | Self::SettingUnmet
             | Self::NotTried => false,
+            Self::OverLimit => true,
         }
     }
 
@@ -178,7 +185,8 @@ impl FindingKind {
             | Self::AnimationOnly
             | Self::NothingShown
             | Self::SettingUnmet
-            | Self::NotTried => return None,
+            | Self::NotTried
+            | Self::OverLimit => return None,
         };
         Some(format!("{count} {what}"))
     }
