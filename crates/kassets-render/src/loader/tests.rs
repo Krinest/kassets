@@ -11,6 +11,7 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::pixels::Pixels;
+use crate::{COLOR_FORMAT, Driver, Gpu, Light, Renderer};
 
 const TOO_LONG: Duration = Duration::from_secs(60);
 const LARGE: u64 = 1 << 40;
@@ -603,4 +604,79 @@ fn a_model_is_read_again_when_its_correction_changes() {
     assert_eq!(height(&damaged), height(&as_said));
     let mut findings = damaged.facts.findings.iter();
     assert!(findings.any(|finding| finding.kind == FindingKind::NotCorrected));
+}
+
+/// A square of a metre whose colour is a picture beside it.
+const STOOL: &str = r#"{
+    "asset": { "version": "2.0" },
+    "nodes": [{ "name": "stool", "mesh": 0 }],
+    "meshes": [{ "primitives": [{
+        "attributes": { "POSITION": 0, "TEXCOORD_0": 1 }, "indices": 2, "material": 0
+    }] }],
+    "materials": [{ "name": "wood", "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } }],
+    "textures": [{ "source": 0 }],
+    "images": [{ "uri": "wood.png" }],
+    "accessors": [
+        { "bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3" },
+        { "bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC2" },
+        { "bufferView": 2, "componentType": 5125, "count": 6, "type": "SCALAR" }
+    ],
+    "bufferViews": [
+        { "buffer": 0, "byteOffset": 0, "byteLength": 48 },
+        { "buffer": 0, "byteOffset": 48, "byteLength": 32 },
+        { "buffer": 0, "byteOffset": 80, "byteLength": 24 }
+    ],
+    "buffers": [{ "byteLength": 104, "uri": "stool.bin" }]
+}"#;
+
+/// The model read by a loader, with a picture of this side.
+fn stool(home: &Path, side: u32) -> Loaded {
+    let pixel = |x: u32, y: u32| image::Rgb([(x % 256) as u8, (y % 256) as u8, 60]);
+    let picture = image::RgbImage::from_fn(side, side, pixel);
+    picture.save(home.join("wood.png")).unwrap();
+    let corners = [
+        0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0,
+    ];
+    let places = [0.0_f32, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0];
+    let floats = corners.iter().chain(&places);
+    let mut bytes: Vec<u8> = floats.flat_map(|value| value.to_le_bytes()).collect();
+    bytes.extend(
+        [0_u32, 1, 2, 0, 2, 3]
+            .iter()
+            .flat_map(|at| at.to_le_bytes()),
+    );
+    fs::write(home.join("stool.bin"), bytes).unwrap();
+    fs::write(home.join("stool.gltf"), STOOL).unwrap();
+    let folder = Folder::open(home).unwrap();
+    let (wake, woken) = mpsc::channel();
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let loader = Loader::new(Limits::default(), LARGE, wake).unwrap();
+    let path = folder.root().join("stool.gltf");
+    loader.ask(&folder, &path, &With::default());
+    woken.recv_timeout(TOO_LONG).unwrap();
+    let stool = loader.take().unwrap().unwrap_or_else(|e| panic!("{e}"));
+    assert!(stool.prepared.findings.is_empty());
+    stool
+}
+
+#[test]
+fn the_textures_of_a_model_are_not_kept_twice() {
+    let home = tempfile::tempdir().unwrap();
+    let stool = stool(home.path(), 1024);
+    // Four bytes a pixel, from 1024 on a side to one.
+    let decoded: u64 = (0..=10).map(|level| 4_u64 << (2 * level)).sum();
+    let before = stool.prepared.memory();
+    assert!(before > decoded, "{before} bytes for {decoded} of pixels");
+
+    let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+    let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let uploader = renderer.uploader();
+    let scene = uploader.upload(&stool.prepared, Light::default(), &|| true);
+    let scene = scene.expect("it is wanted").unwrap();
+    let let_go = before - stool.prepared.memory();
+    let kept = decoded - let_go;
+    assert_eq!(kept, 0, "bytes of pixels are held here and on the card");
+    assert!(scene.memory > decoded);
 }
