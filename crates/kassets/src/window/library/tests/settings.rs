@@ -40,7 +40,33 @@ pub(super) fn stool(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
     (bench, folder)
 }
 
+/// A window with room for the settings and a part, one over the other. That of the tests is low.
+const WIDE: f32 = 1280.0;
+const HIGH: f32 = 800.0;
+
 impl Bench {
+    fn has_settings(&mut self) -> bool {
+        self.sees("setting-width")
+    }
+
+    fn has_part(&mut self) -> bool {
+        self.sees("part-metal-track")
+    }
+
+    /// The first one under the whole model, wherever the keyboard is.
+    fn choose_a_part(&mut self) {
+        self.cx
+            .update(|window, cx| window.click(("part", 1_usize), cx));
+        self.settle();
+    }
+
+    /// The top of the foot of the panel.
+    fn over_the_foot(&mut self) -> Pixels {
+        let view = self.read(|library| library.view.clone());
+        self.cx
+            .update(|window, cx| window.viewport_size().height - view.read(cx).foot(window))
+    }
+
     fn along(&mut self, id: &str, share: f32) -> Point<Pixels> {
         let id = SharedString::from(id.to_owned());
         let bounds = self.cx.update(|window, _| window.find(id).bounds());
@@ -267,21 +293,127 @@ fn one_gesture_is_one_undo(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn choosing_a_part_folds_the_settings(cx: &mut TestAppContext) {
+fn the_settings_stay_beside_a_part_when_there_is_room(cx: &mut TestAppContext) {
     let (mut bench, _) = stool(STOOL, cx);
-    assert!(bench.sees("setting-width") && !bench.sees("part-metal-track"));
-    bench.press("down");
-    bench.press("down");
+    bench.resize(WIDE, HIGH);
+    assert!(bench.has_settings() && !bench.has_part());
+    bench.choose_a_part();
     let chosen = bench.chosen_pieces();
     assert!(!chosen.is_empty());
-    assert!(!bench.sees("setting-width") && bench.sees("part-metal-track"));
-    // Its title stays, and unfolding them lets go of the part.
+    assert!(bench.has_settings() && bench.has_part());
+    // The part is whole: its last control is over the foot.
+    let foot = bench.over_the_foot();
+    assert!(bench.along("part-metal-track", 0.5).y < foot);
+
+    // They work, and the part stays chosen.
+    bench.drags("width", &[0.4]);
+    assert!(bench.width() > 1.0);
+    assert!(!bench.chosen_pieces().is_empty());
+    assert!(bench.has_settings() && bench.has_part());
+
+    // The script and back: each is as it was.
+    bench.press("ctrl-e");
+    assert!(!bench.has_settings());
+    bench.press("ctrl-e");
+    assert!(bench.has_settings() && bench.has_part());
+
+    // Nothing blinks when the part comes and goes.
+    bench.calm(false);
+    bench.tap("escape");
+    for _ in 0..40 {
+        assert!(bench.has_settings());
+        bench.pass(16);
+    }
+    bench.tap("down");
+    for _ in 0..40 {
+        assert!(bench.has_settings());
+        bench.pass(16);
+    }
+    assert!(bench.has_part());
+}
+
+#[gpui_kit::test]
+fn a_low_window_still_folds_the_settings(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    assert!(bench.has_settings() && !bench.has_part());
+    bench.choose_a_part();
+    assert!(!bench.has_settings() && bench.has_part());
+    // They are back without the part.
+    bench.press("escape");
+    assert!(bench.has_settings() && !bench.has_part());
+    bench.choose_a_part();
+
+    // They come as the window gets higher, and go as it gets lower: once each, not at one height.
+    let mut turns = Vec::new();
+    let heights: Vec<u16> = (600..=900).step_by(4).collect();
+    for height in heights.iter().chain(heights.iter().rev()) {
+        let before = bench.has_settings();
+        bench.resize(WIDE, f32::from(*height));
+        assert!(bench.has_part());
+        if bench.has_settings() != before {
+            turns.push(*height);
+        }
+    }
+    let [comes, goes] = turns[..] else {
+        panic!("{turns:?}");
+    };
+    assert!(comes > goes + 4, "{turns:?}");
+
+    // A script that has fewer of them needs less.
+    bench.resize(WIDE, f32::from(goes));
+    assert!(!bench.has_settings());
+    let text = STOOL
+        .replace("ka.switch('foot', true),\n", "")
+        .replace(
+            "ka.length('foot_height', 0.5, { min = 0.2, max = 1 }),\n",
+            "",
+        )
+        .replace("if s.foot then", "if true then")
+        .replace("s.foot_height", "0.5");
+    let (first, file) = (bench.reading(), folder.join("a.luau"));
+    bench.save(&file, &text);
+    bench.wait("the new script", |bench| bench.reading() != first);
+    bench.rests();
+    assert!(bench.has_settings() && bench.has_part());
+}
+
+#[gpui_kit::test]
+fn settings_folded_by_hand_stay_folded(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(STOOL, cx);
+    bench.resize(WIDE, HIGH);
     bench.click("settings");
-    assert!(bench.sees("setting-width") && !bench.sees("part-metal-track"));
-    assert!(bench.chosen_pieces().is_empty());
+    assert!(!bench.has_settings());
+    bench.choose_a_part();
+    assert!(!bench.has_settings() && bench.has_part());
+    bench.press("escape");
+    assert!(!bench.has_settings() && !bench.has_part());
+
+    // Unfolded by hand, they stay so too, and the part with them, where there is little room.
+    bench.choose_a_part();
     bench.click("settings");
-    assert!(!bench.sees("setting-width"));
-    assert!(bench.sees("parts-panel"));
+    assert!(bench.has_settings() && bench.has_part());
+    bench.resize(1000.0, 600.0);
+    assert!(bench.has_settings() && bench.has_part());
+    // Both are over the foot, and the list has a row left.
+    let foot = bench.over_the_foot();
+    let bounds =
+        |bench: &mut Bench, id: &'static str| bench.cx.update(|window, _| window.find(id).bounds());
+    let (settings, part) = (
+        bounds(&mut bench, "setting-lines"),
+        bounds(&mut bench, "part-controls"),
+    );
+    assert!(settings.bottom() + px(28.0) < part.top());
+    assert!(part.bottom() <= foot && part.size.height > px(60.0));
+    bench.click("settings");
+    assert!(!bench.has_settings() && bench.has_part());
+
+    // Another model is as the window has room for.
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.show(1, How::Alone, cx);
+    });
+    bench.wait("the other", |bench| bench.shown().as_deref() == Some("b"));
+    bench.settle();
+    assert!(bench.has_settings());
 }
 
 #[gpui_kit::test]
