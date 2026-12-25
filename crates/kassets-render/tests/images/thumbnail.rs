@@ -114,7 +114,7 @@ fn a_thumbnail_waits_for_the_device_that_replaces_a_lost_one() {
 /// a kept picture was replaced: raise `VERSION`, and write both here.
 #[test]
 fn a_new_look_has_a_new_version() {
-    const LOOK: (u32, u64) = (3, 0x3c0e706416a1b87b);
+    const LOOK: (u32, u64) = (4, 0x3c0e706416a1b87b);
     let kept = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("tests/images/kept");
     let files = ["chair.png", "materials.png"].map(|file| fs::read(kept.join(file)).unwrap());
     let hash = files
