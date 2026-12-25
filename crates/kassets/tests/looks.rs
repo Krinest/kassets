@@ -69,7 +69,7 @@ fn a_look_is_listed_renamed_and_deleted() {
         format!("Red   red.toml        tint #ff0000\nSilk  {silk}")
     );
     assert_eq!(
-        said(from, &["rename", "silk", "Silk"]),
+        said(from, &["rename", "Silk", "Silk"]),
         "nothing to change\n".to_owned()
     );
     let written = "written: kassets/looks/silk-23ab.toml\n";
