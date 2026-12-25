@@ -432,3 +432,21 @@ fn a_run_is_stopped_by_hand(cx: &mut TestAppContext) {
     bench.wait_for_width(2.0);
     assert!(start.elapsed() < Duration::from_secs(4));
 }
+
+/// Zones are weights on the triangles of a file: the next setting would change those of a script.
+#[gpui_kit::test]
+fn a_script_has_no_zone(cx: &mut TestAppContext) {
+    let (mut bench, _) = trusted(&[("stool.luau", &a_box("1"))], cx);
+    bench.wait("the model", |bench| bench.shown().is_some());
+    bench.settle();
+    bench.press("p");
+    bench.press("down");
+    let chosen = bench.chosen_pieces();
+    assert!(!chosen.is_empty());
+
+    // The key of the mockup, which chooses a zone.
+    bench.press("z");
+    bench.settle();
+    assert_eq!(bench.chosen_pieces(), chosen);
+    assert!(!bench.sees("choose-zone") && !bench.sees("part-zone"));
+}
