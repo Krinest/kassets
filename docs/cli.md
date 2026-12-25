@@ -63,7 +63,9 @@ wrong command. A model reached through a link counts where it really is.
 - **A script that is named is run**: naming it is asking, for it and for those it requires. Nothing is
   remembered. A script that was only found in a folder is run when [its project is trusted](#trust).
 - It reads files from the root of [its project](variants.md#the-root-of-the-project), found from its folder
-  up, or from `--folder`. The paths that a command says go from there.
+  up, or from `--folder`. The paths that a command says go from there. When Kassets keeps nothing around it, that is
+  the root of its Git repository, or its folder without one. `--folder` says another one, and the repository is then
+  not looked for.
 - It is in metres: a size [corrected](kassets-toml.md#scale) by the project does not apply to one.
 - An error says the script that is wrong, which may be one it requires, as it is found from the current
   folder, and its line:
@@ -385,6 +387,8 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
   export that is there, the file is to be named with `--to`.
 - An export whose file was moved in the project is written where it is now, unless `--to` says another place.
 - Out of the project, there is no record, and a warning says it. A file that Kassets did not write is left there too.
+- The first export of a repository makes `kassets/exports/` at its root, wherever the script is. `--folder` puts it
+  in another folder, which is then a project of its own.
 - Only GLB is written: `--to chair.fbx` is a wrong command, as FBX comes with 0.5. So is a model that is already a
   file.
 - What the changes hold and a GLB does not, as the layers, is a warning. A part that the variant says and that the
@@ -416,6 +420,7 @@ else, or a record is not understood. One that was only moved is right.
 
 Lets the scripts of a project run from now on, in the commands on a folder and in the window. The project is
 the one that `<folder>`, or the current one, is in: [its root](variants.md#the-root-of-the-project), which is said.
+In a repository, it is the whole repository, unless a folder of it keeps something of Kassets.
 What comes later in it runs too, by `git pull` for instance: see [when a script runs](scripts.md#when-it-runs).
 
 `--remove` takes it back. The folder may be gone from the disk.

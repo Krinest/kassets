@@ -19,7 +19,7 @@ writes it, but it can be read and corrected by hand.
 ## From any folder of the project
 
 The root is [the one of the variants](variants.md#the-root-of-the-project): the nearest folder, from
-the opened one up, that has something of Kassets, and else the opened folder. The file is read and
+the opened one up, that has something of Kassets, or else the root of the repository, or else the opened folder. The file is read and
 written there whatever folder is opened, and the category of a model is the same from all of them. So is
 its size.
 
@@ -32,7 +32,7 @@ its size.
   among what the opened folder holds. It is the same category.
 - **A `kassets.toml` in a folder inside** makes that folder a project of its own: it is not joined to
   the one above, and does not see it. From above, what it says is not read.
-- When the last rule is taken back from below, the file stays, empty, if nothing else of Kassets says
+- When the last rule is taken back from below, the file stays, empty, if nothing else says
   where the project is. An empty one can be removed.
 
 Rules will have a table of their own. [Variants](variants.md) and [views](views.md) are not here: each has

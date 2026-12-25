@@ -42,10 +42,21 @@ Git has nothing to join.
 
 The paths go from the root of the project, whatever folder of it is opened. It is the nearest folder,
 from the opened one up, that has a [`kassets.toml`](kassets-toml.md), a `kassets/variants/`, a
-[`kassets/views/`](views.md) or a [`kassets/exports/`](scripts.md#an-export-and-what-it-was-made-from). When none has, it is the opened folder. A folder that has a `.git` is the last one looked at: the project
+[`kassets/views/`](views.md) or a [`kassets/exports/`](scripts.md#an-export-and-what-it-was-made-from). A folder that has a `.git` is the last one looked at: the project
 does not leave its repository.
 
-A variant kept from `seats/` is so the same as from the root, once the project has something of
+When none has, it is the root of the repository: the folder with the `.git`, which is a file in a worktree or a
+submodule. It is the opened folder instead:
+
+- when there is no repository;
+- when that root is the home folder, or holds it: a home may be a repository for its settings alone;
+- when that root is a folder where every user writes, as `/tmp`: any of them may have put the `.git` there;
+- when there is no `HOME`: the home cannot then be told from a project;
+- for a command, when the folder was given by `--folder`.
+
+The window and the commands find it in the same way, whether it is for a script or not.
+
+A variant kept from `seats/` is so the same as from the root, in a repository or once the project has something of
 Kassets. A project inside another one has its own variants, and the one around does not see them.
 
 ## What another writes

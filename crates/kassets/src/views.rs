@@ -172,7 +172,7 @@ struct Changed {
 }
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
-    let folder = listable(options.folder.as_deref().unwrap_or(Path::new(".")))?;
+    let folder = listable(options.folder.as_deref())?;
     let project = Project {
         views: Views::of(&folder),
         folder,
