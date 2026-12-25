@@ -17,9 +17,9 @@ use crate::model::{Found, Map, Material, Model, TextureSource, Transparency};
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::{Reading, checks, faces};
 
-/// The bytes the paths of the parts, the names of their materials and the texts of their sources may
-/// take together. A path holds every name above its part, so a small hostile file could ask for
-/// gigabytes of them.
+/// The bytes the paths of the parts, their labels, the names of their materials and the texts of
+/// their sources may take together. A path holds every name above its part, so a small hostile file
+/// could ask for gigabytes of them.
 const MOST_NAMES: usize = 16 << 20;
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -70,6 +70,8 @@ pub struct PartFacts {
     /// See [`Model::part_path`].
     pub path: String,
     pub name: String,
+    /// What a script wrote beside the name, for whoever reads. It identifies nothing.
+    pub label: Option<String>,
     pub parent: Option<String>,
     /// Its own, without those of the parts under it.
     pub triangles: usize,
@@ -221,6 +223,8 @@ impl Facts {
         let mut parts = parts.ok_or_else(|| too_large("the paths of its parts"))?;
         let sources = match made_of {
             Some(made_of) => {
+                let labelled = labels(made_of, &mut parts, &mut left);
+                labelled.ok_or_else(|| too_large("the paths of its parts and their labels"))?;
                 let all = sources(model, made_of, folder, &mut parts, &mut left);
                 let what = "the paths of its parts and the settings of what it is made of";
                 Some(all.ok_or_else(|| too_large(what))?)
@@ -343,6 +347,7 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
         parts.push(PartFacts {
             path,
             name: part.name.clone(),
+            label: None,
             parent,
             triangles: part
                 .mesh
@@ -355,6 +360,17 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
         });
     }
     Some(parts)
+}
+
+/// Says to each part its own. None when they take more room than there is left.
+fn labels(made_of: &MadeOf, parts: &mut [PartFacts], left: &mut usize) -> Option<()> {
+    for (facts, label) in parts.iter_mut().zip(&made_of.labels) {
+        if let Some(label) = label {
+            *left = left.checked_sub(label.len())?;
+            facts.label = Some(label.to_string());
+        }
+    }
+    Some(())
 }
 
 /// Those of the parts that are there, and says to each part its own. None when their texts take more

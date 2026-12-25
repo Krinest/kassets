@@ -157,7 +157,7 @@ pub struct Made {
     pub unmet: Vec<Unmet>,
     /// The lines that led to each part.
     pub lines: Lines,
-    /// What each part came from.
+    /// What each part came from, and its label.
     pub made_of: MadeOf,
     pub took: Took,
 }
@@ -420,7 +420,7 @@ impl Ran<'_> {
         })?);
         let (part, values) = library::part_of_model(self.bench, &making, given, None)?;
         let assembling = Instant::now();
-        let (model, leads, given_by) = assemble::model(&part, self.bench)?;
+        let (model, leads, noted) = assemble::model(&part, self.bench)?;
         let shapes = self.bench.shaping.get();
         let took = Took {
             script: (assembling - self.start).saturating_sub(shapes),
@@ -433,7 +433,7 @@ impl Ran<'_> {
             is_read: valued.is_read.get(),
         });
         let ran = self.scripts.ran();
-        let made_of = sources::made_of(&given_by, &ran, self.bench)?;
+        let made_of = sources::made_of(&noted, &ran, self.bench)?;
         Ok(Made {
             reading: Reading::made(model, self.folder),
             settings: settings.collect(),

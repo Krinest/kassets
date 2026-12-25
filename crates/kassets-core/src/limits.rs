@@ -654,6 +654,7 @@ mod tests {
         let part = |name: &str| PartFacts {
             path: name.to_owned(),
             name: name.to_owned(),
+            label: None,
             parent: None,
             triangles: 6,
             same_corners: Some(0),

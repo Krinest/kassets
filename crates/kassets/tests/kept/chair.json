@@ -59,6 +59,7 @@
     {
       "path": "chair",
       "name": "chair",
+      "label": null,
       "parent": null,
       "triangles": 0,
       "same_corners": 0,
@@ -69,6 +70,7 @@
     {
       "path": "chair/frame",
       "name": "frame",
+      "label": null,
       "parent": "chair",
       "triangles": 7016,
       "same_corners": 0,
@@ -83,6 +85,7 @@
     {
       "path": "chair/frame/armrest_left",
       "name": "armrest_left",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1620,
       "same_corners": 0,
@@ -97,6 +100,7 @@
     {
       "path": "chair/frame/armrest_right",
       "name": "armrest_right",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1620,
       "same_corners": 0,
@@ -111,6 +115,7 @@
     {
       "path": "chair/frame/back",
       "name": "back",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 4608,
       "same_corners": 0,
@@ -124,6 +129,7 @@
     {
       "path": "chair/frame/caster_1",
       "name": "caster_1",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1680,
       "same_corners": 0,
@@ -138,6 +144,7 @@
     {
       "path": "chair/frame/caster_2",
       "name": "caster_2",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1680,
       "same_corners": 0,
@@ -152,6 +159,7 @@
     {
       "path": "chair/frame/caster_3",
       "name": "caster_3",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1680,
       "same_corners": 0,
@@ -166,6 +174,7 @@
     {
       "path": "chair/frame/caster_4",
       "name": "caster_4",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1680,
       "same_corners": 0,
@@ -180,6 +189,7 @@
     {
       "path": "chair/frame/caster_5",
       "name": "caster_5",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1680,
       "same_corners": 0,
@@ -194,6 +204,7 @@
     {
       "path": "chair/frame/gas_lift",
       "name": "gas_lift",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1224,
       "same_corners": 0,
@@ -207,6 +218,7 @@
     {
       "path": "chair/frame/seat",
       "name": "seat",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 4608,
       "same_corners": 0,

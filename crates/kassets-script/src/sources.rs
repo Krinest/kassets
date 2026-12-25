@@ -1,4 +1,5 @@
-//! What the parts of a model came from, once it is made: it leaves the thread of the script then.
+//! What the parts of a model came from, and their labels, once it is made: it leaves the thread of
+//! the script then.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -11,10 +12,10 @@ use kassets_core::made_of::{MadeOf, Source};
 use crate::check::Bench;
 use crate::error::Said;
 use crate::lines::RanScript;
-use crate::things::{DETAIL, GivenBy, Occurrence, word_of};
+use crate::things::{DETAIL, Noted, Occurrence, word_of};
 
 /// `parts` are in the order of the model, and `ran` are the scripts, by their rank.
-pub fn made_of(parts: &[GivenBy], ran: &[RanScript], bench: &Bench) -> Result<MadeOf, Said> {
+pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<MadeOf, Said> {
     // One that failed, was caught and was asked for again is there twice: it is the first one.
     let first = |ran_as: &RanScript| ran.iter().position(|it| it.path == ran_as.path);
     let firsts: Vec<usize> = ran.iter().filter_map(first).collect();
@@ -26,9 +27,11 @@ pub fn made_of(parts: &[GivenBy], ran: &[RanScript], bench: &Bench) -> Result<Ma
     let mut known: HashMap<*const Occurrence, usize> = HashMap::new();
     // By all that is said of them: two calls that say the same are one source.
     let mut said: HashMap<(usize, Option<u32>, String), usize> = HashMap::new();
-    for given_by in parts {
+    for part in parts {
         bench.go_on()?;
-        let Some(given_by) = given_by else {
+        // The copies of a part share the text.
+        made_of.labels.push(part.label.clone());
+        let Some(given_by) = &part.given_by else {
             made_of.parts.push(None);
             continue;
         };

@@ -58,11 +58,9 @@ variant of the table, as [for any part](changes.md#on-the-place).
 
 `ka inspect` says [what it is made of](#what-it-is-made-of): each script with its settings, and how many times it is
 there. `ka.random` gives [a number that belongs to a name](#repeating-with-a-chance): a book taken away moves no other.
+[A label](#the-label) is a text to read beside the name: it may change, and the changes stay.
 
-**What is missing**, in the order it hurts:
-
-1. A name is the only text: one that reads better loses the changes.
-2. A [variant](variants.md) of a source, or a GLB, cannot be placed.
+**What is missing**: a [variant](variants.md) of a source, or a GLB, cannot be placed.
 
 ## One mesh for one source
 
@@ -149,12 +147,22 @@ return ka.model({
 
 ### The label
 
-`:named("lamp_1", { label = "Lamp by the door" })` does not exist yet.
+`:named("lamp_1", { label = "Lamp by the door" })`: a text to read, beside the name that the changes hold on to.
 
-- It is shown in place of the key in the window, with the key beside it, and found by the search of the parts.
-  Nothing is kept by it, and two may be the same. Without one, the key is read.
+- Nothing is kept by it, and two may be the same. Without one, the key is read.
 - It is written in the script, and nowhere else. The changes and what an engine attached hold on to the key.
 - **Another key is another occurrence.** To rename for the eye is to change the label.
+- **Any part may have one**, an occurrence or not: whatever `:named` is called on.
+- **It goes with the name it was given with.** `:move`, `:turn`, `:mirror` and copies keep both. A part that is named
+  again has the label that is given then, or none: that of the first would say of the second what it is not.
+- It is one line of 300 letters at most, in any language, without a control character. An empty one is an error:
+  `"label" of :named is "": it is empty`. To have none is to write none.
+- `ka inspect` says it [beside the name](cli.md#inspect), and in `parts[].label`.
+- **Another label makes an export out of date**, as [any change of the text of a script](scripts.md#an-export-and-what-it-was-made-from)
+  does. The file that is written again is the same, to the byte.
+
+In the window (does not exist yet), it is shown in place of the key, with the key beside it, and found by the search
+of the parts.
 
 Left out: a hidden number for each occurrence, which the script would have to hold and nobody can read; and a
 label kept among the changes, which would differ from a variant to another.
@@ -283,8 +291,9 @@ repeat is a `for`.
 | Volume, later | A point, with `kassets_volume = [w, h, d]` in its `extras` | A `Null`, with a property `KassetsVolume` |
 | Lost | The labels, the source, the settings, the layers | The same, and [what an FBX always loses](scripts.md#what-an-fbx-asks) |
 
-- **What is lost is said as today**, a sentence each, before and after the export:
-  `the labels are not written: the parts go by their names`. The source and the settings are not said.
+- **What is lost is said as today**, a sentence each. `ka export`, and `ka inspect --variant` before it, say
+  `the labels are not written: the parts go by their names`: once for a model, and only when a part that is written has
+  one. The window does not say it yet. The source and the settings are not said.
 - **Names are not made unique.** `lamp_1` is there twice in the street. Writing the path as the name would
   lose the tree when it is read again. A tool may find one by its name alone, or rename the second.
 
@@ -349,8 +358,8 @@ the street and the row:
 - A file has no list: `sources` is `null`.
 - **In text**: `made of`, a line for each, 40 at most as for the other lists. Nothing when the script is alone.
 
-`file`, `variant`, and the `label` of a part come [with what they say](#with-settings-a-variant-or-a-file): until then
-they would always be `null`, and a field may be added later, never taken away.
+`file` and `variant` come [with what they say](#with-settings-a-variant-or-a-file): until then they would always be
+`null`, and a field may be added later, never taken away.
 
 **What is read again**: nothing is new. A run already gives the scripts, the textures and what it looked for;
 the window watches them, and an export says them in `sources` and is out of date when one changes. A variant
@@ -366,6 +375,7 @@ at 50.
 |---|---|
 | Scripts, models inside each other, parts, parts inside each other | As [today](scripts.md#in-the-code): 100, 50, 100,000, 100 |
 | Triangles, and memory | As today: 2,000,000 made, counted before they are taken, and 2,000,000 drawn, which is 56 demo chairs |
+| Labels | 300 letters each. They count in the memory of a run, and in the 16 MiB of the paths, once for each part that has one |
 | Meshes compared | Each is read once for a number, a SHA-256, and those of one number are the same |
 | Entries of `sources` | One for a part, and 50 at most for one that models gave back to each other: those before are not noted. Their scripts and the texts of their settings count in the 16 MiB of the paths |
 | `ka.random` | A text of 300 letters: a bounded work, between two looks at the stop |
@@ -399,13 +409,13 @@ time of `inspect`, of the light and of the masks was measured on 10,000 occurren
 | | Issue | Tests |
 |---|---|---|
 | 6 | The window: `Made of`, the two budgets, the occurrences | `made_of_lists_each_source`, `all_the_occurrences_are_chosen`, `an_occurrence_opens_its_source` |
-| 7 | The label | `a_new_label_keeps_the_changes`, `a_label_is_said_to_be_lost`, `two_labels_may_be_the_same` |
 | 8 | A model may show more than a run may make | `many_occurrences_show_more_than_is_made`, `too_many_shown_is_still_refused` |
 | 9 | A GLB writes once the points of an occurrence that is changed | `a_tinted_occurrence_shares_its_points` |
 | 10 | A variant is placed | `an_occurrence_wears_its_variant`, `the_assembly_changes_over_the_variant`, `an_export_is_late_when_its_variant_changes`, `an_unknown_variant_names_the_near_one` |
 | 11 | A file is placed | `a_file_is_an_occurrence`, `a_file_keeps_its_corrected_size`, `a_file_has_no_settings`, `an_export_of_a_script_is_refused` |
 | 12 | Points and pivots are seen in the window, then volumes | `a_point_is_shown_with_its_name`, `a_volume_is_carried_and_not_drawn`, `a_volume_is_read_again` |
 
-The first five are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
-[limited](#two-budgets), [the sources](#what-it-is-made-of), and [`ka.random`](#repeating-with-a-chance). 9 waits for a
-file that is too large, 10 and 11 for somebody who needs them, and volumes for the first tool that reads one.
+The first five and the seventh are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted
+and [limited](#two-budgets), [the sources](#what-it-is-made-of), [`ka.random`](#repeating-with-a-chance), and
+[the label](#the-label), but for the window. 9 waits for a file that is too large, 10 and 11 for somebody who needs
+them, and volumes for the first tool that reads one.

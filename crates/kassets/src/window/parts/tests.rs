@@ -13,6 +13,7 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
         PartFacts {
             path: (*path).to_owned(),
             name: name_in(step),
+            label: None,
             parent,
             triangles: 12,
             same_corners: Some(0),
