@@ -8,20 +8,20 @@ use kassets_core::glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::gpu::{with_memory, with_support};
-use crate::layers::Kit;
+use crate::layers::{Kit, Layered};
 use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
 use crate::offscreen::{check_size, extent};
 use crate::parts::Marks;
 use crate::pipelines::{
-    ByCull, COLOURS_FORMAT, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT,
+    ByCull, COLOURS_FORMAT, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT, Zones,
 };
 use crate::prepared::LookKind;
 use crate::scene::{Piece, Samplers, Sent, bind};
 use crate::sending::{Stop, wait};
 use crate::studio::{self, SIDE};
 use crate::{
-    Background, Beside, DEPTH_FORMAT, Error, Filter, Light, Outline, Picture, Prepared, Request,
-    SAMPLES, Scene,
+    Background, Beside, DEPTH_FORMAT, Error, Filter, Growth, Light, Outline, Picture, Prepared,
+    Request, SAMPLES, Scene,
 };
 
 /// The pixels along a side of a depth map of what is beside the model, which is small and simple.
@@ -78,6 +78,8 @@ pub(crate) struct Common {
     pub kit: OnceLock<Result<Kit, String>>,
     /// The same for the first one on the edges or in the hollows.
     pub by_faces: OnceLock<Result<Arc<Lit>, String>>,
+    /// The same for the first zone, then for the first one with such a layer.
+    pub zones: [OnceLock<Result<Zones, String>>; 2],
     /// What an image may ask of the card for a light that moves.
     pub triangles_an_image: usize,
     /// The pictures of the models that are there.
@@ -197,7 +199,8 @@ pub(crate) struct FrameValues {
     grid: u32,
     transparent: u32,
     size: [f32; 2],
-    unused: [f32; 2],
+    inside: f32,
+    unused: f32,
     beside: [f32; 4],
 }
 
@@ -298,6 +301,7 @@ impl Renderer {
                 no_colours: no_colours.create_view(&Default::default()),
                 kit: OnceLock::new(),
                 by_faces: OnceLock::new(),
+                zones: Default::default(),
                 triangles_an_image: TRIANGLES_AN_IMAGE,
                 sent: Mutex::default(),
             }),
@@ -318,6 +322,11 @@ impl Renderer {
     pub fn has_beside(&self, beside: &Beside) -> bool {
         let there = self.beside.as_ref().map(|there| &there.is);
         there.is_some_and(|is| (is.reference, is.place) == (beside.reference, beside.place))
+    }
+
+    /// What was last beside a model, and may be drawn at once.
+    pub fn last_beside(&self) -> Option<Beside> {
+        self.beside.as_ref().map(|there| there.is)
     }
 
     /// Takes what an [`Uploader`] made, and gives back the one that was there.
@@ -386,9 +395,12 @@ impl Renderer {
         let line = (guest.from.clamp(0.0, 1.0) * width as f32).round() as u32;
         let mut theirs = *request;
         theirs.beside = None;
+        theirs.growth = Growth::default();
         theirs.aside = guest.aside;
         // The camera is where it is for the first one: it is the guest that is brought there.
-        theirs.camera.target += guest.scene.stands_at() - scene.stands_at();
+        let growth = &request.growth;
+        let stands_at = scene.stands_at() - growth.from + growth.to;
+        theirs.camera.target += guest.scene.stands_at() - stands_at;
         let sides = [
             (scene, request, outline, 0..line),
             (guest.scene, &theirs, &Outline::default(), line..width),
@@ -458,8 +470,10 @@ impl Renderer {
             other.light(common, light, &mut |_| true);
             // Each on the ground of both.
             let grounds = [&scene.lighting.ground, &other.lighting.ground];
-            let group = |grounds| frame_group(common, &scene.lighting.frame, grounds);
-            let groups = [group(grounds), group([grounds[1], grounds[0]])];
+            let groups = [
+                frame_group(common, &scene.lighting.frame, grounds),
+                frame_group(common, &other.lighting.frame, [grounds[1], grounds[0]]),
+            ];
             (beside.shown, other, groups)
         });
         let frame_group = match &companion {
@@ -468,7 +482,7 @@ impl Renderer {
         };
 
         let transparent = u32::from(request.background == Background::Transparent);
-        let camera = &request.camera;
+        let camera = &request.growth.camera(&request.camera);
         let [right, up, back] = camera.axes();
         let high = (camera.field_of_view.to_radians() / 2.0).tan();
         let aspect = request.aspect();
@@ -488,15 +502,30 @@ impl Renderer {
             grid: u32::from(request.grid),
             transparent,
             size: [request.width as f32, request.height as f32],
-            unused: [0.0; 2],
+            inside: request.inside,
+            unused: 0.0,
             beside: companion.as_ref().map_or([0.0; 4], |(shown, other, _)| {
-                let reach = other.radius * GROUND_REACH;
-                [other.center.x, other.center.z, reach, shown.min(1.0)]
+                let reach = other.radius * GROUND_REACH / request.growth.by;
+                let center = request.growth.beside().transform_point3(other.center);
+                [center.x, center.z, reach, shown.min(1.0)]
             }),
         };
         common
             .queue
             .write_buffer(&scene.lighting.frame, 0, bytes_of(&frame));
+        if let Some((_, other, _)) = &companion {
+            // In its own size, which does not grow.
+            let theirs = FrameValues {
+                view_projection: (view_projection * request.growth.beside()).to_cols_array(),
+                eye: (request.camera.eye() - request.growth.apart)
+                    .extend(1.0)
+                    .to_array(),
+                ..frame
+            };
+            common
+                .queue
+                .write_buffer(&other.lighting.frame, 0, bytes_of(&theirs));
+        }
         let tone = [transparent, 0, 0, 0];
         common.queue.write_buffer(&self.tone, 0, bytes_of(&tone));
 
@@ -507,11 +536,12 @@ impl Renderer {
             Some((marks, outlined))
         });
         let mut encoder = common.device.create_command_encoder(&Default::default());
-        let by_kind = |kind| {
-            scene
-                .pieces_shown()
-                .filter(move |piece| scene.materials[piece.material].kind == kind)
+        let of_kind = |kind: LookKind, is_zone: bool| {
+            scene.pieces_shown().filter(move |piece| {
+                piece.over.is_some() == is_zone && scene.materials[piece.material].kind == kind
+            })
         };
+        let by_kind = |kind| of_kind(kind, false);
         let cull = |piece| scene.cull(piece);
         let within = |pass: &mut wgpu::RenderPass| {
             pass.set_scissor_rect(columns.start, 0, columns.len() as u32, request.height);
@@ -567,6 +597,10 @@ impl Renderer {
                 cull(piece),
             );
         }
+        // In their order: a later one is over the others.
+        for piece in of_kind(LookKind::Opaque, true) {
+            put_zone(&mut pass, common, scene, piece, |zones| &zones.solid);
+        }
         // Before the cutouts, whose edges mix with what is behind them.
         pass.set_pipeline(&common.pipelines.background);
         pass.set_bind_group(1, &scene.materials[0].values, &[]);
@@ -597,6 +631,9 @@ impl Renderer {
                 |lit| &lit.cutout,
                 cull(piece),
             );
+        }
+        for piece in of_kind(LookKind::Cutout, true) {
+            put_zone(&mut pass, common, scene, piece, |zones| &zones.cutout);
         }
         // The farthest first. The order of the model decides between two that are as far.
         let mut clear: Vec<_> = by_kind(LookKind::Clear).collect();
@@ -734,10 +771,11 @@ impl Renderer {
 
 /// From the space of the model to its picture, without cutting it nor what is beside it.
 pub(crate) fn view_projection(request: &Request, scene: &Scene, beside: Option<&Scene>) -> Mat4 {
-    let camera = &request.camera;
+    let camera = request.growth.camera(&request.camera);
     let mut near = camera.near(scene.center, scene.radius);
     if let Some(other) = beside {
-        near = near.min(camera.near(other.center, other.radius));
+        let center = request.growth.beside().transform_point3(other.center);
+        near = near.min(camera.near(center, other.radius / request.growth.by));
     }
     let slid = Mat4::from_translation(Vec3::X * (request.aside * 2.0 / request.aspect()));
     slid * camera.view_projection(request.aspect(), near)
@@ -783,6 +821,11 @@ fn put_lit(
     };
     pass.set_pipeline(step(&layered.lit).get(cull));
     pass.set_bind_group(3, &layered.group, &[]);
+    put_layered(pass, scene, piece, layered);
+}
+
+/// Draws a piece with the pipeline that is set, which has its layers.
+fn put_layered(pass: &mut wgpu::RenderPass, scene: &Scene, piece: &Piece, layered: &Layered) {
     if layered.shape.is_none() {
         return put(pass, scene, piece);
     }
@@ -790,6 +833,28 @@ fn put_lit(
     pass.set_vertex_buffer(1, scene.places.slice(..));
     let corners = scene.triangles(piece) as u32 * 3;
     pass.draw(0..corners, piece.index..piece.index + 1);
+}
+
+/// Draws the light of a piece of a zone over what is there. Nothing until a
+/// [`Wardrobe`](crate::Wardrobe) has made what draws it.
+fn put_zone(
+    pass: &mut wgpu::RenderPass,
+    common: &Common,
+    scene: &Scene,
+    piece: &Piece,
+    step: fn(&Zones) -> &ByCull,
+) {
+    let (Some(over), Some(layered)) = (&piece.over, &piece.layered) else {
+        return;
+    };
+    let made = common.zones[usize::from(layered.shape.is_some())].get();
+    let Some(Ok(zones)) = made else {
+        return;
+    };
+    pass.set_pipeline(step(zones).get(scene.cull(piece)));
+    pass.set_bind_group(3, &layered.group, &[]);
+    pass.set_vertex_buffer(2, over.weights.slice(..));
+    put_layered(pass, scene, piece, layered);
 }
 
 /// Draws a piece with the pipeline that is set.

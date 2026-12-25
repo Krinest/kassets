@@ -58,6 +58,10 @@ impl<'a> Giving<'a> {
     pub(super) fn target(&self, target: &Target) -> Option<Target> {
         let (object, material) = target.names();
         let (object, material) = self.names(object, material)?;
+        if let Target::Zone { zone, .. } = target {
+            let zone = zone.clone();
+            return object.map(|object| Target::Zone { object, zone });
+        }
         Target::of_names(object, material)
     }
 
@@ -111,9 +115,19 @@ impl Changes {
         for (from, to) in moves.collect::<Vec<_>>() {
             let given = self.by_target.remove(&from).unwrap_or_default();
             let mut there = self.by_target.remove(&to).unwrap_or_default();
+            if there.zone.is_some() {
+                // Two zones of one name are two: what is set on one means nothing on the other.
+                let layers = given.layers.list.iter();
+                stay.extend(layers.map(|layer| (from.clone(), layer.id)));
+                self.put_whole(to, there);
+                self.put_whole(from, given);
+                continue;
+            }
+            there.zone = given.zone;
             let rest = Whole {
                 settings: there.settings.take(given.settings),
                 layers: there.layers.take(given.layers),
+                zone: None,
             };
             let layers = rest.layers.list.iter();
             stay.extend(layers.map(|layer| (from.clone(), layer.id)));

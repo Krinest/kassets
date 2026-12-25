@@ -70,8 +70,13 @@ impl Sleeping {
         shown: &'a Places,
         changes: &'a Changes,
     ) -> impl Iterator<Item = &'a Target> {
+        let is_there = move |place: &Target| shown.has(place) || self.known.has(place);
         let all = changes.iter().map(|(place, _)| place);
-        all.filter(move |place| !shown.has(place) && !self.known.has(place))
+        all.filter(move |place| match *place {
+            // Where a zone is on its object is not for the settings to say.
+            Target::Zone { object, .. } => !is_there(&Target::Object(object.clone())),
+            place => !is_there(place),
+        })
     }
 
     /// Whether the script gives a model with these settings.

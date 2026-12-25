@@ -6,51 +6,8 @@ use std::time::{Duration, Instant};
 
 use kassets_core::glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use kassets_core::model::{Mesh, Model, Part, Surface};
-use kassets_core::same::{Object, Same, Shape};
+use kassets_core::same::Same;
 use kassets_core::{Folder, Limits, read_model};
-
-/// A surface as the comparison reads it.
-struct Shown<'a>(&'a Surface);
-
-impl Shape for Shown<'_> {
-    fn triangles(&self) -> &[[u32; 3]] {
-        &self.0.triangles
-    }
-
-    fn place(&self, vertex: u32) -> Vec3 {
-        self.0.positions[vertex as usize]
-    }
-
-    fn normal(&self, vertex: u32) -> Vec3 {
-        self.0.normals[vertex as usize]
-    }
-
-    fn colour(&self, vertex: u32) -> [u8; 4] {
-        let colour = self.0.colours.get(vertex as usize);
-        colour.map_or([255; 4], |it| {
-            it.to_array().map(|value| (value * 255.0) as u8)
-        })
-    }
-}
-
-fn same_of(model: &Model) -> Same {
-    let mut shapes = Vec::new();
-    let meshes = model.meshes.iter().map(|mesh| {
-        let surfaces = mesh.surfaces.iter();
-        let shows = surfaces.map(|surface| {
-            shapes.push(Shown(surface));
-            (shapes.len() - 1, surface.material)
-        });
-        shows.collect()
-    });
-    let meshes: Vec<Vec<(usize, Option<usize>)>> = meshes.collect();
-    let objects = model.parts.iter().map(|part| Object {
-        parent: part.parent,
-        world: part.world,
-        shows: part.mesh.map_or(Vec::new(), |mesh| meshes[mesh].clone()),
-    });
-    Same::of(&objects.collect::<Vec<_>>(), &shapes)
-}
 
 // ---------------------------------------------------------------- pieces
 
@@ -224,7 +181,7 @@ impl Bench {
 }
 
 fn groups(model: &Model) -> Vec<Vec<(usize, bool)>> {
-    let same = same_of(model);
+    let same = Same::of_model(model);
     let groups = same.groups().iter();
     let twins = groups.map(|group| {
         group
@@ -294,13 +251,9 @@ fn objects_that_share_a_mesh_are_the_same() {
     let same = |parts: &[usize]| parts.iter().map(|&part| (part, false)).collect::<Vec<_>>();
     assert_eq!(bench.groups(), [same(&[0, 1, 2, 3]), same(&[4, 6])]);
 
-    let others = same_of(&bench.0);
-    let others = |part| {
-        others
-            .others(part)
-            .map(|twin| twin.part)
-            .collect::<Vec<_>>()
-    };
+    let same = Same::of_model(&bench.0);
+    assert!(same.is_complete());
+    let others = |part| same.others(part).map(|twin| twin.part).collect::<Vec<_>>();
     assert_eq!(others(1), [0, 2, 3]);
     assert_eq!(others(4), [6]);
     assert!(others(5).is_empty());
@@ -409,7 +362,7 @@ fn a_mirrored_one_is_the_same_and_said_so() {
     let expected = [(0, false), (1, true), (2, false), (3, true)];
     assert_eq!(bench.groups(), [expected]);
     // From another one, the others are seen otherwise.
-    let same = same_of(&bench.0);
+    let same = Same::of_model(&bench.0);
     let from_second: Vec<_> = same.others(1).map(|t| (t.part, t.mirrored)).collect();
     assert_eq!(from_second, [(0, true), (2, true), (3, false)]);
 
@@ -636,9 +589,11 @@ fn many_turns_that_are_wrong_take_a_bounded_time() {
         bench.piece(round(60, 60, &mut chance));
     }
     let start = Instant::now();
-    // One that is missed is not a mistake, one that is wrong is.
-    assert!(bench.groups().is_empty());
+    let same = Same::of_model(&bench.0);
     let took = start.elapsed();
+    // One that is missed is not a mistake when it is said, one that is wrong is.
+    assert!(same.groups().is_empty());
+    assert!(!same.is_complete());
     eprintln!("forty rounds that are not the same: {took:?}");
     assert!(took < Duration::from_secs(60), "{took:?}");
 }
@@ -717,5 +672,5 @@ fn ten_thousand_objects_are_compared_fast() {
 }
 
 fn groups_count(model: &Model) -> usize {
-    same_of(model).groups().len()
+    Same::of_model(model).groups().len()
 }

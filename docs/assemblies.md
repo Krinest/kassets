@@ -54,15 +54,15 @@ The seat of one chair is `dining/chair_back_left/frame/seat`. It can be tinted a
 variant of the table, as [for any part](changes.md#on-the-place).
 
 `:make` called in a loop gives [one mesh](#one-mesh-for-one-source) too: a box made 150 times is written once.
+[Both are counted](#two-budgets): what is drawn, and what is held once.
 
 `ka.random` gives [a number that belongs to a name](#repeating-with-a-chance): a book taken away moves no other.
 
 **What is missing**, in the order it hurts:
 
 1. Once made, nothing says that a part came from `chair.luau`, nor with which settings.
-2. Only what is drawn is counted. Nobody sees that a street is one lamp.
-3. A name is the only text: one that reads better loses the changes.
-4. A [variant](variants.md) of a source, or a GLB, cannot be placed.
+2. A name is the only text: one that reads better loses the changes.
+3. A [variant](variants.md) of a source, or a GLB, cannot be placed.
 
 ## One mesh for one source
 
@@ -314,12 +314,14 @@ If an engine does not join the draws of such nodes, the extension can come back 
 - **Unique**: each mesh once, as the file and the memory hold it. It is `unique_triangles`, with `meshes`,
   their number. `memory_bytes` already counts so.
 
-In text, with invented numbers: `triangles  2,140 drawn, 214 unique, in 2 meshes`.
+In text, with invented numbers: `triangles  2,140 drawn, 214 unique, in 2 meshes`. When nothing is shared, one
+number says both: `triangles  2,140, in 20 meshes`.
 
-- **`ka inspect`, `ka validate`**: the two fields beside `triangles`, for a file too. With `--variant`, they
-  are those of the file to be written.
-- **`[limits]`**: a line `unique_triangles`, a whole number, beside `triangles`, which judges as before.
-- **The window**: the two numbers under the whole model, each red over its own limit; and for a source, what
+- **`ka inspect`, `ka validate`** have [the two fields](cli.md#inspect-1) beside `triangles`, for a file too. With
+  `--variant`, those of `ka inspect` are of the file to be written.
+- **A mesh that no part shows** is in neither: a file that Kassets writes does not hold it.
+- **`[limits]`** has [a line `unique_triangles`](kassets-toml.md#limits) beside `triangles`, which judges as before.
+- **The window**, later: the two numbers under the whole model, each red over its own limit; and for a source, what
   one occurrence is and what all of them are.
 
 ## What it is made of
@@ -383,8 +385,6 @@ time of `inspect`, of the light and of the masks was measured on 10,000 occurren
 
 | | Issue | Tests |
 |---|---|---|
-| 2 | What is unique is counted beside what is drawn, in `inspect` and `validate` | `a_shared_mesh_counts_once_in_unique`, `triangles_are_still_those_drawn`, `a_tinted_occurrence_counts_in_a_variant` |
-| 3 | A limit on `unique_triangles` | `a_limit_of_unique_triangles_is_judged`, `a_limit_of_triangles_judges_as_before` |
 | 4 | `inspect` says the sources | `an_occurrence_says_its_script_and_settings`, `a_copy_keeps_its_source`, `a_source_inside_a_source_says_by_which`, `two_occurrences_of_one_name_say_what_to_do` |
 | 6 | The window: `Made of`, the two budgets, the occurrences | `made_of_lists_each_source`, `all_the_occurrences_are_chosen`, `an_occurrence_opens_its_source` |
 | 7 | The label | `a_new_label_keeps_the_changes`, `a_label_is_said_to_be_lost`, `two_labels_may_be_the_same` |
@@ -394,6 +394,6 @@ time of `inspect`, of the light and of the masks was measured on 10,000 occurren
 | 11 | A file is placed | `a_file_is_an_occurrence`, `a_file_keeps_its_corrected_size`, `a_file_has_no_settings`, `an_export_of_a_script_is_refused` |
 | 12 | Points and pivots are seen in the window, then volumes | `a_point_is_shown_with_its_name`, `a_volume_is_carried_and_not_drawn`, `a_volume_is_read_again` |
 
-The first, [one mesh for one source](#one-mesh-for-one-source), and the fifth,
-[`ka.random`](#repeating-with-a-chance), are done. Those up to 4 need no screen. 9 waits for a file that is too
-large, 10 and 11 for somebody who needs them, and volumes for the first tool that reads one.
+The first three and the fifth are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted
+and [limited](#two-budgets), and [`ka.random`](#repeating-with-a-chance). 4 needs no screen. 9 waits for a file that is
+too large, 10 and 11 for somebody who needs them, and volumes for the first tool that reads one.

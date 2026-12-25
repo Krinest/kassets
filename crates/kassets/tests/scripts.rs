@@ -432,7 +432,7 @@ fn inspect_lists_the_settings_and_their_limits() {
         "\nparts (12)\n",
         "chair",
         "textures: 12 found",
-        "triangles  35660",
+        "triangles  35,660",
     ] {
         assert!(report.contains(said), "{said}: {report}");
     }
@@ -998,4 +998,189 @@ fn the_assemblies_of_the_document_that_run_today_do() {
         }
         assert_eq!(found["findings"], json!([]), "{name}");
     }
+}
+
+/// Three boxes, each made for itself: they are drawn from one mesh of 12 triangles.
+const BOXES: &str = "\
+local oak = ka.material('oak', { tint = '#cdb48a' })
+local box = ka.model({ version = 1, make = function()
+	return ka.part('box', { ka.box(1, 1, 1):paint(oak) })
+end })
+return ka.model({ version = 1, make = function()
+	local things = {}
+	for i = 1, 3 do
+		things[i] = box:make():move(2 * i, 0, 0):named('box_' .. i)
+	end
+	return ka.part('boxes', things)
+end })
+";
+
+/// The triangles that are drawn, those that are held, and the meshes these are in.
+fn counts(found: &Value) -> [Value; 3] {
+    ["triangles", "unique_triangles", "meshes"].map(|key| found[key].clone())
+}
+
+#[test]
+fn a_shared_mesh_counts_once_in_unique() {
+    let triangle = json!({"primitives": [{"attributes": {"POSITION": 0}}]});
+    let nodes = |second: usize| {
+        json!([
+            {"name": "seat", "mesh": 0, "children": [1]},
+            {"name": "back", "mesh": second, "translation": [0.0, 0.0, 0.5]},
+        ])
+    };
+    // No part shows the second mesh of the first file.
+    let meshes = json!({"meshes": [triangle, triangle]});
+    let project = project(&[
+        ("shared.gltf", &gltf(nodes(0), meshes.clone())),
+        ("apart.gltf", &gltf(nodes(1), meshes)),
+        ("boxes.luau", BOXES),
+    ]);
+    let from = project.path();
+    for (file, expected, said) in [
+        ("shared.gltf", [2, 1, 1], "2 drawn, 1 unique, in 1 mesh"),
+        // Nothing is shared: one number says both.
+        ("apart.gltf", [2, 2, 2], "2, in 2 meshes"),
+        ("boxes.luau", [36, 12, 1], "36 drawn, 12 unique, in 1 mesh"),
+    ] {
+        let expected = expected.map(|count| json!(count));
+        let found = document(&run(from, &["inspect", file, "--json"]));
+        assert_eq!(counts(&found), expected, "{file}");
+        let found = document(&run(from, &["validate", file, "--json"]));
+        assert_eq!(counts(&found["models"][0]), expected, "{file}");
+        let line = format!("\ntriangles  {said}\n");
+        for command in ["inspect", "validate"] {
+            let report = text(&run(from, &[command, file]).stdout);
+            let report = format!("\n{report}");
+            assert!(report.contains(&line), "{command}: {report}");
+        }
+    }
+
+    // One that cannot be read has none.
+    fs::write(from.join("bad.glb"), "no").unwrap();
+    let found = document(&run(from, &["validate", "bad.glb", "--json"]));
+    assert!(found["models"][0].get("unique_triangles").is_some());
+    let none = [Value::Null, Value::Null, Value::Null];
+    assert_eq!(counts(&found["models"][0]), none);
+}
+
+#[test]
+fn triangles_are_still_those_drawn() {
+    let project = project(&[("boxes.luau", BOXES)]);
+    let found = document(&run(project.path(), &["inspect", "boxes.luau", "--json"]));
+    assert_eq!(found["triangles"], 36);
+    // Each part has its own, whatever it shares.
+    let parts = found["parts"].as_array().unwrap().iter();
+    let parts: Vec<_> = parts.map(|part| part["triangles"].clone()).collect();
+    assert_eq!(parts, [0, 12, 12, 12]);
+}
+
+#[test]
+fn a_tinted_occurrence_counts_in_a_variant() {
+    let project = project(&[("boxes.luau", BOXES), ("kassets.toml", "")]);
+    let from = project.path();
+    let tinted = changes(&[], &["boxes/box_2"]);
+    keep(from, "boxes.luau", "Blue", &tinted);
+    let asked = ["boxes.luau", "--variant", "Blue"];
+    let output = run(from, &[&["inspect", "--json"][..], &asked].concat());
+    ended(&output, 0);
+    // In a file the material is on the mesh: the tinted box has its own.
+    let found = counts(&document(&output));
+    assert_eq!(found, [json!(36), json!(24), json!(2)]);
+
+    let export = ["export", "--to", "blue.glb"];
+    ended(&run(from, &[&export[..], &asked].concat()), 0);
+    let written = document(&run(from, &["inspect", "blue.glb", "--json"]));
+    assert_eq!(counts(&written), found);
+}
+
+/// A stool with three legs, and an armrest with its mirror.
+const STOOL: &str = "local wood = ka.material('wood', {})
+return ka.model({ version = 1, make = function()
+	local leg = ka.part('leg_1', { ka.box(0.05, 0.4, 0.05):paint(wood) })
+	local arm = ka.part('arm_left', {
+		ka.box(0.1, 0.5, 0.1):paint(wood),
+		ka.box(0.3, 0.1, 0.1):move(0.2, 0.2, 0):paint(wood),
+		ka.box(0.1, 0.1, 0.2):move(0, 0, 0.15):paint(wood),
+	}):move(1, 0, 0)
+	return ka.part('stool', {
+		ka.part('seat', { ka.box(0.5, 0.04, 0.4):paint(wood) }),
+		leg:move(-0.5, 0, 0.5),
+		leg:named('leg_2'):turn('y', 30):move(0, 0, 0.5),
+		leg:named('leg_3'):move(0.5, 0, 0.5),
+		arm,
+		arm:mirror('x'):named('arm_right'),
+	})
+end })
+";
+
+/// The rows of the parts in the text, with one space between their cells.
+fn rows_of_parts(report: &str) -> Vec<String> {
+    let parts = report.split("\n\n").find(|it| it.starts_with("parts ("));
+    let words = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    parts.unwrap().lines().map(words).collect()
+}
+
+#[test]
+fn a_model_made_by_a_script_says_its_copies() {
+    let project = project(&[("stool.luau", STOOL)]);
+    let output = run(project.path(), &["inspect", "stool.luau", "--json"]);
+    ended(&output, 0);
+    let expected = json!([
+        [
+            {"path": "stool/leg_1", "mirrored": false},
+            {"path": "stool/leg_2", "mirrored": false},
+            {"path": "stool/leg_3", "mirrored": false},
+        ],
+        [
+            {"path": "stool/arm_left", "mirrored": false},
+            {"path": "stool/arm_right", "mirrored": true},
+        ],
+    ]);
+    assert_eq!(document(&output)["same"]["groups"], expected);
+
+    let output = run(project.path(), &["inspect", "stool.luau"]);
+    ended(&output, 0);
+    let report = text(&output.stdout);
+    let expected = [
+        "stool 0",
+        "seat 12 wood",
+        "leg_1 12 wood ×3: leg_2, leg_3",
+        "arm_left 36 wood ×2: arm_right (mirrored)",
+    ];
+    assert_eq!(rows_of_parts(&report)[2..], expected, "{report}");
+}
+
+/// The material that counts is the one of the model, and what is hidden is not there any more.
+#[test]
+fn a_variant_has_the_same_objects_as_its_model() {
+    let project = project(&[("kassets.toml", ""), ("stool.luau", STOOL)]);
+    let mut blue = changes(&[], &["stool/leg_1"]);
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    blue.put(Target::Object("stool/leg_2".into()), hidden.clone());
+    blue.put(Target::Object("stool/arm_left".into()), hidden);
+    keep(project.path(), "stool.luau", "Blue", &blue);
+
+    let asked = ["inspect", "stool.luau", "--variant", "Blue"];
+    let output = run(project.path(), &[&asked[..], &["--json"]].concat());
+    ended(&output, 0);
+    let expected = json!([[
+        {"path": "stool/leg_1", "mirrored": false},
+        {"path": "stool/leg_3", "mirrored": false},
+    ]]);
+    assert_eq!(document(&output)["same"]["groups"], expected);
+
+    let output = run(project.path(), &asked);
+    ended(&output, 0);
+    let report = text(&output.stdout);
+    let rows = rows_of_parts(&report);
+    // The list has two things to say: they do not wear the same any more.
+    assert_eq!(rows.len(), 7, "{report}");
+    assert!(rows[4].starts_with("leg_1 12 "), "{report}");
+    assert!(rows[4].ends_with(" ×2: leg_3"), "{report}");
+    assert!(rows[5].starts_with("leg_3 12 "), "{report}");
+    assert!(rows[6].starts_with("arm_right 36 "), "{report}");
 }

@@ -7,13 +7,13 @@ use clap::{Args, Subcommand};
 use kassets_core::categories;
 use kassets_core::limits::{Allowed, Kind, Line, ProjectLimits, Style};
 use kassets_core::project::{self, Done};
+use kassets_core::sizes::in_metres;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::categories::{action, by_folder, failed};
 use crate::inspect::table;
 use crate::output::{self, Code, Failure, shown};
-use crate::size::in_metres;
 use crate::validate::listable;
 
 #[derive(Args)]
@@ -29,8 +29,8 @@ pub struct Options {
 enum Change {
     /// Set a limit of the project, or of one of its categories
     Set {
-        /// triangles, parts, materials, textures, texture_size, density, memory_mb, width, depth,
-        /// height or names
+        /// triangles, unique_triangles, parts, materials, textures, texture_size, density, memory_mb,
+        /// width, depth, height or names
         #[arg(value_name = "LIMIT", value_parser = kind)]
         limit: Kind,
         /// The most there may be, such as 20000. For a side, the smallest and the largest length,
@@ -63,7 +63,7 @@ fn allowed(kind: Kind, value: &[String]) -> Result<Allowed, Failure> {
     let is_side = matches!(kind, Kind::Width | Kind::Depth | Kind::Height);
     let said = match value {
         [from, to] if is_side => {
-            let ends = in_metres(from).zip(in_metres(to));
+            let ends = in_metres(from, None).zip(in_metres(to, None));
             ends.map(|(from, to)| Allowed::Between(from, to))
         }
         [from, to] if kind == Kind::Density => {

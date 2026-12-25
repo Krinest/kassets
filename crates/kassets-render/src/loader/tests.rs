@@ -211,6 +211,8 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
     let facts = Facts {
         size_m: None,
         triangles: 0,
+        unique_triangles: 0,
+        meshes: 0,
         parts: Vec::new(),
         materials: Vec::new(),
         textures: Vec::new(),
@@ -221,6 +223,7 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
         facts: Arc::new(facts),
         measures: Arc::default(),
         places: Arc::new(Places::of(&Model::default())),
+        correction: None,
         script: Scripted::default(),
     }
 }

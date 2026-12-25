@@ -98,6 +98,20 @@ fn a_view_is_kept_renamed_and_deleted() {
 }
 
 #[test]
+fn a_view_is_kept_with_its_light() {
+    let folder = TempDir::new().unwrap();
+    let from = folder.path();
+    let kept = said(from, &["keep", "Room", "--light", "inside"]);
+    assert!(kept.contains("  three-quarters  inside\n"), "{kept}");
+    let (_, content) = files(from).remove(0);
+    assert!(content.ends_with("\nlight = \"inside\"\n"), "{content}");
+    assert_eq!(told(from, &[])["views"][0]["light"], "inside");
+    // What is not said is as usual, as for the numbers.
+    said(from, &["keep", "Room", "--replace"]);
+    assert_eq!(told(from, &[])["views"][0]["light"], Value::Null);
+}
+
+#[test]
 fn a_view_is_a_document_under_json() {
     let folder = TempDir::new().unwrap();
     let from = folder.path();
@@ -110,7 +124,7 @@ fn a_view_is_a_document_under_json() {
     let file = files(from).remove(0).0;
     let view = json!({
         "name": "Table", "file": file, "height": 1.6, "distance": 3.0, "fov": 60.0,
-        "direction": -12.5,
+        "direction": -12.5, "light": null,
     });
     let mut expected = json!({
         "version": 1, "error": null, "action": "written", "file": format!("kassets/views/{file}"),

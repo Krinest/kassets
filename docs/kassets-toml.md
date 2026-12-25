@@ -101,7 +101,8 @@ to the root of the project. `1` says that the file is right, for a model of a fo
   it is said.
 - When the table is not understood, every model has the size its file says, and it is said.
 
-`ka size` [writes it](cli.md#size).
+`ka size` [writes it](cli.md#size), and so does a number that is
+[typed over the picture](window.md#correcting-the-size) of a model.
 
 ## `[limits]`
 
@@ -111,6 +112,7 @@ goes over a limit has an error. **Without a line, nothing is judged.**
 | Line | |
 |---|---|
 | `triangles`, `parts`, `materials`, `textures` | A whole number: so many at most, counted as `ka inspect` does. A texture that is missing counts |
+| `unique_triangles` | A whole number: so many at most, each mesh once, however many parts show it. `triangles` counts it each time |
 | `texture_size` | A whole number: the longest side of each picture, in pixels, at most |
 | `density` | Two numbers, from and to, the two included: `[400, 1200]`. How many pixels of its picture a metre of the surface has, [measured](cli.md#how-a-picture-lies-on-a-surface) by part and material: it is out of the limit when more than a quarter of that surface is |
 | `memory_mb` | A number: what `ka inspect` says that the model takes on a graphics card, in millions of bytes, at most |

@@ -30,7 +30,7 @@ tint = "#3f6a8c"
 | `content` | A number made from the content of the model: [see below](#content-the-number-of-the-model). It may be absent |
 | `size` | The bytes of the file of the model then. It may be absent |
 | `[settings]` | For the model of a script, [its settings](scripts.md#settings-changes-and-variants) that are not as the script says. There may be none |
-| `[[change]]` | [The changes](changes.md), to the letter. There may be none |
+| `[[change]]` | [The changes](changes.md), to the letter, [the zones](changes.md#a-zone) among them. There may be none |
 
 [The window](window.md#keeping-it-as-a-variant) makes them with `Keep`, at the foot of the panel of the
 parts, and lists those of a model over its picture. [`ka variants`](cli.md#variants) lists those of the
@@ -109,12 +109,13 @@ reading the models that cannot be the one that is looked for.
 
 ## A model that is not there any more
 
-Its variants stay. The models of the project that have the same `content` are told, wherever they are
-and whatever their name:
+Its variants stay. The models of the project that have the same `content`, scripts and files, are told,
+wherever they are and whatever their name:
 
 - those of the same `size` are read, and no other;
 - for a variant without `size`, those of the same name are read first, then the others from the
-  smallest, 1 GiB in all. It is said when some were not read.
+  smallest, 1 GiB in all. It is said when some were not read;
+- while [the window](window.md#a-model-that-is-gone) is open, one whose size and date did not change is not read again.
 
 Nothing is changed by that. **The variants of a model go to another one together**, when it is asked,
 found or chosen by hand: `model`, `content` and `size` become those of that one, and no other byte

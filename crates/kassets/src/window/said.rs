@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 use kassets_core::facts::Facts;
 use kassets_core::limits::Measures;
+use kassets_core::sizes::Correction;
 use kassets_core::{ReadError, ReadErrorKind};
 use kassets_render::{Error, Loaded, Unread, Untrusted};
 use kassets_script::{Lines, ScriptError, ScriptErrorKind};
@@ -62,6 +63,8 @@ pub struct Model {
     pub lines: Arc<Lines>,
     pub facts: Arc<Facts>,
     pub measures: Arc<Measures>,
+    /// What gave it its size, when it is not the one its file says.
+    pub correction: Option<Correction>,
 }
 
 /// What there is to know of what is done to a model, over its picture.
@@ -101,12 +104,19 @@ impl Model {
             file,
             facts: loaded.facts.clone(),
             measures: loaded.measures.clone(),
+            correction: loaded.correction.clone(),
             settings: Arc::new(Settings::of(&loaded.script)),
             lines: loaded.script.lines.clone(),
             ready: Arc::new(loaded),
             parts: Arc::new(parts),
             opened: Arc::new(opened),
         }
+    }
+
+    /// So many times the size its file says.
+    pub fn factor(&self) -> f64 {
+        let correction = self.correction.as_ref();
+        correction.map_or(1.0, |correction| correction.factor)
     }
 
     /// The same number is the same model, already sent.
@@ -437,7 +447,6 @@ pub fn notice(
     cx: &mut Context<ModelView>,
 ) -> impl IntoElement + use<> {
     let colors = palette(cx);
-    let view = cx.entity();
     let paths = notice
         .paths
         .iter()
@@ -458,7 +467,23 @@ pub fn notice(
         .overflow_y_scroll()
         .children(paths)
         .children(sentences);
-    let title = div()
+    let (title, body) = (notice.title.clone(), body.pr(space::SM));
+    unfolding(id, NOTICE, title, body, is_open, on_unfold, cx)
+}
+
+/// A card over the picture whose title unfolds what is under it.
+pub fn unfolding<B: IntoElement>(
+    id: &'static str,
+    width: Pixels,
+    title: SharedString,
+    body: B,
+    is_open: bool,
+    on_unfold: fn(&mut ModelView, bool, &mut Context<ModelView>),
+    cx: &mut Context<ModelView>,
+) -> impl IntoElement + use<B> {
+    let colors = palette(cx);
+    let view = cx.entity();
+    let line = div()
         .flex()
         .items_center()
         .gap(space::SM)
@@ -468,14 +493,14 @@ pub fn notice(
                 .size(px(13.0))
                 .text_color(colors.wait),
         )
-        .child(notice.title.clone());
+        .child(title.clone());
     let lines = Unfolding::new(id, is_open)
-        .label(notice.title.clone())
-        .line(title)
-        .body(body.pr(space::SM))
+        .label(title)
+        .line(line)
+        .body(body)
         .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| on_unfold(view, is_open, cx)));
     floating(cx)
-        .w(NOTICE)
+        .w(width)
         .max_w_full()
         .p(px(3.0))
         // What is done on it is not done on the picture.

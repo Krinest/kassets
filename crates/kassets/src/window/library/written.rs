@@ -343,6 +343,31 @@ impl Disk {
         written.flatten().collect()
     }
 
+    /// Has the files of the trials of these models changed by something else than what they are given:
+    /// what waits is written first, and once it is done they are read again. None when some of it cannot
+    /// be written, and nothing is done: it would be lost.
+    pub fn aside<T, E>(
+        &self,
+        models: &[PathBuf],
+        work: impl FnOnce(&Trials) -> Result<T, E>,
+    ) -> (Vec<Written>, Option<Result<T, E>>) {
+        let written = self.write();
+        let _turn = lock(&self.turn);
+        let is_of = |key: &Key| models.contains(&key.1);
+        let held = lock(&self.held);
+        let mut all = held.iter();
+        let is_waiting = all.any(|(key, held)| is_of(key) && held.given.is_some());
+        if is_waiting || lock(&self.left).keys().any(is_of) {
+            return (written, None);
+        }
+        drop(held);
+        let done = work(&self.trials);
+        if done.is_ok() {
+            lock(&self.held).retain(|key, _| !is_of(key));
+        }
+        (written, Some(done))
+    }
+
     /// The one of this window, in place of what another has written.
     pub fn write_over(&self, place: &Place) -> Option<Written> {
         let _turn = lock(&self.turn);
