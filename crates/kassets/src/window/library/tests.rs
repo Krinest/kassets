@@ -4,6 +4,7 @@
 mod again;
 mod back;
 mod both_sides;
+mod checks;
 mod closing;
 mod column;
 mod exports;
