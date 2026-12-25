@@ -181,6 +181,7 @@ two. The column is there only when a part has some.
 - The whole mesh of the part is looked at, whatever its materials, and never two parts together. A mesh that
   several parts show is said for each.
 - A triangle that has two corners at one place has no surface, and is not counted here.
+- Nothing is counted in a mesh of more than 4 million triangles, and it is said.
 
 ### What is inside out
 
@@ -712,7 +713,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown |
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
-| `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has), `materials` (keys) |
+| `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys) |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |

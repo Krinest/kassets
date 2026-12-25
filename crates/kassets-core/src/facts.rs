@@ -57,7 +57,8 @@ pub struct PartFacts {
     /// Its own, without those of the parts under it.
     pub triangles: usize,
     /// Those of them that have the same three corners as one before them. It is no fault.
-    pub same_corners: usize,
+    /// None when there are too many triangles to look at.
+    pub same_corners: Option<usize>,
     /// The keys of the materials of its surfaces. A surface without one is not listed.
     pub materials: Vec<String>,
     /// Whether it has such a surface. For the window: the command line does not say it.
@@ -189,7 +190,7 @@ fn parts(model: &Model) -> Option<Vec<PartFacts>> {
             used.filter(|&material| seen.insert(material)).collect()
         })
         .collect();
-    let same_corners: Vec<usize> = model.meshes.iter().map(faces::same_corners).collect();
+    let same_corners: Vec<Option<usize>> = model.meshes.iter().map(faces::same_corners).collect();
 
     let mut left = MOST_NAMES;
     let mut parts: Vec<PartFacts> = Vec::with_capacity(model.parts.len());
@@ -220,7 +221,7 @@ fn parts(model: &Model) -> Option<Vec<PartFacts>> {
             triangles: part
                 .mesh
                 .map_or(0, |mesh| model.meshes[mesh].triangle_count()),
-            same_corners: part.mesh.map_or(0, |mesh| same_corners[mesh]),
+            same_corners: part.mesh.map_or(Some(0), |mesh| same_corners[mesh]),
             materials,
             is_partly_bare: surfaces.iter().any(|surface| surface.material.is_none()),
         });

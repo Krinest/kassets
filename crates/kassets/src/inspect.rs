@@ -319,7 +319,7 @@ fn tree(parts: &[PartFacts]) -> Vec<String> {
             None => next.push((at, 0)),
         }
     }
-    let some_have_the_same = parts.iter().any(|part| part.same_corners > 0);
+    let some_have_the_same = parts.iter().any(|part| part.same_corners != Some(0));
     // Without recursion: a file may nest its parts very deep.
     let mut rows = Vec::with_capacity(parts.len());
     while let Some((at, depth)) = next.pop() {
@@ -338,8 +338,9 @@ fn tree(parts: &[PartFacts]) -> Vec<String> {
         ];
         if some_have_the_same {
             let same = match part.same_corners {
-                0 => String::new(),
-                count => count.to_string(),
+                Some(0) => String::new(),
+                Some(count) => count.to_string(),
+                None => "not counted".to_owned(),
             };
             row.insert(2, same);
         }

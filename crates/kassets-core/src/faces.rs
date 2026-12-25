@@ -77,8 +77,12 @@ pub(crate) fn turned(
 }
 
 /// How many triangles have the three corners of one that comes before them, whichever way they turn:
-/// what a tool that keeps one triangle for three corners leaves out.
-pub(crate) fn same_corners(mesh: &Mesh) -> usize {
+/// what a tool that keeps one triangle for three corners leaves out. None for a mesh of more than
+/// [`MOST_TRIANGLES`].
+pub(crate) fn same_corners(mesh: &Mesh) -> Option<usize> {
+    if mesh.triangle_count() > MOST_TRIANGLES {
+        return None;
+    }
     let faces = Faces::of(mesh, |_| false);
     let mut seen = HashSet::with_capacity(faces.all.len());
     let again = faces.all.iter().filter(|face| {
@@ -86,7 +90,7 @@ pub(crate) fn same_corners(mesh: &Mesh) -> usize {
         corners.sort_unstable();
         !seen.insert(corners)
     });
-    again.count()
+    Some(again.count())
 }
 
 /// A triangle, by the places of its corners.
