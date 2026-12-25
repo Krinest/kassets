@@ -2,7 +2,7 @@
 
 Never changed by hand: the script writes it again.
 
-**By the published binary of 0.5.0-beta.37**: `furniture/stool.luau`, `furniture/stool-low.glb`, `kassets.toml`, what is in
+**By the published binary of 0.5.0**: `furniture/stool.luau`, `furniture/stool-low.glb`, `kassets.toml`, what is in
 `kassets/views/`, `kassets/exports/` and `kassets/references/`, `trusted.toml` and `settings.toml`. The
 end of the names of these files, which is drawn at random, was made the same.
 

@@ -58,7 +58,7 @@ Computed from the commits by `tools/version.sh`, never typed.
 The files of a published version are kept for the tests of all that follow, once it is accepted:
 
 ```
-tools/old-project.sh 0.5.0-beta.37
+tools/old-project.sh 0.5.0
 ```
 
 It needs Linux, the network and no screen, and says which lines `PROVENANCE.md` has to get.
