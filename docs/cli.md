@@ -348,7 +348,7 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
 | `--trial` | With the changes tried on the model in the window, or on the variant with `--variant`, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
-| `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close |
+| `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close. Without it, what [the project says](kassets-toml.md#render), or else `smooth` |
 | `--grid` | Lines on the ground every 10 cm |
 | `--light <yaw>,<pitch>` | Where the main light comes from, in degrees (`-42,50`) |
 | `--driver card\|software` | What draws. Without it, a graphics card, or else the processor (Mesa's lavapipe): it is slow, and a warning says it |
@@ -361,6 +361,18 @@ it: both are said.
 
 The `camera` of `--json`, given back to `--camera` with
 the same other options, gives the same bytes on the same adapter.
+
+### The same picture as the window
+
+For what a picture shows to be what is seen in the window, three things have to be the same:
+
+- **The project**: the model is given with `--folder`, the folder that the window has opened. The size
+  that is corrected and the way textures look come from there.
+- **The camera**: the same named view, or the numbers of the eye level, and a picture of the same shape.
+- **The filter**: `textures` in `--json` says which one was used and where it comes from. The window says
+  its own in its bar, `Smooth` or `Sharp`. When it is only tried there, `--textures` gives it.
+
+What is tried on the model is only there with `--trial`.
 
 ### A view of the project
 
@@ -748,6 +760,7 @@ After a change, they are what they became, with:
 | `camera` | The camera used: `target` (x, y and z in metres), `yaw` and `pitch` (degrees; yaw 0 is in front, 90 on the side of +X), `distance` (metres), `field_of_view` (degrees, from bottom to top) |
 | `view` | The view of the project that was asked for: `name` and `file`. `null` for the names that are always there |
 | `variant` | The one that was drawn: `name` and `file`. `null` without `--variant` |
+| `textures` | How the pixels of a texture look from close: `filter` (`smooth` or `sharp`), and `from`, what said it: `option` (`--textures`), `project` ([`kassets.toml`](kassets-toml.md#render)) or `default` |
 | `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
 | `findings` | Those of the model, as for `inspect` |
 | `drawing_findings` | What could not be drawn as the model says, in the same form. `part_gone`: the variant says a part that the model does not have |

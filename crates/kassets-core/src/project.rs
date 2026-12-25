@@ -219,8 +219,7 @@ pub fn correct(
 /// What the project the opened folder is in says of how its textures look from close. None when it
 /// says nothing.
 pub fn textures(folder: &Folder) -> Result<Option<Filter>, ProjectError> {
-    Project::of(folder)?;
-    Ok(None)
+    Ok(Project::of(folder)?.table::<Render>()?.textures)
 }
 
 /// How the project said its textures look, before and after a change.
