@@ -245,7 +245,7 @@ impl Library {
         let view = self.view.read(cx);
         let Some(shown) = view.shown() else { return };
         let is_made = is_script(Path::new(&*shown.file));
-        let waiting = view.trials.waiting().to_vec();
+        let waiting = view.trials.waiting();
         // What is changed is not proposed: another change may leave another one.
         let said = view.trials.every(&shown.file).chain(view.trials.seen());
         let said = said.flat_map(Changes::iter).map(|(place, _)| place.clone());

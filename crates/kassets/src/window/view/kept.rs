@@ -2,10 +2,11 @@
 //! pointer is.
 
 use gpui_kit::{DispatchPhase, Entity, MouseButton, MouseUpEvent, SharedString, Window};
-use kassets_core::changes::Choices;
+use kassets_core::changes::{Changes, Choices};
 
 use super::ModelView;
 use crate::window::card::Ready;
+use crate::window::zoned::Wanted;
 
 /// What it takes to draw a model away from the window.
 pub struct Sitter {
@@ -19,7 +20,17 @@ pub struct Sitter {
 pub struct Seen {
     pub ready: Ready,
     /// What its script was run with.
-    pub choices: Choices,
+    choices: Choices,
+    /// The zones it has.
+    zones: Wanted,
+}
+
+impl Seen {
+    /// Whether it only has to be dressed to be seen with these changes.
+    pub fn is_for(&self, changes: &Changes) -> bool {
+        let zones = Wanted::of(Some(changes));
+        self.choices == *changes.choices() && (zones.is_empty() || zones == self.zones)
+    }
 }
 
 impl ModelView {
@@ -33,6 +44,7 @@ impl ModelView {
             seen: shown.map(|shown| Seen {
                 ready: shown.ready.clone(),
                 choices: shown.settings.with.kept.clone(),
+                zones: shown.wanted(),
             }),
         })
     }
@@ -40,7 +52,7 @@ impl ModelView {
     /// The file that is in the picture, and which reading of it.
     pub fn in_picture(&self) -> Option<(SharedString, u64)> {
         let shown = self.shown.as_ref()?;
-        Some((shown.file.clone(), shown.id()))
+        Some((shown.file.clone(), shown.read_id()))
     }
 }
 

@@ -209,6 +209,8 @@ fn named(prepared: Prepared) -> Model {
         facts: Arc::default(),
         measures: Arc::default(),
         correction: None,
+        read: None,
+        zones: None,
     }
 }
 
