@@ -209,11 +209,16 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
   the hand is on the control. They step back at the end, only if the model left the picture. The exact light and
   the layers on the edges and in the hollows come once the hand rests; nothing else moves then.
 - **It is a trial, as a change of a part is**: the tab has its dot, the foot of the panel counts it under
-  `Not kept`, one gesture is one step of the history, and only `Keep` writes it, in a variant. The script is
-  never written. A variant is seen with its own settings, also when it is only pointed at, in the small
-  pictures of the list, and in the question of a tab that is closed.
+  `Not kept`, one gesture is one step of the history, and only `Keep` writes it in a file, a variant. A variant
+  is seen with its own settings, also when it is only pointed at, in the small pictures of the list, and in the
+  question of a tab that is closed.
 - The arrow at the end of a line gives the setting back as written, and so does Delete on that line. `As
   written`, in the menu of the title, does it for all of them in one step. The title says how many are changed.
+- **`Write them in the script`**, in the same menu, makes them the values of the script, [in its
+  text](#writing-it), which is shown where it changed and is still to be saved. They are tried no more, and the model
+  is the same. A value that is [not written as such](scripts.md#settings-written-in-the-text) stays tried, and is said
+  by its name. One undo of the text takes all of them back; `Undo`, in the message, also tries them again. The
+  settings of a variant stay in it.
 - **A setting that did nothing is grey**, and still works: the height of armrests that are not there. Pointing
   at a name reads all of it, and the note of the script.
 - **They stay beside a part that is chosen when the panel is high enough** for four of their lines (or all, when
@@ -245,6 +250,8 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 | From the parts to the script, and back | `Parts \| Script`, at the top of the panel | Ctrl E, from the text too |
 | Read a script that may not run | `Read it`, beside the question | Ctrl E |
 | Another script | Its tab | |
+| Go to the lines of a part | Click on it in the picture; `<>`, beside its name among the parts | |
+| See the parts of a line | Click on the line | The caret, on the line |
 | Leave the text | Click beside | Escape, which closes nothing |
 | Undo and redo in the text | The two arrows at its foot | Ctrl Z; Ctrl Shift Z |
 | Back to the text of the file | `As saved`, the round arrow | |
@@ -269,6 +276,25 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
   that is outside of the project is never read.
 - `Open in your editor` asks the desktop (`xdg-open`). What goes wrong is said in a message.
 - While the keyboard is in the text, no key is for the view. `Tab` writes a tab there.
+
+#### From a part to its lines, and back
+
+**A part marks its lines**: the one where it is made, those that called it, and those of its shapes. The
+text goes to the first one, and the others are marked too. A part that was made in a loop has the line of the
+loop, as all those beside it.
+
+- When the script that is shown has no line of the part, the tab of the one that made it opens. It stays when it
+  has one.
+- **Only a hand moves the text**: a click on a part, in the picture or in the list, or on `<>`. From one side of the
+  panel to the other the lines are marked, and the text is found where it was left.
+- The whole model marks nothing: all the script makes it.
+
+**The line of the caret outlines the parts it makes**, thinner than what is chosen, as long as the keyboard is in the
+text. It chooses nothing. A line that calls a function makes all that the function makes. For a call written over
+several lines, it is the one where it starts.
+
+**The lines are those of the text that ran.** From a key to the next model, or as long as the text is wrong, nothing
+is marked nor outlined: a line may be another one by then.
 
 #### Writing it
 

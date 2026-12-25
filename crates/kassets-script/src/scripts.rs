@@ -8,7 +8,8 @@ use std::rc::Rc;
 use kassets_core::Folder;
 use kassets_core::folder::FolderError;
 use kassets_core::scripts::MOST_BYTES;
-use kassets_core::typed::Typed;
+use kassets_core::typed::{Typed, shown};
+use kassets_core::unsaved::number_of;
 use mlua::{Lua, MultiValue, Result, Table, Value};
 
 use crate::check::Bench;
@@ -16,6 +17,7 @@ use crate::error::{Said, ScriptErrorKind};
 use crate::files::Used;
 use crate::given;
 use crate::library::{self, Desk};
+use crate::lines::RanScript;
 use crate::words::quoted;
 
 /// How a script asks for another one, by its path from the folder it is in.
@@ -35,8 +37,8 @@ pub struct Scripts {
     folder: Folder,
     /// Those that are not read from the disk.
     typed: Typed,
-    /// Their real paths, by their rank.
-    paths: RefCell<Vec<PathBuf>>,
+    /// By their rank.
+    ran: RefCell<Vec<RanScript>>,
     /// The rank of those that gave their value. None while one runs.
     known: RefCell<HashMap<PathBuf, Option<usize>>>,
     bench: Rc<Bench>,
@@ -58,7 +60,7 @@ impl Scripts {
         let scripts = Self {
             folder,
             typed,
-            paths: RefCell::default(),
+            ran: RefCell::default(),
             known: RefCell::default(),
             bench,
             used,
@@ -85,10 +87,16 @@ impl Scripts {
         self.value_of(lua, path)
     }
 
+    /// Those that ran, by their rank.
+    pub fn ran(&self) -> Vec<RanScript> {
+        self.ran.borrow().clone()
+    }
+
     /// An error with the names of the scripts. `first` is the one that was run, as it was asked for:
     /// it may not have been found.
     pub fn named(&self, said: Said, first: &Path) -> crate::ScriptError {
-        let mut paths = self.paths.borrow().clone();
+        let ran = self.ran.borrow();
+        let mut paths: Vec<PathBuf> = ran.iter().map(|ran| ran.path.clone()).collect();
         if paths.is_empty() {
             paths.push(first.to_owned());
         }
@@ -131,12 +139,15 @@ impl Scripts {
             }
             None => {}
         }
-        let rank = self.paths.borrow().len();
+        let rank = self.ran.borrow().len();
         if rank == MOST_SCRIPTS {
             let what = format!("more than {MOST_SCRIPTS} scripts are asked for");
             return Err(Said::failed(what).into());
         }
-        self.paths.borrow_mut().push(path.clone());
+        self.ran.borrow_mut().push(RanScript {
+            path: path.clone(),
+            number: String::new(),
+        });
         self.used.script(&path);
         self.known.borrow_mut().insert(path.clone(), None);
         let value = self.value(lua, rank, &path);
@@ -162,6 +173,9 @@ impl Scripts {
                 read.map_err(|error| unread(&error))?
             }
         };
+        if let Ok(text) = str::from_utf8(&source) {
+            self.ran.borrow_mut()[rank].number = number_of(&shown(text));
+        }
         let own = given::globals_of_its_own(lua, &lua.named_registry_value(GIVEN)?)?;
         let (scripts, from) = (Rc::clone(self), path.to_owned());
         let ask = move |lua: &Lua, written: Value| scripts.asked(lua, &from, &written);

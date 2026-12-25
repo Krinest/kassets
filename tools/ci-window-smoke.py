@@ -23,7 +23,10 @@ kills the window and finds the text again, closes its tab, lets another tool wri
 the text and saves it, in both themes. Keeps three shapes of a script as variants, sees them in
 their list, and closes its tab on a fourth, in both themes. Exports a script, keeps what is tried
 for it, takes that back, and looks at forty exports of one script, in both themes. Types what is
-wrong in a script, reads why, and goes to the line of another one, in both themes.
+wrong in a script, reads why, and goes to the line of another one, in both themes. Writes the
+settings that are tried in the text of their script, but for one that is computed, and saves it, in
+both themes. Goes from a line of a script to the parts it makes, and from parts to their lines, in
+both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -517,6 +520,17 @@ def shapes_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def inscribed_dark(binary, folder, home, environment, mouse):
+    inscribed(binary, folder, home, environment, mouse)
+
+
+@scene
+def inscribed_light(binary, folder, home, environment, mouse):
+    with light(home):
+        inscribed(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def script_side_dark(binary, folder, home, environment, mouse):
     script_side(binary, folder, home, environment, mouse)
 
@@ -547,6 +561,17 @@ def wrong_dark(binary, folder, home, environment, mouse):
 def wrong_light(binary, folder, home, environment, mouse):
     with light(home):
         wrong(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def lines_dark(binary, folder, home, environment, mouse):
+    lines(binary, folder, home, environment, mouse)
+
+
+@scene
+def lines_light(binary, folder, home, environment, mouse):
+    with light(home):
+        lines(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1977,6 +2002,81 @@ def script_side(binary, folder, home, environment, mouse, theme=""):
             fail("the parts do not take the place of the script")
 
 
+def inscribed(binary, folder, home, environment, mouse, theme=""):
+    """Writes what is tried on a chair in its script, but for a lean that is computed there, saves it, then
+    looks at the same menu with a variant."""
+    opened = pathlib.Path(home, "inscribed")
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    shutil.copy(ASSETS / "demo/caster.luau", opened)
+    text = (ASSETS / "demo/chair.luau").read_text()
+    text = text.replace("return ka.model({", "local LEAN = 9\n\nreturn ka.model({")
+    text = text.replace('ka.angle("lean", 9,', 'ka.angle("lean", LEAN,')
+    chair = opened / "chair.luau"
+    chair.write_text(text)
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    # The lines of the settings, as in `settings`, and the menu of their title with its second entry.
+    top, line = 163, WIDTH - PANEL + 100
+    width, lean, arms = top + 26 + 15, top + 2 * 26 + 4 * 31 + 15, top + 3 * 26 + 5 * 31 + 15
+    menu, entry = (WIDTH - 23, top - 18), (WIDTH - 80, top + 49)
+    beside = WIDTH - SCRIPT
+
+    def typed():
+        texts = pathlib.Path(home, "kassets/texts").glob("*.toml")
+        return "".join(path.read_text() for path in texts)
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        window.model(f"inscribed-first{theme}")
+        window.key("Down")
+        window.model(f"inscribed-chair{theme}")
+        window.key("Return")
+        window.shot(f"inscribed-tab{theme}")
+        window.key("p")
+        window.shot(f"inscribed-written{theme}")
+        drawn_by("a wider chair", lambda: click(mouse, line + 50, width))
+        drawn_by("a chair that leans", lambda: click(mouse, line + 70, lean))
+        drawn_by("a chair without arms", lambda: click(mouse, line + 15, arms))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"inscribed-tried{theme}")
+        click(mouse, *menu)
+        window.shot(f"inscribed-menu{theme}")
+        click(mouse, *entry)
+        mouse.move(beside // 2, HEIGHT - 1)
+        until("the text that says them", 60, lambda: "LEAN" in typed())
+        time.sleep(1.5)
+        window.glance(f"inscribed-text{theme}")
+        # Its quotes are written with a sign before them there.
+        now = typed().replace("\\", "")
+        if '"arms", false,' not in now or '"lean", LEAN,' not in now or '"width", 0.50,' in now:
+            fail("the text does not say what was tried")
+        if chair.read_text() != text:
+            fail("a setting is written in the script before it is saved")
+        # The message goes away by itself.
+        time.sleep(10)
+        window.shot(f"inscribed-after{theme}")
+        window.is_idle()
+        window.key("s", "ctrl")
+        until("the script saved", 20, lambda: '"arms", false,' in chair.read_text())
+        time.sleep(8)
+        window.shot(f"inscribed-saved{theme}")
+
+        # What is left is kept in a variant, whose settings are not for the script.
+        window.key("e", "ctrl")
+        window.names(["ctrl"], "Leaning", "-s", "500", "-k", "Return", "-s", "500").wait()
+        until("a variant", 20, lambda: len(list(opened.glob("kassets/variants/*.toml"))) == 1)
+        time.sleep(8)
+        click(mouse, *menu)
+        window.shot(f"inscribed-variant{theme}")
+        window.key("Escape")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 STOOL = """\
 local wide = 0.4
 local deep = 0.3
@@ -2152,6 +2252,104 @@ def wrong(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"wrong-runs{theme}")
         time.sleep(6)
         window.shot(f"wrong-long{theme}")
+
+
+# Three drawers of one line, as high together as the plinth under them, which another script makes: a
+# click over the middle of the picture is on a drawer, and one under it on the plinth.
+DRESSER = """\
+local plinth = require("./plinth")
+
+local wide = 0.6
+local high = 0.14
+local wood = ka.material("wood", { tint = "#b98a5a", roughness = 0.6 })
+local dark = ka.material("dark", { tint = "#4a4642", roughness = 0.7 })
+
+local function drawer(i)
+	return ka.box(wide, high - 0.01, 0.4, { round = 0.01 }):move(0, 0.4 + high * (i - 0.5), 0)
+end
+
+return ka.model({
+	version = 1,
+	make = function()
+		local things = { plinth(wide, dark) }
+		for i = 1, 3 do
+			table.insert(things, ka.part("drawer", { drawer(i):paint(wood) }))
+		end
+		return ka.part("dresser", things)
+	end,
+})
+"""
+PLINTH = """\
+return function(wide, paint)
+	return ka.part("plinth", { ka.box(wide, 0.4, 0.4, { round = 0.01 }):move(0, 0.2, 0):paint(paint) })
+end
+"""
+
+
+def lines(binary, folder, home, environment, mouse, theme=""):
+    """From a line of a script to the parts it makes, and from a part to its lines."""
+    opened = pathlib.Path(home, "lines")
+    opened.mkdir()
+    (opened / "dresser.luau").write_text(DRESSER)
+    (opened / "plinth.luau").write_text(PLINTH)
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    beside = WIDTH - SCRIPT
+
+    def away():
+        mouse.move(beside // 2, HEIGHT - 1)
+
+    def pictured(one, other):
+        """The share of the picture, without the panel, that is not the same."""
+        pairs = zip(reds(one, 0), reds(other, 0))
+        pairs = [(a[1], b[1]) for a, b in pairs if a[0] % WIDTH < beside]
+        return sum(abs(a - b) > 8 for a, b in pairs) / len(pairs)
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.key("Down")
+        window.key("e", "ctrl")
+        for y in range(420, 600, 12):
+            click(mouse, beside // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run beside the text")
+        away()
+        until("the dresser", 60, window.drawn)
+        # Out of the text and in it again, for the keyboard.
+        window.key("e", "ctrl")
+        window.key("e", "ctrl")
+        before = window.shot(f"lines-before{theme}")
+
+        # The caret, on the line of the three drawers.
+        down = DRESSER[: DRESSER.index("table.insert")].count("\n")
+        keys = ["-k", "Down", "-s", "60"] * down
+        subprocess.check_call(["wtype", "-s", "500", *keys, "-s", "500"], env=environment)
+        caret = window.shot(f"lines-caret{theme}")
+        changed = pictured(before, caret)
+        print(f"the parts of a line: {changed:.2%} of the picture changed")
+        if changed < 0.001:
+            fail("the line of the caret does not outline its parts")
+        window.is_idle()
+
+        # A drawer, then the plinth, whose lines are in the other script.
+        click(mouse, beside // 2, 340)
+        away()
+        drawer = window.shot(f"lines-part{theme}")
+        changed = difference(caret, drawer, beside)
+        print(f"the lines of a part: {changed:.2%} of the panel changed")
+        if changed < 0.005:
+            fail("the part that is chosen does not mark its lines")
+        click(mouse, beside // 2, 500)
+        away()
+        plinth = window.shot(f"lines-other{theme}")
+        changed = difference(drawer, plinth, beside)
+        print(f"the lines in the other script: {changed:.2%} of the panel changed")
+        if changed < 0.02:
+            fail("the part of another script does not open its tab")
+        window.key("e", "ctrl")
+        window.shot(f"lines-button{theme}")
+        window.is_idle()
 
 
 def blue():
@@ -2599,6 +2797,7 @@ GROUPS = {
         exports_dark,
         settings_dark,
         shapes_dark,
+        inscribed_dark,
         thousands,
         long_folders_dark,
         list_and_grid,
@@ -2606,6 +2805,7 @@ GROUPS = {
         script_side_dark,
         typing_dark,
         wrong_dark,
+        lines_dark,
     ],
     "light": [
         library_light,
@@ -2619,6 +2819,7 @@ GROUPS = {
         history_light,
         settings_light,
         shapes_light,
+        inscribed_light,
         kept_light,
         variants_light,
         exports_light,
@@ -2626,6 +2827,7 @@ GROUPS = {
         script_side_light,
         typing_light,
         wrong_light,
+        lines_light,
     ],
 }
 

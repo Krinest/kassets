@@ -20,7 +20,8 @@ use kassets_core::trust::{Answer, Question, Runnable, Trust, TrustError};
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::{
-    Asked, Chosen, Files, Made, ScriptError, ScriptErrorKind, Sleeping, Stop, Took, Unmet,
+    Asked, Chosen, Files, Inscribed, Lines, Made, ScriptError, ScriptErrorKind, Sleeping, Stop,
+    Took, Unmet, inscribe,
 };
 
 /// How often it is asked whether a model is still wanted.
@@ -163,6 +164,8 @@ pub struct Scripted {
     pub settings: Vec<Chosen>,
     /// What was kept of them, and that it does not take as it is.
     pub unmet: Vec<Unmet>,
+    /// The lines that led to each of its parts.
+    pub lines: Arc<Lines>,
     pub took: Took,
 }
 
@@ -281,6 +284,7 @@ impl Scripts {
                 with: how.with.clone(),
                 settings: made.settings,
                 unmet: made.unmet,
+                lines: Arc::new(made.lines),
                 took: made.took,
             },
         });
@@ -333,6 +337,29 @@ impl Scripts {
             return Some(to_write.map_err(Unread::Script));
         }
         None
+    }
+
+    /// Puts the settings that are tried in the text of a script, which stands for what its file holds:
+    /// see [`inscribe`]. The other texts are those of `with`. It waits for the models that are looked
+    /// at, and begins again when one of them comes meanwhile. No file is written.
+    pub fn inscribe(
+        &self,
+        folder: &Folder,
+        (path, text): (&Path, &Arc<str>),
+        with: &With,
+    ) -> Result<Inscribed, Unread> {
+        loop {
+            // Asked each time: a script that waited may not be trusted any more.
+            let script = self.runnable(folder, path)?.with(with.typed.clone());
+            let stop = Stop::default();
+            let Some(_turn) = self.0.turn(Who::Small, &stop, &|| true) else {
+                continue;
+            };
+            let done = inscribe(&script, text, &with.kept, &self.0.limits, &stop);
+            if !stop.is_asked() {
+                return done.map_err(Unread::Script);
+            }
+        }
     }
 
     fn runnable(&self, folder: &Folder, path: &Path) -> Result<Runnable, Unread> {

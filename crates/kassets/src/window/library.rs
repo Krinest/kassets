@@ -8,6 +8,7 @@ mod exports;
 mod filing;
 mod finding;
 mod following;
+mod inscribing;
 mod kept;
 mod line;
 mod listing;
@@ -67,6 +68,7 @@ use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
     Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, Save, StopRun, TakeBack, Trouble,
+    WriteSettings,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -142,6 +144,7 @@ pub struct Library {
     _left: Subscription,
     _keep: Subscription,
     _save: Subscription,
+    _write: Subscription,
     _take_back: Subscription,
     _run: Subscription,
     _stop: Subscription,
@@ -328,6 +331,9 @@ impl Library {
         let save = cx.subscribe(&view, |this, _, asked: &Save, cx| {
             this.save_script(asked, cx);
         });
+        let write = cx.subscribe_in(&view, window, |this, _, _: &WriteSettings, window, cx| {
+            this.write_settings(window, cx);
+        });
         let take_back = cx.subscribe(&view, |this, _, _: &TakeBack, cx| this.undo(cx));
         let run = cx.subscribe(&view, |this, _, asked: &RunScripts, cx| {
             this.trust(&asked.0, cx);
@@ -390,6 +396,7 @@ impl Library {
             _left: left,
             _keep: keep,
             _save: save,
+            _write: write,
             _take_back: take_back,
             _run: run,
             _stop: stop,

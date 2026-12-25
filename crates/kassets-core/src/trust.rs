@@ -144,8 +144,9 @@ impl Trusted {
     }
 }
 
-/// One script that may run, and the only folder it may ask files from. Only this module makes one.
-#[derive(Debug)]
+/// One script that may run, and the only folder it may ask files from. Only this module makes one:
+/// a copy is of the same script.
+#[derive(Clone, Debug)]
 pub struct Runnable {
     folder: Folder,
     path: PathBuf,
