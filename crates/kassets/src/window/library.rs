@@ -416,7 +416,7 @@ impl Library {
         self.give_trials(cx);
         self.give_texts(cx);
         self.set_down(cx);
-        self.loader.scripts().stop();
+        self.loader.stop();
         let (from, back) = (path.clone(), self.back.reader());
         let (disk, texts) = (self.back.disk(), self.back.texts());
         let scripts = self.loader.scripts().clone();

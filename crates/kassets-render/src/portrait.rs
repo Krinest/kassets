@@ -49,6 +49,7 @@ impl Portrait<'_> {
         let how = How {
             who: Who::Small,
             with: &with,
+            is_stopped: &|| false,
         };
         let (limits, mut sources) = (&self.limits, Sources::default());
         let read = scripts.read(self.folder, path, limits, how, &mut sources, &|| true);

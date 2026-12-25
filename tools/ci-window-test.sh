@@ -44,7 +44,7 @@ check 'every group of scenes has its job' every_group
 every_kind() {
   local kind
   for kind in --bins --lib "--test '\*'" --doc; do
-    grep -q "^        run: cargo test .*--exclude kassets-core.* $kind\( \|$\)" "$workflow" || { echo "$kind"; return 1; }
+    grep -q "^        run: \(tools/crash.sh \)\?cargo test .*--exclude kassets-core.* $kind\( \|$\)" "$workflow" || { echo "$kind"; return 1; }
   done
 }
 check 'every kind of test has its job' every_kind
@@ -52,8 +52,8 @@ check 'every kind of test has its job' every_kind
 # What one job of the unit tests takes by a filter, another takes all but.
 shared_out_whole() {
   local taken left
-  taken=$(sed -n 's/^        run: cargo test .* --bins -- \([^- ][^ ]*\)$/\1/p' "$workflow")
-  left=$(sed -n 's/^        run: cargo test .* --bins -- --skip \([^ ]*\)$/\1/p' "$workflow")
+  taken=$(sed -n 's/^        run: \(tools\/crash.sh \)\?cargo test .* --bins -- \([^- ][^ ]*\)$/\2/p' "$workflow")
+  left=$(sed -n 's/^        run: \(tools\/crash.sh \)\?cargo test .* --bins -- --skip \([^ ]*\)$/\2/p' "$workflow")
   [ -n "$taken" ] && [ "$taken" = "$left" ] || { echo "taken: $taken, left: $left"; return 1; }
 }
 check 'the tests of the window are shared out whole' shared_out_whole
