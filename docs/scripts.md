@@ -748,9 +748,9 @@ wrote](https://code.blender.org/2013/08/fbx-binary-file-format-specification/), 
   `ShininessExponent`, as its exporter does; metal has none. Engines read it each in their own way, if at
   all.
 
-**The tree of the parts and their shapes are there**: `kassets_core::fbx::write` takes a whole model. The
-corners at the same place are one, the normals and the places on the picture are written, the materials are not,
-which it says. The numbers of the objects are counted and the date is always the same: a model gives the same
+**The tree of the parts, their shapes and their materials are there**: `kassets_core::fbx::write` takes a whole
+model. The corners at the same place are one, the normals and the places on the picture are written, the pictures
+are not, which it says. The numbers of the objects are counted and the date is always the same: a model gives the same
 bytes each time.
 
 - **A place is a move, a turn and a size** (`Lcl Translation` in centimetres, `Lcl Rotation` in degrees around
@@ -762,6 +762,17 @@ bytes each time.
   finds a part by its name alone finds one of the two.
 - **A file of Kassets is read as it declares**: in that of another tool, the axes and the unit are guessed from
   the parts at the root.
+- **Materials are linked to the parts, never to a shape**: each part that uses a mesh has all the materials of that
+  mesh, in the same order, and each polygon says which of them it wears. Two surfaces of a mesh with the same
+  material are one when they are read back. One that nothing uses is written too, as in a GLB.
+- **A surface without a material** has none when the rest of its mesh has none either. Beside others, it would take
+  the first of them: it is given a neutral one, `no material`, and the export says so.
+- **The values are where Blender puts them**: the roughness in `Shininess`, as `((1 - roughness) × 10)²`, the metal in
+  `ReflectionFactor`, the opacity in `TransparencyFactor` and `Opacity`, a light stronger than 1 in `EmissiveFactor`.
+- **What a Phong has no place for is in properties of Kassets**, as those a user adds: `KassetsTransparency` (`opaque`,
+  `cutout`, `blend`), `KassetsCutoff`, `KassetsTransmission`, `KassetsDoubleSided`. Kassets reads the same material
+  again. Another tool does not know them, so the export says which material is cut out, lets light through or is
+  seen from both sides.
 - **1,000 parts inside each other at most**, as when it is read.
 
 In order: one box; the tree; the materials; the pictures. Each step is read back by Kassets, then once by

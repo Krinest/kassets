@@ -13,13 +13,21 @@ use glam::{Affine2, DAffine2, DVec3};
 use ufbx::{MaterialMap, Mesh, Scene, ShaderType, TextureType, WrapMode};
 
 use super::geometry::uv_sets;
-use super::{Reader, place};
+use super::{Reader, is_ours, place};
 use crate::folder::{Folder, FolderError};
 use crate::model::{
     Channel, FARTHEST, Found, Map, Material, Ranks, Texture, TextureSource, Transparency, Wrap,
 };
 use crate::report::{FindingKind, Findings, Problem, quoted};
 use crate::textures::{Bare, Lost, file_name};
+
+/// What the materials of the format have no place for, in a file of Kassets: how it is seen through,
+/// `opaque`, `cutout` or `blend`.
+pub(super) const TRANSPARENCY: &str = "KassetsTransparency";
+/// The number of [`Transparency::Cutout`].
+pub(super) const CUTOFF: &str = "KassetsCutoff";
+pub(super) const TRANSMISSION: &str = "KassetsTransmission";
+pub(super) const DOUBLE_SIDED: &str = "KassetsDoubleSided";
 
 /// The pictures of the file, and which one each texture of the file shows.
 pub(super) struct Textures {
@@ -116,6 +124,7 @@ impl Reader<'_> {
                 here: place("Material", &material.element),
                 users: users.map(Vec::as_slice).unwrap_or_default(),
                 textures,
+                is_ours: is_ours(scene),
                 used: HashSet::new(),
                 findings: &mut self.findings,
             };
@@ -155,6 +164,8 @@ struct MaterialReader<'a> {
     here: String,
     users: &'a [&'a Mesh],
     textures: &'a Textures,
+    /// Whether Kassets wrote the file.
+    is_ours: bool,
     /// The textures that have a role in what was read.
     used: HashSet<u32>,
     findings: &'a mut Findings,
@@ -186,8 +197,14 @@ impl MaterialReader<'_> {
             && transmission.has_value
             && !transmission.feature_disabled;
 
-        let metallic_map = self.map(&pbr.metalness, Channel::Red);
-        let metallic = self.value(&pbr.metalness, &metallic_map);
+        // Kassets puts the metal where Blender does. In the file of another tool, it is a reflection.
+        let metalness = if self.is_ours {
+            &fbx.reflection_factor
+        } else {
+            &pbr.metalness
+        };
+        let metallic_map = self.map(metalness, Channel::Red);
+        let metallic = self.value(metalness, &metallic_map);
         let roughness_map = self.map(&pbr.roughness, Channel::Red);
         let roughness = match self.value(&pbr.roughness, &roughness_map) {
             Some(value) => share(value.x),
@@ -210,7 +227,7 @@ impl MaterialReader<'_> {
             1.0
         };
         let culls = features.double_sided.is_explicit && !features.double_sided.enabled;
-        Material {
+        let read = Material {
             base_color,
             base_color_map,
             opacity,
@@ -239,6 +256,34 @@ impl MaterialReader<'_> {
             // The format shows both sides unless told otherwise.
             double_sided: !culls,
             ..neutral
+        };
+        if self.is_ours {
+            self.with_ours(read)
+        } else {
+            read
+        }
+    }
+
+    /// With what only a file of Kassets says. One that it does not say stays as it was read.
+    fn with_ours(&self, read: Material) -> Material {
+        let find = |name: &str| self.material.element.props.find_prop(name);
+        let number = |name: &str| find(name).map(|found| found.value_vec4.x);
+        let transparency = find(TRANSPARENCY).map(|found| found.value_str.to_string());
+        Material {
+            transparency: match transparency.as_deref() {
+                Some("opaque") => Transparency::Opaque,
+                Some("blend") => Transparency::Blend,
+                Some("cutout") => {
+                    let cutoff = number(CUTOFF).filter(|cutoff| cutoff.is_finite());
+                    let cutoff = cutoff.unwrap_or(0.5) as f32;
+                    Transparency::Cutout(cutoff.clamp(0.0, FARTHEST))
+                }
+                _ => read.transparency,
+            },
+            transmission: number(TRANSMISSION).map_or(read.transmission, share),
+            double_sided: find(DOUBLE_SIDED)
+                .map_or(read.double_sided, |found| found.value_int != 0),
+            ..read
         }
     }
 
