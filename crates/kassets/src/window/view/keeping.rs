@@ -142,7 +142,7 @@ impl ModelView {
         let take = Button::secondary("variant-take", "Take it")
             .tooltip("What is tried here comes back with Ctrl Z")
             .disabled(!is_asked)
-            .on_click(cx.listener(|view, _, window, cx| view.take_the_disk(window, cx)));
+            .on_click(cx.listener(|view, _, window, cx| view.take_theirs(window, cx)));
         let mine = Button::secondary("variant-mine", "Keep mine as new")
             .tooltip("Under another name (Ctrl Shift S)")
             .disabled(!is_asked)
@@ -169,7 +169,7 @@ impl ModelView {
         Some(div().opacity(there).child(card).into_any_element())
     }
 
-    fn take_the_disk(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn take_theirs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.keeping.give_up();
         self.trials.take_the_disk();
         // The button goes away: the keys are for the picture again.
