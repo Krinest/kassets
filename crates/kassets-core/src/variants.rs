@@ -8,6 +8,7 @@ mod copies;
 mod given;
 mod moved;
 
+use std::collections::HashSet;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -343,6 +344,9 @@ impl Variants {
         match before {
             Some(before) => {
                 self.is_as_read(kept)?;
+                if before.name != kept.name {
+                    self.is_free(before, &before.name, Some(&before.file))?;
+                }
                 let (read, new) = (&kept.bytes, &before.bytes);
                 self.files.replace(&kept.file, read, new, || {})?;
             }
@@ -358,7 +362,8 @@ impl Variants {
     /// has is refused.
     pub fn rename(&self, variant: &Variant, name: &str) -> Result<Variant, VariantError> {
         self.is_as_read(variant)?;
-        let (_, text) = renamed(variant, name)?;
+        let (name, text) = renamed(variant, name)?;
+        self.is_free(variant, &name, Some(&variant.file))?;
         self.replace(variant, text, || {})
     }
 
@@ -366,13 +371,45 @@ impl Variants {
     /// one that no variant of the model has.
     pub fn duplicate(&self, variant: &Variant, name: &str) -> Result<Variant, VariantError> {
         let (name, text) = renamed(variant, name)?;
+        self.is_free(variant, &name, None)?;
         self.or_no_folder(|| self.add(&name, text))
     }
 
     /// The name of a copy: `Blue 2` for `Blue`, or the next number that is free. So it is for
     /// `Blue 2`.
     pub fn free_name(&self, variant: &Variant) -> Result<String, VariantError> {
-        Ok(variant.name.clone())
+        let taken = self.beside(variant)?;
+        let taken: HashSet<String> = taken.iter().map(|it| folded(&it.name)).collect();
+        let name = variant.name.as_str();
+        let numbered = name.rsplit_once(' ').filter(|(_, number)| {
+            !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit())
+        });
+        let name = numbered.map_or(name, |(name, _)| name);
+        let mut rank = 2;
+        loop {
+            let end = format!(" {rank}");
+            let start: String = name.chars().take(LONGEST_NAME - end.len()).collect();
+            let free = start.trim_end().to_owned() + &end;
+            if !taken.contains(&folded(&free)) {
+                return Ok(free);
+            }
+            rank += 1;
+        }
+    }
+
+    /// Whether no variant of the same model has this name, but for the one of the file `but`.
+    fn is_free(&self, of: &Variant, name: &str, but: Option<&str>) -> Result<(), VariantError> {
+        let name = folded(name);
+        let mut others = self.beside(of)?.into_iter();
+        let other = others.find(|it| Some(&*it.file) != but && folded(&it.name) == name);
+        other.map_or(Ok(()), |it| Err(VariantError::Taken(it.name)))
+    }
+
+    /// The variants of the model of this one, itself included when it is there.
+    fn beside(&self, variant: &Variant) -> Result<Vec<Summary>, VariantError> {
+        let model = self.project.locate(&variant.model);
+        let model = model.unwrap_or_else(|_| variant.model.clone());
+        Ok(self.of_model(&model)?.variants)
     }
 
     /// Removes the file. The textures that were copied for it stay: another variant may wear them,
@@ -385,6 +422,7 @@ impl Variants {
     /// took its name.
     pub fn put_back(&self, deleted: &Deleted) -> Result<Variant, VariantError> {
         let variant = self.understood(&deleted.file, deleted.bytes.clone())?;
+        self.is_free(&variant, &variant.name, Some(&variant.file))?;
         self.files.put_back(deleted)?;
         Ok(variant)
     }

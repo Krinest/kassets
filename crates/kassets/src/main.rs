@@ -90,6 +90,9 @@ enum Command {
     Size(size::Options),
     /// List the views of the project, or keep, rename and delete one: where any model is seen from
     Views(views::Options),
+    /// List the variants of the models of the project, or rename, duplicate and delete one
+    #[command(visible_alias = "variant")]
+    Variants(variants::Options),
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
     /// Write the model of a script in a GLB, and say which exports of a project are out of date
@@ -149,6 +152,7 @@ fn main() -> ExitCode {
         Some(Command::Categories(options)) => categories::run(&options, cli.json),
         Some(Command::Size(options)) => size::run(&options, cli.json),
         Some(Command::Views(options)) => views::run(&options, cli.json),
+        Some(Command::Variants(options)) => variants::run(&options, cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),
         Some(Command::Export(options)) => export::run(&options, cli.json),
         Some(Command::Trust(options)) => trust::run(&options, cli.json),
