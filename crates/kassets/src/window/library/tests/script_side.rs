@@ -58,18 +58,18 @@ impl Bench {
         })
     }
 
-    fn panel(&mut self) -> Bounds<Pixels> {
+    pub(super) fn panel(&mut self) -> Bounds<Pixels> {
         self.cx
             .update(|window, _| window.find("parts-panel").bounds())
     }
 
-    fn resize(&mut self, width: f32, height: f32) {
+    pub(super) fn resize(&mut self, width: f32, height: f32) {
         self.cx.simulate_resize(size(px(width), px(height)));
         self.settle();
     }
 
     /// The two sides of the box of the model, in the picture.
-    fn sides(&self) -> (f32, f32) {
+    pub(super) fn sides(&self) -> (f32, f32) {
         self.library.read_with(&self.cx, |library, cx| {
             let view = library.view.read(cx);
             let (camera, aside) = view.pose.seen(cx.background_executor().now());

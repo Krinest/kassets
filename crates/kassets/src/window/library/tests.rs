@@ -13,6 +13,7 @@ mod history;
 mod keeping;
 mod kept;
 mod line;
+mod panel;
 mod script_side;
 mod scripts;
 mod settings;
