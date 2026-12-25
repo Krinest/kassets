@@ -58,7 +58,14 @@ fn read_back(model: &Model) -> Model {
     let path = home.path().join("model.fbx");
     fbx::write(model, &path, false).unwrap_or_else(|error| panic!("{error}"));
     common::keep_as_seed(&path, &fs::read(&path).unwrap());
-    read(&path)
+    let mut back = read(&path);
+    // Their files go with the folder.
+    for texture in &mut back.textures {
+        if let TextureSource::File(path) = &texture.source {
+            texture.source = TextureSource::Embedded(fs::read(path).unwrap());
+        }
+    }
+    back
 }
 
 /// The same, as a GLB.
@@ -1000,7 +1007,7 @@ fn pictured() -> Model {
     let as_is = [Wrap::Repeat; 2];
     let four = Affine2::from_scale(Vec2::splat(4.0));
     let turned =
-        Affine2::from_scale_angle_translation(Vec2::new(2.0, -0.5), 0.7, Vec2::new(0.3, -0.2));
+        Affine2::from_scale_angle_translation(Vec2::new(2.0, -2.0), 0.7, Vec2::new(0.3, -0.2));
     let materials = vec![
         Material {
             base_color_map: map(0, Channel::Rgb),
