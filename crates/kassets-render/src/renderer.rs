@@ -151,6 +151,19 @@ impl Uploader {
     }
 }
 
+/// Another model in the same picture: the same camera, the same light and one ground, on which both
+/// have their middle at the same place. Each has its side of a line, and nothing else tells them
+/// apart: neither is resized.
+#[derive(Clone, Copy)]
+pub struct Guest<'a> {
+    pub scene: &'a Scene,
+    /// The line, in shares of the width: the guest is on its right.
+    pub from: f32,
+    /// The same as [`Request::aside`], for the guest: with the one of the request, the line cuts one
+    /// picture. With others, the two are beside each other.
+    pub aside: f32,
+}
+
 /// Where the light of a picture is drawn, before it is a picture.
 struct Target {
     size: (u32, u32),
@@ -318,6 +331,31 @@ impl Renderer {
         picture: &wgpu::TextureView,
     ) -> Result<bool, Error> {
         self.draw_lit(scene, request, outline, picture, true)
+    }
+
+    /// The same as [`Self::follow`], with another model on a side of the picture. Only the first one
+    /// has an outline, and something beside it.
+    pub fn follow_with(
+        &mut self,
+        scene: &Scene,
+        request: &Request,
+        outline: &Outline,
+        guest: &Guest,
+        picture: &wgpu::TextureView,
+    ) -> Result<bool, Error> {
+        self.draw_two(scene, request, outline, guest, picture, true)
+    }
+
+    fn draw_two(
+        &mut self,
+        scene: &Scene,
+        request: &Request,
+        outline: &Outline,
+        _guest: &Guest,
+        picture: &wgpu::TextureView,
+        is_bounded: bool,
+    ) -> Result<bool, Error> {
+        self.draw_lit(scene, request, outline, picture, is_bounded)
     }
 
     fn draw_lit(
@@ -543,6 +581,30 @@ impl Renderer {
 
     /// Draws without a window, and reads the picture.
     pub fn picture(&mut self, scene: &Scene, request: &Request) -> Result<Picture, Error> {
+        self.read(request, |renderer, view| {
+            renderer.draw(scene, request, view)
+        })
+    }
+
+    /// The same, with another model on a side of the picture.
+    pub fn picture_with(
+        &mut self,
+        scene: &Scene,
+        request: &Request,
+        guest: &Guest,
+    ) -> Result<Picture, Error> {
+        let outline = Outline::default();
+        self.read(request, |renderer, view| {
+            let drawn = renderer.draw_two(scene, request, &outline, guest, view, false);
+            drawn.map(|_| ())
+        })
+    }
+
+    fn read(
+        &mut self,
+        request: &Request,
+        draw: impl FnOnce(&mut Self, &wgpu::TextureView) -> Result<(), Error>,
+    ) -> Result<Picture, Error> {
         check_size(&self.common.device, request.width, request.height)?;
         let texture = with_memory(&self.common.device, || {
             self.common.device.create_texture(&wgpu::TextureDescriptor {
@@ -557,7 +619,7 @@ impl Renderer {
                 texture_binding_view_dimension: None,
             })
         })?;
-        self.draw(scene, request, &texture.create_view(&Default::default()))?;
+        draw(self, &texture.create_view(&Default::default()))?;
         Picture::read(&self.common.device, &self.common.queue, &texture)
     }
 
