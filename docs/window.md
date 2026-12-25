@@ -614,7 +614,7 @@ command line names the object as before.
 | One more, or one less | Ctrl and click | |
 | All those on the way, in the list | Shift and click | Shift and the same keys |
 | Fold or unfold an object | The arrow of its row | ← → |
-| All those that are [the same](same.md) | `×5 the same`, under its name | A |
+| All those that are [the same](same.md) | `×5 the same`, beside its name | A |
 | Nothing chosen | Click beside the model | Escape |
 
 What is chosen has an outline, fainter where something hides it, and its row is in sight in the list.
@@ -631,12 +631,12 @@ Of a model of more than 24 parts, the objects come folded and the list has a sea
 the names of the objects and of the materials. Escape goes from it to the list. When nothing is
 found, it says `“velvet” is not in chair`.
 
-An object that is there several times says so under its name: `×5 the same`. The five are then chosen
+An object that is there several times says so beside its name: `×5 the same`. The five are then chosen
 as if each was by hand: what is done is done to all in one step, and each keeps its own changes. The
 words over the button say how many of them are mirrored. A material of such an object goes to the same
 material of the others. The objects are compared the first time that a part of a model is chosen, away
-from the window, and the line comes once that is done. What is the same, and what is missed:
-[`same.md`](same.md).
+from the window: the count comes once that is done, and moves nothing. A long name is cut for it. What
+is the same, and what is missed: [`same.md`](same.md).
 
 Two parts of the same name are told apart as in [`changes.md`](changes.md): `leg` and `leg#2`. One
 without a name is `#1`.
