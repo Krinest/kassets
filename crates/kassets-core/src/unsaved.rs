@@ -169,6 +169,21 @@ impl Unsaved {
         Ok(listed)
     }
 
+    /// The scripts whose text is kept, wherever they are. A file that is not used is left out, and
+    /// left as it is.
+    pub fn scripts(&self) -> io::Result<Vec<PathBuf>> {
+        let files = match self.files() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            files => files?,
+        };
+        let texts = files
+            .iter()
+            .filter_map(|file| self.read(file).ok().flatten());
+        let mut scripts: Vec<PathBuf> = texts.map(|text| text.script).collect();
+        scripts.sort();
+        Ok(scripts)
+    }
+
     /// Keeps a text, in place of the one that was kept of this script: in one step, and with the
     /// rights of a temporary file, which are 0600.
     pub fn keep(&self, text: &Text) -> Result<(), NotKept> {

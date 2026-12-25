@@ -133,6 +133,10 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | The texts of the scripts that are not saved | A file for each script, in the user's state folder (XDG): [`kassets/texts/`](scripts.md#a-text-that-is-not-saved) |
 | The pictures of a look that was copied from inside a model | A folder for each texture, in the user's state folder (XDG): [`kassets/pictures/`](looks.md#the-pictures-that-are-inside-a-model) |
 | Index and thumbnails | The user's cache folder (XDG): can be deleted at any time |
+| The [entry in the menu](cli.md#the-entry-in-the-menu), and its icon | The user's data folder (XDG): `applications/kassets.desktop`, `icons/hicolor/scalable/apps/kassets.svg` |
+
+[`ka remove`](cli.md#remove) takes away what is out of the projects, by the names that Kassets gives: a new
+kind of file there is told to it too (`crates/kassets/src/remove.rs`).
 
 Opening a folder writes nothing in it. The first file appears when something is kept.
 
