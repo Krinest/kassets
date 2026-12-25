@@ -271,6 +271,11 @@ pub fn bar(
             .disabled(!has_model || !works)
             .on_click(move |_, _, cx| act(cx))
     };
+    let eyes = choice("eye-level", &EYE_CONTROL, is_at_eye_level);
+    let eyes = match folded.views {
+        true => eyes.icon_only(true).leading(Icon::Lucide("eye")),
+        false => eyes,
+    };
     let line = div()
         .flex()
         .items_center()
@@ -279,7 +284,7 @@ pub fn bar(
         .h(px(HEIGHT - 1.0))
         .px(px(if folded.views { 8.0 } else { 10.0 }))
         .child(views)
-        .child(choice("eye-level", &EYE_CONTROL, is_at_eye_level))
+        .child(eyes)
         .child(div().flex_1())
         .children(extras.before)
         .child(extras.compare)

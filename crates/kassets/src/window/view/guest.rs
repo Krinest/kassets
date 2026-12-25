@@ -132,8 +132,12 @@ const WAYS: [(Way, (&str, &str)); 2] = [
 ];
 
 pub struct Guesting {
-    /// The models it can be compared with.
+    /// Whether there is a model to compare with.
+    pub can_be: bool,
+    /// The models it can be compared with, as the list that is open says them.
     pub offers: Vec<Offer>,
+    /// The list that is open.
+    listed: Option<&'static str>,
     /// The one that is in the picture.
     guest: Option<Guest>,
     /// The one that takes its place once the card has it.
@@ -172,7 +176,9 @@ pub struct Cut {
 impl Default for Guesting {
     fn default() -> Self {
         Self {
+            can_be: false,
             offers: Vec::new(),
+            listed: None,
             guest: None,
             next: None,
             is_over: false,
@@ -197,6 +203,11 @@ impl Guesting {
 
     pub fn is_on(&self) -> bool {
         self.who().is_some()
+    }
+
+    /// Whether the models it can be compared with are asked for.
+    pub fn is_listed(&self) -> bool {
+        self.listed.is_some()
     }
 
     /// The model that the card has to have.
@@ -292,8 +303,14 @@ impl ModelView {
 
     /// The list of what may be compared is opened.
     pub fn call_guests(&mut self, cx: &mut Context<Self>) {
-        self.guesting.is_called = !self.guesting.offers.is_empty();
+        self.guesting.is_called = self.guesting.can_be;
         cx.notify();
+    }
+
+    /// This list is about to be there.
+    fn list(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        self.guesting.listed = Some(id);
+        cx.emit(Ask::List);
     }
 
     fn look_by(&mut self, way: Way, cx: &mut Context<Self>) {
@@ -569,7 +586,7 @@ impl ModelView {
     /// The button of the bar: what opens the list, and stops the comparison.
     pub(super) fn compare_button(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let is_on = self.guesting.is_on();
-        let can_be = self.shown.is_some() && (is_on || !self.guesting.offers.is_empty());
+        let can_be = self.shown.is_some() && (is_on || self.guesting.can_be);
         let is_called = mem::take(&mut self.guesting.is_called) && can_be && !is_on;
         let view = cx.weak_entity();
         let list = self.guest_list("compare-with", cx, move |open, toggle, window, cx| {
@@ -577,7 +594,7 @@ impl ModelView {
                 let (toggle, view) = (toggle.clone(), view.clone());
                 window.defer(cx, move |window, cx| {
                     // The window may be closed.
-                    let _ = view.update(cx, |_, cx| cx.emit(Ask::List));
+                    let _ = view.update(cx, |view, cx| view.list("compare-with", cx));
                     toggle.call(window, cx);
                 });
             }
@@ -593,7 +610,7 @@ impl ModelView {
                 .on_click(move |_, window, cx| {
                     let _ = view.update(cx, |view, cx| match is_on {
                         true => view.end_comparing(cx),
-                        false => cx.emit(Ask::List),
+                        false => view.list("compare-with", cx),
                     });
                     if !is_on {
                         toggle.call(window, cx);
@@ -624,7 +641,19 @@ impl ModelView {
             }
         });
         let who: Vec<Who> = offers.iter().map(|offer| offer.who.clone()).collect();
-        let view = cx.weak_entity();
+        let (view, closed) = (cx.weak_entity(), cx.weak_entity());
+        let is_listed = self.guesting.listed == Some(id);
+        let trigger = move |open: bool, toggle: Toggle, window: &mut Window, cx: &mut App| {
+            if is_listed && !open {
+                window.defer(cx, move |_, cx| {
+                    // The window may be closed.
+                    let _ = closed.update(cx, |view, _| {
+                        view.guesting.listed.take_if(|listed| *listed == id);
+                    });
+                });
+            }
+            trigger(open, toggle, window, cx)
+        };
         PointedList::new(id, "Compare with", rows, trigger)
             .search("Compare with")
             .on_change(move |pointing, _, cx| {
@@ -639,6 +668,9 @@ impl ModelView {
 
     /// The line over the bar: how the two are seen, who the guest is, and how to send it away.
     pub(super) fn guest_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        if self.guesting.guest.is_none() && !self.guesting.is_on() {
+            return div().h(px(HEIGHT));
+        }
         let colors = palette(cx);
         let way = WAYS.iter().position(|(way, _)| *way == self.guesting.way);
         let view = cx.weak_entity();
@@ -693,7 +725,7 @@ impl ModelView {
                 )
                 .child(icon(Icon::Chevron).size(px(10.0)).text_color(colors.mute))
                 .on_click(move |_, window, cx| {
-                    let _ = view.update(cx, |_, cx| cx.emit(Ask::List));
+                    let _ = view.update(cx, |view, cx| view.list("guest-list", cx));
                     toggle.call(window, cx);
                 })
                 .test_support()

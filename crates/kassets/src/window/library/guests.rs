@@ -68,7 +68,10 @@ impl Library {
     pub(super) fn guest_asked(&mut self, asked: &Ask, cx: &mut Context<Self>) {
         match asked {
             Ask::Key => self.compare_by_key(cx),
-            Ask::List => self.draw_variants(cx),
+            Ask::List => {
+                self.draw_variants(cx);
+                self.offer_guests(cx);
+            }
             Ask::With(who) => self.compare_with(who, cx),
             Ask::End => {
                 self.guests.asked = None;
@@ -241,14 +244,32 @@ impl Library {
         }
     }
 
-    /// Says to the view what the model may be compared with: itself and its variants, the last
-    /// models that were looked at, then those of the list.
+    /// Says to the view whether the model may be compared, and with what as long as it is asked.
     pub(super) fn offer_guests(&mut self, cx: &mut Context<Self>) {
-        let offers = self.guests_offered(cx);
-        self.view
-            .update(cx, |view, _| view.guesting.offers = offers);
+        let can_be = self.can_compare(cx);
+        let is_listed = self.view.read(cx).guesting.is_listed();
+        let offers = is_listed.then(|| self.guests_offered(cx));
+        self.view.update(cx, |view, _| {
+            view.guesting.can_be = can_be;
+            if let Some(offers) = offers {
+                view.guesting.offers = offers;
+            }
+        });
     }
 
+    fn can_compare(&self, cx: &App) -> bool {
+        let view = self.view.read(cx);
+        let Some(shown) = view.shown() else {
+            return false;
+        };
+        let trials = &view.trials;
+        self.rows.len() > 1
+            || self.guests.last.len() > 1
+            || !trials.variants.list(&shown.file).is_empty()
+            || trials.is_unkept(&trials.variants.worn(&shown.file))
+    }
+
+    /// Itself and its variants, the last models that were looked at, then those of the list.
     fn guests_offered(&self, cx: &App) -> Vec<Offer> {
         let view = self.view.read(cx);
         let Some(file) = view.shown().map(|shown| shown.file.clone()) else {
