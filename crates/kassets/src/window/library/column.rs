@@ -469,7 +469,7 @@ impl Library {
                 Some(menu) => menu,
                 None => return,
             },
-            Entry::Favourites | Entry::Variants | Entry::Animations => return,
+            Entry::Favourites | Entry::Variants | Entry::Files | Entry::Animations => return,
         };
         menu.update(cx, |menu, cx| menu.open_at(Some(at), window, cx));
         self.column.menu = Some(menu);
