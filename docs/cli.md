@@ -20,7 +20,7 @@ ka limits [--folder <path>] [--json]
 ka limits set <limit> <value> [--category <category>]
 ka limits unset <limit>... [--category <category>]
 ka views [--folder <path>] [--json]
-ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--direction <side or degrees>] [--replace]
+ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--direction <side or degrees>] [--light inside] [--replace]
 ka views rename <name or file> <new name>
 ka views delete <name or file>
 ka looks [--folder <path>] [--json]
@@ -30,6 +30,8 @@ ka variants [--folder <path>] [--json]
 ka variants rename <name or file> <new name>
 ka variants duplicate <name or file> [<new name>]
 ka variants delete <name or file>
+ka variants give <model> [<other model>]
+ka variants give <model> [--object <gone> <new>] [--material <gone> <new>]
 ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
@@ -182,14 +184,15 @@ settings (10)
 | Option | |
 |---|---|
 | `--folder <path>` | [The folder](#the-opened-folder) that files may be read from |
-| `--set`, `--detail` | With a script, as for [`render`](#the-settings-of-a-script) |
+| `--set`, `--detail` | With a script, as for [`render`](#the-settings-of-a-script). `--set` also takes [a zone](#a-zone), of any model |
 | `--variant <name or file>` | With a [variant](variants.md) of the model, named as for [`render`](#a-variant) |
 
 All that is said is then of the model so made: `ka inspect chair.luau --set width=0.62 --detail light` says its size
 and its triangles without an export. The variant and the light detail are said under the name of the model.
 
 With `--variant`, the model is the one that [`export`](#export) writes: with the settings of the variant and its
-changes, without what is hidden nor the materials that nothing wears any more. What a file does not hold, as the
+changes, without what is hidden nor the materials that nothing wears any more. Its [zones](zones.md) are parts like the
+others, inside their object. What a file does not hold, as the
 layers, is a warning, and so is a part that the variant says and that the model does not have any more. A model that is
 a file is said with its variant in the same way.
 
@@ -214,6 +217,34 @@ two. The column is there only when a part has some.
   several parts show is said for each.
 - A triangle that has two corners at one place has no surface, and is not counted here.
 - Nothing is counted in a mesh of more than 4 million triangles, and it is said.
+
+### The objects that are the same
+
+Five casters are one piece, there five times. `inspect` says it, wherever they are and however they are turned:
+[`same.md`](same.md) says what counts.
+
+```text
+parts (12)
+  part              triangles  materials                              the same
+  chair             0
+    frame           7016       plastic, painted_metal, brushed_metal
+      armrest_left  1620       plastic, painted_metal, rubber         ×2: armrest_right (mirrored)
+      back          4608       fabric, plastic
+      caster_1      1680       plastic, brushed_metal, rubber         ×5: caster_2, caster_3, caster_4, caster_5
+```
+
+The first of them says how many they are, itself included, and names the others: by their path when they are under
+another part. One that is as in a mirror from the first is `(mirrored)`.
+
+- One that is beside the first has no row of its own when it would only say the same: as many triangles, the same
+  materials, and the same names in what it holds. What it holds is counted with it, and not named again. The number
+  of `parts` is still the one of the model.
+- More than 40 names are cut, as a list is.
+- The column is there only when some are the same.
+- With `--variant`, they are those of the model without its changes, less what is hidden: one that is painted
+  otherwise is still the same piece, and has its row.
+- The work is bounded. When the bound left something out, `not all of them were compared` is under the list, and
+  `complete` is `false` in the JSON. It is no warning.
 
 ### What is inside out
 
@@ -506,7 +537,7 @@ Its direction is said by the name of the nearest side, up to 5° away, or in deg
 
 | Command | |
 |---|---|
-| `keep <name>` | Keeps one, with `--eye-height`, `--distance`, `--fov` and `--direction` as [`render`](#render) takes them. Those that are not given are the ones of `eye-level`. A name that is there already is refused: `--replace` gives that view these numbers, and its file stays |
+| `keep <name>` | Keeps one, with `--eye-height`, `--distance`, `--fov` and `--direction` as [`render`](#render) takes them. Those that are not given are the ones of `eye-level`. With `--light inside`, it is drawn in [that light](#the-light-of-the-inside). A name that is there already is refused: `--replace` gives that view these numbers, and its file stays |
 | `rename <name or file> <new name>` | The file keeps its own name. A name that is there already is refused |
 | `delete <name or file>` | Removes the file. What it said is told, so that it can be kept again |
 
@@ -544,11 +575,18 @@ of each. `ka variant` is the same command.
 | `rename <name or file> <new name>` | The file keeps its own name |
 | `duplicate <name or file> [<new name>]` | Another file with the same changes. Without a name, it is the one of the variant with the next number that is free: `Blue 2` |
 | `delete <name or file>` | Removes the file. The command line does not bring it back, Git may. When something was [tried](changes.md#where-a-trial-is-kept) on it and not kept, it is said, and stays for the day the file is back |
+| `give <model> [<other model>]` | The variants of a model that is [not there any more](variants.md#a-model-that-is-not-there-any-more) go to another one, all together. Without the other one, they go to the model of the project that has the same content, when there is only one: several are named, and nothing is given |
+| `give <model> --object <gone> <new>` | What was set on an object that the model [does not have any more](changes.md#a-part-that-is-gone) goes to one that it has, in every variant. `--material` does so for a material, and with both, for the material of that object alone |
+
+`give` writes the trials of the model too, and all the files or none. The parts are named as
+[`inspect`](#inspect) gives them, which also says those that are gone and what may be them. A script is run as it is
+written: the new part is one that it then has, and one that other settings bring back is not gone. The command line
+does not take it back, Git may.
 
 A variant is given by its name, or by its file, with or without `.toml`. When several have the name, of one model
 or not, the command is wrong, and the message gives their files with their models. The project is the one of the
-current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read, and a
-variant whose model is gone can be changed too.
+current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read
+but by `give`, and a variant whose model is gone can be changed too.
 
 A name that another variant of the same model has, whatever the case and the accents, is a wrong command. A file
 that is not understood is a warning, and does not stop the rest. It is never written over.
@@ -598,7 +636,7 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--camera <json or file>` | The exact camera, instead of `--view`: the `camera` object that `--json` gives, or a file that holds it |
 | `--reference <name or file>` | From the camera of [a reference of the model](#a-reference-of-the-model), instead of `--view` |
 | `--with-reference` | With its picture, beside the model or over it |
-| `--set <name>=<value>` | With a script, the value of a setting: [see below](#the-settings-of-a-script) |
+| `--set <name>=<value>` | With a script, the value of a setting: [see below](#the-settings-of-a-script). With any model, [a zone](#a-zone) |
 | `--detail fine\|light` | With a script, how round is what is round. `fine` without it |
 | `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
 | `--trial` | With the changes tried on the model in the window, or on the variant with `--variant`, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
@@ -609,7 +647,7 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
 | `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close. Without it, what [the project says](kassets-toml.md#render), or else `smooth` |
 | `--grid` | Lines on the ground every 10 cm |
-| `--light <yaw>,<pitch>` | Where the main light comes from, in degrees (`-42,50`) |
+| `--light <yaw>,<pitch>\|inside` | Where the main light comes from, in degrees (`-42,50`). `inside`: from every side, for what is under a roof: [see below](#the-light-of-the-inside). Without it, what [the view of the project](#a-view-of-the-project) says |
 | `--driver card\|software` | What draws. Without it, a graphics card, or else the processor (Mesa's lavapipe): it is slow, and a warning says it |
 
 The file is written beside, then renamed: it is whole or not there. A file the model is made of is
@@ -633,6 +671,22 @@ For what a picture shows to be what is seen in the window, three things have to 
 
 What is tried on the model is only there with `--trial`.
 
+### The light of the inside
+
+The light of the studio comes from outside of the model, and a roof stops it: a closed room is nearly black.
+`--light inside` lights it without taking anything away:
+
+```text
+ka render room.glb --view eye-level --light inside
+```
+
+It comes from every side and nothing stops it: there is no shadow, neither in the room nor on the ground, not even
+where things touch. It is stronger from above, not the same on two walls that meet, and a little weaker low down,
+which tells the walls, the floor and what is on it apart. It has no direction and no number to set. It is only a
+way to look: nothing of it is exported.
+
+In the window, it is [`Inside`](window.md#the-light-of-the-inside), and gives the same picture.
+
 ### A view of the project
 
 `--view` also takes a [view](views.md) that the project keeps. The project is found from the opened folder up,
@@ -647,7 +701,7 @@ When it is two views, the command is wrong, and the message gives their files. W
 says the names that are always there and some of those of the project.
 
 `--eye-height`, `--distance`, `--fov` and `--direction` do not go with a view of the project: a picture that
-says it is from a view is from that view.
+says it is from a view is from that view. It has the light of that view too, unless `--light` says another.
 
 ### A reference of the model
 
@@ -680,6 +734,24 @@ ka render chair.luau --set base=legs --set width=0.62
   take is a warning: [the nearest it takes](scripts.md#the-settings-in-a-file) is drawn.
 
 The textures of the materials of a script are never written over, whether a shape wears them or not.
+
+### A zone
+
+`--set zone.<name>='{ … }'` puts a [zone](zones.md#a-zone-that-is-kept) on the model, to see it without a window nor a file. The
+value is what [a change](changes.md#a-zone) says of a zone, on one line, with `object` in place of `on`:
+
+```text
+ka inspect chair.glb --json
+ka render chair.glb --set zone.Seat='{ object = "chair", steps = [{ region = [0, 0.45, 0.1] }], tint = "#3f6a8c" }'
+```
+
+- `ka inspect --json` gives the `box` of each part, in the coordinates that the places are in.
+- Once it is right, the same keys go in the file of a [variant](variants.md), under
+  `on = { object = "chair", zone = "Seat" }`. The command does not write one.
+- It comes over those of `--variant` or `--trial`, in place of one of the same name.
+- A key that is not known, or a value that is wrong, is a wrong command.
+- `ka export` does not take it: a zone is exported with the variant that holds it.
+- A step that finds nothing is a finding, and a zone too, as a part that is gone.
 
 ### A variant
 
@@ -740,7 +812,7 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 | Option | |
 |---|---|
 | `--to <file.glb\|file.fbx>` | The file to write, in a folder that is there. Its end says the format. Without it, a GLB beside the script: its name, the one of the variant, and `light` |
-| `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script) |
+| `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script), but for a zone, which goes in a variant |
 
 - A file is replaced only when it is the export of the same script and of the same variant, as it was written.
   Any other is left, and the command is wrong: there is no option to force it. With other settings than the
@@ -754,6 +826,8 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 - Another end than `.glb` or `.fbx` is a wrong command. So is a model that is already a file.
 - What the model holds and the file does not, as the layers, is a warning. A part that the variant says and that the
   model does not have any more is one too.
+- A [zone](zones.md#how-it-is-written-in-a-file) is an object of its name inside the one it is on, with its own material. Its soft edge
+  is lost, and it is said.
 
 **`--all` writes again the exports of the project that are out of date**, each with its variant, its settings and
 its detail. The project is the one that `--folder`, or the current folder, is in.
@@ -962,7 +1036,9 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `unique_triangles` | The same with each mesh once, as the file holds it. With `--variant`, the file that would be written |
 | `meshes` | How many meshes these are in. One without a triangle, or that no part shows, does not count |
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
+| `same` | [The parts that are the same](#the-objects-that-are-the-same): `groups`, each a list of two parts or more, with their `path` and `mirrored` (from the first of the group, which never is), and `complete` (`false` when a limit was reached: others may be the same). A part that is alone is in no group |
 | `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys) |
+| `parts[].box` | The box around its own triangles, in its own coordinates and unit: `min` and `max`, each `[x, y, z]`. `null` without any |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
@@ -997,6 +1073,7 @@ something is said of the pictures of the model), `animation_only` (the file hold
 | `settings[].is_read` | `false` when the script did not ask for it: it changes nothing for now |
 | `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost` and `has_trial`. Empty without any |
 | `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
+| `variants[].lost[].zone` | The name of a [zone](zones.md) of that object. Only there for one |
 | `unread_variants` | The files of variants that are not understood, for any model: `file` (from the root of the project) and `message` |
 
 ### `validate`
@@ -1093,7 +1170,7 @@ After a change, they are what they became, with:
 | Field | |
 |---|---|
 | `folder` | `kassets/views`, by the folder given, or its whole path when it is not in that folder. It may not be there |
-| `views` | By name: `name`, `file` (as `--view` takes it), `height` and `distance` (metres), `fov` and `direction` (degrees), as they are [in the file](views.md) |
+| `views` | By name: `name`, `file` (as `--view` takes it), `height` and `distance` (metres), `fov` and `direction` (degrees), as they are [in the file](views.md), and `light` (`inside`, or `null` for the usual one) |
 | `unread` | The files that are not understood: `file` (said as `folder` is) and `message` |
 | `complete` | `false` when there are too many files: some were not looked at |
 
@@ -1156,6 +1233,16 @@ After a change, they are what they became, with:
 | `file` | The file of the variant, said as `folder` is |
 | `variant` | The variant, as in `variants`: the copy after `duplicate`. After `delete`, what it was |
 
+After `give`, `variant` and `file` are not there, and these are:
+
+| Field | |
+|---|---|
+| `model` | The model whose variants say it now, said as `folder` is |
+| `files` | The files of the variants that were written, said as `folder` is |
+| `trials` | How many trials were written |
+| `has_stayed` | Whether what was tried on the model as opened stays with the one that is gone, as the other has its own |
+| `left` | The files that are not understood, and were left: `file` and `message` |
+
 ### `render`
 
 | Field | |
@@ -1163,6 +1250,7 @@ After a change, they are what they became, with:
 | `file` | The file written, as it was given, or the name chosen |
 | `width`, `height` | In pixels |
 | `camera` | The camera used: `target` (x, y and z in metres), `yaw` and `pitch` (degrees; yaw 0 is in front, 90 on the side of +X), `distance` (metres), `field_of_view` (degrees, from bottom to top) |
+| `light` | `inside` for [the light of the inside](#the-light-of-the-inside), whoever asked for it. `null` for the one that has a direction |
 | `view` | The view of the project that was asked for: `name` and `file`. `null` for the names that are always there |
 | `reference` | The reference whose camera was asked for: `name` and `file`, or `null` |
 | `model` | The model, as it was given |

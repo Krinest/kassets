@@ -45,6 +45,8 @@ pub enum OnView {
         name: SharedString,
         eyes: EyeLevel,
         direction: f32,
+        /// It is in the light of the inside.
+        is_inside: bool,
         /// The one that these numbers are given to, as `Replace` says. None for a new one.
         over: Option<Arc<Kept>>,
     },
@@ -222,7 +224,8 @@ impl ModelView {
     }
 
     fn worn_view(&self) -> Option<&Arc<Kept>> {
-        let is_worn = |view: &&Arc<Kept>| self.pose.looks_from(&view.eyes, view.direction);
+        let is_worn =
+            |view: &&Arc<Kept>| (self.pose).looks_from(&view.eyes, view.direction, view.is_inside);
         let last = self.eyeing.get(self.eyeing.last.as_deref());
         let mut all = self.eyeing.all().iter();
         last.filter(is_worn).or_else(|| all.find(is_worn))
@@ -232,14 +235,14 @@ impl ModelView {
     fn wear_view(&mut self, file: Option<&str>, cx: &mut Context<Self>) {
         let act = match file {
             Some(_) => match self.eyeing.get(file) {
-                Some(view) => Act::From(view.eyes, view.direction),
+                Some(view) => Act::From(view.eyes, view.direction, view.is_inside),
                 None => return,
             },
             None => {
                 if !self.pose.is_at_eye_level() {
                     self.act(Act::EyeLevel, cx);
                 }
-                Act::From(EyeLevel::default(), self.pose.side())
+                Act::From(EyeLevel::default(), self.pose.side(), self.pose.is_inside())
             }
         };
         self.eyeing.last = file.map(str::to_owned);
@@ -641,10 +644,12 @@ impl ModelView {
                     let mut all = view.eyeing.all().iter();
                     let over = all.find(|it| folded(&it.name) == folded(&name)).cloned();
                     let (eyes, direction) = (view.pose.eyes(), view.pose.side());
+                    let is_inside = view.pose.is_inside();
                     cx.emit(OnView::Keep {
                         name,
                         eyes,
                         direction,
+                        is_inside,
                         over,
                     });
                 });

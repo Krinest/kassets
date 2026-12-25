@@ -288,6 +288,14 @@ impl ModelView {
         self.chose_by_hand(cx);
     }
 
+    /// A row is clicked: it takes what a part that is gone had, when that is to be given.
+    fn click_part(&mut self, part: usize, how: How, cx: &mut Context<Self>) {
+        match self.giving.is_taking() {
+            true => self.give_to_row(part, cx),
+            false => self.choose_part(part, how, cx),
+        }
+    }
+
     /// By the hand: it stays so, from a model to the next and at the next start.
     pub fn turn_panel(&mut self, is_open: bool, cx: &mut Context<Self>) {
         if is_open {
@@ -354,6 +362,10 @@ impl ModelView {
             self.turn_side(false, false, window, cx);
         }
         match pressed.key.as_str() {
+            "enter" if self.giving.is_taking() => match self.parts.on() {
+                Some(part) => self.give_to_row(part, cx),
+                None => return false,
+            },
             "enter" if self.texturing.is_in_list(window) => self.take_hot(window, cx),
             "delete" if self.texturing.is_in_list(window) => match self.hot_look() {
                 Some(file) => self.delete_look(file, cx),
@@ -756,7 +768,7 @@ impl ModelView {
                     let view = view.clone();
                     move |event, _, cx| {
                         let how = How::held(event.modifiers());
-                        let _ = view.update(cx, |view, cx| view.choose_part(part, how, cx));
+                        let _ = view.update(cx, |view, cx| view.click_part(part, how, cx));
                     }
                 });
             let is_changed = unkept.rows.contains(&part);

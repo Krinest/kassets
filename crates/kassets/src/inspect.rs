@@ -1,5 +1,6 @@
 //! `ka inspect`: what a model contains.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -8,6 +9,7 @@ use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::facts::{self, Facts, MaterialFacts, Memory, PartFacts, TextureFacts};
 use kassets_core::folder::FolderError;
 use kassets_core::project;
+use kassets_core::same::Same;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
 use kassets_core::solids::{Detail, grouped};
@@ -55,9 +57,52 @@ struct Inspection {
     facts: Facts,
     /// On a graphics card.
     memory_bytes: Memory,
+    same: Groups,
     /// By name.
     variants: Vec<Entry>,
     unread_variants: Vec<Unread>,
+}
+
+/// The parts that are the same, in the order of the model.
+#[derive(Serialize)]
+struct Groups {
+    groups: Vec<Vec<Twin>>,
+    /// False when a limit was reached: others may be the same.
+    complete: bool,
+}
+
+/// One of several parts that are the same.
+#[derive(Serialize)]
+struct Twin {
+    path: String,
+    /// Said from the first one.
+    mirrored: bool,
+    /// Its place among the parts.
+    #[serde(skip)]
+    part: usize,
+}
+
+impl Groups {
+    /// `became` is what each part is now, when changes were put on the model.
+    fn of(same: &Same, became: Option<&[Option<usize>]>, parts: &[PartFacts]) -> Self {
+        let now = |part: usize| became.map_or(Some(part), |became| became[part]);
+        let groups = same.groups().iter().filter_map(|group| {
+            let there = group.iter();
+            let there = there.filter_map(|twin| Some((now(twin.part)?, twin.mirrored)));
+            let there: Vec<(usize, bool)> = there.collect();
+            let &(_, first) = there.first()?;
+            let twins = there.iter().map(|&(part, mirrored)| Twin {
+                path: parts[part].path.clone(),
+                mirrored: mirrored != first,
+                part,
+            });
+            (there.len() > 1).then(|| twins.collect())
+        });
+        Self {
+            groups: groups.collect(),
+            complete: same.is_complete(),
+        }
+    }
 }
 
 fn as_facts<S: Serializer>(all: &Option<Vec<Chosen>>, serializer: S) -> Result<S::Ok, S::Error> {
@@ -106,25 +151,30 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     };
     // Those of the model before its changes: what a variant hides is not gone.
     let places = Places::of(&opened.reading.model);
-    let is_changed = opened.variant.is_some();
-    let seen = is_changed.then(|| export::seen(asked, &opened, &places));
+    // Of that one too: a copy that a variant paints otherwise is still a copy.
+    let same = Same::of_model(&opened.reading.model);
+    let is_changed = opened.variant.is_some() || asked.making.has_zones();
+    let seen = is_changed.then(|| export::seen(asked, &opened));
     let seen = seen.transpose()?;
+    let mut sleeping = Sleeping::default();
+    let known = |changes: &Changes| match &script {
+        Some(script) => script.known(&mut sleeping, &places, changes),
+        None => Known::default(),
+    };
+    let model_places = (&opened.reading.model, &places);
+    let of_model = variants::of_model(&opened.folder, &opened.real, model_places, known);
     let mut reading = opened.reading;
+    let mut became = None;
     if let Some(seen) = seen {
         export::say(model, &[], &seen.lost);
         reading.model = seen.model;
+        became = Some(seen.became);
     }
     let facts = match (&script, &opened.lines) {
         // Those of the model as the script gives it: a variant that hides a part moves the others.
         (Some(script), Some(lines)) if !is_changed => script.facts_of(&reading, lines)?,
         _ => Facts::of(model, &reading, &opened.folder)?,
     };
-    let mut sleeping = Sleeping::default();
-    let known = |changes: &Changes| match &script {
-        Some(script) => script.known(&mut sleeping, &places, changes),
-        None => Known::default(),
-    };
-    let of_model = variants::of_model(&opened.folder, &opened.real, &places, known);
     Ok(Inspection {
         model: facts::relative(&opened.folder, &opened.real),
         correction: opened.correction,
@@ -134,6 +184,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
             Detail::Light => "light",
         }),
         variant: opened.variant.map(Named::from),
+        same: Groups::of(&same, became.as_deref(), &facts.parts),
         facts,
         memory_bytes: memory(&opened.folder, &reading.model, &Limits::default()),
         variants: of_model.variants,
@@ -264,7 +315,8 @@ fn text(inspection: &Inspection) -> String {
     if let Some(settings) = &inspection.settings {
         settings_of(&mut lines, settings);
     }
-    section(&mut lines, "parts", facts.parts.len(), tree(&facts.parts));
+    let rows = tree(&facts.parts, &inspection.same);
+    section(&mut lines, "parts", facts.parts.len(), rows);
     // Every material of an FBX is double sided: it is only worth a word when some are not.
     let materials = &facts.materials;
     let sides_differ = materials
@@ -364,37 +416,67 @@ pub(crate) fn table(rows: Vec<Vec<String>>) -> Vec<String> {
     rows.into_iter().map(line).collect()
 }
 
-/// The parts, each one under its parent.
-fn tree(parts: &[PartFacts]) -> Vec<String> {
+/// The parts, each one under its parent. One that is the same as another one beside it has no row
+/// when it would only say the same: its name is in the row of the first.
+fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
     // Deeper than this, the indentation stops growing.
     const DEEPEST: usize = 16;
-    let index: std::collections::HashMap<&str, usize> = parts
+    let index: HashMap<&str, usize> = parts
         .iter()
         .enumerate()
         .map(|(index, part)| (part.path.as_str(), index))
         .collect();
+    let parent_of = |part: &PartFacts| {
+        let parent = part.parent.as_deref();
+        parent.and_then(|path| index.get(path).copied())
+    };
+    let parents: Vec<Option<usize>> = parts.iter().map(parent_of).collect();
     let mut children = vec![Vec::new(); parts.len()];
     let mut next = Vec::new();
-    for (at, part) in parts.iter().enumerate().rev() {
-        match part.parent.as_deref().and_then(|path| index.get(path)) {
-            Some(&parent) => children[parent].push(at),
+    for (at, parent) in parents.iter().enumerate().rev() {
+        match parent {
+            Some(parent) => children[*parent].push(at),
             None => next.push((at, 0)),
         }
     }
-    let some_have_the_same = parts.iter().any(|part| part.same_corners != Some(0));
+    let mut group_of = vec![None; parts.len()];
+    for (group, twins) in same.groups.iter().enumerate() {
+        for twin in twins {
+            group_of[twin.part] = Some(group);
+        }
+    }
+    let says = what_is_said(parts, &children, &group_of);
+
     // Without recursion: a file may nest its parts very deep.
-    let mut rows = Vec::with_capacity(parts.len());
+    let mut shown_at = Vec::with_capacity(parts.len());
+    // The part of each group that has the first row.
+    let mut firsts: Vec<Option<usize>> = vec![None; same.groups.len()];
+    let mut is_left_out = vec![false; parts.len()];
     while let Some((at, depth)) = next.pop() {
+        if let Some(group) = group_of[at] {
+            let first = *firsts[group].get_or_insert(at);
+            if first != at && parents[first] == parents[at] && says[first] == says[at] {
+                is_left_out[at] = true;
+                continue;
+            }
+        }
+        shown_at.push((at, depth));
+        next.extend(children[at].iter().map(|&child| (child, depth + 1)));
+    }
+    // What is in a part that is left out goes with it. A part comes after its parent.
+    let mut is_inside = vec![false; parts.len()];
+    for (at, parent) in parents.iter().enumerate() {
+        is_inside[at] = parent.is_some_and(|parent| is_left_out[parent] || is_inside[parent]);
+    }
+
+    let some_have_the_same = parts.iter().any(|part| part.same_corners != Some(0));
+    let some_are_the_same = !same.groups.is_empty();
+    let more = cut(&mut shown_at);
+    let rows = shown_at.into_iter().map(|(at, depth)| {
         let part = &parts[at];
-        // The last step of the path tells apart those of the same name.
-        let step = part.path.rsplit('/').next().unwrap_or_default();
-        let step = step
-            .replace("~2", "#")
-            .replace("~1", "/")
-            .replace("~0", "~");
         let materials: Vec<_> = part.materials.iter().map(|key| shown(key)).collect();
         let mut row = vec![
-            format!("{}{}", "  ".repeat(depth.min(DEEPEST)), shown(&step)),
+            format!("{}{}", "  ".repeat(depth.min(DEEPEST)), own_name(part)),
             part.triangles.to_string(),
             materials.join(", "),
         ];
@@ -406,21 +488,95 @@ fn tree(parts: &[PartFacts]) -> Vec<String> {
             };
             row.insert(2, same);
         }
-        rows.push(row);
-        next.extend(children[at].iter().map(|&child| (child, depth + 1)));
-    }
+        if let Some(group) = group_of[at].filter(|&group| firsts[group] == Some(at)) {
+            let twins = &same.groups[group];
+            row.push(others(parts, twins, at, &is_inside));
+        }
+        row
+    });
+    let mut rows: Vec<Vec<String>> = rows.collect();
     if rows.is_empty() {
         return Vec::new();
     }
-    let more = cut(&mut rows);
     let mut titles = vec!["part", "triangles", "materials"];
     if some_have_the_same {
         titles.insert(2, "same corners");
     }
+    if some_are_the_same {
+        titles.push("the same");
+    }
     rows.insert(0, titles.into_iter().map(str::to_owned).collect());
     let mut lines = table(rows);
     lines.extend(more);
+    if !same.complete {
+        lines.push("  not all of them were compared: others may be the same".to_owned());
+    }
     lines
+}
+
+/// A number for each part, the same for two whose rows, and those of all they hold, only differ by
+/// their own names.
+fn what_is_said(
+    parts: &[PartFacts],
+    children: &[Vec<usize>],
+    group_of: &[Option<usize>],
+) -> Vec<usize> {
+    let mut known = HashMap::new();
+    let mut says = vec![0; parts.len()];
+    // A part comes after its parent.
+    for (at, part) in parts.iter().enumerate().rev() {
+        let held = children[at].iter();
+        let held = held.map(|&child| (last_step(&parts[child]), says[child]));
+        let held: Vec<(&str, usize)> = held.collect();
+        let row = (part.triangles, part.same_corners, &part.materials);
+        let new = known.len();
+        says[at] = *known.entry((group_of[at], row, held)).or_insert(new);
+    }
+    says
+}
+
+/// How many are the same as the part of this row, and the names of the others: the path of those
+/// that are elsewhere. Those in a part that is left out are named by the row of that one.
+fn others(parts: &[PartFacts], twins: &[Twin], at: usize, is_inside: &[bool]) -> String {
+    let own = twins.iter().find(|twin| twin.part == at);
+    let own = own.is_some_and(|twin| twin.mirrored);
+    let named = twins.iter().filter(|twin| twin.part != at);
+    let mut named: Vec<&Twin> = named.filter(|twin| !is_inside[twin.part]).collect();
+    let more = cut(&mut named);
+    let names = named.into_iter().map(|twin| {
+        let part = &parts[twin.part];
+        let name = if part.parent == parts[at].parent {
+            own_name(part)
+        } else {
+            shown(&part.path)
+        };
+        let mirrored = if twin.mirrored == own {
+            ""
+        } else {
+            " (mirrored)"
+        };
+        format!("{name}{mirrored}")
+    });
+    let mut names: Vec<String> = names.collect();
+    names.extend(more.map(|more| more.trim_start().to_owned()));
+    let count = twins.len();
+    if names.is_empty() {
+        return format!("×{count}");
+    }
+    format!("×{count}: {}", names.join(", "))
+}
+
+/// The last step of the path tells apart those of the same name.
+fn last_step(part: &PartFacts) -> &str {
+    part.path.rsplit('/').next().unwrap_or_default()
+}
+
+fn own_name(part: &PartFacts) -> String {
+    let step = last_step(part)
+        .replace("~2", "#")
+        .replace("~1", "/")
+        .replace("~0", "~");
+    shown(&step)
 }
 
 fn material(material: &MaterialFacts, sides_differ: bool) -> Vec<String> {
@@ -502,4 +658,30 @@ fn textures(lines: &mut Vec<String>, textures: &[TextureFacts]) {
         lines.extend(table(embedded));
     }
     lines.extend(more);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_not_compared_is_said() {
+        let part = PartFacts {
+            path: "stool".into(),
+            name: "stool".into(),
+            parent: None,
+            triangles: 12,
+            same_corners: Some(0),
+            materials: Vec::new(),
+            own_box: None,
+            is_partly_bare: true,
+        };
+        let said = |complete: bool| {
+            let groups = Vec::new();
+            tree(std::slice::from_ref(&part), &Groups { groups, complete })
+        };
+        assert_eq!(said(true).len(), 2);
+        let more = "  not all of them were compared: others may be the same";
+        assert_eq!(said(false)[2..], [more]);
+    }
 }

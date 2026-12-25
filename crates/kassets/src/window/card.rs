@@ -156,6 +156,11 @@ impl Card {
         (self.renderer.as_ref()).is_some_and(|renderer| renderer.has_beside(beside))
     }
 
+    /// What was last beside a model, and may be drawn at once.
+    pub fn last_beside(&self) -> Option<Beside> {
+        self.renderer.as_ref()?.last_beside()
+    }
+
     /// Whether there is nothing to send for this to be beside a model.
     pub fn is_beside_known(&self, beside: &Beside) -> bool {
         self.not_beside.as_ref() == Some(beside) || self.has_beside(beside)

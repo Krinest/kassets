@@ -658,6 +658,7 @@ mod tests {
             triangles: 6,
             same_corners: Some(0),
             materials: Vec::new(),
+            own_box: None,
             is_partly_bare: false,
         };
         let picture = TextureFacts {

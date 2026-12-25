@@ -365,8 +365,9 @@ pub fn check(
         let places = Places::of(&reading.model);
         for (summary, variant) in of_model {
             let name = variants::called(&summary, &variant);
-            let gone = variants::gone(&places, &Known::default(), &variant.changes).into_iter();
-            findings.extend(gone.map(|gone| tries::gone_in(&name, gone)));
+            let known = Known::default();
+            let gone = variants::gone(&reading.model, &places, &known, &variant.changes);
+            findings.extend(gone.into_iter().map(|gone| tries::gone_in(&name, gone)));
         }
     }
     Ok(Found {

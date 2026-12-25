@@ -2,8 +2,8 @@
 
 A zone is a piece of a model that the file does not tell apart: the seat of a chair that is one mesh
 with one material. It is chosen on the shape, by a click or with a brush. This says what the core
-does (`kassets_core::zones`), what was measured, and where it fails. How a zone is drawn, named and
-kept is not here.
+does (`kassets_core::zones`), what was measured, and where it fails, then [how a zone is
+kept](#a-zone-that-is-kept), drawn and written in a file. The window does not make one yet.
 
 ## A region that grows from a click
 
@@ -45,8 +45,65 @@ From 0 to 1, three for each triangle. Not one for each vertex, and no face is cu
   no region needs it. A brush would: with a ball smaller than a face, it takes the whole face under
   it.
 
-Whoever draws a zone has to give its own vertices to a triangle at the border, or to read the weights
-by the rank of the triangle.
+## A zone that is kept
+
+**It is kept as what was done, and not as its weights**: these are too heavy for a text one reads, and
+mean nothing once the mesh changes. Its [text](changes.md#a-zone) is a list of steps, in their order:
+
+- **a region**: the place that was clicked, and its reach. Without a reach, it is the first one, which each
+  mesh gives for itself;
+- **a stroke that adds**, or **one that takes away**: the places of the brush, and its radius.
+
+`zones::put` finds them again on a model. A zone goes by the triangles alone: two sides that share their
+texture coordinates have nothing in common.
+
+**The places are in the coordinates of the object at rest**, so that one that moves or turns keeps its
+zones. A place goes to the nearest one of the surface, up to 5 % of the diagonal of the object: a mesh that is
+made again is not quite where it was. Farther, the step finds nothing, and it is said. A place away from an
+edge is best: there, the nearest face is always the same.
+
+**A radius is in the unit of the object too**: made ten times as large, with its scale or with the correction of
+its size, the object keeps the same zone. One that is stretched along one axis is looked at as it is seen, but
+for its size: hollows have their true angles, the ball of the brush is round, and the unit is the mean of the three.
+
+**A zone is a part of its object.** It has a name that no other part of that object has. When the model gets a part of
+that name, the zone is left out and it is said: nobody could tell which of the two is meant. It takes a
+texture, a tint, the settings and layers, over what is under it: what it does not say is as on the object, the
+layers included.
+
+**Of two zones that overlap, the later one is over the other**, all of it: what it does not say is as the object
+has it, and not as the zone under it has.
+
+**The model of a script has zones too.** They live through another setting as long as the object keeps its name,
+and something of its surface is still near the place.
+
+### How it is drawn
+
+The triangles of the zone are drawn again over the object, with its look and as much of it as its weights
+say: the edge is as soft as they are. A pattern is laid as on the whole object, so that it goes on through the
+edge, and the masks of the layers are those of the object: the border of a zone is no edge.
+
+On a material that is seen through, there is nothing to draw it over. Each triangle is then of the zone when it has half
+of it, and of the object otherwise: the edge follows the triangles.
+
+A zone that is hidden is not there, and what is under it is seen.
+
+### How it is written in a file
+
+In a file, a triangle has one material. So an [export](cli.md#export) makes an object of each zone, of its name and
+inside the one it is on, with its own material. **Each triangle goes to the last zone that has half of
+it**, and leaves the object. The two share their border to the last bit, and no coordinate is changed.
+
+**What is lost is the soft edge**, which follows the triangles there, and this is said. So are the layers,
+as for any part: neither is painted in a picture, which two sides that share their coordinates would both have.
+
+### What is not computed again
+
+`Worked` holds the skin of each object, the weights of each zone and those of its steps before the last one, and
+the costs of the click that ends it. So a zone that did not change costs nothing, a last step that changes
+costs that step, and another reach of a last click only reads. It is some twelve bytes for each face of the
+object, twice for each zone. Whoever waits is asked between two places of a stroke, but not in the middle of a
+region. The bounds are in [the hostile files](hostile-files.md).
 
 ## What was measured
 

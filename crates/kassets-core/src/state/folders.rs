@@ -12,7 +12,7 @@ use std::time::SystemTime;
 use toml_edit::{Array, ArrayOfTables, Item, Table, TableLike, Value, value};
 
 use crate::scripts::is_script;
-use crate::{is_model, own_file};
+use crate::{is_model, own_file, sizes};
 
 /// How many folders are kept, beside those that have favourites. The ones written the longest ago go
 /// first.
@@ -72,6 +72,8 @@ pub struct Look {
     /// None when the whole model is in the picture.
     pub aim: Option<Aim>,
     pub light: Option<f32>,
+    /// It is in the light of the inside, and not in the one that has a direction.
+    pub is_inside: bool,
     pub has_sizes: bool,
     pub is_at_eye_level: bool,
     pub eyes: Eyes,
@@ -84,6 +86,9 @@ pub struct Aim {
     pub distance: f32,
     /// What was done for the sizes to be seen too: the distance multiplied, and the target moved.
     pub back: Option<(f32, [f32; 3])>,
+    /// What the project corrected the size of the model by: these lengths are for it. None when that is
+    /// not known.
+    pub corrected: Option<f64>,
 }
 
 /// Someone who looks at the model.
@@ -262,11 +267,16 @@ fn read_look(table: &dyn TableLike) -> Look {
         <[f32; 3]>::try_from(numbers?).ok()
     };
     let angle = |key| number(table, key).map(|angle| angle % 360.0);
+    let corrected = || {
+        let factor = table.get("corrected")?.as_float()?;
+        sizes::factor(factor).ok()
+    };
     let aim = || {
         Some(Aim {
             target: place("target")?,
             distance: length("distance")?,
             back: length("stepped_back").zip(place("moved")),
+            corrected: corrected(),
         })
     };
     Look {
@@ -275,6 +285,7 @@ fn read_look(table: &dyn TableLike) -> Look {
         pitch: number(table, "pitch").filter(|pitch| pitch.abs() <= 90.0),
         aim: aim(),
         light: angle("light"),
+        is_inside: is(table, "inside"),
         has_sizes: is(table, "sizes"),
         is_at_eye_level: is(table, "eye_level"),
         eyes: Eyes {
@@ -342,7 +353,12 @@ fn write_look(table: &mut dyn TableLike, look: &Look) {
         ("distance", look.aim.map(|aim| decimal(aim.distance))),
         ("stepped_back", back.map(|(by, _)| decimal(by))),
         ("moved", back.map(|(_, moved)| place(moved))),
+        (
+            "corrected",
+            look.aim.and_then(|aim| Some(aim.corrected?.into())),
+        ),
         ("light", look.light.map(decimal)),
+        ("inside", is_on(look.is_inside)),
         ("sizes", is_on(look.has_sizes)),
         ("eye_level", is_on(look.is_at_eye_level)),
         ("eye_view", eyes.view.as_deref().map(Value::from)),
@@ -422,8 +438,10 @@ mod tests {
                 target: [0.1, 0.45, -1e-7],
                 distance: 1.234_567_9,
                 back: Some((1.3, [0.2, 0.0, 0.0])),
+                corrected: Some(0.885),
             }),
             light: Some(75.0),
+            is_inside: true,
             has_sizes: true,
             is_at_eye_level: true,
             eyes: Eyes {
@@ -557,7 +575,7 @@ mod tests {
             "favourites = [3, \"../a.glb\", \"/a.glb\", \"notes.txt\", [\"a.glb\"]]",
             "[widths]\nlist = nan\ngrid = inf\nis_grid = 1",
             "[widths]\nlist = -4\ngrid = 1e30",
-            "[library]\nview = 3\nyaw = nan\npitch = 91\nlight = \"a\"\nsizes = 1",
+            "[library]\nview = 3\nyaw = nan\npitch = 91\nlight = \"a\"\ninside = 1\nsizes = 1",
             // Of what it looks at and how far, one alone says nothing.
             "[library]\ndistance = 2.0\ntarget = [1, 2]",
             "[library]\ndistance = -2.0\ntarget = [1, 2, 3]",

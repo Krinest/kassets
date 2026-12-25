@@ -17,7 +17,7 @@ use wgpu::util::DeviceExt;
 
 use crate::gpu::{with_memory, with_support};
 use crate::near::Near;
-use crate::pipelines::Lit;
+use crate::pipelines::{Lit, Zones};
 use crate::pixels::{self, Kind, Pixels};
 use crate::prepared::channel;
 use crate::renderer::Common;
@@ -402,6 +402,20 @@ impl Common {
             made.map(Arc::new).map_err(|error| error.to_string())
         };
         self.by_faces
+            .get_or_init(make)
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    /// What draws the zones, with their layers or without any. `by_faces` is for those that have layers
+    /// on the edges or in the hollows. The first time is as long as for the two others.
+    pub fn zones(&self, by_faces: bool) -> Result<&Zones, String> {
+        let make = || {
+            let device = &self.device;
+            let made = with_support(device, || Zones::new(device, &self.layouts, by_faces));
+            made.map_err(|error| error.to_string())
+        };
+        self.zones[usize::from(by_faces)]
             .get_or_init(make)
             .as_ref()
             .map_err(Clone::clone)

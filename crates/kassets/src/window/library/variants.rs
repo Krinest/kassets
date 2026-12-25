@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io;
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -25,19 +26,21 @@ use kassets_core::Folder;
 use kassets_core::changes::{Changes, Looks};
 use kassets_core::scripts::is_script;
 use kassets_core::trials::TrialError;
-use kassets_core::variants::{Variant, VariantError, Variants};
+use kassets_core::variants::{Summary, Variant, VariantError, Variants};
 use kassets_render::Filter;
 
 use super::acting::{Acted, Naming, On};
 use super::closing::Closed;
 use super::exports::Gone;
 use super::filing::DONE;
+use super::giving::Gave;
 use super::limiting::Limited;
 use super::looks::Looked;
 use super::pixels::PixelsKept;
 use super::references::Referred;
 use super::setting::Artist;
 use super::shots::Shots;
+use super::sizing::SizeKept;
 use super::starting::Started;
 use super::unsaved::SavedScript;
 use super::views::Viewed;
@@ -131,6 +134,8 @@ pub(super) enum Done {
     Exported(Box<Gone>),
     /// A variant was renamed, copied or deleted.
     Acted(Box<Acted>),
+    /// A part, or a model, was given to another one.
+    Gave(Box<Gave>),
     /// A look was kept, renamed or deleted.
     Looked(Box<Looked>),
     Started(Box<Started>),
@@ -142,6 +147,8 @@ pub(super) enum Done {
     Referred(Box<Referred>),
     /// The project says how its textures look.
     Pixels(Box<PixelsKept>),
+    /// The project gives another size to a model.
+    Sized(Box<SizeKept>),
     /// The text of a script that is gone.
     GivenUp(Box<GivenUp>),
     /// A tab was closed, with what was not kept.
@@ -169,7 +176,9 @@ struct Drawn {
 /// The variants of a folder, as they are on the disk.
 #[derive(Default)]
 pub struct Listing {
-    index: Index,
+    pub(super) index: Index,
+    /// Those whose model is not there any more, and should be in the opened folder.
+    pub(super) gone: Vec<Summary>,
     /// Those that are not understood, and why.
     unread: Vec<(PathBuf, String)>,
 }
@@ -189,8 +198,16 @@ impl Listing {
             }
         };
         let mut index = Index::new();
+        let mut gone = Vec::new();
         for of_model in listed.variants.chunk_by(|a, b| a.model == b.model) {
             let model = &of_model[0].model;
+            let is_away = || {
+                let about = fs::symlink_metadata(model);
+                about.is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+            };
+            if !of_model[0].is_there && model.starts_with(folder.root()) && is_away() {
+                gone.extend_from_slice(of_model);
+            }
             let real = fs::canonicalize(model).unwrap_or_else(|_| model.clone());
             let named = of_model.iter().map(|variant| Named {
                 file: variant.file.clone().into(),
@@ -201,6 +218,7 @@ impl Listing {
         let unread = listed.unread.into_iter();
         Some(Self {
             index,
+            gone,
             unread: unread.map(|(path, why)| (path, why.to_string())).collect(),
         })
     }
@@ -388,17 +406,19 @@ impl Varying {
         }
     }
 
-    /// Whether a variant was renamed, copied or deleted, something was done to a view, to a look, to a
-    /// reference, to how textures look or to the limits, or a tab was closed with what was not kept, and
-    /// nothing was tried since.
+    /// Whether a variant was renamed, copied, deleted or given, something was done to a view, a look, a
+    /// reference, to how textures look, to the size of a model or to the limits, or a tab was closed with
+    /// what was not kept, and nothing was tried since.
     pub fn is_last(&self) -> bool {
         let after = match self.steps.last() {
             Some(Done::Acted(last)) => last.after,
+            Some(Done::Gave(last)) => last.after,
             Some(Done::Looked(last)) => last.after,
             Some(Done::Viewed(last)) => last.after,
             Some(Done::Limited(last)) => last.after,
             Some(Done::Referred(last)) => last.after,
             Some(Done::Pixels(last)) => last.after,
+            Some(Done::Sized(last)) => last.after,
             Some(Done::Closed(last)) => last.after,
             _ => return false,
         };
@@ -475,14 +495,19 @@ impl Library {
     /// The variants of the folder that was opened.
     pub(super) fn variants_listed(&mut self, listing: Listing, cx: &mut Context<Self>) {
         let is_first = self.varying.index.is_none();
-        self.varying.index = Some(Arc::new(listing.index));
-        self.varying.shots.look_again();
-        self.varying.unread = names_of(&listing.unread).collect();
-        self.say_unread(listing.unread, cx);
+        self.takes_listing(listing, cx);
         match is_first {
             true => self.variants_left(None, cx),
             false => self.list_variants(cx),
         }
+    }
+
+    pub(super) fn takes_listing(&mut self, listing: Listing, cx: &mut Context<Self>) {
+        self.varying.index = Some(Arc::new(listing.index));
+        self.varying.shots.look_again();
+        self.varying.unread = names_of(&listing.unread).collect();
+        self.say_unread(listing.unread, cx);
+        self.models_gone(listing.gone, cx);
     }
 
     /// The library has the variants that are known now. Those that go fade first.
@@ -506,7 +531,11 @@ impl Library {
         cx.notify();
     }
 
-    fn variants_left(&mut self, now: Option<std::time::Instant>, cx: &mut Context<Self>) {
+    pub(super) fn variants_left(
+        &mut self,
+        now: Option<std::time::Instant>,
+        cx: &mut Context<Self>,
+    ) {
         self.varying.fading = None;
         let Some(index) = self.varying.index() else {
             return;
@@ -916,9 +945,9 @@ impl Library {
         self.say_last(cx);
     }
 
-    /// Takes back the last thing that was done: a variant, a view or a reference that was kept, files that
-    /// were exported, a script that was started, a text that was given up, a tab that was closed, or a
-    /// change of the categories.
+    /// Takes back the last thing that was done: a variant, a view or a reference that was kept, what was
+    /// given to another part or model, files that were exported, a script that was started, a text that
+    /// was given up, a tab that was closed, or a change of the categories.
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
         if self.varying.is_busy || self.kept.is_saving {
             return;
@@ -928,12 +957,14 @@ impl Library {
             Some(Done::Saved(last)) => self.unsave(last, cx),
             Some(Done::Exported(last)) => self.take_exports_back(last, cx),
             Some(Done::Acted(last)) => self.take_act_back(last, cx),
+            Some(Done::Gave(last)) => self.take_gift_back(last, cx),
             Some(Done::Looked(last)) => self.take_look_back(last, cx),
             Some(Done::Started(last)) => self.take_script_back(last, cx),
             Some(Done::Viewed(last)) => self.take_view_back(last, cx),
             Some(Done::Limited(last)) => self.take_limits_back(last, cx),
             Some(Done::Referred(last)) => self.take_reference_back(last, cx),
             Some(Done::Pixels(last)) => self.take_pixels_back(last, cx),
+            Some(Done::Sized(last)) => self.take_size_back(last, cx),
             Some(Done::GivenUp(last)) => self.bring_back(*last, cx),
             Some(Done::Closed(last)) => self.reopen(last, cx),
             // Asked for without one too: some are not known yet.

@@ -239,3 +239,80 @@ fn what_was_tried_on_a_deleted_variant_is_said() {
     let left = trials.list(&project.opened()).unwrap();
     assert_eq!(left.models.len(), 1);
 }
+
+#[test]
+fn what_a_part_had_is_given_to_another() {
+    let project = Project::new();
+    let given = |object: &str| {
+        let mut changes = Changes::default();
+        let settings = Settings {
+            tint: Some(Said::To(Tint([1, 2, 3]))),
+            ..Settings::default()
+        };
+        changes.put(Target::Object(object.to_owned()), settings);
+        changes
+    };
+    let variants = Variants::of(&project.opened()).unwrap();
+    let table = project.path("table.gltf");
+    let blue = variants.keep(&table, "Blue", &given("top")).unwrap();
+    let red = variants.keep(&table, "Red", &given("top")).unwrap();
+    let before = project.files();
+
+    let part = ["give", "table.gltf", "--object", "top", "thing"];
+    let told = project.told(&part);
+    assert_eq!(told["action"], "written");
+    assert_eq!(told["model"], "table.gltf");
+    assert_eq!(told["files"].as_array().unwrap().len(), 2);
+    assert_eq!((&told["trials"], &told["left"]), (&json!(0), &json!([])));
+    for variant in [&blue, &red] {
+        let now = variants.open(&variant.file).unwrap();
+        assert_eq!(now.changes, given("thing"));
+    }
+    assert_ne!(project.files(), before);
+    // Nothing says it any more.
+    assert_eq!(words(&project.said(&part)), ["nothing to change"]);
+
+    let why = project.refused(&["give", "table.gltf", "--object", "thing", "thing"], 2);
+    assert!(why.contains("it has object `thing`"), "{why}");
+    let why = project.refused(&["give", "table.gltf", "--object", "top", "leg"], 2);
+    assert!(why.contains("does not have object `leg`"), "{why}");
+}
+
+#[test]
+fn the_variants_of_a_model_that_is_gone_are_given() {
+    let project = Project::new();
+    let blue = project.keep("seats/chair.gltf", "Blue");
+    let why = project.refused(&["give", "seats/chair.gltf"], 2);
+    assert!(why.contains("it is there"), "{why}");
+
+    // The other model of the project is the same: nobody can tell which one it is.
+    let moved = project.path("stool.gltf");
+    fs::rename(project.path("seats/chair.gltf"), &moved).unwrap();
+    let why = project.refused(&["give", "seats/chair.gltf"], 2);
+    assert!(why.contains("2 models are the same"), "{why}");
+    assert!(why.contains("stool.gltf or table.gltf"), "{why}");
+    let other = gltf(json!([{"name": "other", "mesh": 0}]), json!({}));
+    fs::write(project.path("table.gltf"), &other).unwrap();
+
+    let said = project.said(&["give", "seats/chair.gltf"]);
+    let file = format!("written: kassets/variants/{}.toml", blue.file);
+    assert_eq!(words(&said), ["stool.gltf: 1 variant", &file]);
+    let variants = Variants::of(&project.opened()).unwrap();
+    assert_eq!(variants.open(&blue.file).unwrap().model, moved);
+
+    // Any other one takes them when it is named, and what is tried with them.
+    let trials = Trials::beside(&state::path(Some(project.home.path().as_os_str()), None).unwrap());
+    let trial = trials.open(&project.opened(), &moved).unwrap();
+    trial.file.give(blue.changes.clone());
+    trial.file.write().unwrap();
+    fs::remove_file(&moved).unwrap();
+    let why = project.refused(&["give", "stool.gltf"], 2);
+    assert!(why.contains("no model of the project is the same"), "{why}");
+    let told = project.told(&["give", "stool.gltf", "table.gltf"]);
+    assert_eq!(
+        (&told["trials"], &told["has_stayed"]),
+        (&json!(1), &json!(false))
+    );
+    assert_eq!(told["variants"][0]["model"], "table.gltf");
+    assert_eq!(told["variants"][0]["is_there"], true);
+}

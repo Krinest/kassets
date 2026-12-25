@@ -123,6 +123,8 @@ struct State {
     running: BTreeMap<Key, u64>,
     /// Whether what draws the layers has to be made: see [`Common::kit`].
     wants_kit: bool,
+    /// The same for the zones: see [`Common::zones`].
+    wants_zones: bool,
     /// How many times all was forgotten. What was begun before is of no use.
     age: u64,
     /// How many times what is known has changed.
@@ -141,7 +143,8 @@ enum Known {
 }
 
 enum Task {
-    MakeKit,
+    /// With what draws the zones, or without it.
+    MakeKit(bool),
     Free(Vec<Arc<dyn Any + Send + Sync>>),
     Read(Folder, Box<Key>, u64),
 }
@@ -416,19 +419,33 @@ impl Wardrobe {
     /// Whether the layers can be drawn, None when they never can be. What draws them is asked for
     /// with the first one.
     fn has_kit(&self, scene: &Scene, state: &mut State, found: &mut Found) -> Option<bool> {
+        // What draws the zones reads what the layers do, even without any.
+        let has_zones = scene.pieces.iter().any(|piece| piece.over.is_some());
         let mut pieces = scene.pieces.iter();
-        if pieces.all(|piece| piece.asked_layers.is_empty()) {
+        if !has_zones && pieces.all(|piece| piece.asked_layers.is_empty()) {
             return Some(true);
         }
-        match self.shared.common.kit.get() {
-            Some(Ok(_)) => Some(true),
-            Some(Err(why)) => {
+        let zones = self.shared.common.zones[0].get();
+        match (self.shared.common.kit.get(), zones) {
+            (Some(Ok(_)), None) if has_zones => {
+                state.wants_zones = true;
+                Some(false)
+            }
+            (Some(Ok(_)), zones) => {
+                if let (true, Some(Err(why))) = (has_zones, zones) {
+                    let what = format!("the zones cannot be drawn: {why}");
+                    found.missing.insert(what);
+                }
+                Some(true)
+            }
+            (Some(Err(why)), _) => {
                 let what = format!("the layers cannot be drawn: {why}");
                 found.missing.insert(what);
                 None
             }
-            None => {
+            (None, _) => {
                 state.wants_kit = true;
+                state.wants_zones = has_zones;
                 Some(false)
             }
         }
@@ -490,8 +507,9 @@ impl Wardrobe {
         for (index, fit) in fits.iter().enumerate() {
             let Some(layers) = fit else { continue };
             let shape = scene.pieces[index].shape;
+            let is_zone = scene.pieces[index].over.is_some();
             let mut make = || -> Result<Option<Arc<Layered>>, String> {
-                if layers.is_empty() {
+                if layers.is_empty() && !is_zone {
                     return Ok(None);
                 }
                 let known = stacks.entry(Arc::as_ptr(layers)).or_default();
@@ -663,7 +681,8 @@ impl State {
         let nothing = Arc::new(Vec::new());
         pieces
             .map(|(piece, edges)| {
-                if piece.asked_layers.is_empty() || has_kit.is_none() {
+                let is_plain = piece.asked_layers.is_empty() && piece.over.is_none();
+                if is_plain || has_kit.is_none() {
                     return Some(nothing.clone());
                 }
                 let key = (&*piece.asked_layers, edges);
@@ -797,8 +816,9 @@ impl State {
         if !self.leaving.is_empty() {
             return Some(Task::Free(std::mem::take(&mut self.leaving)));
         }
-        if std::mem::take(&mut self.wants_kit) {
-            return Some(Task::MakeKit);
+        let with_zones = std::mem::take(&mut self.wants_zones);
+        if std::mem::take(&mut self.wants_kit) || with_zones {
+            return Some(Task::MakeKit(with_zones));
         }
         let is_new = |key: &&Key| !self.known.contains_key(key) && !self.running.contains_key(key);
         let key = self.asked.iter().find(is_new)?.clone();
@@ -860,11 +880,15 @@ impl Shared {
                     drop(leaving);
                     continue;
                 }
-                Task::MakeKit => {
+                Task::MakeKit(with_zones) => {
+                    let why = "Kassets failed while making what draws them";
                     // It holds why there is none.
                     if catch_unwind(AssertUnwindSafe(|| self.common.kit().is_ok())).is_err() {
-                        let why = "Kassets failed while making what draws them";
                         let _ = self.common.kit.set(Err(why.to_owned()));
+                    }
+                    let zones = || !with_zones || self.common.zones(false).is_ok();
+                    if catch_unwind(AssertUnwindSafe(zones)).is_err() {
+                        let _ = self.common.zones[0].set(Err(why.to_owned()));
                     }
                     self.lock().arrivals += 1;
                     self.changed.notify_all();

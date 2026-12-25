@@ -169,8 +169,9 @@ The line between the list and the picture goes from the one to the other, and so
 the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
-instead of the name of a view, and `Sizes` a ruler. `Smooth` or `Sharp` is the last word that becomes an
-icon. In the narrowest picture the light and the middle have no button: L, 0 and the mouse are left.
+instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
+that becomes an icon. In the narrowest picture the sizes, the light and the middle have no button: S, L,
+Shift I, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -626,6 +627,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Move | Drag with the right or the middle button, or with Shift | Shift ← → ↑ ↓ |
 | Closer, further | Wheel, toward the pointer | + − |
 | Turn the light | Drag with Ctrl | L, Shift L |
+| [`Inside`](#the-light-of-the-inside): light what is under a roof, or no longer | The bar | Shift I |
 | Centre: the whole model, from the same side | Double click beside the model | 0 |
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
 | Eye level, or back to where the camera was | The bar | E |
@@ -640,6 +642,15 @@ the window changes size. Once the model is turned, moved or brought closer by ha
 and the camera keeps its distance.
 
 The camera never goes under the ground, which is at the lowest point of the model.
+
+### The light of the inside
+
+The usual light comes from outside of the model: a closed room is nearly black. `Inside`, in the bar beside the
+light, or Shift I, lights it from every side, as [`ka render --light inside`](cli.md#the-light-of-the-inside) does,
+and leaves its roof where it is. It has no direction: the light does not turn meanwhile, and is found again as it was.
+
+It is kept with the camera of each tab, and with [a view](#a-view-under-a-name). The small pictures of the list
+are always in the usual light.
 
 ### Smooth or sharp
 
@@ -1111,6 +1122,47 @@ What something else has changed since is neither renamed nor deleted, and it is 
 and a deletion can then be undone later. The last thing that was done is undone first: a step of a trial made
 since comes before.
 
+## A part that is gone
+
+A script that does not make a part any more, or a file that was exported again without it, leaves what was set on
+that part without a place. A line over the picture says how many there are, for what is worn, and unfolds on each:
+its name, struck, what was set on it, and the part that [may be it](changes.md#a-part-that-is-gone).
+
+| | What it does |
+|---|---|
+| `Give to seat_01` | That part takes it. It has its outline in the picture while the button is pointed at |
+| The target, then a click on a part, in the picture or in the list | The one that is clicked takes it. Escape gives up |
+| `Undo`, in the message, or Ctrl Z | All the files are as they were, to the byte |
+
+- **It is given in every variant of the model that lost the same part, and in what is tried on them**, in one step.
+  The message says in how many. When one of their files cannot be written, none is.
+- **Nothing is given before a click.** When several parts are as likely, or when two that are gone may be the same
+  one, they are only named, and the target chooses.
+- What the new part has of its own stays, and what both say otherwise still waits on the one that is gone.
+- With the keys: the target, then the arrows in the list of the parts, then Enter.
+- A part that another setting of the script [brings back](scripts.md#a-part-that-sleeps) is not said.
+- What was tried comes back without its steps: Ctrl Z goes over what was given as a whole.
+
+## A model that is gone
+
+**Its variants stay**, at the end of those of the [library](#the-variants-in-the-library), under its name, struck. They
+keep the picture they had as long as the window is open. The one that is chosen says what became of its model, over
+its last picture or in its place:
+
+- **It is looked for in the project by its [content](variants.md#content-the-number-of-the-model)**, away from the
+  window, again each time a model comes or goes. When one model is the same, `Give to` proposes it. When several are,
+  they are named, and none is proposed. The pictures of its variants are then those of the model that was found.
+- **`Another model`** lists others: those that are the same, those that the search of the library finds, then
+  those whose name is the most like it. There are 60 at most: any other one is reached by typing its name in the
+  search first.
+
+All its variants go to that model together, with what is tried on them, in one step that `Undo` and Ctrl Z take back.
+Nothing goes anywhere before a click. What was tried on the model itself goes with them, unless something else is
+tried on the other one: it then waits, and it is said.
+
+A script whose text was edited is still at its path: it is no other model. `ka variants give` does
+[the same](cli.md#variants).
+
 ## What is tried is not lost
 
 A trial belongs to its model, or to one of its variants, not to a tab nor to the window. It is written
@@ -1126,9 +1178,10 @@ says that something is not kept, and the cross is there again under the pointer 
 same dot is on the model in the list and in the grid.
 
 **A file saved by another tool** takes its trial back: each change finds its part by its names. Those
-of a part that is not in the file any more are not lost. They are said over the picture, in a line
-that unfolds on their places and what was changed there, and they come back with the part. A model
-that is renamed or moved does not find its trial again; the file of the trial stays.
+of a part that is not in the file any more are not lost. They are said over the picture, where they
+can be [given to another part](#a-part-that-is-gone), and they come back with the part. A model
+that is renamed or moved does not find its trial again; the file of the trial stays, and goes with its
+[variants](#a-model-that-is-gone) when they are given.
 
 **What cannot be written is said once**, with why: the disk is full, or it is not allowed there. The
 file that was there is whole, and the trial goes on in the window. It is tried again by itself after two
@@ -1204,9 +1257,10 @@ model: it serves them all, a comparison, and `ka render --view`.
 | Delete it | Its menu | Delete in the list |
 | Undo any of them | `Undo`, in the message | Ctrl Z, as long as the folder is open |
 
-**The button takes the name of the view that is worn**, as long as its numbers and its side are those of the
-view. Turned around, or with another number, it is the eye level again, and `Keep` is back: nothing is
-written before it is asked for. The first line of the list is the usual eye level, from the side that is seen.
+**The button takes the name of the view that is worn**, as long as its numbers, its side and its light, [the one
+of the inside](#the-light-of-the-inside) or not, are those of the view. Turned around, or with another number,
+it is the eye level again, and `Keep` is back: nothing is written before it is asked for. The first line of the
+list is the usual eye level, from the side that is seen.
 The line of a view says its side after its numbers: the name of the nearest one, up to 5° away, or the degrees.
 
 **The name of the view it comes from is proposed**, and `Replace` says that its numbers are the ones that
@@ -1228,6 +1282,42 @@ for both to be seen, but not at eye level, where the numbers hold it.
 The figure is made in the background like the model, and comes with it when another one is chosen.
 
 The lines and the figure are of the window: `ka render` makes the picture of the model alone.
+
+### Correcting the size
+
+A number of the picture is a field: the real length of that side is typed where it is read, and the
+[project corrects](kassets-toml.md#scale) the size of this model, as [`ka size`](cli.md#size) does.
+
+| | Mouse | Keys |
+|---|---|---|
+| Type a length | Click on the number | Tab to it, then Enter |
+| Keep it | | Enter |
+| Give up | Click elsewhere | Escape |
+| The next side, the one before | | Tab, Shift Tab |
+| Take back what this model has of its own | The round arrow, at the end of the field | |
+| Give the model back as its file | `×0.89`, over the picture, then `As its file` | |
+| Undo | `Undo` of the message | Ctrl Z |
+
+- Without a unit, a length is in the one that was read. `77 cm`, `0.8 m` and `770 mm` are understood.
+- The two other numbers follow what is typed. **Only Enter writes**: a field that is left, or another one
+  that is opened, changes nothing.
+- The factor is from what the file says, never from the size already corrected. It has no more digits than
+  it takes for the three sides to read as they were asked, to the millimetre: `0.885`.
+- A length that is not above 0, or out of what `ka size` takes, is refused in the field, which says why.
+- `×0.89` says that the project corrects the model, by its own line or by the one of a folder. When it is a
+  folder, only this model is given back: it has the line `1`, and the others stay as they are.
+- The line is of the project: the variants and what is tried do not change. It is taken back as long as
+  nothing else has changed it since.
+- The numbers of a [script](scripts.md) are only read: it says its size in metres.
+
+**The model takes its size at once**, before its file is read again. When `kassets.toml` is not understood or
+cannot be written, it goes back to the size it had, and it is said why.
+
+**The model changes, then the view.** The camera waits while the model grows or shrinks beside what does not.
+It only goes with a model that would leave the picture, or be lost in it. Then a view that is chosen frames
+the model again, and a camera held by the hand stays, unless it had to move. At eye level, the eyes keep
+their height and their distance, and look at the new middle. A line that something else writes is followed
+in the same way, and a tab that was not shown comes back as it was left.
 
 ## Comparing two models
 

@@ -16,6 +16,7 @@ mod specks;
 mod thumbnail;
 mod two;
 mod worn;
+mod zones;
 
 use std::time::Instant;
 

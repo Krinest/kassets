@@ -335,6 +335,7 @@ fn thousand() -> Model {
         materials,
         textures: vec![texture("grey", grey)],
         animated: false,
+        zones: None,
     }
 }
 
@@ -377,6 +378,7 @@ fn apart() -> Model {
             texture("normal", flat),
         ],
         animated: false,
+        zones: None,
     }
 }
 

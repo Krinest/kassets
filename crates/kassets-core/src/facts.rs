@@ -72,9 +72,20 @@ pub struct PartFacts {
     pub same_corners: Option<usize>,
     /// The keys of the materials of its surfaces. A surface without one is not listed.
     pub materials: Vec<String>,
+    /// The box around its own triangles, in the coordinates that the places of a zone are in. None when
+    /// it has none.
+    #[serde(rename = "box")]
+    pub own_box: Option<OwnBox>,
     /// Whether it has such a surface. For the window: the command line does not say it.
     #[serde(skip)]
     pub is_partly_bare: bool,
+}
+
+/// Two opposite corners of a box, `[x, y, z]` in the space of a part, to the millionth.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct OwnBox {
+    pub min: [f64; 3],
+    pub max: [f64; 3],
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -182,12 +193,15 @@ pub fn relative(folder: &Folder, file: &Path) -> String {
 
 /// The sides of a box, from its size along X, Y and Z.
 pub fn size(size: Vec3) -> Size {
-    let micrometres = |metres: f32| (f64::from(metres) * 1e6).round() / 1e6;
     Size {
-        width: micrometres(size.x),
-        depth: micrometres(size.z),
-        height: micrometres(size.y),
+        width: to_millionth(size.x),
+        depth: to_millionth(size.z),
+        height: to_millionth(size.y),
     }
+}
+
+fn to_millionth(value: f32) -> f64 {
+    (f64::from(value) * 1e6).round() / 1e6
 }
 
 /// None when their names take too much room.
@@ -205,6 +219,14 @@ fn parts(model: &Model) -> Option<Vec<PartFacts>> {
             used.filter(|&material| seen.insert(material)).collect()
         })
         .collect();
+    let boxes = model.meshes.iter().map(|mesh| {
+        let bounds = mesh.bounds()?;
+        Some(OwnBox {
+            min: bounds.min.to_array().map(to_millionth),
+            max: bounds.max.to_array().map(to_millionth),
+        })
+    });
+    let boxes: Vec<Option<OwnBox>> = boxes.collect();
     let same_corners: Vec<Option<usize>> = model.meshes.iter().map(faces::same_corners).collect();
 
     let mut left = MOST_NAMES;
@@ -238,6 +260,7 @@ fn parts(model: &Model) -> Option<Vec<PartFacts>> {
                 .map_or(0, |mesh| model.meshes[mesh].triangle_count()),
             same_corners: part.mesh.map_or(Some(0), |mesh| same_corners[mesh]),
             materials,
+            own_box: part.mesh.and_then(|mesh| boxes[mesh]),
             is_partly_bare: surfaces.iter().any(|surface| surface.material.is_none()),
         });
     }

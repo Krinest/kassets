@@ -97,6 +97,10 @@ pub struct Places {
     worn: Vec<Vec<Option<usize>>>,
     materials: HashMap<String, usize>,
     keys: Vec<String>,
+    /// The zones by the part they are on and their name. None when nobody looked for them.
+    zones: Option<HashMap<(usize, String), usize>>,
+    /// The part under each zone, which is a part too, and the name of the zone.
+    under_zones: HashMap<usize, (usize, String)>,
     /// By material, then for the surfaces that have none.
     own: Vec<Own>,
 }
@@ -105,7 +109,19 @@ impl Places {
     pub fn of(model: &Model) -> Self {
         let mut steps = vec![HashMap::new(); model.parts.len() + 1];
         let names: Vec<String> = model.parts.iter().map(|it| model.part_step(it)).collect();
+        let under_zones = model.zones.iter().flatten().map(|zone| {
+            let name = model.parts[zone.part].name.clone();
+            (zone.part, (zone.on, name))
+        });
+        let under_zones: HashMap<usize, (usize, String)> = under_zones.collect();
+        let zones = model.zones.as_ref().map(|_| {
+            let zones = under_zones.iter();
+            zones.map(|(part, on)| (on.clone(), *part)).collect()
+        });
         for (index, part) in model.parts.iter().enumerate() {
+            if under_zones.contains_key(&index) {
+                continue;
+            }
             let under = part.parent.map_or(0, |parent| parent + 1);
             steps[under].insert(names[index].clone(), index);
         }
@@ -127,6 +143,8 @@ impl Places {
             worn: worn.collect(),
             materials: keys.iter().cloned().zip(0..).collect(),
             keys,
+            zones,
+            under_zones,
             own: materials.map(Own::of).collect(),
         }
     }
@@ -141,6 +159,24 @@ impl Places {
 
     pub fn has(&self, target: &Target) -> bool {
         self.find(target).is_some()
+    }
+
+    pub(super) fn is_zone(&self, part: usize) -> bool {
+        self.under_zones.contains_key(&part)
+    }
+
+    /// The part a zone is on. None for a part that is no zone.
+    pub(super) fn under_zone(&self, part: usize) -> Option<usize> {
+        self.under_zones.get(&part).map(|(on, _)| *on)
+    }
+
+    /// Whether it is a zone of an object that is there, on a model whose zones nobody looked for:
+    /// nothing says that it is gone.
+    pub(super) fn waits_for_zones(&self, target: &Target) -> bool {
+        let Target::Zone { object, .. } = target else {
+            return false;
+        };
+        self.zones.is_none() && self.object(object).is_some()
     }
 
     /// Puts the changes on the model. It goes through them and through the parts once.
@@ -193,6 +229,12 @@ impl Places {
             pieces: HashMap::new(),
             layers: HashMap::new(),
             waiting: Vec::new(),
+            unlooked: Vec::new(),
+            under_zones: self
+                .under_zones
+                .iter()
+                .map(|(part, (on, _))| (*part, *on))
+                .collect(),
         };
         for (target, settings) in changes.iter() {
             let settings = settings.clone();
@@ -205,12 +247,14 @@ impl Places {
                 Some(Place::MaterialOf(piece)) => {
                     looks.pieces.insert(piece, settings);
                 }
+                None if self.waits_for_zones(target) => looks.unlooked.push(target.clone()),
                 None => looks.waiting.push(target.clone()),
             }
         }
         // A part comes after the one that holds it, which is then done.
         for (part, parent) in self.parents.iter().enumerate() {
-            if let Some(parent) = *parent {
+            // What is under a zone is more than its object: it is looked at for each piece.
+            if let Some(parent) = parent.filter(|_| !self.is_zone(part)) {
                 let own = mem::take(&mut looks.objects[part]);
                 looks.objects[part] = own.over(&looks.objects[parent]);
             }
@@ -242,6 +286,10 @@ impl Places {
                 let material = self.material(material)?;
                 self.worn(part).binary_search(&material).ok()?;
                 Place::MaterialOf(Piece { part, material })
+            }
+            Target::Zone { object, zone } => {
+                let key = (self.object(object)?, zone.clone());
+                Place::Object(*self.zones.as_ref()?.get(&key)?)
             }
         })
     }
@@ -279,6 +327,13 @@ impl Places {
     }
 
     pub(super) fn target_of(&self, piece: Piece) -> Target {
+        // A zone is changed as a whole, whatever is under it.
+        if let Some((on, zone)) = self.under_zones.get(&piece.part) {
+            return Target::Zone {
+                object: self.path_of(*on),
+                zone: zone.clone(),
+            };
+        }
         let material = piece.material.map(|material| self.keys[material].clone());
         Target::MaterialOf {
             object: self.path_of(piece.part),
@@ -480,6 +535,10 @@ pub struct Looks {
     /// None has none.
     layers: HashMap<Piece, Stack>,
     waiting: Vec<Target>,
+    /// The zones of the objects that are there, on a model whose zones nobody looked for.
+    unlooked: Vec<Target>,
+    /// The part under each zone.
+    under_zones: HashMap<usize, usize>,
 }
 
 impl Looks {
@@ -497,7 +556,8 @@ impl Looks {
     /// Whether an object is hidden with all it holds, by itself or by one that holds it. It may show
     /// nothing even so, when each of its materials is hidden.
     pub fn hides(&self, part: usize) -> bool {
-        self.objects.get(part).is_some_and(|said| said.hidden)
+        let is_hidden = |part: &usize| self.objects.get(*part).is_some_and(|said| said.hidden);
+        is_hidden(&part) || self.under_zones.get(&part).is_some_and(is_hidden)
     }
 
     /// What a material looks like wherever nothing more precise is said. It has no layers here.
@@ -526,8 +586,19 @@ impl Looks {
         &self.waiting
     }
 
+    /// The zones that are neither there nor gone: the model was not given them.
+    pub(crate) fn unlooked(&self) -> &[Target] {
+        &self.unlooked
+    }
+
     /// What is said of a piece in the end. A piece the model does not have is as opened.
     fn settings(&self, piece: Piece) -> Settings {
+        if let Some(&part) = self.under_zones.get(&piece.part) {
+            let own = self.objects.get(piece.part).cloned();
+            return own
+                .unwrap_or_default()
+                .over(&self.settings(Piece { part, ..piece }));
+        }
         let last = self.materials.len().saturating_sub(1);
         let wider = [
             self.objects.get(piece.part),
