@@ -1,6 +1,7 @@
 //! Another model beside the one that is worked on. Both are read for real, and the pictures are
 //! those of the window.
 
+use gpui_design_system::seen::seen;
 use gpui_kit::{Modifiers, MouseButton};
 use kassets_core::changes::Changes;
 
@@ -261,9 +262,12 @@ fn the_curtain_is_dragged_and_moved_by_the_keys(cx: &mut TestAppContext) {
     bench.settle();
     let dragged = bench.line_at();
     assert!(dragged < first - 0.02, "{dragged} after {first}");
-    // By the keys, from what follows it.
-    bench.click("compare-way-curtain");
-    bench.press("shift-tab");
+    // By the keys, once Tab is on it.
+    let is_on_line = (0..60).any(|_| {
+        bench.press("tab");
+        seen("curtain-focus-ring") == Some(1.0)
+    });
+    assert!(is_on_line, "Tab never goes to the line");
     bench.press("right");
     let pushed = bench.line_at();
     assert!(dragged < pushed && pushed < first, "{pushed}");
