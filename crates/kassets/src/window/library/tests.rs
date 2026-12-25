@@ -20,6 +20,7 @@ mod scripts;
 mod settings;
 mod settings_kept;
 mod typing;
+mod variants;
 mod wrong;
 
 use std::collections::{BTreeMap, HashMap};

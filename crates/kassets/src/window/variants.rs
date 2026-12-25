@@ -30,6 +30,13 @@ pub fn as_was_within(file: &str) -> &'static str {
     }
 }
 
+/// A variant, by the name of its file, before anything else of it is read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    pub file: SharedString,
+    pub name: SharedString,
+}
+
 /// What is worn, and what a trial is made on: a model as it was opened, or one of its variants.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Of {
@@ -130,7 +137,7 @@ impl Variants {
 }
 
 /// `Blue 2` is before `Blue 10`.
-fn in_order(name: &str) -> Vec<(String, u64)> {
+pub fn in_order(name: &str) -> Vec<(String, u64)> {
     let mut order = vec![(String::new(), 0_u64)];
     for letter in folded(name).chars() {
         let Some((words, number)) = order.last_mut() else {
