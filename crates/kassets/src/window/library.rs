@@ -29,7 +29,7 @@ use async_channel::Receiver;
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
     Button, EmptyState, Icon, PulsingLabel, Skeleton, Split, Tabs, Toast, ToastStack, Type, fade,
-    forget_overlays, icon, keys_held, look, palette, presence, toast,
+    icon, keys_held, look, palette, presence, toast,
 };
 use gpui_kit::base::input::{Redo, Undo};
 use gpui_kit::prelude::FluentBuilder;
@@ -1152,8 +1152,6 @@ impl Render for Library {
         self.stir(cx);
         // What was just kept is changed again while it is said.
         toast::keep_off(self.view.read(cx).foot(window), px(0.0), cx);
-        // The lists that are open say it again as they are drawn.
-        forget_overlays(cx);
         if let Some(pictures) = &mut self.pictures {
             pictures.begin();
         }

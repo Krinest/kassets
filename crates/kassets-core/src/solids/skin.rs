@@ -263,34 +263,62 @@ impl Skin {
             .collect()
     }
 
+    /// The triangles of an end, turned as those of the rings are: their corners are sides of its
+    /// ring, and the number after the last one is the point given with them, which whether they go
+    /// around says. Where nothing is closed, they are the flat piece that the volume is read with.
+    /// It holds nothing when the ring is closed by itself.
+    fn end(&self, end: usize) -> (DVec3, Vec<[usize; 3]>, bool) {
+        let sides = self.sides();
+        let ring = self.ring(end * (self.rings() - 1));
+        // The first end is seen from the other side.
+        let turned = |[a, b, c]: [usize; 3]| if end == 0 { [b, a, c] } else { [a, b, c] };
+        let fan = || (0..sides).map(|side| turned([side, (side + 1) % sides, sides]));
+        let middle = || caps::middle(ring.iter().copied());
+        match &self.ends[end] {
+            End::Fan(centre) => (*centre, fan().collect(), true),
+            End::Cut(triangles) => {
+                let named = |triangle: &[u32; 3]| turned(triangle.map(|side| side as usize));
+                (middle(), triangles.iter().map(named).collect(), false)
+            }
+            End::Open => (middle(), fan().collect(), false),
+        }
+    }
+
     /// 1 when the outside is where the rings turn anticlockwise seen from the last one, -1 when it
-    /// is the other side. An open end is closed for that, when nothing said it before.
-    fn outside(&self) -> Result<f64, Refusal> {
+    /// is the other side. The sign is that of the volume of the triangles that are drawn, between
+    /// the points that `one` says, with its holes closed flat. Nothing is read when it was said before.
+    fn outside(&self, one: &[u32]) -> Result<f64, Refusal> {
         if let Some(outside) = self.outside {
             return Ok(outside);
         }
         let (rings, sides) = (self.rings(), self.sides());
         let centre = caps::middle(self.grid.iter().copied());
         let (mut volume, mut area) = (0.0, 0.0);
-        let mut add = |a: DVec3, b: DVec3, c: DVec3| {
-            let (a, b, c) = (a - centre, b - centre, c - centre);
+        let mut add = |corners: [DVec3; 3]| {
+            let [a, b, c] = corners.map(|corner| corner - centre);
             volume += a.dot(b.cross(c));
             area += (b - a).cross(c - a).length();
         };
+        let drawn = |at: usize| self.grid[one[at] as usize];
         for ring in 0..rings - 1 {
-            let (low, high) = (self.ring(ring), self.ring(ring + 1));
             for side in 0..sides {
                 let next = (side + 1) % sides;
-                add(low[side], low[next], high[next]);
-                add(low[side], high[next], high[side]);
+                let [a, b] = [side, next].map(|side| ring * sides + side);
+                let quad = [a, b, b + sides, a + sides];
+                for triangle in split(quad.map(|at| self.grid[at])) {
+                    add(triangle.map(|corner| drawn(quad[corner])));
+                }
             }
         }
-        let (first, last) = (self.ring(0), self.ring(rings - 1));
-        let middles = [first, last].map(|ring| caps::middle(ring.iter().copied()));
-        for side in 0..sides {
-            let next = (side + 1) % sides;
-            add(first[next], first[side], middles[0]);
-            add(last[side], last[next], middles[1]);
+        for (end, ring) in [(0, 0), (1, rings - 1)] {
+            let (middle, triangles, _) = self.end(end);
+            let corner = |side: usize| match side == sides {
+                true => middle,
+                false => drawn(ring * sides + side),
+            };
+            for triangle in triangles {
+                add(triangle.map(corner));
+            }
         }
         let far = self.grid.iter().map(|p| p.distance(centre));
         let far = far.fold(0.0, f64::max);
@@ -303,9 +331,9 @@ impl Skin {
     }
 
     pub fn dress(mut self) -> Result<Geometry, Refusal> {
-        let outside = self.outside()?;
-        self.outside = Some(outside);
         let one = self.welded();
+        let outside = self.outside(&one)?;
+        self.outside = Some(outside);
         let mut dressing = Dressing {
             points: self.grid.clone(),
             one,
@@ -577,10 +605,7 @@ impl Dressing<'_> {
             return;
         }
         let points = skin.ring(ring);
-        let (middle, is_fan) = match closing {
-            End::Fan(centre) => (*centre, true),
-            _ => (caps::middle(points.iter().copied()), false),
-        };
+        let (middle, triangles, is_fan) = skin.end(end);
         let first = laid.unwrap_or_else(|| {
             let plane = Plane::facing(self.area_of_end(end));
             let first = self.spots.len();
@@ -595,54 +620,46 @@ impl Dressing<'_> {
             }
             first
         });
-        let corner = |side: usize| (self.at(ring, side), first + side % sides);
-        let round = skin.round_rings[ring];
-        // The first end is seen from the other side.
-        let turned = |[a, b, c]: [Corner; 3]| if end == 0 { [b, a, c] } else { [a, b, c] };
-        let mut made: Vec<([Corner; 3], [bool; 3])> = Vec::new();
-        match closing {
-            End::Open => {}
-            End::Fan(centre) => {
-                let point = self.points.len();
-                self.points.push(*centre);
-                self.one.push(point as u32);
-                let spot = self.spots.len();
-                self.spots.push(Spot {
-                    uv: DVec2::ZERO,
-                    around: 0.0,
-                });
-                let corner = |side: usize| (ring * sides + side % sides, first + side % sides);
-                for side in 0..sides {
-                    let triangle = [corner(side), corner(side + 1), (point, spot)];
-                    made.push((turned(triangle), [round, false, false]));
-                }
-            }
-            End::Cut(triangles) => {
-                for triangle in triangles {
-                    let triangle = triangle.map(|side| corner(side as usize));
-                    // A side between two points of the ring that are not beside each other is in the
-                    // end, which is flat.
-                    made.push((turned(triangle), [round; 3]));
-                }
-            }
+        // The point of a fan is the one after those of the ring.
+        let centre = (self.points.len(), self.spots.len());
+        if is_fan {
+            self.points.push(middle);
+            self.one.push(centre.0 as u32);
+            self.spots.push(Spot {
+                uv: DVec2::ZERO,
+                around: 0.0,
+            });
         }
-        for (corners, round) in made {
-            self.add(corners, round);
+        let round = skin.round_rings[ring];
+        // A side between two points of the ring that are not beside each other is in a cut end,
+        // which is flat.
+        let round = if is_fan {
+            [round, false, false]
+        } else {
+            [round; 3]
+        };
+        for triangle in triangles {
+            let corner = |side: usize| match side == sides {
+                true => centre,
+                false => (self.at(ring, side), first + side),
+            };
+            self.add(triangle.map(corner), round);
         }
     }
 
     /// Its corners in order, and whether the side from each to the next is round.
     fn add_quad(&mut self, [a, b, c, d]: [Corner; 4], [ab, bc, cd, da]: [bool; 4]) {
-        let [pa, pb, pc, pd] = [a, b, c, d].map(|(point, _)| self.points[point]);
-        // The shortest way across, and the same one when both are as long.
-        let is_other = pb.distance(pd) < pa.distance(pc) - 1e-9;
+        let corners = [a, b, c, d];
         let first = self.faces.len();
-        if is_other {
-            self.add([a, b, d], [ab, false, da]);
-            self.add([b, c, d], [bc, cd, false]);
-        } else {
-            self.add([a, b, c], [ab, bc, false]);
-            self.add([a, c, d], [false, cd, da]);
+        let triangles = split(corners.map(|(point, _)| self.points[point]));
+        // The side across is inside the quad.
+        let sides = [ab, bc, cd, da];
+        for triangle in triangles {
+            let round = [0, 1, 2].map(|side| {
+                let (from, to) = (triangle[side], triangle[(side + 1) % 3]);
+                to == (from + 1) % 4 && sides[from]
+            });
+            self.add(triangle.map(|corner| corners[corner]), round);
         }
         if let [one, other] = &mut self.faces[first..]
             && is_smooth(one.area, other.area)
@@ -747,6 +764,16 @@ impl Dressing<'_> {
         }
         let count = self.faces.len() as u32 * 3;
         (0..count).map(|corner| sets.find(corner)).collect()
+    }
+}
+
+/// The two triangles of a quad, by its corners in order: across the shortest way, and the same one
+/// when both are as long.
+fn split([a, b, c, d]: [DVec3; 4]) -> [[usize; 3]; 2] {
+    if b.distance(d) < a.distance(c) - 1e-9 {
+        [[0, 1, 3], [1, 2, 3]]
+    } else {
+        [[0, 1, 2], [0, 2, 3]]
     }
 }
 
