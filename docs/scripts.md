@@ -643,6 +643,8 @@ ka api                                              what exists, in one page
 ka new chair.luau                                   a script that runs
 ka render chair.luau --output chair.png             what it looks like
 ka render chair.luau --set arms=false --output …    the same without armrests
+ka render chair.luau --set arms=false --beside chair.luau --output …
+                                                    without them, beside the chair as it is written
 ka validate chair.luau                              all its limits
 ka export chair.luau --to chair.glb
 ```

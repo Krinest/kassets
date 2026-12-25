@@ -1086,7 +1086,8 @@ walked and from a tab to another, until it is sent away or another folder is ope
 One camera sees both, in one light and on one ground, and each has its real size, with the
 [scale](kassets-toml.md) that the project gives it. A named view is framed for the two of them. `Sizes`
 measures both when they are beside each other, the first one alone under the curtain, and shows nobody
-beside them. The curtain cuts the picture and moves nothing.
+beside them. The curtain cuts the picture and moves nothing. [`ka render`](cli.md#two-models) draws the same
+pictures, with `--beside` and `--curtain`.
 
 The list has the variants of the model first, then the last models that were looked at, then those of
 the list, sixty lines in all: two models, or two variants, chosen in the library reach the others. A

@@ -2,6 +2,8 @@
 //! Its shape is written in `docs/kassets-toml.md`. It belongs to the user, who may version it and
 //! write in it: a change touches the lines of its own rules, and no other byte.
 
+mod limits;
+
 use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::ffi::OsString;
@@ -12,12 +14,13 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use tempfile::NamedTempFile;
-use toml_edit::Value;
+use toml_edit::{Document, Item, Value};
 
 use crate::Folder;
 use crate::categories::{Change, Rules};
 use crate::exports::EXPORTS;
 use crate::folder::FolderError;
+use crate::limits::{Allowed, Kind, ProjectLimits};
 use crate::looks::LOOKS;
 use crate::references::REFERENCES;
 use crate::sizes::{self, SaidSize, Sizes};
@@ -195,6 +198,25 @@ pub fn size_of(folder: &Folder, model: &Path) -> SaidSize {
     }
 }
 
+/// What the project the opened folder is in says its models may be.
+pub fn limits(folder: &Folder) -> Result<ProjectLimits, ProjectError> {
+    let project = Project::of(folder)?;
+    let text = Found::read(&project.folder)?.map(|found| found.text);
+    limits::read(text.as_deref().unwrap_or_default())
+}
+
+/// Sets limits of the project, or of one of its categories, or takes them back. The values are those
+/// that [`Kind::takes`] gives. The rest of the file stays as it is written.
+pub fn limit(
+    folder: &Folder,
+    category: Option<&str>,
+    changes: &BTreeMap<Kind, Option<Allowed>>,
+) -> Result<(ProjectLimits, Done), ProjectError> {
+    let change = |_: &Project, text: &str| limits::changed(text, category, changes);
+    let (_, limits, done) = rewrite_text(folder, change, || {})?;
+    Ok((limits, done))
+}
+
 /// Gives a factor to places of the project, or takes back the one they have. The places are those of
 /// [`Sizes::place`]. The rest of the file stays as it is written.
 pub fn correct(
@@ -245,6 +267,32 @@ fn keep_while(
 fn rewrite<T: Values>(
     folder: &Folder,
     change: impl Fn(&Project, &T) -> Result<T, ProjectError>,
+    meanwhile: impl FnMut(),
+) -> Result<(Project, T, Done), ProjectError> {
+    let change = |project: &Project, text: &str| -> Result<(T, Option<String>), ProjectError> {
+        let content = Content::<T>::of(text)?;
+        let rules = change(project, &content.rules)?;
+        if rules == content.rules {
+            return Ok((rules, None));
+        }
+        let new = content.with(text, &rules);
+        if Content::<T>::of(&new)?.rules != rules {
+            return Err(no_place());
+        }
+        Ok((rules, Some(new)))
+    };
+    rewrite_text(folder, change, meanwhile)
+}
+
+fn no_place() -> ProjectError {
+    ProjectError::NotUnderstood("a change has no place in it".to_owned())
+}
+
+/// Writes the text that `change` makes of the one of the file, unless it gives none, and gives what
+/// is then said of it.
+fn rewrite_text<T>(
+    folder: &Folder,
+    change: impl Fn(&Project, &str) -> Result<(T, Option<String>), ProjectError>,
     mut meanwhile: impl FnMut(),
 ) -> Result<(Project, T, Done), ProjectError> {
     for _ in 0..TRIES {
@@ -252,16 +300,10 @@ fn rewrite<T: Values>(
         let folder = &project.folder;
         let found = Found::read(folder)?;
         let text = found.as_ref().map_or("", |found| &found.text);
-        let content = Content::of(text)?;
-        let rules = change(&project, &content.rules)?;
-        if rules == content.rules {
+        let (rules, new) = change(&project, text)?;
+        let Some(new) = new else {
             return Ok((project, rules, Done::Unchanged));
-        }
-        let new = content.with(text, &rules);
-        if Content::<T>::of(&new)?.rules != rules {
-            let what = "a change has no place in it".to_owned();
-            return Err(ProjectError::NotUnderstood(what));
-        }
+        };
         let path = match &found {
             Some(found) => found.path.clone(),
             None => folder.root().join(FILE),
@@ -377,6 +419,11 @@ trait Values: Default + PartialEq {
     /// The value of a place, as it is written.
     fn written(&self, place: &str) -> Option<String>;
 
+    /// The place itself, as it is written.
+    fn key(place: &str) -> String {
+        quoted(place)
+    }
+
     /// Takes the value of a place, None when it is a table. Else, what it is not.
     fn take(&mut self, place: &str, value: Option<&Value>) -> Result<(), String>;
 }
@@ -427,6 +474,8 @@ impl Values for BTreeMap<String, f64> {
 /// What the text of the file says in one of its tables, and where.
 struct Content<T> {
     rules: T,
+    /// As it is written, or would be.
+    header: String,
     table: Option<Table>,
 }
 
@@ -447,27 +496,32 @@ struct Entry {
 
 impl<T: Values> Content<T> {
     fn of(text: &str) -> Result<Self, ProjectError> {
-        let document = toml_text::parse(text).map_err(|refused| match refused {
-            Refused::NotToml(error) => {
-                let what = error.message().lines().collect::<Vec<_>>().join(", ");
-                not_understood(text, error.span(), &what)
-            }
-            refused => ProjectError::NotUnderstood(refused.to_string()),
-        })?;
-        let mut rules = T::default();
+        let document = parsed(text)?;
+        let header = format!("[{}]", T::NAME);
         let Some(item) = document.get(T::NAME) else {
-            return Ok(Self { rules, table: None });
+            return Ok(Self::without_table(header));
         };
-        let not_a_table = || {
-            let what = format!("`{}` is not a table with its header", T::NAME);
-            not_understood(text, item.span(), &what)
-        };
-        let table = item.as_table().filter(|table| !table.is_dotted());
-        let table = table.ok_or_else(not_a_table)?;
-        let header = table.span().ok_or_else(not_a_table)?;
+        Self::of_table(text, header, table_of(text, T::NAME, item)?, None)
+    }
 
+    fn without_table(header: String) -> Self {
+        Self {
+            rules: T::default(),
+            header,
+            table: None,
+        }
+    }
+
+    /// The lines of a table, whose header is at `at`. One that is `apart` is read by itself.
+    fn of_table(
+        text: &str,
+        header: String,
+        (table, at): (&toml_edit::Table, Range<usize>),
+        apart: Option<&str>,
+    ) -> Result<Self, ProjectError> {
+        let mut rules = T::default();
         let mut entries = Vec::new();
-        for (place, item) in table.iter() {
+        for (place, item) in table.iter().filter(|(place, _)| Some(*place) != apart) {
             let key = table.key(place).and_then(|key| key.span());
             let taken = rules.take(place, item.as_value());
             taken.map_err(|what| not_understood(text, key.clone(), &what))?;
@@ -483,11 +537,12 @@ impl<T: Values> Content<T> {
             });
         }
         let table = Table {
-            header: line_of(text, header),
+            header: line_of(text, at),
             entries,
         };
         Ok(Self {
             rules,
+            header,
             table: Some(table),
         })
     }
@@ -498,9 +553,8 @@ impl<T: Values> Content<T> {
         let entries = self.table.iter().flat_map(|table| &table.entries);
         let there: HashSet<&str> = entries.map(|entry| entry.place.as_str()).collect();
         let new = rules.places().filter(|place| !there.contains(place));
-        let new = new.filter_map(|place| Some((place, rule(place, &rules.written(place)?))));
+        let new = new.filter_map(|place| Some((place, rule::<T>(place, &rules.written(place)?))));
         let mut new = new.peekable();
-        let header = format!("[{}]", T::NAME);
 
         let mut out = text.to_owned();
         let Some(table) = &self.table else {
@@ -513,7 +567,7 @@ impl<T: Values> Content<T> {
             if !text.is_empty() {
                 out.push_str(end);
             }
-            out.push_str(&header);
+            out.push_str(&self.header);
             for (_, line) in new {
                 out.push_str(end);
                 out.push_str(&line);
@@ -552,10 +606,34 @@ impl<T: Values> Content<T> {
         }
         out.push_str(&text[done..]);
         if rules.places().next().is_none() {
-            drop_header(&mut out, table.header.clone(), &header);
+            drop_header(&mut out, table.header.clone(), &self.header);
         }
         out
     }
+}
+
+fn parsed(text: &str) -> Result<Document<&str>, ProjectError> {
+    toml_text::parse(text).map_err(|refused| match refused {
+        Refused::NotToml(error) => {
+            let what = error.message().lines().collect::<Vec<_>>().join(", ");
+            not_understood(text, error.span(), &what)
+        }
+        refused => ProjectError::NotUnderstood(refused.to_string()),
+    })
+}
+
+/// A table that is under its header, and where that header is.
+fn table_of<'a>(
+    text: &str,
+    name: &str,
+    item: &'a Item,
+) -> Result<(&'a toml_edit::Table, Range<usize>), ProjectError> {
+    let table = item.as_table().filter(|table| !table.is_dotted());
+    let found = table.and_then(|table| Some((table, table.span()?)));
+    found.ok_or_else(|| {
+        let what = format!("`{name}` is not a table with its header");
+        not_understood(text, item.span(), &what)
+    })
 }
 
 fn not_understood(text: &str, at: Option<Range<usize>>, what: &str) -> ProjectError {
@@ -621,8 +699,8 @@ fn drop_header(out: &mut String, header: Range<usize>, name: &str) {
 }
 
 /// Always written the same way, on one line, whatever the names hold.
-fn rule(place: &str, value: &str) -> String {
-    format!("{} = {value}", quoted(place))
+fn rule<T: Values>(place: &str, value: &str) -> String {
+    format!("{} = {value}", T::key(place))
 }
 
 fn quoted(text: &str) -> String {
