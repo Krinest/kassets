@@ -84,7 +84,9 @@ has a script, those that none made are apart, in [`Files`](window.md#the-files).
 models.
 
 - **It is a model when its text calls `ka.model`**, outside of comments and strings, unless it gives back a table
-  that it made itself: `return { … }`, or `return M` with `local M = { … }`.
+  or a function that it made itself: `return { … }`, or `return M` with `local M = { … }`; `return function(…) … end`,
+  or `return make` with `local function make(…)` or `local make = function(…)`. A name that is given something else
+  too, wherever it is in the script, does not count.
 - **It is one too when it ends with a call to what another script gives**, and that one calls `ka.model`, or asks for
   one that does: see [a model given through a module](#a-model-given-through-a-module).
 - Other `.luau` files are helpers: they are used by scripts, and are not listed. `ka validate` names them.
@@ -130,6 +132,8 @@ return common.model(function()
 end)
 ```
 
+- A module may give the one function that makes its models: it is a helper too, and `return require("./kit")("crate")`
+  is a model.
 - The call may be `require("./common").model(…)`, and its function or what it gave may be kept in a name first:
   `local stool = common.model(…)`, then `return stool`.
 - A call to the `:make` of a model gives a part: a script that ends so is a helper.
