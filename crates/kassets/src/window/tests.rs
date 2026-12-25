@@ -87,6 +87,15 @@ impl Screen {
         self.card.borrow().clone().expect("a card is there")
     }
 
+    /// The device ends, as with a driver that starts again. It stays there until another one is
+    /// [plugged](Self::plug_a_card).
+    pub fn lose_the_card(&self) {
+        let lost = self.card();
+        lost.device.destroy();
+        let _ = lost.device.poll(wgpu::PollType::Poll);
+        assert!(lost.lost.load(Ordering::Relaxed), "the device is not lost");
+    }
+
     /// What gives the view its device.
     pub fn current(&self) -> Current {
         let screen = self.clone();
@@ -402,10 +411,7 @@ fn a_lost_device_is_replaced(cx: &mut TestAppContext) {
     let before = screen.picture();
     screen.shown.take();
 
-    let lost = screen.card();
-    lost.device.destroy();
-    let _ = lost.device.poll(wgpu::PollType::Poll);
-    assert!(lost.lost.load(Ordering::Relaxed), "the device is not lost");
+    screen.lose_the_card();
     redraw(&mut cx);
     assert!(screen.shown.borrow().is_none());
 
