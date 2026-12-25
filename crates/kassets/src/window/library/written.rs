@@ -2,6 +2,7 @@
 //! window only gives what there is to write, which costs nothing.
 
 use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -16,6 +17,7 @@ use kassets_core::variants::Variant;
 
 use super::back::lock;
 use crate::output::message_line;
+use crate::window::trials::Moved;
 
 /// How long the end of the window waits for the last trials: a disk that does not answer does not
 /// hold it.
@@ -86,6 +88,8 @@ struct Given {
     number: u64,
     place: Place,
     changes: Changes,
+    /// It is not asked yet which one stays: the file goes on saying what it was tried on.
+    moved: Option<Moved>,
     /// The user throws the trial away, whatever is in the file.
     is_thrown: bool,
 }
@@ -100,7 +104,15 @@ pub struct Heard {
 
 pub struct Read {
     pub changes: Changes,
+    pub moved: Option<Moved>,
     pub heard: Heard,
+}
+
+/// What was tried on a variant that is not there any more, by the name of its file.
+pub struct Orphan {
+    pub file: String,
+    /// It is on the model now. Otherwise something else is tried there, and it waits.
+    pub is_brought: bool,
 }
 
 pub struct Written {
@@ -121,7 +133,24 @@ impl Disk {
 
     /// What is to be written of a trial, in place of what was given before.
     pub fn give(&self, place: Place, changes: Changes) {
-        self.put(place, changes, false);
+        self.give_on(place, changes, None);
+    }
+
+    /// The same on a variant that another one may have changed.
+    pub fn give_on(&self, place: Place, changes: Changes, moved: Option<Moved>) {
+        let mut held = lock(&self.held);
+        let held = held.entry(place.key()).or_default();
+        held.given = Some(self.gift(place, changes, moved, false));
+    }
+
+    fn gift(&self, place: Place, changes: Changes, moved: Option<Moved>, is_thrown: bool) -> Given {
+        Given {
+            number: self.next.fetch_add(1, Ordering::Relaxed),
+            place,
+            changes,
+            moved,
+            is_thrown,
+        }
     }
 
     /// A trial is thrown away. One that another window has written stays: whether there
@@ -138,20 +167,11 @@ impl Disk {
         };
         if !is_disputed {
             let changes = place.as_kept();
-            self.put(place, changes, true);
+            let mut held = lock(&self.held);
+            let held = held.entry(place.key()).or_default();
+            held.given = Some(self.gift(place, changes, None, true));
         }
         is_disputed
-    }
-
-    fn put(&self, place: Place, changes: Changes, is_thrown: bool) {
-        let mut held = lock(&self.held);
-        let held = held.entry(place.key()).or_default();
-        held.given = Some(Given {
-            number: self.next.fetch_add(1, Ordering::Relaxed),
-            place,
-            changes,
-            is_thrown,
-        });
     }
 
     /// What the file holds is not what the window goes on from.
@@ -169,8 +189,12 @@ impl Disk {
         let written = self.write_one(&key, false);
         let heard = written.map(|written| written.heard).unwrap_or_default();
         let given = lock(&self.held).get(&key).and_then(|it| it.given.clone());
-        if let Some(Given { changes, .. }) = given {
-            return Ok(Read { changes, heard });
+        if let Some(Given { changes, moved, .. }) = given {
+            return Ok(Read {
+                changes,
+                moved,
+                heard,
+            });
         }
         let opened = place.open(&self.trials);
         let mut held = lock(&self.held);
@@ -180,6 +204,7 @@ impl Disk {
         held.file = Some(Arc::new(opened.file));
         Ok(Read {
             changes: opened.changes,
+            moved: opened.has_moved.then_some(Moved(opened.base)),
             heard: Heard {
                 wrong: opened.wrong,
                 set_aside: opened.set_aside.or(heard.set_aside),
@@ -191,6 +216,66 @@ impl Disk {
     pub fn read_other(&self, place: &Place) -> Result<Read, TrialError> {
         lock(&self.held).remove(&place.key());
         self.read(place)
+    }
+
+    /// What was tried on the variants of a model that are not there any more. The first is tried on the
+    /// model from now on, when nothing else is: `own` is what was read of it. The others wait in their
+    /// files, and nothing is lost if this is cut in the middle.
+    pub fn bring_orphans(&self, place: &Place, own: &mut Read) -> Vec<Orphan> {
+        let real = fs::canonicalize(&place.model).unwrap_or_else(|_| place.model.clone());
+        let listed = self.list(&place.folder);
+        let variants = listed.of(&real).iter().filter_map(|it| it.variant.as_ref());
+        let gone = variants.filter(|variant| !variant.is_there);
+        let orphans = gone.filter_map(|variant| self.bring(place, &variant.file, own));
+        orphans.collect()
+    }
+
+    fn bring(&self, place: &Place, file: &str, own: &mut Read) -> Option<Orphan> {
+        let _turn = lock(&self.turn);
+        let opened = self.trials.open_left(&place.folder, &place.model, file);
+        let opened = match opened {
+            Ok(opened) => opened,
+            Err(error) => {
+                say(&place.model, &error);
+                return None;
+            }
+        };
+        if opened.changes.is_empty() {
+            return None;
+        }
+        let key = place.key();
+        let is_free = own.changes.is_empty() && {
+            let mut held = lock(&self.held);
+            let held = held.entry(key.clone()).or_default();
+            let is_free = held.given.is_none();
+            if is_free {
+                held.given = Some(self.gift(place.clone(), opened.changes.clone(), None, false));
+            }
+            is_free
+        };
+        if is_free {
+            own.changes = opened.changes.clone();
+            let written = self.write_one(&key, false);
+            if written.is_none_or(|written| written.result.is_err()) {
+                // It is still in its own file, and what waits is written later.
+                return Some(Orphan {
+                    file: file.to_owned(),
+                    is_brought: true,
+                });
+            }
+        }
+        // It may have been cut just before this, the last time.
+        let is_brought = own.changes == opened.changes;
+        if is_brought {
+            opened.file.give(Changes::default());
+            if let Err(error) = opened.file.write() {
+                say(&place.model, &error);
+            }
+        }
+        Some(Orphan {
+            file: file.to_owned(),
+            is_brought,
+        })
     }
 
     /// Writes all that waits. What cannot be written waits for the next time.
@@ -269,7 +354,9 @@ impl Disk {
                 file
             }
         };
-        if let Some(variant) = &given.place.variant {
+        if let Some(variant) = &given.place.variant
+            && given.moved.is_none()
+        {
             // It may have been kept over since the file was read.
             file.stands_on(variant);
         }
@@ -335,7 +422,6 @@ pub fn say(model: &Path, error: &TrialError) {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::time::Instant;
 
     use kassets_core::changes::{Settings, Target};

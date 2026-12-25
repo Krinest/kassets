@@ -40,7 +40,7 @@ impl Bench {
 
     /// Keeps `Blue`, made of metal, and tries something else on it.
     fn blue(&mut self, file: &Path) -> (Variant, Changes) {
-        self.press("p");
+        self.has_its_panel();
         self.tries(SEAT, 0.5);
         self.keeps("part-keep", "Blue");
         let blue = the_only(file);
@@ -209,7 +209,7 @@ fn nothing_is_kept_over_what_was_not_seen(cx: &mut TestAppContext) {
         bench.rest();
         let home = bench.close();
         bench = Bench::starts(home, file.parent().unwrap(), cx);
-        bench.press("p");
+        bench.has_its_panel();
         bench.wears(Some(&blue));
         assert_eq!(bench.tried(), tried);
         assert_eq!(bench.is_asked_of().as_deref(), Some(CHANGED));
@@ -302,7 +302,7 @@ fn a_variant_removed_while_the_window_was_closed_leaves_its_trial(cx: &mut TestA
     let gone = "is not there any more | What was tried on it is on the model now, not kept.";
     assert!(said.iter().any(|it| it.ends_with(gone)), "{said:?}");
     // Thrown away, it does not come back.
-    bench.press("p");
+    bench.has_its_panel();
     bench.click("part-all");
     bench.rest();
     assert_eq!(files(&bench.home), 0);
@@ -331,7 +331,7 @@ fn a_variant_that_cannot_be_read_is_not_gone(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_branch_that_changes_them_all_is_one_look(cx: &mut TestAppContext) {
     let (mut bench, file) = chair(cx);
-    bench.press("p");
+    bench.has_its_panel();
     let names = ["Blue", "Green", "Red"];
     for name in names {
         bench.wears_as_opened();
@@ -397,6 +397,13 @@ fn the_settings_of_a_script_are_asked_as_the_rest(cx: &mut TestAppContext) {
 }
 
 impl Bench {
+    /// It is there again at the next start when it was not closed.
+    fn has_its_panel(&mut self) {
+        if !self.sees("part-undo") {
+            self.press("p");
+        }
+    }
+
     /// The model as opened, when there is a list to choose it in.
     fn wears_as_opened(&mut self) {
         if self.sees("variant-pill") {

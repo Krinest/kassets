@@ -11,6 +11,7 @@ use gpui_kit::{
     ParentElement, Pixels, Point, SharedString, StatefulInteractiveElement, Styled, Window, div,
 };
 use kassets_core::Folder;
+use kassets_core::changes::Changes;
 use kassets_core::variants::{
     Deleted, Variant, VariantError, Variants, folded, name_of as as_name,
 };
@@ -18,10 +19,11 @@ use kassets_core::variants::{
 use super::Library;
 use super::filing::DONE;
 use super::variants::Done;
+use super::written::{Disk, Place};
 use crate::output::{message_line, shown};
 use crate::window::rows::Row;
 use crate::window::said::sentence;
-use crate::window::trials::TakenOut;
+use crate::window::trials::{Moved, TakenOut};
 use crate::window::variants::Of;
 
 /// The toast of what could not be done.
@@ -61,7 +63,15 @@ enum Written {
     Deleted {
         variant: Arc<Variant>,
         deleted: Arc<Deleted>,
+        /// What was tried on it goes with it.
+        tried: Option<Tried>,
     },
+}
+
+/// A trial that was taken away from the disk.
+struct Tried {
+    changes: Changes,
+    moved: Option<Moved>,
 }
 
 /// What can be taken back.
@@ -81,8 +91,10 @@ enum What {
     Deleted {
         name: String,
         deleted: Arc<Deleted>,
-        /// What was tried on it. None when its model was not looked at: it is on the disk.
+        /// What was tried on it. None when its model was not looked at.
         out: Option<TakenOut>,
+        /// The same, as it was on the disk.
+        tried: Option<Tried>,
         is_tried: bool,
         /// The library was on it.
         was_chosen: bool,
@@ -115,6 +127,7 @@ impl Act {
             Self::Delete => Written::Deleted {
                 deleted: Arc::new(variants.delete(&variant)?),
                 variant,
+                tried: None,
             },
         })
     }
@@ -138,6 +151,29 @@ impl What {
             Self::Deleted { deleted, .. } => return variants.put_back(deleted).map(Some),
         }
         Ok(None)
+    }
+}
+
+impl Tried {
+    /// For the background. None when nothing is tried there.
+    fn take(disk: &Disk, place: Place) -> Option<Self> {
+        let read = disk.read(&place).ok()?;
+        if read.changes == place.as_kept() {
+            return None;
+        }
+        disk.throw(place);
+        Some(Self {
+            changes: read.changes,
+            moved: read.moved,
+        })
+    }
+}
+
+fn place_on(folder: Folder, model: PathBuf, variant: &Arc<Variant>) -> Place {
+    Place {
+        folder,
+        model,
+        variant: Some(variant.clone()),
     }
 }
 
@@ -385,10 +421,19 @@ impl Library {
         self.varying.leaving = is_end.then(|| on.of.clone());
         let round = self.varying.round();
         cx.spawn(async move |library, cx| {
-            let asked = act.clone();
+            let (asked, model) = (act.clone(), on.model.clone());
             let done = cx.background_spawn(async move {
-                let trials = disk.map(|disk| disk.write()).unwrap_or_default();
-                (trials, asked.write(&folder, &file, known))
+                let mut trials = disk.as_ref().map(|disk| disk.write()).unwrap_or_default();
+                let mut done = asked.write(&folder, &file, known);
+                // It would be tried on the model, as when something else takes the variant away.
+                if let Some(disk) = &disk
+                    && let Ok(Written::Deleted { variant, tried, .. }) = &mut done
+                {
+                    let place = place_on(folder, model, variant);
+                    *tried = Tried::take(disk, place);
+                    trials.extend(disk.write());
+                }
+                (trials, done)
             });
             let (trials, done) = done.await;
             // The window may be closed.
@@ -425,7 +470,11 @@ impl Library {
                 let title = format!("{} kept", shown(&copy.name));
                 (title, Some(copy.path()), What::Copied(copy))
             }
-            Written::Deleted { variant, deleted } => {
+            Written::Deleted {
+                variant,
+                deleted,
+                tried,
+            } => {
                 self.varying.has_no_more(&variant);
                 let gone = on.of.variant.as_deref();
                 let is_tried = self.kept.is_tried_on(&on.model, gone);
@@ -444,6 +493,7 @@ impl Library {
                     name: variant.name.clone(),
                     deleted,
                     out,
+                    tried,
                     is_tried,
                     was_chosen,
                 };
@@ -598,11 +648,19 @@ impl Library {
             What::Deleted {
                 name,
                 out,
+                tried,
                 is_tried,
                 was_chosen,
                 ..
             } => {
                 let Some(variant) = back else { return };
+                if let (Some(tried), Some(disk), Some(folder)) =
+                    (tried, self.back.disk(), self.folder().cloned())
+                {
+                    let place = place_on(folder, on.model.clone(), &variant);
+                    disk.give_on(place, tried.changes, tried.moved);
+                    self.write_trials_soon(cx);
+                }
                 self.varying.now_has(&variant);
                 self.kept
                     .mark(&on.model, on.of.variant.as_deref(), is_tried);

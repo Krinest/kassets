@@ -28,7 +28,7 @@ use crate::window::pictures;
 use crate::window::rows::Row;
 use crate::window::said::sentence;
 use crate::window::tabs::{Id, LIBRARY};
-use crate::window::trials::Changed;
+use crate::window::trials::{Changed, Moved};
 use crate::window::variants::{self, Of};
 
 /// Changes that come closer than this are written together.
@@ -314,6 +314,7 @@ impl Library {
         };
         known.is_coming = false;
         self.came(file, model, came, cx);
+        self.say_gone(cx);
         self.answered_before(cx);
     }
 
@@ -327,7 +328,11 @@ impl Library {
     ) {
         let name = called(place);
         match read {
-            Ok(Read { changes, heard }) => {
+            Ok(Read {
+                changes,
+                moved,
+                heard,
+            }) => {
                 self.say_heard(&name, place, &heard, cx);
                 let trials = &self.view.read(cx).trials;
                 let is_used = trials.is_used(of);
@@ -336,7 +341,7 @@ impl Library {
                 let before = known.and_then(|known| known.before.get(of).cloned());
                 let before = before.unwrap_or_else(|| place.as_kept());
                 if !is_used {
-                    self.put_trial(of, &place.model, changes, cx);
+                    self.put_trial(of, &place.model, (changes, moved), cx);
                 } else if changes != now && changes != before {
                     // Something was done here since, from what is not on the disk any more.
                     if let Some(disk) = self.back.disk() {
@@ -362,9 +367,15 @@ impl Library {
     }
 
     /// What is tried on a model or on a variant is this.
-    fn put_trial(&mut self, of: &Of, model: &Path, changes: Changes, cx: &mut Context<Self>) {
+    fn put_trial(
+        &mut self,
+        of: &Of,
+        model: &Path,
+        (changes, moved): (Changes, Option<Moved>),
+        cx: &mut Context<Self>,
+    ) {
         let is_unkept = self.view.update(cx, |view, cx| {
-            view.trials.put(of, changes);
+            view.trials.put(of, changes, moved);
             cx.notify();
             view.trials.is_unkept(of)
         });
@@ -380,11 +391,8 @@ impl Library {
         }
         for tried in listed.models {
             match &tried.variant {
-                Some(variant) if !variant.is_there => {
-                    let what = "something is still tried on a variant that is not there any more";
-                    let model = tried.path.to_string_lossy();
-                    message_line("warning", Some(&model), None, what);
-                }
+                // It is one of the model once that is looked at.
+                Some(variant) if !variant.is_there => self.kept.mark(&tried.path, None, true),
                 variant => {
                     let variant = variant.as_ref().map(|it| it.file.as_str());
                     self.kept.mark(&tried.path, variant, true);
@@ -445,7 +453,7 @@ impl Library {
                     model: known.row.place.path.clone(),
                     variant: changed.variant,
                 };
-                disk.give(place, changed.changes);
+                disk.give_on(place, changed.changes, changed.moved);
             }
         }
     }
@@ -623,7 +631,9 @@ impl Library {
                     None => Of::opened(&file),
                 };
                 match read {
-                    Ok(read) => library.put_trial(&of, &place.model, read.changes, cx),
+                    Ok(read) => {
+                        library.put_trial(&of, &place.model, (read.changes, read.moved), cx);
+                    }
                     Err(error) => {
                         library.say_refused(&called(&place), &place.model, &error, cx);
                     }
@@ -850,7 +860,7 @@ impl Library {
         let Some(place) = self.place_of(&model, &worn, cx) else {
             return;
         };
-        self.put_trial(&worn, &model, place.as_kept(), cx);
+        self.put_trial(&worn, &model, (place.as_kept(), None), cx);
         if let Some(disk) = self.back.disk() {
             // The one of another window stays with the model.
             let is_other = disk.throw(place.clone());
