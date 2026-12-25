@@ -23,12 +23,14 @@ pub(super) fn records(mesh: &Mesh, materials: usize) -> Result<Vec<Record>, Writ
     let mut known: HashMap<[u32; 3], i32> = HashMap::new();
     let mut polygons: Vec<i32> = Vec::new();
     let mut normals: Vec<f64> = Vec::new();
-    let sets = mesh.surfaces.iter().map(|surface| surface.uv_sets.len());
+    // One without a triangle shows nothing: it is left out, as in a GLB.
+    let surfaces = mesh.surfaces.iter().filter(|s| !s.triangles.is_empty());
+    let sets = surfaces.clone().map(|surface| surface.uv_sets.len());
     let mut uv_sets: Vec<Vec<f64>> = vec![Vec::new(); sets.max().unwrap_or(0)];
     // Where a corner has its normal and its places on the picture.
     let mut vertices: Vec<i32> = Vec::new();
     let mut before = 0;
-    for surface in &mesh.surfaces {
+    for surface in surfaces {
         check(surface, materials)?;
         for triangle in &surface.triangles {
             for (side, &index) in triangle.iter().enumerate() {
