@@ -186,7 +186,9 @@ impl Library {
     pub(super) fn compare_with(&mut self, who: &Who, cx: &mut Context<Self>) {
         self.guests.turn += 1;
         let asked = who.clone();
-        let then = move |library: &mut Self, read: Result<Variant, _>, cx: &mut Context<Self>| {
+        let then = move |library: &mut Self,
+                         read: Result<Variant, VariantError>,
+                         cx: &mut Context<Self>| {
             match read {
                 Ok(variant) => library.compare_as(&asked, Some(variant), cx),
                 Err(error) => {
@@ -256,10 +258,11 @@ impl Library {
         let Some(asked) = &self.guests.asked else {
             return;
         };
-        let then = |library: &mut Self, read: Result<Variant, _>, cx: &mut Context<Self>| {
-            // One that went, or that is not understood any more, stays as it was.
-            library.guest_kept_again(read.ok(), cx);
-        };
+        let then =
+            |library: &mut Self, read: Result<Variant, VariantError>, cx: &mut Context<Self>| {
+                // One that went, or that is not understood any more, stays as it was.
+                library.guest_kept_again(read.ok(), cx);
+            };
         if !self.read_variant(&asked.who.of, then, cx) {
             self.guest_kept_again(None, cx);
         }
