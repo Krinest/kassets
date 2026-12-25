@@ -11,9 +11,10 @@ use std::sync::Arc;
 
 use gpui_design_system::color::mix;
 use gpui_design_system::motion::{HOVER, PANEL};
+use gpui_design_system::popover::Toggle;
 use gpui_design_system::{
-    Align, CutText, Icon, Menu, PointedList, PointedRow, Pointing, Toast, Toggle, Type, changed,
-    enter, fade, icon, look, palette, pressable, toast,
+    Align, CutText, Icon, Menu, PointedList, PointedRow, Pointing, Toast, Type, changed, enter,
+    fade, icon, look, palette, pressable, toast,
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, ElementId, Entity, InteractiveElement, IntoElement,
