@@ -374,7 +374,9 @@ fn a_picture_that_did_not_change_is_neither_decoded_nor_sent_again() {
 
     let mut before = make(1.0);
     let first = own(&before.0);
-    let (sent, there) = (common.sent().count, common.sent().there());
+    // Each lock on its own: it is held to the end of what it is asked in.
+    let sent = common.sent().count;
+    let there = common.sent().there();
     // The usual ones, and its own.
     assert_eq!((sent, there), (4, 4));
     for step in 1..=100 {
@@ -399,7 +401,7 @@ fn a_picture_that_did_not_change_is_neither_decoded_nor_sent_again() {
     // Nothing is left of those that nobody has.
     drop((before, now));
     drop(make(151.0));
-    assert!(common.sent().there() <= 3, "{}", common.sent().there());
+    assert_eq!(common.sent().there(), 0);
 }
 
 /// Where the time goes from a value to its model, of the chair of the project.

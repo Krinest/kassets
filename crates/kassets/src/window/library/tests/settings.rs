@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 
 use gpui_kit::{Modifiers, MouseButton};
-use kassets_core::changes::{Choices, Given, LayerChange, Mask, Said, Setting, Target, Tint};
+use kassets_core::changes::{
+    self, Choices, Given, LayerChange, Mask, Setting, Share, Target, Tint,
+};
 use kassets_core::solids::Detail;
 
 use super::scripts::{trusted, workshop};
@@ -421,7 +423,7 @@ fn masks_are_not_made_while_a_setting_moves(cx: &mut TestAppContext) {
         library.view.update(cx, |view, cx| {
             let targets = vec![Target::Object("stool/top".to_owned())];
             let layer = view.trials.add_layer(&targets, &[]).unwrap();
-            let tint = Setting::Tint(Said::To(Tint([200, 30, 30])));
+            let tint = Setting::Tint(changes::Said::To(Tint([200, 30, 30])));
             for change in [
                 LayerChange::Setting(tint),
                 LayerChange::Strength(Share::new(1.0).unwrap()),
