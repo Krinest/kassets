@@ -168,7 +168,7 @@ fn an_export_whose_script_is_not_there_is_a_file(cx: &mut TestAppContext) {
     bench.changed(&told(&[&file]));
     bench.settle();
     assert_eq!(bench.names(), ["stool", "zinc"]);
-    bench.press("down");
+    bench.click(&model(&folder.join("zinc.luau")));
     bench.wait_for_width(2.0);
 
     fs::remove_file(&script).unwrap();
