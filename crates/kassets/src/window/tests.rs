@@ -1096,7 +1096,7 @@ fn the_views_are_in_a_menu_when_there_is_no_room(cx: &mut TestAppContext) {
     assert_eq!(named(&cx), Some(View::Back));
     // The numbers go to the next line, and the buttons have their place.
     click("eye-level", &mut cx);
-    for id in ["eye-height-text", "eye-field-text", "pixels", "sizes"] {
+    for id in ["eye-height-text", "eye-field-text", "pixels", "reference"] {
         let bounds = find(id, &mut cx).expect(id);
         assert!(bounds.right() <= px(330.0), "{id}: {bounds:?}");
     }
