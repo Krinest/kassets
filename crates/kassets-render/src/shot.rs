@@ -4,7 +4,7 @@
 use kassets_core::eyes::{self, EyeLevel, Sight};
 use kassets_core::model::Bounds;
 
-use crate::{Camera, Light, View};
+use crate::{Camera, Company, Light, View};
 
 /// The side of a picture when none is asked for.
 pub const SIDE: u32 = 1024;
@@ -30,6 +30,15 @@ impl Viewpoint {
                 Camera::at_eye_level(bounds, yaw, eyes.height, eyes.distance, eyes.field_of_view)
             }
             Self::Exact(camera) => camera,
+        }
+    }
+
+    /// The same when another model is there: a side is framed for the two. The eyes of someone look at
+    /// the first one, wherever they are.
+    pub fn camera_with(&self, bounds: &Bounds, company: &Company, aspect: f32) -> Camera {
+        match *self {
+            Self::Side(view) => Camera::named(view, &company.both(bounds), company.part_of(aspect)),
+            Self::EyeLevel(..) | Self::Exact(_) => self.camera(bounds, aspect),
         }
     }
 
