@@ -394,8 +394,7 @@ fn another_model_chosen_stops_the_run(cx: &mut TestAppContext) {
     assert_eq!(bench.shown().as_deref(), Some("a"));
     // The one before does not go on for all the time it has: the next script has its turn.
     bench.press("down");
-    let scripts = bench.read(|library| library.loader.scripts().clone());
-    scripts.stop();
+    bench.read(|library| library.loader.stop());
     bench.wait("the end", |bench| bench.told().is_some());
     let least = Duration::from_secs(5);
     assert!(start.elapsed() < least, "{:?}", start.elapsed());

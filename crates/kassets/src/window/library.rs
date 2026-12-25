@@ -384,7 +384,7 @@ impl Library {
         let (say, news) = async_channel::unbounded();
         self.give_trials(cx);
         self.set_down(cx);
-        self.loader.scripts().stop();
+        self.loader.stop();
         let (from, back) = (path.clone(), self.back.reader());
         let disk = self.back.disk();
         let reading = async move {
