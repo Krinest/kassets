@@ -3,11 +3,11 @@
 This is a design. Of it, the [functions](#the-functions), which [give a model](#in-the-code), the
 [writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes) and [the list of the trusted
 projects](#the-list-of-the-trusted-projects) are built. So are [the settings in a variant and in a
-trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka inspect`, `render`,
-`validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window shows such
-a model](window.md#a-model-made-by-a-script), as its script is written, and [its
-text](window.md#the-script-beside-its-model), which is only read: its settings are not there yet. The rest of the
-window is in [its mockup](mockups/scripts/README.md), which runs the scripts of this page.
+trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka api`, `inspect`,
+`render`, `validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window
+shows such a model](window.md#a-model-made-by-a-script), changes [its settings](window.md#its-settings) and shows
+[its text](window.md#the-script-beside-its-model), which is only read. The rest of the window is in
+[its mockup](mockups/scripts/README.md), which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
 is what it gives. A GLB or an FBX is what it exports: a consequence, linked to it, never the subject. A
@@ -226,7 +226,7 @@ two. What is done is done in the order it is written.
   the last point is not looked at.
 - **Faces are smooth under 40 degrees**, and sharp above, weighted by their area. What a radius made round
   is always smooth, as is what is `turned` without `sides`. The outside is found by the volume: nobody
-  thinks of the way a ring turns.
+  thinks of the way a ring turns. A skin that is left open [keeps its own](#the-outside-of-an-open-skin).
 - **The picture is in metres on every shape**, so `pattern = 0.128` is 12.8 cm on the seat and on the
   armrest. After `:warp`, it is laid again on the shape as it became.
 - **A number that makes nothing is an error**, and is never replaced by another one: a radius larger than
@@ -262,6 +262,24 @@ In Rust, `kassets_core::solids`. Every one of them is a skin over rings.
 | Size | A side is 0.01 mm at least, a number 1,000 km at most. Points of a ring under 0.002 mm apart are one |
 | Budget | 2,000,000 triangles and 1 GiB for what a run makes, taken before each shape is made. A shape that is thrown away does not give them back |
 
+#### The outside of an open skin
+
+**A closed shape holds a volume, whose sign says which side is out**, before `:warp` as after it. An open one
+holds none: it is closed flat, from the middle of each hole to its rim, for that sign to be read.
+
+- **That is right when it is made**, as long as the skin does not cross the flat piece that closes it. So it is for
+  rings that are flat, as those of `ka.ring`, when the skin stays on one side of its hole. When the rim itself is
+  bent more than the skin rises over it, nothing in its points says which side was meant: make it flat, then
+  `:warp` it, or leave it closed.
+- **`:warp` keeps that side.** A function that bends, stretches or turns leaves it out, however far it goes. One
+  that mirrors turns the triangles, and the outside stays out. Bent then mirrored is also seen.
+- **The function tells, not the points**: a dome bent into a bowl has the points of the dome in a mirror. So for an
+  open skin it is asked for up to 8 points more, beside the skin, after all the others. One that fails there is asked
+  on the other side, and it is never an error. `math.random` in such a function is called as many times more.
+- **When these places do not agree**, or none of them tells, the sign of the volume is read again: the function
+  mirrors one half only, flattens the skin onto a sheet, or knows no point beside it. Then the side may be the wrong
+  one. A skin flattened to no thickness is refused.
+
 **How the picture lies.** Where the skin goes along, the picture goes round it, up along the rings. Where it
 closes in by more than 50 degrees, and on the ends, it is laid flat, its right as near as it can be to +X. It
 is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its material is stretched a
@@ -276,7 +294,9 @@ too, even when the script fails: scripts, textures, and those that were not foun
 to know that the model is no longer the right one.
 
 - **One table says every function** (`api.rs`): what it takes, its options, their units and limits, and a
-  sentence for each. The check comes from it, and `ka api` will.
+  sentence for each, with the mistakes that are easily made and a script that uses it. The check comes from it,
+  and so does all that `ka api` says. A test compares it with what the interpreter gives to a script, both
+  ways. Others run every script and every mistake it shows.
 - A part that is there twice is two parts that share their shapes. One that is mirrored holds mirrored shapes
   and is not itself mirrored: many tools turn such an object inside out.
 - A part has one surface for each material, in the order they are first met.
@@ -315,7 +335,8 @@ Ten settings:
 
 The figures are those of the tests, but for the width of 0.806 m, which is of the reader of the mockup: that one
 cuts round things a little otherwise. The tests also run the three scripts of this page with each setting at its
-lowest and at its highest. Those scripts were checked by the `luau-analyze` of Luau 0.751, in strict mode.
+lowest and at its highest. The CI checks those scripts, and those that `ka api` shows, against [its
+types](#in-an-editor), in strict mode.
 
 ## Closed in
 
@@ -519,7 +540,8 @@ beside its model](window.md#the-script-beside-its-model), to be read. In short, 
 - **`Parts | Script`, at the top of the panel** (`Ctrl E`). The same model, the same view; a dot on the side
   that has something not saved or not kept.
 - **Parts**: the settings above, the parts under them. The panel is 300 px, so it is either the settings or
-  the part that is chosen: the other one folds to its title.
+  the part that is chosen: the other one folds to its title. This is [there](window.md#its-settings); the rest
+  of this list is not yet.
 - **Script**: the panel widens to 42 % of the window, 600 px at most, and the model stays beside. One tab for
   each script it uses.
 - **What is typed is run at once.** On an error, the last good model stays, with a line over it that says so;
@@ -528,7 +550,8 @@ beside its model](window.md#the-script-beside-its-model), to be read. In short, 
   shape.
 - **Saved by a button** or `Ctrl S`, with its `Undo`. What another editor saves is seen at once. When the
   text of the window is not saved either, it asks: `Take it`, or `Keep mine`.
-- **`Export`** is in the line over the picture, with the number of those that are out of date.
+- **`Export`** is in the line over the picture, with the number of those that are out of date. It is built: see
+  [`window.md`](window.md#exporting-a-script).
 
 ## The command line
 
@@ -543,11 +566,11 @@ beside its model](window.md#the-script-beside-its-model), to be read. In short, 
 | `ka export --all [--check \| --trust]` | Writes again those that are out of date. `--check` only says them, with the code 1 |
 | `ka trust [<folder>] [--remove]` | [See above](#when-it-runs) |
 
-`ka api` comes from one table in the code. The functions, their check, the text, the JSON and the types are
-made from it, so none can say something else.
+`ka api` comes from [one table in the code](#in-the-code). The functions, their check, the text, the JSON and the
+types are made from it, so none can say something else.
 
-`inspect`, `render`, `validate`, `export` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole. `inspect`
-does not say the exports yet.
+`api`, `inspect`, `render`, `validate`, `export` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole.
+`inspect` does not say the exports yet.
 
 **From nothing to a chair**, for an agent who never saw Kassets:
 
@@ -569,9 +592,49 @@ error: chair.luau:78: there is no setting "widht": "width"?
 Under `--json` it has `line` and `file`. The code is 1, as for a file that cannot be shown. A value of `--set` that
 the script does not take is a wrong command: the code is 2.
 
-**In an editor**, `ka api --luau` gives the types of `ka` for the tools that read Luau, and `--!strict` then
-finds the errors before a run. The format of such a file for a given editor is not verified. The crate that
-builds Luau for `mlua` (`luau0-src` 0.24.1) does not hold its type checker: Kassets itself checks when it runs.
+### In an editor
+
+`ka api --luau` writes the types of `ka` for the tools that read Luau. They then find errors before a run, and
+complete the names:
+
+```
+ka api --luau >ka.d.luau
+luau-lsp analyze --platform=standard --definitions=ka.d.luau chair.luau
+```
+
+[`luau-lsp`](https://github.com/JohnnyMorganz/luau-lsp) works in several editors. There, the file goes in
+the setting `luau-lsp.types.definitionFiles`, and `luau-lsp.platform.type` is `standard`. The file is written
+again after an update of Kassets. A script needs none of it, and Kassets reads neither.
+
+What a value may be has a name, for the functions one writes: `Shape`, `Part`, `Thing` (one or the other),
+`Material`, `Setting`, `Model`, `Colour`, `Path`, `Point`, `Way`, `Ring`, `Axis`, `Detail`, `Settings` (what
+`make` is given) and `Values` (what `:make` is given).
+
+| `--!strict` finds | Only a run finds |
+|---|---|
+| A function, an option or a picture that does not exist: `ka.bxo`, `{ rond = 0.1 }` | A number out of its limits, a radius that has no room |
+| What is missing: `ka.box(1, 1)`, a setting without `min` | A point with too few numbers: a list of Luau has no length |
+| A value of another kind, a word that is not one of the list: `:turn("up", 90)` | A colour that is not one, a file that is not there |
+| A function of a part on a shape, `.move` for `:move` | `print`, `os` and what else Luau has and [a script has not](closed-scripts.md#the-doors) |
+| What is no list where one is asked for | Something else than a shape or a part in the list of `ka.part` |
+| `make` or the function of `:warp` that gives back something else | **`s.widht`**, unless the settings are given a type |
+
+**The names of the settings are texts given to a function, and no type can be made from them** that both checkers
+of Luau read. So `s` may hold anything, until one says what it holds:
+
+```lua
+make = function(s: { width: number, arms: boolean })
+```
+
+`s.widht` is then found, and `s.arms * 2` too. Nothing says that this type and the settings are the same: a run
+does. Two more things to know: a list that is filled with shapes and with parts is written
+`local things: { Thing } = {}`, and options are written where they are given: the new checker refuses those that
+were kept in a variable, right or not.
+
+**The CI checks with `luau-lsp`, and not with the `luau-analyze` of Luau**: that one takes no file of
+definitions in 0.748, the version that Kassets is built with. `tools/luau-lsp.sh` takes version 1.71.0,
+which holds Luau 0.750, by its number and its SHA-256. The scripts are checked by both of its checkers of types,
+the old one and the new one, as an editor may use either.
 
 ## Export
 
@@ -584,7 +647,8 @@ best, so it does not wait for the rest.
 **The writing of a GLB is there**: `kassets_core::glb::write` takes any model, says what the file does not hold
 as the model does, and does not replace a file that Kassets did not write. `kassets_core::export::as_seen` puts
 the changes of a variant or a trial on the model before: see [below](#a-model-with-its-changes). So is
-[the command](cli.md#export), with the pictures inside the file. What is missing is the button, and FBX.
+[the command](cli.md#export), and [the button of the window](window.md#exporting-a-script), with the pictures
+inside the file. What is missing is FBX.
 
 | | GLB | FBX |
 |---|---|---|
@@ -595,7 +659,8 @@ the changes of a variant or a trial on the model before: see [below](#a-model-wi
 | Layers | Not at first, and it is said before the export | The same |
 
 An export is made from what is saved and kept. When something is not, the button says `Save and export` or
-`Keep and export`: a file whose script exists nowhere could never be made again.
+`Keep and export`: a file whose script exists nowhere could never be made again. The first comes with the text of
+the script in the window.
 
 ### A model with its changes
 
@@ -665,11 +730,17 @@ making of the shapes: in the tests of the CI, which are little optimised, the se
 triangles, made then warped), and the star 4 ms. The whole chair takes 80 ms there: 32 in its two scripts, and
 48 in the shapes, with the functions that `:warp` calls.
 
+**Most of the time is after the shapes.** One width of the chair, in the same tests: 580 ms until the model can be
+sent to the card, of which 39 in the scripts, 55 in the shapes, and 490 to prepare the model, textures included.
+In `Light`: 330 ms, of which 16, 12 and 300. From the move of the hand to the picture there are 2.3 s, as the CI draws
+with its processor: 1.8 of them are for the sending and the drawing. A memory of shapes would then save little, and
+what is prepared again without having changed is the first thing to look at.
+
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,
    never a frozen window.
-2. **What is known to change is not computed during the gesture**: the light in the hollows and the masks of
-   the layers wait for the hand to rest.
+2. **What is known to change is not computed during the gesture**: the small pictures wait for the hand to rest.
+   The light in the hollows and the masks of the layers do not yet: they will.
 3. **Then a memory of shapes, if it is needed.** The same function with the same numbers gives the same
    shape: a wheel does not change when the back leans. `:warp` is left out, as its function cannot be
    compared. To be decided on figures, not before.

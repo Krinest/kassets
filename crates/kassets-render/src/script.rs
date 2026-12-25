@@ -11,13 +11,16 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use kassets_core::changes::{Changes, Choices, Known, Places};
 use kassets_core::folder::FolderError;
 use kassets_core::project::root_of;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
 use kassets_core::trust::{Answer, Question, Runnable, Trust, TrustError};
 use kassets_core::{Folder, Limits, ReadError, Reading, Sources, read_with_sources};
-use kassets_script::{Asked, Files, Made, ScriptError, ScriptErrorKind, Stop};
+use kassets_script::{
+    Asked, Chosen, Files, Made, ScriptError, ScriptErrorKind, Sleeping, Stop, Took, Unmet,
+};
 
 /// How often it is asked whether a model is still wanted.
 const STEP: Duration = Duration::from_millis(10);
@@ -50,7 +53,7 @@ struct Turns {
 pub(crate) enum Who {
     /// The user looks at its model.
     Looked,
-    /// A small picture, which can wait.
+    /// A small picture or a file to write, which can wait.
     Small,
 }
 
@@ -131,11 +134,61 @@ impl fmt::Display for Unread {
 
 impl std::error::Error for Unread {}
 
+/// What a script is run with. Nothing for a file, nor for a script as it is written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct With {
+    /// What a variant or a trial says of its settings.
+    pub kept: Choices,
+    pub detail: Detail,
+}
+
+impl Default for With {
+    fn default() -> Self {
+        Self {
+            kept: Choices::default(),
+            detail: Detail::Fine,
+        }
+    }
+}
+
+/// What a script says beside its model. Empty for a file.
+#[derive(Clone, Debug, Default)]
+pub struct Scripted {
+    pub with: With,
+    /// All its settings, in its order.
+    pub settings: Vec<Chosen>,
+    /// What was kept of them, and that it does not take as it is.
+    pub unmet: Vec<Unmet>,
+    pub took: Took,
+}
+
 /// How a model is read.
 #[derive(Clone, Copy)]
-pub(crate) struct How {
+pub(crate) struct How<'a> {
     pub who: Who,
-    pub detail: Detail,
+    pub with: &'a With,
+}
+
+/// A model that was read.
+#[derive(Debug)]
+pub(crate) struct Given {
+    pub reading: Reading,
+    /// Its textures are read from it: that of the project for a script, which may be above the
+    /// opened one.
+    pub textures: Folder,
+    pub script: Scripted,
+}
+
+/// A model that was made to be written in a file.
+#[derive(Debug)]
+pub struct ToWrite {
+    pub made: Made,
+    /// What it was made from.
+    pub files: Files,
+    /// The real path of the script.
+    pub script: PathBuf,
+    /// The root of its project: what it was read from.
+    pub folder: Folder,
 }
 
 /// The turn of a script, which ends when it is dropped.
@@ -185,31 +238,95 @@ impl Scripts {
         }
     }
 
-    /// Reads a model, from a file or from a script, in the size it says. With it comes the folder
-    /// its textures are read from: that of the project for a script, which may be above the opened
-    /// one. None when `go_on` said no on the way, or when a small picture has to wait.
+    /// Reads a model, from a file or from a script, in the size it says. None when `go_on` said no
+    /// on the way, or when a small picture has to wait.
     pub(crate) fn read(
         &self,
         folder: &Folder,
         path: &Path,
         limits: &Limits,
-        how: How,
+        how: How<'_>,
         sources: &mut Sources,
         go_on: &dyn Fn() -> bool,
-    ) -> Option<Result<(Reading, Folder), Unread>> {
+    ) -> Option<Result<Given, Unread>> {
         if !is_script(path) {
             let reading = read_with_sources(folder, path, limits, sources);
-            let reading = reading.map(|reading| (reading, folder.clone()));
-            return Some(reading.map_err(Unread::File));
+            let given = reading.map(|reading| Given {
+                reading,
+                textures: folder.clone(),
+                script: Scripted::default(),
+            });
+            return Some(given.map_err(Unread::File));
         }
         let script = match self.runnable(folder, path) {
             Ok(script) => script,
             Err(error) => return Some(Err(error)),
         };
-        let (made, files) = self.run(&script, how, go_on)?;
+        let asked = Asked {
+            kept: how.with.kept.clone(),
+            detail: how.with.detail,
+            ..Asked::default()
+        };
+        let (made, files) = self.run(&script, how.who, &asked, go_on)?;
         *sources = sources_of(files, script.path());
-        let reading = made.map(|made| (made.reading, script.folder().clone()));
-        Some(reading.map_err(Unread::Script))
+        let given = made.map(|made| Given {
+            reading: made.reading,
+            textures: script.folder().clone(),
+            script: Scripted {
+                with: how.with.clone(),
+                settings: made.settings,
+                unmet: made.unmet,
+                took: made.took,
+            },
+        });
+        Some(given.map_err(Unread::Script))
+    }
+
+    /// What a script is known to give, for the changes whose part is not in what is shown: see
+    /// [`Sleeping::known_for`]. None when a model that is looked at goes first, which it always
+    /// does, or when the script is not run. What was learnt on the way is not lost.
+    pub fn known_for(
+        &self,
+        folder: &Folder,
+        path: &Path,
+        sleeping: &mut Sleeping,
+        shown: &Places,
+        all: &[Changes],
+    ) -> Option<Known> {
+        let script = self.runnable(folder, path).ok()?;
+        let stop = Stop::default();
+        let _turn = self.0.turn(Who::Small, &stop, &|| true)?;
+        let known = sleeping.known_for(&script, shown, all, &self.0.limits, &stop);
+        (!stop.is_asked()).then_some(known)
+    }
+
+    /// Makes the model of a script to write it in a file. It waits for the models that are looked at,
+    /// and begins again when one of them comes meanwhile. None once `go_on` says no.
+    pub fn make(
+        &self,
+        folder: &Folder,
+        path: &Path,
+        asked: &Asked,
+        go_on: &dyn Fn() -> bool,
+    ) -> Option<Result<ToWrite, Unread>> {
+        while go_on() {
+            // Asked each time: a script that waited may not be trusted any more.
+            let script = match self.runnable(folder, path) {
+                Ok(script) => script,
+                Err(error) => return Some(Err(error)),
+            };
+            let Some((made, files)) = self.run(&script, Who::Small, asked, go_on) else {
+                continue;
+            };
+            let to_write = made.map(|made| ToWrite {
+                made,
+                files,
+                script: script.path().to_owned(),
+                folder: script.folder().clone(),
+            });
+            return Some(to_write.map_err(Unread::Script));
+        }
+        None
     }
 
     fn runnable(&self, folder: &Folder, path: &Path) -> Result<Runnable, Unread> {
@@ -233,22 +350,19 @@ impl Scripts {
     fn run(
         &self,
         script: &Runnable,
-        how: How,
+        who: Who,
+        asked: &Asked,
         go_on: &dyn Fn() -> bool,
     ) -> Option<(Result<Made, ScriptError>, Files)> {
         let stop = Stop::default();
-        let turn = self.0.turn(how.who, &stop, go_on)?;
-        let asked = Asked {
-            detail: how.detail,
-            ..Asked::default()
-        };
+        let turn = self.0.turn(who, &stop, go_on)?;
         let limits = &self.0.limits;
         thread::scope(|scope| {
             let (sender, answer) = mpsc::channel();
             let theirs = stop.clone();
             let work = move || {
                 let mut files = Files::default();
-                let made = kassets_script::model(script, &asked, limits, &theirs, &mut files);
+                let made = kassets_script::model(script, asked, limits, &theirs, &mut files);
                 // Before it is told: `go_on` may hold whoever hears it, for a model that waits for
                 // this turn.
                 drop(turn);
@@ -273,7 +387,7 @@ impl Scripts {
                             .as_ref()
                             .is_err_and(|error| error.kind == ScriptErrorKind::Stopped);
                         // Only one that is looked at is stopped by the user.
-                        let has_to_wait = how.who == Who::Small && is_stopped;
+                        let has_to_wait = who == Who::Small && is_stopped;
                         return (is_wanted && !has_to_wait).then_some((made, files));
                     }
                     Err(RecvTimeoutError::Timeout) => {

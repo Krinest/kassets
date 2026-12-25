@@ -8,10 +8,10 @@ use kassets_core::changes::{Changes, Looks, Places};
 use kassets_core::solids::Detail;
 use kassets_core::{Folder, Limits, Sources};
 
-use crate::script::{How, Who};
+use crate::script::{Given, How, Who};
 use crate::{
     COLOR_FORMAT, Camera, Error, Picture, Prepared, Renderer, Request, Scene, Scripts, View,
-    Wardrobe,
+    Wardrobe, With,
 };
 
 /// The size of a portrait.
@@ -31,24 +31,33 @@ pub struct Portrait<'a> {
 }
 
 impl Portrait<'_> {
-    /// Of a model that is not read yet.
+    /// Of a model that is not read yet, or not with the settings of these changes. None when another
+    /// script goes first: it can be asked again a little later.
     pub fn read(
         &self,
         path: &Path,
         changes: &Changes,
         scripts: &Scripts,
-    ) -> Result<Picture, String> {
+    ) -> Option<Result<Picture, String>> {
+        let with = With {
+            kept: changes.choices().clone(),
+            detail: Detail::Light,
+        };
         let how = How {
             who: Who::Small,
-            detail: Detail::Light,
+            with: &with,
         };
         let (limits, mut sources) = (&self.limits, Sources::default());
         let read = scripts.read(self.folder, path, limits, how, &mut sources, &|| true);
-        let read = read.ok_or("another script has to run first")?;
-        let (reading, textures) = read.map_err(|error| error.to_string())?;
+        let Given {
+            reading, textures, ..
+        } = match read? {
+            Ok(given) => given,
+            Err(error) => return Some(Err(error.to_string())),
+        };
         let model = reading.model;
         let prepared = Prepared::small(&textures, &model, limits, LONGEST);
-        self.draw(&prepared, &Places::of(&model).looks(changes))
+        Some(self.draw(&prepared, &Places::of(&model).looks(changes)))
     }
 
     /// Of a model that was read, from its own looks.

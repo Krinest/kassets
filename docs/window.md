@@ -139,6 +139,7 @@ is there in the library and in the tab of a model.
 | Look at [a variant](#keeping-it-as-a-variant), or wear it | The list at the left of the category | |
 | Change the category | The list at the right: one that is there, or a new name | C opens it, then ↑ ↓, Enter, Escape |
 | Favourite | The star | F |
+| [Export](#exporting-a-script) a script | `Export`, at the end | Tab, then Enter |
 | Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
 What is chosen changes together, in one step to undo. Models of several categories say how many
@@ -185,6 +186,40 @@ pictures.
 - A script that does not call `ka.model` any more leaves the list once another model is looked at and it is
   saved again, or the folder opened again.
 
+### Its settings
+
+They are over the list of the parts, in the panel (`P`), each with the control that its limits allow:
+
+| In the script | In the panel |
+|---|---|
+| `ka.length`, `ka.angle`, `ka.number` | A slider with a mark at the value of the script, and the number, which can be typed. A field, when the limits are so far apart that the slider would jump over what is wanted |
+| `ka.whole` | A field with `−` and `+` |
+| `ka.switch` | A switch |
+| `ka.choice` | The words side by side when there are few and they are short, else a menu; from nine words on, it is searched |
+
+- **The model follows the hand.** The script runs away from the window, once at a time: while a slider moves,
+  each model that is finished is shown, then the one of the last value. The eyes stay where they are as long as
+  the hand is on the control. They step back at the end, only if the model left the picture.
+- **It is a trial, as a change of a part is**: the tab has its dot, the foot of the panel counts it under
+  `Not kept`, one gesture is one step of the history, and only `Keep` writes it, in a variant. The script is
+  never written. A variant is seen with its own settings, also when it is only pointed at, in the small
+  pictures of the list, and in the question of a tab that is closed.
+- The arrow at the end of a line gives the setting back as written, and so does Delete on that line. `As
+  written`, in the menu of the title, does it for all of them in one step. The title says how many are changed.
+- **A setting that did nothing is grey**, and still works: the height of armrests that are not there. Pointing
+  at a name reads all of it, and the note of the script.
+- **Either the settings or a part.** Choosing a part folds them to their title, and unfolding them lets go of
+  the part. They leave some rows to the parts and scroll in what is left; only the lines in sight are drawn.
+- **`Detail`**, under the others, is for the eye: `Light` makes a coarser model, faster. It is of no trial, has no
+  dot, and is `Fine` again with the next model.
+- What is chosen and what is tried on the parts stay from one shape to the next, by their names. A part that a
+  setting takes away keeps its changes in silence. It is only said to be gone when
+  [the script does not give it any more](scripts.md#a-part-that-sleeps).
+- **At a value that the script refuses**, the last good model stays, with what is wrong over it, and the control
+  keeps the value, to go back from. A model that is opened with such a value is shown as written.
+- What a variant says of a setting and that the script does not take is said over the picture, and stays in its
+  file.
+
 ### The script beside its model
 
 The panel at the right has two sides: `Parts | Script`. Only a model that comes from a script has the switch.
@@ -211,6 +246,38 @@ The panel at the right has two sides: `Parts | Script`. Only a model that comes 
   that is outside of the project is never read.
 - `Open in your editor` asks the desktop (`xdg-open`). What goes wrong is said in a message.
 - While the keyboard is in the text, no key is for the view.
+
+## Exporting a script
+
+`Export` is at the end of the line over the picture, for a script of a project whose scripts run. A file has no
+such button: it is what an export gives. The number beside it is how many of [the exports of this
+script](scripts.md#an-export-and-what-it-was-made-from) are out of date. While that is looked for there is no
+number. It is looked for again when a script, a texture, a variant or a record changes.
+
+The button opens a list, which is all used by the keyboard: Tab goes from one to the next, Enter exports, Escape
+closes.
+
+- **Each export that is there**, with its variant, its detail and when it was made. One that is out of date has its
+  own `Export`; from two on, `Export the 5` makes all of them again, each as it was made. They are made one at a
+  time, with how far it is and `Stop`. One that fails says why on its line, and the others go on.
+- One that nobody can tell is there with its reason and has no button: its file was changed by something else,
+  is gone, or what it was made from is gone. It is not in the number.
+- **What the next one is made of**: the variant that is worn, `Fine` or `Light`, the name of the file and
+  its folder, beside the script until another one is chosen. A name without an end is given `.glb`. The folder is one of the
+  project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
+  name may be a path from there.
+- **What the file will not hold** of what is seen is said beside the button, before.
+
+The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
+when something tried is not kept. It is then kept as `Keep` does, with its name asked when it has none, and
+exported after. Escape in place of the name keeps nothing and exports nothing.
+
+Nothing moves in the picture meanwhile: the script is run apart, and gives way to a model that is looked at.
+
+A message says where the file is, with `Undo` (also Ctrl Z, as for what is [kept](#keeping-it-as-a-variant)). It puts the disk
+back as it was, to the byte, with the file that was replaced, and takes away the folders that were made. Those
+exported together are taken back together. When something else wrote one of them since, nothing is taken back
+and it is said. What can be taken back is held in memory, up to 256 MiB, the last one whatever it takes, and until another folder is opened.
 
 ## What another tool saves
 
@@ -525,7 +592,7 @@ why in its tooltip. One that is put on the model and cannot be read is said once
 | | Mouse | Keys |
 |---|---|---|
 | Undo, redo | The two arrows at the bottom of the panel | Ctrl Z; Ctrl Shift Z or Ctrl Y |
-| One setting as the model says | The arrow at the end of its line | Delete, on its line |
+| One setting as the model says, or as its script does | The arrow at the end of its line | Delete, on its line |
 | All as opened, or as [the variant](#keeping-it-as-a-variant) was kept | The third button at the bottom of the panel | |
 | See the model as it was opened | `Before`, in the bar, held | B, held; Space or Enter held on `Before` |
 
@@ -579,8 +646,8 @@ or when something was said of the object itself. An object that holds a changed 
 it fainter, as in what a search finds. A material that is changed everywhere marks each of its parts.
 All that `Keep` writes counts, so a part that was hidden and a layer do.
 
-**At the foot of the panel**, `Not kept` says it, with how many parts are changed; pointing at it
-lists them, and the round arrow beside gives all back. What waits for a part that is not in the file
+**At the foot of the panel**, `Not kept` says it, with how many parts are changed and how many settings
+of the script; pointing at it lists them, and the round arrow beside gives all back. What waits for a part that is not in the file
 is not kept either, and is counted on none. What is only pointed at, a texture or a variant, is not
 said.
 

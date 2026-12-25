@@ -28,12 +28,15 @@ use kassets_core::facts::Facts;
 use kassets_core::project;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::SaidSize;
-use kassets_core::solids::Detail;
 use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_pictures};
 
-use crate::script::{How, Who};
+use crate::script::{Given, How, Who};
 use crate::thumbnails::{Stamp, Version as Files};
-use crate::{Prepared, Scripts, Unread};
+use crate::{Prepared, Scripted, Scripts, Unread, With};
+
+/// How many models of one script are kept, each with its settings: what a hand just undid, and the
+/// variants that are looked at in turn, come back without a run.
+const OF_ONE_FILE: usize = 8;
 
 /// Each may hold all the memory a model is allowed.
 const READERS: usize = 3;
@@ -53,6 +56,7 @@ pub struct Ready {
     pub facts: Facts,
     /// What can be changed on it.
     pub places: Arc<Places>,
+    pub script: Scripted,
 }
 
 /// A model that was read. Cloning and dropping it cost nothing: the last one that holds it leaves
@@ -83,7 +87,13 @@ type Known = Result<Loaded, (Arc<MadeOf>, Unread)>;
 /// Gives a model in the size that is said, or nothing when it stopped because the model was no longer
 /// wanted: the last argument says whether it still is. It says what the model is made of, even when
 /// it fails.
-type Read = dyn Fn(&Folder, &Path, &SaidSize, &mut Sources, &dyn Fn() -> bool) -> Option<Result<Ready, Unread>>
+type Read = dyn Fn(
+        &Folder,
+        &Path,
+        (&SaidSize, &With),
+        &mut Sources,
+        &dyn Fn() -> bool,
+    ) -> Option<Result<Ready, Unread>>
     + Send
     + Sync;
 
@@ -101,6 +111,8 @@ struct Shared {
 #[derive(Default)]
 struct State {
     want: Want,
+    /// The same model with other settings, asked for once what is wanted now is answered.
+    next: Option<Ask>,
     /// The one of the last model asked for, until it is taken.
     answer: Option<Result<Loaded, Unread>>,
     /// What the readers are at, wanted or not, by the number of each reading. Those begun before a
@@ -134,6 +146,7 @@ enum Want {
 struct Ask {
     folder: Folder,
     path: PathBuf,
+    with: With,
     /// Something changed on the disk, maybe not for this model.
     is_again: bool,
 }
@@ -150,6 +163,14 @@ struct Key {
     /// What the project says of its size, asked again each time: a model whose correction changes is
     /// another one.
     size: SaidSize,
+    with: With,
+}
+
+impl Key {
+    /// Whether it is of the same file, whatever became of it.
+    fn is_of(&self, other: &Self) -> bool {
+        self.folder == other.folder && self.file == other.file
+    }
 }
 
 /// The size of the file and its date, when the disk has dates.
@@ -179,10 +200,11 @@ impl Loader {
         let theirs = scripts.clone();
         let read = move |folder: &Folder,
                          path: &Path,
-                         size: &SaidSize,
+                         as_asked: (&SaidSize, &With),
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
-            read(folder, path, &limits, &theirs, size, sources, still_wanted)
+            let how = (&limits, &theirs);
+            read(folder, path, how, as_asked, sources, still_wanted)
         };
         Self::with(memory, scripts, Box::new(wake), Box::new(read))
     }
@@ -204,7 +226,7 @@ impl Loader {
     ) -> io::Result<Self> {
         let read = move |folder: &Folder,
                          path: &Path,
-                         _: &SaidSize,
+                         _: (&SaidSize, &With),
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
             let read = read(folder, path, sources, still_wanted);
@@ -249,20 +271,65 @@ impl Loader {
     /// It is read if it was not seen, or if it changed since: its own file, one it was read from, or
     /// one that was looked for and has come. Pictures that come are only seen by a folder that is
     /// [listed again](Folder::listed_again).
-    pub fn ask(&self, folder: &Folder, path: &Path) {
-        self.ask_for(folder, path, false);
+    pub fn ask(&self, folder: &Folder, path: &Path, with: &With) {
+        self.ask_for(folder, path, with, false);
     }
 
     /// The same, after something changed on the disk: a model that could not be read is not read
     /// again either, unless it is one that changed. What has not changed is given again.
-    pub fn ask_again(&self, folder: &Folder, path: &Path) {
-        self.ask_for(folder, path, true);
+    pub fn ask_again(&self, folder: &Folder, path: &Path, with: &With) {
+        self.ask_for(folder, path, with, true);
     }
 
-    fn ask_for(&self, folder: &Folder, path: &Path, is_again: bool) {
+    /// Asks for the model that was asked for last with other settings, while a hand changes them.
+    /// What is being made goes on, and its answer is given: otherwise a hand that does not stop would
+    /// see nothing. Of all that is asked for meanwhile, only the last is then made.
+    pub fn follow(&self, folder: &Folder, path: &Path, with: &With) {
         let ask = Ask {
             folder: folder.clone(),
             path: path.to_owned(),
+            with: with.clone(),
+            is_again: false,
+        };
+        let mut state = self.shared.lock();
+        let is_running = match state.want {
+            Want::Nothing | Want::Asked(_) | Want::ToRead(..) => false,
+            Want::Looking => true,
+            // One that was begun before a change is of no use.
+            Want::Reading(number) => state.running.iter().any(|(it, _)| *it == number),
+        };
+        if is_running {
+            state.next = Some(ask);
+        } else {
+            state.want = Want::Asked(ask);
+            self.shared.changed.notify_all();
+        }
+    }
+
+    /// Whether something that was asked for is still to be answered.
+    pub fn is_awaited(&self) -> bool {
+        let state = self.shared.lock();
+        !matches!(state.want, Want::Nothing) || state.answer.is_some()
+    }
+
+    /// Nothing that was asked for is wanted any more.
+    pub fn leave(&self) {
+        let mut state = self.shared.lock();
+        state.want = Want::Nothing;
+        state.next = None;
+        state.answer = None;
+    }
+
+    /// Only what is being made is still wanted.
+    pub fn follow_no_more(&self) {
+        self.shared.lock().next = None;
+    }
+
+    fn ask_for(&self, folder: &Folder, path: &Path, with: &With, is_again: bool) {
+        let ask = Ask {
+            folder: folder.clone(),
+            path: path.to_owned(),
+            with: with.clone(),
             is_again,
         };
         let mut state = self.shared.lock();
@@ -270,6 +337,7 @@ impl Loader {
             state.running.clear();
         }
         state.want = Want::Asked(ask);
+        state.next = None;
         state.answer = None;
         self.shared.changed.notify_all();
     }
@@ -289,7 +357,7 @@ impl Loader {
     pub fn last(&self, folder: &Folder, path: &Path) -> Option<Loaded> {
         let state = self.shared.lock();
         let is_it = |key: &Key| key.folder == folder.root() && key.file == path;
-        let seen = state.seen.iter().find(|(key, _)| is_it(key));
+        let seen = state.seen.iter().rfind(|(key, _)| is_it(key));
         seen.map(|(_, loaded)| loaded.clone())
     }
 }
@@ -314,23 +382,28 @@ pub(crate) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> io::Res
 fn read(
     folder: &Folder,
     path: &Path,
-    limits: &Limits,
-    scripts: &Scripts,
-    size: &SaidSize,
+    (limits, scripts): (&Limits, &Scripts),
+    (size, with): (&SaidSize, &With),
     sources: &mut Sources,
     still_wanted: &dyn Fn() -> bool,
 ) -> Option<Result<Ready, Unread>> {
     let how = How {
         who: Who::Looked,
-        detail: Detail::Fine,
+        with,
     };
     let read = scripts.read(folder, path, limits, how, sources, still_wanted)?;
-    let (reading, textures) = match read {
-        // A script is written in metres: the size of a file that says it wrong is not its own.
-        Ok((reading, textures)) if is_script(path) => (reading, textures),
-        Ok((reading, textures)) => (reading.corrected(size.clone()).0, textures),
+    let Given {
+        mut reading,
+        textures,
+        script,
+    } = match read {
+        Ok(given) => given,
         Err(error) => return Some(Err(error)),
     };
+    // A script is written in metres: the size of a file that says it wrong is not its own.
+    if !is_script(path) {
+        reading = reading.corrected(size.clone()).0;
+    }
     if !still_wanted() {
         return None;
     }
@@ -339,6 +412,7 @@ fn read(
         prepared: Prepared::new(&textures, &reading.model, limits),
         facts,
         places: Arc::new(Places::of(&reading.model)),
+        script,
     }))
 }
 
@@ -385,8 +459,8 @@ impl Shared {
                 if let Ok(loaded) = &known {
                     state.see_again(&key, loaded);
                 }
-                state.want = Want::Nothing;
-                state.answer = Some(known.map_err(|(_, error)| error));
+                state.answer(Some(known.map_err(|(_, error)| error)));
+                self.changed.notify_all();
                 drop(state);
                 (self.wake)();
             } else if let Some(number) = reading {
@@ -414,7 +488,7 @@ impl Shared {
                     (self.read)(
                         &ask.folder,
                         &ask.path,
-                        &key.size,
+                        (&key.size, &key.with),
                         &mut sources,
                         &still_wanted,
                     )
@@ -461,8 +535,8 @@ impl Shared {
                     _ => {}
                 }
                 if wanted {
-                    state.want = Want::Nothing;
-                    state.answer = result.map(|known| known.map_err(|(_, error)| error));
+                    state.answer(result.map(|known| known.map_err(|(_, error)| error)));
+                    self.changed.notify_all();
                     drop(state);
                     (self.wake)();
                 }
@@ -481,6 +555,12 @@ impl Shared {
 }
 
 impl State {
+    /// What was asked for is answered, and what follows it is asked for.
+    fn answer(&mut self, answer: Option<Result<Loaded, Unread>>) {
+        self.answer = answer;
+        self.want = self.next.take().map_or(Want::Nothing, Want::Asked);
+    }
+
     fn next_asked(&mut self) -> Option<Ask> {
         match mem::replace(&mut self.want, Want::Looking) {
             Want::Asked(ask) => Some(ask),
@@ -536,12 +616,18 @@ impl State {
     /// Keeps a model within the memory allowed. One that was read for nothing is kept too, in case
     /// it is asked for again, but goes before all those that were seen.
     fn keep(&mut self, key: &Key, loaded: &Loaded, wanted: bool, memory: u64) {
-        let same = |seen: &Key| seen.folder == key.folder && seen.file == key.file;
-        let known = self.seen.iter().any(|(seen, _)| same(seen));
+        let known = self.seen.iter().any(|(seen, _)| seen.is_of(key));
         if self.closed || (known && !wanted) {
             return;
         }
-        self.seen.retain(|(seen, _)| !same(seen));
+        // What the file was before it changed is of no use, and neither is this one of before.
+        let is_other = |seen: &Key| seen.with != key.with;
+        let is_as_now = |seen: &Key| seen.version == key.version && seen.size == key.size;
+        (self.seen).retain(|(seen, _)| !seen.is_of(key) || is_other(seen) && is_as_now(seen));
+        while self.seen.iter().filter(|(seen, _)| seen.is_of(key)).count() >= OF_ONE_FILE {
+            let oldest = self.seen.iter().position(|(seen, _)| seen.is_of(key));
+            oldest.and_then(|oldest| self.seen.remove(oldest));
+        }
         if key.version.is_none() || loaded.0.memory > memory {
             return;
         }
@@ -603,6 +689,7 @@ impl Key {
             size: project::size_of(&ask.folder, &file),
             file,
             version,
+            with: ask.with.clone(),
         }
     }
 }

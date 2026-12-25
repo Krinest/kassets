@@ -16,7 +16,8 @@ tried under a name, over it and as a new one, points at a variant in the list, a
 both themes. Clicks on what shows a hidden part while the picture without it is drawn. Lets the scripts of a folder run, looks at the model of one, saves it wrong then right,
 stops one that has no end, and reads why another gives no model, in both themes. Reads a script that
 may not run, then looks at it beside its model, at one that it uses, at a line that is wrong, and in a
-narrow window, in both themes.
+narrow window, in both themes. Exports a script, keeps what is tried for it, takes that back, and looks
+at forty exports of one script, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -478,6 +479,28 @@ def scripts_dark(binary, folder, home, environment, mouse):
 def scripts_light(binary, folder, home, environment, mouse):
     with light(home):
         scripts(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def exports_dark(binary, folder, home, environment, mouse):
+    exports(binary, folder, home, environment, mouse)
+
+
+@scene
+def exports_light(binary, folder, home, environment, mouse):
+    with light(home):
+        exports(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def settings_dark(binary, folder, home, environment, mouse):
+    settings(binary, folder, home, environment, mouse)
+
+
+@scene
+def settings_light(binary, folder, home, environment, mouse):
+    with light(home):
+        settings(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1451,6 +1474,108 @@ def followed(binary, folder, home, environment):
         window.is_idle()
 
 
+def crate(path):
+    """A box with more settings than a panel holds, and names that are too long for it."""
+    woods = ["raw pine", "oiled oak", "smoked oak", "walnut", "black ash", "a wood nobody has heard of"]
+    choices = ", ".join(f"'{wood}'" for wood in woods)
+    long = "a_name_" + "that_goes_on_" * 7
+    lines = [
+        f"ka.choice('wood', 'walnut', {{ {choices} }})",
+        f"ka.length('{long}', 0.4, {{ min = 0.2, max = 0.8 }})",
+        "ka.number('seed', 7, { min = 0, max = 1000000 })",
+        "ka.whole('slats', 5)",
+    ]
+    lines += [
+        f"ka.length('slat_{at}', 0.02, {{ min = 0.01, max = 0.05, group = 'Slats {at // 6 + 1}' }})"
+        for at in range(36)
+    ]
+    make = f"make = function(s)\nreturn ka.part('crate', {{ ka.box(s.{long}, 0.3, 0.3) }})\nend"
+    settings = ",\n".join(lines)
+    path.write_text(f"return ka.model({{ version = 1, settings = {{\n{settings} }},\n{make} }})\n")
+
+
+def settings(binary, folder, home, environment, mouse, theme=""):
+    """Drags a setting of the chair, takes its armrests away, then opens a choice of another script."""
+    opened = pathlib.Path(home, "settings")
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    for name in ["chair.luau", "caster.luau"]:
+        shutil.copy(ASSETS / "demo" / name, opened / name)
+    crate(opened / "crate.luau")
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    before = {path: path.read_bytes() for path in opened.glob("*.*") if path.is_file()}
+    # The lines of the chair, under the head of the panel and the title of the settings: a line is 31
+    # high, the name of a group 26.
+    top = 163
+    width, arms = top + 26 + 15, top + 3 * 26 + 5 * 31 + 15
+    line = WIDTH - PANEL + 100
+    with Kassets(binary, folder, environment, opened) as window:
+        window.key("Down")
+        for y in range(440, 600, 12):
+            click(mouse, COLUMN + (WIDTH - COLUMN) // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("the chair", 60, window.drawn)
+        window.model(f"settings-first{theme}")
+        window.key("Return")
+        window.shot(f"settings-tab{theme}")
+        window.key("p")
+        written = window.shot(f"settings-written{theme}")
+        window.is_idle()
+
+        mouse.move(line + 30, width)
+        mouse.left(1)
+        for step in range(8):
+            mouse.move(line + 30 + 6 * step, width)
+            time.sleep(0.1)
+        start, drawn = time.monotonic(), len(window.drawn())
+        mouse.move(line + 85, width)
+        until("the shape under the hand", 60, lambda: len(window.drawn()) > drawn)
+        print(f"a setting that is dragged: {time.monotonic() - start:.1f} s to the next picture")
+        time.sleep(2)
+        window.shot(f"settings-held{theme}")
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(2)
+        wide = window.shot(f"settings-changed{theme}")
+        window.is_idle()
+        changed = difference(written, wide, 0)
+        print(f"a wider chair: {changed:.1%} of the window changed")
+        trials = [path.read_text() for path in pathlib.Path(home, "kassets/trials").glob("*.toml")]
+        if changed < 0.01 or not any("width = " in trial for trial in trials):
+            fail("the model does not follow the setting")
+        if any(path.read_bytes() != text for path, text in before.items()):
+            fail("a setting is written in the script")
+
+        click(mouse, line + 15, arms)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(3)
+        window.shot(f"settings-grey{theme}")
+        # A part folds them. Each key waits for what the one before it changed.
+        for key in ["Escape", "Down", "Down"]:
+            window.key(key)
+            window.shot(f"settings-folded{theme}")
+        window.is_idle()
+
+        # Back in the library, the script with many settings.
+        window.key("Prior", "ctrl")
+        window.shot(f"settings-library{theme}")
+        window.key("Down")
+        window.shot(f"settings-library{theme}")
+        window.key("Return")
+        window.shot(f"settings-many{theme}")
+        click(mouse, line + 60, top + 15)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"settings-choice{theme}")
+        window.key("Escape")
+        window.shot(f"settings-many-again{theme}")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 def scripts(binary, folder, home, environment, mouse, theme=""):
     """The first model that a script makes, then what is wrong with some."""
     opened = pathlib.Path(home, "workshop")
@@ -1513,6 +1638,94 @@ def scripts(binary, folder, home, environment, mouse, theme=""):
         time.sleep(2)
         window.shot(f"script-wrong{theme}")
         window.is_idle()
+
+
+def exports(binary, folder, home, environment, mouse, theme=""):
+    """The exports of a chair, one that is kept for it and undone, then forty of one script."""
+    opened = pathlib.Path(home, "workshop")
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    for name in ["chair.luau", "caster.luau"]:
+        shutil.copy(ASSETS / "demo" / name, opened / name)
+    chair, stool = opened / "chair.luau", opened / "stool.luau"
+    made = "ka.part('stool', {{ ka.box({}, 0.45, 0.4) }})"
+    top = "return ka.model({{ version = 1, make = function()\n\treturn " + made + "\nend }})\n"
+    stool.write_text(top.format(0.4))
+    said = lambda *words: subprocess.check_call([binary, *words], env=environment, stdout=subprocess.DEVNULL)
+    said("trust", opened)
+    for more in [[], ["--detail", "light"], ["--to", opened / "textures/chair_for_the_shop.glb"]]:
+        said("export", chair, *more)
+    names = [f"stand_{number:02}" for number in range(39)] + ["a_stand_" + "of_the_long_table_" * 5 + "end"]
+    for name in names:
+        said("export", stool, "--to", opened / f"{name}.glb")
+    pill, over = WIDTH - 50, TABS + LINE // 2
+    metal = HEIGHT - BAR - FOOT - 27
+
+    with Kassets(binary, folder, environment, opened) as window:
+        # The row of the script, once the list is whole: a key is lost while the window is busy.
+        window.shot(f"export-opened{theme}")
+        click(mouse, CATEGORIES + 150, 352)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model(f"export-none{theme}")
+        window.is_idle()
+        # Two are out of date, one of which is made again, and one is somebody else's from now on.
+        chair.write_text(chair.read_text() + "-- another line\n")
+        said("export", chair)
+        (opened / "chair-light.glb").write_bytes(b"by hand")
+        time.sleep(5)
+        window.shot(f"export-late{theme}")
+        window.key("Return")
+        window.shot(f"export-tab{theme}")
+        click(mouse, pill, over)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(1)
+        window.glance(f"export-list{theme}")
+        window.key("Escape")
+
+        # What is tried is kept first, under a name that is asked.
+        click(mouse, WIDTH // 2, 420)
+        window.shot(f"export-part{theme}")
+        click(mouse, WIDTH - PANEL + 160, metal)
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"export-tried{theme}")
+        click(mouse, pill, over)
+        time.sleep(4)
+        window.glance(f"export-keep{theme}")
+        kept = opened / "chair-metal-seat.glb"
+        words = ["-s", "500", "-k", "Return", "-s", "1500", "Metal seat"]
+        words += ["-s", "500", "-k", "Return", "-s", "500"]
+        subprocess.check_call(["wtype", *words], env=environment)
+        until("the export of what is kept", 60, kept.exists)
+        time.sleep(1)
+        window.glance(f"export-done{theme}")
+        window.key("z", "ctrl")
+        until("the export taken back", 20, lambda: not kept.exists())
+        time.sleep(1)
+        window.glance(f"export-undone{theme}")
+        window.key("w", "ctrl")
+        window.shot(f"export-closed{theme}")
+        click(mouse, CATEGORIES + 150, 352)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.key("End")
+        time.sleep(2)
+        stool.write_text(top.format(0.5))
+        time.sleep(5)
+        window.shot(f"export-forty{theme}")
+        click(mouse, pill, over)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(1)
+        window.glance(f"export-forty-list{theme}")
+        window.key("Escape")
+        screen(environment, 1100, 700, 1)
+        window.shot(f"export-1100{theme}")
+        # The false mouse counts in shares of the screen.
+        click(mouse, (pill - WIDTH + 1100) * WIDTH // 1100, over * HEIGHT // 700)
+        time.sleep(1)
+        window.glance(f"export-1100-list{theme}")
+        window.key("Escape")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"export-wide{theme}")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
 def script_side(binary, folder, home, environment, mouse, theme=""):
@@ -1982,6 +2195,8 @@ GROUPS = {
         glides_dark,
         changes_dark,
         history_dark,
+        exports_dark,
+        settings_dark,
         thousands,
         long_folders_dark,
         list_and_grid,
@@ -1997,8 +2212,10 @@ GROUPS = {
         changes_light,
         a_click_during_a_new_picture_is_not_lost,
         history_light,
+        settings_light,
         kept_light,
         variants_light,
+        exports_light,
         long_folders_light,
         script_side_light,
     ],

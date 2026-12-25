@@ -179,3 +179,44 @@ fn unread(error: &FolderError) -> Said {
         ..Said::failed(error.to_string())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use kassets_core::solids::{Budget, Detail};
+
+    use super::*;
+    use crate::api::{FUNCTIONS, On};
+    use crate::things::METHODS;
+
+    /// The machine is asked what a script finds: a function that is there and not said is seen, and
+    /// one that is said and not there too.
+    #[test]
+    fn what_a_script_finds_is_what_the_table_says() {
+        let around = tempfile::tempdir().unwrap();
+        let folder = Folder::open(around.path()).unwrap();
+        let (lua, given) = crate::given::machine(0).unwrap();
+        let bench = Bench::new(Budget::default(), Detail::Fine, Arc::default());
+        let scripts = Scripts::new(&lua, folder, given, Rc::new(bench), Used::default()).unwrap();
+        let names = |table: Table| {
+            let names = table.pairs::<String, Value>().map(|pair| pair.unwrap().0);
+            let mut names: Vec<_> = names.collect();
+            names.sort();
+            names
+        };
+        let said = |on: On| {
+            let names = FUNCTIONS.iter().filter(|it| it.is_on(on));
+            let mut names: Vec<_> = names.map(|it| it.name.to_owned()).collect();
+            names.sort();
+            names
+        };
+        let library = scripts.desk(around.path()).library(&lua).unwrap();
+        assert_eq!(names(library), said(On::Ka));
+        let methods: Table = lua.named_registry_value(METHODS).unwrap();
+        for on in [On::Shape, On::Part, On::Model] {
+            let own: Table = methods.raw_get(on as usize + 1).unwrap();
+            assert_eq!(names(own), said(on), "{on:?}");
+        }
+    }
+}

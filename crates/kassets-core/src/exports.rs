@@ -35,7 +35,7 @@ pub const EXPORTS: &str = "kassets/exports";
 /// the number of each export, so raising it makes all of them out of date. It is raised when the same
 /// script gives another file, and only then: two tests hold it to what is made, in `tests/solids.rs` and
 /// `tests/exports.rs`.
-pub const MADE_BY: u32 = 1;
+pub const MADE_BY: u32 = 2;
 
 const FILE: &str = "file";
 const SCRIPT: &str = "script";
@@ -162,6 +162,40 @@ pub struct Written {
     pub is_unchanged: bool,
     /// What the file does not hold as the model does, one sentence each.
     pub lost: Vec<String>,
+    pub undo: Undo,
+}
+
+/// What it takes to put the disk back as it was before some exports. It holds what was in their files,
+/// and what is there now.
+#[derive(Clone, Debug, Default)]
+pub struct Undo {
+    steps: Vec<Step>,
+    /// Those that were made for it, the outer ones first.
+    folders: Vec<PathBuf>,
+}
+
+impl Undo {
+    /// Adds what was done after it: both are taken back together.
+    pub fn then(&mut self, later: Self) {
+        for step in later.steps {
+            match self.steps.iter_mut().find(|it| it.path == step.path) {
+                Some(before) => before.after = step.after,
+                None => self.steps.push(step),
+            }
+        }
+        self.folders.extend(later.folders);
+    }
+
+    /// Nothing was written.
+    pub fn is_empty(&self) -> bool {
+        self.steps.is_empty()
+    }
+
+    /// The bytes it holds.
+    pub fn size(&self) -> usize {
+        let held = self.steps.iter().flat_map(|it| [&it.before, &it.after]);
+        held.flatten().map(Vec::len).sum()
+    }
 }
 
 /// Why an export is not written. What is on the disk is as it was, but for what [`Self::Stopped`] says.
@@ -349,16 +383,38 @@ impl Exports {
     /// What there is to say of each export of a list, in its order. Nothing is run nor written.
     pub fn check(&self, listed: &Listed) -> Vec<Checked> {
         let mut contents = Contents::of(&self.project);
-        let variants = Variants::of(&self.project);
-        let mut checked: Vec<Checked> = Vec::new();
-        for export in &listed.exports {
-            checked.push(Checked {
-                is_current: self.is_current(export, &variants, &mut contents),
-                place: self.place_of(export, &mut contents),
-            });
-        }
+        let all: Vec<&Export> = listed.exports.iter().collect();
+        let mut checked = self.look_at(&all, &mut contents);
         if checked.iter().any(|it| it.place == Place::Gone) {
             self.find_moved(listed, &mut checked, &mut contents);
+        }
+        checked
+    }
+
+    /// The same for those of one script, which is a path of the project. What went in the others is not
+    /// read, unless a file has to be looked for: it may be the one of another export.
+    pub fn check_of(&self, listed: &Listed, script: &str) -> Vec<(Export, Checked)> {
+        let mut contents = Contents::of(&self.project);
+        let is_of_it = |export: &&Export| export.script == script;
+        let mine: Vec<&Export> = listed.exports.iter().filter(is_of_it).collect();
+        let checked = self.look_at(&mine, &mut contents);
+        if checked.iter().any(|it| it.place == Place::Gone) {
+            let all = listed.exports.iter().zip(self.check(listed));
+            let mine = all.filter(|(export, _)| is_of_it(export));
+            return mine.map(|(export, it)| (export.clone(), it)).collect();
+        }
+        mine.into_iter().cloned().zip(checked).collect()
+    }
+
+    /// All but where a file went that is not in its place.
+    fn look_at(&self, exports: &[&Export], contents: &mut Contents) -> Vec<Checked> {
+        let variants = Variants::of(&self.project);
+        let mut checked = Vec::new();
+        for export in exports {
+            checked.push(Checked {
+                is_current: self.is_current(export, &variants, contents),
+                place: self.place_of(export, contents),
+            });
         }
         checked
     }
@@ -639,6 +695,7 @@ impl Exports {
     ) -> Result<Written, ExportError> {
         check_format(Path::new(file))?;
         let (glb, lost) = glb::bytes(model).map_err(ExportError::Model)?;
+        let folders = kept::not_there(self.root(), &[EXPORTS]);
         kept::or_no_folder(self.root(), &[EXPORTS], || {
             let _lock = self.lock()?;
             self.is_still(before, file)?;
@@ -693,8 +750,25 @@ impl Exports {
                 export,
                 is_unchanged: steps.is_empty(),
                 lost,
+                undo: Undo { steps, folders },
             })
         })
+    }
+
+    /// Puts the disk back as it was before some exports, to the byte: all of their files, or none. Those
+    /// that something else wrote since are left, and so are then all the others.
+    pub fn take_back(&self, undo: &Undo) -> Result<(), ExportError> {
+        kept::or_no_folder(self.root(), &[EXPORTS], || {
+            let _lock = self.lock()?;
+            for step in &undo.steps {
+                is_no_link(step.path.parent().unwrap_or(&step.path))?;
+            }
+            let steps: Vec<Step> = undo.steps.iter().rev().map(Step::reversed).collect();
+            rewrite::all(&steps).map_err(ExportError::from)
+        })?;
+        // Once the lock is no longer held in it. One where something else came stays.
+        kept::remove_empty(&undo.folders);
+        Ok(())
     }
 
     /// Says in the record where the file is now, as [`Place::Moved`] gives it. No other byte changes.
@@ -735,11 +809,7 @@ impl Exports {
 
     /// What is in the file of an export, if it is there. No link is followed.
     fn bytes_at(&self, path: &Path) -> Result<Option<Vec<u8>>, ExportError> {
-        let folder = path.parent().unwrap_or(path);
-        let failed = |error| ExportError::Folder(folder.to_owned(), error);
-        if fs::canonicalize(folder).map_err(failed)? != folder {
-            return Err(KeptError::Link(folder.to_owned()).into());
-        }
+        is_no_link(path.parent().unwrap_or(path))?;
         match fs::symlink_metadata(path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(KeptError::from(error).into()),
@@ -773,6 +843,17 @@ impl Origin {
     fn takes_over(&self, export: &Export, is_named: bool) -> bool {
         let is_as_asked = export.settings == self.settings && export.detail == self.detail;
         self.is_of(export) && (is_named || is_as_asked)
+    }
+}
+
+/// Refuses a folder that is not there, or that a link leads to.
+fn is_no_link(folder: &Path) -> Result<(), ExportError> {
+    let real = fs::canonicalize(folder);
+    let real = real.map_err(|error| ExportError::Folder(folder.to_owned(), error))?;
+    if real == folder {
+        Ok(())
+    } else {
+        Err(KeptError::Link(folder.to_owned()).into())
     }
 }
 

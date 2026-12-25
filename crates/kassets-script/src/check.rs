@@ -169,6 +169,9 @@ impl Call {
     }
 
     fn get(&self, name: &str) -> Option<&Taken> {
+        // What it asks for is said to whoever writes a script.
+        let is_said = self.of.entries().any(|entry| entry.name == name);
+        debug_assert!(is_said, "{} has no {name}", self.of.called());
         let found = self.taken.iter().find(|(known, _)| *known == name);
         found.map(|(_, taken)| taken)
     }
@@ -366,11 +369,10 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
             let point = point_of(point, 3, 3, "{ x, y, z }", what)?;
             Taken::Numbers(point[..3].to_vec())
         }
-        Kind::Points {
-            each, least, most, ..
-        } => {
+        Kind::Points { numbers, least, .. } => {
             let list = value.as_table().ok_or_else(wrong)?;
-            Taken::Points(points_of(list, *least, *most, each, what, bench)?)
+            let (most, each) = (numbers.len(), kind.point().unwrap_or_default());
+            Taken::Points(points_of(list, *least, most, &each, what, bench)?)
         }
         Kind::Rings => {
             let list = value.as_table().ok_or_else(wrong)?;

@@ -556,7 +556,7 @@ impl ModelView {
 }
 
 /// The name of a setting stands out once it is not as the model says.
-fn ink(is_changed: bool, cx: &App) -> Hsla {
+pub fn ink(is_changed: bool, cx: &App) -> Hsla {
     match is_changed {
         true => palette(cx).text,
         false => palette(cx).mute,

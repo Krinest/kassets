@@ -121,6 +121,56 @@ fn the_demo_chair_without_armrests_has_no_armrest() {
     assert_eq!(paths(&made.reading.model), wanted);
 }
 
+/// Whoever stands in front of the back sees its cushion, not the inside of what is behind it.
+#[test]
+fn the_back_of_the_chair_keeps_its_outside_at_its_widest() {
+    for (width, height, detail) in [
+        (0.50, 0.54, Detail::Fine),
+        (0.70, 0.54, Detail::Fine),
+        (0.70, 0.54, Detail::Light),
+        (0.70, 0.34, Detail::Fine),
+        (0.70, 0.76, Detail::Fine),
+    ] {
+        let settings = [
+            ("width", Given::Number(width)),
+            ("back_height", Given::Number(height)),
+        ];
+        let made = chair_with(&Asked {
+            detail,
+            ..asked(settings)
+        });
+        let model = &made.reading.model;
+        let index = model.part_at("chair/frame/back").unwrap();
+        let back = &model.parts[index];
+        let surfaces = &model.meshes[back.mesh.unwrap()].surfaces;
+        let bounds = model.part_bounds(index).unwrap();
+        let middle = (bounds.min + bounds.max) / 2.0 - back.pivot();
+        let size = bounds.size();
+        for (across, up) in (-3..=3).flat_map(|x| (-3..=3).map(move |y| (x as f32, y as f32))) {
+            // Straight to the back, beside the sides of the triangles.
+            let x = middle.x + size.x * (0.1 * across + 0.0123);
+            let y = middle.y + size.y * (0.1 * up + 0.0071);
+            let met = surfaces.iter().flat_map(|surface| {
+                surface.triangles.iter().filter_map(move |triangle| {
+                    let [a, b, c] = triangle.map(|index| surface.positions[index as usize]);
+                    let out = (b - a).cross(c - a);
+                    let at = Vec3::new(x, y, 0.0);
+                    let sides = [(a, b), (b, c), (c, a)].map(|(p, q)| (q - p).cross(at - p).z);
+                    let is_met = sides.iter().all(|&side| side * out.z > 0.0);
+                    let z = a.z - ((x - a.x) * out.x + (y - a.y) * out.y) / out.z;
+                    let normal = surface.normals[triangle[0] as usize];
+                    is_met.then_some((z, out.z, normal.z))
+                })
+            });
+            let first = met.max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            assert!(
+                first.1 > 0.0 && first.2 > 0.0,
+                "{width} by {height}, {detail:?}: at {across} {up}, {first:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_demo_chair_on_four_legs() {
     let made = chair_with(&asked([("base", Given::Word("legs".into()))]));

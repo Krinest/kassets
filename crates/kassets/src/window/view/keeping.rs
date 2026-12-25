@@ -24,6 +24,8 @@ pub struct Keep {
     /// The name of a new variant, or of one it takes the place of. None for the one it was tried
     /// on.
     pub name: Option<SharedString>,
+    /// It is kept to be exported, which comes next.
+    pub then_export: bool,
 }
 
 impl EventEmitter<Keep> for ModelView {}
@@ -37,9 +39,11 @@ impl EventEmitter<TakeBack> for ModelView {}
 #[derive(Default)]
 pub struct Keeping {
     is_asked: bool,
+    /// What is kept under it is to be exported.
+    then_export: bool,
     /// The one that could not be used: it is not to be typed again.
     proposed: SharedString,
-    /// The pointer is on what says that something is not kept: the changed parts are listed.
+    /// The pointer is on what says that something is not kept: what is changed is listed.
     is_listed: bool,
     /// What that says. It stays while it goes away.
     said: Arc<Unkept>,
@@ -53,6 +57,17 @@ impl ModelView {
         if self.scripting.has_keys(window, cx) {
             return;
         }
+        self.keeping.then_export = false;
+        self.keep_or_name(is_new, window, cx);
+    }
+
+    /// `Keep`, by who wants the file of what is tried: it is exported once it is kept.
+    pub fn keep_to_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keeping.then_export = true;
+        self.keep_or_name(false, window, cx);
+    }
+
+    fn keep_or_name(&mut self, is_new: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.trials.finish();
         let Some(worn) = self.trials.worn() else {
             return;
@@ -64,7 +79,11 @@ impl ModelView {
             return;
         }
         if is_on_one && !is_new {
-            cx.emit(Keep { name: None });
+            let then_export = self.keeping.then_export;
+            cx.emit(Keep {
+                name: None,
+                then_export,
+            });
         } else {
             if !self.panel.is_open() {
                 self.turn_panel(true, window, cx);
@@ -127,7 +146,7 @@ impl ModelView {
             .children(keep)
     }
 
-    /// Beside the arrow that gives all back: that something is not kept, and of how many parts.
+    /// Beside the arrow that gives all back: that something is not kept, and how much.
     pub(super) fn unkept_said(
         &mut self,
         window: &mut Window,
@@ -145,13 +164,12 @@ impl ModelView {
         }
         let unkept = &self.keeping.said;
         // What waits for a part that is not there is changed on none.
-        let count = match unkept.count {
-            0 => None,
-            1 => Some("1 part".to_owned()),
-            many => Some(format!("{many} parts")),
-        };
+        let count = unkept.counted();
         let said = match &count {
-            Some(count) => format!("{NOT_KEPT}, {count} changed: {}", listed(unkept).join(", ")),
+            Some(count) => format!(
+                "{NOT_KEPT}, {count} changed: {}",
+                unkept.listed().join(", ")
+            ),
             None => NOT_KEPT.to_owned(),
         };
         let line = || div().whitespace_nowrap().overflow_hidden().text_ellipsis();
@@ -182,18 +200,18 @@ impl ModelView {
         Some(label.into_any_element())
     }
 
-    /// The changed parts, over the foot, as long as the pointer is on what counts them.
+    /// What is changed, over the foot, as long as the pointer is on what counts them.
     pub(super) fn unkept_list(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let is_there = self.keeping.is_listed && self.keeping.said.count > 0;
+        let is_there = self.keeping.is_listed && self.keeping.said.counted().is_some();
         let shown = fade("unkept-list-there", is_there, HOVER, window, cx);
         if shown <= 0.0 {
             return None;
         }
-        let names = listed(&self.keeping.said).into_iter().map(|name| {
+        let names = self.keeping.said.listed().into_iter().map(|name| {
             div()
                 .whitespace_nowrap()
                 .overflow_hidden()
@@ -247,21 +265,17 @@ impl ModelView {
             },
             move |name, _, cx| {
                 // The same.
-                let _ = named.update(cx, |_, cx| cx.emit(Keep { name: Some(name) }));
+                let _ = named.update(cx, |view, cx| {
+                    let then_export = view.keeping.then_export;
+                    cx.emit(Keep {
+                        name: Some(name),
+                        then_export,
+                    });
+                });
                 Ok(())
             },
         )
         .proposed(self.keeping.proposed.clone())
         .child(foot.into_any_element())
     }
-}
-
-/// The names of the changed parts, and how many more there are.
-fn listed(unkept: &Unkept) -> Vec<SharedString> {
-    let mut names = unkept.names.clone();
-    let more = unkept.count.saturating_sub(names.len());
-    if more > 0 {
-        names.push(format!("and {more} more").into());
-    }
-    names
 }

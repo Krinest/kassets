@@ -16,6 +16,7 @@ use gpui_kit::{
 
 use super::{Library, text};
 use crate::window::rows::Row;
+use crate::window::widths;
 
 /// Its height, the line under it being its last pixel.
 const HEIGHT: f32 = 46.0;
@@ -88,6 +89,8 @@ impl Library {
                     this.turn_star(cx);
                 }))
         });
+        let path = one.map(|row| row.place.path.clone());
+        let export = path.and_then(|path| self.export_pill(&path));
         div()
             .flex_none()
             .h(px(HEIGHT))
@@ -113,6 +116,17 @@ impl Library {
             .children(variants)
             .children(category)
             .children(star)
+            .children(export)
+    }
+
+    /// How wide the line is.
+    pub(super) fn line_width(&self, window: &Window) -> f32 {
+        let whole = f32::from(window.viewport_size().width);
+        if !self.tabs.is_library() {
+            return whole;
+        }
+        let room = whole - widths::column(whole);
+        room - self.widths.in_window(room)
     }
 
     /// The folder of a model. A click copies its path.
