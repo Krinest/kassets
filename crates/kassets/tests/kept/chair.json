@@ -20,6 +20,7 @@
       "name": "chair",
       "parent": null,
       "triangles": 0,
+      "same_corners": 0,
       "materials": []
     },
     {
@@ -27,6 +28,7 @@
       "name": "frame",
       "parent": "chair",
       "triangles": 7016,
+      "same_corners": 0,
       "materials": [
         "plastic",
         "painted_metal",
@@ -38,6 +40,7 @@
       "name": "armrest_left",
       "parent": "chair/frame",
       "triangles": 1620,
+      "same_corners": 0,
       "materials": [
         "plastic",
         "painted_metal",
@@ -49,6 +52,7 @@
       "name": "armrest_right",
       "parent": "chair/frame",
       "triangles": 1620,
+      "same_corners": 0,
       "materials": [
         "plastic",
         "painted_metal",
@@ -60,6 +64,7 @@
       "name": "back",
       "parent": "chair/frame",
       "triangles": 4608,
+      "same_corners": 0,
       "materials": [
         "fabric",
         "plastic"
@@ -70,6 +75,7 @@
       "name": "caster_1",
       "parent": "chair/frame",
       "triangles": 1680,
+      "same_corners": 0,
       "materials": [
         "plastic",
         "brushed_metal",
@@ -81,6 +87,7 @@
       "name": "caster_2",
       "parent": "chair/frame",
       "triangles": 1680,
+      "same_corners": 0,
       "materials": [
         "plastic",
         "brushed_metal",
@@ -92,6 +99,7 @@
       "name": "caster_3",
       "parent": "chair/frame",
       "triangles": 1680,
+      "same_corners": 0,
       "materials": [
         "plastic",
         "brushed_metal",
@@ -103,6 +111,7 @@
       "name": "caster_4",
       "parent": "chair/frame",
       "triangles": 1680,
+      "same_corners": 0,
       "materials": [
         "plastic",
         "brushed_metal",
@@ -114,6 +123,7 @@
       "name": "caster_5",
       "parent": "chair/frame",
       "triangles": 1680,
+      "same_corners": 0,
       "materials": [
         "plastic",
         "brushed_metal",
@@ -125,6 +135,7 @@
       "name": "gas_lift",
       "parent": "chair/frame",
       "triangles": 1224,
+      "same_corners": 0,
       "materials": [
         "plastic",
         "brushed_metal"
@@ -135,6 +146,7 @@
       "name": "seat",
       "parent": "chair/frame",
       "triangles": 4608,
+      "same_corners": 0,
       "materials": [
         "fabric",
         "plastic"

@@ -794,6 +794,11 @@ bytes each time.
   X, then Y, then Z, `Lcl Scaling`). A mirror is a negative size. A part that is sheared by more than a tenth of a
   millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
 - **A mesh that several parts use is written once.** Its surfaces are one after the other, in their order.
+- **A count read in Blender may be lower.** Both FBX importers of Blender 5.3 keep one triangle of those of a mesh
+  that have the same three corners, whichever way they face; its GLB importer keeps them all. Two boxes of 1 m
+  in one part have 24 triangles: 22 are left when one is on the other, and 12 when they are in the same place.
+  The file holds the 24, and nothing is taken out of it: `ka inspect` says
+  [how many have the same corners](cli.md#the-same-corners).
 - **A part without a mesh is a `Null`.** Kassets reads it again as a point from a file of its own only.
 - **Two parts of the same name keep it**, and are read back in their order: `leg`, then `leg#2`. A tool that
   finds a part by its name alone finds one of the two.

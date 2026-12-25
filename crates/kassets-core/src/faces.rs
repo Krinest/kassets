@@ -11,8 +11,10 @@
 //!   said.
 //!
 //! What is not judged is in `docs/cli.md`.
+//!
+//! The triangles that have the same three corners are counted here too: places are told alike.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
 
 use glam::{DVec3, Vec3};
@@ -72,6 +74,19 @@ pub(crate) fn turned(
         triangles,
         of: faces.all.len(),
     })
+}
+
+/// How many triangles have the three corners of one that comes before them, whichever way they turn:
+/// what a tool that keeps one triangle for three corners leaves out.
+pub(crate) fn same_corners(mesh: &Mesh) -> usize {
+    let faces = Faces::of(mesh, |_| false);
+    let mut seen = HashSet::with_capacity(faces.all.len());
+    let again = faces.all.iter().filter(|face| {
+        let mut corners = face.corners;
+        corners.sort_unstable();
+        !seen.insert(corners)
+    });
+    again.count()
 }
 
 /// A triangle, by the places of its corners.

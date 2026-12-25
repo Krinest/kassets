@@ -319,6 +319,7 @@ fn tree(parts: &[PartFacts]) -> Vec<String> {
             None => next.push((at, 0)),
         }
     }
+    let some_have_the_same = parts.iter().any(|part| part.same_corners > 0);
     // Without recursion: a file may nest its parts very deep.
     let mut rows = Vec::with_capacity(parts.len());
     while let Some((at, depth)) = next.pop() {
@@ -330,19 +331,30 @@ fn tree(parts: &[PartFacts]) -> Vec<String> {
             .replace("~1", "/")
             .replace("~0", "~");
         let materials: Vec<_> = part.materials.iter().map(|key| shown(key)).collect();
-        rows.push(vec![
+        let mut row = vec![
             format!("{}{}", "  ".repeat(depth.min(DEEPEST)), shown(&step)),
             part.triangles.to_string(),
             materials.join(", "),
-        ]);
+        ];
+        if some_have_the_same {
+            let same = match part.same_corners {
+                0 => String::new(),
+                count => count.to_string(),
+            };
+            row.insert(2, same);
+        }
+        rows.push(row);
         next.extend(children[at].iter().map(|&child| (child, depth + 1)));
     }
     if rows.is_empty() {
         return Vec::new();
     }
     let more = cut(&mut rows);
-    let titles = ["part", "triangles", "materials"].map(str::to_owned);
-    rows.insert(0, titles.to_vec());
+    let mut titles = vec!["part", "triangles", "materials"];
+    if some_have_the_same {
+        titles.insert(2, "same corners");
+    }
+    rows.insert(0, titles.into_iter().map(str::to_owned).collect());
     let mut lines = table(rows);
     lines.extend(more);
     lines

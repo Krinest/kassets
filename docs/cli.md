@@ -161,6 +161,27 @@ settings (10)
     depth        0.476 m  0.4 to 0.56 m
 ```
 
+### The same corners
+
+Two boxes that touch have triangles with the same three corners, that face opposite ways. Nobody sees them, and it
+is no fault: `inspect` counts them, gives no warning, and `validate` says nothing of them. The count matters to
+who compares it with that of another tool: [some keep one triangle for three corners](scripts.md#what-an-fbx-asks).
+
+```text
+parts (1)
+  part   triangles  same corners  materials
+  boxes  24         2             wood
+```
+
+`same corners` is how many triangles of the part such a tool leaves out: where three have the same corners, it is
+two. The column is there only when a part has some.
+
+- Corners are the same when they are exactly at one place, whatever their numbers in the file, their order and
+  the way the triangle turns. A cube has 24 points in a file, and 8 places.
+- The whole mesh of the part is looked at, whatever its materials, and never two parts together. A mesh that
+  several parts show is said for each.
+- A triangle that has two corners at one place has no surface, and is not counted here.
+
 ### What is inside out
 
 `inspect` and `validate` say, as the warning `inside_out`, the part that shows the back of its triangles where
@@ -691,7 +712,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown |
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
-| `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `materials` (keys) |
+| `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has), `materials` (keys) |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
