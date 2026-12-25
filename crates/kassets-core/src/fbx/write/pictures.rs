@@ -9,15 +9,15 @@ use glam::{Affine2, DAffine2, DVec3, Vec3};
 
 use super::records::{Record, record};
 use super::{Tree, WriteError, link, model, named, properties, property};
-use crate::fbx::material::OCCLUSION;
+pub(crate) use crate::fbx::material::OCCLUSION;
 use crate::glb::materials::{called, colour_and_opacity, turned};
 use crate::glb::pictures::{Images, Source, Times};
 use crate::model::{Channel, Map, Material, Wrap};
 
 /// A picture on a property of a material.
-pub(super) struct Worn {
+pub(crate) struct Worn {
     pub property: &'static str,
-    image: usize,
+    pub image: usize,
     /// How it lies once the corners say what they can.
     map: Map,
     has_opacity: bool,
@@ -33,6 +33,27 @@ pub(super) struct Dressed {
 
 /// `material` has its values as a file holds them.
 pub(super) fn dressed(images: &mut Images, material: Material) -> Result<Dressed, WriteError> {
+    let called = called(&material);
+    let (material, mut worn) = pictured(images, material)?;
+    if worn.iter().any(|it| it.property == OCCLUSION) {
+        images.lost.push(format!(
+            "only Kassets reads in an FBX that {called} has an occlusion picture"
+        ));
+    }
+    let laid = laid(&mut worn, &called, &mut images.lost)?;
+    Ok(Dressed {
+        material,
+        worn,
+        laid,
+    })
+}
+
+/// The pictures of a material, each with what it was multiplied by in it, and the material without what
+/// is in them. A look is written so too.
+pub(crate) fn pictured(
+    images: &mut Images,
+    material: Material,
+) -> Result<(Material, Vec<Worn>), WriteError> {
     let called = called(&material);
     let mut made = material.clone();
     let mut worn: Vec<Worn> = Vec::new();
@@ -130,19 +151,10 @@ pub(super) fn dressed(images: &mut Images, material: Material) -> Result<Dressed
     if let Some(map) = &material.occlusion_map
         && material.occlusion_strength > 0.0
         && images.load(map.texture)?
-        && wear(OCCLUSION, grey(images, map, 1.0)?, map, false)
     {
-        images.lost.push(format!(
-            "only Kassets reads in an FBX that {called} has an occlusion picture"
-        ));
+        wear(OCCLUSION, grey(images, map, 1.0)?, map, false);
     }
-
-    let laid = laid(&mut worn, &called, &mut images.lost)?;
-    Ok(Dressed {
-        material: made,
-        worn,
-        laid,
-    })
+    Ok((made, worn))
 }
 
 fn composed(

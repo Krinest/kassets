@@ -1,4 +1,5 @@
-//! The textures from elsewhere that a variant wears, copied in the project when it is kept.
+//! The textures that a variant or a look brings in the project: those from elsewhere, copied when it is
+//! kept, and those that are inside a model.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -7,12 +8,13 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use super::{VariantError, Variants};
-use crate::Role;
 use crate::changes::{Changes, TextureFile, Worn};
 use crate::content::{self, Number};
-use crate::kept::{TRIES, folder_in, make_folder, slug};
-use crate::trials;
+use crate::folder::FolderError;
+use crate::kept::{self, KeptError, TRIES, folder_in, make_folder, slug};
+use crate::looks::LOOKS;
+use crate::variants::VARIANTS;
+use crate::{Folder, Role, trials};
 
 /// Each in a folder of its own, named after its first file and the number of its content.
 pub const TEXTURES: &str = "kassets/textures";
@@ -22,7 +24,27 @@ const DIGITS: usize = 16;
 
 type Files = BTreeMap<Role, TextureFile>;
 
-/// A texture that was not in the project before a variant was kept.
+/// Why a texture is not brought in the project. Nothing of it is there.
+#[derive(Debug)]
+pub(crate) enum CopyError {
+    /// A picture from elsewhere cannot be read.
+    Texture(PathBuf, FolderError),
+    Kept(KeptError),
+}
+
+impl From<KeptError> for CopyError {
+    fn from(error: KeptError) -> Self {
+        Self::Kept(error)
+    }
+}
+
+impl From<io::Error> for CopyError {
+    fn from(error: io::Error) -> Self {
+        Self::Kept(error.into())
+    }
+}
+
+/// A texture that was not in the project before something was kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Copied {
     /// The name of its folder.
@@ -38,32 +60,66 @@ impl Copied {
     }
 }
 
+/// Where a picture is before it is in the project.
+enum Source {
+    /// Its real path.
+    File(PathBuf),
+    /// All that its file holds.
+    Made(Vec<u8>),
+}
+
+impl Source {
+    fn number(&self) -> Result<String, CopyError> {
+        match self {
+            Self::File(path) => {
+                let number = content::of_file(path);
+                number.map_err(|why| CopyError::Texture(path.clone(), why.into()))
+            }
+            Self::Made(bytes) => {
+                let mut number = Number::default();
+                number.add(bytes);
+                Ok(number.digits())
+            }
+        }
+    }
+
+    fn by_pieces(&self, mut each: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
+        match self {
+            Self::File(path) => content::by_pieces(path, each),
+            Self::Made(bytes) => each(bytes),
+        }
+    }
+}
+
 /// The files of a texture, some of them from elsewhere.
 struct Set {
     /// Those that are in the project already.
     inside: Files,
     /// The name of the copy for each of the others.
     copies: BTreeMap<Role, String>,
-    /// The real path of what is copied, by the name of its copy.
-    sources: BTreeMap<String, PathBuf>,
+    /// What is copied, by the name of its copy.
+    sources: BTreeMap<String, Source>,
 }
 
-impl Variants {
+/// The textures of a project.
+pub(crate) struct Shelf<'a>(pub &'a Folder);
+
+impl Shelf<'_> {
     /// The changes, by their paths from the project, once what they wear from elsewhere is in it.
     /// When a picture is not there, nothing is copied. What was not in the project is put in
     /// `copied`, after an error too.
-    pub(super) fn with_copies(
+    pub fn with_copies(
         &self,
         changes: &Changes,
         copied: &mut Vec<Copied>,
-    ) -> Result<Changes, VariantError> {
+    ) -> Result<Changes, CopyError> {
         let mut sets: BTreeMap<Files, Set> = BTreeMap::new();
         changes.with_textures(|worn| {
             let files = worn.files();
             if files.values().any(TextureFile::is_elsewhere) && !sets.contains_key(files) {
                 sets.insert(files.clone(), self.set_of(files)?);
             }
-            Ok::<_, VariantError>(worn.clone())
+            Ok::<_, CopyError>(worn.clone())
         })?;
         let mut inside: BTreeMap<Files, Worn> = BTreeMap::new();
         for (files, set) in sets {
@@ -72,31 +128,56 @@ impl Variants {
         changes.with_textures(|worn| Ok(inside.get(worn.files()).unwrap_or(worn).clone()))
     }
 
-    /// Takes away textures that were copied, but for those that a variant or one of these changes,
-    /// by their paths from the project, wears. One that is not as it was copied stays, and so does
+    /// Writes the pictures of a texture, each by what it is for with the name of its file and what that
+    /// one holds. The paths go from the project. What was not there is put in `copied`.
+    pub fn with_made(
+        &self,
+        pictures: BTreeMap<Role, (String, Vec<u8>)>,
+        copied: &mut Vec<Copied>,
+    ) -> Result<Worn, CopyError> {
+        let mut set = Set {
+            inside: Files::new(),
+            copies: BTreeMap::new(),
+            sources: BTreeMap::new(),
+        };
+        for (role, (name, bytes)) in pictures {
+            set.sources.insert(name.clone(), Source::Made(bytes));
+            set.copies.insert(role, name);
+        }
+        self.copy(set, copied)
+    }
+
+    /// Takes away textures that were copied, but for those that a variant, a look or one of these
+    /// changes, by their paths from the project, wears. One that is not as it was copied stays, and so does
     /// one that nobody can say anything of.
-    pub(super) fn remove_copies(&self, copied: &[Copied], worn: &[Changes]) {
+    pub fn remove_copies(&self, copied: &[Copied], worn: &[Changes]) {
         if copied.is_empty() {
             return;
         }
-        let Ok(Some(textures)) = folder_in(self.root(), TEXTURES) else {
+        let Ok(Some(textures)) = folder_in(self.0.root(), TEXTURES) else {
             return;
         };
         // As they are written: a path of a copy holds nothing that a text says in another way.
-        let texts = self.files.paths().ok().filter(|(_, is_cut)| !is_cut);
-        let texts = texts.and_then(|(paths, _)| {
-            let texts = paths.iter().map(|path| trials::bytes_of(path));
-            texts.collect::<io::Result<Vec<_>>>().ok()
-        });
-        let Some(texts) = texts else { return };
+        let mut texts = Vec::new();
+        for (kind, by_default) in [(VARIANTS, "variant"), (LOOKS, "look")] {
+            let files = kept::Files::new(self.0.root(), kind, by_default);
+            let Some((paths, false)) = files.paths().ok() else {
+                return;
+            };
+            let all = paths.iter().map(|path| trials::bytes_of(path));
+            let Ok(all) = all.collect::<io::Result<Vec<_>>>() else {
+                return;
+            };
+            texts.extend(all.into_iter().flatten());
+        }
         for copy in copied {
             let folder = copy.folder();
             let in_text = |text: &Vec<u8>| {
                 let mut places = text.windows(folder.len());
                 places.any(|place| place == folder.as_bytes())
             };
-            let is_worn = texts.iter().flatten().any(in_text)
-                || worn.iter().any(|changes| wears(changes, &folder));
+            let is_worn =
+                texts.iter().any(in_text) || worn.iter().any(|changes| wears(changes, &folder));
             let place = textures.join(&copy.name);
             if is_worn || !holds_only(&place, &copy.numbers) {
                 continue;
@@ -108,7 +189,7 @@ impl Variants {
         }
     }
 
-    fn set_of(&self, files: &Files) -> Result<Set, VariantError> {
+    fn set_of(&self, files: &Files) -> Result<Set, CopyError> {
         let mut set = Set {
             inside: Files::new(),
             copies: BTreeMap::new(),
@@ -120,37 +201,35 @@ impl Variants {
                 continue;
             }
             let path = Path::new(file.path());
-            let real = file.locate(&self.project);
-            let real = real.map_err(|why| VariantError::Texture(path.to_owned(), why))?;
+            let real = file.locate(self.0);
+            let real = real.map_err(|why| CopyError::Texture(path.to_owned(), why))?;
             // Its whole path may lead in the project all the same.
-            let chosen = TextureFile::chosen(&self.project, path);
+            let chosen = TextureFile::chosen(self.0, path);
             if let Some(inside) = chosen.filter(|file| !file.is_elsewhere()) {
                 set.inside.insert(*role, inside);
                 continue;
             }
             let name = path.file_name().and_then(OsStr::to_str);
-            let name = set.free_name(name.ok_or(VariantError::NotUtf8)?, &real);
-            set.sources.insert(name.clone(), real);
+            let name = set.free_name(name.ok_or(KeptError::NotUtf8)?, &real);
+            set.sources.insert(name.clone(), Source::File(real));
             set.copies.insert(*role, name);
         }
         Ok(set)
     }
 
     /// The same content is the same folder, whoever copies it.
-    fn copy(&self, set: Set, copied: &mut Vec<Copied>) -> Result<Worn, VariantError> {
+    fn copy(&self, set: Set, copied: &mut Vec<Copied>) -> Result<Worn, CopyError> {
         let mut numbers: BTreeMap<&str, String> = BTreeMap::new();
         for (name, source) in &set.sources {
-            let number = content::of_file(source);
-            let number = number.map_err(|why| VariantError::Texture(source.clone(), why.into()))?;
-            numbers.insert(name, number);
+            numbers.insert(name, source.number()?);
         }
         let Some(first) = set.copies.values().next() else {
-            return Worn::new(set.inside).ok_or(VariantError::NotUtf8);
+            return Ok(Worn::new(set.inside).ok_or(KeptError::NotUtf8)?);
         };
         let (stem, _) = first.rsplit_once('.').unwrap_or((first.as_str(), ""));
         let stem = slug(stem, "texture");
         let number = number_of(&numbers);
-        let textures = make_folder(self.root(), TEXTURES)?;
+        let textures = make_folder(self.0.root(), TEXTURES)?;
         for round in 1..=TRIES {
             let name = match round {
                 1 => format!("{stem}-{number}"),
@@ -181,10 +260,11 @@ impl Variants {
 impl Set {
     /// The name of a file, unless another one has it. Some disks do not tell cases apart.
     fn free_name(&self, name: &str, real: &Path) -> String {
+        let is_real = |source: &Source| matches!(source, Source::File(path) if path == real);
         let is_taken = |free: &str| {
             let mut others = self.sources.iter();
             others.any(|(name, source)| {
-                name.to_lowercase() == free.to_lowercase() && (name != free || source != real)
+                name.to_lowercase() == free.to_lowercase() && (name != free || !is_real(source))
             })
         };
         let mut free = name.to_owned();
@@ -203,7 +283,7 @@ impl Set {
         textures: &Path,
         folder: &Path,
         numbers: &BTreeMap<&str, String>,
-    ) -> Result<bool, VariantError> {
+    ) -> Result<bool, CopyError> {
         let mut builder = tempfile::Builder::new();
         builder.prefix(".copy-");
         #[cfg(unix)]
@@ -217,14 +297,17 @@ impl Set {
         for (name, source) in &self.sources {
             let mut copy = File::create_new(beside.path().join(name))?;
             let mut number = Number::default();
-            content::by_pieces(source, |piece| {
+            source.by_pieces(|piece| {
                 number.add(piece);
                 copy.write_all(piece)
             })?;
             copy.sync_all()?;
             if numbers.get(name.as_str()) != Some(&number.digits()) {
                 let why = io::Error::other("it was changed while it was copied");
-                return Err(VariantError::Texture(source.clone(), why.into()));
+                return Err(match source {
+                    Source::File(path) => CopyError::Texture(path.clone(), why.into()),
+                    Source::Made(_) => why.into(),
+                });
             }
         }
         // Not every system opens a folder. The files are on the disk already.
@@ -239,16 +322,13 @@ impl Set {
         }
     }
 
-    fn worn(&self, folder: &str) -> Result<Worn, VariantError> {
+    fn worn(&self, folder: &str) -> Result<Worn, CopyError> {
         let mut files = self.inside.clone();
         for (role, name) in &self.copies {
             let path = Path::new(TEXTURES).join(folder).join(name);
-            files.insert(
-                *role,
-                TextureFile::inside(&path).ok_or(VariantError::NotUtf8)?,
-            );
+            files.insert(*role, TextureFile::inside(&path).ok_or(KeptError::NotUtf8)?);
         }
-        Worn::new(files).ok_or(VariantError::NotUtf8)
+        Ok(Worn::new(files).ok_or(KeptError::NotUtf8)?)
     }
 }
 
@@ -324,7 +404,7 @@ mod tests {
         let mut set = Set {
             inside: Files::new(),
             copies: BTreeMap::from([(Role::Colour, "a.png".to_owned())]),
-            sources: BTreeMap::from([("a.png".to_owned(), source.clone())]),
+            sources: BTreeMap::from([("a.png".to_owned(), Source::File(source.clone()))]),
         };
         let was = content::of_file(&source).unwrap();
         let numbers = |names: &[&'static str]| -> BTreeMap<&'static str, String> {
@@ -335,7 +415,7 @@ mod tests {
 
         // The second file is not there: the first one was copied.
         let gone = root.join("gone.png");
-        set.sources.insert("b.png".to_owned(), gone);
+        set.sources.insert("b.png".to_owned(), Source::File(gone));
         let placed = set.place(&textures, &folder, &numbers(&["a.png", "b.png"]));
         assert!(placed.is_err() && is_empty(), "{placed:?}");
 
@@ -343,7 +423,7 @@ mod tests {
         set.sources.remove("b.png");
         fs::write(&source, "another").unwrap();
         let placed = set.place(&textures, &folder, &numbers(&["a.png"]));
-        let is_said = matches!(&placed, Err(VariantError::Texture(file, _)) if *file == source);
+        let is_said = matches!(&placed, Err(CopyError::Texture(file, _)) if *file == source);
         assert!(is_said && is_empty(), "{placed:?}");
 
         fs::write(&source, "a colour").unwrap();

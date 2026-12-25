@@ -15,6 +15,7 @@ pub mod glb;
 mod gltf;
 mod kept;
 mod lfs;
+pub mod looks;
 pub mod masks;
 mod memory;
 pub mod model;

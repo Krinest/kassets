@@ -858,7 +858,7 @@ impl<'a> Making<'a> {
 }
 
 /// The material of a surface, which is the neutral one when it has none.
-fn material_of(model: &Model, material: Option<usize>) -> &Material {
+pub(crate) fn material_of(model: &Model, material: Option<usize>) -> &Material {
     static NEUTRAL: std::sync::LazyLock<Material> = std::sync::LazyLock::new(Material::default);
     material.map_or(&NEUTRAL, |at| &model.materials[at])
 }

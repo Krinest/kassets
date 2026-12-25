@@ -27,6 +27,7 @@
 //! A change finds its place by names. [`lost()`] tells the parts that are not there any more and those
 //! that may be them, and a [`Giving`] gives one to another.
 
+mod appearance;
 mod choices;
 mod given;
 mod layers;
@@ -42,6 +43,7 @@ use std::fmt;
 
 use glam::Vec3;
 
+pub use appearance::Appearance;
 pub use choices::{Choices, Given, MOST_CHOICES};
 pub use given::Giving;
 pub use layers::{Layer, LayerChange, LayerId, LayerLook, Layers, MOST_LAYERS, Mask};
