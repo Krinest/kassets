@@ -6,11 +6,12 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::thread;
+use std::time::{Duration, SystemTime};
 
 use kassets_core::changes::{Changes, Choices, Given, Said, Settings, Target, Tint, Worn};
 use kassets_core::exports::{
-    Checked, EXPORTS, Export, ExportError, Exports, Inputs, KeptError, MADE_BY, Origin, Place,
-    Written,
+    Checked, EXPORTS, Export, ExportError, Exports, Inputs, KeptError, MADE_BY, Numbers, Origin,
+    Place, Written,
 };
 use kassets_core::glam::{Mat4, Vec2, Vec3};
 use kassets_core::glb;
@@ -751,6 +752,92 @@ fn two_records_of_one_file_are_said() {
     project.put(&format!("{EXPORTS}/from-a-branch.toml"), text);
     let refused = project.export(&project.plain(), FILE, 2.0);
     assert!(matches!(refused, Err(ExportError::Twice(_))), "{refused:?}");
+}
+
+/// The files that are filed under the chair, and those that are at a glance.
+fn filed(project: &Project, numbers: &mut Numbers) -> [Vec<String>; 2] {
+    let exports = project.exports();
+    let listed = exports.list().unwrap();
+    [
+        exports.filed(&listed, numbers),
+        exports.filed_by_size(&listed),
+    ]
+    .map(|filed| {
+        assert!(filed.values().all(|script| *script == project.at(SCRIPT)));
+        let files = filed
+            .keys()
+            .map(|file| file.strip_prefix(project.at("")).unwrap());
+        files.map(|file| file.display().to_string()).collect()
+    })
+}
+
+#[test]
+fn only_an_export_that_is_as_it_was_written_is_filed() {
+    let project = Project::new();
+    let mut numbers = Numbers::default();
+    let none: [Vec<String>; 2] = [vec![], vec![]];
+    assert_eq!(filed(&project, &mut numbers), none);
+    let written = project.export(&project.plain(), FILE, 1.0).unwrap();
+    project.put("furniture/other.glb", "somebody else's");
+    let one = [vec![FILE.to_owned()], vec![FILE.to_owned()]];
+    assert_eq!(filed(&project, &mut numbers), one);
+    // Out of date or not.
+    project.put(SCRIPT, "another chair");
+    assert_eq!(filed(&project, &mut numbers), one);
+
+    // Changed since, and of the same size: only the reading of it says so.
+    let was = fs::read(project.at(FILE)).unwrap();
+    let mut other = was.clone();
+    *other.last_mut().unwrap() ^= 1;
+    project.put(FILE, &other);
+    numbers.forget(&project.at(FILE));
+    assert_eq!(filed(&project, &mut numbers), [vec![], one[1].clone()]);
+    project.put(FILE, "longer or shorter");
+    assert_eq!(filed(&project, &mut numbers), none);
+    project.put(FILE, &was);
+    numbers.forget(&project.at(FILE));
+
+    // Two records say it.
+    let record = project.at(&written.export.record_path());
+    let twin = record.with_file_name("from-a-branch.toml");
+    fs::copy(&record, &twin).unwrap();
+    assert_eq!(filed(&project, &mut numbers), none);
+    fs::remove_file(twin).unwrap();
+    assert_eq!(filed(&project, &mut numbers), one);
+
+    // Moved, then copied: which one it is, nobody can tell.
+    let moved = "seat.glb".to_owned();
+    fs::rename(project.at(FILE), project.at(&moved)).unwrap();
+    assert_eq!(filed(&project, &mut numbers), [vec![moved.clone()], vec![]]);
+    fs::copy(project.at(&moved), project.at("copy.glb")).unwrap();
+    assert_eq!(filed(&project, &mut numbers), none);
+}
+
+#[test]
+fn an_export_that_did_not_change_is_read_once() {
+    let project = Project::new();
+    project.export(&project.plain(), FILE, 1.0).unwrap();
+    let mut numbers = Numbers::default();
+    let is_filed = |numbers: &mut Numbers| !filed(&project, numbers)[0].is_empty();
+    assert!(is_filed(&mut numbers));
+    // Another content under the same size and the same date is not seen, as it is not read.
+    let path = project.at(FILE);
+    let date = fs::metadata(&path).unwrap().modified().unwrap();
+    let write = |bytes: &[u8], date: SystemTime| {
+        fs::write(&path, bytes).unwrap();
+        let file = fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(date).unwrap();
+    };
+    let mut other = fs::read(&path).unwrap();
+    *other.last_mut().unwrap() ^= 1;
+    write(&other, date);
+    assert!(is_filed(&mut numbers));
+    // The watch told of it, or it has another date.
+    numbers.forget(&path);
+    assert!(!is_filed(&mut numbers));
+    *other.last_mut().unwrap() ^= 1;
+    write(&other, date + Duration::from_secs(1));
+    assert!(is_filed(&mut numbers));
 }
 
 #[test]
