@@ -349,6 +349,8 @@ to know that the model is no longer the right one.
   ways. Others run every script and every mistake it shows.
 - A part that is there twice is two parts that share their shapes. One that is mirrored holds mirrored shapes
   and is not itself mirrored: many tools turn such an object inside out.
+- Two parts that were made apart share their mesh too when it is
+  [the same to the last bit](assemblies.md#one-mesh-for-one-source): a `:make` in a loop gives one mesh.
 - A part has one surface for each material, in the order they are first met.
 
 | What | At most |

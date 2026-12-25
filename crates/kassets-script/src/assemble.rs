@@ -32,6 +32,7 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>), Said> {
         model: Model::default(),
         ranks: Ranks::default(),
         meshes: HashMap::new(),
+        numbers: HashMap::new(),
         materials: HashMap::new(),
         textures: HashMap::new(),
         leads: Vec::new(),
@@ -48,6 +49,9 @@ struct Assembly<'a> {
     ranks: Ranks,
     /// By what they are made of, and whether it is mirrored: the copies of a part share one.
     meshes: HashMap<(*const Content, bool), usize>,
+    /// By their number, and whether they are mirrored: those that are the same to the last bit are one,
+    /// whatever made them.
+    numbers: HashMap<(String, bool), usize>,
     materials: HashMap<*const Look, usize>,
     textures: HashMap<PathBuf, usize>,
     leads: Vec<Lead>,
@@ -143,11 +147,18 @@ impl Assembly<'_> {
         if surfaces.is_empty() {
             return Ok(None);
         }
-        let index = self.model.meshes.len();
-        self.model.meshes.push(Mesh {
+        let mesh = Mesh {
             name: content.name.to_string(),
             surfaces,
-        });
+        };
+        let next = self.model.meshes.len();
+        let index = *self
+            .numbers
+            .entry((mesh.number(), mirrored))
+            .or_insert(next);
+        if index == next {
+            self.model.meshes.push(mesh);
+        }
         self.meshes.insert(key, index);
         Ok(Some(index))
     }

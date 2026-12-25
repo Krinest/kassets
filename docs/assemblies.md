@@ -53,14 +53,15 @@ return ka.model({
 The seat of one chair is `dining/chair_back_left/frame/seat`. It can be tinted alone, and that is kept in a
 variant of the table, as [for any part](changes.md#on-the-place).
 
+`:make` called in a loop gives [one mesh](#one-mesh-for-one-source) too: a box made 150 times is written once.
+
 **What is missing**, in the order it hurts:
 
-1. `:make` called in a loop gives a mesh each time: a box made 150 times is 150 meshes and 240,296 bytes.
-2. Once made, nothing says that a part came from `chair.luau`, nor with which settings.
-3. Only what is drawn is counted. Nobody sees that a street is one lamp.
-4. `math.random` gives another number to all that follows when one call is added before.
-5. A name is the only text: one that reads better loses the changes.
-6. A [variant](variants.md) of a source, or a GLB, cannot be placed.
+1. Once made, nothing says that a part came from `chair.luau`, nor with which settings.
+2. Only what is drawn is counted. Nobody sees that a street is one lamp.
+3. `math.random` gives another number to all that follows when one call is added before.
+4. A name is the only text: one that reads better loses the changes.
+5. A [variant](variants.md) of a source, or a GLB, cannot be placed.
 
 ## One mesh for one source
 
@@ -373,15 +374,13 @@ time of `inspect`, of the light and of the masks was measured on 10,000 occurren
 
 - Every script runs, and gives the same tree, names and picture. `version` stays 1.
 - Changes, variants, trials and records keep their form. The JSON only gains fields.
-- **Exports are out of date once**: a file with fewer meshes is another file: `MADE_BY` is raised for all.
+- **Exports are out of date once**: a file with fewer meshes is another file: `MADE_BY` was raised for all.
   `ka export --all` mends it.
-- [`design.md`](design.md#not-now) puts assemblies aside: the first issue takes that line away.
 
 ## In which order
 
 | | Issue | Tests |
 |---|---|---|
-| 1 | The same mesh made twice by a script is written once | `a_box_made_150_times_is_one_mesh`, `two_settings_are_two_meshes`, `the_same_shape_under_two_names_stays_two`, `a_make_that_draws_numbers_is_not_shared`, `an_export_with_shared_meshes_reads_the_same` (GLB and FBX) |
 | 2 | What is unique is counted beside what is drawn, in `inspect` and `validate` | `a_shared_mesh_counts_once_in_unique`, `triangles_are_still_those_drawn`, `a_tinted_occurrence_counts_in_a_variant` |
 | 3 | A limit on `unique_triangles` | `a_limit_of_unique_triangles_is_judged`, `a_limit_of_triangles_judges_as_before` |
 | 4 | `inspect` says the sources | `an_occurrence_says_its_script_and_settings`, `a_copy_keeps_its_source`, `a_source_inside_a_source_says_by_which`, `two_occurrences_of_one_name_say_what_to_do` |
@@ -394,5 +393,6 @@ time of `inspect`, of the light and of the masks was measured on 10,000 occurren
 | 11 | A file is placed | `a_file_is_an_occurrence`, `a_file_keeps_its_corrected_size`, `a_file_has_no_settings`, `an_export_of_a_script_is_refused` |
 | 12 | Points and pivots are seen in the window, then volumes | `a_point_is_shown_with_its_name`, `a_volume_is_carried_and_not_drawn`, `a_volume_is_read_again` |
 
-The first five need no screen. 9 waits for a file that is too large, 10 and 11 for somebody who needs them,
-and volumes for the first tool that reads one.
+The first, [one mesh for one source](#one-mesh-for-one-source), is done. Those up to 5 need no screen. 9 waits
+for a file that is too large, 10 and 11 for somebody who needs them, and volumes for the first tool that reads
+one.

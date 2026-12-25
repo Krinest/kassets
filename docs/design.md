@@ -219,5 +219,5 @@ hollows, computed once for a model, and two formulas. See [`masks.md`](masks.md)
 
 ## Not now
 
-Assemblies and anchors, scenes, engine adapters. They are in the `Later`
-milestone and nothing is prepared for them in the code.
+Anchors, scenes, engine adapters. They are in the `Later` milestone and nothing is
+prepared for them in the code.
