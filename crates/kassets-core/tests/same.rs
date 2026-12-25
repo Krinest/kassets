@@ -456,11 +456,11 @@ fn the_same_shape_in_another_material_is_not() {
     }
     assert_eq!(bench.groups(), [[(0, false), (2, false)]]);
 
-    // The light tells a smooth round from faces.
+    // The light tells soft edges from sharp ones.
     let mut bench = Bench::default();
-    bench.piece(wheel(24, true, || 0));
-    bench.piece(wheel(24, false, || 0));
-    bench.piece(applied(&wheel(24, false, || 1), chance.place(1.0)));
+    bench.piece(wheel(4, true, || 0));
+    bench.piece(wheel(4, false, || 0));
+    bench.piece(applied(&wheel(4, false, || 1), chance.place(1.0)));
     assert_eq!(bench.groups(), [[(1, false), (2, false)]]);
 }
 

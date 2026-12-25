@@ -16,9 +16,10 @@ use crate::shape::{Groups, NONE};
 /// Corners nearer than this share of the reach are one: a file writes them several times.
 const JOINED: f64 = TOLERANCE / 16.0;
 
-/// How far the ends of two normals of the same corner may be: about two degrees. Past it the light
-/// tells them apart, as a round that is smooth from one that has faces.
-const NORMALS: f64 = 0.035;
+/// How far the ends of two normals of the same corner may be: about thirty degrees. A tool computes
+/// them from the triangles: with some squares cut along the other diagonal, those of the armrests of
+/// the demo chair are up to 0.17 apart. What is left to tell is a sharp edge from a soft one.
+const NORMALS: f64 = 0.5;
 
 /// Under this angle, in radians, two faces are in one plane.
 const FLAT: f64 = 0.01;

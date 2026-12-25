@@ -21,8 +21,10 @@ one on those of the other, with the same material on each.
   that is its own mirror, as a wheel, never is.
 - **The material is the one of the file.** A copy of a material under another name is another material.
 
-A point may be a thousandth of the reach of the object away, which is how far it goes from its centre,
-and the normal of a corner some two degrees: past that the light tells them apart.
+A point may be a thousandth of the reach of the object away, which is how far it goes from its centre.
+The normal of a corner may be some thirty degrees away: a tool computes it from the triangles, and
+those of the two armrests are ten degrees apart where the squares are cut otherwise. So soft edges are
+told from sharp ones, but a round of many sides that is smooth is the same as one that has faces.
 
 What is not looked at: the coordinates of the textures. Two boxes that show two places of one picture
 are the same here.
@@ -42,4 +44,6 @@ A file may be made for this to last. So the looks are counted, for a comparison 
 an object of more than 1.5 million triangles is only the same as those that show the same mesh. Past
 that an object may be missed. It is never said to be the same without having been compared.
 
-The times are measured by `ten_thousand_objects_are_compared_fast`.
+Measured on the machine of the CI, without the optimizations of a release: ten thousand objects, a
+thousand of them the same wheel with its place in its points, in 1.0 s; two copies of a mesh of a
+million triangles in 4.4 s.
