@@ -186,7 +186,7 @@ fn named(prepared: Prepared) -> Model {
         opened: OPENED.clone(),
         settings: Arc::default(),
         lines: Arc::default(),
-        notice: None,
+        facts: Arc::default(),
     }
 }
 

@@ -28,7 +28,7 @@ use kassets_core::facts::Facts;
 use kassets_core::project;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::SaidSize;
-use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_pictures};
+use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_names, same_pictures};
 
 use crate::decoded::Decoded;
 use crate::script::{Given, How, Who};
@@ -54,7 +54,7 @@ pub struct Loader {
 /// What a reading gives.
 pub struct Ready {
     pub prepared: Prepared,
-    pub facts: Facts,
+    pub facts: Arc<Facts>,
     /// What can be changed on it.
     pub places: Arc<Places>,
     pub script: Scripted,
@@ -437,11 +437,17 @@ fn read(
         return None;
     }
     let facts = Facts::of(path, &reading, folder).map_err(Unread::File);
-    Some(facts.map(|facts| Ready {
-        prepared: Prepared::after(&textures, &reading.model, limits, decoded),
-        facts,
-        places: Arc::new(Places::of(&reading.model)),
-        script,
+    Some(facts.map(|mut facts| {
+        if is_script(path) {
+            let same = same_names(&facts.parts);
+            facts.findings.extend(same);
+        }
+        Ready {
+            prepared: Prepared::after(&textures, &reading.model, limits, decoded),
+            facts: Arc::new(facts),
+            places: Arc::new(Places::of(&reading.model)),
+            script,
+        }
     }))
 }
 

@@ -4,6 +4,7 @@
 mod aside;
 mod company;
 mod kept;
+mod near;
 
 use std::time::{Duration, Instant};
 

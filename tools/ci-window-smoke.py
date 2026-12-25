@@ -30,7 +30,8 @@ settings that are tried in the text of their script, but for one that is compute
 both themes. Goes from a line of a script to the parts it makes, and from parts to their lines, in
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
 another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
-one, hides them and takes that back, in both themes. Compares a model with another one beside it,
+one, hides them and takes that back, in both themes. Reads what there is to know about a model, goes to
+several parts from one line and to the line of a script, in both themes. Compares a model with another one beside it,
 then under a curtain that is dragged, and with one of its variants, in both themes. Reads the texts
 of three scripts that are gone, makes one again, gives another up and takes that back, in both
 themes.
@@ -76,6 +77,10 @@ TURNS = 23
 SCRIPT = round(WIDTH * 0.42)
 HEAD = 46
 FOOT = 47
+# The line under that one that says what there is to know about a model, and the height of a line of its
+# list.
+KNOW = (WIDTH - PANEL + 100, TABS + LINE + HEAD + 18)
+KNOWN = 40
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
 # The same without its scripts, which come first in a list and ask before they run: `scripts` has them.
 MODELS = pathlib.Path(tempfile.mkdtemp()) / "assets"
@@ -643,6 +648,17 @@ def same_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def findings_dark(binary, folder, home, environment, mouse):
+    findings(binary, folder, home, environment, mouse)
+
+
+@scene
+def findings_light(binary, folder, home, environment, mouse):
+    with light(home):
+        findings(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def lost_text_dark(binary, folder, home, environment, mouse):
     lost_text(binary, folder, home, environment, mouse)
 
@@ -851,10 +867,10 @@ def broken(binary, folder, home, environment, mouse):
         window.shot("unreadable")
         window.is_idle()
         window.key("Up")
-        # The notice, which unfolds.
-        mouse.move(COLUMN + 60, TABS + LINE + 28)
-        mouse.left(1)
-        mouse.left(0)
+        # What there is to know about it, in the panel.
+        window.key("p")
+        window.shot("missing-panel")
+        click(mouse, *KNOW)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.shot("missing-unfolded")
 
@@ -3054,6 +3070,111 @@ def same(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
 
 
+# Its two legs have one name.
+TWO_LEGS = """\
+local function leg(x)
+	return ka.part("leg", { ka.box(0.06, 0.8, 0.06):move(x, 0.4, 0) })
+end
+
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("stool", {
+			ka.part("top", { ka.box(0.9, 0.06, 0.4):move(0, 0.83, 0) }),
+			leg(-0.4),
+			leg(0.4),
+		})
+	end,
+})
+"""
+
+
+def findings(binary, folder, home, environment, mouse, theme=""):
+    """What there is to know: nothing of a chair, several crates inside out, and two legs of one name."""
+    opened = pathlib.Path(home, "findings")
+    opened.mkdir()
+    (opened / "a_chair.glb").write_bytes((MODELS / "demo/chair.glb").read_bytes())
+    inside_out(opened / "b_crates.gltf")
+    made = pathlib.Path(home, "made")
+    made.mkdir()
+    (made / "stool.luau").write_text(TWO_LEGS)
+    subprocess.check_call([binary, "trust", made], env=environment, stdout=subprocess.DEVNULL)
+    place = WIDTH - PANEL + 1
+
+    def away():
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+
+    def panel_changed(what, before, after, least):
+        changed = difference(before, after, place)
+        print(f"{what}: {changed:.1%} of the panel changed")
+        if changed < least:
+            fail(f"{what}: nothing is seen of it")
+
+    away()
+    with Kassets(binary, folder, environment, opened, has_panel=True) as window:
+        window.model(f"findings-none{theme}")
+        window.key("Down")
+        closed = window.model(f"findings-sign{theme}")
+        window.is_idle()
+        click(mouse, *KNOW)
+        away()
+        unfolded = window.shot(f"findings-open{theme}")
+        panel_changed("the list", closed, unfolded, 0.02)
+        # The second line is the one of the four crates.
+        click(mouse, KNOW[0], KNOW[1] + 18 + KNOWN + KNOWN // 2)
+        away()
+        several = window.shot(f"findings-several{theme}")
+        panel_changed("the four crates", unfolded, several, 0.05)
+        moved = difference(unfolded, several, COLUMN + 1)
+        print(f"near the crates: {moved:.1%} of the picture and of the panel changed")
+        window.key("Down")
+        window.shot(f"findings-one-of-them{theme}")
+        # Nothing is chosen any more, and the list is folded: the signs of the tree are left.
+        window.key("Escape")
+        click(mouse, *KNOW)
+        away()
+        window.shot(f"findings-tree{theme}")
+        window.is_idle()
+    with Kassets(binary, folder, environment, made, has_panel=True) as window:
+        window.model(f"findings-script{theme}")
+        window.key("Return")
+        window.shot(f"findings-script-tab{theme}")
+        click(mouse, *KNOW)
+        away()
+        before = window.shot(f"findings-script-open{theme}")
+        click(mouse, KNOW[0], KNOW[1] + 18 + KNOWN // 2)
+        away()
+        line = window.shot(f"findings-line{theme}")
+        panel_changed("the line of the script", before, line, 0.05)
+        window.is_idle()
+    away()
+
+
+def inside_out(path):
+    """Writes six crates in a frame, four of which show the back of their sides."""
+    box(path, 0.5, 0.5, 0.5)
+    model = json.loads(path.read_text())
+    prefix, content = model["buffers"][0]["uri"].split(",")
+    data = base64.b64decode(content)
+    points = model["bufferViews"][0]["byteLength"]
+    faces = struct.unpack("<36H", data[points:])
+    turned = [faces[at + corner] for at in range(0, 36, 3) for corner in (0, 2, 1)]
+    model["bufferViews"].append({"buffer": 0, "byteOffset": len(data), "byteLength": 72})
+    data += struct.pack("<36H", *turned)
+    model["buffers"] = [
+        {"byteLength": len(data), "uri": f"{prefix},{base64.b64encode(data).decode()}"}
+    ]
+    model["accessors"].append(model["accessors"][1] | {"bufferView": 2})
+    right = model["meshes"][0]["primitives"][0]
+    model["meshes"].append({"primitives": [right | {"indices": 2}]})
+    crates = [
+        {"name": f"Crate_{at + 1}", "mesh": int(at < 4), "translation": [at % 3 * 0.7, at // 3 * 0.6, 0]}
+        for at in range(6)
+    ]
+    model["nodes"] = [{"name": "Crates", "children": list(range(1, 7))}, *crates]
+    path.write_text(json.dumps(model))
+
+
 def blue():
     """A picture of one colour."""
 
@@ -3523,6 +3644,7 @@ GROUPS = {
         lines_dark,
         new_script_dark,
         same_dark,
+        findings_dark,
         lost_text_dark,
     ],
     "light": [
@@ -3552,6 +3674,7 @@ GROUPS = {
         lines_light,
         new_script_light,
         same_light,
+        findings_light,
         lost_text_light,
     ],
 }

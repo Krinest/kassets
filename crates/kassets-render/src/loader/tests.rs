@@ -216,7 +216,7 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
     };
     Ready {
         prepared,
-        facts,
+        facts: Arc::new(facts),
         places: Arc::new(Places::of(&Model::default())),
         script: Scripted::default(),
     }

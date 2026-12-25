@@ -1,12 +1,11 @@
 //! What `ka validate` does of a script: it is run as it is written, with the settings of each of its
 //! variants, then with each setting at its limits, each choice and each switch, one at a time.
 
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
 use kassets_core::facts::{Facts, Memory};
-use kassets_core::{Finding, FindingKind, Limits, Model};
+use kassets_core::{Finding, FindingKind, Limits, same_names};
 use kassets_render::memory;
 use kassets_script::{
     Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Sleeping,
@@ -227,29 +226,9 @@ pub fn gone_in(variant: &str, gone: variants::Gone) -> Finding {
 }
 
 fn findings(script: &Script, made: &Made) -> Result<Vec<Finding>, Failure> {
-    let mut findings = Facts::of(script.given(), &made.reading, script.folder())?.findings;
-    findings.extend(same_names(&made.reading.model));
-    Ok(findings)
-}
-
-/// The parts that only their order tells apart: a change on one of them goes to another when the
-/// script gives them otherwise.
-fn same_names(model: &Model) -> Vec<Finding> {
-    // The first of each name, and how many there are.
-    let mut names: HashMap<_, (usize, usize)> = HashMap::new();
-    for (at, part) in model.parts.iter().enumerate() {
-        let of_name = names.entry((part.parent, part.name.as_str()));
-        of_name.or_insert((at, 0)).1 += 1;
-    }
-    let several = names.into_values().filter(|(_, count)| *count > 1);
-    let mut several: Vec<_> = several.collect();
-    several.sort_unstable();
-    let finding = |(first, count)| {
-        let path = model.part_path(first);
-        let what = format!("{count} parts have this name here: only their order tells them apart");
-        Finding::new(FindingKind::SameName, path.clone(), what).about(Some(path), None)
-    };
-    several.into_iter().map(finding).collect()
+    let facts = Facts::of(script.given(), &made.reading, script.folder())?;
+    let same = same_names(&facts.parts);
+    Ok(facts.findings.into_iter().chain(same).collect())
 }
 
 /// The values to try beside those that are written: the limits, the other words, the other side of a

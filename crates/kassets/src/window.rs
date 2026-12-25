@@ -8,6 +8,7 @@ mod choice;
 mod controls;
 mod exporting;
 mod item;
+mod known;
 mod library;
 mod parts;
 mod pictures;

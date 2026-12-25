@@ -194,8 +194,8 @@ A model that cannot be read has a page in place of its picture: which file, wher
 to do about it. Its mark in the list stays while the folder is open, until it is read.
 
 A model without some of its textures is shown with a grey checker in their place, and marked in the
-list too. A notice over the picture unfolds to the paths that were looked for, and to what else there
-is to know of the model.
+list too. Which ones is in the panel, with [what else there is to know](#what-there-is-to-know) of the
+model.
 
 ## A model made by a script
 
@@ -595,6 +595,43 @@ model that is shown, from a file or from a script, in the library and in a tab.
   that cannot be read or a script that may not run. It stays, with what it holds, while the next model is read.
 - The first model is beside it from its first picture. Then the panel moves only [what it would
   cut](#beside-the-list), and never the camera.
+
+### What there is to know
+
+`3 things to know`, under the top of the panel, is what `ka validate` finds in the model that is shown, in the same
+words. There is no line when there is nothing to know. While the panel is away, its button has the number.
+
+| | Mouse | Keys |
+|---|---|---|
+| Open the list, or fold it | Click on the line | Tab goes to it, then Enter |
+| Go to a part | Click on what is said | ↑ ↓, Home, End in the list |
+| Open what is said of several parts, or fold it | Its arrow | ← → |
+| Let go of it, then of the list | | Escape |
+
+- **A click chooses the part and goes near it**, on its side of the model. `Centre` shows the whole model again. What
+  is about no part, as a unit that may be wrong, moves nothing.
+- **For a script it also goes to the line that made the part**, as [`<>`](#from-a-part-to-its-lines-and-back) does:
+  the list is over both sides of the panel, and stays there. Where there is no room for the text, the model goes to
+  its tab.
+- **The same thing on several parts is one line.** It chooses them all and opens on each. The number counts each of
+  them.
+- What is said is on one line, cut when it is long. All of it is under the list for the one that is chosen, with
+  `Choose a texture` when one is missing.
+- A part that is hidden stays hidden. It is chosen, and its outline is drawn where it was until the pointer is in the
+  picture.
+- **A part has the sign in the list of the parts.** A folded object has it fainter for a part that it holds.
+- The list stays open or closed from a model to the next.
+
+**It follows what changes.** A script or a file that is saved is looked at again, and what was said stays until its new
+model is there. A texture that is missing is not said any more once each part that needs it was given another one,
+by a trial or by a variant: with the trial taken back, it is said again. An opacity, or what emits light, is never
+replaced, and is still said. All of this is found away from the window.
+
+Three things of `ka validate` are not there. The settings of a script are not tried at their limits. The parts of a
+variant that are gone, and the settings that the script does not take, are said over the picture once it is worn.
+
+**The numbers of the model** are under its name when it is chosen whole: its triangles, its parts, its materials, its
+textures, and what it takes in the memory of a graphics card, as `ka inspect` counts it.
 
 ## The parts
 

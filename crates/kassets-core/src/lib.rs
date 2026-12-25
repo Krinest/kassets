@@ -55,6 +55,7 @@ pub mod zones;
 use std::path::Path;
 use std::time::Duration;
 
+pub use checks::same_names;
 pub use folder::Folder;
 /// The vectors and matrices of the model, so that everyone uses the same version.
 pub use glam;

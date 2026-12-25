@@ -651,7 +651,7 @@ fn a_box(folder: &Folder) -> Ready {
     };
     Ready {
         prepared: Prepared::new(folder, &reading.model, &Limits::default()),
-        facts: Facts::of(Path::new("box.glb"), &reading, folder).unwrap(),
+        facts: Arc::new(Facts::of(Path::new("box.glb"), &reading, folder).unwrap()),
         places: Arc::new(Places::of(&reading.model)),
         script: Scripted::default(),
     }
@@ -943,18 +943,19 @@ fn a_model_without_its_textures_is_shown_and_says_so(cx: &mut TestAppContext) {
     bench.settle();
     assert_eq!(bench.told(), None);
     assert_eq!(bench.mark("plate"), Some(Mark::Incomplete));
-    let notice = bench.library.read_with(&bench.cx, |library, cx| {
-        library.view.read(cx).shown().unwrap().notice.clone()
-    });
-    let notice = notice.unwrap();
-    assert_eq!(notice.title, "1 texture not found");
-    assert_eq!(notice.paths, ["maps/paint.png"]);
+    // Beside the list, there is no room for the panel: its button says it.
+    assert!(!bench.sees("findings"));
+    let label = "Show the panel, 2 things to know";
+    assert_eq!(bench.label("panel-button"), label);
+    bench.click("panel-button");
+    assert_eq!(bench.label("panel-button"), "Show the panel");
+    assert_eq!(bench.label("findings"), "2 things to know");
 
     // What is done on it is not done on the picture.
     let draws = bench.draws();
-    bench.click("notice");
-    let is_unfolded = |library: &Library, cx: &App| library.view.read(cx).is_unfolded();
-    assert!(bench.library.read_with(&bench.cx, is_unfolded));
+    bench.click("findings");
+    let said = bench.label("finding-NotFound");
+    assert_eq!(said, "The texture \"paint.png\" is left out");
     assert_eq!(bench.draws(), draws);
 }
 

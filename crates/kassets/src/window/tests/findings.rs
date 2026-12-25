@@ -139,3 +139,21 @@ fn a_thousand_findings_are_listed_without_a_wait(cx: &mut TestAppContext) {
     assert!(last.last() == Some(&999) && last.len() < 30, "{last:?}");
     assert_eq!(chosen(&view, &cx).len(), 1);
 }
+
+#[gpui_kit::test]
+fn what_a_model_takes_in_memory_is_with_its_numbers(cx: &mut TestAppContext) {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    let folder = Folder::open(demo()).unwrap();
+    let file = demo().join("chair_simple.glb");
+    let reading = read_model(&folder, &file, &Limits::default()).unwrap();
+    let (_, view, mut cx) = open_these(shown_as("chair", &reading), cx);
+    open_the_panel(&view, &mut cx);
+    assert!(!has("model-memory", &mut cx));
+    cx.update(|window, cx| window.click(("part", 0_usize), cx));
+    settle(&mut cx);
+    let said = label("model-memory", &mut cx);
+    let memory = said.strip_prefix("Memory: ").unwrap();
+    let inspected = inspect::said(&file);
+    let line = format!("memory     {memory} on the card: ");
+    assert!(inspected.contains(&line), "{line}\n{inspected}");
+}

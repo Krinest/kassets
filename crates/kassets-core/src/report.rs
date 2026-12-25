@@ -28,6 +28,10 @@ pub struct Finding {
     pub object: Option<String>,
     /// The material it is about, by its key. With `object`, the material of that part.
     pub material: Option<String>,
+    /// The texture that is left out, by its place in the model. For the window: the command line does
+    /// not say it.
+    #[serde(skip)]
+    pub texture: Option<usize>,
 }
 
 impl Finding {
@@ -40,6 +44,14 @@ impl Finding {
             count: 1,
             object: None,
             material: None,
+            texture: None,
+        }
+    }
+
+    pub(crate) fn without(self, texture: usize) -> Self {
+        Self {
+            texture: Some(texture),
+            ..self
         }
     }
 
@@ -50,6 +62,25 @@ impl Finding {
             ..self
         }
     }
+}
+
+/// The sentence of a finding in two, for a line that has no room for all of it: what is wrong, then what
+/// is said after the colon, which is why, or what can be done.
+pub fn in_two(what: &str) -> (&str, Option<&str>) {
+    // A name of the file may hold anything, but it is quoted.
+    let (mut is_quoted, mut is_escaped) = (false, false);
+    for (at, letter) in what.char_indices() {
+        match letter {
+            _ if is_escaped => is_escaped = false,
+            '\\' if is_quoted => is_escaped = true,
+            '"' => is_quoted = !is_quoted,
+            ':' if !is_quoted && what[at..].starts_with(": ") => {
+                return (&what[..at], Some(&what[at + 2..]));
+            }
+            _ => {}
+        }
+    }
+    (what, None)
 }
 
 fn or_null<S: Serializer>(place: &str, serializer: S) -> Result<S::Ok, S::Error> {
@@ -122,6 +153,34 @@ impl FindingKind {
             | Self::SettingUnmet
             | Self::NotTried => false,
         }
+    }
+
+    /// What is said at once of so many findings of this kind: the same thing, true of several parts,
+    /// materials or textures. None for a kind whose findings are each something else.
+    pub fn of_several(self, count: usize) -> Option<String> {
+        let what = match self {
+            Self::InsideOut => "parts are inside out: in whole or in part",
+            Self::NoUvs => "materials have a picture: their surfaces have no texture coordinates",
+            Self::SameName => "names are those of several parts: only their order tells them apart",
+            Self::PartGone => {
+                "parts are not in the model any more: what is set on them is not drawn"
+            }
+            Self::NotFound => "textures are not found: put them back, or choose others",
+            Self::Outside => "textures are out of the opened folder: open one that holds them all",
+            Self::Ambiguous => "textures are left out: several files could be each of them",
+            Self::NotRead
+            | Self::Damaged
+            | Self::NoNormals
+            | Self::SearchStopped
+            | Self::TooSmall
+            | Self::TooBig
+            | Self::NotCorrected
+            | Self::AnimationOnly
+            | Self::NothingShown
+            | Self::SettingUnmet
+            | Self::NotTried => return None,
+        };
+        Some(format!("{count} {what}"))
     }
 }
 
@@ -336,6 +395,21 @@ pub(crate) fn quoted(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sentence_is_cut_at_its_colon_and_never_in_a_name() {
+        let cut = |what: &str| {
+            let (what, more) = in_two(what);
+            (what.to_owned(), more.map(str::to_owned))
+        };
+        let whole = |what: &str| (what.to_owned(), None);
+        let two = |what: &str, more: &str| (what.to_owned(), Some(more.to_owned()));
+        assert_eq!(cut("it is cut"), whole("it is cut"));
+        assert_eq!(cut("too small: a: b"), two("too small", "a: b"));
+        assert_eq!(cut("at 1:2"), whole("at 1:2"));
+        let named = format!("the part {} is out", quoted("a\": b"));
+        assert_eq!(cut(&format!("{named}: turn it")), two(&named, "turn it"));
+    }
 
     #[test]
     fn findings_without_end_are_counted_and_not_kept() {

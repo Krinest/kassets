@@ -296,8 +296,10 @@ impl ModelView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (values, _) = self.changing.held?;
-        let height = f32::from(self.hand.picture.size.height);
-        let most = (height - HEAD - LIST - SAID - FOOT).max(LEAST);
+        let height = f32::from(self.hand.picture.size.height) - self.knowing.height();
+        // The numbers of the whole model take their room from the controls, not from the list.
+        let numbers = self.numbers_height();
+        let most = (height - HEAD - LIST - SAID - FOOT).max(LEAST) - numbers;
         let beside = self.beside_settings(self.changing.tall.get().head);
         let squeezed = fade("part-squeezed", beside.is_some(), PANEL, window, cx);
         if let Some(beside) = beside {

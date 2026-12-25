@@ -372,6 +372,31 @@ impl Tree {
         }
     }
 
+    /// The name of a row out of the tree.
+    pub fn title(&self, row: usize) -> Option<SharedString> {
+        match row {
+            0 => Some(WHOLE.into()),
+            _ => self.parts.get(row).map(|part| self.name_in_list(part)),
+        }
+    }
+
+    /// The rows of the pieces that have each material, by its place in the model.
+    pub fn by_material(&self) -> HashMap<usize, Vec<usize>> {
+        let mut rows: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (at, part) in self.parts.iter().enumerate() {
+            if let Some(material) = part.piece.and_then(|piece| piece.material) {
+                rows.entry(material).or_default().push(at);
+            }
+        }
+        rows
+    }
+
+    /// Those that hold some of these rows, but for the whole model.
+    pub fn holding(&self, rows: &HashSet<usize>) -> HashSet<usize> {
+        let above = rows.iter().flat_map(|row| self.above(*row));
+        above.filter(|up| *up > 0).collect()
+    }
+
     /// Those that hold a part, from the nearest one to the whole model.
     fn above(&self, part: usize) -> impl Iterator<Item = usize> + '_ {
         let up = |part: usize| self.parts.get(part).and_then(|it| it.up);
@@ -829,6 +854,22 @@ impl Parts {
                 }
             }
         }
+        self.unfold_chosen();
+        self.reveal();
+    }
+
+    /// Chooses all of these rows, and the keys of the list are on the first of them.
+    pub fn choose_all(&mut self, rows: &[usize]) {
+        // They may have been found in the model before.
+        let there = rows.iter().rev().copied();
+        let there: Vec<usize> = there.filter(|row| self.tree.get(*row).is_some()).collect();
+        if there.is_empty() {
+            return;
+        }
+        self.chosen = there;
+        self.from = self.on();
+        self.clicked = None;
+        self.material = None;
         self.unfold_chosen();
         self.reveal();
     }

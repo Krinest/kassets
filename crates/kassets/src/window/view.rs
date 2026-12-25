@@ -6,8 +6,10 @@ mod guest;
 mod history;
 mod keeping;
 mod kept;
+mod knowing;
 mod looking;
 mod luau;
+mod numbers;
 mod panel;
 mod running;
 mod script;
@@ -20,7 +22,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::{HOVER, PANEL};
-use gpui_design_system::{enter, fade, keys_held, palette, space};
+use gpui_design_system::{fade, keys_held, palette, space};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     App, Bounds, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, InteractiveElement,
@@ -55,6 +57,7 @@ use history::Comparing;
 use keeping::Keeping;
 pub use keeping::{Keep, TakeBack};
 use kept::{Waits, end_gestures};
+use knowing::Knowing;
 use looking::Looking;
 pub use looking::{AboutLook, Onto, Seen};
 use panel::Panel;
@@ -126,10 +129,6 @@ pub struct ModelView {
     /// Its script gives no model any more: this is the last one.
     stale: Stale,
     running: Running,
-    /// The notice of the model is unfolded.
-    is_unfolded: bool,
-    /// Of what is over the picture. It stays when the same file is read again: nothing blinks.
-    over: u64,
     /// All that is on the device: dropped together when it is lost.
     card: Option<Card>,
     /// The tab the picture is of. Another one may be shown already, whose model is not there yet.
@@ -154,6 +153,8 @@ pub struct ModelView {
     looking: Looking,
     /// The name that is asked for what is tried.
     keeping: Keeping,
+    /// What there is to know about the model that is shown.
+    knowing: Knowing,
     /// The views of the project, and the name that is asked for a new one.
     eyeing: Eyeing,
     /// The model is seen as it was opened, as long as something holds it.
@@ -230,8 +231,6 @@ impl ModelView {
             is_gone: false,
             stale: Stale::default(),
             running: Running::default(),
-            is_unfolded: false,
-            over: 0,
             card: None,
             tab: LIBRARY,
             pose: Pose::default(),
@@ -249,6 +248,7 @@ impl ModelView {
             texturing: Texturing::new(window, cx),
             looking: Looking::default(),
             keeping: Keeping::default(),
+            knowing: Knowing::new(cx),
             eyeing: Eyeing::new(window, cx),
             comparing: Comparing::new(cx),
             guesting: Guesting::default(),
@@ -473,6 +473,7 @@ impl ModelView {
         self.parts = Parts::default();
         self.stacking.leave();
         self.keeping = Keeping::default();
+        self.knowing.leave();
         self.trials.leave();
         self.comparing.release();
         self.outlined.0.clear();
@@ -524,14 +525,9 @@ impl ModelView {
             let is_by_hand = before.as_ref().is_some_and(is_other);
             let is_other = |it: &Model| it.settings.with.typed != model.settings.with.typed;
             let is_typed = before.as_ref().is_some_and(is_other);
-            if let Some(before) = &before {
-                // The last model of a script is shown again when the next one is wrong.
-                if before.id() != model.id() {
-                    card.forget(before.id(), cx);
-                }
-            } else {
-                self.is_unfolded = false;
-                self.over = model.id();
+            // The last model of a script is shown again when the next one is wrong.
+            if let Some(before) = before.as_ref().filter(|it| it.id() != model.id()) {
+                card.forget(before.id(), cx);
             }
             self.arrive(false, cx);
             if let Some(bounds) = bounds {
@@ -553,6 +549,7 @@ impl ModelView {
             // Another one was chosen since: it is framed too.
             self.is_new &= !is_last;
             self.shown = Some(model);
+            self.know(is_same, cx);
             self.page = None;
             self.is_gone = false;
             // Another one was chosen since: it has its own time before it is late.
@@ -663,11 +660,6 @@ impl ModelView {
         .detach();
     }
 
-    pub fn unfold(&mut self, is_unfolded: bool, cx: &mut Context<Self>) {
-        self.is_unfolded = is_unfolded;
-        cx.notify();
-    }
-
     pub fn tab(&self) -> Id {
         self.tab
     }
@@ -689,11 +681,6 @@ impl ModelView {
     #[cfg(test)]
     pub fn picture(&self) -> Bounds<Pixels> {
         self.hand.picture
-    }
-
-    #[cfg(test)]
-    pub fn is_unfolded(&self) -> bool {
-        self.is_unfolded
     }
 
     #[cfg(test)]
@@ -1040,6 +1027,7 @@ impl Render for ModelView {
         }
         let is_held = self.hand.is_holding();
         self.trials.settle();
+        self.settle_known();
         if !self.trials.is_choosing() && !self.comparing.is_on() {
             self.pose.step_back(moment(cx));
         }
@@ -1121,13 +1109,7 @@ impl Render for ModelView {
             let gone_card = said::gone(&model.name, cx);
             div().absolute().inset_0().opacity(gone).child(gone_card)
         });
-        let notice = shown.and_then(|model| model.notice.clone());
-        let notice = notice.map(|notice| {
-            let card = said::notice("notice", &notice, self.is_unfolded, Self::unfold, cx);
-            enter(("notice-of", self.over), 0, card)
-        });
-        let is_said = notice.is_some() || waits.is_some() || unmet.is_some() || wrong.is_some();
-        let is_said = is_said || moved.is_some();
+        let is_said = moved.is_some() || waits.is_some() || unmet.is_some() || wrong.is_some();
         let notices = is_said.then(|| {
             // No wider than what the panel leaves.
             let cards = div()
@@ -1137,7 +1119,6 @@ impl Render for ModelView {
                 .gap(space::SM)
                 .children(moved)
                 .children(wrong)
-                .children(notice)
                 .children(waits)
                 .children(unmet);
             div()
