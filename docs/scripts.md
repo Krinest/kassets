@@ -83,9 +83,13 @@ kassets/exports/chair-9d1c.toml           what chair.glb was made from
 has a script, those that none made are apart, in [`Files`](window.md#the-files). Without a script, the files are the
 models.
 
-- **It is a model when its text calls `ka.model`**, outside of comments and strings. Other `.luau` files
-  are helpers: they are used by scripts, and are not listed. The text is read, in the background, 1 MiB at
-  most; nothing is run for it.
+- **It is a model when its text calls `ka.model`**, outside of comments and strings, unless it gives back a table
+  that it made itself: `return { … }`, or `return M` with `local M = { … }`.
+- **It is one too when it ends with a call to what another script gives**, and that one calls `ka.model`, or asks for
+  one that does: see [a model given through a module](#a-model-given-through-a-module).
+- Other `.luau` files are helpers: they are used by scripts, and are not listed. `ka validate` names them.
+- In doubt, a script that calls `ka.model` is a model: one too many is seen, one that is left out is not.
+- The texts are read, in the background, 1 MiB at most for each; nothing is run for it.
 - Put aside: an extension of its own (`.ka.luau`: editors and `require` would have to be taught), a folder
   for scripts (away from their textures), a first line to write (one forgets it).
 
@@ -106,6 +110,34 @@ local wheels = caster:make({ wheel = s.wheel, detail = s.detail })
 **Textures** are written, file by file, by their path from the folder of the script. Nothing is guessed: a
 file that comes beside later changes nothing. It is the rule of [the changes](changes.md#a-texture). A
 picture that is not there is an error, on the line of its material, with the name that may be the right one.
+
+#### A model given through a module
+
+What the models of a project share may be in a module, which gives them:
+
+```lua
+-- common.luau: a helper, as it gives a table
+local M = {}
+function M.model(make)
+	return ka.model({ version = 1, make = make })
+end
+return M
+
+-- stool.luau: a model
+local common = require("./common")
+return common.model(function()
+	return ka.part("stool", { ka.box(0.4, 0.45, 0.4) })
+end)
+```
+
+- The call may be `require("./common").model(…)`, and its function or what it gave may be kept in a name first:
+  `local stool = common.model(…)`, then `return stool`.
+- A call to the `:make` of a model gives a part: a script that ends so is a helper.
+- A module out of the project, or over 1 MiB, is not read, and neither are more than 100 for one script.
+- When a module changes, the scripts that use it are told again.
+- **What a text does not tell is not guessed**: a module whose path is made while it runs, a function of the script
+  that calls the module for it, a `return` that chooses with `if`. Such a script is taken for a helper: `ka validate`
+  names it, and `ka inspect` still reads it. Ending with the call is enough to have it listed.
 
 ### An export, and what it was made from
 

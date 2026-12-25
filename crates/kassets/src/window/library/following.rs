@@ -4,18 +4,21 @@
 //! What the watch says is taken in together, one group after the other: the names of a group are
 //! prepared away from the window, which puts them in the list in one step. When some of it was not
 //! said, or nothing is, the whole folder is compared with the list in the same way.
+//!
+//! A script may have its model from a module: when one changes, all are told again from their texts, of
+//! which only those that changed are read again.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io;
 use std::mem;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::PANEL;
 use gpui_kit::{Context, SharedString, Task};
 use kassets_core::exports::{Exports, Filed, Numbers};
-use kassets_core::scripts::{gives_model, is_script};
+use kassets_core::scripts::{Reader, is_script};
 use kassets_core::watch::{Changes, Unwatched};
 use kassets_core::{Folder, is_model};
 use kassets_render::Scripts;
@@ -46,6 +49,8 @@ pub struct Following {
     leaving: Option<Task<()>>,
     /// The exports that were read, but while others are looked at.
     numbers: Numbers,
+    /// What the scripts said, but while they are told again.
+    told: Told,
     /// Until those that fade are under their scripts.
     filing: Option<Task<()>>,
     /// When the whole folder was last compared as the window came back, and the next time.
@@ -75,6 +80,43 @@ impl Due {
     fn is_empty(&self) -> bool {
         let has_none = self.added.is_empty() && self.removed.is_empty() && self.saved.is_empty();
         !self.is_whole && !self.exports && has_none
+    }
+
+    /// Whether this file came, was saved or went away.
+    fn touches(&self, path: &Path) -> bool {
+        let mut all = [&self.added, &self.removed, &self.saved].into_iter();
+        all.any(|paths| paths.contains(path))
+    }
+
+    fn has_script(&self) -> bool {
+        let moved = self.added.iter().chain(&self.removed);
+        moved.chain(&self.saved).any(|path| is_script(path))
+    }
+}
+
+/// The scripts of the folder, and what their texts said.
+#[derive(Default)]
+struct Told {
+    reader: Reader,
+    /// None as long as they were not looked for.
+    all: Option<BTreeSet<PathBuf>>,
+}
+
+impl Told {
+    /// Every script of the folder, with whether it gives a model now.
+    fn again(&mut self, folder: &Folder, due: &Due) -> Vec<(PathBuf, bool)> {
+        let list = || folder.scripts().into_iter().collect();
+        let all = self.all.get_or_insert_with(list);
+        all.retain(|path| !due.removed.contains(path));
+        let there = due.added.iter().chain(&due.saved);
+        all.extend(there.filter(|path| is_script(path)).cloned());
+        // Nothing tells of a module that is not among them, as one in a hidden folder.
+        let reader = &mut self.reader;
+        reader.keep(|path| all.contains(path) && !due.touches(path));
+        let told = all
+            .iter()
+            .map(|path| (path.clone(), reader.gives_model(folder, path)));
+        told.collect()
     }
 }
 
@@ -129,21 +171,28 @@ struct Found {
 }
 
 impl Found {
-    /// `known` are the models of the list: all of them when all is looked for, else the scripts that
-    /// were saved.
-    fn of(folder: &Folder, due: Due, known: &HashSet<PathBuf>) -> Self {
+    /// `known` are the models of the list, or only its scripts when not all is looked for. Those of
+    /// `looked_at` stay in it.
+    fn of(
+        folder: &Folder,
+        due: Due,
+        (known, looked_at): (&HashSet<PathBuf>, &HashSet<PathBuf>),
+        told: &mut Told,
+    ) -> Self {
         let row = |path: PathBuf| Row::of(folder.root(), path);
         if !due.is_whole {
-            let added = due.added.into_iter();
-            let mut came: Vec<Row> = added
-                .filter(|path| is_model(path) || gives_model(folder, path))
-                .map(row)
-                .collect();
+            let scripts = match due.has_script() {
+                true => told.again(folder, &due),
+                false => Vec::new(),
+            };
+            let added = due.added.into_iter().filter(|path| is_model(path));
+            let mut came: Vec<Row> = added.map(row).collect();
             let mut gone: Vec<PathBuf> = due.removed.into_iter().collect();
-            for path in due.saved {
-                match (known.contains(&path), gives_model(folder, &path)) {
+            for (path, gives_model) in scripts {
+                match (known.contains(&path), gives_model) {
                     (false, true) => came.push(row(path)),
-                    (true, false) => gone.push(path),
+                    // What is wrong with one that is looked at is said in its place.
+                    (true, false) if !looked_at.contains(&path) => gone.push(path),
                     _ => {}
                 }
             }
@@ -154,6 +203,8 @@ impl Found {
                 exports: None,
             };
         }
+        // Some of what changed was not said.
+        *told = Told::default();
         // A disk that is away does not empty the list.
         if !folder.root().is_dir() {
             return Self {
@@ -275,25 +326,21 @@ impl Library {
         }
         let mut due = mem::take(&mut self.following.due);
         let mut numbers = mem::take(&mut self.following.numbers);
+        let mut told = mem::take(&mut self.following.told);
         let scripts = self.loader.scripts().clone();
-        let known: Vec<PathBuf> = match due.is_whole {
-            true => self
-                .rows
-                .paths()
-                .into_iter()
-                .map(|(_, path)| path)
-                .collect(),
-            false => {
-                let is_there = |path: &&PathBuf| {
-                    // One that is looked at stays: what is wrong with it is said in its place.
-                    let is_looked_at = self.tabs.of(path).is_some()
-                        || self.rows.chosen().is_some_and(|it| it.path == **path);
-                    let row = self.rows.find(path);
-                    row.is_some_and(|row| !row.is_lost) && !is_looked_at
-                };
-                due.saved.iter().filter(is_there).cloned().collect()
+        let known: Vec<PathBuf> = match due.is_whole || due.has_script() {
+            true => {
+                let paths = self.rows.paths().into_iter().map(|(_, path)| path);
+                let is_asked = |path: &PathBuf| due.is_whole || is_script(path);
+                paths.filter(is_asked).collect()
             }
+            false => Vec::new(),
         };
+        let is_looked_at = |path: &&PathBuf| {
+            let chosen = self.rows.chosen();
+            self.tabs.of(path).is_some() || chosen.is_some_and(|it| it.path == **path)
+        };
+        let looked_at: HashSet<PathBuf> = known.iter().filter(is_looked_at).cloned().collect();
         // One that is there again is said to have come.
         let absent = self.following.absent.keys().cloned().collect::<Vec<_>>();
         let find = cx.background_executor().spawn(async move {
@@ -306,17 +353,18 @@ impl Library {
             }
             // After the files: what is written meanwhile is told once more.
             let looks = due.exports || due.is_whole;
-            let mut found = Found::of(&folder, due, &known);
+            let mut found = Found::of(&folder, due, (&known, &looked_at), &mut told);
             if looks && !matches!(found.whole, Some(None)) {
                 found.exports = Some(filed(&folder, &scripts, &mut numbers));
             }
-            (found, numbers)
+            (found, numbers, told)
         });
         self.following.working = Some(cx.spawn(async move |library, cx| {
-            let (found, numbers) = find.await;
+            let (found, numbers, told) = find.await;
             // The window may be closed.
             let _ = library.update(cx, |library, cx| {
                 library.following.numbers = numbers;
+                library.following.told = told;
                 library.caught_up(found, cx);
             });
         }));

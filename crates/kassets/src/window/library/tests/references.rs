@@ -405,6 +405,8 @@ fn the_window_and_the_command_draw_the_same(cx: &mut TestAppContext) {
     assert!(apart < 0.001, "{apart}");
 
     // Beside it, each has its half, which is narrower than the view is high: the picture is less high.
+    // Without the panel, which takes its room from both.
+    bench.press("p");
     bench.looks_by(beside);
     let seen = bench.screen.picture();
     let half = seen.width / 2;

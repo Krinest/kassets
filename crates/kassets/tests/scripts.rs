@@ -304,6 +304,62 @@ fn a_folder_that_is_not_trusted_runs_nothing_and_says_it() {
 }
 
 #[test]
+fn validate_names_the_scripts_it_left_out() {
+    let common = "local M = {}\n\
+        function M.model(make) return ka.model({ version = 1, make = make }) end\n\
+        return M\n";
+    let stool = "local common = require('./common')\n\
+        return common.model(function() return ka.part('stool', { ka.box(1, 1, 1) }) end)\n";
+    // Nothing tells which module it is before it runs.
+    let made = "return require('./' .. 'common').model(function() end)\n";
+    let files = [
+        ("common.luau", common),
+        ("made.luau", made),
+        ("stool.luau", stool),
+    ];
+    let folder = project(&files);
+    let output = run(folder.path(), &["validate", ".", "--trust", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    let models = found["models"].as_array().unwrap().iter();
+    let models: Vec<_> = models.map(|it| it["model"].as_str().unwrap()).collect();
+    assert_eq!(models, ["stool.luau"]);
+    assert_eq!(found["helpers"], json!(["common.luau", "made.luau"]));
+    assert_eq!(found["complete"], true);
+    let output = run(folder.path(), &["validate", ".", "--trust"]);
+    ended(&output, 0);
+    assert_eq!(
+        text(&output.stdout),
+        "helpers: 2 scripts are not checked, as their text gives no model: common.luau, made.luau\n\
+         \n1 model: 0 with errors, 0 with warnings, 1 right\n"
+    );
+
+    // Nothing runs for it.
+    let output = run(folder.path(), &["validate", ".", "--json"]);
+    ended(&output, 0);
+    let found = document(&output);
+    assert_eq!(found["helpers"], json!(["common.luau", "made.luau"]));
+    assert_eq!(found["scripts_not_run"]["scripts"], json!(["stool.luau"]));
+
+    // Many are one line, and all of them are in the JSON.
+    for rank in 0..50 {
+        fs::write(folder.path().join(format!("a{rank:02}.luau")), "return 1").unwrap();
+    }
+    let output = run(folder.path(), &["validate", ".", "--trust"]);
+    let report = text(&output.stdout);
+    let helpers = report.lines().filter(|line| line.contains(".luau"));
+    assert_eq!(
+        Vec::from_iter(helpers),
+        [
+            "helpers: 52 scripts are not checked, as their text gives no model: a00.luau, a01.luau, \
+             a02.luau, a03.luau, a04.luau and 47 more, all listed with --json"
+        ]
+    );
+    let output = run(folder.path(), &["validate", ".", "--trust", "--json"]);
+    assert_eq!(document(&output)["helpers"].as_array().unwrap().len(), 52);
+}
+
+#[test]
 fn a_project_that_is_never_trusted_says_why() {
     // The home is the root of the project of this folder.
     let home = project(&[("kassets.toml", ""), ("models/stool.luau", &right())]);
