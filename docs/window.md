@@ -731,7 +731,8 @@ variant that are gone, and the settings that the script does not take, are said 
 
 **The numbers of the model** are under its controls when it is chosen whole, and scroll with them: its triangles, its
 parts, its materials, its textures, and what it takes in the memory of a graphics card, as `ka inspect` counts it. One
-that is over a limit is red, with the limit beside it.
+that is over a limit is red, with the limit beside it. Under them is [what it is made
+of](#the-occurrences-of-an-assembly).
 
 ### The limits of the project
 
@@ -798,7 +799,8 @@ the second click lands where the first one did. Only a model that the list would
 it is in, its material and on how many objects of the model that one is, then [what changes
 it](#changing-a-part).
 
-Of a model of more than 24 parts, the objects come folded and the list has a search, which looks in
+Of a model of more than 24 parts, the objects come folded, but for those that hold [an
+occurrence](#the-occurrences-of-an-assembly), and the list has a search, which looks in
 the names of the objects and of the materials. Escape goes from it to the list. When nothing is
 found, it says `“velvet” is not in chair`.
 
@@ -817,6 +819,37 @@ parts that keep their names, and goes away with another model.
 
 The chosen row that is in sight stays so when the list gets lower, for the window does or the colour
 unfolds.
+
+### The occurrences of an assembly
+
+A script that makes its model of [others](assemblies.md) has their occurrences in the list: a sign, the key of each,
+and the name of its source in grey, `chair.luau`, or `street.luau:5` for a model that stays in its script. Pointing at the
+sign reads the source with its folder. A file, and a script that is made of itself alone, have nothing of what follows.
+
+| | Mouse | Keys |
+|---|---|---|
+| Open the source of an occurrence | `Open`, under its name | Tab goes to it, then Enter |
+| All those of the same source | `All 10 of them`, beside it | The same |
+| Read what the whole model is made of | `Made of`, under its numbers | Tab goes from a source to the next |
+
+- **An occurrence comes folded**, however few parts there are, and so does all that holds none. What holds some is
+  unfolded. What a hand unfolds stays so from a shape to the next, and an occurrence that comes meanwhile is folded.
+- **One that is chosen says its source and its settings**, those that it was given, as the command line writes them:
+  `height = 0.4, wide = true`. One that was given none is `As written`. They are read there, not changed: the script of the
+  assembly says them, and [`<>`](#from-a-part-to-its-lines-and-back) goes to the line.
+- **`Open` opens the model of that script in its own tab**, as from the list, or shows the tab it has: its settings are
+  then its own, not those of the occurrence. A source that stays in a script has no tab: its line is gone to, in the text.
+  When the script is gone, or is not in the list of the opened folder, a message says so and nothing else happens.
+- **`All 10 of them` are those of one line of `Made of`**: the same source, given the same settings. The same script with
+  other settings is another one. They are chosen as if each was by hand: nothing is changed by it, and what is done then is
+  done to each, in one step. There is no button when there is only one.
+
+**`Made of`** has a line for each source with its settings, in the order of the parts, the script itself first: how many times
+it is there, the triangles of one and those of all. **A triangle is counted once, for the nearest source around it**: a shelf
+is without its books, which have their own line, and what is in all of each line makes the triangles of the whole model.
+The triangles of one are those of the first: where a script draws by chance, the others may have more or less. One whose part
+another model gave back as it is has no occurrence of its own, and says which one. A part that is hidden is counted, as in the
+numbers over it. After twelve lines, the others are counted together with their triangles; `ka inspect --json` has them all.
 
 ### Beside the list
 

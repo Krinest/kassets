@@ -1,6 +1,8 @@
 //! The parts of the model that is shown, as its file nests them, and those that are chosen. Plain
 //! values, which know nothing of a window.
 
+mod made_of;
+
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -17,6 +19,7 @@ use kassets_script::{Calls, Line, Lines};
 use super::choice::How;
 use super::settings::title;
 use crate::output::shown;
+pub use made_of::Source;
 
 /// With more pieces than this, a model comes with its objects folded and has a search.
 const MANY: usize = 24;
@@ -39,6 +42,8 @@ pub struct Tree {
     /// The path of the object that all the others are in, when there is one: it has no row, for it
     /// is the whole model under another name.
     root: Option<String>,
+    /// What it is made of, the script itself first. Empty for one that is made of itself alone.
+    sources: Vec<Source>,
 }
 
 /// What of the list is not as it was kept.
@@ -100,6 +105,8 @@ pub struct Part {
     /// Its place among the parts of the model, when it is an object and not only a material of it. That
     /// of the single root for the whole model.
     object: Option<usize>,
+    /// The place of its source among those of the tree, when it is an occurrence.
+    source: Option<usize>,
 }
 
 impl Part {
@@ -123,6 +130,9 @@ impl Tree {
         let materials = facts.materials.iter().map(|it| said(&it.name, &it.key));
         let materials: Vec<SharedString> = materials.collect();
 
+        let mut sources = made_of::of(facts, &places);
+        let is_assembly = !sources.is_empty();
+
         let mut held = vec![Vec::new(); objects.len()];
         let mut roots = Vec::new();
         for (at, object) in objects.iter().enumerate() {
@@ -145,6 +155,7 @@ impl Tree {
             end: 1,
             piece: None,
             object: root,
+            source: None,
         }];
         // Each with what holds it. The next one is the last.
         let mut next: Vec<(usize, usize)> = roots.into_iter().rev().map(|at| (at, 0)).collect();
@@ -162,6 +173,10 @@ impl Tree {
             let worn: Vec<(String, Option<usize>)> = worn.chain(bare).collect();
             let is_one = !is_root && worn.len() == 1 && held[at].is_empty();
             let of_object = if is_root { 0 } else { parts.len() };
+            let source = object.source.filter(|_| is_assembly && !is_root);
+            if let Some(source) = source {
+                sources[source].rows.push(parts.len());
+            }
             if !is_one && !is_root {
                 parts.push(Part {
                     name: name.clone(),
@@ -171,6 +186,7 @@ impl Tree {
                     end: of_object + 1,
                     piece: None,
                     object: Some(at),
+                    source,
                 });
             }
             for (key, material) in worn {
@@ -193,6 +209,7 @@ impl Tree {
                     end,
                     piece: Some(PieceKey { part: at, material }),
                     object: is_one.then_some(at),
+                    source: source.filter(|_| is_one),
                 });
             }
             next.extend(held[at].iter().rev().map(|inside| (*inside, of_object)));
@@ -208,7 +225,32 @@ impl Tree {
             parts,
             materials,
             root,
+            sources,
         }
+    }
+
+    /// What the model is made of, the script itself first. Empty for one that is made of itself alone.
+    pub fn sources(&self) -> &[Source] {
+        &self.sources
+    }
+
+    /// Where an occurrence came from. None for any other row, that of the whole model too.
+    pub fn source_of(&self, row: usize) -> Option<&Source> {
+        self.sources.get(self.parts.get(row)?.source?)
+    }
+
+    /// The rows that are folded until a hand unfolds them: all but those that hold an occurrence.
+    fn folded_at_first(&self) -> HashSet<usize> {
+        let mut holds = vec![false; self.parts.len()];
+        // Those it holds come after it.
+        for (at, part) in self.parts.iter().enumerate().rev() {
+            if let Some(up) = part.up {
+                holds[up] |= holds[at] || part.source.is_some();
+            }
+        }
+        let rows = 0..self.parts.len();
+        rows.filter(|row| self.is_branch(*row) && !holds[*row])
+            .collect()
     }
 
     pub fn get(&self, part: usize) -> Option<&Part> {
@@ -497,6 +539,20 @@ pub struct Said {
     pub everywhere: Option<usize>,
     /// The objects that are the same as it, when there are.
     pub same: Option<Twins>,
+    /// Where it came from, when it is an occurrence.
+    pub occurrence: Option<Occurrence>,
+}
+
+/// What an occurrence came from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Occurrence {
+    /// That of its source.
+    pub name: SharedString,
+    pub settings: Option<SharedString>,
+    /// How many occurrences that source has in the list, with itself.
+    pub count: usize,
+    /// Its source has no tab: it is a line of a script.
+    pub is_line: bool,
 }
 
 /// How many times an object is there.
@@ -554,13 +610,20 @@ impl Parts {
             self.from = before.from.as_ref().and_then(now);
             self.clicked = before.clicked.as_ref().and_then(now);
             self.folded = before.folded.iter().filter_map(now).collect();
+            if !self.tree.sources.is_empty() {
+                // One that was not there comes folded, as the others did.
+                let known = before.tree.places();
+                let tree = self.tree.clone();
+                let new = tree.folded_at_first().into_iter();
+                let new = new.filter(|row| !known.contains_key(&tree.parts[*row].target));
+                self.folded.extend(new);
+            }
             if let Some(key) = before.material {
                 self.take_material(key);
             }
             self.search(&before.words);
-        } else if self.is_many() {
-            let parts = 0..self.tree.parts.len();
-            self.folded = parts.filter(|part| self.tree.is_branch(*part)).collect();
+        } else if self.is_many() || !self.tree.sources.is_empty() {
+            self.folded = self.tree.folded_at_first();
         }
     }
 
@@ -805,13 +868,35 @@ impl Parts {
         let Some(on) = self.on().filter(|_| !others.is_empty()) else {
             return;
         };
-        self.chosen = others.into_iter().map(|(at, _)| at).collect();
-        // The keys of the list stay where they are.
+        self.choose_with(on, others.into_iter().map(|(at, _)| at).collect());
+    }
+
+    /// Chooses other rows with the one that is chosen: the keys of the list stay on it.
+    fn choose_with(&mut self, on: usize, others: Vec<usize>) {
+        self.chosen = others;
         self.chosen.push(on);
         self.from = Some(on);
         self.clicked = None;
         self.unfold_chosen();
         self.reveal();
+    }
+
+    /// Where the row that is chosen came from, when it is an occurrence.
+    pub fn source(&self) -> Option<&Source> {
+        match self.chosen[..] {
+            [one] if self.material.is_none() => self.tree.source_of(one),
+            _ => None,
+        }
+    }
+
+    /// Chooses all the occurrences of the source of the one that is chosen.
+    pub fn choose_source(&mut self) {
+        let Some((on, source)) = self.on().zip(self.source()) else {
+            return;
+        };
+        let others = source.rows.iter().copied().filter(|row| *row != on);
+        let others = others.collect();
+        self.choose_with(on, others);
     }
 
     fn take_material(&mut self, key: String) {
@@ -990,6 +1075,12 @@ impl Parts {
             holder,
             everywhere,
             same: self.twins(),
+            occurrence: self.source().map(|source| Occurrence {
+                name: source.name.clone(),
+                settings: source.settings.clone(),
+                count: source.rows.len(),
+                is_line: source.line.is_some(),
+            }),
         })
     }
 }

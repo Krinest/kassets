@@ -374,14 +374,11 @@ fn made_of(lines: &mut Vec<String>, sources: &[SourceFacts]) {
     let mut rows = vec![titles.map(str::to_owned).to_vec()];
     rows.extend(sources.iter().take(MOST_ROWS).map(|source| {
         let by = source.by.map(|by| shown(&sources[by].name()));
-        let settings = source.settings.iter();
-        let settings = settings.map(|(name, value)| format!("{name} = {}", script::typed(value)));
-        let settings = settings.collect::<Vec<_>>().join(", ");
         vec![
             shown(&source.name()),
             source.occurrences.to_string(),
             by.unwrap_or_default(),
-            shown(&settings),
+            shown(&script::given(&source.settings)),
         ]
     }));
     section(lines, "made of", sources.len(), table(rows));

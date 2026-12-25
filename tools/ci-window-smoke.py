@@ -32,7 +32,8 @@ settings that are tried in the text of their script, but for one that is compute
 both themes. Goes from a line of a script to the parts it makes, and from parts to their lines, in
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
 another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
-one, hides them and takes that back, in both themes. Reads what there is to know about a model, goes to
+one, hides them and takes that back, in both themes. Looks at a model that is made of others: its list,
+one of its occurrences, what it is made of, and a narrow window, in both themes. Reads what there is to know about a model, goes to
 several parts from one line and to the line of a script, in both themes. Types a limit of the project,
 saves it, reads which model goes over it, and looks at the page of a category and at a file that is not
 understood, in both themes. Checks a project, stops it, goes on, and goes to what it found, with
@@ -727,6 +728,17 @@ def same_dark(binary, folder, home, environment, mouse):
 def same_light(binary, folder, home, environment, mouse):
     with light(home):
         same(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def made_of_dark(binary, folder, home, environment, mouse):
+    made_of(binary, folder, home, environment, mouse)
+
+
+@scene
+def made_of_light(binary, folder, home, environment, mouse):
+    with light(home):
+        made_of(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -3777,6 +3789,117 @@ def same(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
 
 
+# A room with two rows of lamps, that it makes itself, and three stools of another script.
+ROOM = """\
+local stool = require("./stool_with_a_long_name")
+
+local lamp = ka.model({
+	version = 1,
+	make = function()
+		return ka.part("lamp", {
+			ka.part("foot", { ka.box(0.06, 1.2, 0.06):move(0, 0.6, 0) }),
+			ka.part("head", { ka.box(0.3, 0.2, 0.3):move(0, 1.3, 0) }),
+		})
+	end,
+})
+
+local function row(name, z)
+	local all = {}
+	for i = 1, 4 do
+		table.insert(all, lamp:make():move(i - 2.5, 0, z):named("lamp_" .. i))
+	end
+	return ka.part(name, all)
+end
+
+return ka.model({
+	version = 1,
+	make = function()
+		local low = stool:make({ height = 0.35, wide = true })
+		return ka.part("room", {
+			row("front", 1),
+			row("back", -1),
+			low:move(-0.6, 0, 0):named("stool_left"),
+			low:move(0.6, 0, 0):named("stool_right"),
+			stool:make():named("stool_in_the_middle"),
+			ka.part("floor", { ka.box(5, 0.04, 3):move(0, -0.02, 0) }),
+		})
+	end,
+})
+"""
+STOOL_OF_THE_ROOM = """\
+return ka.model({
+	version = 1,
+	settings = {
+		ka.length("height", 0.5, { min = 0.2, max = 1 }),
+		ka.switch("wide", false),
+	},
+	make = function(s)
+		local side = if s.wide then 0.5 else 0.3
+		return ka.part("stool", {
+			ka.part("seat", { ka.box(side, 0.06, side):move(0, s.height, 0) }),
+			ka.part("leg", { ka.box(0.08, s.height, 0.08):move(0, s.height / 2, 0) }),
+		})
+	end,
+})
+"""
+
+
+def made_of(binary, folder, home, environment, mouse, theme=""):
+    """A model made of others: its list, what it is made of, one of its occurrences, and a narrow window."""
+    opened = pathlib.Path(home, "made")
+    opened.mkdir()
+    (opened / "room.luau").write_text(ROOM)
+    (opened / "stool_with_a_long_name.luau").write_text(STOOL_OF_THE_ROOM)
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    with Kassets(binary, folder, environment, opened) as window:
+        for y in range(420, 600, 12):
+            click(mouse, COLUMN + (WIDTH - COLUMN) // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("the room", 60, window.drawn)
+        window.key("Return")
+        window.shot(f"made-of-tab{theme}")
+        # The panel comes with the keyboard on its list, folded.
+        window.key("p")
+        listed = window.shot(f"made-of-list{theme}")
+        window.is_idle()
+
+        # The whole model, in a window where all that is said of it is in sight.
+        window.key("Down")
+        screen(environment, WIDTH, 1300, 1)
+        window.shot(f"made-of-whole{theme}")
+        window.is_idle()
+        screen(environment, WIDTH, HEIGHT, 1)
+        whole = window.shot(f"made-of-low{theme}")
+
+        # The first row, which is no occurrence, then its first lamp.
+        window.key("Down")
+        row = window.shot(f"made-of-row{theme}")
+        window.key("Down")
+        lamp = window.shot(f"made-of-lamp{theme}")
+        for what, before, after in [("the whole model", listed, whole), ("a lamp", row, lamp)]:
+            changed = difference(before, after, WIDTH - PANEL + 1)
+            print(f"what is said of {what}: {changed:.2%} of the panel changed")
+            if changed < 0.01:
+                fail(f"nothing more is said of {what}")
+        window.is_idle()
+        screen(environment, 1100, 700, 1)
+        window.shot(f"made-of-1100{theme}")
+        window.is_idle()
+        # Past the other lamps and the row behind, a stool has settings and a longer name.
+        for _ in range(9):
+            window.key("Down")
+        window.shot(f"made-of-1100-stool{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"made-of-stool{theme}")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 # Its two legs have one name.
 TWO_LEGS = """\
 local function leg(x)
@@ -4700,6 +4823,7 @@ GROUPS = {
         lines_dark,
         new_script_dark,
         same_dark,
+        made_of_dark,
         findings_dark,
         checks_dark,
         limits_dark,
@@ -4710,6 +4834,7 @@ GROUPS = {
         lines_light,
         new_script_light,
         same_light,
+        made_of_light,
         findings_light,
         checks_light,
         limits_light,

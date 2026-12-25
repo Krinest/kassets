@@ -57,7 +57,8 @@ variant of the table, as [for any part](changes.md#on-the-place).
 [Both are counted](#two-budgets): what is drawn, and what is held once.
 
 `ka inspect` says [what it is made of](#what-it-is-made-of): each script with its settings, and how many times it is
-there. `ka.random` gives [a number that belongs to a name](#repeating-with-a-chance): a book taken away moves no other.
+there. So does [the window](#in-the-window), which opens each of them. `ka.random` gives [a number that belongs to a
+name](#repeating-with-a-chance): a book taken away moves no other.
 
 **What is missing**, in the order it hurts:
 
@@ -322,8 +323,8 @@ number says both: `triangles  2,140, in 20 meshes`.
   `--variant`, those of `ka inspect` are of the file to be written.
 - **A mesh that no part shows** is in neither: a file that Kassets writes does not hold it.
 - **`[limits]`** has [a line `unique_triangles`](kassets-toml.md#limits) beside `triangles`, which judges as before.
-- **The window**, later: the two numbers under the whole model, each red over its own limit; and for a source, what
-  one occurrence is and what all of them are.
+- **The window** says for [each source](window.md#the-occurrences-of-an-assembly) what one occurrence is and what all of
+  them are. Later: the two numbers under the whole model, each red over its own limit.
 
 ## What it is made of
 
@@ -378,14 +379,18 @@ time of `inspect`, of the light and of the masks was measured on 10,000 occurren
 
 ## In the window
 
-- **The list of the parts** has a sign on an occurrence, with its label or its key, and the name of its source
-  in grey. It comes folded.
-- **An occurrence that is chosen** says its source, its settings and its variant, with `Open` for the script,
-  and `All 10 of them`, which chooses those of that source. [`×5 the same`](same.md) stays.
+What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
+
+- **The list of the parts** has a sign on an occurrence, with its key, and the name of its source in grey. It comes
+  folded.
+- **An occurrence that is chosen** says its source and its settings, with `Open` for the script, and `All 10 of them`,
+  which chooses those of that source with those settings. [`×5 the same`](same.md) stays.
 - **Its settings are read there, not changed**: the script of the assembly says them. `<>` goes to the line.
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
-  all.
-- **Points, pivots and volumes** are drawn over the picture when it is asked.
+  all. Each triangle is of one source only, the nearest around it.
+
+Later: the label in place of the key, with the key beside it; the variant of an occurrence; points, pivots and volumes
+over the picture, when it is asked.
 
 ## What stays as it is
 
@@ -398,7 +403,6 @@ time of `inspect`, of the light and of the masks was measured on 10,000 occurren
 
 | | Issue | Tests |
 |---|---|---|
-| 6 | The window: `Made of`, the two budgets, the occurrences | `made_of_lists_each_source`, `all_the_occurrences_are_chosen`, `an_occurrence_opens_its_source` |
 | 7 | The label | `a_new_label_keeps_the_changes`, `a_label_is_said_to_be_lost`, `two_labels_may_be_the_same` |
 | 8 | A model may show more than a run may make | `many_occurrences_show_more_than_is_made`, `too_many_shown_is_still_refused` |
 | 9 | A GLB writes once the points of an occurrence that is changed | `a_tinted_occurrence_shares_its_points` |
@@ -406,6 +410,7 @@ time of `inspect`, of the light and of the masks was measured on 10,000 occurren
 | 11 | A file is placed | `a_file_is_an_occurrence`, `a_file_keeps_its_corrected_size`, `a_file_has_no_settings`, `an_export_of_a_script_is_refused` |
 | 12 | Points and pivots are seen in the window, then volumes | `a_point_is_shown_with_its_name`, `a_volume_is_carried_and_not_drawn`, `a_volume_is_read_again` |
 
-The first five are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
-[limited](#two-budgets), [the sources](#what-it-is-made-of), and [`ka.random`](#repeating-with-a-chance). 9 waits for a
+The first six are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
+[limited](#two-budgets), [the sources](#what-it-is-made-of), [`ka.random`](#repeating-with-a-chance), and
+[the window](#in-the-window), but for the two budgets under the whole model. 9 waits for a
 file that is too large, 10 and 11 for somebody who needs them, and volumes for the first tool that reads one.

@@ -25,6 +25,7 @@ use gpui_kit::{
 
 use super::changing::eye;
 use super::knowing::sign;
+use super::made_of::sign_of_source;
 use super::script::{NOT_SAVED, NeedsRoom};
 use super::{ModelView, moment};
 use crate::window::choice::How;
@@ -38,6 +39,9 @@ pub const HEAD: f32 = 46.0;
 pub const ROW: f32 = 28.0;
 /// The least height of the line that names what is chosen.
 const NAME: f32 = 26.0;
+/// The most that a row leaves to the name of the model, and to that of the source of an occurrence.
+const MODEL_NAME: f32 = 150.0;
+const SOURCE_NAME: f32 = 110.0;
 /// What is left of the dot of a row that only holds a changed part.
 const HELD_DOT: f32 = 0.45;
 
@@ -755,10 +759,11 @@ impl ModelView {
             let name = tree.get(part).map(|it| it.name.clone());
             let is_hidden = hidden.contains(&part);
             let name = name.unwrap_or_default();
+            let source = tree.source_of(part);
             // The first one is seen as the whole model, with its name beside.
-            let (name, of) = match part {
-                0 => (WHOLE.into(), Some(name)),
-                _ => (name, None),
+            let (name, of, most) = match part {
+                0 => (WHOLE.into(), Some(name), MODEL_NAME),
+                _ => (name, source.map(|it| it.short.clone()), SOURCE_NAME),
             };
             let mut row = TreeRow::new(("part", part), name)
                 .cut_middle()
@@ -771,11 +776,14 @@ impl ModelView {
                         let _ = view.update(cx, |view, cx| view.click_part(part, how, cx));
                     }
                 });
+            if let Some(source) = source {
+                row = row.leading(sign_of_source(part, source, cx));
+            }
             let is_changed = unkept.rows.contains(&part);
             let dot = dot(part, is_changed, holding.contains(&part), window, cx);
             let of = of.map(|of| {
                 div()
-                    .max_w(px(150.0))
+                    .max_w(px(most))
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
@@ -900,6 +908,7 @@ impl ModelView {
                 .child(CutText::new("part-model", of))
         });
         let same = self.same_count(said.same, window, cx);
+        let occurrence = self.occurrence_lines(cx);
         let head = div()
             .relative()
             .flex()
@@ -925,6 +934,7 @@ impl ModelView {
                 said.place
                     .map(|place| line(div()).child(CutText::new("part-place", place))),
             )
+            .child(occurrence)
             .child(self.measure_part(true));
         div()
             .flex()

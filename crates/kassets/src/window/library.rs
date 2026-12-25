@@ -99,8 +99,8 @@ use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
     AboutLook, Ask, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnLimits, OnReference,
-    OnSizes, OnView, Resize, Retry, RunScripts, Save, StopRun, TakeBack, Trouble, WriteSettings,
-    size_keys,
+    OnSizes, OnView, OpenSource, Resize, Retry, RunScripts, Save, StopRun, TakeBack, Trouble,
+    WriteSettings, size_keys,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -218,6 +218,7 @@ pub struct Library {
     _run: Subscription,
     _stop: Subscription,
     _room: Subscription,
+    _source: Subscription,
     _guests: Subscription,
     _active: Subscription,
     _changed: Subscription,
@@ -459,6 +460,9 @@ impl Library {
         let room = cx.subscribe_in(&view, window, |this, _, _: &NeedsRoom, window, cx| {
             this.open_chosen(window, cx);
         });
+        let source = cx.subscribe_in(&view, window, |this, _, asked: &OpenSource, window, cx| {
+            this.open_source(&asked.0, window, cx);
+        });
         let guests = cx.subscribe(&view, |this, _, asked: &Ask, cx| {
             this.guest_asked(asked, cx);
         });
@@ -543,6 +547,7 @@ impl Library {
             _run: run,
             _stop: stop,
             _room: room,
+            _source: source,
             _guests: guests,
             _active: active,
             _changed: changed,

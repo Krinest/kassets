@@ -12,6 +12,7 @@ mod limiting;
 mod looking;
 mod losing;
 mod luau;
+mod made_of;
 mod numbers;
 mod panel;
 mod pixels;
@@ -47,7 +48,7 @@ use super::beat::{Beat, PERIOD};
 use super::card::{As, Card, Sent, Wake, is_measured};
 use super::choice::How;
 use super::controls::{self, Click, Hand};
-use super::parts::Parts;
+use super::parts::{Occurrence, Parts};
 use super::pictures::Pictures;
 use super::pose::{Act, Moment, Pose};
 use super::said::{self, Model, Page};
@@ -74,6 +75,7 @@ pub use limiting::{Goes, NoLimits, OnLimits, Set, Would};
 use looking::Looking;
 pub use looking::{AboutLook, Onto, Seen};
 use losing::Losing;
+pub use made_of::OpenSource;
 use panel::Panel;
 pub use pixels::KeepPixels;
 use pixels::Pixels as Seeing;
@@ -170,6 +172,8 @@ pub struct ModelView {
     /// What is tried on the models of the folder.
     pub trials: Trials,
     panel: Panel,
+    /// What the last occurrence that was chosen came from, still said while its lines go away.
+    occurrence: Option<Occurrence>,
     deciding: Deciding,
     scripting: Scripting,
     changing: Changing,
@@ -278,6 +282,7 @@ impl ModelView {
             parts: Parts::default(),
             trials: Trials::default(),
             panel: Panel::new(window, cx),
+            occurrence: None,
             deciding: Deciding::new(cx),
             scripting: Scripting::default(),
             changing: Changing::new(cx),

@@ -303,6 +303,13 @@ pub fn typed(value: &Given) -> String {
     }
 }
 
+/// The settings that a model was given, on one line.
+pub fn given(settings: &[(String, Given)]) -> String {
+    let settings = settings.iter();
+    let settings = settings.map(|(name, value)| format!("{name} = {}", typed(value)));
+    settings.collect::<Vec<_>>().join(", ")
+}
+
 /// The rows of the settings in the text of `inspect`: the title of a group, or the cells of a
 /// setting.
 pub enum Row {
