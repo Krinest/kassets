@@ -173,6 +173,7 @@ fn a_correction_is_a_document_under_json() {
         "error": null,
         "action": "written",
         "changed": ["set/a.gltf"],
+        "left": [],
         "file": "kassets.toml",
         "corrections": corrections,
     });

@@ -8,6 +8,7 @@ use std::{fs, path};
 use clap::{Args, Subcommand};
 use kassets_core::facts::{self, Size};
 use kassets_core::project::{self, Done};
+use kassets_core::scripts::is_script;
 use kassets_core::sizes::{self, Correction, Sizes};
 use kassets_core::{Folder, Limits, is_model, read_model};
 use serde::Serialize;
@@ -91,6 +92,8 @@ struct Changed {
     action: &'static str,
     /// The places whose factor is another, or is gone.
     changed: Vec<String>,
+    /// The scripts of the folders that were given, by place: no factor applies to them.
+    left: Vec<String>,
     #[serde(flatten)]
     listing: Listing,
 }
@@ -130,6 +133,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     };
     let mut changes = BTreeMap::new();
     let mut lines = Vec::new();
+    let mut left = BTreeSet::new();
     match change {
         Change::Set { real, .. } => {
             // All that a model is made of may be read there.
@@ -141,6 +145,9 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
                 let size = size.map_or(String::new(), |size| format!(", {}", sides(size)));
                 lines.push(format!("{}: × {factor}{size}\n", shown(&place)));
                 changes.insert(place, Some(factor));
+                if given.is_folder() {
+                    left.extend(given.scripts(&before)?);
+                }
             }
         }
         Change::Reset { .. } => {
@@ -149,6 +156,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             }
         }
     }
+    let said_of_left: String = left
+        .iter()
+        .map(|place| format!("left: {}, a script says its own size\n", shown(place)))
+        .collect();
     let kept = project::correct(&folder, &changes);
     let (after, done) = kept.map_err(|error| failed(&file, &error))?;
     if let Change::Reset { .. } = change {
@@ -162,17 +173,24 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             changed: places
                 .filter(|place| before.get(place) != after.get(place))
                 .collect(),
+            left: left.into_iter().collect(),
             listing: listing(&after),
         };
         return Ok(output::print_document(&body, Code::Done));
     }
     let file = shown(&file.to_string_lossy());
     let end = match done {
-        Done::Unchanged => return Ok(output::print("nothing to change\n", Code::Done)),
+        Done::Unchanged => {
+            let said = said_of_left + "nothing to change\n";
+            return Ok(output::print(&said, Code::Done));
+        }
         Done::Written => format!("written: {file}\n"),
         Done::Removed => format!("removed: {file}, no correction is left\n"),
     };
-    Ok(output::print(&(lines.concat() + &end), Code::Done))
+    Ok(output::print(
+        &(lines.concat() + &said_of_left + &end),
+        Code::Done,
+    ))
 }
 
 fn all(sizes: &Sizes) -> Vec<Correction> {
@@ -265,6 +283,12 @@ impl Given<'_> {
     }
 
     fn place(&self, sizes: &Sizes) -> Result<String, Failure> {
+        if !self.is_folder() && is_script(&self.real) {
+            let what = "it is a script: its size is the one that its text says, in metres. \
+                        Change it there";
+            let file = Some(self.path);
+            return Err(Failure::of_kind(Code::Usage, "a_script", file, what));
+        }
         if !self.is_folder() && !is_model(&self.real) {
             let what = "it is neither a model nor a folder";
             return Err(Failure::usage_of(self.path, what));
@@ -274,6 +298,17 @@ impl Given<'_> {
                         project is";
             Failure::usage_of(self.path, what)
         })
+    }
+
+    /// The scripts that give a model in this folder, by place: no factor applies to them.
+    fn scripts(&self, sizes: &Sizes) -> Result<Vec<String>, Failure> {
+        let folder = Folder::open(&self.real)
+            .map_err(|error| Failure::unreadable(self.path, error.to_string()))?;
+        let files = folder.models_and_scripts().files.into_iter();
+        let scripts = files.filter(|file| is_script(file));
+        Ok(scripts
+            .filter_map(|file| sizes.place(&file, false))
+            .collect())
     }
 
     /// The places to take back. Whether what is gone was a folder is not known.
@@ -294,6 +329,9 @@ impl Given<'_> {
     /// What is said of it once its own correction is taken back.
     fn now(&self, sizes: &Sizes) -> String {
         let name = shown(&self.path.to_string_lossy());
+        if !self.is_folder() && is_script(&self.real) {
+            return format!("{name}: a script says its own size\n");
+        }
         match sizes.of(&self.real) {
             Some(Correction { factor, place }) => {
                 format!("{name}: × {factor}, by {}\n", shown(&place))
