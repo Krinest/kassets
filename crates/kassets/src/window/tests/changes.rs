@@ -189,6 +189,7 @@ fn a_hidden_part_is_found_again(cx: &mut TestAppContext) {
     // The list keeps the height of a row over the controls.
     cx.simulate_resize(around(1560.0, 440.0));
     settle(&mut cx);
+    open_the_panel(&view, &mut cx);
     let before = screen.picture();
     click_at(ON_LEFT, Modifiers::none(), &mut cx);
     press("h", &mut cx);
@@ -701,6 +702,7 @@ fn before_shows_the_model_as_it_was_opened(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn all_as_opened_can_be_undone(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open_boxes(cx);
+    open_the_panel(&view, &mut cx);
     let opened = screen.picture();
     click_at(ON_LEFT, Modifiers::none(), &mut cx);
     click("part-metal-track", &mut cx);

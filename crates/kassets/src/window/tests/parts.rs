@@ -130,7 +130,13 @@ pub fn has(id: &'static str, cx: &mut VisualTestContext) -> bool {
     cx.update(|window, _| window.try_find(id).is_some())
 }
 
-/// As the button of the window does, which is over the view.
+/// As the button of the window does, which is over the view: it stays without a part.
+pub fn open_the_panel(view: &Entity<ModelView>, cx: &mut VisualTestContext) {
+    view.update(cx, |view, cx| view.turn_panel(true, cx));
+    settle(cx);
+    assert!(has("parts-panel", cx));
+}
+
 pub fn close_the_panel(view: &Entity<ModelView>, cx: &mut VisualTestContext) {
     view.update(cx, |view, cx| view.turn_panel(false, cx));
     settle(cx);
@@ -263,9 +269,10 @@ fn the_parts_are_chosen_with_the_keys_alone(cx: &mut TestAppContext) {
 fn a_panel_that_is_closed_gives_the_keys_back_to_the_picture(cx: &mut TestAppContext) {
     let (_, view, mut cx) = open_boxes(cx);
     let camera = state(&view, &cx).0;
-    click_at(ON_LEFT, Modifiers::none(), &mut cx);
-    cx.update(|window, cx| window.click(("part", LEFT), cx));
-    settle(&mut cx);
+    // The list has them.
+    press("p", &mut cx);
+    press("down", &mut cx);
+    assert!(!chosen(&view, &cx).is_empty());
     close_the_panel(&view, &mut cx);
     press("left", &mut cx);
     assert_ne!(state(&view, &cx).0, camera);
