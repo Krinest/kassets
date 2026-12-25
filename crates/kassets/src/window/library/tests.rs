@@ -43,6 +43,7 @@ mod variants;
 mod views;
 mod waiting;
 mod wrong;
+mod zones;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
@@ -668,6 +669,7 @@ fn a_box(folder: &Folder) -> Ready {
         places: Arc::new(Places::of(&reading.model)),
         correction: None,
         script: Scripted::default(),
+        model: Arc::new(reading.model),
     }
 }
 

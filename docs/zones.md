@@ -3,7 +3,8 @@
 A zone is a piece of a model that the file does not tell apart: the seat of a chair that is one mesh
 with one material. It is chosen on the shape, by a click or with a brush. This says what the core
 does (`kassets_core::zones`), what was measured, and where it fails, then [how a zone is
-kept](#a-zone-that-is-kept), drawn and written in a file. The window does not make one yet.
+kept](#a-zone-that-is-kept), drawn and written in a file. How one is chosen by a hand:
+[`window.md`](window.md#choosing-a-zone).
 
 ## A region that grows from a click
 
@@ -101,9 +102,28 @@ as for any part: neither is painted in a picture, which two sides that share the
 
 `Worked` holds the skin of each object, the weights of each zone and those of its steps before the last one, and
 the costs of the click that ends it. So a zone that did not change costs nothing, a last step that changes
-costs that step, and another reach of a last click only reads. It is some twelve bytes for each face of the
+costs that step, and another reach of a last click only reads. A draft adds its own steps, and lets go of
+nothing of the zones that are there. It is some twelve bytes for each face of the
 object, twice for each zone. Whoever waits is asked between two places of a stroke, but not in the middle of a
 region. The bounds are in [the hostile files](hostile-files.md).
+
+### While it is chosen
+
+The window draws a mask over the picture, and not the zone: `Worked::draft` gives the weights, and the card gets
+48 bytes for each triangle that has some. The model is neither laid out, nor sent, nor lit again until the zone is
+taken. By reading, for an object of `n` faces, one thing at a time and never in the thread of the window:
+
+- **the first look** at an object makes its skin, by sorting its edges;
+- **each move of the pointer with the brush** looks at the `n` faces once, for the place under it. Of the moves that
+  come meanwhile, only the last one is looked at when nothing is painted;
+- **a place of a stroke** looks for its nearest face in a tree, then at the faces the ball touches. A stroke that grows
+  is done again whole, so its cost goes by the square of its length: a place nearer than a quarter of the radius to
+  the last one is left out;
+- **a click** looks at each face a little more than once, and **another reach** only reads;
+- **the mask** goes through the `n` faces a few times, whatever was done.
+
+Once it is taken, the zones are put on a copy of the mesh, only their triangles are laid out, and the model is sent
+again and lit, as one that is opened. Its pictures stay on the card.
 
 ## What was measured
 

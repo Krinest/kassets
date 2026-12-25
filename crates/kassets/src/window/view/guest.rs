@@ -5,7 +5,7 @@
 //! Which model it is, and what it wears, is said by the window, which has the files: see [`Ask`].
 
 use std::mem;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use gpui_design_system::color::mix;
@@ -17,9 +17,9 @@ use gpui_design_system::{
     ProgressRing, Segmented, Type, fade, icon, look, palette,
 };
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, Div, EventEmitter, InteractiveElement, IntoElement,
-    ParentElement, Pixels, RenderImage, Role, SharedString, StatefulInteractiveElement, Styled,
-    Task, TestSupportExt, Window, black, div, px, white,
+    AnyElement, App, AppContext, Bounds, Context, Div, EventEmitter, InteractiveElement,
+    IntoElement, ParentElement, Pixels, RenderImage, Role, SharedString,
+    StatefulInteractiveElement, Styled, Task, TestSupportExt, Window, black, div, px, white,
 };
 use kassets_core::changes::{Changes, Looks};
 use kassets_render::{Company, Cut, Error};
@@ -31,6 +31,7 @@ use crate::window::bar::HEIGHT;
 use crate::window::card::{As, Part};
 use crate::window::said::{Model, sentence};
 use crate::window::variants::{NOT_KEPT, Of, as_was};
+use crate::window::zoned::{self, Wanted, Wish};
 
 /// The key that compares, and stops.
 const KEY: &str = "x";
@@ -145,6 +146,8 @@ pub struct Guesting {
     is_late: bool,
     /// Until it is.
     timer: Option<Task<()>>,
+    /// Its zones are put on it.
+    putting: Option<zoned::Way>,
     /// It is on its way out.
     is_over: bool,
     /// What went wrong with the file of the guest, whose last model is still seen.
@@ -174,6 +177,7 @@ impl Default for Guesting {
             next: None,
             is_late: false,
             timer: None,
+            putting: None,
             is_over: false,
             trouble: None,
             is_called: false,
@@ -253,6 +257,7 @@ impl ModelView {
     pub fn expect_guest(&mut self, guest: Guest, cx: &mut Context<Self>) {
         self.guesting.trouble = None;
         self.guesting.next = Some(guest);
+        self.guesting.putting = None;
         self.guesting.is_late = false;
         self.guesting.timer = Some(cx.spawn(async move |view, cx| {
             cx.background_executor().timer(LATE).await;
@@ -268,6 +273,37 @@ impl ModelView {
     /// The guest was read, maybe once more. `changes` is what it wears now.
     pub fn guest_read(&mut self, model: Model, changes: Arc<Changes>, cx: &mut Context<Self>) {
         self.guesting.trouble = None;
+        self.guesting.putting = None;
+        let Some(guest) = self.guesting.who() else {
+            return;
+        };
+        let there = guest.read.as_ref().map(|(there, _)| there.read_id());
+        if there == Some(model.read_id()) && guest.changes == changes {
+            return cx.notify();
+        }
+        let zones = Wanted::of(Some(&changes));
+        if zones.is_empty() || model.read.is_none() {
+            return self.guest_has_zones(model, changes, cx);
+        }
+        let is_wanted = Wish::default();
+        let still = is_wanted.clone();
+        let put = cx.background_spawn(async move {
+            zoned::put(&model, zones, &Mutex::default(), &|| still.is_there())
+        });
+        let task = cx.spawn(async move |view, cx| {
+            let model = put.await;
+            // The view may be closed.
+            let _ = view.update(cx, |view, cx| {
+                view.guesting.putting = None;
+                if let Some(model) = model {
+                    view.guest_has_zones(model, changes, cx);
+                }
+            });
+        });
+        self.guesting.putting = Some(zoned::Way::new(is_wanted, task));
+    }
+
+    fn guest_has_zones(&mut self, model: Model, changes: Arc<Changes>, cx: &mut Context<Self>) {
         let Some(mut guest) = self.guesting.who().cloned() else {
             return;
         };
@@ -301,6 +337,7 @@ impl ModelView {
         }
         let at = moment(cx);
         self.guesting.next = None;
+        self.guesting.putting = None;
         self.guesting.trouble = None;
         self.guesting.is_over = true;
         (self.guesting.there).animate(0.0, PANEL, at.now, at.is_calm);

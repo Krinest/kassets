@@ -85,6 +85,7 @@ impl AsRef<Prepared> for Prepared {
 }
 
 /// The triangles of a surface.
+#[derive(Clone)]
 pub(crate) struct Shape {
     pub vertices: Vec<[f32; VERTEX_FLOATS]>,
     /// Of the vertices, linear, and their opacity. Empty when the surface has none.
@@ -93,6 +94,7 @@ pub(crate) struct Shape {
 }
 
 /// A surface of a part, which is what is drawn at once.
+#[derive(Clone)]
 pub(crate) struct Piece {
     pub key: PieceKey,
     pub shape: usize,
@@ -104,9 +106,13 @@ pub(crate) struct Piece {
     /// For a piece of a zone, which is drawn over another one. None for one that has its triangles for
     /// itself.
     pub over: Option<Over>,
+    /// For a piece of a zone that has its triangles for itself: the one they were taken from, which is seen
+    /// there again when the zone is hidden.
+    pub instead_of: Option<PieceKey>,
 }
 
 /// What a piece of a zone is over.
+#[derive(Clone)]
 pub(crate) struct Over {
     /// The place of the piece under it.
     pub piece: usize,
@@ -154,6 +160,7 @@ impl Piece {
             center: world.transform_point3(low + (high - low) / 2.0),
             coordinates: Coordinates::None,
             over: None,
+            instead_of: None,
         }
     }
 }
@@ -420,6 +427,48 @@ impl Prepared {
         }
     }
 
+    /// The same model with its zones. `zoned` is the one that this was made from, once
+    /// [`zones::put()`] has put them on it.
+    ///
+    /// Nothing is read nor decoded, and only the triangles of the zones are laid out: those of the model
+    /// are copied. Its pictures are shared, on the card too.
+    pub fn with_zones(&self, zoned: &Model) -> Self {
+        // As in `with`.
+        let mut materials = zoned.materials.clone();
+        materials.push(Material::default());
+        materials.push(Material::under_colours());
+        let mut shapes = (*self.shapes).clone();
+        let mut pieces = self.pieces.clone();
+        for zone in zoned.zones.iter().flatten() {
+            let part = &zoned.parts[zone.part];
+            let Some(mesh) = part.mesh else { continue };
+            for surface in &zoned.meshes[mesh].surfaces {
+                let bare = zoned.materials.len() + usize::from(is_bare(surface));
+                let material = surface.material.unwrap_or(bare);
+                let shape = Shape::new(surface, materials[material].normal_map.as_ref());
+                let key = PieceKey {
+                    part: zone.part,
+                    material: surface.material,
+                };
+                pieces.push(Piece::new(key, shapes.len(), material, &shape, part.world));
+                shapes.push(shape);
+            }
+        }
+        put_zones(zoned, &materials, &self.materials, &mut shapes, &mut pieces);
+        Self {
+            id: next(),
+            shapes: Arc::new(shapes),
+            places: Arc::new(zoned.parts.iter().map(place).collect()),
+            parents: zoned.parts.iter().map(|part| part.parent).collect(),
+            pieces,
+            materials: self.materials.clone(),
+            pictures: self.pictures.clone(),
+            bounds: self.bounds,
+            findings: self.findings.clone(),
+            same: OnceLock::new(),
+        }
+    }
+
     /// One surface that no file holds, with a material without pictures.
     pub(crate) fn of_surface(
         surface: &Surface,
@@ -556,6 +605,7 @@ fn put_zones(
                     normal_map,
                 )
             };
+            pieces[own].instead_of = Some(pieces[under].key);
             let shape = pieces[own].shape;
             shapes[shape] = of(Some(rank));
             // Another part may have the same shape, and no zone.

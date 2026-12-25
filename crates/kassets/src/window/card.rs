@@ -13,8 +13,8 @@ use gpui_kit::{AppContext, Bounds, Context, Pixels, Task, Window};
 use kassets_core::changes::Looks;
 use kassets_core::{Folder, Limits};
 use kassets_render::{
-    Answer, Beside, Companion, Dressed, Error, Guest, Light, Outline, Prepared, Question, Renderer,
-    Request, Scene, Wardrobe,
+    Answer, Beside, Companion, Draft, Dressed, Error, Guest, Light, Outline, Prepared, Question,
+    Renderer, Request, Scene, Uploader, Wardrobe,
 };
 
 use super::controls::Click;
@@ -437,6 +437,25 @@ impl Card {
         }
         guest.is_waiting = dressed.is_waiting;
         guest.worn = Some(looks.clone());
+    }
+
+    /// To send what is drawn over a model from another thread. None until something was sent.
+    pub fn uploader(&self) -> Option<Uploader> {
+        self.renderer.as_ref().map(Renderer::uploader)
+    }
+
+    /// Puts the mask of a zone that is being chosen over a model that is there, or takes it away.
+    pub fn draft(&mut self, id: u64, draft: Option<Draft>) {
+        let scene = self.scenes.iter_mut().find(|(there, _)| *there == id);
+        if let Some((_, scene)) = scene {
+            scene.put_draft(draft);
+            self.drawn = None;
+        }
+    }
+
+    pub fn has_draft(&self, id: u64) -> bool {
+        let mut scenes = self.scenes.iter();
+        scenes.any(|(there, scene)| *there == id && scene.has_draft())
     }
 
     /// Whether some textures of the model, or some masks, are on their way.
