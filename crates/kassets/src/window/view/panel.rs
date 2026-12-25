@@ -901,7 +901,6 @@ impl ModelView {
                 said.place
                     .map(|place| line(div()).child(CutText::new("part-place", place))),
             )
-            .children(self.numbers(cx))
             .child(self.measure_part(true));
         div()
             .flex()

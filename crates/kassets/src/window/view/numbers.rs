@@ -1,5 +1,5 @@
-//! The numbers of the model that is shown, under its name when it is chosen whole. They are those of
-//! `ka inspect`.
+//! The numbers of the model that is shown, under its controls when it is chosen whole. They are
+//! those of `ka inspect`.
 
 use gpui_design_system::{Type, palette};
 use gpui_kit::{
@@ -10,23 +10,11 @@ use gpui_kit::{
 use super::ModelView;
 use crate::output::bytes;
 
-/// Of a line, and of the room over the first one.
 const LINE: f32 = 18.0;
-const OVER: f32 = 5.0;
-/// Its lines: one for each number, and the share of the textures.
-const LINES: f32 = 6.0;
 /// The width of a name.
 const LABEL: f32 = 76.0;
 
 impl ModelView {
-    /// What they take of the height of what is chosen.
-    pub(super) fn numbers_height(&self) -> f32 {
-        match self.panel.said().of {
-            Some(_) => OVER + LINES * LINE,
-            None => 0.0,
-        }
-    }
-
     /// None for a part.
     pub(super) fn numbers(&self, cx: &mut Context<Self>) -> Option<Div> {
         self.panel.said().of?;
@@ -75,6 +63,7 @@ impl ModelView {
             .text_size(px(11.5))
             .text_color(colors.faint)
             .child(of_textures);
-        Some(div().pt(px(OVER)).children(rows).child(of_textures))
+        let numbers = div().flex_none().px(px(14.0)).pb(px(10.0));
+        Some(numbers.children(rows).child(of_textures))
     }
 }

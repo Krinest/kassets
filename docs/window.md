@@ -630,8 +630,8 @@ replaced, and is still said. All of this is found away from the window.
 Three things of `ka validate` are not there. The settings of a script are not tried at their limits. The parts of a
 variant that are gone, and the settings that the script does not take, are said over the picture once it is worn.
 
-**The numbers of the model** are under its name when it is chosen whole: its triangles, its parts, its materials, its
-textures, and what it takes in the memory of a graphics card, as `ka inspect` counts it.
+**The numbers of the model** are under its controls when it is chosen whole, and scroll with them: its triangles, its
+parts, its materials, its textures, and what it takes in the memory of a graphics card, as `ka inspect` counts it.
 
 ## The parts
 
