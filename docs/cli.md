@@ -219,14 +219,17 @@ and `--json` lists each.
 
 Lists the models of a folder, the current one or `--folder <path>`, that have every word, in any
 order, in their name or in the folders they are in. No model is opened and nothing is written. The
-folder is listed as `validate` lists it, without the scripts.
+folder is listed as `validate` lists it.
+
+The models are the scripts that [give one](scripts.md#the-files). The files come after them, and `--json` gives
+them apart. In a folder without a script, the files are the models.
 
 Accents and case do not matter. `ß`, `œ`, `ø` and the other Latin letters that hold no accent are
 typed as `ss`, `oe`, `o`, or as they are. What separates words in a name (a space, `_`, `-`, `.` and
 the other ASCII punctuation) does not have to be typed. A word of the command is split at spaces and
 `/`. Words mistyped are not found.
 
-The best come first: the whole name (with its extension or without), then its start, then the start
+The best come first, among the models then among the files: the whole name (with its extension or without), then its start, then the start
 of a word in it (after a separator, a capital or between letters and digits), then inside it, then
 the folders. With several words, the worst found counts first. Ties go by path.
 
@@ -238,11 +241,15 @@ the text, with a warning.
 Finding nothing is not an error: it is said on the error output, and the code is 0. A search without
 a letter or a digit is a wrong command.
 
+A file that a script exported, and that is as it was written, is neither: its path is not on the standard output.
+It is said on the error output with its script, and `--json` gives it apart. No script is run to know any of it.
+
 ## `categories`
 
 Lists the categories of the models of a folder, the current one or `--folder <path>`, with the number
-of models in each. The folder is listed as `validate` lists it, without the scripts, and no model is opened: an animation
-without a mesh counts too. How a category is named, and when two names are the same one, is in
+of models in each, which are those of [`search`](#search): the scripts, or the files in a folder without a script.
+How many files and exports lie beside the scripts is said under them, and `--json` gives which. The folder is listed as
+`validate` lists it, and no model is opened nor run: an animation without a mesh counts too. How a category is named, and when two names are the same one, is in
 [`kassets-toml.md`](kassets-toml.md).
 
 The changes move no file. They are kept in `kassets.toml`, at the root of
@@ -255,7 +262,9 @@ The changes move no file. They are kept in `kassets.toml`, at the root of
 | `reset <category>` | Takes back what was changed about it: what was put in it leaves, and the folders of that name have it again |
 | `reset --all` | Takes back every change made to what the folder holds |
 
-A change says how many models it concerns and the file written. Nothing is asked: all of it can be
+The files and the exports have a category all the same, which the changes give them as they do to models.
+
+A change says how many models, files and exports it concerns, and the file written. Nothing is asked: all of it can be
 taken back. When nothing had to change, it says so and the code is 0. A category that does not
 exist, or a model that is not in the folder, is a wrong command.
 
@@ -671,14 +680,17 @@ asked.
 
 | Field | |
 |---|---|
-| `models` | The paths found, from the folder searched, the best first |
+| `models` | The paths of the models found, from the folder searched, the best first. They are scripts, or files in a folder that has no script |
+| `files` | The same for the files that no script made, in a folder that has scripts |
+| `exports` | The same for those that a script made, each with `file` and `script` |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
 
 ### `categories`
 
 | Field | |
 |---|---|
-| `categories` | By name: `name`, `models` (paths from the folder, sorted) |
+| `categories` | By name: `name`, `models` (paths from the folder, sorted). One that has no model is not there |
+| `files`, `exports` | What lies beside the scripts, as for [`search`](#search-1), sorted |
 | `complete` | `false` when a folder could not be looked into: the error output says which |
 
 After a change, they are what they became, with:

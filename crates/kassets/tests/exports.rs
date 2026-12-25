@@ -842,3 +842,34 @@ fn an_fbx_is_exported_with_its_pictures_beside() {
     let help = workshop.run(&["export", "--help"]);
     assert!(text(&help.stdout).contains(".fbx"));
 }
+
+#[test]
+fn an_export_is_said_as_one() {
+    let workshop = Workshop::exported();
+    workshop.put("furniture/stool_of_another.glb", "");
+    let export = json!([{"file": FILE, "script": "furniture/stool.luau"}]);
+    let files = json!(["furniture/stool_of_another.glb"]);
+    let found = document(&workshop.run(&["search", "stool", "--json"]));
+    assert_eq!(found["models"], json!(["furniture/stool.luau"]));
+    assert_eq!((&found["files"], &found["exports"]), (&files, &export));
+    let listed = document(&workshop.run(&["categories", "--json"]));
+    let models = json!(["furniture/feet.luau", "furniture/stool.luau"]);
+    assert_eq!(listed["categories"][0]["models"], models);
+    assert_eq!((&listed["files"], &listed["exports"]), (&files, &export));
+
+    // The paths are of what is worked on; the export is said beside them.
+    let found = workshop.run(&["search", "stool"]);
+    let paths = "furniture/stool.luau\nfurniture/stool_of_another.glb\n";
+    assert_eq!(text(&found.stdout), paths);
+    let said = "note: furniture/stool.glb: an export of furniture/stool.luau\n";
+    assert_eq!(text(&found.stderr), said);
+    let listed = text(&workshop.run(&["categories"]).stdout);
+    let said = "2  Furniture\nbeside the models: 1 file, 1 export\n";
+    assert_eq!(listed, said);
+
+    // Changed by hand, it is a file that nobody knows.
+    workshop.put(FILE, "by hand");
+    let found = document(&workshop.run(&["search", "stool", "--json"]));
+    assert_eq!(found["exports"], json!([]));
+    assert_eq!(found["files"].as_array().unwrap().len(), 2);
+}
