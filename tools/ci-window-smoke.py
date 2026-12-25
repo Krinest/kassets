@@ -951,7 +951,7 @@ def a_full_disk_keeps_the_trial_and_the_file(binary, folder, home, environment, 
         # The rest of what is kept has a moment to be written too.
         time.sleep(3)
         fill(disk / "filler")
-        click(mouse, WIDTH - PANEL + 190, metal)
+        click(mouse, WIDTH - PANEL + 130, metal)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         time.sleep(3)
         window.glance("full-said")

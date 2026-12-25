@@ -16,7 +16,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use clap::Parser;
 use gpui_design_system::Identity;
@@ -92,8 +93,16 @@ impl Screen {
     pub fn lose_the_card(&self) {
         let lost = self.card();
         lost.device.destroy();
-        let _ = lost.device.poll(wgpu::PollType::Poll);
-        assert!(lost.lost.load(Ordering::Relaxed), "the device is not lost");
+        // It is lost once what it was drawing is over.
+        let start = Instant::now();
+        while !lost.lost.load(Ordering::Relaxed) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "the device is not lost"
+            );
+            let _ = lost.device.poll(wgpu::PollType::Poll);
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 
     /// What gives the view its device.

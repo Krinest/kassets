@@ -189,8 +189,9 @@ fn a_killed_window_comes_back_as_it_was(cx: &mut TestAppContext) {
         bench.tap(key);
     }
     bench.tries("stool/foot", 0.5);
-    let (tried, looks) = (bench.tried(), bench.looks());
+    let (tried, looks, tabs) = (bench.tried(), bench.looks(), bench.tabs());
     assert!(!tried.is_empty());
+    assert_eq!(tabs.0, ["a"]);
     bench.pass(1_000);
 
     // The process is killed there: this is all that is left of it.
@@ -201,9 +202,11 @@ fn a_killed_window_comes_back_as_it_was(cx: &mut TestAppContext) {
     let mut bench = Bench::starts_scripts(left, file.parent().unwrap(), cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
-    assert_eq!(bench.tabs(), (vec!["a".to_owned()], 0));
+    assert_eq!(bench.tabs(), tabs);
     assert_eq!((bench.tried(), bench.looks()), (tried, looks));
-    bench.press("ctrl-e");
+    if !bench.is_on_script() {
+        bench.press("ctrl-e");
+    }
     assert!(bench.text().starts_with("local wide = 1 -- b\n"));
     assert!(bench.is_unsaved(&file));
 }
