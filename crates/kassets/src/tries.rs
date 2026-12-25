@@ -1,13 +1,13 @@
 //! What `ka validate` does of a script: it is run as it is written, with the settings of each of its
 //! variants, then with each setting at its limits, each choice and each switch, one at a time.
 
-use std::collections::HashMap;
+use std::mem;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::limits::ModelLimits;
-use kassets_core::{Finding, FindingKind, Limits, Model};
+use kassets_core::{Finding, FindingKind, Limits, same_names};
 use kassets_render::memory;
 use kassets_script::{
     Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Sleeping,
@@ -55,6 +55,8 @@ pub struct Tried {
     pub memory: Memory,
     /// The runs that ended, without the first.
     pub count: usize,
+    /// As the script is written.
+    pub facts: Facts,
 }
 
 struct Tries<'a> {
@@ -78,14 +80,16 @@ pub fn check(
     let made = script.run(&Asked::default());
     let (made, _) = made.map_err(|error| script.failure(error))?;
     let on_card = on_card(script, &made);
+    let (found, facts) = findings(script, &made, allowed, || on_card)?;
     let mut tries = Tries {
         script,
         allowed,
         start: Instant::now(),
         longest,
         tried: Tried {
-            findings: findings(script, &made, allowed, || on_card)?,
+            findings: found,
             memory: on_card,
+            facts,
             ..Tried::default()
         },
         over: None,
@@ -168,7 +172,10 @@ pub fn check(
 impl Tries<'_> {
     fn is_over(&mut self) -> bool {
         if self.over.is_none() {
-            if self.start.elapsed() >= self.longest {
+            let took = self.start.elapsed().saturating_sub(self.script.waited());
+            if self.script.is_stopped() {
+                self.over = Some("they were stopped".to_owned());
+            } else if took >= self.longest {
                 self.over = Some(format!("they took {} s already", self.longest.as_secs()));
             } else if self.tried.count == MOST_TRIES {
                 self.over = Some(format!("no more than {MOST_TRIES} are"));
@@ -201,31 +208,34 @@ impl Tries<'_> {
         self.tried.count += 1;
         let on_card = || on_card(self.script, &made);
         let found = match findings(self.script, &made, self.allowed, on_card) {
-            Ok(found) => found,
+            Ok((found, _)) => found,
             Err(failure) => return Some(Err(failure.into_error())),
         };
         for mut finding in found {
-            let is_it = |it: &Finding| {
-                // A limit is named once, by the first that goes over it, whichever part it is then.
-                if let (Some(one), Some(other)) = (&it.limit, &finding.limit) {
-                    return one.line == other.line
-                        && it.object.is_some() == finding.object.is_some();
-                }
-                (it.kind, &it.place, &it.object, &it.material)
-                    == (
-                        finding.kind,
-                        &finding.place,
-                        &finding.object,
-                        &finding.material,
-                    )
-            };
-            if !self.tried.findings.iter().any(is_it) {
+            if !self.tried.findings.iter().any(|it| is_same(it, &finding)) {
                 finding.what = format!("{with}, {}", finding.what);
                 self.tried.findings.push(finding);
             }
         }
         Some(Ok(made))
     }
+}
+
+/// Whether two findings say the same thing of the same place, whatever the numbers.
+fn is_same(one: &Finding, other: &Finding) -> bool {
+    // A limit is named once, by the first that goes over it, whichever part it is then.
+    if let (Some(limit), Some(same)) = (&one.limit, &other.limit) {
+        return limit.line == same.line && one.object.is_some() == other.object.is_some();
+    }
+    let is_with_same = match (&one.conflict, &other.conflict) {
+        (Some(one), Some(other)) => one.object == other.object && one.material == other.material,
+        _ => true,
+    };
+    one.kind == other.kind
+        && one.place == other.place
+        && one.object == other.object
+        && one.material == other.material
+        && is_with_same
 }
 
 /// A part that a variant says and that the model does not have.
@@ -241,40 +251,21 @@ fn on_card(script: &Script, made: &Made) -> Memory {
     memory(script.folder(), &made.reading.model, &Limits::default())
 }
 
-/// `on_card` is only asked when it is limited: it takes as long as preparing the shapes.
+/// With the facts they are about. `on_card` is only asked when it is limited: it takes as long as
+/// preparing the shapes.
 fn findings(
     script: &Script,
     made: &Made,
     allowed: &ModelLimits,
     on_card: impl Fn() -> Memory,
-) -> Result<Vec<Finding>, Failure> {
+) -> Result<(Vec<Finding>, Facts), Failure> {
     let (file, folder, model) = (script.given(), script.folder(), &made.reading.model);
-    let facts = Facts::of(file, &made.reading, folder)?;
+    let mut facts = script.facts(made)?;
     let over = allowed.judge(file, &facts, model, folder, on_card);
-    let mut findings = facts.findings;
-    findings.extend(same_names(model));
+    let mut findings = mem::take(&mut facts.findings);
+    findings.extend(same_names(&facts.parts));
     findings.extend(over);
-    Ok(findings)
-}
-
-/// The parts that only their order tells apart: a change on one of them goes to another when the
-/// script gives them otherwise.
-fn same_names(model: &Model) -> Vec<Finding> {
-    // The first of each name, and how many there are.
-    let mut names: HashMap<_, (usize, usize)> = HashMap::new();
-    for (at, part) in model.parts.iter().enumerate() {
-        let of_name = names.entry((part.parent, part.name.as_str()));
-        of_name.or_insert((at, 0)).1 += 1;
-    }
-    let several = names.into_values().filter(|(_, count)| *count > 1);
-    let mut several: Vec<_> = several.collect();
-    several.sort_unstable();
-    let finding = |(first, count)| {
-        let path = model.part_path(first);
-        let what = format!("{count} parts have this name here: only their order tells them apart");
-        Finding::new(FindingKind::SameName, path.clone(), what).about(Some(path), None)
-    };
-    several.into_iter().map(finding).collect()
+    Ok((findings, facts))
 }
 
 /// The values to try beside those that are written: the limits, the other words, the other side of a

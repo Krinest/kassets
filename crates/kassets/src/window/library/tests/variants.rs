@@ -350,7 +350,7 @@ fn a_script_started_among_the_variants_is_seen(cx: &mut TestAppContext) {
     bench.press("enter");
     let file = files[0].with_file_name("box.luau");
     assert!(file.exists());
-    assert_eq!(bench.names(), ["armchair", "bench", "box", "stool"]);
+    assert_eq!(bench.names(), ["box"]);
     assert_eq!(bench.chosen(), Some(file.clone()));
     // Its text is in its tab.
     bench.wait_for_the_text();

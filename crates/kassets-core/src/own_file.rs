@@ -105,6 +105,44 @@ pub fn write_bytes(bytes: &[u8], path: &Path) -> io::Result<()> {
     written
 }
 
+/// Why the disk refuses, in the words of a message. What Kassets said itself stays as it is.
+pub fn refusal(error: &io::Error) -> String {
+    use io::ErrorKind::{PermissionDenied, QuotaExceeded, ReadOnlyFilesystem, StorageFull};
+    let said = error.to_string();
+    match error.kind() {
+        StorageFull | QuotaExceeded => "the disk is full".to_owned(),
+        // Of a temporary file, the error of the system is inside another one: only its words tell.
+        PermissionDenied | ReadOnlyFilesystem if said.contains("os error") => {
+            "it is not allowed there".to_owned()
+        }
+        _ => said,
+    }
+}
+
 pub fn invalid(what: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_is_said_in_plain_words() {
+        // As Linux numbers them: ENOSPC, EDQUOT, EACCES, EROFS.
+        for (number, said) in [
+            (28, "the disk is full"),
+            (122, "the disk is full"),
+            (13, "it is not allowed there"),
+            (30, "it is not allowed there"),
+        ] {
+            let error = io::Error::from_raw_os_error(number);
+            assert_eq!(refusal(&error), said, "{number}");
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let inside = tempfile::tempfile_in(folder.path().join("nowhere")).unwrap_err();
+        assert_eq!(refusal(&inside), inside.to_string());
+        let own = io::Error::new(io::ErrorKind::PermissionDenied, "it is read-only");
+        assert_eq!(refusal(&own), "it is read-only");
+    }
 }

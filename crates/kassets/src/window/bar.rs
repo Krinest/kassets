@@ -1,5 +1,5 @@
-//! The bar under the picture: the views, the eye level and its three numbers, the sizes, the light,
-//! and back to the middle.
+//! The bar under the picture: the views, the eye level and its three numbers, how textures look, the
+//! sizes, the light, and back to the middle.
 
 use std::borrow::Cow;
 
@@ -20,7 +20,7 @@ use super::tabs::Id;
 use super::view::ModelView;
 use super::widths::LEAST_VIEW;
 
-/// Of each of its lines. Those of the eye level and of the comparison come and go.
+/// Of each of its lines. Those of the eye level, of the comparison and of a reference come and go.
 pub const HEIGHT: f32 = 46.0;
 
 gpui_kit::assets::icon_assets!(
@@ -51,46 +51,108 @@ gpui_kit::assets::icon_assets!(
         RefreshCw,
         PanelRight,
         Columns2,
-        Ruler
+        Move,
+        Ruler,
+        Blend,
+        Grid2x2,
+        Save,
+        ListChecks
     ]
 );
 
-/// How wide the view is for the views to stand side by side, and for the numbers of the eye level to
-/// be on one line. Under the least that the list leaves to it, nothing more is done.
-const VIEWS: f32 = 510.0;
+/// How wide the view is for the numbers of the eye level to be on one line. Under the least that the
+/// list leaves to it, nothing more is done.
 const NUMBERS: f32 = 740.0;
-/// The same for the button of the eye level to say the name of a view.
-const NAMES: f32 = 640.0;
+/// The same for what the bar has, at its fullest: a view that is worn, something tried on the model,
+/// and the way textures look that is not the one of the project. What gives way first is what keeps
+/// that way, then `Before` and the length of the name of the view, the names of the buttons, the views,
+/// the word that says how textures look, and at last the sizes, the light and the middle: their keys and
+/// the mouse are left.
+const WHOLE: f32 = 1095.0;
+const KEEP: f32 = 970.0;
+const NAMES: f32 = 828.0;
+const VIEWS: f32 = 690.0;
+const WORD: f32 = 475.0;
+const LEAST: f32 = 440.0;
+/// The letters of the name of a view.
+const LETTERS: usize = 18;
+const FEW_LETTERS: usize = 13;
 /// The width of the menu.
 const MENU: f32 = 76.0;
 
 /// What a bar changes when it has no room.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Folded {
-    /// The views are in a menu.
-    views: bool,
     /// The numbers are on several lines.
     numbers: bool,
-    /// A view that is worn has no room for its name.
+    /// What keeps the way textures look does not say whom it is for.
+    whole: bool,
+    /// It is an icon, as `Before`, and the name of a view is shorter.
+    keep: bool,
+    /// The eye level and the sizes are icons.
     names: bool,
+    /// The views are in a menu.
+    views: bool,
+    /// How textures look is said by an icon.
+    word: bool,
+    /// The sizes, the light and the middle are not there.
+    least: bool,
 }
 
 impl Folded {
-    /// Whether a button more has to be small.
-    pub fn has_no_room(self) -> bool {
-        self.views
+    /// Whether the eye level has no room for its name.
+    pub fn has_no_name(self) -> bool {
+        self.names
     }
 
-    pub fn has_no_room_for_names(self) -> bool {
-        self.names
+    /// Whether a button that comes and goes has to be small.
+    pub fn has_only_icons(self) -> bool {
+        self.keep
+    }
+
+    /// The same for the one that says how textures look: its word is what is asked of it.
+    pub fn has_no_word(self) -> bool {
+        self.word
+    }
+
+    /// What the button that keeps it says. None when it is an icon.
+    pub fn word_of_keep(self) -> Option<&'static str> {
+        match (self.keep, self.whole) {
+            (true, _) => None,
+            (false, true) => Some("Keep"),
+            (false, false) => Some("Keep for the project"),
+        }
+    }
+
+    /// How many letters of the name of a view the button of the eye level shows.
+    pub fn letters(self) -> usize {
+        match self.keep {
+            true => FEW_LETTERS,
+            false => LETTERS,
+        }
+    }
+
+    /// Between two buttons.
+    fn gap(self) -> f32 {
+        match self {
+            Self { least: true, .. } => 0.0,
+            Self { names: true, .. } => 2.0,
+            Self { keep: true, .. } => 4.0,
+            _ => 8.0,
+        }
     }
 
     /// In a view of this width.
     pub fn of(width: f32) -> Self {
+        let is_under = |least: f32| width > 0.0 && width < least;
         Self {
-            views: width > 0.0 && width < VIEWS,
             numbers: (LEAST_VIEW..NUMBERS).contains(&width),
-            names: width > 0.0 && width < NAMES,
+            whole: is_under(WHOLE),
+            keep: is_under(KEEP),
+            names: is_under(NAMES),
+            views: is_under(VIEWS),
+            word: is_under(WORD),
+            least: is_under(LEAST),
         }
     }
 }
@@ -103,10 +165,18 @@ pub struct Extras {
     pub keep: Option<AnyElement>,
     pub asked: AskedName,
     pub before: Option<AnyElement>,
+    /// How textures look, and what keeps it for the project.
+    pub keep_pixels: Option<AnyElement>,
+    pub pixels: AnyElement,
     pub compare: AnyElement,
     pub is_comparing: bool,
     /// The line of the comparison.
     pub guest: AnyElement,
+    /// The button that lists the references of the model.
+    pub references: AnyElement,
+    pub is_referring: bool,
+    /// The line of the picture that is on the model.
+    pub reference: AnyElement,
 }
 
 /// The icons of the kit, and those it does not have.
@@ -296,26 +366,31 @@ pub fn bar(
             .on_click(move |_, _, cx| act(cx))
     };
     let sizes = choice("sizes", &SIZES_CONTROL, pose.has_sizes());
-    let sizes = match folded.views {
+    let sizes = match folded.names {
         true => sizes.icon_only(true).leading(Icon::Lucide("ruler")),
         false => sizes,
     };
     let line = div()
         .flex()
         .items_center()
-        .gap(px(if folded.views { 2.0 } else { 8.0 }))
+        .gap(px(folded.gap()))
         // The border of the bar is the last pixel.
         .h(px(HEIGHT - 1.0))
-        .px(px(if folded.views { 8.0 } else { 10.0 }))
+        .px(px(if folded.views { 6.0 } else { 10.0 }))
         .child(views)
         .child(extras.eyes)
         .child(div().flex_1())
         .children(extras.before)
+        .children(extras.keep_pixels)
+        .child(extras.pixels)
         .child(extras.compare)
-        .child(sizes)
-        .child(button("turn-light", "sun", &LIGHT_CONTROL, true))
-        // The eyes always look at the middle.
-        .child(button("centre", "focus", &CENTRE_CONTROL, !is_at_eye_level));
+        .child(extras.references)
+        .when(!folded.least, |line| {
+            line.child(sizes)
+                .child(button("turn-light", "sun", &LIGHT_CONTROL, true))
+                // The eyes always look at the middle.
+                .child(button("centre", "focus", &CENTRE_CONTROL, !is_at_eye_level))
+        });
     let named = (extras.keep, extras.asked);
     let fields = fields(view, (tab, pose), focus, named, folded.numbers, cx);
     div()
@@ -324,6 +399,11 @@ pub fn bar(
         .border_t_1()
         .border_color(colors.line)
         .child(presence("guest-row", extras.is_comparing, extras.guest))
+        .child(presence(
+            "reference-row",
+            extras.is_referring,
+            extras.reference,
+        ))
         .child(presence("eye-fields", is_at_eye_level && has_model, fields))
         .child(line)
         .into_any_element()

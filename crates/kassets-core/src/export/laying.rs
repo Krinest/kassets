@@ -176,6 +176,11 @@ impl Sides {
             uv_sets: uv_sets
                 .map(|set| from.iter().map(|&at| set[at]).collect())
                 .collect(),
+            // None when there are none.
+            colours: from
+                .iter()
+                .filter_map(|&at| surface.colours.get(at).copied())
+                .collect(),
             triangles,
         };
         (cut, coordinates, has_seams)

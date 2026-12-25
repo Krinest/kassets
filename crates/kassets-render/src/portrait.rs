@@ -11,8 +11,8 @@ use kassets_core::{Folder, Limits, Sources};
 
 use crate::script::{Given, How, Who};
 use crate::{
-    COLOR_FORMAT, Camera, Error, Picture, Prepared, Renderer, Request, Scene, Scripts, View,
-    Wardrobe, With,
+    COLOR_FORMAT, Camera, Error, Filter, Picture, Prepared, Renderer, Request, Scene, Scripts,
+    View, Wardrobe, With,
 };
 
 /// The size of a portrait.
@@ -29,6 +29,8 @@ pub struct Portrait<'a> {
     /// The textures of the changes are looked for in it.
     pub folder: &'a Folder,
     pub limits: Limits,
+    /// How textures look from close: what the project says.
+    pub filter: Filter,
 }
 
 impl Portrait<'_> {
@@ -79,7 +81,8 @@ impl Portrait<'_> {
             return Err(Error::Unsupported("nothing is shown".to_owned()));
         };
         let camera = Camera::named(View::ThreeQuarters, &bounds, WIDTH as f32 / HEIGHT as f32);
-        let request = Request::new(camera, WIDTH, HEIGHT);
+        let mut request = Request::new(camera, WIDTH, HEIGHT);
+        request.textures = self.filter;
         // What is wrong here is not told to the window as an error of its own.
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let drawn = self.scene(prepared, looks, &request);

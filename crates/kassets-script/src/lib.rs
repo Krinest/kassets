@@ -93,15 +93,27 @@ impl Default for Limits {
 
 /// Stops a script, from any thread: every clone stops the same one.
 #[derive(Clone, Debug, Default)]
-pub struct Stop(Arc<AtomicBool>);
+pub struct Stop {
+    is_asked: Arc<AtomicBool>,
+    above: Option<Arc<Self>>,
+}
 
 impl Stop {
+    /// Another one, which is asked as soon as this one is, and not the other way round.
+    pub fn under(&self) -> Self {
+        Self {
+            is_asked: Arc::default(),
+            above: Some(Arc::new(self.clone())),
+        }
+    }
+
     pub fn stop(&self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.is_asked.store(true, Ordering::Relaxed);
     }
 
     pub fn is_asked(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+        let above = self.above.as_ref();
+        self.is_asked.load(Ordering::Relaxed) || above.is_some_and(|above| above.is_asked())
     }
 }
 

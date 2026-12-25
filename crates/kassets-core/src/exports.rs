@@ -23,6 +23,7 @@ use crate::folder::{FolderError, read_at_most};
 use crate::glb::disk::{Document, folder_of};
 use crate::glb::{self, WriteError};
 use crate::kept::{self, Files};
+use crate::own_file::refusal;
 use crate::rewrite::{self, Step, Stopped, Why};
 use crate::solids::Detail;
 use crate::variants::{Variant, VariantError, Variants};
@@ -37,7 +38,7 @@ pub const EXPORTS: &str = "kassets/exports";
 /// the number of each export, so raising it makes all of them out of date. It is raised when the same
 /// script gives another file, and only then: two tests hold it to what is made, in `tests/solids.rs` and
 /// `tests/exports.rs`.
-pub const MADE_BY: u32 = 3;
+pub const MADE_BY: u32 = 4;
 
 const FILE: &str = "file";
 const SCRIPT: &str = "script";
@@ -301,7 +302,7 @@ impl fmt::Display for ExportError {
             Self::Stopped(stopping) => {
                 write!(f, "{}: ", stopping.path.display())?;
                 match &stopping.error {
-                    Some(error) => write!(f, "it cannot be written: {error}")?,
+                    Some(error) => write!(f, "it cannot be written: {}", refusal(error))?,
                     None => f.write_str("it was changed by something else")?,
                 }
                 for left in &stopping.left {

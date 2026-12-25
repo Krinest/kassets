@@ -1,7 +1,9 @@
 mod against;
+mod apart;
 mod api;
 mod asked;
 mod categories;
+mod desktop;
 mod export;
 mod inspect;
 mod limits;
@@ -10,6 +12,7 @@ mod named;
 mod new;
 mod output;
 mod references;
+mod remove;
 mod render;
 mod script;
 mod search;
@@ -58,14 +61,7 @@ enum Command {
     /// Start a script that makes a model: one that runs, to change
     New(new::Options),
     /// Say what a model contains: size, parts, materials, textures, triangles, settings
-    Inspect {
-        /// The model: FBX, GLB or glTF, or the script that makes it, which is run
-        model: PathBuf,
-        /// The folder files may be read from, when the textures are not beside the model
-        /// [default: the folder of the model]
-        #[arg(long)]
-        folder: Option<PathBuf>,
-    },
+    Inspect(inspect::Options),
     /// Say whether a model, or every model of a folder, can be used
     Validate {
         /// A model (FBX, GLB or glTF), a script, which is run with each setting at its limits, or a
@@ -124,7 +120,13 @@ enum Command {
         /// Go to an older version without asking
         #[arg(long)]
         yes: bool,
+        /// Only write the entry of this program in the menu of the desktop, as what installs it asks
+        // An option, not a command: an older version would open a folder of that name.
+        #[arg(long, hide = true, conflicts_with_all = ["channel", "check", "to", "yes"])]
+        desktop_entry: bool,
     },
+    /// Take Kassets away from this machine, once what goes and what stays is said
+    Remove(remove::Options),
 }
 
 fn channel(name: &str) -> Result<Channel, &'static str> {
@@ -151,9 +153,7 @@ fn main() -> ExitCode {
         }
         Some(Command::Api(options)) => api::run(&options, cli.json),
         Some(Command::New(options)) => new::run(&options, cli.json),
-        Some(Command::Inspect { model, folder }) => {
-            inspect::run(&model, folder.as_deref(), cli.json)
-        }
+        Some(Command::Inspect(options)) => inspect::run(&options, cli.json),
         Some(Command::Validate {
             path,
             folder,
@@ -171,10 +171,15 @@ fn main() -> ExitCode {
         Some(Command::Export(options)) => export::run(&options, cli.json),
         Some(Command::Trust(options)) => trust::run(&options, cli.json),
         Some(Command::Update {
+            desktop_entry: true,
+            ..
+        }) => desktop::run(),
+        Some(Command::Update {
             channel,
             check,
             to,
             yes,
+            ..
         }) => update::run(
             &update::Options {
                 channel,
@@ -184,6 +189,7 @@ fn main() -> ExitCode {
             },
             cli.json,
         ),
+        Some(Command::Remove(options)) => remove::run(&options, cli.json),
         None if cli.json => Err(Failure::usage("`--json` goes with a command")),
         None => window::run(cli.folder.as_deref()),
     };

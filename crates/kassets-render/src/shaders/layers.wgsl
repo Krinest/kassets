@@ -68,18 +68,19 @@ struct LayeredPoint {
     @location(7) @interpolate(flat) axis_x: vec3<f32>,
     @location(8) @interpolate(flat) axis_y: vec3<f32>,
     @location(9) @interpolate(flat) laid: vec2<f32>,
-    @location(10) @interpolate(flat) metres: f32,
-    @location(11) @interpolate(flat) face: u32,
-    @location(12) weights: vec2<f32>,
+    @location(10) lacks: vec4<f32>,
+    @location(11) @interpolate(flat) metres: f32,
+    @location(12) @interpolate(flat) face: u32,
+    @location(13) weights: vec2<f32>,
 }
 
 struct Under {
     // How long one of the coordinates of the piece is, in metres. 0 when they are not even, and
     // below when there are none.
-    @location(10) @interpolate(flat) metres: f32,
+    @location(11) @interpolate(flat) metres: f32,
     // The rank of the triangle in the model, and how much of its first two corners there is.
-    @location(11) @interpolate(flat) face: u32,
-    @location(12) weights: vec2<f32>,
+    @location(12) @interpolate(flat) face: u32,
+    @location(13) weights: vec2<f32>,
 }
 
 fn layered_point(at: Point, place: Place, face: u32, weights: vec2<f32>) -> LayeredPoint {
@@ -95,6 +96,7 @@ fn layered_point(at: Point, place: Place, face: u32, weights: vec2<f32>) -> Laye
         at.axis_x,
         at.axis_y,
         at.laid,
+        at.lacks,
         place.normal_y.w,
         face,
         weights,
@@ -114,8 +116,10 @@ fn by_faces(
     @builtin(vertex_index) corner: u32,
     @builtin(instance_index) piece: u32,
 ) -> LayeredPoint {
-    let at = triangles[corner] * VERTEX_FLOATS;
+    let index = triangles[corner];
+    let at = index * VERTEX_FLOATS;
     let in = Vertex(
+        index,
         vec3(vertices[at], vertices[at + 1u], vertices[at + 2u]),
         vec3(vertices[at + 3u], vertices[at + 4u], vertices[at + 5u]),
         vec4(vertices[at + 6u], vertices[at + 7u], vertices[at + 8u], vertices[at + 9u]),

@@ -12,7 +12,7 @@ use kassets_core::{Finding, FindingKind, Model};
 use tempfile::TempDir;
 
 use super::*;
-use crate::pixels::Pixels;
+use crate::{COLOR_FORMAT, Camera, Driver, Gpu, Light, Renderer, Request, View};
 
 const TOO_LONG: Duration = Duration::from_secs(60);
 const LARGE: u64 = 1 << 40;
@@ -203,10 +203,10 @@ fn name(path: &Path) -> String {
 /// A model that shows nothing and says its name.
 fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
     let mut prepared = Prepared::new(folder, &Model::default(), &Limits::default());
-    prepared.pictures = vec![Arc::new(Pixels {
+    prepared.pictures = vec![Arc::new(Packed::made(Pixels {
         levels: vec![vec![0; bytes]],
         ..Pixels::flat([0; 4])
-    })];
+    }))];
     let finding = Finding::new(FindingKind::NothingShown, name, "");
     let facts = Facts {
         size_m: None,
@@ -218,7 +218,8 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
     };
     Ready {
         prepared,
-        facts,
+        facts: Arc::new(facts),
+        measures: Arc::default(),
         places: Arc::new(Places::of(&Model::default())),
         script: Scripted::default(),
     }
@@ -554,9 +555,8 @@ fn a_real_model_is_read_and_measured() {
     assert!(chair.facts.triangles > 0);
     let prepared = &chair.prepared;
     let vertices: usize = prepared.shapes.iter().map(|s| s.vertices.len()).sum();
-    let levels = prepared.pictures.iter().flat_map(|p| &p.levels);
-    let pixels: usize = levels.map(Vec::len).sum();
-    let least = (vertices * size_of::<[f32; crate::prepared::VERTEX_FLOATS]>() + pixels) as u64;
+    let vertices = vertices * size_of::<[f32; crate::prepared::VERTEX_FLOATS]>();
+    let least = vertices as u64 + prepared.decoded();
     // The triangles, and the room that lists keep to grow.
     let memory = prepared.memory();
     assert!(least < memory && memory < 3 * least, "{memory} for {least}");
@@ -609,4 +609,159 @@ fn a_model_is_read_again_when_its_correction_changes() {
     assert_eq!(height(&damaged), height(&as_said));
     let mut findings = damaged.facts.findings.iter();
     assert!(findings.any(|finding| finding.kind == FindingKind::NotCorrected));
+}
+
+/// A square of a metre whose colour is a picture beside it.
+const STOOL: &str = r#"{
+    "asset": { "version": "2.0" },
+    "nodes": [{ "name": "stool", "mesh": 0 }],
+    "meshes": [{ "primitives": [{
+        "attributes": { "POSITION": 0, "TEXCOORD_0": 1 }, "indices": 2, "material": 0
+    }] }],
+    "materials": [{ "name": "wood", "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } }],
+    "textures": [{ "source": 0 }],
+    "images": [{ "uri": "wood.png" }],
+    "accessors": [
+        { "bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3" },
+        { "bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC2" },
+        { "bufferView": 2, "componentType": 5125, "count": 6, "type": "SCALAR" }
+    ],
+    "bufferViews": [
+        { "buffer": 0, "byteOffset": 0, "byteLength": 48 },
+        { "buffer": 0, "byteOffset": 48, "byteLength": 32 },
+        { "buffer": 0, "byteOffset": 80, "byteLength": 24 }
+    ],
+    "buffers": [{ "byteLength": 104, "uri": "stool.bin" }]
+}"#;
+
+/// The model read by a loader, with a picture of this side.
+fn stool(home: &Path, side: u32) -> Loaded {
+    let pixel = |x: u32, y: u32| image::Rgb([(x % 256) as u8, (y % 256) as u8, 60]);
+    let picture = image::RgbImage::from_fn(side, side, pixel);
+    picture.save(home.join("wood.png")).unwrap();
+    let corners = [
+        0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0,
+    ];
+    let places = [0.0_f32, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0];
+    let floats = corners.iter().chain(&places);
+    let mut bytes: Vec<u8> = floats.flat_map(|value| value.to_le_bytes()).collect();
+    bytes.extend(
+        [0_u32, 1, 2, 0, 2, 3]
+            .iter()
+            .flat_map(|at| at.to_le_bytes()),
+    );
+    fs::write(home.join("stool.bin"), bytes).unwrap();
+    fs::write(home.join("stool.gltf"), STOOL).unwrap();
+    let folder = Folder::open(home).unwrap();
+    let (wake, woken) = mpsc::channel();
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let loader = Loader::new(Limits::default(), LARGE, wake).unwrap();
+    let path = folder.root().join("stool.gltf");
+    loader.ask(&folder, &path, &With::default());
+    woken.recv_timeout(TOO_LONG).unwrap();
+    let stool = loader.take().unwrap().unwrap_or_else(|e| panic!("{e}"));
+    assert!(stool.prepared.findings.is_empty());
+    stool
+}
+
+#[test]
+fn the_textures_of_a_model_are_not_kept_twice() {
+    let home = tempfile::tempdir().unwrap();
+    let stool = stool(home.path(), 1024);
+    // Four bytes a pixel, from 1024 on a side to one.
+    let decoded: u64 = (0..=10).map(|level| 4_u64 << (2 * level)).sum();
+    let before = stool.prepared.memory();
+    assert!(before > decoded, "{before} bytes for {decoded} of pixels");
+
+    let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+    let renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+    let uploader = renderer.uploader();
+    let scene = uploader.upload(&stool.prepared, Light::default(), &|| true);
+    let scene = scene.expect("it is wanted").unwrap();
+    let let_go = before - stool.prepared.memory();
+    let kept = decoded - let_go;
+    assert_eq!(kept, 0, "bytes of pixels are held here and on the card");
+    assert!(scene.memory > decoded);
+    assert_eq!(stool.prepared.decoded(), usual());
+}
+
+/// The bytes of the pictures that every model has.
+fn usual() -> u64 {
+    let home = tempfile::tempdir().unwrap();
+    let folder = Folder::open(home.path()).unwrap();
+    Prepared::new(&folder, &Model::default(), &Limits::default()).decoded()
+}
+
+#[test]
+fn a_model_comes_back_on_another_device_without_its_files() {
+    let home = tempfile::tempdir().unwrap();
+    let stool = stool(home.path(), 256);
+    let bounds = stool.prepared.bounds.unwrap();
+    let request = Request::new(Camera::named(View::Front, &bounds, 1.0), 64, 64);
+    let draw = || {
+        let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+        let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+        let uploader = renderer.uploader();
+        let scene = uploader.upload(&stool.prepared, request.light, &|| true);
+        let scene = scene.expect("it is wanted").unwrap();
+        assert_eq!(stool.prepared.decoded(), usual());
+        renderer.picture(&scene, &request).unwrap()
+    };
+    assert!(stool.prepared.decoded() > usual());
+    let before = draw();
+    drop(home);
+    assert!(draw() == before, "the picture is not the same");
+}
+
+#[test]
+fn only_the_last_model_given_holds_its_pixels() {
+    let demo = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
+    let folder = Folder::open(&demo).unwrap();
+    let (wake, woken) = mpsc::channel();
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let loader = Loader::new(Limits::default(), LARGE, wake).unwrap();
+    let read = |name: &str| {
+        loader.ask(&folder, &demo.join(name), &With::default());
+        woken.recv_timeout(TOO_LONG).unwrap();
+        loader.take().unwrap().unwrap_or_else(|e| panic!("{e}"))
+    };
+    let first = read("chair.glb");
+    assert!(first.prepared.decoded() > usual());
+    // The first one has not been on a card, and will be decoded again if it is asked for.
+    let second = read("chair_simple.glb");
+    assert_eq!(first.prepared.decoded(), usual());
+    assert!(second.prepared.decoded() > usual());
+    assert_eq!(read("chair.glb").prepared.id, first.prepared.id);
+}
+
+#[test]
+fn a_model_is_read_again_when_what_is_left_out_changes() {
+    let home = tempfile::tempdir().unwrap();
+    let demo = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
+    let model = home.path().join("chair.glb");
+    fs::copy(demo.join("chair_simple.glb"), &model).unwrap();
+    let folder = Folder::open(home.path()).unwrap();
+    let (wake, woken) = mpsc::channel();
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let loader = Loader::new(Limits::default(), LARGE, wake).unwrap();
+    let read = || {
+        loader.ask_again(&folder, &model, &With::default());
+        woken.recv_timeout(TOO_LONG).unwrap();
+        loader.take().unwrap().unwrap_or_else(|e| panic!("{e}"))
+    };
+    let kept = |text: &str| fs::write(home.path().join("kassets.toml"), text).unwrap();
+
+    kept("[checks]\nleave_out = [\"Labels\"]\n");
+    let first = read();
+    kept("[categories]\n\"./\" = \"Seats\"\n\n[checks]\nleave_out = [\"Labels\"]\n");
+    assert!(Arc::ptr_eq(&read().0, &first.0));
+    // Its findings may be others.
+    kept("[checks]\nleave_out = [\"Labels\", \"wood\"]\n");
+    assert!(!Arc::ptr_eq(&read().0, &first.0));
 }

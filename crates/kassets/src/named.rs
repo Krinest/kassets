@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use kassets_core::variants::Variant;
 use kassets_core::views::name_of;
 use serde::Serialize;
 
@@ -17,6 +18,15 @@ pub struct Named {
     pub name: String,
     /// The name of its file, as the option takes it.
     pub file: String,
+}
+
+impl From<Variant> for Named {
+    fn from(variant: Variant) -> Self {
+        Self {
+            file: format!("{}{ENDING}", variant.file),
+            name: variant.name,
+        }
+    }
 }
 
 /// Those that are meant, `of` giving the file of each, without `.toml`, and its name. What ends with

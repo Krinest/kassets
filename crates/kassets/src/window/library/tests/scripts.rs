@@ -4,12 +4,12 @@
 use kassets_core::trust::Trust;
 use kassets_render::Scripts;
 
-use super::again::{came, saved};
+use super::again::{came, left, saved};
 use super::*;
 use crate::window::view::RUN_LATE;
 
 /// It goes on until it is stopped, or for all the time that a script has: five seconds.
-const ENDLESS: &str = "while true do end\nreturn ka.model({})";
+pub(super) const ENDLESS: &str = "while true do end\nreturn ka.model({})";
 
 /// A script that gives a box so many metres wide, beside another part.
 pub(super) fn a_box(width: &str) -> String {
@@ -169,6 +169,60 @@ fn a_script_is_listed_and_a_helper_is_not(cx: &mut TestAppContext) {
     bench.pass(6_000);
     bench.settle();
     assert_eq!(bench.names(), ["bench", "stool"]);
+}
+
+#[gpui_kit::test]
+fn the_library_follows_a_module_that_changes(cx: &mut TestAppContext) {
+    let model = a_box("1");
+    let common = "local M = {}\n\
+        function M.model(make) return ka.model({ version = 1, make = make }) end\n\
+        return M";
+    let base = "local base = require('./base')\n\
+        return { model = function(make) return base.model(make) end }";
+    let through = "local common = require('./common')\nreturn common.model(function() end)";
+    let files = [
+        ("a.luau", &*model),
+        ("common.luau", common),
+        ("seats/bench.luau", "return require('../common').model(f)"),
+        ("stool.luau", through),
+    ];
+    let (mut bench, folder) = scripts(&files, cx);
+    bench.open(&folder);
+    // By category, then by name.
+    assert_eq!(bench.names(), ["a", "stool", "bench"]);
+    assert_eq!(bench.chosen(), Some(folder.join("a.luau")));
+
+    // It gives models no more: those that use it leave the list, a moment later.
+    let module = folder.join("common.luau");
+    fs::write(&module, "return {}").unwrap();
+    bench.changed(&saved(&module));
+    bench.wait_for_the_absent();
+    assert_eq!(bench.names(), ["a"]);
+    // It gives them through another one, which is not there yet.
+    fs::write(&module, base).unwrap();
+    bench.changed(&saved(&module));
+    bench.wait_for_the_absent();
+    assert_eq!(bench.names(), ["a"]);
+    fs::write(folder.join("base.luau"), common).unwrap();
+    bench.changed(&came(&folder.join("base.luau")));
+    bench.settle();
+    assert_eq!(bench.names(), ["a", "stool", "bench"]);
+    // That one is gone.
+    fs::remove_file(folder.join("base.luau")).unwrap();
+    bench.changed(&left(&folder.join("base.luau")));
+    bench.wait_for_the_absent();
+    assert_eq!(bench.names(), ["a"]);
+
+    // One that is looked at stays: what is wrong is said in its place.
+    fs::write(&module, common).unwrap();
+    bench.changed(&saved(&module));
+    bench.settle();
+    bench.press("down");
+    assert_eq!(bench.chosen(), Some(folder.join("stool.luau")));
+    fs::write(&module, "return {}").unwrap();
+    bench.changed(&saved(&module));
+    bench.wait_for_the_absent();
+    assert_eq!(bench.names(), ["a", "stool"]);
 }
 
 #[gpui_kit::test]
@@ -378,6 +432,65 @@ fn another_script_it_uses_is_followed_too(cx: &mut TestAppContext) {
     bench.save(&wide, "return 3");
     bench.wait_for_width(3.0);
     assert_eq!(bench.wrong(), None);
+}
+
+/// Every way to a first picture: a project that was just trusted, another model, a tab, a folder that
+/// opens. It is said in the middle of nothing, beside `Stop` once there is something to stop.
+#[gpui_kit::test]
+fn a_script_that_is_awaited_is_said(cx: &mut TestAppContext) {
+    let model = a_box("1");
+    let files = [
+        ("a.luau", ENDLESS),
+        ("b.luau", ENDLESS),
+        ("c.luau", &*model),
+    ];
+    let (mut bench, folder) = trusted(&files, cx);
+    assert!(bench.sees("coming") && bench.sees("running"));
+    assert_eq!((bench.told(), bench.shown()), (None, None));
+    // The error takes its place.
+    bench.click("stop-script");
+    bench.wait("the end", |bench| bench.told().is_some());
+    bench.settle();
+    assert!(!bench.sees("coming"));
+
+    // As late as for a file, and before the run is said.
+    bench.tap("down");
+    bench.pass(100);
+    assert!(!bench.sees("coming"), "it blinks");
+    bench.pass(30);
+    bench.pass(30);
+    assert!(bench.sees("coming") && !bench.sees("running"));
+
+    // Its tab.
+    bench.press("enter");
+    assert_eq!(bench.tabs().1, 1);
+    assert!(bench.sees("coming"));
+
+    // The folder, whose scripts may run already.
+    let other = bench.folder("other", &[]);
+    bench.open(&other);
+    assert!(!bench.sees("coming"));
+    bench.open(&folder);
+    bench.settle();
+    assert!(bench.sees("coming"));
+    assert_eq!((bench.told(), bench.shown()), (None, None));
+
+    // Until the first picture.
+    bench.press("ctrl-pageup");
+    bench.press("end");
+    assert!(bench.sees("coming"));
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    assert_eq!(bench.shown().as_deref(), Some("c"));
+    assert!(!bench.sees("coming"));
+
+    // Over a picture it leaves its place to what stops the run.
+    bench.tap("up");
+    bench.pass(130);
+    bench.pass(30);
+    assert!(bench.sees("coming") && !bench.sees("running"));
+    bench.settle();
+    assert!(!bench.sees("coming") && bench.sees("running"));
 }
 
 #[gpui_kit::test]

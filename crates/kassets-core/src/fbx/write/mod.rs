@@ -167,7 +167,7 @@ impl<'a> Tree<'a> {
         for material in &model.materials {
             materials.push(tree.material(material)?);
         }
-        let mut neutral = None;
+        let mut neutral = [None; 2];
         // The number of each part, and how many are around it with itself.
         let mut parts: Vec<(i64, u32)> = Vec::with_capacity(model.parts.len());
         // By mesh of the model: it is written once, however many parts use it.
@@ -235,13 +235,13 @@ impl<'a> Tree<'a> {
         Ok(number)
     }
 
-    /// `materials` are the numbers of those of the model, and `neutral` the one of the surfaces that
-    /// have none, once it is made.
+    /// `materials` are the numbers of those of the model, and `neutral` the ones of the surfaces that
+    /// have none, without colours on their corners and with some, once they are made.
     fn shape(
         &mut self,
         mesh: &Mesh,
         materials: &[i64],
-        neutral: &mut Option<i64>,
+        neutral: &mut [Option<i64>; 2],
     ) -> Result<Shape, WriteError> {
         let number = self.next();
         let slots = geometry::slots(mesh);
@@ -253,11 +253,14 @@ impl<'a> Tree<'a> {
         // A polygon chooses from the materials of its object: beside others, one without a material
         // would take the first of them.
         if slots.iter().any(Option::is_some) {
+            let mut bare = mesh.surfaces.iter().filter(|s| s.material.is_none());
+            let is_coloured = bare.any(|surface| !surface.colours.is_empty());
+            let neutral = &mut neutral[usize::from(is_coloured)];
             for slot in slots {
                 painted.push(match (slot, *neutral) {
                     (Some(at), _) => materials[at],
                     (None, Some(known)) => known,
-                    (None, None) => *neutral.insert(self.neutral()?),
+                    (None, None) => *neutral.insert(self.neutral(is_coloured)?),
                 });
             }
         }
@@ -267,13 +270,18 @@ impl<'a> Tree<'a> {
         })
     }
 
-    fn neutral(&mut self) -> Result<i64, WriteError> {
+    fn neutral(&mut self, is_coloured: bool) -> Result<i64, WriteError> {
         let what =
             "a surface without a material, beside others that have one, is given a neutral one";
         self.images.lost.push(format!("{what}, {NEUTRAL:?}"));
+        let material = if is_coloured {
+            Material::under_colours()
+        } else {
+            Material::default()
+        };
         self.material(&Material {
             name: NEUTRAL.into(),
-            ..Material::default()
+            ..material
         })
     }
 }

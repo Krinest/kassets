@@ -11,7 +11,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use common::{document, gltf, run, text};
+use common::{TRIANGLE, document, gltf, run, text};
 
 fn folder(files: &[(&str, &str)]) -> TempDir {
     let folder = TempDir::new().unwrap();
@@ -488,4 +488,90 @@ fn a_table_that_is_not_understood_is_said_and_judges_nothing() {
         }
         assert_eq!(kept(&folder), toml);
     }
+}
+
+#[test]
+fn a_density_is_set_as_two_numbers() {
+    let folder = folder(&[]);
+    let from = folder.path();
+    assert_eq!(
+        said(from, &["limits", "set", "density", "400", "1200"]),
+        "density: 400 to 1200 pixels by metre\nwritten: kassets.toml\n"
+    );
+    assert_eq!(kept(&folder), "[limits]\ndensity = [400, 1200]\n");
+    let seats = ["--category", "Seats"];
+    let set = ["limits", "set", "density", "51.2", "64"];
+    assert_eq!(
+        said(from, &[&set[..], &seats].concat()),
+        "density: 51.2 to 64 pixels by metre for Seats\nwritten: kassets.toml\n"
+    );
+    let before = kept(&folder);
+    let wrong: [&[&str]; 4] = [&["400"], &["1200", "400"], &["-1", "400"], &["40cm", "1m"]];
+    for value in wrong {
+        let output = run(from, &[&["limits", "set", "density"][..], value].concat());
+        let said = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{value:?}: {said}");
+        assert_eq!(kept(&folder), before, "{value:?}");
+    }
+}
+
+/// The triangle with a picture that goes five times across it, and once along it.
+fn stretched() -> String {
+    let uvs = "data:application/octet-stream;base64,AAAAAAAAAAAAAKBAAAAAAAAAAAAAAIA/";
+    let more = json!({
+        "meshes": [{"primitives": [
+            {"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 0},
+        ]}],
+        "materials": [{
+            "name": "wood",
+            "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
+        }],
+        "textures": [{"source": 0}],
+        "images": [{"uri": "wood.png"}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"},
+        ],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 1, "byteLength": 24}],
+        "buffers": [{"byteLength": 36, "uri": TRIANGLE}, {"byteLength": 24, "uri": uvs}],
+    });
+    gltf(json!([{"name": "post", "mesh": 0}]), more)
+}
+
+#[test]
+fn a_list_of_materials_that_is_not_understood_is_said_once() {
+    let model = stretched();
+    let folder = folder(&[("a.gltf", &model), ("b.gltf", &model)]);
+    let from = folder.path();
+    paint(&from.join("wood.png"), 64, 64);
+    let kinds = |found: &Value, model: usize| -> Vec<Value> {
+        let findings = found["models"][model]["findings"].as_array().unwrap();
+        let kinds = findings.iter().map(|it| it["kind"].clone());
+        // The triangle has no normals.
+        kinds.filter(|kind| kind != "no_normals").collect()
+    };
+
+    limit(&folder, "[checks]\nleave_out = [\"wood\"]\n");
+    let found = validated(from, &["."], 0);
+    assert_eq!(kinds(&found, 0), [] as [&str; 0]);
+    assert_eq!(found["not_left_out"], Value::Null);
+
+    limit(&folder, "[checks]\nleave_out = [\"wood\", 3]\n");
+    let output = run(from, &["validate", ".", "--json"]);
+    // It is a warning, and so is what it did not leave out.
+    assert_eq!(output.status.code(), Some(0));
+    let found = document(&output);
+    for model in [0, 1] {
+        assert_eq!(kinds(&found, model), ["stretched"], "{found:#}");
+    }
+    assert!(found["not_left_out"].as_str().unwrap().contains("line 2"));
+    let warnings = text(&output.stderr);
+    assert_eq!(warnings.matches("kassets.toml").count(), 1, "{warnings}");
+    assert!(warnings.contains("No material is left out"), "{warnings}");
+
+    // Where one model is looked at, it is a finding of the model.
+    let output = run(from, &["inspect", "a.gltf", "--json"]);
+    let findings = document(&output)["findings"].clone();
+    let mut kinds = findings.as_array().unwrap().iter().map(|it| &it["kind"]);
+    assert!(kinds.any(|kind| kind == "not_left_out"), "{findings:#}");
 }

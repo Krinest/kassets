@@ -10,15 +10,15 @@ use kassets_core::folder::FolderError;
 use kassets_core::{Folder, Limits, Sources, is_texture};
 
 use super::{Made, Maker, Reason, TEXTURE, Thumbnail};
-use crate::Picture;
 use crate::pixels::{self, Kind};
+use crate::{Filter, Picture};
 
 pub(super) struct Reducing {
     pub limits: Limits,
 }
 
 impl Maker for Reducing {
-    fn make(&mut self, folder: &Folder, path: &Path, go_on: &dyn Fn() -> bool) -> Made {
+    fn make(&mut self, folder: &Folder, path: &Path, _: Filter, go_on: &dyn Fn() -> bool) -> Made {
         // It is the only file, whose date is looked at apart.
         let unreadable = |what: &str| {
             Made::Right(

@@ -31,7 +31,11 @@ curl -fsSL https://raw.githubusercontent.com/Krinest/kassets/main/tools/install.
 `… | sh -s -- 0.1.0-beta.11` installs that version, `… | sh -s -- --channel next` the latest of
 another channel. `ka --version` says which one is there.
 
-Once installed, `ka update` does the same: see [the command line](docs/cli.md#update).
+Once installed, `ka update` does the same: see [the command line](docs/cli.md#update). Kassets is then in the
+menu of the desktop, and a folder can be dropped on it.
+
+`ka remove` takes it away, once it has said what goes and what stays: your projects are never touched, and
+`--all` takes the settings and what was not kept too. See [the command line](docs/cli.md#remove).
 
 ## What it needs
 

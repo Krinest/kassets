@@ -18,7 +18,7 @@ impl Bench {
         self.settle();
     }
 
-    fn foot(&self) -> String {
+    pub(super) fn foot(&self) -> String {
         let foot = self.read(Library::foot);
         foot.unwrap_or_default().to_string()
     }

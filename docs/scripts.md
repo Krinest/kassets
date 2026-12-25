@@ -77,12 +77,19 @@ kassets/variants/meeting-room-4k2p.toml   as today
 kassets/exports/chair-9d1c.toml           what chair.glb was made from
 ```
 
-**A script is anywhere in the project**, beside the other models. Its folder gives its category, as for a
-file. Its name is the one of the file.
+**A script is anywhere in the project.** Its folder gives its category. Its name is the one of the file.
 
-- **It is a model when its text calls `ka.model`**, outside of comments and strings. Other `.luau` files
-  are helpers: they are used by scripts, and are not listed. The text is read, in the background, 1 MiB at
-  most; nothing is run for it.
+**The model is the script.** A file is what a script exported, or something that lies there: in a project that
+has a script, those that none made are apart, in [`Files`](window.md#the-files). Without a script, the files are the
+models.
+
+- **It is a model when its text calls `ka.model`**, outside of comments and strings, unless it gives back a table
+  that it made itself: `return { … }`, or `return M` with `local M = { … }`.
+- **It is one too when it ends with a call to what another script gives**, and that one calls `ka.model`, or asks for
+  one that does: see [a model given through a module](#a-model-given-through-a-module).
+- Other `.luau` files are helpers: they are used by scripts, and are not listed. `ka validate` names them.
+- In doubt, a script that calls `ka.model` is a model: one too many is seen, one that is left out is not.
+- The texts are read, in the background, 1 MiB at most for each; nothing is run for it.
 - Put aside: an extension of its own (`.ka.luau`: editors and `require` would have to be taught), a folder
   for scripts (away from their textures), a first line to write (one forgets it).
 
@@ -103,6 +110,34 @@ local wheels = caster:make({ wheel = s.wheel, detail = s.detail })
 **Textures** are written, file by file, by their path from the folder of the script. Nothing is guessed: a
 file that comes beside later changes nothing. It is the rule of [the changes](changes.md#a-texture). A
 picture that is not there is an error, on the line of its material, with the name that may be the right one.
+
+#### A model given through a module
+
+What the models of a project share may be in a module, which gives them:
+
+```lua
+-- common.luau: a helper, as it gives a table
+local M = {}
+function M.model(make)
+	return ka.model({ version = 1, make = make })
+end
+return M
+
+-- stool.luau: a model
+local common = require("./common")
+return common.model(function()
+	return ka.part("stool", { ka.box(0.4, 0.45, 0.4) })
+end)
+```
+
+- The call may be `require("./common").model(…)`, and its function or what it gave may be kept in a name first:
+  `local stool = common.model(…)`, then `return stool`.
+- A call to the `:make` of a model gives a part: a script that ends so is a helper.
+- A module out of the project, or over 1 MiB, is not read, and neither are more than 100 for one script.
+- When a module changes, the scripts that use it are told again.
+- **What a text does not tell is not guessed**: a module whose path is made while it runs, a function of the script
+  that calls the module for it, a `return` that chooses with `if`. Such a script is taken for a helper: `ka validate`
+  names it, and `ka inspect` still reads it. Ending with the call is enough to have it listed.
 
 ### An export, and what it was made from
 
@@ -293,8 +328,11 @@ strong bend can push a wide flat end through the skin, and the volume may then s
 
 **How the picture lies.** Where the skin goes along, the picture goes round it, up along the rings. Where it
 closes in by more than 50 degrees, and on the ends, it is laid flat, its right as near as it can be to +X. It
-is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its material is stretched a
-little so that it holds a whole number of times: no seam is seen there.
+is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its material is stretched so
+that it holds a whole number of times, by a half at most: no seam is seen there. **When less than three
+quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the picture keeps its metres. It then
+has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
+together: a cone is laid in one way from end to end.
 
 ### In the code
 
@@ -591,7 +629,9 @@ It is kept in `kassets/texts/`, in the state folder of the user (XDG), a file fo
 is TOML: the real path of the script, the model it was typed beside, the whole text, and the SHA-256 of the file it
 was typed over, which tells whether that file changed meanwhile.
 
-- It is written a moment after the last key, whole or not at all, and removed once the text is saved or given up.
+- It is written a moment after the last key, and twice a second at least under a hand that does not rest. It is
+  written whole or not at all, and removed once the text is saved or given up. What the disk refuses is [tried
+  again](window.md#what-is-tried-is-not-lost).
 - **None is ever removed for its age**, for a text is work. There are 200 at most: one more is not kept, which is
   said once, and stays in the window. A text has 1 MiB at most, as a script.
 - The file is read as one that anybody could have written: a damaged one is renamed beside and said, one of a
@@ -623,7 +663,7 @@ instead of 0.72: some 5 µs each time. On the demo chair, which takes 0.1 s ther
 |---|---|
 | `ka api [name] [--json \| --luau]` | The functions: all of them in one page, one with an example, or the types for an editor |
 | `ka new <file.luau>` | A script that runs, with one setting and one part |
-| `ka inspect <script>` | As for a file, with the settings, their limits and the exports |
+| `ka inspect <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file, with the settings, their limits and the exports |
 | `ka render <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file |
 | `ka validate <script or folder> [--trust]` | Runs it as written, then each setting at its limits, each choice and each switch, one at a time |
 | `ka export <script> [--to <file>] [--set …] [--variant …] [--detail …]` | Writes the file and its record |
@@ -744,6 +784,9 @@ What is written is what is seen, for the model of a script as for that of a file
 - **A material worn in two ways is two materials.** The one that nothing precise was said of keeps its name; one
   that stands out is `Wood - seat`, after the first part that wears it, then `Wood - seat 2`. A colour that
   changes does not change a name.
+- **The colours of the corners of a model that was read are written** with its shapes, in `COLOR_0` of a GLB and
+  in a `LayerElementColor` of an FBX. Under a tint, or the colour of a texture, only their opacity is left, and
+  nothing when it is whole. A script gives none.
 - **A hidden part is not there**, nor is what held only that. One whose materials are hidden, and which holds
   parts that are seen, is an empty node.
 - **A part that shows nothing and holds nothing is a point**, and is written. Kassets reads it again from a file
@@ -796,6 +839,12 @@ bytes each time.
   X, then Y, then Z, `Lcl Scaling`). A mirror is a negative size. A part that is sheared by more than a tenth of a
   millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
 - **A mesh that several parts use is written once.** Its surfaces are one after the other, in their order.
+- **The colours of the corners are in sRGB**, in one layer for the mesh: a surface that has none is white there.
+- **A count read in Blender may be lower.** Both FBX importers of Blender 5.3 keep one triangle of those of a mesh
+  that have the same three corners, whichever way they face; its GLB importer keeps them all. Two boxes of 1 m
+  in one part have 24 triangles: 22 are left when one is on the other, and 12 when they are in the same place.
+  The file holds the 24, and nothing is taken out of it: `ka inspect` says
+  [how many have the same corners](cli.md#the-same-corners).
 - **A part without a mesh is a `Null`.** Kassets reads it again as a point from a file of its own only.
 - **Two parts of the same name keep it**, and are read back in their order: `leg`, then `leg#2`. A tool that
   finds a part by its name alone finds one of the two.

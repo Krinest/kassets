@@ -139,7 +139,7 @@ impl fmt::Display for TrialError {
             }
             Self::Changed => f.write_str("another window has changed the trial of this model"),
             Self::NotSetAside(why, error) => write!(f, "{why}. It cannot be set aside: {error}"),
-            Self::Io(error) => write!(f, "the trial cannot be kept: {error}"),
+            Self::Io(error) => write!(f, "the trial cannot be kept: {}", own_file::refusal(error)),
         }
     }
 }
@@ -348,6 +348,15 @@ impl Trials {
         listed.models.sort();
         listed.unread.sort();
         Ok(listed)
+    }
+
+    /// The model of each trial, wherever it is, by its real path, and the variant that the trial is
+    /// made on, by the name of its file. Nothing is written.
+    pub fn all(&self) -> io::Result<Vec<(String, Option<String>)>> {
+        let all = self.headings()?.into_iter();
+        let mut all: Vec<Heading> = all.filter_map(|(_, heading)| heading).collect();
+        all.sort();
+        Ok(all)
     }
 
     /// The files that may be trials, and the model and the variant of each. None for one that does
