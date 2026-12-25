@@ -288,8 +288,19 @@ fn rewrite<T: Values>(
 
 /// The new content, in a file beside that goes away by itself unless it is given the name.
 pub(crate) fn write_beside(path: &Path, content: &[u8]) -> io::Result<NamedTempFile> {
-    let folder = path.parent().unwrap_or(path);
-    let rights = rights_of(path)?;
+    beside(path, content, rights_of(path)?)
+}
+
+/// The same, with the rights of the file it takes the place of, if it takes one.
+pub(crate) fn beside(
+    path: &Path,
+    content: &[u8],
+    rights: Option<Permissions>,
+) -> io::Result<NamedTempFile> {
+    let folder = match path.parent() {
+        Some(folder) if folder.as_os_str().is_empty() => Path::new("."),
+        folder => folder.unwrap_or(path),
+    };
     let mut prefix = OsString::from(".");
     prefix.push(path.file_name().unwrap_or_default());
     prefix.push(".");

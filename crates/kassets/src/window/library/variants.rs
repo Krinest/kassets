@@ -34,7 +34,7 @@ use crate::output::{message_line, shown};
 use crate::window::rows::Row;
 use crate::window::said::sentence;
 use crate::window::trials::Step;
-use crate::window::variants::{AS_OPENED, NOT_KEPT, Of};
+use crate::window::variants::{NOT_KEPT, Of, as_was};
 use crate::window::view::Keep;
 
 /// The toast of what could not be kept.
@@ -713,7 +713,7 @@ impl Library {
         let opened = Of::opened(&file);
         let as_opened = match trials.is_unkept(&opened) {
             true => NOT_KEPT,
-            false => AS_OPENED,
+            false => as_was(&file),
         };
         let mut all: Vec<(Of, SharedString)> = vec![(opened, as_opened.into())];
         let of = |variant: &Arc<Variant>| (Of::on(&file, variant), shown(&variant.name).into());
