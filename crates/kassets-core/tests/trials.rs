@@ -677,6 +677,25 @@ fn a_trial_kept_before_is_one_of_the_model() {
 }
 
 #[test]
+fn a_trial_that_comes_back_says_what_it_was_made_on() {
+    let home = Home::new();
+    let blue = home.variant(CHAIR, "Blue", &rougher(0.1));
+    home.try_on(&blue, &some());
+    let theirs = home.variants().keep_over(&blue, &rougher(0.3)).unwrap();
+    let opened = home.open_on(&theirs);
+    assert!(opened.has_moved);
+
+    // Thrown away, then tried again: the variant is still another one than it was.
+    write(&opened, &rougher(0.3));
+    assert!(home.all().is_empty());
+    opened.file.stood_on(opened.base.clone());
+    write(&opened, &some());
+    let again = home.open_on(&theirs);
+    assert_eq!((again.changes, again.has_moved), (some(), true));
+    assert_eq!(again.base, opened.base);
+}
+
+#[test]
 fn the_trial_of_a_deleted_variant_is_not_lost() {
     let home = Home::new();
     let blue = home.variant(CHAIR, "Blue", &rougher(0.1));

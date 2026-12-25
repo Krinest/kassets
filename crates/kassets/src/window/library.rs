@@ -4,6 +4,7 @@
 mod acting;
 mod again;
 pub mod back;
+mod closing;
 mod column;
 mod exports;
 mod filing;
@@ -57,6 +58,7 @@ use kassets_render::{Loaded, Loader, Unread};
 
 use self::again::Again;
 use self::back::{Back, Keeper};
+use self::closing::Closing;
 use self::column::{Column, HEAD};
 use self::exports::Exporting;
 use self::filing::Filing;
@@ -131,6 +133,8 @@ pub struct Library {
     filing: Filing,
     /// What is tried on the models, for the disk and for the tabs.
     kept: Kept,
+    /// The question of a tab that is closed.
+    closing: Closing,
     /// How the model of a script is made.
     making: Making,
     /// The variants of the models, and what can be taken back.
@@ -249,7 +253,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             let _ = window.update(cx, |_, window, cx| {
                 let _ = library.update(cx, |library, cx| {
                     // What is asked comes first.
-                    if !library.kept.is_asked() && !library.waiting.is_open() {
+                    if !library.closing.is_asked() && !library.waiting.is_open() {
                         act(library, window, cx);
                     }
                 });
@@ -422,6 +426,7 @@ impl Library {
             finding: Finding::new(window, cx),
             filing: Filing::default(),
             kept: Kept::default(),
+            closing: Closing::default(),
             making: Making::default(),
             varying: Varying::default(),
             viewing: Viewing::default(),
@@ -558,6 +563,9 @@ impl Library {
         self.filing.leave();
         self.kept.leave();
         self.making.leave();
+        for picture in self.closing.leave() {
+            self.varying.gone(Some(picture));
+        }
         self.varying.leave();
         self.viewing = Viewing::default();
         self.guests.leave();

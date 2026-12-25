@@ -418,6 +418,29 @@ impl ModelView {
         cx.notify();
     }
 
+    /// A text that was given up is to be saved again, as it was typed.
+    pub fn type_again(
+        &mut self,
+        script: &Path,
+        draft: Draft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let scripting = &mut self.scripting;
+        if let Some(sheet) = scripting.sheets.get_mut(script) {
+            if let Some(editor) = &sheet.editor {
+                let text = as_shown(&draft.text).into_owned();
+                editor.update(cx, |editor, cx| editor.set_text(text, window, cx));
+            }
+            sheet.number = None;
+        }
+        scripting.typing.put(script, Some(draft));
+        // Its file may be another one since.
+        scripting.read_again();
+        self.judge_draft(script);
+        cx.notify();
+    }
+
     /// The text that is typed stays, over the file as it is now. It is still to be saved.
     fn keep_mine(&mut self, cx: &mut Context<Self>) {
         let scripting = &mut self.scripting;
