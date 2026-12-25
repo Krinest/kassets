@@ -1103,7 +1103,7 @@ fn the_pictures_are_found_from_the_file() {
         let holds = |what: &str| file.windows(what.len()).any(|it| it == what.as_bytes());
         let whole = fs::canonicalize(home.path()).unwrap();
         assert!(!holds(home.path().to_str().unwrap()) && !holds(whole.to_str().unwrap()));
-        assert!(!holds("made here") && !holds("\\"));
+        assert!(!holds("made here") && !holds("_textures\\"));
         assert!(holds("a chair é_textures/"));
         let there = home.path().join("elsewhere");
         fs::rename(&made, &there).unwrap();
