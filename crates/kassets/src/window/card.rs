@@ -23,7 +23,8 @@ use super::view::ModelView;
 use crate::output::message_line;
 
 /// The bytes of the card that the models shown before may take, beside the one that is shown. They
-/// come back at once; the others are sent again from the memory of the machine.
+/// come back at once; the others are sent again, once their textures are decoded again from what their
+/// files held.
 pub const SEEN: u64 = 512 << 20;
 
 /// The bytes of the card that the textures nobody wears any more may take: those that are pointed at

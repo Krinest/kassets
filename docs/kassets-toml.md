@@ -164,6 +164,10 @@ is when it writes the others.
 
 ## How it is written
 
+- **It has no version.** What a later Kassets adds is a table of its own, or a line of `[limits]`, and nothing that
+  is known changes its meaning. A table that is not known is kept to the byte, and an older Kassets does nothing of
+  it: one from before 0.6 judges by no limit. A line that is not known in a table that is known, such as a new
+  limit, makes that table not understood: it is said, and left as it is.
 - One line for each change, always in the same form, sorted by place, or by name for the limits. A rule that says the same as
   the folders is not written.
 - The rest of the file keeps its bytes: other tables, comments, order and ends of lines. A comment

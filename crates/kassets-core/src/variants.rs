@@ -20,6 +20,7 @@ use crate::changes::Changes;
 use crate::changes::text::{self, TextError, Unknown, VERSION, VERSION_KEY, Wrong};
 use crate::folder::FolderError;
 use crate::kept::{self, Files, HEAD, KeptError};
+use crate::own_file::refusal;
 use crate::{Folder, content, project, trials};
 
 pub use crate::kept::{Deleted, LONGEST_NAME, folded, name_of};
@@ -177,7 +178,7 @@ impl fmt::Display for VariantError {
             Self::NotThere => f.write_str("the variant is not there any more"),
             Self::Changed => f.write_str("the variant was changed by something else"),
             Self::Link(path) => write!(f, "{} is a link, and none is followed", path.display()),
-            Self::Io(error) => write!(f, "the disk refuses: {error}"),
+            Self::Io(error) => write!(f, "the disk refuses: {}", refusal(error)),
         }
     }
 }

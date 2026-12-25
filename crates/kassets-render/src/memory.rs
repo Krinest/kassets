@@ -14,7 +14,8 @@ use crate::prepared::{Prepared, Shape, USUAL, is_tga, take, wanted};
 /// The bytes that a [`Scene`](crate::Scene) of this model holds for its shapes and for its textures, as
 /// [`Prepared`](crate::Prepared) lays them out. No picture is decoded: one whose size is right and
 /// whose pixels are not counts as if it were shown. What every scene has, such as its light, is not
-/// counted, nor what a card reduces because it is too large for it.
+/// counted, nor what a card reduces because it is too large for it, nor the few bytes that say where the
+/// colours of the corners of each piece are.
 pub fn memory(folder: &Folder, model: &Model, limits: &Limits) -> Memory {
     let mut memory = Memory::default();
     for surface in model.meshes.iter().flat_map(|mesh| &mesh.surfaces) {
@@ -50,10 +51,9 @@ impl Prepared {
     /// The same as [`memory`], for a model that is ready.
     pub fn on_card(&self) -> Memory {
         let pictures = self.pictures.iter().skip(USUAL);
-        let levels = pictures.flat_map(|pixels| &pixels.levels);
         Memory {
             shapes: self.shapes.iter().map(Shape::bytes).sum(),
-            textures: levels.map(|level| level.len() as u64).sum(),
+            textures: pictures.map(|picture| picture.on_card).sum(),
         }
     }
 }

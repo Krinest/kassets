@@ -1,8 +1,9 @@
 # The same objects
 
 An object that is there several times is known as such, whatever made the file: five casters, two
-armrests. In [the window](window.md#the-parts), one of them chooses them all. Nothing of it is written
-in the model, nor with what is tried on it: each object keeps its own changes.
+armrests. In [the window](window.md#the-parts), one of them chooses them all, and
+[`ka inspect`](cli.md#the-objects-that-are-the-same) names them. Nothing of it is written in the model, nor
+with what is tried on it: each object keeps its own changes.
 
 ## What is the same
 
@@ -26,12 +27,15 @@ The normal of a corner may be some thirty degrees away: a tool computes it from 
 those of the two armrests are ten degrees apart where the squares are cut otherwise. So soft edges are
 told from sharp ones, but a round of many sides that is smooth is the same as one that has faces.
 
+The colours of the corners have to be the same too, to one part in 256. White is the same as none.
+
 What is not looked at: the coordinates of the textures. Two boxes that show two places of one picture
 are the same here.
 
 ## What it costs
 
 It is computed once for a model, away from the window, the first time that one of its parts is chosen.
+`ka inspect` computes it each time.
 What tells objects apart at a low cost comes first:
 
 1. The triangles of each material and the tree of what each one holds. An object that is alone there
@@ -42,7 +46,8 @@ What tells objects apart at a low cost comes first:
 
 A file may be made for this to last. So the looks are counted, for a comparison and for the model, and
 an object of more than 1.5 million triangles is only the same as those that show the same mesh. Past
-that an object may be missed. It is never said to be the same without having been compared.
+that an object may be missed, or be said mirrored when it is its own mirror. It is never said to be the
+same without having been compared, and `ka inspect` says when a limit was reached.
 
 Measured on the machine of the CI, without the optimizations of a release: the demo chair in 10 ms;
 ten thousand objects, a thousand of them the same wheel with its place in its points, in 1.1 s; two

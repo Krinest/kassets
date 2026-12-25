@@ -11,6 +11,9 @@ use crate::{Beside, Camera};
 pub struct Request {
     pub camera: Camera,
     pub light: Light,
+    /// How much of the light of the inside there is in place of the one of the studio, from 0 to 1:
+    /// from every side, and stopped by nothing. It is for what is under a roof.
+    pub inside: f32,
     pub background: Background,
     pub textures: Filter,
     /// The shadow of the model on the ground, which is at its lowest point.
@@ -33,6 +36,7 @@ impl Request {
         Self {
             camera,
             light: Light::default(),
+            inside: 0.0,
             background: Background::Studio,
             textures: Filter::Smooth,
             shadow: true,

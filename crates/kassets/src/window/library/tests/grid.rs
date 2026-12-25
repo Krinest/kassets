@@ -83,11 +83,20 @@ impl Maker for Painter {
 
 /// A bench with pictures. `cache` is where they are kept: without it, only those in sight are made.
 pub(super) fn easel_bench(cache: Option<&Path>, cx: &mut TestAppContext) -> (Bench, Arc<Easel>) {
+    let loader = Loader::new(Limits::default(), 1 << 30, || {}).unwrap();
+    easel_with(loader, cache, cx)
+}
+
+/// The same, with what reads the models.
+pub(super) fn easel_with(
+    loader: Loader,
+    cache: Option<&Path>,
+    cx: &mut TestAppContext,
+) -> (Bench, Arc<Easel>) {
     let easel = Arc::new(Easel::default());
     let cache = cache.map(|path| Cache::new(path.to_owned(), 1 << 30, SystemTime::now));
     let painter = Painter(easel.clone());
     let thumbnails = Thumbnails::with_maker(cache, 96 << 20, painter, || {}).unwrap();
-    let loader = Loader::new(Limits::default(), 1 << 30, || {}).unwrap();
     let mut bench = bench_of(loader, Some(thumbnails), cx);
     bench.cx.update(|window, _| window.activate_window());
     (bench, easel)
