@@ -1221,11 +1221,17 @@ def kept(binary, folder, home, environment, mouse, theme=""):
         chair.write_bytes(whole)
         until("the chair again", 60, lambda: len(window.drawn()) > before)
         window.key("w", "ctrl")
-        window.shot(f"kept-question{theme}")
+        time.sleep(5)
+        window.glance(f"kept-question{theme}")
         screen(environment, 1100, 700, 1)
-        window.shot(f"kept-question-1100{theme}")
+        time.sleep(3)
+        window.glance(f"kept-question-1100{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
-        window.key("Return")
+        window.leaves()
+        time.sleep(1)
+        window.glance(f"kept-left-said{theme}")
+        # The message goes.
+        time.sleep(6)
         left = window.shot(f"kept-left{theme}")
         # The library as it was before the tab: neither the question nor the tab is there.
         share = difference(again, left, COLUMN + 1)
@@ -1237,7 +1243,8 @@ def kept(binary, folder, home, environment, mouse, theme=""):
 
 
 def variants(binary, folder, home, environment, mouse, theme=""):
-    """Keeps what is tried on a chair as two variants, wears them from their list, takes one back."""
+    """Keeps what is tried on a chair as two variants, wears them from their list, takes one back. Its tab is
+    closed with something else tried on it, and comes back."""
     opened = models_with_parts(home)
     files = opened / "kassets/variants"
     metal, roughness, tint = (HEIGHT - BAR - FOOT - 27 - 34 * row for row in range(3))
@@ -1332,6 +1339,35 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         keyboard.wait()
         screen(environment, WIDTH, HEIGHT, 1)
         window.shot(f"variant-wide{theme}")
+
+        # Something is tried on the model too: its tab asks for both.
+        click(mouse, pill, over)
+        time.sleep(3)
+        drawn_by("the model as it was opened", lambda: click(mouse, pill - 100, rows[0]))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"closing-opened{theme}")
+        drawn_by("the metal of the model", lambda: click(mouse, line, metal))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"closing-tried{theme}")
+        window.key("w", "ctrl")
+        # The pictures are made one after the other.
+        time.sleep(10)
+        window.glance(f"closing-question{theme}")
+        screen(environment, 1100, 700, 1)
+        time.sleep(3)
+        window.glance(f"closing-question-1100{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        command = ["wtype", "-s", "500", "Red seat", "-s", "5000", "-k", "Return", "-s", "500"]
+        keyboard = subprocess.Popen(command, env=environment)
+        time.sleep(3)
+        window.glance(f"closing-named{theme}")
+        keyboard.wait()
+        until_kept(3)
+        time.sleep(1)
+        window.glance(f"closing-kept{theme}")
+        window.key("z", "ctrl")
+        until_kept(2)
+        window.model(f"closing-back{theme}")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -1503,7 +1539,9 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         # The chair, whose materials have pictures.
         # Its tab asks what becomes of the tint, which stays.
         window.key("w", "ctrl")
-        window.key("Return")
+        window.leaves()
+        # The message goes.
+        time.sleep(6)
         window.shot(f"change-library{theme}")
         click(mouse, COLUMN - 150, 182)
         mouse.move(WIDTH - 1, HEIGHT - 1)
@@ -3270,6 +3308,12 @@ class Kassets:
         press, release = (["-M", held], ["-m", held]) if held else ([], [])
         words = ["wtype", "-s", "500", *press, "-k", name, *release, "-s", "500"]
         subprocess.check_call(words, env=self.environment)
+
+    def leaves(self):
+        """In the question of a tab, what leaves all as it is: after what throws it away and Cancel."""
+        steps = ["-k", "Tab", "-s", "200"] * 3
+        command = ["wtype", "-s", "500", *steps, "-k", "Return", "-s", "500"]
+        subprocess.check_call(command, env=self.environment)
 
     def type(self, opens, words, ends):
         """A field that comes with a key, what is typed in it, and the key that keeps it. In one go: a
