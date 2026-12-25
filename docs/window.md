@@ -111,7 +111,8 @@ Each model has a small picture, in a row while the list is narrow, in a tile onc
 The line between the list and the picture goes from the one to the other, and so does G; each keeps
 the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
-level go to the next line.
+level go to the next line. Before that, the button of the eye level shows an eye
+instead of the name of a view.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -540,6 +541,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Centre: the whole model, from the same side | Double click beside the model | 0 |
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
 | Eye level, or back to where the camera was | The bar | E |
+| The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |
 | Sizes, with something of a known size beside the model | The bar | S |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 
@@ -933,6 +935,30 @@ the top have no meaning there and do nothing. Leaving comes back to where the ca
 
 What is typed in a field is for that field: the keys of the picture come back once the picture is
 clicked. A number out of its limits is brought back to them: 0.1 to 10 m, 0.3 to 100 m, 10 to 120°.
+
+### A view under a name
+
+The three numbers and the side they are seen from, kept in the project as a [view](views.md). It is of no
+model: it serves them all, a comparison, and `ka render --view`.
+
+| | Mouse | Keys |
+|---|---|---|
+| Keep the eye level | `Keep`, at the end of its numbers, then a name | Enter keeps it, Escape leaves it |
+| Look from a view | The arrow beside the eye level, then its line | Shift E, then ↑ ↓ and Enter |
+| Rename it | Double click on its line, or its menu | F2 in the list |
+| Delete it | Its menu | Delete in the list |
+| Undo any of them | `Undo`, in the message | Ctrl Z, as long as the folder is open |
+
+**The button takes the name of the view that is worn**, as long as its numbers and its side are those of the
+view. Turned around, or with another number, it is the eye level again, and `Keep` is back: nothing is
+written before it is asked for. The first line of the list is the usual eye level, from the side that is seen.
+
+**The name of the view it comes from is proposed**, and `Replace` says that its numbers are the ones that
+change. There are never two views of one name: another one that has it, even written meanwhile by something
+else, refuses it.
+
+**The files are followed.** A view that is changed or removed outside the window leaves the camera where it
+is: its numbers stay, without a name. A turn around a model that is framed, such as `3/4`, is not kept.
 
 ## Sizes
 
