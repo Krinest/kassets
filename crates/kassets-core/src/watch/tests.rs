@@ -420,8 +420,8 @@ fn those_of_a_root_above_are_told_alone() {
         "seats/chair.fbx",
     ];
     let (mut it, root) = below(&files, "seats");
-    // The opened folder, the root, and five folders of Kassets.
-    assert_eq!((it.tree.watched.len(), it.tree.kept.len()), (1, 5));
+    // The opened folder, the root, and six folders of Kassets.
+    assert_eq!((it.tree.watched.len(), it.tree.kept.len()), (1, 6));
     save(&root.join("kassets/variants/blue.toml"), "second");
     assert_eq!(it.settle(), variants());
     save(&root.join("kassets/views/front.toml"), "second");
