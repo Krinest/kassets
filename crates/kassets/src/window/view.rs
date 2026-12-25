@@ -631,7 +631,6 @@ impl ModelView {
         self.tab
     }
 
-    #[cfg(test)]
     pub fn told(&self) -> Option<&Page> {
         self.page.as_ref()
     }

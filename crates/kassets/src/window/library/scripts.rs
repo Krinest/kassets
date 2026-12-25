@@ -112,6 +112,7 @@ impl Library {
             return self.toasts.update(cx, |toasts, cx| toasts.push(toast, cx));
         }
         self.renew_pictures();
+        self.varying.shots.draw_again(|_| true);
         // Something else may be looked at since.
         if self.wanted().is_some_and(|row| is_script(&row.place.path)) {
             self.ask(cx);

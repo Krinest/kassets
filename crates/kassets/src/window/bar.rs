@@ -31,6 +31,7 @@ gpui_kit::assets::icon_assets!(
         Sun,
         Focus,
         Box,
+        Bookmark,
         Clapperboard,
         Code,
         LayoutGrid,

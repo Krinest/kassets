@@ -268,6 +268,18 @@ pub struct Step {
     covered: Option<Trial>,
 }
 
+/// What a variant that is deleted takes with it.
+pub struct TakenOut {
+    trial: Option<Trial>,
+    pub is_worn: bool,
+}
+
+impl TakenOut {
+    pub fn has_trial(&self) -> bool {
+        self.trial.is_some()
+    }
+}
+
 impl Step {
     /// What was kept, which is worn since.
     pub fn to(&self) -> Of {
@@ -792,6 +804,41 @@ impl Trials {
             kept,
             before,
             covered,
+        }
+    }
+
+    /// Another reading of a variant that is here, or one that came: what is tried on it stays.
+    pub fn put_variant(&mut self, file: &SharedString, variant: Arc<Variant>) {
+        self.variants.put(file, variant);
+        self.see();
+    }
+
+    /// A variant goes, with what is tried on it. A model that wore it is as it was opened.
+    pub fn take_out(&mut self, of: &Of) -> TakenOut {
+        if self.worn().as_ref() == Some(of) {
+            self.finish();
+        }
+        if self.pointed.as_ref() == Some(of) {
+            self.pointed = None;
+        }
+        let is_worn = self.variants.worn(&of.file) == *of;
+        let trial = self.by_worn.remove(of);
+        self.changed.remove(of);
+        self.variants.remove(of);
+        self.see();
+        TakenOut { trial, is_worn }
+    }
+
+    /// The same one again. It is worn if it was, unless another one is since.
+    pub fn put_in(&mut self, file: &SharedString, variant: Arc<Variant>, out: TakenOut) {
+        let of = Of::on(file, &variant);
+        self.variants.put(file, variant);
+        if let Some(trial) = out.trial {
+            self.by_worn.insert(of.clone(), trial);
+        }
+        match out.is_worn && self.variants.worn(file).variant.is_none() {
+            true => self.wear(&of),
+            false => self.see(),
         }
     }
 
