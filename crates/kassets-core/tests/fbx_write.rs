@@ -4,8 +4,12 @@ mod common;
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
+use image::codecs::jpeg::JpegEncoder;
+use image::codecs::png::PngEncoder;
+use image::{ExtendedColorType, ImageEncoder};
 use kassets_core::fbx;
 use kassets_core::glam::{Affine2, EulerRot, Mat3, Mat4, Quat, Vec2, Vec3, Vec4};
 use kassets_core::glb::{self, WriteError};
@@ -112,7 +116,7 @@ fn by_material(mesh: &Mesh) -> Vec<(Option<usize>, Vec<(&Surface, usize)>)> {
 }
 
 /// What the corners hold, in their order: the vertices may have other numbers.
-fn same_mesh(one: &Mesh, other: &Mesh) {
+fn same_mesh((a_model, one): (&Model, &Mesh), (b_model, other): (&Model, &Mesh)) {
     assert_eq!(one.name, other.name);
     let sets = |mesh: &Mesh| mesh.surfaces.iter().map(|s| s.uv_sets.len()).max();
     assert_eq!(sets(one), sets(other), "{}", one.name);
@@ -123,38 +127,166 @@ fn same_mesh(one: &Mesh, other: &Mesh) {
             .collect()
     };
     assert_eq!(sizes(&here), sizes(&there), "{}", one.name);
-    let here = here.into_iter().flat_map(|(_, corners)| corners);
-    let there = there.into_iter().flat_map(|(_, corners)| corners);
-    for ((one, a), (other, b)) in here.zip(there) {
-        assert_eq!(one.positions[a], other.positions[b]);
-        assert!(one.normals[a].abs_diff_eq(other.normals[b], 1e-5));
-        for set in 0..one.uv_sets.len().max(other.uv_sets.len()) {
+    for ((material, here), (_, there)) in here.into_iter().zip(there) {
+        // Where each picture is read, whether the material or the corners say it.
+        let maps = |model: &Model| {
+            let material = material.map(|at| model.materials[at].clone());
+            material.map(|material| maps(&material).map(|map| map.cloned()))
+        };
+        let (here_maps, there_maps) = (maps(a_model), maps(b_model));
+        let pairs: Vec<(Map, Map)> = here_maps
+            .into_iter()
+            .flatten()
+            .zip(there_maps.into_iter().flatten())
+            .filter_map(|(one, other)| Some((one?, other?)))
+            .collect();
+        for ((one, a), (other, b)) in here.into_iter().zip(there) {
+            assert_eq!(one.positions[a], other.positions[b]);
+            assert!(one.normals[a].abs_diff_eq(other.normals[b], 1e-5));
             // A surface without a set that another one has is all 0.
-            let uv = |of: &Surface, at: usize| of.uv_sets.get(set).map_or(Vec2::ZERO, |s| s[at]);
-            assert!(uv(one, a).abs_diff_eq(uv(other, b), 1e-6));
+            let uv = |of: &Surface, set: usize, at: usize| {
+                of.uv_sets.get(set).map_or(Vec2::ZERO, |s| s[at])
+            };
+            for set in 0..one.uv_sets.len().max(other.uv_sets.len()) {
+                if pairs.iter().all(|(map, _)| map.uv_set != set) {
+                    assert!(uv(one, set, a).abs_diff_eq(uv(other, set, b), 1e-6));
+                }
+            }
+            for (here, there) in &pairs {
+                let here = here.uv_transform.transform_point2(uv(one, here.uv_set, a));
+                let there = there
+                    .uv_transform
+                    .transform_point2(uv(other, there.uv_set, b));
+                let most = 2e-5 * (1.0 + here.abs().max_element());
+                assert!(here.abs_diff_eq(there, most), "{here} is now {there}");
+            }
         }
     }
 }
 
-/// What a material is without its pictures, which are not written yet.
-fn same_material(one: &Material, other: &Material) {
+fn maps(material: &Material) -> [Option<&Map>; 7] {
+    let is_opaque = material.transparency == Transparency::Opaque;
+    [
+        material.base_color_map.as_ref(),
+        material.opacity_map.as_ref().filter(|_| !is_opaque),
+        material.metallic_map.as_ref(),
+        material.roughness_map.as_ref(),
+        material.normal_map.as_ref(),
+        material.occlusion_map.as_ref(),
+        material.emissive_map.as_ref(),
+    ]
+}
+
+/// What a role gives at each pixel, its value and its picture together, a list for each number of
+/// the value. Without a picture, it is one pixel.
+fn given(model: &Model, map: Option<&Map>, value: &[f32], is_colour: bool) -> (u32, u32, Vec<f32>) {
+    static LIGHT: LazyLock<Vec<f32>> = LazyLock::new(|| {
+        let light = |byte: u16| f32::from(byte) / 65_535.0;
+        let light = (0..=u16::MAX).map(light).map(|v| match v {
+            v if v <= 0.04045 => v / 12.92,
+            v => ((v + 0.055) / 1.055).powf(2.4),
+        });
+        light.collect()
+    });
+    let Some(map) = map else {
+        return (1, 1, value.to_vec());
+    };
+    let bytes = match &model.textures[map.texture].source {
+        TextureSource::Embedded(bytes) => bytes.clone(),
+        TextureSource::File(path) => fs::read(path).unwrap(),
+        TextureSource::Missing(name) => panic!("{name} is missing"),
+    };
+    let image = image::load_from_memory(&bytes).unwrap().into_rgba16();
+    let pixels = image.pixels().flat_map(|pixel| {
+        value.iter().enumerate().map(move |(at, value)| {
+            let channel = match map.channel {
+                Channel::Rgb => at,
+                Channel::Red => 0,
+                Channel::Green => 1,
+                Channel::Blue => 2,
+                Channel::Alpha => 3,
+            };
+            let there = pixel.0[channel];
+            let there = match is_colour {
+                true => LIGHT[usize::from(there)],
+                false => f32::from(there) / 65_535.0,
+            };
+            there * value
+        })
+    });
+    (image.width(), image.height(), pixels.collect())
+}
+
+/// The same thing to see, wherever each part of it is said.
+fn same_material((a, one): (&Model, &Material), (b, other): (&Model, &Material)) {
     let name = &one.name;
     assert_eq!((name, one.rank), (&other.name, other.rank));
     assert_eq!(one.transparency, other.transparency, "{name}");
     assert_eq!(one.double_sided, other.double_sided, "{name}");
-    assert!(one.base_color.abs_diff_eq(other.base_color, 1e-6), "{name}");
-    let most = 1e-6 * one.emissive.max_element().max(1.0);
-    assert!(one.emissive.abs_diff_eq(other.emissive, most), "{name}");
-    let numbers = |m: &Material| {
-        let is_opaque = m.transparency == Transparency::Opaque;
-        let opacity = if is_opaque { 1.0 } else { m.opacity };
-        Vec4::new(opacity, m.transmission, m.metallic, m.roughness)
-    };
-    let (here, there) = (numbers(one), numbers(other));
     assert!(
-        here.abs_diff_eq(there, 1e-6),
-        "{name}: {here} is now {there}"
+        (one.transmission - other.transmission).abs() < 1e-6,
+        "{name}"
     );
+    let (here, there) = (maps(one), maps(other));
+    let strong = one.emissive.max_element().max(1.0);
+    let values = |m: &Material| {
+        let is_opaque = m.transparency == Transparency::Opaque;
+        [
+            m.base_color.to_array().to_vec(),
+            vec![if is_opaque { 1.0 } else { m.opacity }],
+            vec![m.metallic],
+            vec![m.roughness],
+            vec![1.0; 3],
+            vec![1.0],
+            (m.emissive / strong).to_array().to_vec(),
+        ]
+    };
+    let roles = [
+        "colour",
+        "opacity",
+        "metal",
+        "roughness",
+        "bumps",
+        "occlusion",
+        "light",
+    ];
+    for (at, role) in roles.into_iter().enumerate() {
+        let (one, other) = (&values(one)[at], &values(other)[at]);
+        if (here[at], there[at]) == (None, None) {
+            let near = one.iter().zip(other).all(|(a, b)| (a - b).abs() < 1e-6);
+            assert!(near, "{name}, {role}: {one:?} is now {other:?}");
+            continue;
+        }
+        let is_colour = matches!(role, "colour" | "light");
+        let (width, height, one) = given(a, here[at], one, is_colour);
+        let (as_wide, as_high, other) = given(b, there[at], other, is_colour);
+        let is_one = |width, height| (width, height) == (1, 1);
+        assert!(
+            (width, height) == (as_wide, as_high)
+                || is_one(width, height)
+                || is_one(as_wide, as_high),
+            "{name}, {role}: another size"
+        );
+        let count = one.len().max(other.len());
+        let one = one.iter().cycle().take(count);
+        // The steps of a picture of 8 bits.
+        let far = one
+            .zip(other.iter().cycle())
+            .find(|(a, b)| (*a - *b).abs() > 0.006);
+        assert_eq!(far, None, "{name}, {role}");
+    }
+    for at in 0..here.len() {
+        if let (Some(here), Some(there)) = (here[at], there[at]) {
+            assert_eq!(here.uv_set, there.uv_set, "{name}, {}", roles[at]);
+            assert_eq!(here.wrap, there.wrap, "{name}, {}", roles[at]);
+        }
+    }
+    if here[4].is_some() {
+        assert!((one.normal_scale - other.normal_scale).abs() < 1e-6);
+    }
+    if here[5].is_some() {
+        assert!((one.occlusion_strength - other.occlusion_strength).abs() < 1e-6);
+    }
 }
 
 /// To a millionth of each axis, however small it is, and of a metre for the move.
@@ -189,11 +321,11 @@ fn same(one: &Model, other: &Model) {
         }
     }
     for (a, b) in meshes {
-        same_mesh(&one.meshes[a], &other.meshes[b]);
+        same_mesh((one, &one.meshes[a]), (other, &other.meshes[b]));
     }
     assert_eq!(one.materials.len(), other.materials.len());
-    for (one, other) in one.materials.iter().zip(&other.materials) {
-        same_material(one, other);
+    for (here, there) in one.materials.iter().zip(&other.materials) {
+        same_material((one, here), (other, there));
     }
     let (a, b) = (one.bounds(), other.bounds());
     assert_eq!(a.is_some(), b.is_some());
@@ -743,10 +875,10 @@ fn what_an_fbx_does_not_hold_is_said_once() {
     let written = fbx::write(&model, &path, false).unwrap();
     let said = [
         "the colour of the material \"paint\" is brought between 0 and 1",
+        "the picture \"red.png\" is missing",
         "only Kassets reads in an FBX that the material \"leaf\" is cut out",
         "only Kassets reads in an FBX that the material \"glass\" lets light through",
         "only Kassets reads in an FBX that the material \"cloth\" is seen from both sides",
-        "the pictures of the materials are not written",
         "the tangents are not written",
     ];
     assert_eq!(written.lost, said);
@@ -807,4 +939,303 @@ fn an_fbx_of_another_tool_is_replaced_only_when_told() {
     other.parts[0].name = "other".into();
     fbx::write(&other, &path, false).unwrap();
     same(&other, &read(&path));
+}
+
+// ------------------------------------------------------------------------------------- the pictures
+
+fn png(width: u32, height: u32, color: ExtendedColorType, pixels: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    PngEncoder::new(&mut bytes)
+        .write_image(pixels, width, height, color)
+        .unwrap();
+    bytes
+}
+
+fn map(texture: usize, channel: Channel) -> Option<Map> {
+    Some(Map {
+        texture,
+        channel,
+        uv_set: 0,
+        uv_transform: Affine2::IDENTITY,
+        wrap: [Wrap::Repeat; 2],
+    })
+}
+
+/// The same map, laid otherwise.
+fn laid(map: Option<Map>, uv_set: usize, uv_transform: Affine2, wrap: [Wrap; 2]) -> Option<Map> {
+    map.map(|map| Map {
+        uv_set,
+        uv_transform,
+        wrap,
+        ..map
+    })
+}
+
+/// Pictures in every role: as they are, packed in one, with a value over them, and put in several
+/// ways on the surface.
+fn pictured() -> Model {
+    let ramp = |count: u8, from: u8| (0..count).map(|at| from + at * 3).collect::<Vec<u8>>();
+    let mut jpeg = Vec::new();
+    JpegEncoder::new(&mut jpeg)
+        .write_image(&ramp(48, 60), 4, 4, ExtendedColorType::Rgb8)
+        .unwrap();
+    let pictures = [
+        ("wood", jpeg),
+        ("bark é", png(4, 4, ExtendedColorType::Rgb8, &ramp(48, 100))),
+        ("leaf", png(4, 4, ExtendedColorType::Rgba8, &ramp(64, 20))),
+        ("grey", png(4, 4, ExtendedColorType::L8, &ramp(16, 90))),
+        ("packed", png(4, 4, ExtendedColorType::Rgb8, &ramp(48, 80))),
+        ("bumps", png(2, 2, ExtendedColorType::Rgb8, &ramp(12, 120))),
+    ];
+    let textures = pictures.into_iter().map(|(name, bytes)| Texture {
+        name: name.into(),
+        source: TextureSource::Embedded(bytes),
+        found: None,
+    });
+    let named = |name: &str| Material {
+        name: name.into(),
+        base_color: Vec3::ONE,
+        ..Material::default()
+    };
+    let as_is = [Wrap::Repeat; 2];
+    let four = Affine2::from_scale(Vec2::splat(4.0));
+    let turned =
+        Affine2::from_scale_angle_translation(Vec2::new(2.0, -0.5), 0.7, Vec2::new(0.3, -0.2));
+    let materials = vec![
+        Material {
+            base_color_map: map(0, Channel::Rgb),
+            roughness: 1.0,
+            roughness_map: map(3, Channel::Red),
+            normal_map: map(5, Channel::Rgb),
+            normal_scale: 0.4,
+            ..named("as they are")
+        },
+        // As a script gives them: a tint, a pattern, three roles in one picture.
+        Material {
+            base_color: Vec3::new(0.8, 0.3, 0.1),
+            base_color_map: laid(map(1, Channel::Rgb), 0, four, as_is),
+            roughness: 0.5,
+            roughness_map: laid(map(4, Channel::Green), 0, four, as_is),
+            metallic: 1.0,
+            metallic_map: laid(map(4, Channel::Blue), 0, four, as_is),
+            occlusion_map: laid(map(4, Channel::Red), 0, four, as_is),
+            occlusion_strength: 0.7,
+            ..named("packed")
+        },
+        Material {
+            base_color_map: map(2, Channel::Rgb),
+            opacity_map: map(2, Channel::Alpha),
+            transparency: Transparency::Cutout(0.3),
+            ..named("leaf")
+        },
+        // Its picture has an opacity that is not looked at.
+        Material {
+            base_color_map: map(2, Channel::Rgb),
+            ..named("not a leaf")
+        },
+        Material {
+            base_color: Vec3::new(0.2, 0.4, 0.6),
+            opacity: 0.5,
+            opacity_map: map(3, Channel::Red),
+            transparency: Transparency::Blend,
+            ..named("veil")
+        },
+        Material {
+            emissive: Vec3::new(3.0, 1.5, 0.3),
+            emissive_map: map(1, Channel::Rgb),
+            ..named("lamp")
+        },
+        // Two ways on the same coordinates, and a third on others.
+        Material {
+            base_color_map: laid(map(1, Channel::Rgb), 1, turned, [Wrap::Clamp, Wrap::Repeat]),
+            roughness: 1.0,
+            roughness_map: laid(map(3, Channel::Red), 1, four, as_is),
+            normal_map: laid(map(5, Channel::Rgb), 0, turned, [Wrap::Clamp; 2]),
+            ..named("several ways")
+        },
+    ];
+    let all: Vec<_> = (0..materials.len()).map(Some).collect();
+    let mut model = one_box();
+    model.textures = textures.collect();
+    model.materials = materials;
+    model.meshes[0] = mesh_of("pictured", &all);
+    for surface in &mut model.meshes[0].surfaces {
+        let other = surface.uv_sets[0].iter().map(|uv| *uv * 1.5 + 0.25);
+        let other = other.collect();
+        surface.uv_sets.push(other);
+    }
+    model
+}
+
+/// The names of the files of a folder, sorted.
+fn names(folder: &Path) -> Vec<String> {
+    let names = fs::read_dir(folder).unwrap();
+    let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<_> = names.collect();
+    names.sort();
+    names
+}
+
+/// Where each picture of a model that was read is.
+fn files_of(model: &Model) -> Vec<PathBuf> {
+    let file = |texture: &Texture| match &texture.source {
+        TextureSource::File(path) => path.clone(),
+        other => panic!("{other:?} is no file"),
+    };
+    model.textures.iter().map(file).collect()
+}
+
+#[test]
+fn the_pictures_are_found_from_the_file() {
+    let [chair, simple] = ["chair.glb", "chair_simple.glb"].map(demo);
+    for (name, model) in [
+        ("pictured", pictured()),
+        ("chair", chair),
+        ("simple", simple),
+    ] {
+        println!("{name}");
+        let home = TempDir::new().unwrap();
+        let made = home.path().join("made here");
+        fs::create_dir(&made).unwrap();
+        fbx::write(&model, &made.join("a chair é.fbx"), false).unwrap();
+        // No path of the machine is in the file, which goes elsewhere with its folder.
+        let file = fs::read(made.join("a chair é.fbx")).unwrap();
+        let holds = |what: &str| file.windows(what.len()).any(|it| it == what.as_bytes());
+        let whole = fs::canonicalize(home.path()).unwrap();
+        assert!(!holds(home.path().to_str().unwrap()) && !holds(whole.to_str().unwrap()));
+        assert!(!holds("made here") && !holds("\\"));
+        assert!(holds("a chair é_textures/"));
+        let there = home.path().join("elsewhere");
+        fs::rename(&made, &there).unwrap();
+
+        let path = there.join("a chair é.fbx");
+        let back = read(&path);
+        let folder = fs::canonicalize(there.join("a chair é_textures")).unwrap();
+        let files = files_of(&back);
+        assert!(!files.is_empty());
+        assert!(files.iter().all(|file| file.parent() == Some(&folder)));
+        // Each is written once, and none for nothing.
+        assert_eq!(files.len(), names(&folder).len());
+        assert_eq!(names(&there), ["a chair é.fbx", "a chair é_textures"]);
+        same(&model, &back);
+        // The same as the GLB of the same model.
+        same(&read_back_from_glb(&model), &back);
+    }
+}
+
+/// Many tools take a picture in place of the value, and do not read how it lies.
+#[test]
+fn what_a_picture_shows_is_in_it() {
+    let home = TempDir::new().unwrap();
+    let path = home.path().join("model.fbx");
+    fbx::write(&pictured(), &path, false).unwrap();
+    let back = read(&path);
+    let named = |name: &str| back.materials.iter().find(|it| it.name == name).unwrap();
+    for material in &back.materials[..5] {
+        assert!(material.base_color.abs_diff_eq(Vec3::ONE, 1e-6));
+        for map in maps(material).into_iter().flatten() {
+            assert_eq!(map.uv_transform, Affine2::IDENTITY, "{}", material.name);
+        }
+    }
+    let packed = named("packed");
+    assert_eq!((packed.roughness, packed.metallic), (1.0, 1.0));
+    assert_eq!(named("veil").opacity, 1.0);
+    // A picture that shows what it is worn for keeps its bytes.
+    let model = pictured();
+    let same_bytes = |map: &Option<Map>, texture: usize| {
+        let TextureSource::Embedded(bytes) = &model.textures[texture].source else {
+            unreachable!()
+        };
+        let file = files_of(&back)[map.as_ref().unwrap().texture].clone();
+        fs::read(file).unwrap() == *bytes
+    };
+    let plain = named("as they are");
+    assert!(same_bytes(&plain.base_color_map, 0));
+    assert!(same_bytes(&plain.roughness_map, 3));
+    assert!(same_bytes(&plain.normal_map, 5));
+    assert!(same_bytes(&named("leaf").base_color_map, 2));
+    // Its opacity would be taken for holes.
+    assert!(!same_bytes(&named("not a leaf").base_color_map, 2));
+}
+
+#[test]
+fn a_picture_that_somebody_changed_is_left_beside_an_fbx() {
+    let home = TempDir::new().unwrap();
+    let path = home.path().join("model.fbx");
+    let folder = home.path().join("model_textures");
+    let model = pictured();
+    fbx::write(&model, &path, false).unwrap();
+    let before = fs::read(&path).unwrap();
+    let all = names(&folder);
+    let theirs = folder.join(all.last().unwrap());
+    fs::write(&theirs, "theirs").unwrap();
+    // One that is missing would be made again.
+    fs::remove_file(folder.join(&all[0])).unwrap();
+
+    let mut other = model.clone();
+    other.parts[0].name = "other".into();
+    let refused = fbx::write(&other, &path, false);
+    let Err(WriteError::Foreign(file)) = &refused else {
+        panic!("{refused:?}")
+    };
+    assert_eq!(file.file_name(), theirs.file_name());
+    assert_eq!(fs::read(&theirs).unwrap(), b"theirs");
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(names(&folder), all[1..]);
+
+    fbx::write(&other, &path, true).unwrap();
+    assert_eq!(names(&folder), all);
+    same(&other, &read(&path));
+}
+
+/// A file of another tool is dressed by the names of the files around it. One of Kassets says all.
+#[test]
+fn a_material_without_a_picture_takes_none_from_the_folder() {
+    let home = TempDir::new().unwrap();
+    let mut model = one_box();
+    model.materials.push(Material {
+        name: "wood".into(),
+        ..Material::default()
+    });
+    model.meshes[0].surfaces[0].material = Some(0);
+    let grey = png(1, 1, ExtendedColorType::L8, &[90]);
+    fs::write(home.path().join("wood_roughness.png"), grey).unwrap();
+    let path = home.path().join("box.fbx");
+    fbx::write(&model, &path, false).unwrap();
+    let back = read(&path);
+    assert_eq!(back.textures.len(), 0);
+    same(&model, &back);
+}
+
+#[test]
+fn what_the_pictures_lose_in_an_fbx_is_said() {
+    let home = TempDir::new().unwrap();
+    let mut model = pictured();
+    let sheared = Affine2::from_cols_array(&[1.0, 0.0, 0.5, 1.0, 0.0, 0.0]);
+    let several = &mut model.materials[6];
+    several.base_color_map = laid(map(1, Channel::Rgb), 1, sheared, [Wrap::Mirror; 2]);
+    let veil = &mut model.materials[4];
+    veil.base_color_map = laid(
+        map(1, Channel::Rgb),
+        1,
+        Affine2::IDENTITY,
+        [Wrap::Repeat; 2],
+    );
+    let written = fbx::write(&model, &home.path().join("model.fbx"), false).unwrap();
+    for said in [
+        "only Kassets reads in an FBX that the material \"packed\" has an occlusion picture",
+        "the opacity picture of the material \"veil\" is not placed as its colour: it is left out",
+        "a picture of the material \"several ways\" is sheared: it is put straight",
+        "a picture of the material \"several ways\" is mirrored past its edges: it is repeated",
+    ] {
+        let count = written.lost.iter().filter(|it| *it == said).count();
+        assert_eq!(count, 1, "{said}: {:#?}", written.lost);
+    }
+    // What is no number is refused, and nothing is written.
+    let path = home.path().join("other.fbx");
+    let map = model.materials[6].base_color_map.as_mut().unwrap();
+    map.uv_transform.translation.x = f32::NAN;
+    let refused = fbx::write(&model, &path, false);
+    assert!(matches!(refused, Err(WriteError::Model(_))), "{refused:?}");
+    assert_eq!(names(home.path()), ["model.fbx", "model_textures"]);
 }
