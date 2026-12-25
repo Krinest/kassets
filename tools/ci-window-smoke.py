@@ -2489,9 +2489,9 @@ def files(binary, folder, home, environment, mouse, theme=""):
         shutil.copy(ASSETS / "demo" / name, opened / name)
     for place in [opened, alone]:
         subprocess.check_call([binary, "trust", place], env=environment, stdout=subprocess.DEVNULL)
-    # In the column: every model, one category, then the files. The rows of the files have no title.
+    # In the column: every model, the checks, one category, then the files. The rows of the files have no title.
     top = TABS + 46
-    every, apart, first = top + 14, top + 28 + 12 + 28 + 12 + 14, top + 23
+    every, apart, first = top + 14, top + 2 * 28 + 12 + 28 + 12 + 14, top + 23
 
     with Kassets(binary, folder, environment, opened) as window:
         window.model(f"files-models{theme}")
@@ -3564,11 +3564,11 @@ def limits(binary, folder, home, environment, mouse, theme=""):
     (opened / "seats/chair.glb").write_bytes((MODELS / "demo/chair.glb").read_bytes())
     said = opened / "kassets.toml"
     place = WIDTH - PANEL + 1
-    # In the column: `All`, then after a gap the two categories.
-    every, seats = TABS + HEAD + 14, TABS + HEAD + 28 + 12 + 28 + 14
+    # In the column: `All`, `Checks`, then after a gap the two categories.
+    every, seats = TABS + HEAD + 14, TABS + HEAD + 2 * 28 + 12 + 28 + 14
     # On the page: the field of the triangles, and the line that counts the models, after three groups.
     field, triangles = WIDTH - PANEL + 110, TABS + LINE + HEAD + 4 + 29 + 16
-    count = TABS + LINE + HEAD + 4 + 2 * 29 + 10 * 33 + 20 + 15
+    count = TABS + LINE + HEAD + 4 + 2 * 29 + 11 * 33 + 20 + 15
 
     def away():
         mouse.move(WIDTH - 1, HEIGHT - 1)
