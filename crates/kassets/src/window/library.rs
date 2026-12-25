@@ -11,6 +11,7 @@ mod exports;
 mod filing;
 mod finding;
 mod following;
+mod giving;
 mod guests;
 mod inscribing;
 mod kept;
@@ -20,6 +21,7 @@ mod listing;
 mod looks;
 mod pixels;
 mod references;
+mod retrying;
 mod scripts;
 mod setting;
 mod shelf;
@@ -70,12 +72,14 @@ use self::exports::Exporting;
 use self::filing::Filing;
 use self::finding::{Find, Finding};
 use self::following::Following;
+use self::giving::Moving;
 use self::guests::Guests;
 use self::kept::Kept;
 use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
 use self::references::Referring;
+use self::retrying::Retrying;
 use self::setting::Making;
 use self::starting::Starting;
 use self::variants::{Listing, Varying};
@@ -89,8 +93,8 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    AboutLook, Ask, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnLimits, OnReference, OnView,
-    Retry, RunScripts, Save, StopRun, TakeBack, Trouble, WriteSettings,
+    AboutLook, Ask, Give, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnLimits, OnReference,
+    OnView, Retry, RunScripts, Save, StopRun, TakeBack, Trouble, WriteSettings,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -142,12 +146,16 @@ pub struct Library {
     filing: Filing,
     /// What is tried on the models, for the disk and for the tabs.
     kept: Kept,
+    /// What the disk refused.
+    retrying: Retrying,
     /// The question of a tab that is closed.
     closing: Closing,
     /// How the model of a script is made.
     making: Making,
     /// The variants of the models, and what can be taken back.
     varying: Varying,
+    /// The models that are gone and have variants, and where they may be.
+    moving: Moving,
     /// The looks of the parts.
     styling: Styling,
     /// The views of the project.
@@ -186,6 +194,7 @@ pub struct Library {
     _trouble: Subscription,
     _left: Subscription,
     _keep: Subscription,
+    _give: Subscription,
     _looks: Subscription,
     _views: Subscription,
     _limits: Subscription,
@@ -311,7 +320,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
                 // A change of a model that is in reach comes before the rest.
-                // Unless a variant, a view, a look or a reference was changed since.
+                // Unless a variant, what was given, a view, a look or a reference was changed since.
                 if !library.is_writing(window, cx)
                     && (library.varying.is_last() || !library.travel(Way::Undo, cx))
                 {
@@ -395,6 +404,9 @@ impl Library {
             this.tabs.keep(left.tab, &left.pose);
         });
         let keep = cx.subscribe(&view, |this, _, asked: &Keep, cx| this.keep(asked, cx));
+        let give = cx.subscribe(&view, |this, _, asked: &Give, cx| {
+            this.give_asked(asked, cx)
+        });
         let looks = cx.subscribe(&view, |this, _, asked: &AboutLook, cx| {
             this.look_asked(asked, cx);
         });
@@ -467,9 +479,11 @@ impl Library {
             finding: Finding::new(window, cx),
             filing: Filing::default(),
             kept: Kept::default(),
+            retrying: Retrying::default(),
             closing: Closing::default(),
             making: Making::default(),
             varying: Varying::default(),
+            moving: Moving::default(),
             styling: Styling::default(),
             viewing: Viewing::default(),
             limiting: Limiting::default(),
@@ -493,6 +507,7 @@ impl Library {
             _trouble: trouble,
             _left: left,
             _keep: keep,
+            _give: give,
             _looks: looks,
             _views: views,
             _limits: limits,
@@ -624,6 +639,7 @@ impl Library {
             self.varying.gone(Some(picture));
         }
         self.varying.leave();
+        self.moving = Moving::default();
         self.styling = Styling::default();
         self.viewing = Viewing::default();
         self.limiting = Limiting::default();
@@ -1208,6 +1224,7 @@ impl Library {
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
         self.offer_guests(cx);
+        self.tell_adrift(cx);
         let column = (is_library || share > 0.0).then(|| match self.is_checking() {
             true => self.checks_pane(width, window, cx),
             false => self.models_pane(width, cx).into_any_element(),

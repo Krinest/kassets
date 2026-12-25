@@ -498,7 +498,7 @@ fn nothing_is_written_while_something_moves(cx: &mut TestAppContext) {
     let content = content(&state);
     for _ in 0..8 {
         bench.tap("l");
-        bench.pass(900);
+        bench.pass(300);
         assert_eq!(super::content(&state), content);
     }
     bench.rest();

@@ -1,7 +1,8 @@
 //! The pictures that were decoded for the models that are still there. The next model takes those
 //! whose file did not change: they are neither read, nor decoded, nor sent to the card again.
 //!
-//! Nothing is held here: a picture leaves with the last model that has it.
+//! Nothing is held here: a picture leaves with the last model that has it. One whose pixels were let
+//! go, since they are on the card, is taken all the same.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use kassets_core::Folder;
 
-use crate::pixels::{Header, Kind, Pixels};
+use crate::packed::Packed;
+use crate::pixels::{Header, Kind};
 use crate::thumbnails::Stamp;
 
 /// By the real paths of their files.
@@ -28,14 +30,14 @@ pub(crate) struct Source {
 struct Known {
     source: Source,
     header: Header,
-    made: Vec<Weak<Pixels>>,
+    made: Vec<Weak<Packed>>,
 }
 
 /// What a file gave, for each kind that was asked for, in their order.
 pub(crate) struct Again {
     pub header: Header,
     pub size: u64,
-    pub made: Vec<Arc<Pixels>>,
+    pub made: Vec<Arc<Packed>>,
 }
 
 impl Decoded {
@@ -57,7 +59,7 @@ impl Decoded {
         }
         let of_kind = |kind: &Kind| {
             let mut made = known.made.iter().filter_map(Weak::upgrade);
-            made.find(|pixels| pixels.kind == *kind)
+            made.find(|picture| picture.kind == *kind)
         };
         Some(Again {
             header: known.header,
@@ -67,7 +69,7 @@ impl Decoded {
     }
 
     /// Remembers what a file gave, and forgets the files whose pictures all left.
-    pub fn keep(&self, source: Source, header: Header, made: &[Arc<Pixels>]) {
+    pub fn keep(&self, source: Source, header: Header, made: &[Arc<Packed>]) {
         let mut all = self.lock();
         all.retain(|_, known| known.made.iter().any(|made| made.strong_count() > 0));
         let known = Known {

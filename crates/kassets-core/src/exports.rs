@@ -23,6 +23,7 @@ use crate::folder::{FolderError, read_at_most};
 use crate::glb::disk::{Document, folder_of};
 use crate::glb::{self, WriteError};
 use crate::kept::{self, Files};
+use crate::own_file::refusal;
 use crate::rewrite::{self, Step, Stopped, Why};
 use crate::solids::Detail;
 use crate::variants::{Variant, VariantError, Variants};
@@ -148,6 +149,19 @@ impl Numbers {
     pub fn forget(&mut self, file: &Path) {
         self.0.remove(file);
     }
+
+    /// The one of a file, by its real path. It is read when it is not known as it is now.
+    pub(crate) fn of(&mut self, file: &Path) -> io::Result<String> {
+        // Before it is read: one that changes meanwhile has another.
+        let about = fs::metadata(file)?;
+        let stamp = (about.len(), about.modified().ok());
+        if let Some((_, number)) = self.0.get(file).filter(|(before, _)| *before == stamp) {
+            return Ok(number.clone());
+        }
+        let number = content::of_file(file)?;
+        self.0.insert(file.to_owned(), (stamp, number.clone()));
+        Ok(number)
+    }
 }
 
 /// What a model was made from.
@@ -241,6 +255,8 @@ pub enum ExportError {
     Case(String),
     /// Several records say the same file.
     Twice(String),
+    /// This record says the file, or may say it, and is of a later version.
+    Later(String, i64),
     /// There are too many records to know which file is the export of what.
     TooMany,
     /// What went in cannot be read.
@@ -296,12 +312,15 @@ impl fmt::Display for ExportError {
             Self::Twice(_) => {
                 write!(f, "several records of {EXPORTS} say this file: keep one")
             }
+            Self::Later(record, version) => {
+                write!(f, "{record}, its record, is {}", text::later(*version))
+            }
             Self::TooMany => write!(f, "there are too many records in {EXPORTS}"),
             Self::Source(path, error) => write!(f, "{path}, which it is made from: {error}"),
             Self::Stopped(stopping) => {
                 write!(f, "{}: ", stopping.path.display())?;
                 match &stopping.error {
-                    Some(error) => write!(f, "it cannot be written: {error}")?,
+                    Some(error) => write!(f, "it cannot be written: {}", refusal(error))?,
                     None => f.write_str("it was changed by something else")?,
                 }
                 for left in &stopping.left {
@@ -1004,12 +1023,21 @@ fn is_no_link(folder: &Path) -> Result<(), ExportError> {
     }
 }
 
-/// The export whose record says this file.
+/// The export whose record says this file. One of a later version is not passed over: the file would
+/// get a second record, and a later Kassets could then write it for neither.
 fn claimed(listed: Listed, file: &str) -> Result<Option<Export>, ExportError> {
     if listed.cut {
         return Err(ExportError::TooMany);
     }
     let one = one_case(file);
+    for (path, why) in &listed.unread {
+        if let KeptError::Text(TextError::Newer(version)) = why
+            && file_said_in(path).is_none_or(|said| one_case(&said) == one)
+        {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            return Err(ExportError::Later(format!("{EXPORTS}/{name}"), *version));
+        }
+    }
     let all = listed.exports.into_iter();
     let mut of_it = all.filter(|it| one_case(&it.file) == one);
     match (of_it.next(), of_it.next()) {
@@ -1018,6 +1046,13 @@ fn claimed(listed: Listed, file: &str) -> Result<Option<Export>, ExportError> {
         (Some(export), None) => Err(ExportError::Case(export.file)),
         (Some(_), Some(_)) => Err(ExportError::Twice(file.to_owned())),
     }
+}
+
+/// The file that a record says, when nothing else of it is understood.
+fn file_said_in(record: &Path) -> Option<String> {
+    let bytes = trials::bytes_of(record).ok()??;
+    let document = text::parsed(utf8(&bytes).ok()?).ok()?;
+    kept::inside(document.get(FILE)?.as_str()?)
 }
 
 /// A name as the disks take it that mind neither the case nor how an accent is stored.

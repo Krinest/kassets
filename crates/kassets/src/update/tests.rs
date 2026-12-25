@@ -211,6 +211,26 @@ fn update_installs_the_latest_of_the_channel_in_use() {
 }
 
 #[test]
+fn the_version_that_is_there_writes_its_entry_in_the_menu() {
+    let mut home = Home::new("old");
+    // It notes beside itself what else it is asked.
+    let says = "kassets 0.1.0-beta.2 (beta, 0)$(echo $* >>$(dirname $0)/noted)";
+    home.publish_saying("0.1.0-beta.2", says, "");
+    let asked = || fs::read_to_string(home.path("bin/noted")).unwrap_or_default();
+    let check = Options {
+        check: true,
+        ..plain()
+    };
+    update(&check, home.world("0.1.0-beta.1")).unwrap();
+    assert_eq!(asked(), "");
+    update(&plain(), home.world("0.1.0-beta.1")).unwrap();
+    assert_eq!(asked(), "update --desktop-entry\n");
+    // The one from before the entry did not ask for it: the next update does.
+    update(&plain(), home.world("0.1.0-beta.2")).unwrap();
+    assert_eq!(asked(), "update --desktop-entry\n".repeat(2));
+}
+
+#[test]
 fn a_channel_that_is_chosen_is_kept() {
     let mut home = Home::new("old");
     home.publish("0.1.0-beta.1");

@@ -109,6 +109,21 @@ pub fn folder(state: &Path, root: &Path) -> io::Result<Option<FolderState>> {
     Ok(is_its.then(|| read(&document)))
 }
 
+/// The folders that were opened, the last one first: those that are kept, there or not. What is not
+/// understood is left out, and left as it is.
+pub fn opened(state: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(state.with_file_name(FOLDERS));
+    let kept = entries.into_iter().flatten().flatten().filter_map(|entry| {
+        let document = own_file::read(&entry.path()).ok()?;
+        let written = entry.metadata().and_then(|about| about.modified()).ok()?;
+        let name = text(document.as_table(), "folder")?;
+        Some((written, PathBuf::from(name)))
+    });
+    let mut kept: Vec<(SystemTime, PathBuf)> = kept.collect();
+    kept.sort();
+    kept.into_iter().rev().map(|(_, folder)| folder).collect()
+}
+
 /// What the file holds that is not known here is kept as it is, and so are the favourites: another
 /// window may have changed them.
 pub fn keep_folder(state: &Path, root: &Path, kept: &FolderState) -> io::Result<()> {

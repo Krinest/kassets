@@ -2,6 +2,7 @@
 
 mod changing;
 mod eyes;
+mod giving;
 mod guest;
 mod history;
 mod keeping;
@@ -9,6 +10,7 @@ mod kept;
 mod knowing;
 mod limiting;
 mod looking;
+mod losing;
 mod luau;
 mod numbers;
 mod panel;
@@ -55,18 +57,21 @@ use crate::output::message_line;
 use changing::Changing;
 use eyes::Eyeing;
 pub use eyes::{OnView, SAME};
+use giving::Giving;
+pub use giving::{Adrift, Give, Taker, last_of};
 use guest::Guesting;
 pub use guest::{Ask, Guest, Offer, Who};
 use history::Comparing;
 use keeping::Keeping;
 pub use keeping::{Keep, TakeBack};
-use kept::{Waits, end_gestures};
+use kept::end_gestures;
 use knowing::Knowing;
 pub use knowing::Sought;
 use limiting::Limiting;
 pub use limiting::{Goes, NoLimits, OnLimits, Set, Would};
 use looking::Looking;
 pub use looking::{AboutLook, Onto, Seen};
+use losing::Losing;
 use panel::Panel;
 pub use pixels::KeepPixels;
 use pixels::Pixels as Seeing;
@@ -144,6 +149,8 @@ pub struct ModelView {
     running: Running,
     /// All that is on the device: dropped together when it is lost.
     card: Option<Card>,
+    /// How often it was.
+    losing: Losing,
     /// The tab the picture is of. Another one may be shown already, whose model is not there yet.
     tab: Id,
     pub pose: Pose,
@@ -161,7 +168,7 @@ pub struct ModelView {
     scripting: Scripting,
     changing: Changing,
     stacking: Stacking,
-    waits: Waits,
+    giving: Giving,
     texturing: Texturing,
     looking: Looking,
     /// The name that is asked for what is tried.
@@ -252,6 +259,7 @@ impl ModelView {
             stale: Stale::default(),
             running: Running::default(),
             card: None,
+            losing: Losing::default(),
             tab: LIBRARY,
             pose: Pose::default(),
             next: None,
@@ -264,7 +272,7 @@ impl ModelView {
             scripting: Scripting::default(),
             changing: Changing::new(cx),
             stacking: Stacking::new(cx),
-            waits: Waits::default(),
+            giving: Giving::default(),
             texturing: Texturing::new(window, cx),
             looking: Looking::default(),
             keeping: Keeping::default(),
@@ -495,6 +503,7 @@ impl ModelView {
         self.is_gone = false;
         self.parts = Parts::default();
         self.stacking.leave();
+        self.giving.leave();
         self.keeping = Keeping::default();
         self.knowing.leave();
         self.trials.leave();
@@ -510,9 +519,17 @@ impl ModelView {
     /// shows it. Of no effect while there is no device: the window is drawn again with the next one.
     fn advance(&mut self, cx: &mut Context<Self>) {
         let current = (self.current)().filter(|shared| !shared.is_lost());
-        if !(self.card.as_ref()).is_some_and(|card| card.is(current.as_deref())) {
+        if (self.card.as_ref()).is_some_and(|card| !card.is(current.as_deref())) {
             // Before a new device is made: nothing may hold the old one.
-            self.card = None;
+            self.loses(moment(cx).now, cx);
+        }
+        if self.losing.is_given_up() {
+            // The panel, the texts and the keys go on with the model that is wanted.
+            if let Some(coming) = self.coming.take() {
+                let bounds = (*coming.model.ready).as_ref().bounds;
+                self.comes(coming, bounds, cx);
+            }
+            return;
         }
         let Some(shared) = current else { return };
         // The one it will be seen with.
@@ -540,62 +557,77 @@ impl ModelView {
             let sent_as = if is_held { As::Held } else { As::Shown };
             let ready = (model.ready.clone(), sent_as);
             card.send(ready, light, beside, Vec::new(), cx);
-        } else if let Some(Coming { model, is_last }) = self.coming.take() {
-            card.show(model.id(), cx);
-            self.comes_alone = self.shown.is_none();
-            let before = self.shown.take().filter(|shown| shown.file == model.file);
-            let is_other = |it: &Model| it.settings.with != model.settings.with;
-            let is_by_hand = before.as_ref().is_some_and(is_other);
-            let is_other = |it: &Model| it.settings.with.typed != model.settings.with.typed;
-            let is_typed = before.as_ref().is_some_and(is_other);
-            // The last model of a script is shown again when the next one is wrong.
-            if let Some(before) = before.as_ref().filter(|it| it.id() != model.id()) {
-                card.forget(before.id(), cx);
-            }
-            self.arrive(false, cx);
-            if let Some(bounds) = bounds {
-                match is_typed && !self.is_new {
-                    true => self.pose.stay(bounds),
-                    false => self.frame(bounds, &model.file, is_by_hand),
-                }
-            }
-            self.parts.show(model.parts.clone(), before.is_some());
-            (self.trials).show(&model.file, &model.opened, &model.parts);
-            let is_same = before.is_some();
-            if !is_same {
-                self.comparing.release();
-            }
-            self.outlined.0 = self.parts.pieces();
-            self.pointed.0.clear();
-            self.changing.pointed = None;
-            self.click = None;
-            // Another one was chosen since: it is framed too.
-            self.is_new &= !is_last;
-            self.shown = Some(model);
-            self.know(is_same, cx);
-            self.page = None;
-            self.is_gone = false;
-            // Another one was chosen since: it has its own time before it is late.
-            let waiting = self.waiting.take().filter(|_| !is_last);
-            self.waiting = waiting.map(|_| Self::wait(cx));
-            // What was pointed at was given back with the model before.
-            match is_same {
-                true => self.try_again(cx),
-                false => {
-                    self.shut_textures(cx);
-                    self.stacking.leave();
-                    self.deciding.let_go();
-                    self.keeping = Keeping::default();
-                }
-            }
-            cx.notify();
-            if let Some(model) = self.after.take() {
-                let is_last = true;
-                self.coming = Some(Coming { model, is_last });
-                self.advance(cx);
-            }
+        } else if let Some(coming) = self.coming.take() {
+            self.comes(coming, bounds, cx);
         } else {
             self.send_guest(cx);
+        }
+    }
+
+    /// The model that was on its way is there: it takes the place of the one before.
+    fn comes(
+        &mut self,
+        Coming { model, is_last }: Coming,
+        bounds: Option<Bounds3>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(card) = &mut self.card {
+            card.show(model.id(), cx);
+        }
+        self.comes_alone = self.shown.is_none();
+        let before = self.shown.take().filter(|shown| shown.file == model.file);
+        let is_other = |it: &Model| it.settings.with != model.settings.with;
+        let is_by_hand = before.as_ref().is_some_and(is_other);
+        let is_other = |it: &Model| it.settings.with.typed != model.settings.with.typed;
+        let is_typed = before.as_ref().is_some_and(is_other);
+        // The last model of a script is shown again when the next one is wrong.
+        if let Some(before) = before.as_ref().filter(|it| it.id() != model.id())
+            && let Some(card) = &mut self.card
+        {
+            card.forget(before.id(), cx);
+        }
+        self.arrive(false, cx);
+        if let Some(bounds) = bounds {
+            match is_typed && !self.is_new {
+                true => self.pose.stay(bounds),
+                false => self.frame(bounds, &model.file, is_by_hand),
+            }
+        }
+        self.parts.show(model.parts.clone(), before.is_some());
+        (self.trials).show(&model.file, &model.opened, &model.parts);
+        let is_same = before.is_some();
+        if !is_same {
+            self.comparing.release();
+        }
+        self.outlined.0 = self.parts.pieces();
+        self.pointed.0.clear();
+        self.changing.pointed = None;
+        self.click = None;
+        // Another one was chosen since: it is framed too.
+        self.is_new &= !is_last;
+        self.shown = Some(model);
+        self.know(is_same, cx);
+        self.page = None;
+        self.is_gone = false;
+        // Another one was chosen since: it has its own time before it is late.
+        let waiting = self.waiting.take().filter(|_| !is_last);
+        self.waiting = waiting.map(|_| Self::wait(cx));
+        // What was pointed at was given back with the model before.
+        match is_same {
+            true => self.try_again(cx),
+            false => {
+                self.shut_textures(cx);
+                self.stacking.leave();
+                self.deciding.let_go();
+                self.giving.leave();
+                self.keeping = Keeping::default();
+            }
+        }
+        cx.notify();
+        if let Some(model) = self.after.take() {
+            let is_last = true;
+            self.coming = Some(Coming { model, is_last });
+            self.advance(cx);
         }
     }
 
@@ -604,7 +636,7 @@ impl ModelView {
         let Some(card) = &mut self.card else { return };
         if let Err(error) = card.receive(id, sent, cx) {
             if card.is_lost() {
-                self.card = None;
+                self.loses(moment(cx).now, cx);
             } else {
                 self.not_sent(id, &error, cx);
             }
@@ -719,6 +751,7 @@ impl ModelView {
     /// Sends everything to the device again. Some drivers lose what a card holds while the machine
     /// sleeps and say nothing; and a device that is lost is only noticed by drawing.
     pub fn start_again(&mut self, cx: &mut Context<Self>) {
+        self.losing = Losing::default();
         if let Some(card) = self.card.take() {
             card.leave(cx);
         }
@@ -748,6 +781,11 @@ impl ModelView {
             return;
         }
         if self.limits_key(&event.keystroke, window, cx) {
+            return cx.stop_propagation();
+        }
+        let is_escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
+        if is_escape && self.giving.is_taking() && !self.is_typed(window, cx) {
+            self.take_nothing(cx);
             return cx.stop_propagation();
         }
         if self.shown.is_none() {
@@ -838,6 +876,12 @@ impl ModelView {
         // Not the one of the picture: a model that glides is still seen from the same place.
         let is_same = self.asked.is_some_and(|(asked, _)| asked == camera);
         if id != Some(answer.model) || !is_same {
+            return;
+        }
+        if self.giving.is_taking() {
+            if let Some(piece) = answer.piece {
+                self.give_to_piece(piece, cx);
+            }
             return;
         }
         if answer.piece.is_none() && click.is_double && click.how == How::Alone {
@@ -1015,6 +1059,7 @@ impl ModelView {
         if card.is_new(id, &request, &outline, part) {
             let drawn = card.draw(id, &request, &outline, part, window);
             painted = drawn.map(|measuring| {
+                self.losing.draws(self.now);
                 if card.is_new(id, &request, &outline, part) {
                     // The light of a large model takes several images.
                     cx.on_next_frame(window, |_, _, cx| cx.notify());
@@ -1083,7 +1128,8 @@ impl Render for ModelView {
         }
         let is_outlined = self.parts.on().is_some() && !self.changing.is_judged;
         self.outlined.1 = fade("outlined", is_outlined, HOVER, window, cx);
-        let is_pointed = self.point(window) || self.point_from_text(window, cx);
+        let is_pointed =
+            self.point_taker() || self.point(window) || self.point_from_text(window, cx);
         self.pointed.1 = fade("pointed", is_pointed, HOVER, window, cx);
         self.compare(window, cx);
         // Nothing is around what is compared.
@@ -1091,7 +1137,7 @@ impl Render for ModelView {
             (self.outlined.1, self.pointed.1) = (0.0, 0.0);
         }
         let hidden = self.all_hidden(window, cx);
-        let waits = self.waits(window, cx);
+        let not_there = self.lost_card(window, cx);
         let unmet = self.unmet(cx);
         let moved = self.moved_card(window, cx);
         let (panel, covered) = self.panel(window, cx);
@@ -1143,7 +1189,9 @@ impl Render for ModelView {
         });
         let has_keys = self.focus.is_focused(window) && window.last_input_was_keyboard();
         let ring = fade("picture-focus", has_keys, HOVER, window, cx);
-        let is_late = self.is_late();
+        // Nothing comes in the place of a picture that is not tried any more.
+        let is_late = self.is_late() && !self.losing.is_given_up();
+        let lost = self.lost_page(window, cx);
         let running = self.running_card(window, cx);
         let wrong = self.wrong_card(window, cx);
         // The panel leaves the words over the picture beside it, as it does the model.
@@ -1161,12 +1209,21 @@ impl Render for ModelView {
         // Over a picture they are where a run is said: that one can be stopped, and has the name too.
         let is_covered = id.is_some() && self.is_run_said();
         let said = fade(place, is_late && !is_covered, HOVER, window, cx);
+        let adrift = self.adrift_card(cx);
+        let page = match self.adrift_page(cx) {
+            Some(page) => Some(page),
+            None => (self.page.as_ref())
+                .map(|page| said::page(page, (can_read, is_told), cx).into_any_element()),
+        };
         let gone = fade("gone-said", self.is_gone, HOVER, window, cx);
         let gone = shown.filter(|_| gone > 0.0).map(|model| {
-            let gone_card = said::gone(&model.name, cx);
+            let gone_card = match adrift {
+                Some(adrift) => adrift,
+                None => said::gone(&model.name, cx).into_any_element(),
+            };
             div().absolute().inset_0().opacity(gone).child(gone_card)
         });
-        let is_said = moved.is_some() || waits.is_some() || unmet.is_some() || wrong.is_some();
+        let is_said = moved.is_some() || not_there.is_some() || unmet.is_some() || wrong.is_some();
         let notices = is_said.then(|| {
             // No wider than what the panel leaves.
             let cards = div()
@@ -1176,7 +1233,7 @@ impl Render for ModelView {
                 .gap(space::SM)
                 .children(moved)
                 .children(wrong)
-                .children(waits)
+                .children(not_there)
                 .children(unmet);
             div()
                 .absolute()
@@ -1214,6 +1271,9 @@ impl Render for ModelView {
                 (false, _) => picture,
                 (true, _) if self.holds_reference() => picture.bg(rgb(STUDIO)).cursor_move(),
                 (true, true) => picture.bg(rgb(STUDIO)).cursor_grabbing(),
+                (true, false) if self.giving.is_taking() => {
+                    picture.bg(rgb(STUDIO)).cursor_crosshair()
+                }
                 (true, false) => picture.bg(rgb(STUDIO)).cursor_grab(),
             })
             .child(
@@ -1230,9 +1290,8 @@ impl Render for ModelView {
                     .absolute()
                     .inset_0()
                     .right(px(covered))
-                    .children(
-                        (self.page.as_ref()).map(|page| said::page(page, (can_read, is_told), cx)),
-                    )
+                    .children(page)
+                    .children(lost)
                     .children(notices.map(|notices| div().opacity(1.0 - late).child(notices)))
                     .children(gone)
                     .children(hidden)

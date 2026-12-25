@@ -22,7 +22,7 @@ direction = 35
 
 | Key | Value |
 |---|---|
-| `version` | `1`. Without it, the first one. A view of a later version is said, and never written over |
+| `version` | `1`. Without it, the first one. It is raised when one of the values below changes its meaning, and only then. A view of a later version is said, and never written over |
 | `name` | Any text of 1 to 120 characters on one line, as for a variant |
 | `height` | The eyes above the ground, in metres |
 | `distance` | From the eyes to the middle of the model, measured on the ground, in metres. Above 0 |

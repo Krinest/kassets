@@ -23,6 +23,7 @@ use rustix::fs::OFlags;
 use toml_edit::{Array, DocumentMut, Item, Value, value};
 
 use crate::Folder;
+use crate::changes::text::later;
 use crate::folder::FolderError;
 use crate::toml_text::{self, Refused};
 use crate::typed::Typed;
@@ -93,11 +94,11 @@ impl fmt::Display for TrustError {
             Self::Damaged(what) => write!(f, "the list of the trusted projects is damaged: {what}"),
             Self::Newer(version) => write!(
                 f,
-                "the list of the trusted projects is of version {version}, later than this Kassets \
-                 knows"
+                "the list of the trusted projects, kassets/{FILE}, is {}",
+                later(*version)
             ),
             Self::Full => f.write_str("the list of the trusted projects is full"),
-            Self::Io(error) => write!(f, "the disk refuses: {error}"),
+            Self::Io(error) => write!(f, "the disk refuses: {}", own_file::refusal(error)),
         }
     }
 }

@@ -1,0 +1,7 @@
+version = 1
+model = "/tmp/kassets-old-project/project/furniture/chair.fbx"
+folder = "/tmp/kassets-old-project/project"
+
+[[change]]
+on = { object = "chair_simple" }
+tint = "#2f7d4f"

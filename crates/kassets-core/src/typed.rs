@@ -10,6 +10,7 @@ use std::{fmt, fs, io};
 
 use crate::Folder;
 use crate::folder::FolderError;
+use crate::own_file::refusal;
 use crate::rewrite::{self, Step, Why};
 use crate::scripts::MOST_BYTES;
 
@@ -233,10 +234,7 @@ impl fmt::Display for NotSaved {
             Self::Taken => f.write_str("something is at its place: it is left as it is"),
             Self::File(error) => error.fmt(f),
             Self::TooLarge => write!(f, "the text is larger than the {MOST_BYTES} bytes allowed"),
-            Self::Io(error) if error.kind() == io::ErrorKind::StorageFull => {
-                f.write_str("the disk is full")
-            }
-            Self::Io(error) => write!(f, "it cannot be written: {error}"),
+            Self::Io(error) => write!(f, "it cannot be written: {}", refusal(error)),
         }
     }
 }

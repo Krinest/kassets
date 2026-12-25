@@ -80,6 +80,7 @@ impl Reference {
             normals: Vec::new(),
             tangents: Vec::new(),
             uv_sets: Vec::new(),
+            colours: Vec::new(),
             triangles: Vec::new(),
         };
         match self {

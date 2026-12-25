@@ -16,7 +16,9 @@ part, by the keys, from the page of the textures and by the menus, in both theme
 the other and hides it, in both themes. Kills the window while something is tried on a model, finds
 it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
 one, points at a variant in the list, and takes one back, in both themes. Looks at the variants of a
-folder, wears them, renames, copies and deletes one, and finds them, in both themes. Clicks on what shows a
+folder, wears them, renames, copies and deletes one, and finds them, in both themes. Gives what a part
+that is gone had to the one that has its place, and the variants of a model that is gone to the same one
+where it was moved, and takes both back, in both themes. Clicks on what shows a
 hidden part while the picture without it is drawn. Lets the scripts of a folder run, looks at the
 model of one, saves it wrong then right, stops one that has no end, and reads why another gives no
 model, in both themes. Reads a script that may not run, then looks at it beside its model, at one
@@ -41,7 +43,8 @@ finds that camera again, changes it and saves that, in both themes. Stands in a 
 the inside of it, in both themes. Tries sharp textures on a model,
 keeps them for the project, takes that back and follows what another tool writes, in both themes.
 Reads the texts of three scripts that are gone, makes one again, gives another up and takes that back, in both
-themes.
+themes. Kills the window a second after a key and finds it as it was. Fills the disk under what is tried,
+then makes room on it.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -53,6 +56,7 @@ each group in a job of its own: a new scene goes in one of GROUPS, at the end of
 """
 
 import base64
+import hashlib
 import json
 import os
 import pathlib
@@ -467,6 +471,11 @@ def both_sides_dark(binary, folder, home, environment, mouse):
 @scene
 def library_of_variants_dark(binary, folder, home, environment, mouse):
     library_of_variants(binary, folder, home, environment, mouse)
+
+
+@scene
+def given_dark(binary, folder, home, environment, mouse):
+    given(binary, folder, home, environment, mouse)
 
 
 @scene
@@ -913,6 +922,12 @@ def library_of_variants_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def given_light(binary, folder, home, environment, mouse):
+    with light(home):
+        given(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def textures_light(binary, folder, home, environment, mouse):
     with light(home):
         textures(binary, folder, home, environment, mouse, "-light")
@@ -956,6 +971,103 @@ def gone(binary, folder, home, environment, mouse):
     mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment) as window:
         window.shot("gone")
+
+
+@scene
+def a_killed_window_comes_back_as_it_was(binary, folder, home, environment, mouse):
+    """Turns a model in its tab, and kills the window a second after the last key."""
+    opened = pathlib.Path(home, "killed")
+    opened.mkdir()
+    box(opened / "post.gltf", 0.3, 1.2, 0.3)
+    box(opened / "stool.gltf", 1.0, 0.5, 0.3)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model("killed-first")
+        window.key("Down")
+        window.key("Return")
+        window.key("Right")
+        turned = window.model("killed-turned")
+        # Half a second goes by after the key, for a slow machine to see it.
+        window.key("Right")
+        time.sleep(1)
+        window.crash()
+    with Kassets(binary, folder, environment, is_again=True) as window:
+        until("the model of the tab", 60, window.drawn)
+        again = window.shot("killed-again")
+        changed = difference(turned, again, 0)
+        print(f"the last key: {changed:.1%} of the picture changed")
+        if changed < 0.01:
+            fail("what was done a second before is lost")
+        window.key("Left")
+        changed = difference(turned, window.shot("killed-back"), 0)
+        print(f"taken back: {changed:.1%} of the picture changed")
+        if changed > 0.01:
+            fail("the window does not come back as it was")
+
+
+@contextmanager
+def small_disk(place):
+    """A disk of its own, of 256 KB, for who runs this."""
+    place.mkdir(exist_ok=True)
+    options = f"size=256k,mode=0700,uid={os.getuid()},gid={os.getgid()}"
+    mount = ["sudo", "mount", "-t", "tmpfs", "-o", options, "tmpfs", str(place)]
+    subprocess.check_call(mount)
+    try:
+        yield
+    finally:
+        subprocess.check_call(["sudo", "umount", "-l", str(place)])
+
+
+def fill(file):
+    """Writes until there is no room left."""
+    with open(file, "wb", buffering=0) as filler:
+        try:
+            while True:
+                filler.write(bytes(4096))
+        except OSError as error:
+            print(f"the disk is full: {error}")
+
+
+@scene
+def a_full_disk_keeps_the_trial_and_the_file(binary, folder, home, environment, mouse):
+    """Tries the metal of a part once more while the disk is full, then makes room."""
+    opened = models_with_parts(home)
+    metal = HEIGHT - BAR - FOOT - 27
+    # What is kept for the user is there, and nothing else.
+    disk = pathlib.Path(home, "kassets")
+
+    def trial():
+        files = {file.name: file.read_bytes() for file in (disk / "trials").glob("*.toml")}
+        return files or None
+
+    with small_disk(disk), Kassets(binary, folder, environment, opened) as window:
+        window.model("full-first")
+        # The chair, in the library.
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model("full-chair")
+        window.key("p")
+        window.shot("full-panel")
+        click(mouse, (COLUMN + WIDTH - PANEL) // 2, 440)
+        window.shot("full-part")
+        click(mouse, WIDTH - PANEL + 160, metal)
+        before = until("the trial on the disk", 20, trial)
+        # The rest of what is kept has a moment to be written too.
+        time.sleep(3)
+        fill(disk / "filler")
+        click(mouse, WIDTH - PANEL + 130, metal)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(3)
+        window.glance("full-said")
+        window.ticks()
+        if trial() != before:
+            fail("the file is not the one that was there")
+        beside = [file.name for file in (disk / "trials").iterdir() if file.name != ".lock"]
+        if len(beside) != 1:
+            fail(f"something is left beside: {beside}")
+        (disk / "filler").unlink()
+        # No hand does anything: it is tried again by itself, a minute later at most.
+        until("the trial, once there is room", 90, lambda: trial() != before)
+        window.shot("full-after")
 
 
 def long_folders(binary, folder, home, environment, theme=""):
@@ -1603,6 +1715,107 @@ def library_of_variants(binary, folder, home, environment, mouse, theme=""):
         window.find("back")
         time.sleep(5)
         window.glance(f"library-variants-found{theme}")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def given(binary, folder, home, environment, mouse, theme=""):
+    """A chair is exported again with another name for its seat, then is moved: what its variants say is
+    given to the new part, then to the model where it is now, and both are taken back."""
+    opened = models_with_parts(home)
+    chair, moved = opened / "chair.glb", opened / "kitchen/chair_02.glb"
+    whole = chair.read_bytes()
+    # The same length, so that the file is still one.
+    again = whole.replace(b'"seat"', b'"Seat"')
+    files = opened / "kassets/variants"
+    files.mkdir(parents=True)
+    # They were kept on the chair as it is exported again: it is by its content that it is found.
+    for name, tint in [("Blue seat", "#3f6a8c"), ("Tan seat", "#b08a5a")]:
+        text = f'version = 1\nname = "{name}"\nmodel = "chair.glb"\n'
+        text += f'content = "{hashlib.sha256(again).hexdigest()}"\nsize = {len(again)}\n\n'
+        text += f'[[change]]\non = {{ object = "chair/frame/seat" }}\ntint = "{tint}"\n'
+        (files / f"{name.lower().replace(' ', '-')}.toml").write_text(text)
+    now = lambda: {path.name: path.read_text() for path in files.glob("*.toml")}
+    before = now()
+    row, entry = TABS + 46 + 32 + 23, TABS + 46 + 28 + 14
+    # What is said over the picture: its title, then the first part and its two buttons.
+    left, title = COLUMN + 12, TABS + LINE + 30
+    line, give, aim = title + 38, left + 290, left + 352
+
+    def gives(what, x, heights):
+        """Clicks on the button that gives, a little lower each time."""
+        for y in heights:
+            click(mouse, x, y)
+            time.sleep(1.5)
+            if now() != before:
+                return mouse.move(WIDTH - 1, HEIGHT - 1)
+        fail(f"no button gives {what}")
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"given-first{theme}")
+        click(mouse, 80, entry)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(10)
+        click(mouse, CATEGORIES + 100, row)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"given-worn{theme}")
+
+        drawn = len(window.drawn())
+        chair.write_bytes(again)
+        until("the chair that is exported again", 60, lambda: len(window.drawn()) > drawn)
+        window.shot(f"given-folded{theme}")
+        click(mouse, left + 100, title)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        lost = window.shot(f"given-lost{theme}")
+        screen(environment, 1000, 460, 1)
+        window.shot(f"given-lost-low{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"given-lost-again{theme}")
+        click(mouse, aim, line)
+        # Over the picture, for the shape of the pointer to be seen.
+        mouse.move(COLUMN + 600, 420)
+        taking = window.shot(f"given-target{theme}")
+        if difference(lost, taking, COLUMN + 1) == 0:
+            fail("nothing says that a part is waited for")
+        window.key("Escape")
+        window.shot(f"given-target-left{theme}")
+        if now() != before:
+            fail("something is given before it is asked for")
+
+        gives("the part", give, range(line - 8, line + 17, 8))
+        window.glance(f"given-part-said{theme}")
+        if not all('"chair/frame/Seat"' in text for text in now().values()):
+            fail("a variant has not the part that is given")
+        time.sleep(8)
+        window.shot(f"given-part{theme}")
+        window.key("z", "ctrl")
+        until("the variants as they were", 20, lambda: now() == before)
+        time.sleep(8)
+        window.shot(f"given-part-undone{theme}")
+        window.is_idle()
+
+        # Out of the project, then somewhere else in it. It is said to be gone after five seconds.
+        away = pathlib.Path(home, "away.glb")
+        chair.rename(away)
+        time.sleep(15)
+        window.shot(f"given-gone{theme}")
+        moved.parent.mkdir()
+        away.rename(moved)
+        time.sleep(10)
+        window.shot(f"given-found{theme}")
+        if now() != before:
+            fail("the variants are given to the model that is found before it is asked for")
+        low = HEIGHT - BAR - 45
+        gives("the model", (COLUMN + WIDTH) // 2 - 140, range(low + 8, low - 17, -8))
+        window.glance(f"given-model-said{theme}")
+        if not all('model = "kitchen/chair_02.glb"' in text for text in now().values()):
+            fail("a variant is not of the model that was moved")
+        time.sleep(10)
+        window.shot(f"given-model{theme}")
+        window.key("z", "ctrl")
+        until("the variants of the model that is gone", 20, lambda: now() == before)
+        time.sleep(8)
+        window.shot(f"given-model-undone{theme}")
+        window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -2414,6 +2627,8 @@ def references(binary, folder, home, environment, mouse, theme=""):
         screen(environment, 700, 700, 1)
         window.shot(f"reference-700{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
+        # The button is where it is clicked once the window has its size again.
+        window.shot(f"reference-wide{theme}")
         click(mouse, keep, row)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         until("the change on the disk", 20, lambda: files() != before)
@@ -3581,7 +3796,9 @@ def checks(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"checks-line{theme}")
         window.is_idle()
     with Kassets(binary, folder, environment, locked, has_panel=True) as window:
-        window.model(f"checks-locked-opened{theme}")
+        # Nothing is drawn: a script is the first of the list, and asks.
+        time.sleep(3)
+        window.shot(f"checks-locked-opened{theme}")
         begin(window)
         time.sleep(3)
         window.shot(f"checks-not-run{theme}")
@@ -3596,6 +3813,8 @@ def checks(binary, folder, home, environment, mouse, theme=""):
         time.sleep(1)
         window.shot(f"checks-low{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
+        # The model is drawn again at that size first.
+        window.shot(f"checks-wide{theme}")
         window.is_idle()
     away()
 
@@ -3660,6 +3879,9 @@ def limits(binary, folder, home, environment, mouse, theme=""):
         away()
         saved = window.shot(f"limits-saved{theme}")
         page_changed("the limit that is saved", none, saved, 0.003)
+        # The message is over that line, and goes away by itself.
+        time.sleep(10)
+        saved = window.shot(f"limits-judged{theme}")
         click(mouse, field, count)
         away()
         page_changed("the models over it", saved, window.shot(f"limits-over{theme}"), 0.003)
@@ -4185,6 +4407,7 @@ GROUPS = {
         variants_dark,
         both_sides_dark,
         library_of_variants_dark,
+        given_dark,
         textures_dark,
         textures_light,
         looks_dark,
@@ -4193,6 +4416,7 @@ GROUPS = {
         layers_light,
         scripts_dark,
         scripts_light,
+        a_killed_window_comes_back_as_it_was,
     ],
     "parts": [
         panel_dark,
@@ -4214,8 +4438,7 @@ GROUPS = {
         long_folders_dark,
         list_and_grid,
         same_name_dark,
-
-
+        a_full_disk_keeps_the_trial_and_the_file,
     ],
     "light": [
         library_light,
@@ -4240,10 +4463,9 @@ GROUPS = {
         variants_light,
         both_sides_light,
         library_of_variants_light,
+        given_light,
         exports_light,
         long_folders_light,
-
-
     ],
     "scripts": [
         script_side_dark,

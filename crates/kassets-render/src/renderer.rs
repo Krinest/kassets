@@ -12,7 +12,9 @@ use crate::layers::Kit;
 use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
 use crate::offscreen::{check_size, extent};
 use crate::parts::Marks;
-use crate::pipelines::{ByCull, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT};
+use crate::pipelines::{
+    ByCull, COLOURS_FORMAT, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT,
+};
 use crate::prepared::LookKind;
 use crate::scene::{Piece, Samplers, Sent, bind};
 use crate::sending::{Stop, wait};
@@ -70,6 +72,8 @@ pub(crate) struct Common {
     pub smooth: wgpu::Sampler,
     pub nearer: wgpu::Sampler,
     pub studio: wgpu::TextureView,
+    /// In place of the colours of the corners of a model that has none.
+    pub no_colours: wgpu::TextureView,
     /// Made for the first layer: see `layers.rs`.
     pub kit: OnceLock<Result<Kit, String>>,
     /// The same for the first one on the edges or in the hollows.
@@ -94,6 +98,8 @@ pub struct Uploader(pub(crate) Arc<Common>);
 impl Uploader {
     /// Sends a model and lights it, in small steps: whoever draws with the same device never waits
     /// for more than one of them. It is given up, and gives nothing, once it is not wanted any more.
+    ///
+    /// The pixels of its textures are then only on the card: see [`Prepared`].
     pub fn upload(
         &self,
         prepared: &Prepared,
@@ -136,7 +142,10 @@ impl Uploader {
             true => scene.light_coarsely(common, light, &mut go_on),
             false => scene.light(common, light, &mut go_on),
         };
-        is_lit.then_some(Ok(scene))
+        is_lit.then(|| {
+            prepared.let_go();
+            Ok(scene)
+        })
     }
 
     /// The same for what is beside a model, to give to [`Renderer::put_beside`].
@@ -252,6 +261,22 @@ impl Renderer {
             dimension: Some(wgpu::TextureViewDimension::Cube),
             ..Default::default()
         });
+        let no_colours = device.create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("no colours"),
+                size: wgpu::Extent3d::default(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: COLOURS_FORMAT,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &[0; 4],
+        );
         Self {
             format,
             tone: device.create_buffer(&wgpu::BufferDescriptor {
@@ -271,6 +296,7 @@ impl Renderer {
                 smooth,
                 nearer,
                 studio,
+                no_colours: no_colours.create_view(&Default::default()),
                 kit: OnceLock::new(),
                 by_faces: OnceLock::new(),
                 triangles_an_image: TRIANGLES_AN_IMAGE,

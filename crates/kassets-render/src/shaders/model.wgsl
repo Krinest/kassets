@@ -24,6 +24,8 @@ struct Frame {
 @group(2) @binding(1) var ground_map: texture_2d<f32>;
 @group(2) @binding(2) var beside_map: texture_2d<f32>;
 
+@group(0) @binding(6) var corner_colours: texture_2d<u32>;
+
 const PI: f32 = 3.14159265;
 
 fn ground_light(at: vec2<f32>) -> f32 {
@@ -119,6 +121,8 @@ struct Point {
     // `scale` and `projected` of the change of the piece. They come from here: the pixels beside a
     // triangle, which tell the size of what is read, find nothing in a buffer with lavapipe.
     @location(9) @interpolate(flat) laid: vec2<f32>,
+    // See `lacking`.
+    @location(10) lacks: vec4<f32>,
 }
 
 // The axes of a part, turned so that a picture is upright on it whatever tool made the model: the one
@@ -192,6 +196,7 @@ fn point_of(in: Vertex, place: Place, piece: u32, is_along: bool) -> Point {
         axes[0],
         axes[1],
         vec2(change.scale, change.projected),
+        lacking(corner_colours, piece, in.index),
     );
 }
 
@@ -404,7 +409,7 @@ fn small(long: f32, scale: f32, bent: vec3<f32>) -> Small {
 fn own_skin(in: Point, seen: Seen) -> Skin {
     let map = max(look.worn, 1u) - 1u;
     let laid = lay(in, seen.uvs, seen.slopes, seen.corners, seen.out, map, in.laid);
-    let made = matter(in.piece, seen.uvs, laid);
+    let made = matter(in.piece, seen.uvs, laid, in.lacks);
     let bump = made.bump;
     // As MikkTSpace asks: the axes are used as they come between the corners.
     let bitangent = cross(in.normal, in.tangent.xyz) * in.tangent.w;
@@ -460,7 +465,7 @@ fn surface_of(in: Point, seen: Seen, skin: Skin) -> Surface {
     let transmission = look.emissive.w * (1.0 - skin.own_metallic);
     let kept = (1.0 - reflected) * (1.0 - metallic);
     let let_through = (1.0 - reflected) * (1.0 - skin.own_metallic);
-    var there = opacity(uvs);
+    var there = opacity(uvs, in.lacks);
     if look.cutoff >= 0.0 {
         // Over the width of a pixel, so that the edge has no stairs.
         there = clamp((there - look.cutoff) / max(fwidth(there), 1e-4) + 0.5, 0.0, 1.0);
