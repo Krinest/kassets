@@ -649,6 +649,7 @@ mod tests {
             name: name.to_owned(),
             parent: None,
             triangles: 6,
+            same_corners: Some(0),
             materials: Vec::new(),
             is_partly_bare: false,
         };
