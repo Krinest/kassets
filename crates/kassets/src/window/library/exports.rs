@@ -3,6 +3,7 @@
 //! picture nor what is tried moves for it.
 
 use std::collections::HashMap;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -55,6 +56,10 @@ const AROUND: f32 = 330.0;
 /// The rows are at least two, and at most five and a half: one that is cut says that there are more.
 const LEAST_ROWS: f32 = 96.0;
 const MOST_ROWS: f32 = 264.0;
+
+/// The button that makes all of them again, or stops it.
+const ALL: &str = "export-all";
+const FOLDER: &str = "export-folder";
 
 /// By its record, when it had one.
 type ByRecord<T> = Vec<(Option<String>, T)>;
@@ -124,6 +129,8 @@ pub struct Exporting {
     scroll: ScrollHandle,
     /// The keyboard on the button that exports.
     go: FocusHandle,
+    /// The same on the others, by their names: those that are drawn.
+    stops: HashMap<SharedString, FocusHandle>,
     /// The script all the rest is about.
     of: Option<PathBuf>,
     /// As they were last known.
@@ -189,6 +196,7 @@ impl Exporting {
             _typed: typed,
             scroll: ScrollHandle::new(),
             go: cx.focus_handle().tab_stop(true),
+            stops: HashMap::new(),
             of: None,
             known: Known::default(),
             is_counted: false,
@@ -229,6 +237,12 @@ impl Exporting {
         self.form = Form::new(self.form.aim + 1);
     }
 
+    /// How many of those that are being exported are done.
+    #[cfg(test)]
+    pub(super) fn done(&self) -> Option<usize> {
+        self.work.as_ref().map(|work| work.done)
+    }
+
     /// How many a click makes again. None as long as it is not known.
     fn count(&self) -> Option<usize> {
         self.is_counted.then(|| self.known.late().count())
@@ -266,6 +280,11 @@ fn name_of(file: &str) -> &str {
     file.rsplit('/').next().unwrap_or(file)
 }
 
+/// The button that makes an export again.
+fn again_of(record: &str) -> SharedString {
+    format!("export-again-{record}").into()
+}
+
 fn folder_of(file: &str) -> Option<&str> {
     file.rsplit_once('/').map(|(folder, _)| folder)
 }
@@ -298,9 +317,15 @@ impl Library {
         if is_script(path) {
             exporting.is_trusted = !is_untrusted;
         }
+        let is_other = exporting.is_trusted != was_trusted;
         // A setting that is dragged gives many models of one script: its exports are what they were.
-        if exporting.of.as_deref() != Some(path) || exporting.is_trusted != was_trusted {
+        if exporting.of.as_deref() != Some(path) || is_other {
             self.count_exports(cx);
+        }
+        // Their exports are under the scripts as long as these run.
+        if is_other {
+            self.following.look_at_exports();
+            self.catch_up(cx);
         }
     }
 
@@ -946,6 +971,7 @@ impl Library {
     /// What the button opens: the exports that are there, then what makes another one.
     fn exports(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = palette(cx);
+        self.renew_stops(window, cx);
         let rows = self.rows_of_exports(cx);
         let has_rows = !rows.is_empty();
         let room = f32::from(window.viewport_size().height) - AROUND;
@@ -992,6 +1018,29 @@ impl Library {
             .into_any_element()
     }
 
+    /// The buttons that are there are stops of the Tab key. The keyboard never stays on one that went away
+    /// with what it did: Escape would close nothing.
+    fn renew_stops(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let exporting = &mut self.exporting;
+        let late = exporting.known.late();
+        let mut there: Vec<SharedString> = late.map(|row| again_of(&row.export.record)).collect();
+        if exporting.work.is_some() || exporting.count().is_some_and(|late| late > 1) {
+            there.push(ALL.into());
+        }
+        there.push(FOLDER.into());
+        let mut before = mem::take(&mut exporting.stops);
+        let there = there.into_iter().map(|id| {
+            let known = before.remove(&id);
+            let focus = known.unwrap_or_else(|| cx.focus_handle().tab_stop(true));
+            (id, focus)
+        });
+        exporting.stops = there.collect();
+        if before.values().any(|focus| focus.is_focused(window)) {
+            let go = exporting.go.clone();
+            window.defer(cx, move |window, cx| window.focus(&go, cx));
+        }
+    }
+
     fn rows_of_exports(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let colors = palette(cx);
         let now = SystemTime::now();
@@ -1032,9 +1081,10 @@ impl Library {
                 }
             };
             let again = (row.state == State::Late).then(|| {
-                let id = SharedString::from(format!("export-again-{record}"));
+                let id = again_of(&record);
                 let record = record.clone();
-                Button::secondary(id, "Export")
+                Button::secondary(id.clone(), "Export")
+                    .track_focus(&self.exporting.stops[&id])
                     .disabled(work.is_some())
                     .on_click(cx.listener(move |library, _, _, cx| {
                         library.export_again(|row| row.export.record == record, cx);
@@ -1116,12 +1166,14 @@ impl Library {
                     .child(said)
                     .test_support();
                 let stop = Button::secondary("export-stop", "Stop")
+                    .track_focus(&self.exporting.stops[ALL])
                     .disabled(is_stopped)
                     .on_click(cx.listener(|library, _, _, cx| library.stop_exports(cx)));
                 line.child(said).child(stop)
             }
             None => line.children(late.map(|late| {
-                Button::secondary("export-all", format!("Export the {late}"))
+                Button::secondary(ALL, format!("Export the {late}"))
+                    .track_focus(&self.exporting.stops[ALL])
                     .on_click(cx.listener(|library, _, _, cx| library.export_again(|_| true, cx)))
             })),
         };
@@ -1177,11 +1229,12 @@ impl Library {
         });
 
         let folder = Button::icon(
-            "export-folder",
+            FOLDER,
             Icon::Folder,
             "Export in another folder of the project",
         )
         .ghost()
+        .track_focus(&self.exporting.stops[FOLDER])
         .on_click(cx.listener(|library, _, _, cx| library.choose_export_folder(cx)));
         let file = match is_nameless {
             true => div()

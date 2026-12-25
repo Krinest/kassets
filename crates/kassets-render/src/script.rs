@@ -235,6 +235,12 @@ impl Scripts {
         trusted.map(drop).map_err(|error| error.to_string())
     }
 
+    /// Whether the scripts of the project of a folder may run. It asks the disk.
+    pub fn may_run(&self, folder: &Folder) -> bool {
+        let answer = self.0.trust.as_ref().map(|trust| trust.ask(folder));
+        matches!(answer, Some(Answer::Trusted(_)))
+    }
+
     /// Stops what runs for the models that are looked at. Their answer says so.
     pub fn stop(&self) {
         for (_, stop) in &self.0.lock().looked_at {

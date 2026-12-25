@@ -442,7 +442,9 @@ impl Library {
             return;
         }
         if let Some(chosen) = &self.back.chosen {
-            if self.rows.choose_path(chosen) {
+            // One that is an export since is under its script.
+            let chosen = self.rows.script_of(chosen).unwrap_or(chosen).to_owned();
+            if self.rows.choose_path(&chosen) {
                 self.back.chosen = None;
                 if self.tabs.is_library() {
                     self.ask(cx);
