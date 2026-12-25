@@ -58,6 +58,12 @@ impl Window {
             }
         }
     }
+
+    /// The width, the depth and the height that are given for the chair.
+    fn size(&self) -> [f64; 3] {
+        let size = self.thumbnails.size(&self.chair).unwrap();
+        [size.width, size.depth, size.height]
+    }
 }
 
 fn demo() -> PathBuf {
@@ -128,6 +134,11 @@ fn the_size_of_the_file_is_kept_with_its_picture() {
     window.picture();
     drop(window);
     assert_eq!(kept_size(&kept(home.path())), said_size(&demo()));
+
+    // It is given with the picture, by the next window too.
+    let window = Window::new(home.path());
+    window.picture();
+    assert_eq!(window.size(), said_size(&demo()));
 }
 
 #[test]
@@ -151,6 +162,7 @@ fn a_correction_does_not_make_a_picture_again() {
     window.picture();
     let correction = project::size_of(&folder, &window.chair).unwrap();
     assert_eq!(correction.unwrap().factor, 100.0);
+    assert_eq!(window.size(), said_size(&shop));
     drop(window);
     assert!(kept(&cache) == made, "it was written again");
     // Never the corrected one.

@@ -20,6 +20,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageEncoder};
+use kassets_core::facts::Size;
 use kassets_core::{Folder, Sources, pictures_named};
 
 use super::{HEIGHT, Reason, TEXTURE, Thumbnail, VERSION, WIDTH};
@@ -113,7 +114,7 @@ fn nanoseconds(date: SystemTime) -> i64 {
 }
 
 /// What a model and the files it is made of were when it was read.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Version {
     model: Stamp,
     /// From the opened folder, when they are in it.
@@ -123,6 +124,9 @@ pub struct Version {
     names: Vec<String>,
     /// Those the folder held for these names.
     pictures: u128,
+    /// The one that the file of the model says, never the one that the project corrects. None without
+    /// a shape, and with a picture that was kept before sizes were.
+    pub(super) size: Option<Size>,
 }
 
 impl Version {
@@ -156,6 +160,7 @@ impl Version {
             missing,
             pictures: named(folder, path, &sources.names),
             names: sources.names,
+            size: None,
         }
     }
 
@@ -288,15 +293,7 @@ impl Cache {
         textures: Filter,
         shown: bool,
     ) -> Option<(Version, Option<Thumbnail>)> {
-        let file = self.file(folder, path, textures);
-        let about = fs::symlink_metadata(&file).ok()?;
-        // Anything else could keep who opens it waiting.
-        if !about.is_file() || about.len() > LARGEST {
-            return None;
-        }
-        let file = File::open(&file).ok()?;
-        let mut bytes = Vec::with_capacity(about.len() as usize);
-        (&file).take(LARGEST).read_to_end(&mut bytes).ok()?;
+        let (file, about, bytes) = opened(&self.file(folder, path, textures))?;
         let (version, kept) = self.read(folder, path, &bytes)?;
         if !version.is_current(folder, path) {
             return None;
@@ -335,6 +332,35 @@ impl Cache {
             && self
                 .write(&self.file(folder, path, textures), &bytes)
                 .is_ok()
+    }
+
+    /// Adds its size to a picture that is kept without one, and is not made again. Whether the disk
+    /// still takes what is written: a file that is gone, or is another one, has nothing to be given.
+    pub(super) fn keep_size(
+        &self,
+        folder: &Folder,
+        path: &Path,
+        textures: Filter,
+        version: &Version,
+    ) -> bool {
+        let file = self.file(folder, path, textures);
+        let with_size = || {
+            let (_, _, bytes) = opened(&file)?;
+            let (mut kept, Kept::Picture(jpeg)) = self.read(folder, path, &bytes)? else {
+                return None;
+            };
+            kept.size = version.size;
+            if kept != *version {
+                return None;
+            }
+            let mut to = described(folder, path, version);
+            put_picture(&mut to, jpeg, version.size);
+            whole(&to)
+        };
+        let Some(bytes) = with_size() else {
+            return true;
+        };
+        self.make_room(bytes.len() as u64) && self.write(&file, &bytes).is_ok()
     }
 
     fn write(&self, file: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -460,27 +486,9 @@ impl Cache {
         version: &Version,
         thumbnail: &Thumbnail,
     ) -> Option<Vec<u8>> {
-        let mut to = Vec::new();
-        put(&mut to, folder.root().as_os_str().as_bytes());
-        put(&mut to, path.as_os_str().as_bytes());
-        put_stamp(&mut to, version.model);
-        put_count(&mut to, version.files.len());
-        for (file, stamp) in &version.files {
-            put(&mut to, file.as_os_str().as_bytes());
-            put_stamp(&mut to, *stamp);
-        }
-        for list in [&version.missing, &version.names] {
-            put_count(&mut to, list.len());
-            for text in list {
-                put(&mut to, text.as_bytes());
-            }
-        }
-        to.extend(version.pictures.to_le_bytes());
+        let mut to = described(folder, path, version);
         match thumbnail {
-            Thumbnail::Picture(picture) => {
-                to.push(PICTURE);
-                put(&mut to, &encoded(picture)?);
-            }
+            Thumbnail::Picture(picture) => put_picture(&mut to, &encoded(picture)?, version.size),
             Thumbnail::Unshown { reason, what } => {
                 to.push(match reason {
                     Reason::AnimationOnly => 1,
@@ -493,10 +501,7 @@ impl Cache {
                 put(&mut to, what.as_bytes());
             }
         }
-        let head = MAGIC.iter().copied();
-        let head = head.chain(Fnv::of(&to).to_le_bytes());
-        let bytes: Vec<u8> = head.chain(to).collect();
-        (bytes.len() as u64 <= LARGEST).then_some(bytes)
+        whole(&to)
     }
 
     fn read<'a>(
@@ -537,16 +542,22 @@ impl Cache {
             }
         }
         let [missing, names] = lists;
-        let version = Version {
+        let mut version = Version {
             model,
             files,
             missing,
             names,
             pictures: u128::from_le_bytes(from.some()?),
+            size: None,
         };
         let [kind] = from.some()?;
         let kept = if kind == PICTURE {
-            Kept::Picture(from.text()?)
+            let jpeg = from.text()?;
+            // It ended here before sizes were kept.
+            if !from.0.is_empty() {
+                version.size = from.size()?;
+            }
+            Kept::Picture(jpeg)
         } else {
             let reason = match kind {
                 1 => Reason::AnimationOnly,
@@ -565,6 +576,57 @@ impl Cache {
         };
         from.0.is_empty().then_some((version, kept))
     }
+}
+
+/// A file of the cache, and what it holds.
+fn opened(file: &Path) -> Option<(File, fs::Metadata, Vec<u8>)> {
+    let about = fs::symlink_metadata(file).ok()?;
+    // Anything else could keep who opens it waiting.
+    if !about.is_file() || about.len() > LARGEST {
+        return None;
+    }
+    let file = File::open(file).ok()?;
+    let mut bytes = Vec::with_capacity(about.len() as usize);
+    (&file).take(LARGEST).read_to_end(&mut bytes).ok()?;
+    Some((file, about, bytes))
+}
+
+/// How the file of a model begins, before what there is to show.
+fn described(folder: &Folder, path: &Path, version: &Version) -> Vec<u8> {
+    let mut to = Vec::new();
+    put(&mut to, folder.root().as_os_str().as_bytes());
+    put(&mut to, path.as_os_str().as_bytes());
+    put_stamp(&mut to, version.model);
+    put_count(&mut to, version.files.len());
+    for (file, stamp) in &version.files {
+        put(&mut to, file.as_os_str().as_bytes());
+        put_stamp(&mut to, *stamp);
+    }
+    for list in [&version.missing, &version.names] {
+        put_count(&mut to, list.len());
+        for text in list {
+            put(&mut to, text.as_bytes());
+        }
+    }
+    to.extend(version.pictures.to_le_bytes());
+    to
+}
+
+/// The size comes last, so that a picture kept before sizes were is still read.
+fn put_picture(to: &mut Vec<u8>, jpeg: &[u8], size: Option<Size>) {
+    to.push(PICTURE);
+    put(to, jpeg);
+    if let Some(size) = size {
+        for side in [size.width, size.depth, size.height] {
+            to.extend(side.to_le_bytes());
+        }
+    }
+}
+
+/// The bytes of a file, with the number that says they are whole. None when they are too many.
+fn whole(bytes: &[u8]) -> Option<Vec<u8>> {
+    let whole = [&MAGIC[..], &Fnv::of(bytes).to_le_bytes(), bytes].concat();
+    (whole.len() as u64 <= LARGEST).then_some(whole)
 }
 
 fn put(to: &mut Vec<u8>, bytes: &[u8]) {
@@ -608,6 +670,19 @@ impl<'a> Left<'a> {
             size: u64::from_le_bytes(self.some()?),
             date: i64::from_le_bytes(self.some()?),
         })
+    }
+
+    /// None inside when it makes no sense: the picture is right all the same.
+    fn size(&mut self) -> Option<Option<Size>> {
+        let mut side = || self.some().map(f64::from_le_bytes);
+        let [width, depth, height] = [side()?, side()?, side()?];
+        let is_side = |side: &f64| (0.0..=f64::from(f32::MAX)).contains(side);
+        let is_right = [width, depth, height].iter().all(is_side);
+        Some(is_right.then_some(Size {
+            width,
+            depth,
+            height,
+        }))
     }
 }
 

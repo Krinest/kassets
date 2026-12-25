@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::categories::{place_of, place_of_folder};
-use crate::{Finding, FindingKind, Reading};
+use crate::facts::Size;
+use crate::scripts::is_script;
+use crate::{Finding, FindingKind, Reading, checks};
 
 /// From a micrometre taken for a metre to the contrary: no unit is farther from another.
 const SMALLEST: f64 = 1e-6;
@@ -15,6 +17,15 @@ const LARGEST: f64 = 1e6;
 
 /// How far a factor may be from the length it was made from, so that it reads well.
 const NEAR: f64 = 1e-5;
+
+/// The longest side of a model of an ordinary size, in metres: over the first one beside what is too
+/// small, under the second one beside what is too large. The beds and the walls of a pack a hundred
+/// times too small are over a centimetre, and under this.
+const ORDINARY_OVER: f64 = 0.5;
+const ORDINARY_UNDER: f64 = 5.0;
+
+/// Longer than this once a hundred times smaller, the usual model of a pack was in millimetres.
+const LONG: f64 = 20.0;
 
 /// A factor as it may be kept, or what it is instead.
 pub fn factor(factor: f64) -> Result<f64, &'static str> {
@@ -92,6 +103,79 @@ impl Sizes {
             place_of(inside)
         }
     }
+
+    /// What to propose for a model whose size is strange, under a centimetre or over a kilometre: the
+    /// highest folder where a quarter of the models are strange and none has an ordinary size, or else
+    /// the model alone. None when its size is not strange or not known, when the project corrects it
+    /// already, and for a script, which is in metres.
+    ///
+    /// The models are given by their real paths, with the size that their files say. Those without a
+    /// size are left out.
+    pub fn proposed<'a>(
+        &self,
+        model: &Path,
+        sizes: impl IntoIterator<Item = (&'a Path, Size)>,
+    ) -> Option<Correction> {
+        if is_script(model) || self.of(model).is_some() {
+            return None;
+        }
+        let inside = model.strip_prefix(&self.root).ok()?;
+        let nearest = inside.parent()?;
+        let folders: Vec<&Path> = nearest.ancestors().collect();
+        // The longest sides of the models of each folder, without those of the folder before it.
+        let mut held = vec![Vec::new(); folders.len()];
+        let mut own = None;
+        for (path, size) in sizes {
+            let longest = size.longest();
+            let is_known = longest.is_finite() && longest > 0.0;
+            let Ok(other) = path.strip_prefix(&self.root) else {
+                continue;
+            };
+            if !is_known || is_script(path) {
+                continue;
+            }
+            if path == model {
+                own = Some(longest);
+            }
+            let steps = other.parent().unwrap_or(other).components();
+            let shared = nearest.components().zip(steps);
+            let shared = shared.take_while(|(a, b)| a == b).count();
+            held[folders.len() - 1 - shared].push(longest);
+        }
+
+        let is_strange = |longest: f64| longest < checks::SMALLEST || longest > checks::BIGGEST;
+        let own = own.filter(|own| is_strange(*own))?;
+        let is_small = own < checks::SMALLEST;
+        let is_ordinary = |longest: f64| match is_small {
+            true => longest > ORDINARY_OVER,
+            false => longest < ORDINARY_UNDER,
+        };
+        let mut place = place_of(inside)?;
+        let mut middle = own;
+        let mut all: Vec<f64> = Vec::new();
+        for (folder, held) in folders.into_iter().zip(held) {
+            // It is in all the folders above too.
+            if held.iter().any(|longest| is_ordinary(*longest)) {
+                break;
+            }
+            all.extend(held);
+            let strange = all.iter().filter(|longest| is_strange(**longest)).count();
+            if strange * 4 >= all.len()
+                && let Some(folder) = place_of_folder(folder)
+            {
+                all.sort_by(f64::total_cmp);
+                middle = all[all.len() / 2];
+                place = folder;
+            }
+        }
+        let factor = match is_small {
+            true if middle * 100.0 < checks::SMALLEST => 1000.0,
+            true => 100.0,
+            false if middle * 0.01 > LONG => 0.001,
+            false => 0.01,
+        };
+        Some(Correction { factor, place })
+    }
 }
 
 impl Reading {
@@ -120,6 +204,87 @@ impl Reading {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is proposed for the first of these models, given with their longest side in metres.
+    fn proposed(corrected: &[(&str, f64)], models: &[(&str, f64)]) -> Option<(String, f64)> {
+        let root = Path::new("/shop");
+        let factors = corrected
+            .iter()
+            .map(|(place, by)| ((*place).to_owned(), *by));
+        let models: Vec<_> = models
+            .iter()
+            .map(|(path, height)| {
+                let size = Size {
+                    width: height / 2.0,
+                    depth: 0.0,
+                    height: *height,
+                };
+                (root.join(path), size)
+            })
+            .collect();
+        let sizes = models.iter().map(|(path, size)| (path.as_path(), *size));
+        Sizes::new(root, factors.collect())
+            .proposed(&models[0].0, sizes)
+            .map(|correction| (correction.place, correction.factor))
+    }
+
+    fn of(place: &str, factor: f64) -> Option<(String, f64)> {
+        Some((place.to_owned(), factor))
+    }
+
+    #[test]
+    fn the_folder_of_a_pack_is_proposed() {
+        // Most of them are over a centimetre: a quarter is enough. What is beside the pack is not in it,
+        // nor is a folder whose name begins the same.
+        let pack = [
+            ("kit/seats/stool.glb", 0.0045),
+            ("kit/seats/chair.glb", 0.0098),
+            ("kit/seats/bench.glb", 0.012),
+            ("kit/walls/wall.glb", 0.038),
+            ("kit/walls/door.glb", 0.021),
+            ("kit/beds/bed.glb", 0.02),
+            ("kit/beds/sofa.glb", 0.022),
+            ("kitchen/table.glb", 1.4),
+        ];
+        assert_eq!(proposed(&[], &pack), of("kit/", 100.0));
+        // Less than a quarter of the whole pack, but not of the folder.
+        let beds = [("kit/beds/long.glb", 0.03), ("kit/beds/high.glb", 0.02)];
+        let more = [&pack[..], &beds].concat();
+        assert_eq!(proposed(&[], &more), of("kit/seats/", 100.0));
+        // A model that is ordinary, in the folder above, stops there too.
+        let more = [&pack[..], &[("kit/box.glb", 0.6)]].concat();
+        assert_eq!(proposed(&[], &more), of("kit/seats/", 100.0));
+        // Without anything else, it is the whole project.
+        assert_eq!(proposed(&[], &pack[..7]), of("./", 100.0));
+
+        // Neither what is not in the project, nor a script, which is in metres, says anything.
+        let others = [("/far/table.glb", 1.0), ("kit/seats/made.luau", 1.0)];
+        let more = [&pack[..], &others].concat();
+        assert_eq!(proposed(&[], &more), of("kit/", 100.0));
+
+        // When a hundred is not enough, then what is too large, in centimetres and in millimetres.
+        let kit = |a, b| [("kit/a.glb", a), ("kit/b.glb", b), ("lamp.glb", 0.6)];
+        assert_eq!(proposed(&[], &kit(8e-6, 2e-5)), of("kit/", 1000.0));
+        let kit = |a, b| [("kit/a.glb", a), ("kit/b.glb", b), ("lamp.glb", 3.0)];
+        assert_eq!(proposed(&[], &kit(1200.0, 90.0)), of("kit/", 0.01));
+        assert_eq!(proposed(&[], &kit(3000.0, 2100.0)), of("kit/", 0.001));
+    }
+
+    #[test]
+    fn without_such_a_folder_the_model_is_proposed() {
+        let beside = [("kit/screw.glb", 0.008), ("kit/chair.glb", 0.9)];
+        assert_eq!(proposed(&[], &beside), of("kit/screw.glb", 100.0));
+        let beside = [("kit/sign.glb", 2400.0), ("kit/chair.glb", 0.9)];
+        assert_eq!(proposed(&[], &beside), of("kit/sign.glb", 0.001));
+
+        // Nothing for one that is not strange, for a script, nor for one whose size is not known.
+        assert_eq!(proposed(&[], &[("kit/bolt.glb", 0.01)]), None);
+        assert_eq!(proposed(&[], &[("kit/made.luau", 0.001)]), None);
+        assert_eq!(proposed(&[], &[("kit/flat.glb", 0.0)]), None);
+        assert_eq!(proposed(&[], &[("kit/odd.glb", f64::INFINITY)]), None);
+        // Nor for one that the project corrects, or says to be right.
+        assert_eq!(proposed(&[("kit/", 1.0)], &beside), None);
+    }
 
     #[test]
     fn a_factor_reads_well() {
