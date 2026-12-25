@@ -31,6 +31,7 @@ pub struct Folder {
     listed: Arc<Mutex<HashMap<PathBuf, Listed>>>,
     /// The names of those files, sorted once for all the models.
     indexed: Arc<Mutex<Indexes>>,
+    is_project: bool,
 }
 
 /// Empty until the disk answers.
@@ -149,7 +150,21 @@ impl Folder {
             deepest: 16,
             listed: Arc::default(),
             indexed: Arc::default(),
+            is_project: false,
         })
+    }
+
+    /// The same folder, that is a project when Kassets keeps nothing around it: the user gave it, or
+    /// it was found to be one. The repository it is in is then not looked for.
+    pub fn known_as_project(self) -> Self {
+        Self {
+            is_project: true,
+            ..self
+        }
+    }
+
+    pub(crate) fn is_project(&self) -> bool {
+        self.is_project
     }
 
     /// The same folder, where a search for textures sees at most `entries` files and folders, and

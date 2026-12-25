@@ -569,8 +569,9 @@ fn a_category_changed_from_below_is_written_at_the_root() {
     assert_eq!(opened.text(), text);
     assert_eq!(fs::read_dir(&below).unwrap().count(), 2);
 
-    // The variants say it too, and so do the views: the file comes and goes, as from the root.
-    for kept in [VARIANTS, VIEWS] {
+    // The variants say it too, and so do the views and the repository: the file comes and goes, as
+    // from the root.
+    for kept in [VARIANTS, VIEWS, ".git"] {
         let kept = opened.root().join(kept);
         fs::create_dir_all(&kept).unwrap();
         assert_eq!(opened.keep(&last), Done::Removed);

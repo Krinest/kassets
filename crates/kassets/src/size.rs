@@ -104,7 +104,7 @@ struct Given<'a> {
 }
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
-    let current = listable(options.folder.as_deref().unwrap_or(Path::new(".")))?;
+    let current = listable(options.folder.as_deref())?;
     let given = match &options.change {
         None => Vec::new(),
         Some(Change::Set { paths, .. }) => given(paths, false)?,

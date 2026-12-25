@@ -78,8 +78,7 @@ struct Changed {
 }
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
-    let path = options.folder.as_deref().unwrap_or(Path::new("."));
-    let folder = listable(path)?;
+    let folder = listable(options.folder.as_deref())?;
     let file = by_folder(
         project::file_of(&folder),
         &folder,

@@ -20,8 +20,7 @@ struct Search {
 pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, Failure> {
     let query = Query::new(&words.join(" "))
         .ok_or_else(|| Failure::usage("there is no letter or digit to look for"))?;
-    let path = folder.unwrap_or(Path::new("."));
-    let folder = listable(path)?;
+    let folder = listable(folder)?;
 
     let listed = folder.models();
     let below = |file: &PathBuf| file.strip_prefix(folder.root()).map(Path::to_owned);
