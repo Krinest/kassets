@@ -83,12 +83,12 @@ pub fn inscribe(
 
     // All at once, for those that can only be at one place: most often there is nothing else to do.
     let places = values(text);
-    let only = |name: &&str| {
-        let mut all = places.iter().filter(|place| place.setting == *name);
+    let sure = names.iter().copied().filter_map(|name| {
+        let mut all = places.iter().filter(|place| place.setting == name);
         let place = all.next().filter(|_| all.next().is_none())?;
-        Some((*name, place.at.clone()))
-    };
-    let sure: Vec<_> = names.iter().filter_map(only).collect();
+        Some((name, place.at.clone()))
+    });
+    let sure: Vec<_> = sure.collect();
     if sure.len() > 1 {
         takes(&mut now, &sure)?;
     }
