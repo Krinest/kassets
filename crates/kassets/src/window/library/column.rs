@@ -199,7 +199,7 @@ impl Library {
 
     /// Changes what is in the list. The picture only follows when the model it is of was chosen with
     /// others that are still there.
-    fn relist(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Rows)) {
+    pub(super) fn relist(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Rows)) {
         let before = self.rows.chosen().cloned();
         change(&mut self.rows);
         if self.tabs.is_library() && self.rows.chosen() != before.as_ref() {
