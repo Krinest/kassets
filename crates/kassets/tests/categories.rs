@@ -55,6 +55,8 @@ fn the_folders_give_the_categories() {
             {"name": "Lamps", "models": ["lamps/3.glb"]},
             {"name": "Office chairs", "models": ["a/office_chairs/fbx/1.fbx", "b/Office-Chairs/2.glb"]},
         ],
+        "files": [],
+        "exports": [],
         "complete": true,
     });
     assert_eq!(document(&output), expected);
@@ -62,6 +64,57 @@ fn the_folders_give_the_categories() {
     let empty = TempDir::new().unwrap();
     let list = said(empty.path(), &["categories"]);
     assert_eq!(list, "no model in the folder\n");
+}
+
+/// A model that would never end, were it run.
+const ENDLESS: &str = "while true do end\nreturn ka.model({})";
+
+#[test]
+fn the_categories_count_the_scripts() {
+    let folder = folder(&["lamps/brass.glb", "seats/old.fbx"]);
+    for script in ["seats/chair.luau", "seats/stool.luau", "tables/desk.luau"] {
+        let script = folder.path().join(script);
+        fs::create_dir_all(script.parent().unwrap()).unwrap();
+        fs::write(script, ENDLESS).unwrap();
+    }
+    // A category of files alone is none.
+    assert_eq!(
+        said(folder.path(), &["categories"]),
+        "2  Seats\n1  Tables\nbeside the models: 2 files\n"
+    );
+    let listed = document(&run(folder.path(), &["categories", "--json"]));
+    let categories = json!([
+        {"name": "Seats", "models": ["seats/chair.luau", "seats/stool.luau"]},
+        {"name": "Tables", "models": ["tables/desk.luau"]},
+    ]);
+    assert_eq!(listed["categories"], categories);
+    assert_eq!(listed["files"], json!(["lamps/brass.glb", "seats/old.fbx"]));
+    assert_eq!(listed["exports"], json!([]));
+
+    // They are moved as the files are, which still have a category.
+    let moved = ["categories", "move", "seats/stool.luau", "seats/old.fbx"];
+    assert_eq!(
+        said(folder.path(), &[&moved[..], &["--to", "Tables"]].concat()),
+        "now in Tables: 1 model, 1 file\nwritten: kassets.toml\n"
+    );
+}
+
+#[test]
+fn a_script_that_only_serves_others_is_no_model() {
+    let folder = folder(&["seats/chair.glb"]);
+    fs::write(folder.path().join("seats/chair_sizes.luau"), "return 2").unwrap();
+    // It puts no file apart either.
+    let listed = document(&run(folder.path(), &["categories", "--json"]));
+    let seats = json!([{"name": "Seats", "models": ["seats/chair.glb"]}]);
+    assert_eq!(listed["categories"], seats);
+    assert_eq!(listed["files"], json!([]));
+    let found = document(&run(folder.path(), &["search", "chair", "--json"]));
+    assert_eq!(found["models"], json!(["seats/chair.glb"]));
+    assert_eq!(found["files"], json!([]));
+
+    fs::write(folder.path().join("seats/stool.luau"), ENDLESS).unwrap();
+    let list = said(folder.path(), &["categories"]);
+    assert_eq!(list, "1  Seats\nbeside the models: 1 file\n");
 }
 
 #[test]
@@ -114,6 +167,8 @@ fn a_change_is_a_document_under_json() {
         "file": "set/kassets.toml",
         "changed": ["chairs/1.glb"],
         "categories": [{"name": "Lamps", "models": ["chairs/1.glb", "lamps/2.glb"]}],
+        "files": [],
+        "exports": [],
         "complete": true,
     });
     assert_eq!(document(&run(folder.path(), &args)), expected);

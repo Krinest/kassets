@@ -67,6 +67,30 @@ fn every_word_is_found_in_the_name_or_the_folders() {
         "error": null,
         "models": ["OfficeChair_02.fbx", "props/office/chair.glb"],
         "files": [],
+        "exports": [],
+        "complete": true,
+    });
+    assert_eq!(document(&output), expected);
+}
+
+#[test]
+fn the_search_finds_a_script() {
+    let folder = TempDir::new().unwrap();
+    fs::create_dir(folder.path().join("seats")).unwrap();
+    // It would never end, were it run.
+    let script = "while true do end\nreturn ka.model({})";
+    fs::write(folder.path().join("seats/chair.luau"), script).unwrap();
+    let output = run(folder.path(), &["search", "chair"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(text(&output.stdout), "seats/chair.luau\n");
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+    let output = run(folder.path(), &["search", "seats", "--json"]);
+    let expected = json!({
+        "version": 1,
+        "error": null,
+        "models": ["seats/chair.luau"],
+        "files": [],
+        "exports": [],
         "complete": true,
     });
     assert_eq!(document(&output), expected);

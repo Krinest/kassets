@@ -4,10 +4,10 @@
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
-use kassets_core::scripts::is_script;
 use kassets_core::search::{Index, Query};
 use serde::Serialize;
 
+use crate::apart::{Apart, Exported, Kind};
 use crate::output::{self, Code, Failure, shown};
 use crate::validate::{listable, unseen};
 
@@ -17,6 +17,8 @@ struct Search {
     models: Vec<String>,
     /// The files that are found beside the scripts, in the same way. None in a folder without a script.
     files: Vec<String>,
+    /// The files that are found and that a script made.
+    exports: Vec<Exported>,
     /// Whether every folder was looked into.
     complete: bool,
 }
@@ -29,9 +31,24 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
     let listed = folder.models_and_scripts();
     let below = |file: &PathBuf| file.strip_prefix(folder.root()).map(Path::to_owned);
     let index = Index::new(listed.files.iter().filter_map(|file| below(file).ok()));
-    let has_script = listed.files.iter().any(|file| is_script(file));
-    let found = index.search(&query).into_iter();
-    let (models, files): (Vec<_>, Vec<_>) = found.partition(|file| !has_script || is_script(file));
+    let apart = Apart::of(&folder, &listed.files);
+    let (mut models, mut files, mut exports) = (Vec::new(), Vec::new(), Vec::new());
+    for file in index.search(&query) {
+        let whole = folder.root().join(file);
+        match apart.kind(&whole) {
+            Kind::Model => models.push(file),
+            Kind::File => files.push(file),
+            Kind::Export => {
+                let script = apart
+                    .script_of(&whole)
+                    .and_then(|it| below(&it.to_owned()).ok());
+                exports.push(Exported {
+                    file: file.to_string_lossy().into(),
+                    script: script.unwrap_or_default().to_string_lossy().into(),
+                });
+            }
+        }
+    }
     let unseen = unseen(&folder, &listed);
     for what in &unseen {
         output::message_line("warning", None, None, what);
@@ -41,11 +58,17 @@ pub fn run(words: &[String], folder: Option<&Path>, json: bool) -> Result<Code, 
         let search = Search {
             models: models.iter().map(|m| m.to_string_lossy().into()).collect(),
             files: files.iter().map(|m| m.to_string_lossy().into()).collect(),
+            exports,
             complete: unseen.is_empty(),
         };
         return Ok(output::print_document(&search, Code::Done));
     }
-    if models.is_empty() && files.is_empty() {
+    // Not with the paths, which are of what is worked on.
+    for Exported { file, script } in &exports {
+        let what = format!("an export of {script}");
+        output::message_line("note", Some(file), None, &what);
+    }
+    if models.is_empty() && files.is_empty() && exports.is_empty() {
         output::message_line("note", None, None, "no model is found");
         return Ok(Code::Done);
     }

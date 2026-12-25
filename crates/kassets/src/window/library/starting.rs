@@ -55,7 +55,7 @@ pub struct Starting {
     /// A script is being written.
     is_busy: bool,
     /// The one that was started, until it is in sight in the list.
-    fresh: Option<PathBuf>,
+    pub(super) fresh: Option<PathBuf>,
 }
 
 /// What a name comes to.
