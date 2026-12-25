@@ -1035,6 +1035,8 @@ impl ModelView {
             .items_center()
             .h(px(HEAD))
             .px(px(9.0))
+            // The field of a name takes the colour of what is around it.
+            .text_color(palette(cx).text)
             .child(self.asked_look(row, cx))
     }
 
