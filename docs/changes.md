@@ -130,6 +130,10 @@ tint = "#3f6a8c"
   corner is darker.
 - Under a texture, the picture is the one of that texture, and so is its average.
 
+A tint also takes the place of the [colours of the corners](design.md#the-description-of-a-model). So does the
+colour of a texture. Their opacity stays, as that of the material does. A layer covers them as it covers the
+rest.
+
 Glass takes the colour of its tint, and stays glass whatever its metal is set to. The opacity, the holes
 and what a material emits are not changed by these settings.
 
@@ -310,7 +314,8 @@ so only the names and the materials are looked at. The likeliest is first:
 
 A material is looked for in the same way, by its name, then as the only one left. More than four parts
 that nothing tells from each other are none, and often nothing is like it: nothing is then said. When
-two parts that are gone may be the same one, it is said too.
+two parts that are gone may be the same one, it is said too. The window [proposes
+one](window.md#a-part-that-is-gone) only when no other is there for as good a reason.
 
 **A part that is given** has another name in the changes, and nothing else is different:
 
@@ -334,8 +339,9 @@ two parts that are gone may be the same one, it is said too.
   changed is one line of a Git diff. What is wrong there is said, and stays.
 - A value that is wrong in a change is said and left out, alone. So is what a second change says again of the same
   place.
-- `version` is raised when something known changes its meaning, and only then. A text of a later
-  version is not read, so that it is not written over. Without a version, it is the first one.
+- `version` is raised when something known changes its meaning, [and only then](design.md#older-and-later-versions).
+  A text of a later version is not read, so that it is not written over: it is said, with its file and
+  `ka update`. Without a version, it is the first one.
 - More than 8 MiB is refused, when it is read and when it is written.
 
 ## Where a trial is kept

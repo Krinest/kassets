@@ -45,7 +45,8 @@ How rule 6 is kept: the `Loader` of `kassets-render` reads and prepares with a f
 threads. What is no longer wanted is given up as soon as it can be, and when all the threads are
 held only the last model asked for waits. The last models seen are kept within a limit in bytes, by
 their real path, date and size, by those of the files they use, by what the project says of their
-size, and by the opened folder. Whoever draws never frees a model: that takes time too.
+size, and by the opened folder. Whoever draws never frees a model: that takes time too. The pixels of
+their textures are let go once the card has them: see [`window.md`](window.md#the-memory).
 
 The card is shared with the window, which waits behind whatever is asked of it. So an `Uploader` of
 `kassets-render` sends a model from another thread, 8 MB at a time, waits for the card between two
@@ -135,8 +136,35 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | The texts of the scripts that are not saved | A file for each script, in the user's state folder (XDG): [`kassets/texts/`](scripts.md#a-text-that-is-not-saved) |
 | The pictures of a look that was copied from inside a model | A folder for each texture, in the user's state folder (XDG): [`kassets/pictures/`](looks.md#the-pictures-that-are-inside-a-model) |
 | Index and thumbnails | The user's cache folder (XDG): can be deleted at any time |
+| The [entry in the menu](cli.md#the-entry-in-the-menu), and its icon | The user's data folder (XDG): `applications/kassets.desktop`, `icons/hicolor/scalable/apps/kassets.svg` |
+
+[`ka remove`](cli.md#remove) takes away what is out of the projects, by the names that Kassets gives: a new
+kind of file there is told to it too (`crates/kassets/src/remove.rs`).
 
 Opening a folder writes nothing in it. The first file appears when something is kept.
+
+A file is written beside, then put in its place: when the disk is full, or the program is killed, the one
+that was there is whole. What the window keeps by itself is on the disk less than a second after the last
+gesture. What the disk refuses of it waits in the memory, and is [tried again](window.md#what-is-tried-is-not-lost).
+Nothing is ever made in the place of a project that is away.
+
+### Older and later versions
+
+**What a version wrote is read by all that follow.** `crates/kassets-core/tests/projects/` holds a small project
+and the state of a user for each version that was published and counts, made by `tools/old-project.sh <version>`.
+The tests read them all.
+
+A variant, a look, a view, a reference, the record of an export, a trial, a text that is not saved and the list
+of the trusted projects have a `version`, all of them `1` until now.
+
+- **It is raised when something known changes its meaning, and only then.** What is added has a name of its own: a
+  Kassets that does not know it keeps it, so that going back a version loses nothing.
+- **A file of a later version is said, with its name and `ka update`, and is left**: nothing of it is used, as what
+  it says may mean something else, and neither a command nor the window writes over it, moves it or removes it. The
+  other files are read.
+
+`kassets.toml`, `settings.toml`, `state.toml` and the files of `folders/` have no version: what comes there is always
+a new name. In these three last ones, a value that is not understood is as if it was not there.
 
 ## The description of a model
 
@@ -151,6 +179,11 @@ know nothing else of a file.
 - What goes over a [limit of the project](kassets-toml.md#limits) is a finding too, and the only one that is
   an error: the model is shown all the same.
 - A finding about a part or a material also names it as the model does, whatever the words of the file.
+- The colours written on the corners of a mesh multiply the colour of the material, and their last number its
+  opacity, where the material looks at it. Between two corners they are mixed. They are linear. A surface that
+  has some and no material is under a white one, as glTF says. A mesh has one set of them: the others are said.
+  In an FBX they are taken as sRGB, and written so: it does not say what they are, and Blender writes and reads
+  them so unless it is told otherwise.
 - A picture that a model does not name rightly is looked for by its name, never guessed:
   [`textures.md`](textures.md).
 

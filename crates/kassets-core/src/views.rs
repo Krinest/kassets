@@ -26,6 +26,11 @@ const HEIGHT: &str = "height";
 const DISTANCE: &str = "distance";
 const FIELD_OF_VIEW: &str = "fov";
 const DIRECTION: &str = "direction";
+/// The light, when it is not the usual one. What it says that is not known is the usual one too: a
+/// light is no reason to lose the view.
+const LIGHT: &str = "light";
+const INSIDE: &str = "inside";
+const USUAL: &str = "usual";
 
 /// What the command line calls a view without any being kept. They win, so no view is given one.
 pub const TAKEN: [&str; 7] = [
@@ -61,6 +66,8 @@ pub struct View {
     pub eyes: EyeLevel,
     /// Where the eyes are around the model, in degrees: 0 in front of it, 90 on the side of its +X.
     pub direction: f32,
+    /// It is drawn in the light of the inside.
+    pub is_inside: bool,
     bytes: Vec<u8>,
 }
 
@@ -158,14 +165,22 @@ impl Views {
 
     /// Keeps a view under a name, in a new file. Another one may have the same name: whoever asks
     /// for it says so.
-    pub fn keep(&self, name: &str, eyes: EyeLevel, direction: f32) -> Result<View, ViewError> {
+    pub fn keep(
+        &self,
+        name: &str,
+        eyes: EyeLevel,
+        direction: f32,
+        is_inside: bool,
+    ) -> Result<View, ViewError> {
         let name = free_name(name)?;
         check(&eyes, direction).map_err(ViewError::Number)?;
         let mut text = format!("{VERSION_KEY} = {VERSION}\n");
         let numbers = numbers(&eyes, direction).map(|(key, value)| (key, written(value)));
+        let light = is_inside.then(|| (LIGHT, INSIDE.into()));
         for (key, value) in [(NAME, text::on_one_line(&name))]
             .into_iter()
             .chain(numbers)
+            .chain(light)
         {
             text.push_str(&format!("{key} = {}\n", value.to_string().trim()));
         }
@@ -176,12 +191,13 @@ impl Views {
         Ok(view)
     }
 
-    /// Keeps other numbers in a view. Only those that change are written.
+    /// Keeps other numbers, or another light, in a view. Only what changes is written.
     pub fn keep_over(
         &self,
         view: &View,
         eyes: EyeLevel,
         direction: f32,
+        is_inside: bool,
     ) -> Result<View, ViewError> {
         check(&eyes, direction).map_err(ViewError::Number)?;
         // As the file says them, whatever was done to the view since.
@@ -189,9 +205,17 @@ impl Views {
         let before = numbers(&read.eyes, read.direction);
         let after = numbers(&eyes, direction).into_iter().zip(before);
         let changed = after.filter(|(after, before)| after != before);
-        let changed: Vec<_> = changed
+        let mut changed: Vec<_> = changed
             .map(|((key, value), _)| (key, written(value)))
             .collect();
+        if is_inside != read.is_inside {
+            if changed.is_empty() {
+                // The line of the light may not be there: it goes before one that is.
+                changed.push((HEIGHT, as_written(utf8(&view.bytes)?, HEIGHT)?));
+            }
+            let light = if is_inside { INSIDE } else { USUAL };
+            changed.push((LIGHT, light.into()));
+        }
         self.write(view, &changed)
     }
 
@@ -303,18 +327,27 @@ fn understood(file: &str, bytes: Vec<u8>) -> Result<View, TextError> {
     if bytes.len() as u64 >= HEAD {
         return Err(TextError::TooLarge);
     }
-    let (name, eyes, direction) = read(utf8(&bytes)?)?;
+    let (name, eyes, direction, is_inside) = read(utf8(&bytes)?)?;
     Ok(View {
         file: file.to_owned(),
         name,
         eyes,
         direction,
+        is_inside,
         bytes,
     })
 }
 
-/// The name, the eyes and the direction that a text says.
-fn read(text: &str) -> Result<(String, EyeLevel, f32), TextError> {
+/// The value of a key that is there, with the digits it has.
+fn as_written(text: &str, key: &str) -> Result<Value, TextError> {
+    let document = text::parsed(text)?;
+    let place = document.get(key).and_then(Item::span);
+    let value = place.and_then(|place| text.get(place)?.parse().ok());
+    value.ok_or_else(|| text::wrong_at(text, None, &format!("`{key}` is not there")))
+}
+
+/// The name, the eyes, the direction that a text says, and whether it is in the light of the inside.
+fn read(text: &str) -> Result<(String, EyeLevel, f32, bool), TextError> {
     let document = text::parsed(text)?;
     text::check_version(document.get(VERSION_KEY), VERSION)?;
     let name = said(text, &document, NAME, |item| {
@@ -332,7 +365,8 @@ fn read(text: &str) -> Result<(String, EyeLevel, f32), TextError> {
         distance: of_key(DISTANCE)?,
         field_of_view: of_key(FIELD_OF_VIEW)?,
     };
-    Ok((name, eyes, of_key(DIRECTION)?))
+    let is_inside = document.get(LIGHT).and_then(Item::as_str) == Some(INSIDE);
+    Ok((name, eyes, of_key(DIRECTION)?, is_inside))
 }
 
 /// With a point or without.

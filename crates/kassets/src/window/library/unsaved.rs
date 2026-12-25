@@ -375,7 +375,7 @@ impl Library {
         self.give_drafts(changed);
     }
 
-    fn write_texts(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn write_texts(&mut self, cx: &mut Context<Self>) {
         let Some(texts) = self.back.texts() else {
             return;
         };
@@ -387,21 +387,23 @@ impl Library {
         .detach();
     }
 
-    /// Once: what waits is tried again at the next change.
+    /// Once: what waits is [tried again](Self::try_later).
     fn texts_written(&mut self, refused: &[(PathBuf, String)], cx: &mut Context<Self>) {
         let Some((script, why)) = refused.first() else {
             if mem::take(&mut self.kept.is_text_refused) {
                 toast::withdraw(NOT_WRITTEN, cx);
+                self.is_taken();
             }
             return;
         };
+        self.try_later(cx);
         if mem::replace(&mut self.kept.is_text_refused, true) {
             return;
         }
         say(script, why);
         let name = name_of(script);
         let title = format!("What is typed in {name} would not be there after a crash");
-        let detail = format!("{} The next change tries again.", sentence(why));
+        let detail = format!("{} It is tried again by itself.", sentence(why));
         let failure = Toast::failure(title).detail(detail);
         toast(failure.keyed(NOT_WRITTEN), cx);
     }

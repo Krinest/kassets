@@ -41,11 +41,18 @@ pub struct Memory {
 }
 
 /// The sides of the box around the model, in metres, to the micrometre.
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct Size {
     pub width: f64,
     pub depth: f64,
     pub height: f64,
+}
+
+impl Size {
+    /// The longest side.
+    pub fn longest(&self) -> f64 {
+        self.width.max(self.depth).max(self.height)
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]

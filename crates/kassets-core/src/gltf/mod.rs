@@ -21,7 +21,7 @@ use crate::lfs;
 use crate::memory::Memory;
 use crate::model::{
     Channel, DEEPEST, FARTHEST, Found, Map, Material, Mesh, Model, Part, Ranks, RawPart, Surface,
-    Texture, TextureSource, Transparency, Wrap, too_deep, tree,
+    Texture, TextureSource, Transparency, Wrap, mend_colours, too_deep, tree,
 };
 use crate::report::{
     About, FindingKind, Findings, Naming, Problem, ReadErrorKind, quoted, shortened,
@@ -30,11 +30,12 @@ use crate::textures::{Bare, Draft, Lost, file_name};
 use crate::{Limits, Sources};
 
 /// The extensions that are read.
-const READ: [&str; 5] = [
+const READ: [&str; 6] = [
     "EXT_texture_webp",
     "KHR_materials_emissive_strength",
     "KHR_materials_transmission",
     "KHR_mesh_quantization",
+    "KHR_node_visibility",
     "KHR_texture_transform",
 ];
 
@@ -48,6 +49,9 @@ const LEFT_OUT: [&str; 4] = [
 
 /// The other extensions of the materials change the look, never the shape: the rest is shown.
 const LOOK: &str = "KHR_materials_";
+
+/// The lights of the file are not read either: Kassets has its own.
+const LIGHTS: &str = "KHR_lights_punctual";
 
 /// The JSON values a file may hold. A few bytes of JSON can take a hundred times more in memory.
 const MOST_VALUES: usize = 2_000_000;
@@ -86,18 +90,20 @@ pub(crate) fn read(
         lost: Vec::new(),
         part_of_node: HashMap::new(),
         part_of_mesh: HashMap::new(),
+        hides_a_mesh: false,
     };
     let textures = reader.textures(folder, from)?;
     let (materials, bare) = reader.materials()?;
     let (parts, meshes) = reader.parts()?;
     reader.report_what_is_not_read();
+    let hides_all = meshes.is_empty() && reader.hides_a_mesh;
     Ok(Draft {
         model: Model {
             parts,
             meshes,
             materials,
             textures,
-            animated: !root.animations.is_empty(),
+            animated: !root.animations.is_empty() && !hides_all,
             zones: None,
         },
         findings: reader.findings,
@@ -208,7 +214,7 @@ fn values(text: &[u8]) -> usize {
 fn check_extensions(root: &Root, findings: &mut Findings) -> Result<(), Problem> {
     for (index, name) in root.extensions_required.iter().enumerate() {
         let known = READ.contains(&name.as_str()) || LEFT_OUT.contains(&name.as_str());
-        if !known && !name.starts_with(LOOK) {
+        if !known && name != LIGHTS && !name.starts_with(LOOK) {
             let place = format!("extensionsRequired[{index}]");
             let what = format!("the model needs {}, which is not read", quoted(name));
             return Err(Problem::new(ReadErrorKind::NotRead, place, what));
@@ -221,6 +227,15 @@ fn check_extensions(root: &Root, findings: &mut Findings) -> Result<(), Problem>
             let what = format!("{} is not read", quoted(name));
             findings.add(FindingKind::NotRead, place, what);
         }
+    }
+    // A file that needs them has to say it uses them too, and may not.
+    let needed = root.extensions_required.iter().position(|n| n == LIGHTS);
+    if let Some(index) = needed
+        && !root.extensions_used.iter().any(|n| n == LIGHTS)
+    {
+        let place = format!("extensionsRequired[{index}]");
+        let what = format!("{} is not read", quoted(LIGHTS));
+        findings.add(FindingKind::NotRead, place, what);
     }
     Ok(())
 }
@@ -293,6 +308,8 @@ struct Reader<'a> {
     /// The part each node became, and the first one that shows each mesh.
     part_of_node: HashMap<usize, usize>,
     part_of_mesh: HashMap<usize, usize>,
+    /// Whether a node that is not visible has a mesh.
+    hides_a_mesh: bool,
 }
 
 impl Reader<'_> {
@@ -516,7 +533,7 @@ impl Reader<'_> {
     fn parts(&mut self) -> Result<(Vec<Part>, Vec<Mesh>), Problem> {
         let root = self.root;
         let nodes = &root.nodes;
-        let mut raw = Vec::new();
+        let mut raw: Vec<RawPart> = Vec::new();
         // The node each part comes from, for the errors.
         let mut origin = Vec::new();
         let mut meshes = Vec::new();
@@ -539,7 +556,17 @@ impl Reader<'_> {
             if depth > DEEPEST {
                 return Err(Problem::new(ReadErrorKind::TooLarge, place, too_deep()));
             }
-            if node.skin.is_some() {
+            let is_visible = node.is_visible().unwrap_or_else(|| {
+                let what = "whether a node is visible is not true or false: it is taken as visible";
+                self.findings.add(FindingKind::Damaged, &place, what);
+                true
+            });
+            let hidden = !is_visible || parent.is_some_and(|parent| raw[parent].hidden);
+            if hidden {
+                let what = "a node that is not visible is left out";
+                self.findings.add(FindingKind::NotRead, &place, what);
+            }
+            if node.skin.is_some() && !hidden {
                 let what = "the skeleton is not read: the mesh is shown as it was modelled";
                 self.findings.add(FindingKind::NotRead, &place, what);
             }
@@ -549,17 +576,22 @@ impl Reader<'_> {
                         let what = format!("it uses meshes[{mesh}], which does not exist");
                         return Err(Problem::damaged(place, what));
                     };
-                    let known: usize = match known {
-                        Some(known) => known,
-                        None => {
-                            meshes.push(self.mesh(mesh)?);
-                            meshes.len() - 1
-                        }
-                    };
-                    mesh_index[mesh] = Some(known);
-                    triangles += meshes[known].triangle_count() as u64;
-                    self.check_triangles(triangles, &place)?;
-                    Some(known)
+                    if hidden {
+                        self.hides_a_mesh = true;
+                        Some(mesh)
+                    } else {
+                        let known: usize = match known {
+                            Some(known) => known,
+                            None => {
+                                meshes.push(self.mesh(mesh)?);
+                                meshes.len() - 1
+                            }
+                        };
+                        mesh_index[mesh] = Some(known);
+                        triangles += meshes[known].triangle_count() as u64;
+                        self.check_triangles(triangles, &place)?;
+                        Some(known)
+                    }
                 }
                 None => None,
             };
@@ -569,6 +601,7 @@ impl Reader<'_> {
                 parent,
                 local: local(node).map_err(|what| Problem::damaged(&place, what))?,
                 mesh,
+                hidden,
             });
             origin.push(index);
             let children = node.children.iter().rev();
@@ -763,10 +796,18 @@ impl Reader<'_> {
             }
             surface.uv_sets.push(set);
         }
+        if let Some(index) = attribute("COLOR_0") {
+            let at = format!("{place}.attributes.COLOR_0");
+            surface.colours = self.colours(index, &at)?;
+            same_length(&surface.colours, &surface, &at)?;
+            for what in mend_colours(&mut surface.colours).into_iter().flatten() {
+                self.findings.add(FindingKind::Damaged, at.as_str(), what);
+            }
+        }
         self.directions(primitive, &mut surface, place)?;
 
-        if attribute("COLOR_0").is_some() {
-            let what = "the colours of the vertices are not read";
+        if attribute("COLOR_1").is_some() {
+            let what = "only the first colours of the corners are read";
             self.findings.add(FindingKind::NotRead, place, what);
         }
         if !primitive.targets.is_empty() {
@@ -774,6 +815,19 @@ impl Reader<'_> {
             self.findings.add(FindingKind::NotRead, place, what);
         }
         Ok(Some(surface))
+    }
+
+    /// The colours of the corners, with an opacity of 1 where the file gives none.
+    fn colours(&mut self, index: usize, place: &str) -> Result<Vec<Vec4>, Fail> {
+        let accessor = self.root.accessors.get(index);
+        if accessor.is_some_and(|accessor| accessor.kind == "VEC4") {
+            return Ok(vectors(self.data.floats::<4>(index, "VEC4", place)?));
+        }
+        let colours = self.data.floats::<3>(index, "VEC3", place)?;
+        let count = colours.len();
+        self.data.memory.take(place, count, size_of::<Vec4>())?;
+        let colours = colours.into_iter();
+        Ok(colours.map(|it| Vec3::from(it).extend(1.0)).collect())
     }
 
     /// The normals and the tangents.
@@ -785,7 +839,10 @@ impl Reader<'_> {
     ) -> Result<(), Fail> {
         let Some(&index) = primitive.attributes.get("NORMAL") else {
             // Each corner gets its own vertex.
-            let vertex = size_of::<Vec3>() * 2 + size_of::<Vec2>() * surface.uv_sets.len();
+            let mut vertex = size_of::<Vec3>() * 2 + size_of::<Vec2>() * surface.uv_sets.len();
+            if !surface.colours.is_empty() {
+                vertex += size_of::<Vec4>();
+            }
             let corners = surface.triangles.len() * 3;
             self.data.memory.take(place, corners, vertex)?;
             surface.compute_normals();

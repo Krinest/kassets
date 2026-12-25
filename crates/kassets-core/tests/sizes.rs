@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use kassets_core::changes::{Changes, Length, Places, Said, Settings, Target};
 use kassets_core::facts::{Facts, Size};
 use kassets_core::glam::Vec3;
-use kassets_core::project::{self, Done, FILE, ProjectError};
+use kassets_core::project::{self, Done, FILE, ProjectError, Resized};
 use kassets_core::sizes::Correction;
 use kassets_core::trials::Trials;
 use kassets_core::variants::{VARIANTS, Variants};
@@ -313,4 +313,51 @@ fn a_variant_and_a_trial_hold_on_a_corrected_model() {
         project.correct("garden", &[("garden/", None)]),
         Done::Removed
     );
+}
+
+/// What the window does: one model at a time, with what takes it back.
+#[test]
+fn a_model_is_resized_and_that_is_taken_back() {
+    let project = Project::new();
+    let (folder, chair) = (project.folder(""), project.path(CHAIR));
+    let resize = |factor| project::resize(&folder, &chair, factor).unwrap();
+    let back = |kept: &Resized| project::take_size_back(&folder, kept).unwrap().2;
+    let own = |after| after == project::sizes(&folder).unwrap().get(CHAIR);
+
+    let (first, sizes, done) = resize(Some(2.54));
+    assert_eq!(
+        (first.before, first.after, done),
+        (None, Some(2.54), Done::Written)
+    );
+    assert_eq!(first.place, CHAIR);
+    assert!(sizes.of(&chair).unwrap().is_own());
+    // The size its file says needs no line.
+    let (second, _, done) = resize(Some(1.0));
+    assert_eq!(
+        (second.before, second.after, done),
+        (Some(2.54), None, Done::Removed)
+    );
+    assert_eq!(back(&second), Done::Written);
+    assert!(own(Some(2.54)));
+    assert_eq!(back(&first), Done::Removed);
+
+    // Under a folder that is corrected, it does.
+    project.write("[scale]\n\"garden/\" = 200\n");
+    let (own_line, sizes, _) = resize(Some(1.0));
+    assert_eq!(own_line.after, Some(1.0));
+    assert_eq!(sizes.of(&chair).unwrap().factor, 1.0);
+    let (_, sizes, _) = resize(None);
+    let folders = sizes.of(&chair).unwrap();
+    assert!(folders.factor == 200.0 && !folders.is_own());
+    assert_eq!(resize(Some(200.0)).2, Done::Unchanged);
+
+    // What something else has written since stays, and so does a file that is not understood.
+    let (kept, _, _) = resize(Some(3.0));
+    project.correct("", &[(CHAIR, Some(4.0))]);
+    assert_eq!(back(&kept), Done::Unchanged);
+    assert!(own(Some(4.0)));
+    let wrong = "[scale]\n\"garden/\" = \"large\"\n";
+    project.write(wrong);
+    assert!(project::resize(&folder, &chair, Some(2.0)).is_err());
+    assert_eq!(project.text(), wrong);
 }

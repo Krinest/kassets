@@ -15,6 +15,7 @@ use std::ops::Range;
 
 use glam::{DMat3, DMat4, DVec3, Mat4, Vec3};
 
+use crate::model::{Model, Surface};
 use fit::Known;
 use skin::{Measure, Skin};
 
@@ -51,6 +52,32 @@ pub trait Shape {
     fn triangles(&self) -> &[[u32; 3]];
     fn place(&self, vertex: u32) -> Vec3;
     fn normal(&self, vertex: u32) -> Vec3;
+    /// Its colour and its opacity. White when it has none.
+    fn colour(&self, vertex: u32) -> [u8; 4];
+}
+
+impl Shape for &Surface {
+    fn triangles(&self) -> &[[u32; 3]] {
+        &self.triangles
+    }
+
+    fn place(&self, vertex: u32) -> Vec3 {
+        self.positions[vertex as usize]
+    }
+
+    fn normal(&self, vertex: u32) -> Vec3 {
+        self.normals[vertex as usize]
+    }
+
+    fn colour(&self, vertex: u32) -> [u8; 4] {
+        let colour = self.colours.get(vertex as usize);
+        colour.map_or([255; 4], |colour| {
+            let steps = colour
+                .to_array()
+                .map(|value| (value * 65535.0).round() as u16);
+            steps.map(|value| (value >> 8) as u8)
+        })
+    }
 }
 
 /// An object of a model.
@@ -73,6 +100,8 @@ pub struct Same {
     groups: Vec<Vec<Twin>>,
     /// The group of each part that has one.
     group_of: HashMap<usize, usize>,
+    /// Whether a limit left something out.
+    is_cut: bool,
 }
 
 /// One of several objects that are the same.
@@ -102,7 +131,35 @@ impl Same {
         Self {
             group_of: group_of.collect(),
             groups,
+            is_cut: objects.steps.has_missed.get(),
         }
+    }
+
+    /// The same for a model as it is read, by whoever does not draw it.
+    pub fn of_model(model: &Model) -> Self {
+        let mut shapes: Vec<&Surface> = Vec::new();
+        let meshes = model.meshes.iter().map(|mesh| {
+            let surfaces = mesh.surfaces.iter();
+            let surfaces = surfaces.filter(|surface| !surface.triangles.is_empty());
+            let shows = surfaces.map(|surface| {
+                shapes.push(surface);
+                (shapes.len() - 1, surface.material)
+            });
+            shows.collect()
+        });
+        let meshes: Vec<Vec<(usize, Option<usize>)>> = meshes.collect();
+        let objects = model.parts.iter().map(|part| Object {
+            parent: part.parent,
+            world: part.world,
+            shows: part.mesh.map_or(Vec::new(), |mesh| meshes[mesh].clone()),
+        });
+        Self::of(&objects.collect::<Vec<_>>(), &shapes)
+    }
+
+    /// Whether all that could be the same was compared. When a limit was reached, an object may be
+    /// missing from the groups, or be said mirrored when it is its own mirror.
+    pub fn is_complete(&self) -> bool {
+        !self.is_cut
     }
 
     /// Those of each group in the order of the model, two at least. `mirrored` is said from the
@@ -175,6 +232,8 @@ struct Steps {
     all: Cell<u64>,
     /// For the comparison under way.
     one: Cell<u64>,
+    /// Whether something was not compared, for want of steps or by another limit.
+    has_missed: Cell<bool>,
 }
 
 impl Steps {
@@ -188,6 +247,9 @@ impl Steps {
         self.all.set(self.all.get().saturating_sub(steps));
         let left = self.one.get().checked_sub(steps);
         self.one.set(left.unwrap_or(0));
+        if left.is_none() {
+            self.has_missed.set(true);
+        }
         left.map(|_| ())
     }
 }
@@ -283,6 +345,7 @@ impl<'a, S: Shape> Objects<'a, S> {
             steps: Steps {
                 all: Cell::new(ALL_STEPS + STEPS_BY_TRIANGLE * counted),
                 one: Cell::new(0),
+                has_missed: Cell::new(false),
             },
         }
     }
@@ -432,6 +495,8 @@ impl<'a, S: Shape> Objects<'a, S> {
         measured.sort_by(|a, b| a.0.spread.total_cmp(&b.0.spread));
 
         let mut near: Vec<Candidate> = Vec::new();
+        // How far the last one that left for want of room went.
+        let mut left_out: Option<f64> = None;
         for (measure, class) in measured {
             let too_small =
                 |known: &Candidate| known.measure.spread < measure.spread * (1.0 - ALIKE);
@@ -460,8 +525,13 @@ impl<'a, S: Shape> Objects<'a, S> {
             match found {
                 Some((index, mirrored)) => near[index].class.take(class, mirrored),
                 None => {
+                    if left_out.is_some_and(|spread| spread >= measure.spread * (1.0 - ALIKE)) {
+                        self.steps.has_missed.set(true);
+                    }
                     if near.len() == MOST_NEAR {
-                        done.push(near.remove(0).class);
+                        let oldest = near.remove(0);
+                        left_out = Some(oldest.measure.spread);
+                        done.push(oldest.class);
                     }
                     near.push(Candidate {
                         measure,
@@ -506,6 +576,7 @@ impl<'a, S: Shape> Objects<'a, S> {
         self.steps.begin(self.shown[part]);
         self.steps.take(self.shown[part])?;
         if self.shown[part] > MOST_TRIANGLES {
+            self.steps.has_missed.set(true);
             return None;
         }
         let meshes = self.held(part).iter().filter_map(|&held| {

@@ -12,6 +12,7 @@ and under which licence. `tools/private-check.sh` refuses one that is not listed
 | `docs/mockups/0.4/size.html`, the fonts inside it | A subset of Geist and Geist Mono, (c) 2024 The Geist Project Authors | SIL Open Font License 1.1 |
 | `docs/mockups/scripts/index.html`, the fonts inside it | A subset of Geist and Geist Mono, (c) 2024 The Geist Project Authors | SIL Open Font License 1.1 |
 | `docs/mockups/0.6/index.html`, the fonts inside it | A subset of Geist and Geist Mono, (c) 2024 The Geist Project Authors | SIL Open Font License 1.1 |
+| `assets/icon/kassets.svg` | Kassets, drawn by hand in this file | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/chair.fbx` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/chair.glb` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/chair_simple.fbx` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
@@ -33,6 +34,12 @@ and under which licence. `tools/private-check.sh` refuses one that is not listed
 | `assets/demo/textures/plastic_normal.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `assets/demo/textures/plastic_roughness.png` | Kassets, by `assets/demo/build.py` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `crates/kassets-core/tests/files/blender.fbx` | Kassets, by `crates/kassets-core/tests/files/blender.py` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `crates/kassets-core/tests/projects/0.4.0-beta.34/project/furniture/chair.fbx` | Kassets, by `assets/demo/build.py`: a copy of `assets/demo/chair_simple.fbx` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `crates/kassets-core/tests/projects/0.4.0-beta.34/project/furniture/stool-low.glb` | Kassets 0.4.0-beta.34, from its own first script, by `tools/old-project.sh` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `crates/kassets-core/tests/projects/0.4.0-beta.34/project/kassets/textures/weave-fa3ca52d0feae3d6/weave.png` | Kassets, by `tools/old-project.sh` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `crates/kassets-core/tests/projects/0.5.0/project/furniture/chair.fbx` | Kassets, by `assets/demo/build.py`: a copy of `assets/demo/chair_simple.fbx` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `crates/kassets-core/tests/projects/0.5.0/project/furniture/stool-low.glb` | Kassets 0.5.0, from its own first script, by `tools/old-project.sh` | CC0 1.0 (`assets/demo/LICENSE`) |
+| `crates/kassets-core/tests/projects/0.5.0/project/kassets/textures/weave-fa3ca52d0feae3d6/weave.png` | Kassets, by `tools/old-project.sh` | CC0 1.0 (`assets/demo/LICENSE`) |
 | `crates/kassets-render/tests/images/kept/chair.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/changed.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |
 | `crates/kassets-render/tests/images/kept/chosen.png` | Kassets, drawn by the image tests (`docs/image-tests.md`) | CC0 1.0 |

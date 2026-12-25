@@ -10,6 +10,9 @@
 //!   seen still comes back at once;
 //! - one frees the models that nobody holds any more: giving back a gigabyte takes time too.
 //!
+//! Of all the models that are kept, only the last one that was given holds decoded pixels, until it is
+//! on a card: see `packed.rs`.
+//!
 //! The lock they share is only held to move small values, never while a disk or a model is worked
 //! on: this is what lets a window ask and look between two images.
 
@@ -18,9 +21,9 @@ use std::collections::VecDeque;
 use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 use std::{fs, io, mem, thread};
 
 use kassets_core::changes::Places;
@@ -28,10 +31,13 @@ use kassets_core::facts::Facts;
 use kassets_core::limits::Measures;
 use kassets_core::project::{self, LeftOut};
 use kassets_core::scripts::is_script;
-use kassets_core::sizes::SaidSize;
+use kassets_core::sizes::{Correction, SaidSize};
 use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_names, same_pictures};
 
 use crate::decoded::Decoded;
+use crate::freed;
+use crate::packed::Packed;
+use crate::pixels::Pixels;
 use crate::script::{Given, How, Who};
 use crate::thumbnails::{Stamp, Version as Files};
 use crate::{Prepared, Scripted, Scripts, Unread, With};
@@ -45,6 +51,9 @@ const READERS: usize = 3;
 
 /// The one of a main thread, where the command line reads the same models.
 const STACK: usize = 8 << 20;
+
+/// How long no model has left for the memory of the last ones to go back to the system.
+const QUIET: Duration = Duration::from_secs(2);
 
 /// Reads models in the background. Dropping it waits for nothing: what is being read is given up.
 pub struct Loader {
@@ -60,6 +69,8 @@ pub struct Ready {
     pub measures: Arc<Measures>,
     /// What can be changed on it.
     pub places: Arc<Places>,
+    /// What gave it its size, when it is not the one its file says.
+    pub correction: Option<Correction>,
     pub script: Scripted,
 }
 
@@ -71,6 +82,7 @@ pub struct Loaded(Arc<Held>);
 struct Held {
     /// None once dropped.
     ready: Option<(Ready, MadeOf)>,
+    /// The bytes of what stays as long as it does: all but the pixels.
     memory: u64,
     freed: Sender<(Ready, MadeOf)>,
 }
@@ -271,7 +283,7 @@ impl Loader {
     ) -> io::Result<Self> {
         let (freed, to_free) = mpsc::channel::<(Ready, MadeOf)>();
         // It ends with the last model, which may outlive the loader.
-        spawn("free models", move || to_free.into_iter().for_each(drop))?;
+        spawn("free models", move || free(&to_free))?;
         // Made first: if a thread cannot be, dropping it ends the others.
         let loader = Self {
             shared: Arc::new(Shared {
@@ -414,6 +426,17 @@ pub(crate) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> io::Res
     thread.spawn(work).map(drop)
 }
 
+/// The thread that frees.
+fn free(to_free: &Receiver<(Ready, MadeOf)>) {
+    while let Ok(gone) = to_free.recv() {
+        drop(gone);
+        while let Ok(gone) = to_free.recv_timeout(QUIET) {
+            drop(gone);
+        }
+        freed::give_back();
+    }
+}
+
 fn read(
     (who, folder, path): (Who, &Folder, &Path),
     (limits, scripts, decoded): (&Limits, &Scripts, &Decoded),
@@ -436,8 +459,9 @@ fn read(
         Err(error) => return Some(Err(error)),
     };
     // A script is written in metres: the size of a file that says it wrong is not its own.
+    let mut correction = None;
     if !is_script(path) {
-        reading = reading.corrected(size.clone()).0;
+        (reading, correction) = reading.corrected(size.clone());
     }
     if !still_wanted() {
         return None;
@@ -455,6 +479,7 @@ fn read(
             facts: Arc::new(facts),
             measures: Arc::new(measures),
             places: Arc::new(Places::of(&reading.model)),
+            correction,
             script,
         }
     }))
@@ -559,8 +584,10 @@ impl Shared {
                     }
                 });
 
-                // Dropped once the lock is let go: it may be the last to hold a long list of files.
+                // Dropped once the lock is let go: one may be the last to hold a long list of files,
+                // and to free pixels takes time.
                 let _before;
+                let _pixels;
                 let mut state = self.lock();
                 let wanted = is_wanted(&state);
                 if result.is_none() && wanted {
@@ -570,10 +597,11 @@ impl Shared {
                 state.running.retain(|(running, _)| *running != number);
                 match &result {
                     Some(Ok(loaded)) => {
-                        state.keep(&key, loaded, wanted, self.memory);
                         if wanted {
                             state.given = Some((key.clone(), Arc::downgrade(&loaded.0)));
                         }
+                        _pixels = state.let_go(loaded);
+                        state.keep(&key, loaded, wanted, self.memory);
                     }
                     // The user may say yes anywhere, and no file of the model tells it.
                     Some(Err((_, Unread::Untrusted(_)))) => {}
@@ -596,7 +624,7 @@ impl Shared {
 
     fn hold(&self, ready: Ready, made_of: MadeOf) -> Loaded {
         Loaded(Arc::new(Held {
-            memory: ready.prepared.memory(),
+            memory: ready.prepared.lasting(),
             ready: Some((ready, made_of)),
             freed: self.freed.clone(),
         }))
@@ -663,6 +691,22 @@ impl State {
         self.given = Some((key.clone(), Arc::downgrade(&loaded.0)));
     }
 
+    /// Lets go of the pixels of the models that were seen, and of the one that was just read, but for
+    /// those of the last one that was given: it is the only one that is on its way to a card. The
+    /// others that have some were left before they were there.
+    fn let_go(&self, read: &Loaded) -> Vec<Arc<Pixels>> {
+        let given = self.given.as_ref().and_then(|(_, given)| given.upgrade());
+        let given = given.map(Loaded);
+        let is_given = |picture: &Arc<Packed>| {
+            let mut given = given.iter().flat_map(|given| &given.prepared.pictures);
+            given.any(|given| Arc::ptr_eq(given, picture))
+        };
+        let seen = self.seen.iter().map(|(_, seen)| seen);
+        let pictures = seen.chain([read]).flat_map(|it| &it.prepared.pictures);
+        let pictures = pictures.filter(|picture| !is_given(picture));
+        pictures.filter_map(|picture| picture.let_go()).collect()
+    }
+
     /// Keeps a model within the memory allowed. One that was read for nothing is kept too, in case
     /// it is asked for again, but goes before all those that were seen.
     fn keep(&mut self, key: &Key, loaded: &Loaded, wanted: bool, memory: u64) {
@@ -680,7 +724,7 @@ impl State {
             let oldest = self.seen.iter().position(|(seen, _)| seen.is_of(key));
             oldest.and_then(|oldest| self.seen.remove(oldest));
         }
-        if key.version.is_none() || loaded.0.memory > memory {
+        if key.version.is_none() || loaded.0.memory() > memory {
             return;
         }
         let entry = (key.clone(), loaded.clone());
@@ -689,12 +733,13 @@ impl State {
         } else {
             self.seen.push_front(entry);
         }
-        let mut held: u64 = self.seen.iter().map(|(_, seen)| seen.0.memory).sum();
+        let mut held: u64 = self.seen.iter().map(|(_, seen)| seen.0.memory()).sum();
         while held > memory {
             let Some((_, oldest)) = self.seen.pop_front() else {
                 break;
             };
-            held -= oldest.0.memory;
+            // Its pixels may have been let go since they were counted.
+            held -= oldest.0.memory();
         }
     }
 }
@@ -781,6 +826,14 @@ impl AsRef<Prepared> for Loaded {
     }
 }
 
+impl Held {
+    /// The bytes it takes now: its pixels leave once a card has them.
+    fn memory(&self) -> u64 {
+        let ready = self.ready.as_ref();
+        self.memory + ready.map_or(0, |(ready, _)| ready.prepared.decoded())
+    }
+}
+
 impl Drop for Held {
     fn drop(&mut self) {
         if let Some(ready) = self.ready.take() {
@@ -791,16 +844,24 @@ impl Drop for Held {
 }
 
 impl Prepared {
-    /// The bytes held by the geometry and the decoded pictures.
+    /// The bytes it holds now.
+    #[cfg(test)]
     fn memory(&self) -> u64 {
+        self.lasting() + self.decoded()
+    }
+
+    /// The bytes held by the geometry and by the files of the pictures, which stay once the pixels are
+    /// let go. A file that is read as two kinds of pixels counts for each.
+    fn lasting(&self) -> u64 {
         fn of<T>(list: &Vec<T>) -> usize {
             list.capacity() * size_of::<T>()
         }
         let shapes = self.shapes.iter();
-        let shapes = shapes.map(|shape| of(&shape.vertices) + of(&shape.triangles));
-        let levels = self.pictures.iter().flat_map(|picture| &picture.levels);
+        let shapes =
+            shapes.map(|shape| of(&shape.vertices) + of(&shape.colours) + of(&shape.triangles));
+        let files = self.pictures.iter().map(|picture| picture.packed());
         let lists = of(&self.shapes) + of(&self.places) + of(&self.pieces) + of(&self.materials);
-        (lists + shapes.sum::<usize>() + levels.map(of).sum::<usize>()) as u64
+        (lists + shapes.sum::<usize>()) as u64 + files.sum::<u64>()
     }
 }
 

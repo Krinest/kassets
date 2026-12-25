@@ -329,7 +329,7 @@ fn what_is_not_known_in_a_record_is_kept() {
     let before = project.files();
     let refused = project.export(&project.plain(), FILE, 3.0);
     assert!(
-        matches!(refused, Err(ExportError::Foreign(_))),
+        matches!(refused, Err(ExportError::Later(_, 2))),
         "{refused:?}"
     );
     assert_eq!(project.files(), before);

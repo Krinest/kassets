@@ -17,7 +17,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use clap::Parser;
 use gpui_design_system::Identity;
@@ -86,6 +87,23 @@ impl Screen {
 
     fn card(&self) -> Card {
         self.card.borrow().clone().expect("a card is there")
+    }
+
+    /// The device ends, as with a driver that starts again. It stays there until another one is
+    /// [plugged](Self::plug_a_card).
+    pub fn lose_the_card(&self) {
+        let lost = self.card();
+        lost.device.destroy();
+        // It is lost once what it was drawing is over.
+        let start = Instant::now();
+        while !lost.lost.load(Ordering::Relaxed) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "the device is not lost"
+            );
+            let _ = lost.device.poll(wgpu::PollType::Poll);
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 
     /// What gives the view its device.
@@ -190,6 +208,7 @@ fn named(prepared: Prepared) -> Model {
         lines: Arc::default(),
         facts: Arc::default(),
         measures: Arc::default(),
+        correction: None,
     }
 }
 
@@ -425,10 +444,7 @@ fn a_lost_device_is_replaced(cx: &mut TestAppContext) {
     let before = screen.picture();
     screen.shown.take();
 
-    let lost = screen.card();
-    lost.device.destroy();
-    let _ = lost.device.poll(wgpu::PollType::Poll);
-    assert!(lost.lost.load(Ordering::Relaxed), "the device is not lost");
+    screen.lose_the_card();
     redraw(&mut cx);
     assert!(screen.shown.borrow().is_none());
 
@@ -599,9 +615,12 @@ fn double_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
 }
 
+/// A camera, and a light with how much of the one of the inside there is.
+type Seen = (Camera, (Light, f32));
+
 /// What a thing done on the picture changes: the side it is seen from, the target, the distance
 /// and the light.
-fn changed(before: (Camera, Light), after: (Camera, Light)) -> [bool; 4] {
+fn changed(before: Seen, after: Seen) -> [bool; 4] {
     let ((before, light), (after, other)) = (before, after);
     [
         (before.yaw, before.pitch) != (after.yaw, after.pitch),
@@ -623,7 +642,8 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
     let pose = |cx: &VisualTestContext| {
         view.read_with(cx, |view, cx| {
             let now = cx.background_executor().now();
-            (view.pose.camera(now), view.pose.light(now))
+            let light = (view.pose.light(now), view.pose.inside(now));
+            (view.pose.camera(now), light)
         })
     };
     // The same start for each, away from every view for all of them to change something.
@@ -702,6 +722,7 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
                         ],
                         "Centre" => &["centre"],
                         "Turn the light" => &["turn-light"],
+                        "Inside" => &["inside"],
                         "Eye level" => &["eye-level"],
                         "Sizes" => &["sizes"],
                         _ => panic!("{name}: which button?"),
@@ -883,6 +904,31 @@ fn the_light_of_a_large_model_ends_as_the_one_of_the_command_line(cx: &mut TestA
     request.light.yaw += 30.0;
     let picture = renderer.picture(&scene, &request).unwrap();
     assert_eq!(difference(&picture, &screen.picture()), 0.0);
+}
+
+#[gpui_kit::test]
+fn the_window_and_the_command_light_the_inside_the_same(cx: &mut TestAppContext) {
+    let (screen, _view, mut cx) = open(cx);
+    // It is the same wherever the main light comes from.
+    cx.simulate_keystrokes("l");
+    settle(&mut cx);
+    let usual = screen.picture();
+    cx.simulate_keystrokes("shift-i");
+    settle(&mut cx);
+    let inside = screen.picture();
+    let changed = difference(&usual, &inside);
+    assert!(changed > 0.05, "{changed} of the pixels: the light stays");
+
+    let home = tempfile::tempdir().unwrap();
+    let model = demo().join("chair_simple.glb");
+    let options = ["--size", "400x300", "--light", "inside"];
+    let picture = rendered(&model, &home.path().join("inside.png"), &options);
+    assert_eq!(difference(&picture, &inside), 0.0);
+
+    // The direction is found again as it was left.
+    cx.simulate_keystrokes("shift-i");
+    settle(&mut cx);
+    assert_eq!(difference(&usual, &screen.picture()), 0.0);
 }
 
 #[gpui_kit::test]

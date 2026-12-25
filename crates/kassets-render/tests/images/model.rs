@@ -8,8 +8,8 @@ use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
 use kassets_core::model::{Bounds, Channel, Material, Surface, Transparency};
 use kassets_core::{Folder, Limits, Model, read_model};
 use kassets_render::{
-    Background, Beside, COLOR_FORMAT, Camera, Error, EyeLevel, Filter, Gpu, Picture, Prepared,
-    Reference, Renderer, Request, View, Viewpoint,
+    Background, Beside, COLOR_FORMAT, Camera, Error, EyeLevel, Filter, Gpu, Growth, Picture,
+    Prepared, Reference, Renderer, Request, View, Viewpoint,
 };
 
 use crate::compare::{self, Difference};
@@ -738,6 +738,64 @@ fn what_is_beside_a_model_does_not_change_it() {
         assert!(is_between(alone, there, half, &figure));
         assert!(largest_difference(alone, half) > 10);
         assert!(largest_difference(there, half) > 10);
+    }
+}
+
+/// A model on its way to its size is drawn as the one of that size, beside something that does not grow.
+#[test]
+fn a_model_that_grows_is_the_larger_one() {
+    let (low, high) = (Vec3::new(0.2, 0.1, -0.3), Vec3::new(0.7, 1.0, 0.2));
+    let of = |by: f32| prepare(&model([(block(low * by, high * by), grey(0.5))]));
+    let (small, large) = (of(1.0), of(1.8));
+    let [own, wanted] = [&small, &large].map(|prepared| prepared.bounds.unwrap());
+    let foot = |bounds: &Bounds| (bounds.min + bounds.size() / 2.0).with_y(bounds.min.y);
+    let (there, here) = (Beside::of(&own), Beside::of(&wanted));
+    assert_eq!(there.reference, here.reference);
+    let camera = Camera::framing(&wanted.and(here.bounds()), 25.0, 15.0, 1.5);
+    let expected = Request {
+        beside: Some(here),
+        ..Request::new(camera, 360, 240)
+    };
+    let as_it_is = Request {
+        beside: Some(there),
+        ..expected
+    };
+    let grown = Request {
+        growth: Growth {
+            by: 1.8,
+            from: foot(&own),
+            to: foot(&wanted),
+            apart: here.place - there.place,
+        },
+        ..as_it_is
+    };
+    let expected = draw(&large, &expected);
+    let pictures = draw_each(&small, [grown, as_it_is]);
+    let [grown, as_it_is] = &pictures[..] else {
+        unreachable!()
+    };
+    let apart = Difference::between(&expected, grown).unwrap();
+    // The middle of a pixel is rounded otherwise: an edge may be on its other side.
+    assert!(apart.above[1] <= 60, "{apart:?}");
+    assert!(Difference::between(&expected, as_it_is).unwrap().above[1] > 5000);
+}
+
+/// The kept pictures hold it to what it was. Here, nothing of the light of the inside stays in it.
+#[test]
+fn the_usual_light_does_not_change() {
+    let prepared = chair();
+    let usual = three_quarters(prepared.bounds, 200, 160);
+    assert_eq!(usual.inside, 0.0);
+    let lit = |inside| Request { inside, ..usual };
+    let requests = [usual, lit(1.0), usual, lit(0.5), usual];
+    let pictures = draw_each(&prepared, requests);
+    let [before, inside, after, between, last] = &pictures[..] else {
+        panic!("a picture for each");
+    };
+    assert!(before == after && before == last);
+    assert!(*before == draw(&prepared, &usual));
+    for (one, other) in [(before, inside), (before, between), (between, inside)] {
+        assert!(largest_difference(one, other) > 4);
     }
 }
 

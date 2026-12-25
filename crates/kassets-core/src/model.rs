@@ -47,7 +47,8 @@ pub struct Model {
     pub meshes: Vec<Mesh>,
     pub materials: Vec<Material>,
     pub textures: Vec<Texture>,
-    /// Whether the file holds an animation, which is not read.
+    /// Whether the file holds an animation, which is not read. False when all its meshes are hidden:
+    /// it is not a file that only moves.
     pub animated: bool,
     /// The zones that were put on it: see [`zones::put`](crate::zones::put()). None when nobody looked
     /// for them: one that is not there is then not one that finds nothing.
@@ -87,7 +88,8 @@ pub struct Cover {
 pub struct Part {
     /// Empty when the file gives none. Not unique: see [`Model::part_path`].
     pub name: String,
-    /// From 1, among the parts of the same name under the same parent.
+    /// From 1, among the parts of the same name under the same parent. One that the file hides is
+    /// not a part, and still counts: the others keep their paths when it is shown again.
     pub rank: usize,
     pub parent: Option<usize>,
     /// From the space of this part to the one of its parent. The pivot is the origin of the space
@@ -130,6 +132,9 @@ pub struct Surface {
     pub tangents: Vec<Vec4>,
     /// The sets of texture coordinates, none of them when the file has none.
     pub uv_sets: Vec<Vec<Vec2>>,
+    /// Linear, and the opacity: from 0 to 1. They multiply those of the material. Empty when the file
+    /// has none.
+    pub colours: Vec<Vec4>,
     /// Every index is one of a vertex.
     pub triangles: Vec<[u32; 3]>,
 }
@@ -294,6 +299,15 @@ impl Bounds {
 }
 
 impl Material {
+    /// The one of a surface that has none, under the colours of its corners. glTF multiplies them by
+    /// white: the grey of the neutral one would darken them.
+    pub fn under_colours() -> Self {
+        Self {
+            base_color: Vec3::ONE,
+            ..Self::default()
+        }
+    }
+
     /// See [`Model::material_key`].
     pub fn key(&self) -> String {
         key(&self.name, self.rank)
@@ -423,6 +437,9 @@ impl Surface {
         for set in &mut self.uv_sets {
             *set = by_corner(set, &self.triangles);
         }
+        if !self.colours.is_empty() {
+            self.colours = by_corner(&self.colours, &self.triangles);
+        }
         self.normals = normals;
         self.tangents = Vec::new();
         for (first, triangle) in (0_u32..).step_by(3).zip(&mut self.triangles) {
@@ -469,10 +486,30 @@ impl Surface {
             positions: some(&self.positions, from),
             normals: some(&self.normals, from),
             tangents: some(&self.tangents, from),
+            colours: some(&self.colours, from),
             uv_sets: self.uv_sets.iter().map(|set| some(set, from)).collect(),
             triangles,
         }
     }
+}
+
+/// Makes the colours of the corners what [`Surface::colours`] says, and gives what was wrong.
+pub(crate) fn mend_colours(colours: &mut [Vec4]) -> [Option<&'static str>; 2] {
+    let (mut is_lost, mut is_out) = (false, false);
+    for colour in colours {
+        if !colour.is_finite() {
+            *colour = Vec4::ONE;
+            is_lost = true;
+        }
+        let given = *colour;
+        *colour = given.clamp(Vec4::ZERO, Vec4::ONE);
+        is_out |= *colour != given;
+    }
+    [
+        is_lost
+            .then_some("colours of corners that are missing or not numbers are replaced by white"),
+        is_out.then_some("colours of corners under 0 or above 1 are brought back to them"),
+    ]
 }
 
 fn by_corner<T: Copy>(values: &[T], triangles: &[[u32; 3]]) -> Vec<T> {
@@ -513,29 +550,44 @@ pub(crate) struct RawPart {
     /// The index of one that comes before.
     pub parent: Option<usize>,
     pub local: Mat4,
+    /// For a hidden one it is never looked up: that there is one is enough.
     pub mesh: Option<usize>,
+    /// It is left out. What is under it has to be hidden too.
+    pub hidden: bool,
 }
 
 /// The tree of the parts, with the part that each object became, or the index of the first one whose
-/// place is not a number. `with_points` keeps those that show nothing.
+/// place is not a number. `with_points` keeps those that show nothing, unless they are hidden.
 pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<(Vec<Part>, PartOf), usize> {
-    let mut shows: Vec<bool> = raw
+    // Those that would be parts if nothing was hidden: they have a rank.
+    let mut counts: Vec<bool> = raw
         .iter()
         .map(|part| with_points || part.mesh.is_some())
         .collect();
+    let mut shows: Vec<bool> = raw
+        .iter()
+        .zip(&counts)
+        .map(|(part, &counts)| counts && !part.hidden)
+        .collect();
     for (index, part) in raw.iter().enumerate().rev() {
-        if let (true, Some(parent)) = (shows[index], part.parent) {
-            shows[parent] = true;
+        if let Some(parent) = part.parent {
+            counts[parent] |= counts[index];
+            shows[parent] |= shows[index];
         }
     }
     let mut parts: Vec<Part> = Vec::new();
     let mut ranks = Ranks::default();
     let mut new_index: Vec<Option<usize>> = vec![None; raw.len()];
     for (index, part) in raw.into_iter().enumerate() {
+        let parent = part.parent.and_then(|parent| new_index[parent]);
+        // Under one that is left out, nothing is shown: no rank is asked for.
+        if !counts[index] || parent.is_none() && part.parent.is_some() {
+            continue;
+        }
+        let rank = ranks.next(parent, &part.name);
         if !shows[index] {
             continue;
         }
-        let parent = part.parent.and_then(|parent| new_index[parent]);
         let world = match parent {
             Some(parent) => parts[parent].world * part.local,
             None => part.local,
@@ -545,7 +597,7 @@ pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<(Vec<Part>, P
         }
         new_index[index] = Some(parts.len());
         parts.push(Part {
-            rank: ranks.next(parent, &part.name),
+            rank,
             name: part.name,
             parent,
             local: part.local,

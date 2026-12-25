@@ -18,6 +18,7 @@ use kassets_render::thumbnails::Stamp;
 use serde::Serialize;
 
 use crate::categories::by_folder;
+use crate::giving::{self, Give};
 use crate::inspect::table;
 use crate::named::{ENDING, is_file, matching, some_of, word};
 use crate::output::{self, Code, Failure, shown};
@@ -54,6 +55,9 @@ enum Change {
         #[arg(value_name = "NAME OR FILE")]
         variant: String,
     },
+    /// Give the variants of a model that is gone to another model, or what was set on a part that is gone
+    /// to one that is there
+    Give(Give),
 }
 
 /// Where the trials of the user are. None without a home.
@@ -497,7 +501,7 @@ pub fn line(gone: &Gone) -> String {
 
 /// A variant as `ka variants` lists it.
 #[derive(Serialize)]
-struct Kept {
+pub(crate) struct Kept {
     /// Its model, by the folder given, or the whole path when it is not in that folder.
     model: String,
     name: String,
@@ -508,7 +512,7 @@ struct Kept {
 }
 
 #[derive(Serialize)]
-struct Listing {
+pub(crate) struct Listing {
     /// Where they are, said as the models are.
     folder: String,
     /// By model, then by name.
@@ -549,7 +553,12 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             output::print(&text(&listing), Code::Done)
         });
     };
-    let (variant, action) = change.make(&project)?;
+    let (variant, action) = match change {
+        Change::Rename { variant, name } => project.rename(variant, name)?,
+        Change::Duplicate { variant, name } => project.duplicate(variant, name.as_deref())?,
+        Change::Delete { variant } => project.delete(variant)?,
+        Change::Give(asked) => return giving::run(asked, &project, json),
+    };
     let listing = project.list()?;
     warn(&listing);
     let file = project.said(&variant.file);
@@ -571,24 +580,33 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
 }
 
 /// The variants of the project a folder is in, and how that folder was given.
-struct Project<'a> {
-    variants: Variants,
+pub(crate) struct Project<'a> {
+    pub variants: Variants,
     folder: Folder,
     given: Option<&'a Path>,
 }
 
 impl Project<'_> {
-    fn by_folder(&self, path: PathBuf) -> String {
+    pub fn by_folder(&self, path: PathBuf) -> String {
         let path = by_folder(path, &self.folder, self.given);
         path.to_string_lossy().into_owned()
     }
 
     /// The file of a variant, as it is said.
-    fn said(&self, file: &str) -> String {
+    pub fn said(&self, file: &str) -> String {
         self.by_folder(self.variants.root().join(file_of(file)))
     }
 
-    fn list(&self) -> Result<Listing, Failure> {
+    /// Files that are not understood, as they are said.
+    pub fn unread(&self, unread: Vec<(PathBuf, VariantError)>) -> Vec<Unread> {
+        let unread = unread.into_iter().map(|(path, why)| Unread {
+            file: self.by_folder(path),
+            message: why.to_string(),
+        });
+        unread.collect()
+    }
+
+    pub fn list(&self) -> Result<Listing, Failure> {
         let folder = self.by_folder(self.variants.root().join(VARIANTS));
         let listed = self.variants.list();
         let listed = listed.map_err(|why| failed(Path::new(&folder), &why, "unreadable"))?;
@@ -598,14 +616,10 @@ impl Project<'_> {
             file: format!("{}{ENDING}", it.file),
             is_there: it.is_there,
         });
-        let unread = listed.unread.into_iter().map(|(path, why)| Unread {
-            file: self.by_folder(path),
-            message: why.to_string(),
-        });
         Ok(Listing {
             folder,
             variants: variants.collect(),
-            unread: unread.collect(),
+            unread: self.unread(listed.unread),
             complete: !listed.cut,
         })
     }
@@ -676,52 +690,51 @@ impl Project<'_> {
 /// How many files a message says.
 const MOST_TOLD: usize = 4;
 
-impl Change {
-    /// The variant that was changed, as it is now or was, and the word of what was done.
-    fn make(&self, project: &Project) -> Result<(Variant, &'static str), Failure> {
-        let variants = &project.variants;
-        let refused = |variant: &Variant, why: VariantError| {
-            failed(Path::new(&project.said(&variant.file)), &why, "unwritable")
+/// The variant that was changed, as it is now or was, and the word of what was done.
+type Made = Result<(Variant, &'static str), Failure>;
+
+impl Project<'_> {
+    fn refused(&self, variant: &Variant, why: &VariantError) -> Failure {
+        failed(Path::new(&self.said(&variant.file)), why, "unwritable")
+    }
+
+    fn rename(&self, given: &str, name: &str) -> Made {
+        let variant = self.find(given)?;
+        let renamed = self.variants.rename(&variant, name);
+        let renamed = renamed.map_err(|why| self.refused(&variant, &why))?;
+        let is_same = renamed.name == variant.name;
+        Ok((renamed, if is_same { UNCHANGED } else { "written" }))
+    }
+
+    fn duplicate(&self, given: &str, name: Option<&str>) -> Made {
+        let (variant, variants) = (self.find(given)?, &self.variants);
+        let copy = match name {
+            Some(name) => variants.duplicate(&variant, name),
+            None => variants
+                .free_name(&variant)
+                .and_then(|name| variants.duplicate(&variant, &name)),
         };
-        match self {
-            Self::Rename { variant, name } => {
-                let variant = project.find(variant)?;
-                let renamed = variants.rename(&variant, name);
-                let renamed = renamed.map_err(|why| refused(&variant, why))?;
-                let is_same = renamed.name == variant.name;
-                Ok((renamed, if is_same { UNCHANGED } else { "written" }))
-            }
-            Self::Duplicate { variant, name } => {
-                let variant = project.find(variant)?;
-                let copy = match name {
-                    Some(name) => variants.duplicate(&variant, name),
-                    None => variants
-                        .free_name(&variant)
-                        .and_then(|name| variants.duplicate(&variant, &name)),
-                };
-                Ok((copy.map_err(|why| refused(&variant, why))?, "written"))
-            }
-            Self::Delete { variant } => {
-                let variant = project.find(variant)?;
-                let real = fs::canonicalize(&variant.model);
-                let real = real.unwrap_or_else(|_| variant.model.clone());
-                let tried = tried(&project.folder);
-                let deleted = variants.delete(&variant);
-                deleted.map_err(|why| refused(&variant, why))?;
-                if tried.is_some_and(|it| has_trial(&it, &real, &variant.file)) {
-                    let what =
-                        "what was tried on it and not kept is found again if the file comes back";
-                    let file = project.said(&variant.file);
-                    output::message_line("warning", Some(&file), None, what);
-                }
-                Ok((variant, "removed"))
-            }
+        Ok((copy.map_err(|why| self.refused(&variant, &why))?, "written"))
+    }
+
+    fn delete(&self, given: &str) -> Made {
+        let variant = self.find(given)?;
+        let real = fs::canonicalize(&variant.model);
+        let real = real.unwrap_or_else(|_| variant.model.clone());
+        let tried = tried(&self.folder);
+        let deleted = self.variants.delete(&variant);
+        deleted.map_err(|why| self.refused(&variant, &why))?;
+        if tried.is_some_and(|it| has_trial(&it, &real, &variant.file)) {
+            let what = "what was tried on it and not kept is found again if the file comes back";
+            let file = self.said(&variant.file);
+            output::message_line("warning", Some(&file), None, what);
         }
+        Ok((variant, "removed"))
     }
 }
 
 /// `on_disk` is the word for what the disk refuses.
-fn failed(file: &Path, why: &VariantError, on_disk: &str) -> Failure {
+pub(crate) fn failed(file: &Path, why: &VariantError, on_disk: &str) -> Failure {
     let kind = match why {
         VariantError::Taken(_) | VariantError::NotAName => {
             return Failure::usage(why.to_string());
@@ -732,7 +745,7 @@ fn failed(file: &Path, why: &VariantError, on_disk: &str) -> Failure {
     Failure::of_kind(Code::Unreadable, kind, Some(file), why.to_string())
 }
 
-fn warn(listing: &Listing) {
+pub(crate) fn warn(listing: &Listing) {
     for unread in &listing.unread {
         output::message_line("warning", Some(&unread.file), None, &unread.message);
     }

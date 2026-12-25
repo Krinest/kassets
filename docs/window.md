@@ -169,8 +169,9 @@ The line between the list and the picture goes from the one to the other, and so
 the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
-instead of the name of a view, and `Sizes` a ruler. `Smooth` or `Sharp` is the last word that becomes an
-icon. In the narrowest picture the light and the middle have no button: L, 0 and the mouse are left.
+instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
+that becomes an icon. In the narrowest picture the sizes, the light and the middle have no button: S, L,
+Shift I, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -402,9 +403,9 @@ is marked nor outlined: a line may be another one by then.
 
 #### Writing it
 
-**What is typed is seen, and is not written.** A quarter of a second after the last key the script runs with the
-text of the window, and so does every script that uses it. The camera, the settings and what is tried do not
-change. A text that is wrong leaves the last good model, and one that never ends is stopped by the next. Only the
+**What is typed is seen, and is not written.** A quarter of a second after the last key, or twice a second for a
+hand that does not rest, the script runs with the text of the window, and so does every script that uses it.
+The camera, the settings and what is tried do not change. A text that is wrong leaves the last good model, and one that never ends is stopped by the next. Only the
 model that is looked at, its parts and the pictures of its variants are of that text: exports, the list and the
 command line read the disk.
 
@@ -545,8 +546,11 @@ or a texture it uses, that is saved again has a new small picture; the one befor
 - A folder that is not watched whole, for it has too many folders or is on the network, is said so
   under the list. It is compared with the disk when the window gets the focus back, every five
   seconds at most.
-- When the opened folder itself goes away, its models stay in the list and it is said under it. It is
-  looked for each time the window gets the focus back.
+- When the opened folder itself goes away, as with a disk that is unplugged, it is said once, under the
+  list. Nothing of it is taken for deleted: the list, the favourites, the tabs, what is tried and the
+  picture stay. It is looked for every two seconds, and read again once it is back: only what changed
+  meanwhile comes, leaves or has a new picture. A place that is there and holds nothing is one whose
+  disk is away.
 
 ## The tabs
 
@@ -591,6 +595,9 @@ A folder that is opened again is as it was left, at the next start of the window
 
 A category that is not there any more is `All`.
 
+It is written less than a second after the last gesture, for a window that is killed to come back as it
+was too.
+
 The window has the size it had, and [its panel](#the-panel) is closed if it was closed by hand. Its place on
 the screen is for the desktop to say.
 
@@ -620,6 +627,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Move | Drag with the right or the middle button, or with Shift | Shift ← → ↑ ↓ |
 | Closer, further | Wheel, toward the pointer | + − |
 | Turn the light | Drag with Ctrl | L, Shift L |
+| [`Inside`](#the-light-of-the-inside): light what is under a roof, or no longer | The bar | Shift I |
 | Centre: the whole model, from the same side | Double click beside the model | 0 |
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
 | Eye level, or back to where the camera was | The bar | E |
@@ -634,6 +642,15 @@ the window changes size. Once the model is turned, moved or brought closer by ha
 and the camera keeps its distance.
 
 The camera never goes under the ground, which is at the lowest point of the model.
+
+### The light of the inside
+
+The usual light comes from outside of the model: a closed room is nearly black. `Inside`, in the bar beside the
+light, or Shift I, lights it from every side, as [`ka render --light inside`](cli.md#the-light-of-the-inside) does,
+and leaves its roof where it is. It has no direction: the light does not turn meanwhile, and is found again as it was.
+
+It is kept with the camera of each tab, and with [a view](#a-view-under-a-name). The small pictures of the list
+are always in the usual light.
 
 ### Smooth or sharp
 
@@ -1105,6 +1122,47 @@ What something else has changed since is neither renamed nor deleted, and it is 
 and a deletion can then be undone later. The last thing that was done is undone first: a step of a trial made
 since comes before.
 
+## A part that is gone
+
+A script that does not make a part any more, or a file that was exported again without it, leaves what was set on
+that part without a place. A line over the picture says how many there are, for what is worn, and unfolds on each:
+its name, struck, what was set on it, and the part that [may be it](changes.md#a-part-that-is-gone).
+
+| | What it does |
+|---|---|
+| `Give to seat_01` | That part takes it. It has its outline in the picture while the button is pointed at |
+| The target, then a click on a part, in the picture or in the list | The one that is clicked takes it. Escape gives up |
+| `Undo`, in the message, or Ctrl Z | All the files are as they were, to the byte |
+
+- **It is given in every variant of the model that lost the same part, and in what is tried on them**, in one step.
+  The message says in how many. When one of their files cannot be written, none is.
+- **Nothing is given before a click.** When several parts are as likely, or when two that are gone may be the same
+  one, they are only named, and the target chooses.
+- What the new part has of its own stays, and what both say otherwise still waits on the one that is gone.
+- With the keys: the target, then the arrows in the list of the parts, then Enter.
+- A part that another setting of the script [brings back](scripts.md#a-part-that-sleeps) is not said.
+- What was tried comes back without its steps: Ctrl Z goes over what was given as a whole.
+
+## A model that is gone
+
+**Its variants stay**, at the end of those of the [library](#the-variants-in-the-library), under its name, struck. They
+keep the picture they had as long as the window is open. The one that is chosen says what became of its model, over
+its last picture or in its place:
+
+- **It is looked for in the project by its [content](variants.md#content-the-number-of-the-model)**, away from the
+  window, again each time a model comes or goes. When one model is the same, `Give to` proposes it. When several are,
+  they are named, and none is proposed. The pictures of its variants are then those of the model that was found.
+- **`Another model`** lists others: those that are the same, those that the search of the library finds, then
+  those whose name is the most like it. There are 60 at most: any other one is reached by typing its name in the
+  search first.
+
+All its variants go to that model together, with what is tried on them, in one step that `Undo` and Ctrl Z take back.
+Nothing goes anywhere before a click. What was tried on the model itself goes with them, unless something else is
+tried on the other one: it then waits, and it is said.
+
+A script whose text was edited is still at its path: it is no other model. `ka variants give` does
+[the same](cli.md#variants).
+
 ## What is tried is not lost
 
 A trial belongs to its model, or to one of its variants, not to a tab nor to the window. It is written
@@ -1120,13 +1178,17 @@ says that something is not kept, and the cross is there again under the pointer 
 same dot is on the model in the list and in the grid.
 
 **A file saved by another tool** takes its trial back: each change finds its part by its names. Those
-of a part that is not in the file any more are not lost. They are said over the picture, in a line
-that unfolds on their places and what was changed there, and they come back with the part. A model
-that is renamed or moved does not find its trial again; the file of the trial stays.
+of a part that is not in the file any more are not lost. They are said over the picture, where they
+can be [given to another part](#a-part-that-is-gone), and they come back with the part. A model
+that is renamed or moved does not find its trial again; the file of the trial stays, and goes with its
+[variants](#a-model-that-is-gone) when they are given.
 
-**What cannot be written is said once**, and stops nothing: the trial goes on in the window, and each
-change tries again, as the end of the window does, which waits two seconds for the disk at most. What
-is not understood in the file of a trial is said too.
+**What cannot be written is said once**, with why: the disk is full, or it is not allowed there. The
+file that was there is whole, and the trial goes on in the window. It is tried again by itself after two
+seconds, then after twice as long each time, a minute at most, and at each change. The end of the window
+tries too, and waits two seconds for the disk at most. So it is with [a text](scripts.md#a-text-that-is-not-saved),
+the tabs and the favourites. What a button writes, a variant or a view, is not tried again by itself: it
+says why it is not kept, and what is tried stays. What is not understood in the file of a trial is said too.
 
 **Two windows on one folder** do not cover each other. When the other one has changed the trial of the
 same model, this one says it and writes nothing of it until one of the two is chosen: `Keep this one`
@@ -1195,9 +1257,10 @@ model: it serves them all, a comparison, and `ka render --view`.
 | Delete it | Its menu | Delete in the list |
 | Undo any of them | `Undo`, in the message | Ctrl Z, as long as the folder is open |
 
-**The button takes the name of the view that is worn**, as long as its numbers and its side are those of the
-view. Turned around, or with another number, it is the eye level again, and `Keep` is back: nothing is
-written before it is asked for. The first line of the list is the usual eye level, from the side that is seen.
+**The button takes the name of the view that is worn**, as long as its numbers, its side and its light, [the one
+of the inside](#the-light-of-the-inside) or not, are those of the view. Turned around, or with another number,
+it is the eye level again, and `Keep` is back: nothing is written before it is asked for. The first line of the
+list is the usual eye level, from the side that is seen.
 The line of a view says its side after its numbers: the name of the nearest one, up to 5° away, or the degrees.
 
 **The name of the view it comes from is proposed**, and `Replace` says that its numbers are the ones that
@@ -1219,6 +1282,42 @@ for both to be seen, but not at eye level, where the numbers hold it.
 The figure is made in the background like the model, and comes with it when another one is chosen.
 
 The lines and the figure are of the window: `ka render` makes the picture of the model alone.
+
+### Correcting the size
+
+A number of the picture is a field: the real length of that side is typed where it is read, and the
+[project corrects](kassets-toml.md#scale) the size of this model, as [`ka size`](cli.md#size) does.
+
+| | Mouse | Keys |
+|---|---|---|
+| Type a length | Click on the number | Tab to it, then Enter |
+| Keep it | | Enter |
+| Give up | Click elsewhere | Escape |
+| The next side, the one before | | Tab, Shift Tab |
+| Take back what this model has of its own | The round arrow, at the end of the field | |
+| Give the model back as its file | `×0.89`, over the picture, then `As its file` | |
+| Undo | `Undo` of the message | Ctrl Z |
+
+- Without a unit, a length is in the one that was read. `77 cm`, `0.8 m` and `770 mm` are understood.
+- The two other numbers follow what is typed. **Only Enter writes**: a field that is left, or another one
+  that is opened, changes nothing.
+- The factor is from what the file says, never from the size already corrected. It has no more digits than
+  it takes for the three sides to read as they were asked, to the millimetre: `0.885`.
+- A length that is not above 0, or out of what `ka size` takes, is refused in the field, which says why.
+- `×0.89` says that the project corrects the model, by its own line or by the one of a folder. When it is a
+  folder, only this model is given back: it has the line `1`, and the others stay as they are.
+- The line is of the project: the variants and what is tried do not change. It is taken back as long as
+  nothing else has changed it since.
+- The numbers of a [script](scripts.md) are only read: it says its size in metres.
+
+**The model takes its size at once**, before its file is read again. When `kassets.toml` is not understood or
+cannot be written, it goes back to the size it had, and it is said why.
+
+**The model changes, then the view.** The camera waits while the model grows or shrinks beside what does not.
+It only goes with a model that would leave the picture, or be lost in it. Then a view that is chosen frames
+the model again, and a camera held by the hand stays, unless it had to move. At eye level, the eyes keep
+their height and their distance, and look at the new middle. A line that something else writes is followed
+in the same way, and a tab that was not shown comes back as it was left.
 
 ## Comparing two models
 
@@ -1285,6 +1384,16 @@ puts them, and the picture has the same pixels.
 A comparison takes the place of a picture, which comes back once it ends. A picture that is put on the model ends the
 comparison.
 
+## When the graphics card is lost
+
+After a sleep, or when its driver starts again, the picture comes back by itself: the model, its variant,
+what is tried on it, where it is looked at from and what it is compared with.
+
+When the card is lost three times within a minute, without ten seconds of pictures between two losses,
+the model may be what stops it. A page says so in the place of the picture, and nothing more is drawn there
+before `Try again`, or the next sleep. The list, the panel, the texts and the keys go on, and what is tried
+is kept.
+
 ## Keyboards
 
 The digits of a French keyboard work without Shift, but for 6, whose key is the minus.
@@ -1298,3 +1407,53 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.
+
+### Large models
+
+The tests make them, so none is a file of the repository: five million triangles in one surface, ten
+thousand parts, a folder of five thousand models, and a script that shows all the triangles it may.
+
+What does not depend on the machine is held to the byte, or to the unit:
+
+- five million triangles ask for 200,112,032 bytes while they are read, and are refused with one less.
+  Their shapes take 200,196,056 on the card, and with the light all of it stays under the 512 MB that the
+  models seen may take. They go there in steps of 8 MB at most;
+- beyond the limit in memory the models seen the longest ago are given back, and only they are read again;
+- of five thousand models, only the rows in sight are built. A file is read once for the picture of the
+  window, and its small picture is made once, whatever goes by.
+
+A time is held loosely, five times what CI is expected to take: to list the five thousand models, to read the five
+million triangles, and between two images of the window while each of the large models is read. The
+bounds are together in `crates/kassets-core/tests/large/mod.rs`, and the tests write in the log what they
+found.
+
+The times of a real card are for `tools/measure.sh`, with the same models. It opens four windows on the
+screen, after it asked, and writes a table to put beside the last one. Both programs it takes are built by
+CI, in one archive:
+
+```
+gh workflow run try --ref <branch> -f action=build -f package=kassets
+tools/measure.sh ./kassets ./large-models
+```
+
+## The memory
+
+What the window holds in the memory of the machine, beside what is on the card:
+
+| What | Until when |
+|---|---|
+| The decoded pixels of a model: four bytes each, and a third more for the smaller levels | The card has them, or another model is given before they were sent |
+| The files of its textures as they were read, and its shapes | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
+| The pixels of a texture that is tried, or of the layers | They are sent. Two are read at once at most |
+| The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
+
+**A model is sent again** to a new device when the one before is lost, and when it had left the card for
+others. Its textures are then decoded again, eight at once at most, from what is held of their files and
+not from the disk: they are the ones that were seen, whatever became of the files. So are they for the
+small picture of a model with its changes, in a list or in a question. Going back to one of the models
+that the card still has decodes nothing, and neither does a trial, a tint, the filter of the pixels or
+a comparison: the card alone reads the textures of the model. An export reads the files.
+
+**What is freed goes back to the system**, which glibc does not do by itself: a block of 128 KB or more
+at once, and what is left between the others two seconds after the last model that was freed, and ten
+seconds after the last picture of a list was made.

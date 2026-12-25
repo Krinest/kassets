@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use kassets_core::changes::{
     Changes, Giving, Places, Reason, Said, Setting, Settings, Share, Target,
 };
+use kassets_core::exports::Numbers;
 use kassets_core::folder::FolderError;
 use kassets_core::glam::Mat4;
 use kassets_core::model::Part;
@@ -129,7 +130,8 @@ impl Home {
     fn find_moved(&self) -> (Vec<Found>, usize) {
         let variants = self.variants();
         let (mut found, mut steps) = (Vec::new(), 0);
-        let is_cut = variants.find_moved(&variants.list().unwrap(), |it| {
+        let mut numbers = Numbers::default();
+        let is_cut = variants.find_moved(&variants.list().unwrap(), &mut numbers, |it| {
             steps += usize::from(it.is_none());
             found.extend(it);
             ControlFlow::Continue(())
@@ -383,7 +385,7 @@ fn a_model_that_moved_is_found_by_its_content() {
     let variants = home.variants();
     let listed = variants.list().unwrap();
     let mut steps = 0;
-    let is_cut = variants.find_moved(&listed, |_| {
+    let is_cut = variants.find_moved(&listed, &mut Numbers::default(), |_| {
         steps += 1;
         ControlFlow::Break(())
     });
@@ -412,6 +414,41 @@ fn a_model_that_moved_is_found_by_its_content() {
         home.find_moved().0[0].model,
         home.path("project/old/seat.glb")
     );
+}
+
+#[test]
+fn a_script_that_moved_is_found_and_not_read_twice() {
+    let home = Home::new();
+    let script = "return ka.model({ version = 1 })";
+    home.place("project/seats/bench.luau", script);
+    home.keep("project/seats/bench.luau", "Blue", &on(&["bench/top"], 0.1));
+    let (from, to) = (
+        home.path("project/seats/bench.luau"),
+        home.path("project/bench.luau"),
+    );
+    fs::rename(&from, &to).unwrap();
+    let variants = home.variants();
+    let listed = variants.list().unwrap();
+    let mut numbers = Numbers::default();
+    let mut look = || {
+        let mut found = Vec::new();
+        variants.find_moved(&listed, &mut numbers, |it| {
+            found.extend(it.map(|it| it.model));
+            ControlFlow::Continue(())
+        });
+        found
+    };
+    assert_eq!(look(), [to.clone()]);
+
+    // Another text of the same length and of the same date: only one that is read again tells it.
+    let date = fs::metadata(&to).unwrap().modified().unwrap();
+    fs::write(&to, script.replace('1', "2")).unwrap();
+    let file = fs::File::options().write(true).open(&to).unwrap();
+    file.set_modified(date).unwrap();
+    assert_eq!(look(), [to.clone()]);
+    file.set_modified(date + std::time::Duration::from_secs(1))
+        .unwrap();
+    assert!(look().is_empty());
 }
 
 #[test]

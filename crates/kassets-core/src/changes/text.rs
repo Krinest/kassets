@@ -96,10 +96,7 @@ impl fmt::Display for TextError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TooLarge => write!(f, "the changes take more than {MOST_BYTES} bytes"),
-            Self::Newer(version) => write!(
-                f,
-                "these changes are of version {version}, and this Kassets knows {VERSION}"
-            ),
+            Self::Newer(version) => write!(f, "it is {}", later(*version)),
             Self::NotUnderstood(what) => write!(f, "the changes are not understood: {what}"),
             Self::NoThread => f.write_str("the system gives no thread to read the changes"),
         }
@@ -301,6 +298,13 @@ pub(crate) fn wrong_at(text: &str, at: Option<Range<usize>>, what: &str) -> Text
         Some(before) => format!("line {}: {what}", before.matches('\n').count() + 1),
         None => what.to_owned(),
     })
+}
+
+/// What is said of a file of a later version, once it is named.
+pub(crate) fn later(version: i64) -> String {
+    format!(
+        "of version {version}, later than this Kassets knows: `ka update` installs one that reads it"
+    )
 }
 
 /// Refuses what is of a later version than the one that is known. Without one, it is the first.

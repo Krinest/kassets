@@ -5,7 +5,7 @@
 mod checks;
 mod limits;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::ffi::OsString;
@@ -24,6 +24,7 @@ use crate::exports::EXPORTS;
 use crate::folder::FolderError;
 use crate::limits::{Allowed, Kind, ProjectLimits};
 use crate::looks::LOOKS;
+use crate::own_file::refusal;
 use crate::pixels::Filter;
 use crate::references::REFERENCES;
 use crate::sizes::{self, SaidSize, Sizes};
@@ -57,7 +58,9 @@ impl fmt::Display for ProjectError {
         match self {
             Self::Unreadable(error) => error.fmt(f),
             Self::NotUnderstood(what) => write!(f, "not understood, so left as it is: {what}"),
-            Self::Unwritable(error) => write!(f, "the file cannot be written: {error}"),
+            Self::Unwritable(error) => {
+                write!(f, "the file cannot be written: {}", refusal(error))
+            }
             Self::Busy => f.write_str("the file is being written by something else"),
         }
     }
@@ -248,6 +251,70 @@ pub fn correct(
     };
     let (project, factors, done) = rewrite(folder, change, || {})?;
     Ok((Sizes::new(project.folder.root(), factors), done))
+}
+
+/// The line that the project has for the size of one model, before and after a change. None when there
+/// is no such line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Resized {
+    pub place: String,
+    pub before: Option<f64>,
+    pub after: Option<f64>,
+}
+
+/// Gives a model, by its real path, so many times the size its file says, whatever corrects the folders
+/// it is in. It only has a line of its own when these give it another size. None takes that line away.
+pub fn resize(
+    folder: &Folder,
+    model: &Path,
+    factor: Option<f64>,
+) -> Result<(Resized, Sizes, Done), ProjectError> {
+    say_size(folder, |sizes| {
+        let place = sizes.place(model, false).ok_or_else(|| {
+            let what = "the model is not in the project, or its name is not UTF-8";
+            ProjectError::Unwritable(io::Error::new(io::ErrorKind::InvalidInput, what))
+        })?;
+        let above = sizes.above(model).map_or(1.0, |above| above.factor);
+        Ok((place, factor.filter(|factor| *factor != above)))
+    })
+}
+
+/// Takes back what was changed. What something else has written since stays.
+pub fn take_size_back(
+    folder: &Folder,
+    kept: &Resized,
+) -> Result<(Resized, Sizes, Done), ProjectError> {
+    say_size(folder, |sizes| {
+        let now = sizes.get(&kept.place);
+        let factor = if now == kept.after { kept.before } else { now };
+        Ok((kept.place.clone(), factor))
+    })
+}
+
+fn say_size(
+    folder: &Folder,
+    say: impl Fn(&Sizes) -> Result<(String, Option<f64>), ProjectError>,
+) -> Result<(Resized, Sizes, Done), ProjectError> {
+    type Factors = BTreeMap<String, f64>;
+    let said = RefCell::new(None);
+    let change = |project: &Project, factors: &Factors| -> Result<Factors, ProjectError> {
+        let sizes = Sizes::new(project.folder.root(), factors.clone());
+        let (place, after) = say(&sizes)?;
+        let mut factors = factors.clone();
+        let before = match after {
+            Some(factor) => factors.insert(place.clone(), factor),
+            None => factors.remove(&place),
+        };
+        *said.borrow_mut() = Some(Resized {
+            place,
+            before,
+            after,
+        });
+        Ok(factors)
+    };
+    let (project, factors, done) = rewrite(folder, change, || {})?;
+    let said = said.into_inner().expect("it was just said");
+    Ok((said, Sizes::new(project.folder.root(), factors), done))
 }
 
 /// What the project the opened folder is in says of how its textures look from close. None when it

@@ -13,6 +13,24 @@ project says](kassets-toml.md#render).
 The model has the size its file says, also when the project [corrects it](kassets-toml.md#scale): framed
 whole and without a ruler, it gives the same picture. So a correction makes none again.
 
+## The size of the model
+
+A model is read to be drawn, and the size that its file says is kept with its picture:
+`Thumbnails::size` gives it, for a model out of sight too, once its file of the cache was looked at. It is
+the width, the depth and the height in metres, to the micrometre, and never the
+[corrected](kassets-toml.md#scale) one. That of a script is of its light model. What shows nothing has none.
+
+A picture that was kept before sizes were is shown as it is. Its model is read again in the background,
+when its turn comes, only to add the size: nothing is drawn. When it cannot be read, the picture stays
+without a size, and it is tried again when the folder is opened again.
+
+From these sizes, `Sizes::proposed` of `kassets-core` says what to correct for a model that is under 1 cm
+or over 1 km: the highest folder where a quarter of the models are as strange and none has an ordinary
+size, or else the model, and a factor. It reads nothing. An ordinary size is over 50 cm beside what is too
+small, under 5 m beside what is too large. The factor is 100, or 1000 when the middle one of the models
+would still be under 1 cm; 0.01, or 0.001 when it would still be over 20 m. Scripts, which are in metres,
+count in no folder, and a model that is corrected already has nothing proposed.
+
 ## In what order
 
 1. The models in sight, the last ones asked for first. A new request takes the place of the one before.
@@ -47,7 +65,9 @@ beside them. The folder can be deleted at any time, also while a window is open.
   get their picture, and the others are not made only to be lost.
 - 512 MiB at most, all versions together. Past it the ones used the longest ago go, down to nine tenths.
   The date of a file is the day it was last used.
-- In memory, 96 MiB of pictures at most, unless those in sight take more: they never go.
+- In memory, 96 MiB of pictures at most, unless those in sight take more: they never go. One that is
+  made out of sight is not held there when the disk keeps it: it is read again once it is looked at, as
+  after a new start.
 
 ## When one is made again
 
@@ -96,6 +116,9 @@ On CI, in a build of development, with a driver that draws with the processor:
 The files had just been written: a disk that has to look for them takes longer. The time on a graphics
 card, and that no image of the window is late, were not measured: there is no card on CI.
 
+In a folder of five thousand models, a test holds that without a cache only those in sight are made, each of
+them once: see [the large models](window.md#large-models).
+
 ## A model without a picture
 
 One that has no shape, only an animation, or that cannot be read is kept too, with why in a sentence. It
@@ -118,3 +141,4 @@ and kept in the same place, under the same limits, with the same rules. What is 
 
 A file is refused, and its model made again, unless it is whole, about this very model, inside the
 opened folder and of the one size that is written. That is known before a pixel is decoded.
+A size that makes no sense, negative or without end, is none: the picture stays, and gets another one.

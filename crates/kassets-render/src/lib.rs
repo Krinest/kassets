@@ -23,11 +23,12 @@
 //! with its changes.
 //!
 //! When the device is lost, the renderer and its scenes are dropped. A new renderer takes the same
-//! [`Prepared`] and gives the same pictures.
+//! [`Prepared`] and gives the same pictures, decoded again when the card alone had them.
 
 mod camera;
 mod company;
 mod decoded;
+mod freed;
 mod gpu;
 mod laid;
 mod layers;
@@ -36,6 +37,7 @@ mod loader;
 mod memory;
 mod near;
 mod offscreen;
+mod packed;
 mod parts;
 mod pipelines;
 mod pixels;
@@ -55,6 +57,7 @@ mod wearing;
 
 pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use company::{Company, Cut};
+pub use freed::give_large_back;
 pub use gpu::{Driver, Error, Gpu};
 /// What names a piece of a model: the material of one object. It stays the same whatever the piece is
 /// drawn with.
@@ -72,7 +75,7 @@ pub use portrait::Portrait;
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Guest, Renderer, Uploader};
-pub use request::{Background, Light, Request};
+pub use request::{Background, Growth, Light, Request};
 pub use scene::Scene;
 pub use script::{Scripted, Scripts, ToWrite, Unread, Untrusted, With, sources_of};
 pub use shot::{LONGEST_SIDE, SIDE, Viewpoint};

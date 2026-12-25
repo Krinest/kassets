@@ -280,6 +280,11 @@ impl Tree {
         self.pieces(0).count()
     }
 
+    /// The material of one object that a piece is.
+    pub fn target_of(&self, piece: PieceKey) -> Option<&Target> {
+        self.at(piece).map(|at| &self.parts[at].target)
+    }
+
     fn at(&self, piece: PieceKey) -> Option<usize> {
         let mut parts = self.parts.iter();
         parts.position(|part| part.piece == Some(piece))

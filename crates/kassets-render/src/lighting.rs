@@ -163,8 +163,15 @@ impl RayValues {
 }
 
 impl Lighting {
-    /// `changes` are those of the pieces, which are read with the light.
-    pub fn new(common: &Common, side: u32, few: usize, changes: &wgpu::Buffer) -> Self {
+    /// `changes` are those of the pieces, and `colours` those of their corners: they are read with the
+    /// light.
+    pub fn new(
+        common: &Common,
+        side: u32,
+        few: usize,
+        changes: &wgpu::Buffer,
+        colours: &wgpu::TextureView,
+    ) -> Self {
         let layers = (RAYS + 2 * few) as u32;
         let device = &common.device;
         let layouts = &common.layouts;
@@ -208,7 +215,9 @@ impl Lighting {
             size: wgpu::BufferSize::new(64),
         };
         let one_ray = wgpu::BindingResource::Buffer(one_ray);
-        let rays_group = bind(device, "ray", &layouts.toward, vec![one_ray]);
+        let colours = wgpu::BindingResource::TextureView(colours);
+        let resources = vec![one_ray, colours.clone()];
+        let rays_group = bind(device, "ray", &layouts.toward, resources);
         let lights = buffer("lights", size_of::<LightsValues>());
         let all_maps = maps.create_view(&wgpu::TextureViewDescriptor {
             dimension: Some(wgpu::TextureViewDimension::D2Array),
@@ -221,6 +230,7 @@ impl Lighting {
             wgpu::BindingResource::TextureView(&common.studio),
             wgpu::BindingResource::Sampler(&common.smooth),
             changes.as_entire_binding(),
+            colours,
         ];
         let lights_group = bind(device, "lights", &layouts.lights, resources);
         let frame = buffer("frame", size_of::<FrameValues>());

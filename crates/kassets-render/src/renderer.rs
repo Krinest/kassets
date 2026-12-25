@@ -12,14 +12,16 @@ use crate::layers::{Kit, Layered};
 use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
 use crate::offscreen::{check_size, extent};
 use crate::parts::Marks;
-use crate::pipelines::{ByCull, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT, Zones};
+use crate::pipelines::{
+    ByCull, COLOURS_FORMAT, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT, Zones,
+};
 use crate::prepared::LookKind;
 use crate::scene::{Piece, Samplers, Sent, bind};
 use crate::sending::{Stop, wait};
 use crate::studio::{self, SIDE};
 use crate::{
-    Background, Beside, DEPTH_FORMAT, Error, Filter, Light, Outline, Picture, Prepared, Request,
-    SAMPLES, Scene,
+    Background, Beside, DEPTH_FORMAT, Error, Filter, Growth, Light, Outline, Picture, Prepared,
+    Request, SAMPLES, Scene,
 };
 
 /// The pixels along a side of a depth map of what is beside the model, which is small and simple.
@@ -70,6 +72,8 @@ pub(crate) struct Common {
     pub smooth: wgpu::Sampler,
     pub nearer: wgpu::Sampler,
     pub studio: wgpu::TextureView,
+    /// In place of the colours of the corners of a model that has none.
+    pub no_colours: wgpu::TextureView,
     /// Made for the first layer: see `layers.rs`.
     pub kit: OnceLock<Result<Kit, String>>,
     /// The same for the first one on the edges or in the hollows.
@@ -96,6 +100,8 @@ pub struct Uploader(pub(crate) Arc<Common>);
 impl Uploader {
     /// Sends a model and lights it, in small steps: whoever draws with the same device never waits
     /// for more than one of them. It is given up, and gives nothing, once it is not wanted any more.
+    ///
+    /// The pixels of its textures are then only on the card: see [`Prepared`].
     pub fn upload(
         &self,
         prepared: &Prepared,
@@ -138,7 +144,10 @@ impl Uploader {
             true => scene.light_coarsely(common, light, &mut go_on),
             false => scene.light(common, light, &mut go_on),
         };
-        is_lit.then_some(Ok(scene))
+        is_lit.then(|| {
+            prepared.let_go();
+            Ok(scene)
+        })
     }
 
     /// The same for what is beside a model, to give to [`Renderer::put_beside`].
@@ -190,7 +199,8 @@ pub(crate) struct FrameValues {
     grid: u32,
     transparent: u32,
     size: [f32; 2],
-    unused: [f32; 2],
+    inside: f32,
+    unused: f32,
     beside: [f32; 4],
 }
 
@@ -253,6 +263,22 @@ impl Renderer {
             dimension: Some(wgpu::TextureViewDimension::Cube),
             ..Default::default()
         });
+        let no_colours = device.create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("no colours"),
+                size: wgpu::Extent3d::default(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: COLOURS_FORMAT,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &[0; 4],
+        );
         Self {
             format,
             tone: device.create_buffer(&wgpu::BufferDescriptor {
@@ -272,6 +298,7 @@ impl Renderer {
                 smooth,
                 nearer,
                 studio,
+                no_colours: no_colours.create_view(&Default::default()),
                 kit: OnceLock::new(),
                 by_faces: OnceLock::new(),
                 zones: Default::default(),
@@ -295,6 +322,11 @@ impl Renderer {
     pub fn has_beside(&self, beside: &Beside) -> bool {
         let there = self.beside.as_ref().map(|there| &there.is);
         there.is_some_and(|is| (is.reference, is.place) == (beside.reference, beside.place))
+    }
+
+    /// What was last beside a model, and may be drawn at once.
+    pub fn last_beside(&self) -> Option<Beside> {
+        self.beside.as_ref().map(|there| there.is)
     }
 
     /// Takes what an [`Uploader`] made, and gives back the one that was there.
@@ -363,9 +395,12 @@ impl Renderer {
         let line = (guest.from.clamp(0.0, 1.0) * width as f32).round() as u32;
         let mut theirs = *request;
         theirs.beside = None;
+        theirs.growth = Growth::default();
         theirs.aside = guest.aside;
         // The camera is where it is for the first one: it is the guest that is brought there.
-        theirs.camera.target += guest.scene.stands_at() - scene.stands_at();
+        let growth = &request.growth;
+        let stands_at = scene.stands_at() - growth.from + growth.to;
+        theirs.camera.target += guest.scene.stands_at() - stands_at;
         let sides = [
             (scene, request, outline, 0..line),
             (guest.scene, &theirs, &Outline::default(), line..width),
@@ -435,8 +470,10 @@ impl Renderer {
             other.light(common, light, &mut |_| true);
             // Each on the ground of both.
             let grounds = [&scene.lighting.ground, &other.lighting.ground];
-            let group = |grounds| frame_group(common, &scene.lighting.frame, grounds);
-            let groups = [group(grounds), group([grounds[1], grounds[0]])];
+            let groups = [
+                frame_group(common, &scene.lighting.frame, grounds),
+                frame_group(common, &other.lighting.frame, [grounds[1], grounds[0]]),
+            ];
             (beside.shown, other, groups)
         });
         let frame_group = match &companion {
@@ -445,7 +482,7 @@ impl Renderer {
         };
 
         let transparent = u32::from(request.background == Background::Transparent);
-        let camera = &request.camera;
+        let camera = &request.growth.camera(&request.camera);
         let [right, up, back] = camera.axes();
         let high = (camera.field_of_view.to_radians() / 2.0).tan();
         let aspect = request.aspect();
@@ -465,15 +502,30 @@ impl Renderer {
             grid: u32::from(request.grid),
             transparent,
             size: [request.width as f32, request.height as f32],
-            unused: [0.0; 2],
+            inside: request.inside,
+            unused: 0.0,
             beside: companion.as_ref().map_or([0.0; 4], |(shown, other, _)| {
-                let reach = other.radius * GROUND_REACH;
-                [other.center.x, other.center.z, reach, shown.min(1.0)]
+                let reach = other.radius * GROUND_REACH / request.growth.by;
+                let center = request.growth.beside().transform_point3(other.center);
+                [center.x, center.z, reach, shown.min(1.0)]
             }),
         };
         common
             .queue
             .write_buffer(&scene.lighting.frame, 0, bytes_of(&frame));
+        if let Some((_, other, _)) = &companion {
+            // In its own size, which does not grow.
+            let theirs = FrameValues {
+                view_projection: (view_projection * request.growth.beside()).to_cols_array(),
+                eye: (request.camera.eye() - request.growth.apart)
+                    .extend(1.0)
+                    .to_array(),
+                ..frame
+            };
+            common
+                .queue
+                .write_buffer(&other.lighting.frame, 0, bytes_of(&theirs));
+        }
         let tone = [transparent, 0, 0, 0];
         common.queue.write_buffer(&self.tone, 0, bytes_of(&tone));
 
@@ -719,10 +771,11 @@ impl Renderer {
 
 /// From the space of the model to its picture, without cutting it nor what is beside it.
 pub(crate) fn view_projection(request: &Request, scene: &Scene, beside: Option<&Scene>) -> Mat4 {
-    let camera = &request.camera;
+    let camera = request.growth.camera(&request.camera);
     let mut near = camera.near(scene.center, scene.radius);
     if let Some(other) = beside {
-        near = near.min(camera.near(other.center, other.radius));
+        let center = request.growth.beside().transform_point3(other.center);
+        near = near.min(camera.near(center, other.radius / request.growth.by));
     }
     let slid = Mat4::from_translation(Vec3::X * (request.aside * 2.0 / request.aspect()));
     slid * camera.view_projection(request.aspect(), near)

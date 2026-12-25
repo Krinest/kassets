@@ -62,6 +62,15 @@ read the options of `fbx/mod.rs` again before changing it.
 It is built with `UFBX_ENABLE_ERROR_STACK` (`.cargo/config.toml`), to say which check failed and where.
 It does not see that a text file ends inside a block: Kassets checks it.
 
+What a mesh gives to its corners is mended or refused:
+
+| What | In a glTF | In an FBX |
+|---|---|---|
+| Fewer values than the corners ask for | An error | The normals are turned up, the coordinates are 0, the colours are white. It is said |
+| More | An error | The others are left |
+| A value that is not a number | The same as those that are missing in an FBX, and said | The same |
+| A colour under 0 or above 1 | Brought back to 0 or 1, and said | The same |
+
 A few of its loops grow with the square of a list, so a file of a megabyte could keep it for hours,
 and it cannot be stopped from outside. It works in a thread of its own. After 60 seconds the file is
 refused and the thread is left to itself: the command ends, and the thread with it; the window keeps
@@ -85,6 +94,9 @@ gh workflow run try --ref <branch> -f action=fuzz -f format=all -f minutes=5
 `-f format=script` runs made-up scripts, from those of the tests of `kassets-script`. `-f format=changes`
 reads made-up [changes](changes.md), writes them, and reads them back. `-f format=references` reads made-up PNG, JPEG and WebP, and the files of the
 [references](references.md).
+
+A change to a reader is fuzzed in its formats: `fbx`, `glb` and `gltf`. `read.rs` then checks what the window
+relies on, such as a list that has a value for each vertex, or a colour from 0 to 1.
 
 The Rust code, the C library and Luau are watched by AddressSanitizer. A file that fails is printed in
 the log in base64, when it is small. It becomes a test, under a name that says what is wrong, before

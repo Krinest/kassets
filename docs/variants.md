@@ -109,12 +109,13 @@ reading the models that cannot be the one that is looked for.
 
 ## A model that is not there any more
 
-Its variants stay. The models of the project that have the same `content` are told, wherever they are
-and whatever their name:
+Its variants stay. The models of the project that have the same `content`, scripts and files, are told,
+wherever they are and whatever their name:
 
 - those of the same `size` are read, and no other;
 - for a variant without `size`, those of the same name are read first, then the others from the
-  smallest, 1 GiB in all. It is said when some were not read.
+  smallest, 1 GiB in all. It is said when some were not read;
+- while [the window](window.md#a-model-that-is-gone) is open, one whose size and date did not change is not read again.
 
 Nothing is changed by that. **The variants of a model go to another one together**, when it is asked,
 found or chosen by hand: `model`, `content` and `size` become those of that one, and no other byte

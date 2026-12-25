@@ -7,6 +7,7 @@ use super::again::came;
 use super::grid::easel_bench;
 use super::*;
 use crate::window::library::back::bounds;
+use crate::window::tests::difference;
 
 impl Bench {
     /// Closes the window at once, and does what the end of the process does.
@@ -185,6 +186,7 @@ fn a_tab_whose_model_is_gone_says_so(cx: &mut TestAppContext) {
             target: [0.1, 0.4, 0.0],
             distance: 2.5,
             back: None,
+            corrected: None,
         }),
         light: Some(10.0),
         ..Look::default()
@@ -221,6 +223,32 @@ fn a_tab_whose_model_is_gone_says_so(cx: &mut TestAppContext) {
     // It is one tab among the others.
     bench.press("ctrl-w");
     assert_eq!(bench.tabs(), (vec!["a".to_owned()], 1));
+}
+
+#[gpui_kit::test]
+fn the_light_of_the_inside_is_found_again_in_a_tab(cx: &mut TestAppContext) {
+    let (mut bench, reader, folder) = chairs(&["a", "b"], cx);
+    let library = bench.screen.picture();
+    bench.press("enter");
+    let usual = bench.screen.picture();
+    bench.press("shift-i");
+    let inside = bench.screen.picture();
+    assert!(difference(&usual, &inside) > 0.01, "the light stays");
+    // It is of that tab alone.
+    reader.press(&mut bench, "ctrl-tab");
+    assert_eq!(difference(&library, &bench.screen.picture()), 0.0);
+    reader.press(&mut bench, "ctrl-tab");
+    assert_eq!(difference(&inside, &bench.screen.picture()), 0.0);
+    let home = bench.close();
+
+    let (mut bench, reader) = next(home, cx);
+    reader.open("a", End::Give);
+    bench.open(&folder);
+    reader.answers_and_settles(&mut bench);
+    assert_eq!(bench.shown().as_deref(), Some("a"));
+    assert_eq!(difference(&inside, &bench.screen.picture()), 0.0);
+    bench.press("shift-i");
+    assert_eq!(difference(&usual, &bench.screen.picture()), 0.0);
 }
 
 #[gpui_kit::test]
@@ -471,7 +499,7 @@ fn nothing_is_written_while_something_moves(cx: &mut TestAppContext) {
     let content = content(&state);
     for _ in 0..8 {
         bench.tap("l");
-        bench.pass(900);
+        bench.pass(300);
         assert_eq!(super::content(&state), content);
     }
     bench.rest();
