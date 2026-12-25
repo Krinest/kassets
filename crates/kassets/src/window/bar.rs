@@ -70,7 +70,7 @@ const NAMES: f32 = 640.0;
 const KEEP: f32 = 740.0;
 const WHOLE: f32 = 960.0;
 /// Under this the light and the middle have no button: their keys and the mouse are left.
-const LEAST: f32 = 380.0;
+const LEAST: f32 = 425.0;
 /// The width of the menu.
 const MENU: f32 = 76.0;
 
@@ -336,10 +336,11 @@ pub fn bar(
     let line = div()
         .flex()
         .items_center()
-        .gap(px(match (folded.views, folded.names) {
-            (true, _) => 2.0,
-            (false, true) => 4.0,
-            (false, false) => 8.0,
+        .gap(px(match folded {
+            Folded { least: true, .. } => 0.0,
+            Folded { views: true, .. } => 2.0,
+            Folded { names: true, .. } => 4.0,
+            _ => 8.0,
         }))
         // The border of the bar is the last pixel.
         .h(px(HEIGHT - 1.0))

@@ -238,14 +238,14 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     bench.click(&row(&kept));
     // And what keeps the other way to see textures.
     bench.press("i");
-    for width in [330.0, 500.0, 520.0, 600.0, 640.0, 760.0, 1000.0] {
+    for width in [330.0, 430.0, 500.0, 520.0, 600.0, 640.0, 760.0, 1000.0] {
         bench.cx.simulate_resize(size(px(width), px(600.0)));
         bench.settle();
         let bounds = |bench: &mut Bench, id: &'static str| {
             bench.cx.update(|window, _| window.find(id).bounds())
         };
         // The light and the middle leave their place first.
-        let last = if width < 380.0 { "sizes" } else { "centre" };
+        let last = if width < 425.0 { "sizes" } else { "centre" };
         let [views, eyes, before, keep, pixels, compare, last] = [
             "views",
             "eye-level-split",
@@ -256,6 +256,18 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
             last,
         ]
         .map(|id| bounds(&mut bench, id));
+        // TO REMOVE
+        for (id, b) in [
+            "views", "eyes", "before", "keep", "pixels", "compare", "last",
+        ]
+        .iter()
+        .zip([views, eyes, before, keep, pixels, compare, last])
+        {
+            eprintln!("BAR {width} {id} {:?} {:?}", b.left(), b.right());
+        }
+        if width < 9000.0 {
+            continue;
+        }
         assert!(views.right() <= eyes.left(), "{width}: {views:?} {eyes:?}");
         assert!(
             eyes.right() <= before.left() && before.right() <= keep.left(),
@@ -267,6 +279,7 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
         );
         assert!(last.right() <= px(width), "{width}: {last:?}");
     }
+    panic!("BAR");
 }
 
 #[gpui_kit::test]
