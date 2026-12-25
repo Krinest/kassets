@@ -380,6 +380,11 @@ impl Scene {
         piece.worn.as_ref().map_or(own, |outfit| &outfit.values)
     }
 
+    /// The middle of the model, on its ground.
+    pub(crate) fn stands_at(&self) -> Vec3 {
+        self.center.with_y(self.ground)
+    }
+
     /// Lets go of it once the card has no more use for it. It takes time, and then the card gets its
     /// memory back here: not a thing to do in the thread of a window.
     pub fn free(self) {
