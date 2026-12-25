@@ -236,21 +236,36 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     bench.settle();
     bench.lists_views();
     bench.click(&row(&kept));
+    // And what keeps the other way to see textures.
+    bench.press("i");
     for width in [330.0, 500.0, 520.0, 600.0, 640.0, 760.0, 1000.0] {
         bench.cx.simulate_resize(size(px(width), px(600.0)));
         bench.settle();
         let bounds = |bench: &mut Bench, id: &'static str| {
             bench.cx.update(|window, _| window.find(id).bounds())
         };
-        let [views, eyes, before, compare, centre] =
-            ["views", "eye-level-split", "before", "compare", "centre"]
-                .map(|id| bounds(&mut bench, id));
+        // The light and the middle leave their place first.
+        let last = if width < 380.0 { "sizes" } else { "centre" };
+        let [views, eyes, before, keep, pixels, compare, last] = [
+            "views",
+            "eye-level-split",
+            "before",
+            "pixels-keep",
+            "pixels",
+            "compare",
+            last,
+        ]
+        .map(|id| bounds(&mut bench, id));
         assert!(views.right() <= eyes.left(), "{width}: {views:?} {eyes:?}");
         assert!(
-            eyes.right() <= before.left() && before.right() <= compare.left(),
-            "{width}: {eyes:?} {before:?} {compare:?}"
+            eyes.right() <= before.left() && before.right() <= keep.left(),
+            "{width}: {eyes:?} {before:?} {keep:?}"
         );
-        assert!(centre.right() <= px(width), "{width}: {centre:?}");
+        assert!(
+            keep.right() <= pixels.left() && pixels.right() <= compare.left(),
+            "{width}: {keep:?} {pixels:?} {compare:?}"
+        );
+        assert!(last.right() <= px(width), "{width}: {last:?}");
     }
 }
 

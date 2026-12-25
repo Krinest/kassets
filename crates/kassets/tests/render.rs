@@ -454,6 +454,139 @@ fn the_options_change_the_picture() {
     assert_eq!((wide.width, wide.height), (200, 100));
 }
 
+/// A folder with `plate.gltf`: a plate of 1 m that stands, with a texture of four pixels.
+fn plate() -> TempDir {
+    let folder = TempDir::new().unwrap();
+    let positions = [
+        0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0,
+    ];
+    let normals = [0.0_f32, 0.0, 1.0].repeat(4);
+    let places = [0.0_f32, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0];
+    let floats = positions.iter().chain(&normals).chain(&places);
+    let mut bytes: Vec<u8> = floats.flat_map(|it| it.to_le_bytes()).collect();
+    bytes.extend(
+        [0_u16, 1, 2, 0, 2, 3]
+            .iter()
+            .flat_map(|at| at.to_le_bytes()),
+    );
+    let model = gltf(
+        json!([{"name": "plate", "mesh": 0}]),
+        json!({
+            "meshes": [{"primitives": [{
+                "attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2},
+                "indices": 3, "material": 0,
+            }]}],
+            "materials": [{"pbrMetallicRoughness": {
+                "baseColorTexture": {"index": 0}, "metallicFactor": 0.0,
+            }}],
+            "textures": [{"source": 0}],
+            "images": [{"uri": "tiles.png"}],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"},
+                {"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC3"},
+                {"bufferView": 2, "componentType": 5126, "count": 4, "type": "VEC2"},
+                {"bufferView": 3, "componentType": 5123, "count": 6, "type": "SCALAR"},
+            ],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 48},
+                {"buffer": 0, "byteOffset": 48, "byteLength": 48},
+                {"buffer": 0, "byteOffset": 96, "byteLength": 32},
+                {"buffer": 0, "byteOffset": 128, "byteLength": 12},
+            ],
+            "buffers": [{"byteLength": bytes.len(), "uri": "plate.bin"}],
+        }),
+    );
+    let tiles = Picture {
+        width: 2,
+        height: 2,
+        rgba: [
+            [200, 30, 30, 255],
+            [30, 200, 30, 255],
+            [30, 30, 200, 255],
+            [200; 4],
+        ]
+        .concat(),
+    };
+    fs::write(folder.path().join("tiles.png"), tiles.png().unwrap()).unwrap();
+    fs::write(folder.path().join("plate.bin"), bytes).unwrap();
+    fs::write(folder.path().join("plate.gltf"), model).unwrap();
+    folder
+}
+
+/// Draws the plate from the front: the picture, and what is said of it.
+fn plated(folder: &Path, more: &[&str]) -> (Picture, Output) {
+    let args = [
+        "render",
+        "plate.gltf",
+        "--driver",
+        "software",
+        "--view",
+        "front",
+    ];
+    let made = ["--size", "128x128", "--output", "a.png", "--force"];
+    let output = run(folder, &[&args[..], &made, more].concat());
+    done(&output);
+    (picture(&folder.join("a.png")), output)
+}
+
+fn says(folder: &Path, text: &str) {
+    fs::write(folder.join("kassets.toml"), text).unwrap();
+}
+
+#[test]
+fn the_option_goes_over_the_project() {
+    let folder = plate();
+    let folder = folder.path();
+    let made = |more: &[&str]| plated(folder, more).0;
+    let (smooth, sharp) = (made(&[]), made(&["--textures", "sharp"]));
+    let is_same = |one: &Picture, other: &Picture| one.rgba == other.rgba;
+    let difference = Difference::between(&smooth, &sharp).unwrap();
+    assert!(!difference.is_tolerated(), "{difference}");
+
+    says(folder, "[render]\ntextures = \"sharp\"\n");
+    assert!(is_same(&made(&[]), &sharp));
+    assert!(is_same(&made(&["--textures", "smooth"]), &smooth));
+    says(folder, "[render]\ntextures = \"smooth\"\n");
+    assert!(is_same(&made(&[]), &smooth));
+    assert!(is_same(&made(&["--textures", "sharp"]), &sharp));
+}
+
+#[test]
+fn a_render_says_which_filter_it_used() {
+    let folder = plate();
+    let folder = folder.path();
+    let said = |more: &[&str]| {
+        let found = document(&plated(folder, &[&["--json"], more].concat()).1);
+        found["textures"].clone()
+    };
+    let line = |more: &[&str]| text(&plated(folder, more).1.stdout);
+    assert_eq!(said(&[]), json!({"filter": "smooth", "from": "default"}));
+    assert_eq!(line(&[]), "a.png: 128 x 128\n");
+    let option = ["--textures", "sharp"];
+    assert_eq!(said(&option), json!({"filter": "sharp", "from": "option"}));
+    assert_eq!(line(&option), "a.png: 128 x 128, sharp textures\n");
+
+    says(folder, "[render]\ntextures = \"sharp\"\n");
+    assert_eq!(said(&[]), json!({"filter": "sharp", "from": "project"}));
+    let expected = "a.png: 128 x 128, sharp textures, as the project says\n";
+    assert_eq!(line(&[]), expected);
+    let option = ["--textures", "smooth"];
+    assert_eq!(said(&option), json!({"filter": "smooth", "from": "option"}));
+
+    // What is not understood is said, and the picture is made.
+    says(folder, "[render]\ntextures = \"crisp\"\n");
+    let (_, output) = plated(folder, &["--json"]);
+    let found = document(&output);
+    let default = json!({"filter": "smooth", "from": "default"});
+    assert_eq!(found["textures"], default);
+    let finding = &found["drawing_findings"][0];
+    assert_eq!(finding["kind"], "not_read");
+    assert!(finding["what"].as_str().unwrap().contains("line 2"));
+    assert!(text(&output.stderr).contains("kassets.toml"));
+    let (_, output) = plated(folder, &["--textures", "sharp"]);
+    assert_eq!(text(&output.stderr), "");
+}
+
 #[test]
 fn a_model_is_drawn_with_its_trial() {
     let (folder, home) = (cube(), TempDir::new().unwrap());

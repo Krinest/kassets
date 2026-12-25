@@ -8,7 +8,8 @@ use std::time::Instant;
 
 use kassets_core::Role;
 use kassets_core::changes::{Setting, Target, Worn};
-use kassets_render::Thumbnails;
+use kassets_core::project;
+use kassets_render::{Filter, Thumbnails};
 use tempfile::TempDir;
 
 use super::super::pictures::Pictures;
@@ -81,6 +82,110 @@ pub fn dressed(view: &Entity<ModelView>, cx: &mut VisualTestContext) {
         assert!(start.elapsed() < Duration::from_secs(60), "it is not read");
         thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// A plate of 1 m that stands, `plate.gltf`, with a texture of four pixels by four.
+fn plate_in(folder: &Path) -> PathBuf {
+    let floats = |all: &[f32]| -> Vec<u8> { all.iter().flat_map(|it| it.to_le_bytes()).collect() };
+    let mut bytes = floats(&[0., 0., 0., 1., 0., 0., 1., 1., 0., 0., 1., 0.]);
+    bytes.extend(floats(&[0., 0., 1., 0., 0., 1., 0., 0., 1., 0., 0., 1.]));
+    bytes.extend(floats(&[0., 1., 1., 1., 1., 0., 0., 0.]));
+    bytes.extend(
+        [0_u16, 1, 2, 0, 2, 3]
+            .iter()
+            .flat_map(|at| at.to_le_bytes()),
+    );
+    let model = serde_json::json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "plate", "mesh": 0}],
+        "meshes": [{"primitives": [{
+            "attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2},
+            "indices": 3, "material": 0,
+        }]}],
+        "materials": [{"name": "tiles", "pbrMetallicRoughness": {
+            "baseColorTexture": {"index": 0}, "metallicFactor": 0.0,
+        }}],
+        "textures": [{"source": 0}],
+        "images": [{"uri": "tiles.png"}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3",
+             "min": [0.0, 0.0, 0.0], "max": [1.0, 1.0, 0.0]},
+            {"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC3"},
+            {"bufferView": 2, "componentType": 5126, "count": 4, "type": "VEC2"},
+            {"bufferView": 3, "componentType": 5123, "count": 6, "type": "SCALAR"},
+        ],
+        "bufferViews": [
+            {"buffer": 0, "byteOffset": 0, "byteLength": 48},
+            {"buffer": 0, "byteOffset": 48, "byteLength": 48},
+            {"buffer": 0, "byteOffset": 96, "byteLength": 32},
+            {"buffer": 0, "byteOffset": 128, "byteLength": 12},
+        ],
+        "buffers": [{"uri": "plate.bin", "byteLength": bytes.len()}],
+    });
+    paint(&folder.join("tiles.png"), &[RED, GREEN, BLUE, RED]);
+    fs::write(folder.join("plate.bin"), bytes).unwrap();
+    let path = folder.join("plate.gltf");
+    fs::write(&path, model.to_string()).unwrap();
+    path
+}
+
+#[gpui_kit::test]
+fn the_window_and_the_command_line_have_the_same_pixels(cx: &mut TestAppContext) {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    let (home, made) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let model = plate_in(home.path());
+    let folder = Folder::open(home.path()).unwrap();
+    let limits = Limits::default();
+    let reading = read_model(&folder, &model, &limits).unwrap();
+    let (screen, view, mut cx) = open_on(Prepared::new(&folder, &reading.model, &limits), cx);
+    for _ in 0..4 {
+        cx.simulate_keystrokes("+");
+    }
+    settle(&mut cx);
+    let camera = state(&view, &cx).0;
+    let camera = serde_json::json!({
+        "target": camera.target.to_array(),
+        "yaw": camera.yaw,
+        "pitch": camera.pitch,
+        "distance": camera.distance,
+        "field_of_view": camera.field_of_view,
+    });
+    let camera = camera.to_string();
+    let output = made.path().join("plate.png");
+    let command = |more: &[&str]| {
+        let words = [&["--size", "400x300", "--camera", &camera], more].concat();
+        rendered(&model, &output, &words)
+    };
+
+    // The project says nothing: both are smooth.
+    let smooth = screen.picture();
+    assert_eq!(difference(&command(&[]), &smooth), 0.0);
+    assert_eq!(
+        difference(&command(&["--textures", "smooth"]), &smooth),
+        0.0
+    );
+
+    // Tried in the window.
+    cx.simulate_keystrokes("i");
+    settle(&mut cx);
+    let sharp = screen.picture();
+    assert_eq!(difference(&command(&["--textures", "sharp"]), &sharp), 0.0);
+    let share = difference(&smooth, &sharp);
+    assert!(share > 0.1, "only {share} of the picture changes");
+    cx.simulate_keystrokes("i");
+    settle(&mut cx);
+    assert_eq!(difference(&screen.picture(), &smooth), 0.0);
+
+    // Said by the project.
+    let (said, _) = project::keep_textures(&folder, Filter::Sharp).unwrap();
+    view.update(&mut cx, |view, cx| {
+        view.pixels_follow(said.after.unwrap(), cx);
+    });
+    settle(&mut cx);
+    assert_eq!(difference(&screen.picture(), &sharp), 0.0);
+    assert_eq!(difference(&command(&[]), &sharp), 0.0);
 }
 
 fn history(view: &Entity<ModelView>, cx: &VisualTestContext) -> History {

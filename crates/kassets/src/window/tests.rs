@@ -299,6 +299,27 @@ fn redraw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+/// The picture of `ka render`, which writes it in `output`.
+fn rendered(model: &Path, output: &Path, options: &[&str]) -> Picture {
+    let mut words = vec!["ka", "render", model.to_str().unwrap()];
+    words.extend(["--output", output.to_str().unwrap()]);
+    words.extend(["--force", "--driver", "software"]);
+    words.extend(options);
+    let Some(Command::Render(options)) = Cli::parse_from(words).command else {
+        panic!("not the command that draws");
+    };
+    render::run(&options, false).unwrap();
+    let file = BufReader::new(File::open(output).unwrap());
+    let mut reader = png::Decoder::new(file).read_info().unwrap();
+    let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+    let read = reader.next_frame(&mut rgba).unwrap();
+    Picture {
+        width: read.width,
+        height: read.height,
+        rgba,
+    }
+}
+
 /// The share of the pixels that are not the same, a rounding apart.
 pub fn difference(one: &Picture, other: &Picture) -> f32 {
     assert_eq!((one.width, one.height), (other.width, other.height));
@@ -868,24 +889,8 @@ fn an_eye_level_view_gives_the_picture_of_the_command_line(cx: &mut TestAppConte
     let check = |name: &str, options: &[&str], cx: &VisualTestContext| {
         let model = demo().join("chair_simple.glb");
         let output = folder.path().join(name);
-        let mut words = vec!["ka", "render", model.to_str().unwrap()];
-        words.extend(["--output", output.to_str().unwrap()]);
-        words.extend(["--size", "1520x400", "--driver", "software"]);
-        words.extend(["--view", "eye-level"]);
-        words.extend(options);
-        let Some(Command::Render(options)) = Cli::parse_from(words).command else {
-            panic!("not the command that draws");
-        };
-        render::run(&options, false).unwrap();
-        let file = BufReader::new(File::open(output).unwrap());
-        let mut reader = png::Decoder::new(file).read_info().unwrap();
-        let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
-        let read = reader.next_frame(&mut rgba).unwrap();
-        let picture = Picture {
-            width: read.width,
-            height: read.height,
-            rgba,
-        };
+        let words = [&["--size", "1520x400", "--view", "eye-level"], options].concat();
+        let picture = rendered(&model, &output, &words);
         assert_eq!(difference(&picture, &screen.picture()), 0.0, "{name}");
         // Not a rounding apart: the same camera, to the last bit.
         let eyes = Viewpoint::EyeLevel(eyes(&view, cx), View::ThreeQuarters.yaw());
@@ -1026,7 +1031,7 @@ fn the_views_are_in_a_menu_when_there_is_no_room(cx: &mut TestAppContext) {
     assert_eq!(named(&cx), Some(View::Back));
     // The numbers go to the next line, and the buttons have their place.
     click("eye-level", &mut cx);
-    for id in ["eye-height-text", "eye-field-text", "sizes", "centre"] {
+    for id in ["eye-height-text", "eye-field-text", "pixels", "sizes"] {
         let bounds = find(id, &mut cx).expect(id);
         assert!(bounds.right() <= px(330.0), "{id}: {bounds:?}");
     }

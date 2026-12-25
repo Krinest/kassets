@@ -305,7 +305,7 @@ impl ModelView {
         }
         let is_on = has_model && self.pose.is_at_eye_level();
         let folded = self.folded();
-        let is_small = folded.has_no_room() || has_views && folded.has_no_room_for_names();
+        let is_small = folded.has_only_icons();
         let (name, tooltip) = match self.worn_view().filter(|_| has_model) {
             Some(view) => {
                 let name = shown(&view.name);

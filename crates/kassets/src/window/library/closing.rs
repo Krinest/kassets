@@ -414,6 +414,7 @@ impl Library {
             folder,
             scripts: self.loader.scripts().clone(),
             typed: view.typed(),
+            textures: self.varying.textures,
         };
         let (seen, number) = (sitter.seen, self.closing.number);
         cx.spawn(async move |library, cx| {

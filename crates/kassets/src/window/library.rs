@@ -16,6 +16,7 @@ mod kept;
 mod line;
 mod listing;
 mod looks;
+mod pixels;
 mod scripts;
 mod setting;
 mod shelf;
@@ -51,6 +52,7 @@ use gpui_kit::{
 use kassets_core::Folder;
 use kassets_core::exports::Filed;
 use kassets_core::folder::Models;
+use kassets_core::pixels::Filter;
 use kassets_core::scripts::is_script;
 use kassets_core::state::FolderState;
 use kassets_core::trials::Listed;
@@ -82,8 +84,8 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    AboutLook, Ask, Keep, Left, ModelView, NeedsRoom, OnView, Retry, RunScripts, Save, StopRun,
-    TakeBack, Trouble, WriteSettings,
+    AboutLook, Ask, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnView, Retry, RunScripts, Save,
+    StopRun, TakeBack, Trouble, WriteSettings,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -145,6 +147,8 @@ pub struct Library {
     styling: Styling,
     /// The views of the project.
     viewing: Viewing,
+    /// How the project says its textures look.
+    pixels: pixels::Reading,
     /// What the model is compared with.
     guests: Guests,
     /// The files made from the script that is looked at.
@@ -173,6 +177,7 @@ pub struct Library {
     _keep: Subscription,
     _looks: Subscription,
     _views: Subscription,
+    _pixels: Subscription,
     _save: Subscription,
     _write: Subscription,
     _take_back: Subscription,
@@ -210,6 +215,8 @@ struct Open {
 enum News {
     /// The folder, and how it was left.
     Opened(Folder, Option<Box<FolderState>>),
+    /// How its project says that textures look, or why that is not known.
+    Pixels(Result<Filter, String>),
     Refused(io::Error),
     /// The texts that are not saved, and the scripts of them that are gone.
     Typed(Typed, BTreeSet<PathBuf>),
@@ -379,6 +386,9 @@ impl Library {
         let views = cx.subscribe(&view, |this, _, asked: &OnView, cx| {
             this.view_asked(asked, cx);
         });
+        let pixels = cx.subscribe(&view, |this, _, asked: &KeepPixels, cx| {
+            this.keep_pixels(*asked, cx);
+        });
         let save = cx.subscribe(&view, |this, _, asked: &Save, cx| {
             this.save_script(asked, cx);
         });
@@ -439,6 +449,7 @@ impl Library {
             varying: Varying::default(),
             styling: Styling::default(),
             viewing: Viewing::default(),
+            pixels: pixels::Reading::default(),
             guests: Guests::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
@@ -458,6 +469,7 @@ impl Library {
             _keep: keep,
             _looks: looks,
             _views: views,
+            _pixels: pixels,
             _save: save,
             _write: write,
             _take_back: take_back,
@@ -502,6 +514,10 @@ impl Library {
             // An error means that nobody listens any more: another folder is opened.
             let opened = News::Opened(folder.clone(), back.folder(folder.root()));
             if say.send(opened).await.is_err() {
+                return;
+            }
+            // Before the first picture is made.
+            if say.send(News::Pixels(pixels::read(&folder))).await.is_err() {
                 return;
             }
             // Before any script runs: it runs with them.
@@ -579,6 +595,7 @@ impl Library {
         self.varying.leave();
         self.styling = Styling::default();
         self.viewing = Viewing::default();
+        self.pixels = pixels::Reading::default();
         self.guests.leave();
         self.exporting.leave();
         self.starting.leave();
@@ -623,6 +640,7 @@ impl Library {
         let mut tried = Listed::default();
         let mut typed = (Typed::default(), BTreeSet::new());
         let mut varied = None;
+        let mut pixels = None;
         let mut is_opened = false;
         for news in news {
             match news {
@@ -636,6 +654,7 @@ impl Library {
                     open.folder = Some(folder);
                     is_opened = true;
                 }
+                News::Pixels(read) => pixels = Some(read),
                 News::Typed(listed, gone) => typed = (listed, gone),
                 News::Tried(listed) => tried = listed,
                 News::Varied(listing) => varied = Some(listing),
@@ -659,6 +678,9 @@ impl Library {
                     self.is_cut |= is_cut;
                 }
             }
+        }
+        if let Some(read) = pixels {
+            self.pixels_read(read, cx);
         }
         if is_opened {
             self.looks_again(cx);

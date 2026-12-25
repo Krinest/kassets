@@ -148,7 +148,10 @@ impl ModelView {
         let was = as_was(&file.unwrap_or_default());
         let what = format!("{was}, while held (B)");
         // The kit draws a button on while it is held itself: the key has to say so.
-        let button = match (self.folded().has_no_room(), self.comparing.by_key.is_some()) {
+        let button = match (
+            self.folded().has_only_icons(),
+            self.comparing.by_key.is_some(),
+        ) {
             (true, _) => Button::icon("before", Icon::Lucide("rotate-ccw-clock"), what),
             (false, false) => Button::secondary("before", "Before").tooltip(what),
             (false, true) => Button::choice("before", "Before", true).tooltip(what),
