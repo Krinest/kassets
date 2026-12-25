@@ -1,13 +1,20 @@
 //! A picture beside the view, or over it: tried, kept with its camera, and changed since. All is done
 //! by the pointer and by the keys, and read again on the disk.
 
+use std::io::BufReader;
+
+use clap::Parser;
 use gpui_kit::{
-    ExternalPaths, FileDropEvent, KeyDownEvent, KeyUpEvent, Keystroke, ScrollDelta, ScrollEvent,
+    ClipboardItem, ExternalPaths, FileDropEvent, Image, ImageFormat, KeyDownEvent, KeyUpEvent,
+    Keystroke, ScrollDelta, ScrollEvent,
 };
 use kassets_core::eyes::Sight;
 use kassets_core::references::{Placed, Reference, References, Taken, Way};
+use kassets_render::Picture;
 
 use super::*;
+use crate::window::tests::difference;
+use crate::{Cli, Command, render};
 
 /// The field of the name, in the line of the reference.
 const NAME: &str = "reference-name-field";
@@ -314,4 +321,243 @@ fn a_change_of_a_reference_is_not_saved_by_itself(cx: &mut TestAppContext) {
     bench.press("ctrl-z");
     assert_eq!(text_of(&folder, &kept), text);
     assert_eq!(bench.label("reference-unsaved"), "Not saved");
+}
+
+impl Bench {
+    /// What the window draws of the picture: where, in pixels of the screen, and its opacity.
+    fn laid(&self) -> ([u32; 2], Picture, f32) {
+        self.library.read_with(&self.cx, |library, cx| {
+            let view = library.view.read(cx);
+            let (at, image, opacity) = view.placing.exact().expect("it is drawn to the pixel");
+            let sides = image.size(0);
+            let mut rgba = image.as_bytes(0).unwrap().to_vec();
+            // The window wants them in another order.
+            for pixel in rgba.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
+            let picture = Picture {
+                width: sides.width.0 as u32,
+                height: sides.height.0 as u32,
+                rgba,
+            };
+            (at, picture, opacity)
+        })
+    }
+
+    fn has_guest(&self) -> bool {
+        self.library.read_with(&self.cx, |library, cx| {
+            library.view.read(cx).guesting.guest().is_some()
+        })
+    }
+}
+
+/// What `ka render --with-reference` writes, for a model of this size.
+fn written(bench: &Bench, folder: &Path, reference: &Reference, size: [u32; 2]) -> Picture {
+    let [width, height] = size;
+    let output = bench.home.path().join("written.png");
+    let (model, size) = (folder.join("chair.glb"), format!("{width}x{height}"));
+    let mut words = vec!["ka", "render", model.to_str().unwrap(), "--force"];
+    words.extend(["--output", output.to_str().unwrap(), "--size", &size]);
+    words.extend(["--driver", "software", "--with-reference"]);
+    words.extend(["--reference", &reference.name]);
+    let Some(Command::Render(options)) = Cli::parse_from(words).command else {
+        panic!("not the command that draws");
+    };
+    render::run(&options, false).unwrap();
+    let file = BufReader::new(fs::File::open(output).unwrap());
+    let mut reader = png::Decoder::new(file).read_info().unwrap();
+    let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+    let read = reader.next_frame(&mut rgba).unwrap();
+    Picture {
+        width: read.width,
+        height: read.height,
+        rgba,
+    }
+}
+
+#[gpui_kit::test]
+fn the_window_and_the_command_draw_the_same(cx: &mut TestAppContext) {
+    let kept = [("Beside", Placed::default()), ("Over", OVER)];
+    let (mut bench, folder, _) = chair_with(&kept, cx);
+    bench.draw_whole();
+    let all = references(&folder);
+    let [beside, over] = &all[..] else {
+        panic!("two references");
+    };
+
+    // Over the model, mixed as the window does.
+    bench.looks_by(over);
+    let mut seen = bench.screen.picture();
+    let ([left, top], picture, opacity) = bench.laid();
+    assert_eq!(opacity, OVER.opacity);
+    assert!(left + picture.width <= seen.width && top + picture.height <= seen.height);
+    for (at, over) in picture.rgba.as_chunks::<4>().0.iter().enumerate() {
+        let (x, y) = (at as u32 % picture.width, at as u32 / picture.width);
+        let under = ((top + y) * seen.width + left + x) as usize * 4;
+        for (under, over) in seen.rgba[under..under + 3].iter_mut().zip(over) {
+            let mixed = f32::from(*over) * opacity + f32::from(*under) * (1.0 - opacity);
+            *under = mixed.round() as u8;
+        }
+    }
+    let command = written(&bench, &folder, over, [seen.width, seen.height]);
+    // Two roundings follow each other here: some pixels may be two apart.
+    let apart = difference(&command, &seen);
+    assert!(apart < 0.001, "{apart}");
+
+    // Beside it, each has its half.
+    bench.looks_by(beside);
+    let seen = bench.screen.picture();
+    let half = seen.width / 2;
+    let ([left, top], picture, opacity) = bench.laid();
+    assert_eq!((opacity, top), (1.0, 0));
+    assert!(left.abs_diff(half + (half - picture.width) / 2) <= 1);
+    let command = written(&bench, &folder, beside, [half, seen.height]);
+    assert_eq!(
+        (command.width, command.height),
+        (half + picture.width, picture.height)
+    );
+    let rows = command.rgba.chunks_exact(command.width as usize * 4);
+    let end = Picture {
+        width: picture.width,
+        height: command.height,
+        rgba: rows
+            .flat_map(|row| &row[half as usize * 4..])
+            .copied()
+            .collect(),
+    };
+    assert_eq!(difference(&end, &picture), 0.0);
+}
+
+#[gpui_kit::test]
+fn a_window_that_loses_the_keyboard_lets_the_picture_go(cx: &mut TestAppContext) {
+    let (mut bench, _, file) = chair_with(&[], cx);
+    bench.drops(&file);
+    bench.enters();
+    // Beside, there is nothing to move.
+    bench.holds_r(true);
+    assert!(!bench.sees("reference-hint"));
+    bench.holds_r(false);
+    bench.click("reference-way-over");
+    bench.holds_r(true);
+    assert!(bench.sees("reference-hint"));
+    bench.cx.deactivate_window();
+    bench.settle();
+    assert!(!bench.sees("reference-hint"));
+    let looks = bench.looks();
+    bench.drags_by(30.0, 0.0);
+    assert_ne!(bench.looks(), looks);
+    // The button does the same without holding anything, until Escape.
+    bench.click("reference-move");
+    assert!(bench.sees("reference-hint"));
+    let looks = bench.looks();
+    bench.press("left");
+    assert_eq!(bench.looks(), looks);
+    bench.press("escape");
+    assert!(!bench.sees("reference-hint") && bench.sees("reference-pill"));
+}
+
+#[gpui_kit::test]
+fn a_picture_that_was_copied_is_pasted(cx: &mut TestAppContext) {
+    let (mut bench, folder, _) = chair_with(&[], cx);
+    let before = content(&folder);
+    let copied = Image::from_bytes(ImageFormat::Png, picture());
+    bench
+        .cx
+        .write_to_clipboard(ClipboardItem::new_image(&copied));
+    bench.press("ctrl-v");
+    assert_eq!(bench.label("reference-pill"), "Reference: Pasted picture");
+    assert_eq!(content(&folder), before);
+    // A field that has the keyboard takes the letter.
+    bench.click("reference-way-over");
+    bench.press("ctrl-f");
+    bench.write("r");
+    assert_eq!(bench.typed(), "r");
+    assert!(!bench.sees("reference-hint"));
+}
+
+#[gpui_kit::test]
+fn the_question_of_a_tab_keeps_a_picture_and_undo_brings_it_back(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = chair_with(&[], cx);
+    bench.drops(&file);
+    bench.enters();
+    bench.press("ctrl-w");
+    let said = bench.read(|library| library.closing.sentence());
+    assert!(said.contains("shop_window.png is not kept"), "{said}");
+    bench.click("leave-action");
+    assert!(bench.tabs().0.is_empty());
+    assert_eq!(the_only(&folder).name, "shop window");
+    bench.press("ctrl-z");
+    assert!(references(&folder).is_empty());
+    assert!(!folder.join("kassets/references").exists());
+    assert_eq!(bench.tabs().0, ["chair"]);
+    assert_eq!(bench.label("reference-unsaved"), "Not kept");
+
+    // Thrown away, it is not on the model any more, and comes back all the same.
+    bench.press("ctrl-w");
+    bench.click("leave-danger");
+    assert!(!bench.sees("reference-pill"));
+    bench.press("ctrl-z");
+    assert_eq!(bench.label("reference-unsaved"), "Not kept");
+}
+
+#[gpui_kit::test]
+fn a_reference_is_renamed_and_deleted(cx: &mut TestAppContext) {
+    let kept = [("Shop window", OVER), ("Workshop", Placed::default())];
+    let (mut bench, folder, _) = chair_with(&kept, cx);
+    let before = content(&folder);
+    let shop = references(&folder).remove(0);
+    let row = format!("references-{}", shop.file);
+    bench.looks_by(&shop);
+    bench.press("shift-r");
+    assert_eq!(bench.label(&format!("{row}-line")), "Over the view, 50 %");
+    bench.press("f2");
+    // Never two of one name on a model.
+    bench.write("workshop");
+    bench.press("enter");
+    assert!(bench.sees(&format!("{row}-rename-refused")));
+    bench.press("ctrl-a");
+    bench.write("Shop");
+    bench.press("enter");
+    assert_eq!(references(&folder)[0].name, "Shop");
+    assert_eq!(bench.label("reference-pill"), "Reference: Shop");
+
+    // Deleted, it leaves the view too, and comes back with its picture.
+    bench.press("delete");
+    assert_eq!(references(&folder).len(), 1);
+    bench.press("escape");
+    assert!(!bench.sees("reference-pill"));
+    bench.press("ctrl-z");
+    assert_eq!(bench.label("reference-pill"), "Reference: Shop");
+    bench.press("ctrl-z");
+    let files = |all: BTreeMap<PathBuf, (Vec<u8>, SystemTime)>| {
+        let bytes = all.into_iter().map(|(path, (bytes, _))| (path, bytes));
+        bytes.collect::<BTreeMap<_, _>>()
+    };
+    assert_eq!(files(content(&folder)), files(before));
+}
+
+#[gpui_kit::test]
+fn a_comparison_and_a_reference_put_each_other_away(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = chair_with(&[], cx);
+    fs::copy(demo().join("chair_simple.glb"), folder.join("other.glb")).unwrap();
+    bench.open(&folder);
+    bench.wait("the chair", |bench| bench.shown().is_some());
+    bench.settle();
+    bench.drops(&file);
+    assert!(bench.sees("reference-pill"));
+    bench.press("x");
+    bench.click("compare-with-other.glb##");
+    bench.wait("the guest", Bench::has_guest);
+    bench.settle();
+    assert!(bench.sees("guest-line") && !bench.sees("reference-pill"));
+    // It was only put aside.
+    bench.press("x");
+    assert!(!bench.sees("guest-line"));
+    assert_eq!(bench.label("reference-unsaved"), "Not kept");
+
+    bench.press("x");
+    bench.click("compare-with-other.glb##");
+    bench.wait("the guest again", Bench::has_guest);
+    bench.drops(&file);
+    assert!(bench.sees("reference-pill") && !bench.sees("guest-line"));
 }

@@ -129,12 +129,43 @@ impl Default for Placed {
     }
 }
 
+/// Where a whole picture goes, from the top left corner of the view, in the unit that the view was
+/// measured in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area {
+    pub middle: [f64; 2],
+    pub size: [f64; 2],
+}
+
 impl Placed {
     /// Why a number cannot be used.
     pub fn check(&self) -> Result<(), &'static str> {
         opacity(self.opacity)?;
         moved(self.moved)?;
         scale(self.scale)
+    }
+
+    /// Where a picture whose width is `ratio` times its height goes with a view of this size: the one
+    /// place where that is decided, for the window and for the command line. Beside, it is as high as
+    /// the view, in the middle of the `room` at its right, and smaller when it is too wide for it.
+    pub fn area(&self, [width, height]: [f64; 2], room: f64, ratio: f64) -> Area {
+        match self.way {
+            Way::Beside => {
+                let wide = (height * ratio).min(room);
+                Area {
+                    middle: [width + room / 2.0, height / 2.0],
+                    size: [wide, wide / ratio],
+                }
+            }
+            Way::Over => {
+                let high = height * f64::from(self.scale);
+                let [right, down] = self.moved.map(|it| f64::from(it) * height);
+                Area {
+                    middle: [width / 2.0 + right, height / 2.0 + down],
+                    size: [high * ratio, high],
+                }
+            }
+        }
     }
 }
 
@@ -333,13 +364,17 @@ impl References {
 
     /// The picture of a reference, read whole.
     pub fn photo(&self, reference: &Reference, limits: &Limits) -> Result<Photo, ReferenceError> {
+        Ok(self.taken(reference, limits)?.into_photo())
+    }
+
+    /// The same with its bytes, to be kept again.
+    pub fn taken(&self, reference: &Reference, limits: &Limits) -> Result<Taken, ReferenceError> {
         let path = self.root().join(reference.picture_path());
         let bytes = self.picture(reference, limits)?;
         let bytes =
             bytes.ok_or_else(|| ReferenceError::Picture(path.clone(), FolderError::NotFound))?;
         let taken = Taken::of_bytes(bytes, limits);
-        let taken = taken.map_err(|why| ReferenceError::Damaged(path, why))?;
-        Ok(taken.into_photo())
+        taken.map_err(|why| ReferenceError::Damaged(path, why))
     }
 
     /// Keeps a picture for a model of the project, under a name that no other reference of the model
@@ -371,6 +406,61 @@ impl References {
             }
             Err(io::Error::from(io::ErrorKind::AlreadyExists).into())
         })
+    }
+
+    /// Keeps another camera, or another place, in a reference. Only what changes is written, and its
+    /// picture is not touched.
+    pub fn keep_over(
+        &self,
+        reference: &Reference,
+        sight: Sight,
+        placed: Placed,
+    ) -> Result<Reference, ReferenceError> {
+        sight.check().map_err(ReferenceError::Number)?;
+        placed.check().map_err(ReferenceError::Number)?;
+        self.files.is_as_read(&reference.file, &reference.bytes)?;
+        // As the file says them, whatever was done to the reference since.
+        let read = understood(self.root(), &reference.file, reference.bytes.clone())?;
+        let before = values_of(&read.sight, &read.placed);
+        let after = values_of(&sight, &placed).into_iter().zip(before);
+        let changed = after.filter(|((_, now), (_, before))| now.to_string() != before.to_string());
+        let changed: Vec<(&str, Value)> = changed.map(|(now, _)| now).collect();
+        let text = match &changed[..] {
+            [] => utf8(&reference.bytes)?.to_owned(),
+            changed => text::with_values(utf8(&reference.bytes)?, changed)?,
+        };
+        let new = understood(self.root(), &reference.file, text.into_bytes())?;
+        let (read, written) = (&reference.bytes, &new.bytes);
+        self.files.replace(&reference.file, read, written, || {})?;
+        Ok(new)
+    }
+
+    /// The folders that keeping a first reference makes.
+    pub fn not_there(&self) -> Vec<PathBuf> {
+        kept::not_there(self.root(), &[REFERENCES])
+    }
+
+    /// Takes back what was written last: the file is again what it was before, to the byte. One that
+    /// is new is removed with its picture, and with the folders that were `made` for it. What something
+    /// else has changed since is left.
+    pub fn take_back(
+        &self,
+        now: &Reference,
+        before: Option<&Reference>,
+        made: &[PathBuf],
+        limits: &Limits,
+    ) -> Result<(), ReferenceError> {
+        match before {
+            Some(before) => {
+                self.files.is_as_read(&now.file, &now.bytes)?;
+                (self.files).replace(&now.file, &now.bytes, &before.bytes, || {})?;
+            }
+            None => {
+                self.delete(now, limits)?;
+                kept::remove_empty(made);
+            }
+        }
+        Ok(())
     }
 
     /// Changes one line of the file. Neither it nor its picture has another name.
@@ -506,7 +596,8 @@ fn is_as(path: &Path, bytes: &[u8]) -> bool {
     is_file && read_at_most(path, bytes.len() as u64).is_ok_and(|it| it == bytes)
 }
 
-fn text_of(name: &str, model: &str, picture: &str, sight: &Sight, placed: &Placed) -> String {
+/// Where the model is looked at from, and where the picture is, as they are written.
+fn values_of(sight: &Sight, placed: &Placed) -> [(&'static str, Value); 5] {
     let list = |values: &[f32]| Value::from(values.iter().copied().map(written).collect::<Array>());
     let mut camera = InlineTable::new();
     camera.insert(TARGET, list(&sight.target));
@@ -518,18 +609,20 @@ fn text_of(name: &str, model: &str, picture: &str, sight: &Sight, placed: &Place
     ] {
         camera.insert(key, written(value));
     }
-    let values = [
-        (NAME, text::on_one_line(name)),
-        (MODEL, text::on_one_line(model)),
-        (PICTURE, text::on_one_line(picture)),
+    [
         (CAMERA, camera.into()),
         (PLACE, placed.way.key().into()),
         (OPACITY, written(placed.opacity)),
         (MOVE, list(&placed.moved)),
         (SCALE, written(placed.scale)),
-    ];
+    ]
+}
+
+fn text_of(name: &str, model: &str, picture: &str, sight: &Sight, placed: &Placed) -> String {
+    let names = [(NAME, name), (MODEL, model), (PICTURE, picture)];
+    let names = names.map(|(key, name)| (key, text::on_one_line(name)));
     let mut text = format!("{VERSION_KEY} = {VERSION}\n");
-    for (key, value) in values {
+    for (key, value) in names.into_iter().chain(values_of(sight, placed)) {
         text.push_str(&format!("{key} = {}\n", value.to_string().trim()));
     }
     text

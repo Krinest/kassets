@@ -205,6 +205,11 @@ impl Guesting {
         self.who().is_some()
     }
 
+    /// Whether a guest has the view, or is about to, or is still leaving it.
+    pub(super) fn is_there(&self) -> bool {
+        self.guest.is_some() || self.is_on()
+    }
+
     /// Whether the models it can be compared with are asked for.
     pub fn is_listed(&self) -> bool {
         self.listed.is_some()
@@ -428,7 +433,10 @@ impl ModelView {
             is_beside: self.guesting.way == Way::Beside,
             ..company
         });
-        self.pose.keep_company(company, at);
+        match company.is_none() && self.is_beside_a_picture() {
+            true => self.pose.sit_by_a_picture(at),
+            false => self.pose.keep_company(company, at),
+        }
         if guest.is_none() {
             self.guesting.room = Motion::settled(taken);
         } else if self.guesting.room.target() != taken {
@@ -436,10 +444,13 @@ impl ModelView {
         }
     }
 
-    /// None when the model has all the picture.
+    /// None when the model has all the picture. What it is shared with may be a picture of reference.
     pub fn cut(&self) -> Option<Cut> {
         let (now, guesting) = (self.now, &self.guesting);
-        let id = guesting.guest.as_ref()?.id()?;
+        let Some(guest) = &guesting.guest else {
+            return self.reference_cut();
+        };
+        let id = guest.id()?;
         self.card.as_ref().filter(|card| card.has_guest(id))?;
         self.shown.as_ref()?;
         let there = guesting.there.value(now);

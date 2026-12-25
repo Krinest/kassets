@@ -31,7 +31,9 @@ both themes. Goes from a line of a script to the parts it makes, and from parts 
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
 another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
 one, hides them and takes that back, in both themes. Compares a model with another one beside it,
-then under a curtain that is dragged, and with one of its variants, in both themes. Reads the texts
+then under a curtain that is dragged, and with one of its variants, in both themes. Pastes a picture of
+reference beside a model, lays it over, moves it by the key that is held, keeps it with its camera,
+finds that camera again, changes it and saves that, in both themes. Reads the texts
 of three scripts that are gone, makes one again, gives another up and takes that back, in both
 themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
@@ -563,6 +565,17 @@ def compared_dark(binary, folder, home, environment, mouse):
 def compared_light(binary, folder, home, environment, mouse):
     with light(home):
         compared(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def references_dark(binary, folder, home, environment, mouse):
+    references(binary, folder, home, environment, mouse)
+
+
+@scene
+def references_light(binary, folder, home, environment, mouse):
+    with light(home):
+        references(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -2231,6 +2244,109 @@ def compared(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+def references(binary, folder, home, environment, mouse, theme=""):
+    """Tries a picture beside a chair, then over it, keeps it with its camera, and changes it."""
+    opened = pathlib.Path(home, "references")
+    opened.mkdir()
+    chair = shutil.copy(ASSETS / "demo/chair.glb", opened / "chair.glb")
+    # As another tool would give it: from another side, and not in the folder.
+    photo = pathlib.Path(home, "shop_window.png")
+    render = [binary, "render", chair, "--driver", "software"]
+    side = ["--camera", '{"target":[0,0.45,0],"yaw":60,"pitch":14,"distance":2.4,"field_of_view":40}']
+    subprocess.check_call([*render, *side, "--size", "900x700", "--output", photo], env=environment)
+    row, over, keep = HEIGHT - BAR - 23, 95, WIDTH - 34
+
+    def files():
+        return {path: path.read_bytes() for path in opened.glob("kassets/references/*")}
+
+    def text():
+        return next(iter(opened.glob("kassets/references/*.toml"))).read_text()
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def held(*keys, glance=None):
+            """What is pressed while R is held, in one go."""
+            words = ["wtype", "-s", "500", "-P", "r", "-s", "500"]
+            for key in keys:
+                words += ["-k", key, "-s", "200"]
+            keyboard = subprocess.Popen([*words, "-s", "3000", "-p", "r", "-s", "500"], env=environment)
+            time.sleep(1.5 + 0.2 * len(keys))
+            if glance:
+                window.glance(glance)
+            keyboard.wait()
+
+        window.model(f"reference-none{theme}")
+        # In its own tab, the line has the width of the window.
+        window.key("Return")
+        alone = window.shot(f"reference-alone{theme}")
+        with open(photo, "rb") as picture:
+            subprocess.run(["wl-copy", "--type", "image/png"], stdin=picture, env=environment, check=True)
+        window.key("v", "ctrl")
+        tried = window.shot(f"reference-tried{theme}")
+        changed = difference(alone, tried, 0)
+        if changed < 0.1:
+            fail("the picture is not there")
+        window.is_idle()
+        if files():
+            fail("a picture is in the project before it is asked for")
+
+        click(mouse, over, row)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        laid = window.shot(f"reference-over{theme}")
+        if difference(tried, laid, 0) < 0.1:
+            fail("the picture is not laid over the model")
+        held(*["Left"] * 6, "minus", "minus", glance=f"reference-held{theme}")
+        moved = window.shot(f"reference-moved{theme}")
+        if difference(laid, moved, 0) < 0.02:
+            fail("the key does not move the picture")
+
+        words = ["wtype", "-s", "3000", "Shop window", "-s", "4000", "-k", "Return", "-s", "1500"]
+        keyboard = subprocess.Popen(words, env=environment)
+        time.sleep(1.5)
+        click(mouse, keep, row)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(3.5)
+        window.glance(f"reference-name{theme}")
+        keyboard.wait()
+        # The message is over the end of the line, for eight seconds.
+        time.sleep(10)
+        kept = window.shot(f"reference-kept{theme}")
+        if len(files()) != 2 or 'name = "Shop window"' not in text():
+            fail(f"the picture is not kept: {list(files())}")
+        before = files()
+        written = folder / f"reference-command{theme}.png"
+        by = ["--reference", "Shop window", "--with-reference", "--size", "1280x650"]
+        subprocess.check_call([*render, *by, "--output", written], env=environment)
+
+        # The model is turned: the reference is as it was, and its camera is in the list.
+        window.key("4")
+        words = ["wtype", "-s", "500", "-M", "shift", "-k", "r", "-m", "shift", "-s", "5000"]
+        keyboard = subprocess.Popen([*words, "-k", "Return", "-s", "500"], env=environment)
+        time.sleep(4)
+        window.glance(f"reference-list{theme}")
+        keyboard.wait()
+        back = window.shot(f"reference-back{theme}")
+        changed = difference(kept, back, 0)
+        if changed > 0.01:
+            fail("the camera of the reference does not come back")
+        if files() != before:
+            fail("turning the model writes the reference")
+
+        held(*["Right"] * 4)
+        window.shot(f"reference-changed{theme}")
+        if files() != before:
+            fail("a change of a reference is saved before it is asked for")
+        screen(environment, 700, 700, 1)
+        window.shot(f"reference-700{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        click(mouse, keep, row)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("the change on the disk", 20, lambda: files() != before)
+        window.key("z", "ctrl")
+        until("the reference as it was", 20, lambda: files() == before)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 def eyes(binary, folder, home, environment, mouse, theme=""):
     """Keeps an eye level under a name, looks from it at another model, renames it and deletes it."""
     opened = pathlib.Path(home, "eyes")
@@ -3512,6 +3628,7 @@ GROUPS = {
         shapes_dark,
         inscribed_dark,
         compared_dark,
+        references_dark,
         eyes_dark,
         thousands,
         long_folders_dark,
@@ -3539,6 +3656,7 @@ GROUPS = {
         shapes_light,
         inscribed_light,
         compared_light,
+        references_light,
         eyes_light,
         kept_light,
         variants_light,

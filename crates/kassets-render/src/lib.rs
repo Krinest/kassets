@@ -58,6 +58,7 @@ pub use gpu::{Driver, Error, Gpu};
 pub use kassets_core::changes::Piece as PieceKey;
 /// The numbers of someone who looks at a model, as a view of the project holds them.
 pub use kassets_core::eyes::EyeLevel;
+pub use laid::Laid;
 pub use loader::{Loaded, Loader, Ready};
 pub use memory::memory;
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};

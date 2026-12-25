@@ -4,6 +4,7 @@
 mod aside;
 mod company;
 mod kept;
+mod referred;
 
 use std::time::{Duration, Instant};
 
@@ -17,7 +18,7 @@ use aside::Aside;
 pub use company::Company;
 
 /// The distance after one step closer, for a distance of 1.
-const CLOSER: f32 = 0.87;
+pub const CLOSER: f32 = 0.87;
 // The lengths below are for a model whose corners are at 1 from its middle.
 const NEAREST: f32 = 0.1;
 const FARTHEST: f32 = 20.0;

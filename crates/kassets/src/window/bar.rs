@@ -20,7 +20,7 @@ use super::tabs::Id;
 use super::view::ModelView;
 use super::widths::LEAST_VIEW;
 
-/// Of each of its lines. Those of the eye level and of the comparison come and go.
+/// Of each of its lines. Those of the eye level, of the comparison and of a reference come and go.
 pub const HEIGHT: f32 = 46.0;
 
 gpui_kit::assets::icon_assets!(
@@ -51,16 +51,17 @@ gpui_kit::assets::icon_assets!(
         RefreshCw,
         PanelRight,
         Columns2,
+        Move,
         Ruler
     ]
 );
 
 /// How wide the view is for the views to stand side by side, and for the numbers of the eye level to
 /// be on one line. Under the least that the list leaves to it, nothing more is done.
-const VIEWS: f32 = 510.0;
+const VIEWS: f32 = 546.0;
 const NUMBERS: f32 = 740.0;
 /// The same for the button of the eye level to say the name of a view.
-const NAMES: f32 = 640.0;
+const NAMES: f32 = 676.0;
 /// The width of the menu.
 const MENU: f32 = 76.0;
 
@@ -107,6 +108,11 @@ pub struct Extras {
     pub is_comparing: bool,
     /// The line of the comparison.
     pub guest: AnyElement,
+    /// The button that lists the references of the model.
+    pub references: AnyElement,
+    pub is_referring: bool,
+    /// The line of the picture that is on the model.
+    pub reference: AnyElement,
 }
 
 /// The icons of the kit, and those it does not have.
@@ -303,15 +309,17 @@ pub fn bar(
     let line = div()
         .flex()
         .items_center()
-        .gap(px(if folded.views { 2.0 } else { 8.0 }))
+        // In the narrowest view, all of them have just their place.
+        .gap(px(if folded.views { 0.0 } else { 8.0 }))
         // The border of the bar is the last pixel.
         .h(px(HEIGHT - 1.0))
-        .px(px(if folded.views { 8.0 } else { 10.0 }))
+        .px(px(if folded.views { 6.0 } else { 10.0 }))
         .child(views)
         .child(extras.eyes)
         .child(div().flex_1())
         .children(extras.before)
         .child(extras.compare)
+        .child(extras.references)
         .child(sizes)
         .child(button("turn-light", "sun", &LIGHT_CONTROL, true))
         // The eyes always look at the middle.
@@ -324,6 +332,11 @@ pub fn bar(
         .border_t_1()
         .border_color(colors.line)
         .child(presence("guest-row", extras.is_comparing, extras.guest))
+        .child(presence(
+            "reference-row",
+            extras.is_referring,
+            extras.reference,
+        ))
         .child(presence("eye-fields", is_at_eye_level && has_model, fields))
         .child(line)
         .into_any_element()

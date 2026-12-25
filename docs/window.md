@@ -564,6 +564,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |
 | Sizes, with something of a known size beside the model | The bar | S |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
+| [A picture of reference](#a-picture-of-reference) beside the model, or over it | Drop it on the view, or `Reference` in the bar | Ctrl V, Shift R |
 
 A named view is the one of `ka render --view`, for the shape the picture has: it is framed again when
 the window changes size. Once the model is turned, moved or brought closer by hand, no view is chosen
@@ -984,7 +985,8 @@ or `Take the other`. Without an answer, the one on the disk stays.
 
 **It asks once for all that is not kept**, whichever way the tab is closed: what is tried on the model and on each
 of its variants, worn or not, each with its picture, in the shape that its settings give, and its name. The lines of
-[the scripts that are not saved](#writing-it) are there too. One trial is counted as the foot of the panel does:
+[the scripts that are not saved](#writing-it) are there too, and so is the
+[picture of reference](#a-picture-of-reference) that is not kept. One trial is counted as the foot of the panel does:
 `1 part, 2 settings`. The parts of a model that is not the one shown are not counted: it is then `some parts`.
 
 | | What it does |
@@ -998,6 +1000,8 @@ of its variants, worn or not, each with its picture, in the shape that its setti
   there takes its place, and the button says `Replace`.
 - **A variant that something else wrote meanwhile is not written over.** What is tried on it is kept beside it,
   under the name that is said: `Blue 2`. What waits for a variant that is gone makes it again.
+- **A picture is kept as a reference named after its file**, seen from where its model is now, and one that was
+  changed is saved. Left, it waits on its model until the window is closed.
 - When something cannot be written, the tab stays, with what is not kept.
 
 **`Undo` brings the tab back**, in the message or by `Ctrl Z` as long as nothing else is tried: at its place, seen
@@ -1096,6 +1100,37 @@ A script gives the guest a model of its own, with the settings of its variant, m
 after what is looked at. It wears what it wore when it was chosen: what is tried since is seen on the
 first one only. Saved again, by this window or by another tool, it is read again; when it cannot be, it
 stays as it was and the line says why.
+
+## A picture of reference
+
+A photograph, or a capture from another tool, beside the model or over it.
+
+| | Mouse | Keys |
+|---|---|---|
+| Put one on the model | Drop its file on the view, or `Choose a picture…` in the list of `Reference` | Ctrl V, once it is copied |
+| One that is kept | `Reference` in the bar, or the name in the line over the bar | Shift R, then ↑ ↓ and Enter |
+| Beside the model, or over it | `Beside`, `Over` | |
+| Over it: how much is seen through it | The line of `Opacity`, or its number | On it: ← →, Shift ← →, Home, End |
+| Over it: move the picture, make it larger | Hold R, or press the button with the arrows: drag, wheel | Hold R: ← → ↑ ↓, Shift for more, + − |
+| As it was kept, or as it came; from where it was kept | The round arrow; `Its camera` | |
+| Keep it under a name or save it; give it up or put it away | `Keep`, `Save`; `Leave`, the cross | |
+| Rename or delete one, or give it the camera of now | The menu of its line in the list | F2, Delete |
+
+**It is a trial until it is kept.** Nothing of it is in the project. Its model has a tab with a dot, and
+[closing that tab](#closing-a-tab) asks. It waits on its model while others are looked at, but no longer than the
+window: it is not among what [is not lost](#what-is-tried-is-not-lost).
+
+**Kept, it has the camera with it.** Chosen again, the view goes back there. Turning the model is no change of the
+reference: `Its camera` comes in the line, and goes back. What is changed since, its place, its opacity or its camera
+by `Take this camera`, is `Not saved` until `Save`. All of it is [two files of the project](references.md).
+
+Beside, the model and the picture have half of the view each, as two models that are
+[compared](#comparing-two-models), and a named view is framed for its half. Over, the model is in the middle of the
+whole view, also under the panel. The two are then where [`ka render --with-reference`](cli.md#a-reference-of-the-model)
+puts them, and the picture has the same pixels.
+
+A comparison takes the place of a picture, which comes back once it ends. A picture that is put on the model ends the
+comparison.
 
 ## Keyboards
 
