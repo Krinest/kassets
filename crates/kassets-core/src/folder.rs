@@ -246,10 +246,11 @@ impl Folder {
 
     /// Whether one of its files would be given by [`Self::models_and_scripts`].
     fn holds_a_model(&self, listing: &Listing) -> bool {
+        let mut reader = scripts::Reader::default();
         let mut models = listing.files.iter().filter(|file| is_model(file));
         // The scripts last: each has to be read.
         models.any(|file| !self.leaves_out(file))
-            || (listing.files.iter()).any(|file| scripts::gives_model(self, file))
+            || (listing.files.iter()).any(|file| reader.gives_model(self, file))
     }
 
     /// Every model under the folder. A linked folder is not followed, a hidden one is not entered,
@@ -265,10 +266,31 @@ impl Folder {
 
     /// Whether one of them is a script. It stops at the first one it finds.
     pub fn has_script(&self) -> bool {
+        let mut reader = scripts::Reader::default();
         self.steps(&self.root).any(|step| {
             let mut files = step.listing.files.iter();
-            files.any(|file| scripts::gives_model(self, file) && !self.leaves_out(file))
+            files.any(|file| reader.gives_model(self, file) && !self.leaves_out(file))
         })
+    }
+
+    /// Every file under the folder that is a script by its name, sorted, whether it gives a model or
+    /// not. None is read, nor looked at: a link may lead out of the folder.
+    pub fn scripts(&self) -> Vec<PathBuf> {
+        let mut all = Vec::new();
+        for step in self.steps(&self.root) {
+            let files = step.listing.files.iter();
+            all.extend(files.filter(|file| scripts::is_script(file)).cloned());
+        }
+        all.sort();
+        all
+    }
+
+    /// The scripts of the folder that are not among these, which are those that give a model.
+    pub fn helpers(&self, models: &Models) -> Vec<PathBuf> {
+        let mut helpers = self.scripts();
+        // The models are sorted.
+        helpers.retain(|file| models.files.binary_search(file).is_err() && !self.leaves_out(file));
+        helpers
     }
 
     /// Every texture under the folder, in the same way. No picture is opened.
@@ -279,34 +301,41 @@ impl Folder {
     /// The same models, a few at a time while the folders are read, the nearest first. Something
     /// is given for each folder, a model or not: whoever asks can stop there.
     pub fn models_as_read(&self) -> impl Iterator<Item = Models> {
-        self.files_as_read(|_, file| is_model(file))
+        self.files_as_read(is_model)
     }
 
     /// The same models, and the [scripts that give one](scripts::gives_model): each script is read,
     /// and none is run.
     pub fn models_and_scripts_as_read(&self) -> impl Iterator<Item = Models> {
-        self.files_as_read(|folder, file| is_model(file) || scripts::gives_model(folder, file))
+        let mut reader = scripts::Reader::default();
+        self.files_as_read(move |file| is_model(file) || reader.gives_model(self, file))
     }
 
     /// The textures, given as the models are. Both are listed from the disk once.
     pub fn textures_as_read(&self) -> impl Iterator<Item = Files> {
-        self.files_as_read(|_, file| is_texture(file))
+        self.files_as_read(is_texture)
     }
 
-    fn files_as_read(&self, is_wanted: fn(&Self, &Path) -> bool) -> impl Iterator<Item = Files> {
-        self.steps(&self.root).flat_map(move |step| {
+    fn files_as_read(
+        &self,
+        mut is_wanted: impl FnMut(&Path) -> bool,
+    ) -> impl Iterator<Item = Files> {
+        let all = self.steps(&self.root).flat_map(|step| {
             let mut unread = Vec::from_iter(step.unread);
             let parts = step.listing.files.len().div_ceil(AT_ONCE).max(1);
             (0..parts).map(move |part| {
                 let files = step.listing.files.iter().skip(part * AT_ONCE);
-                let files = files.take(AT_ONCE).filter(|file| is_wanted(self, file));
-                let files = files.filter(|file| !self.leaves_out(file));
                 Files {
-                    files: files.cloned().collect(),
+                    files: files.take(AT_ONCE).cloned().collect(),
                     unread: mem::take(&mut unread),
                     cut: step.cut,
                 }
             })
+        });
+        all.map(move |mut some| {
+            some.files
+                .retain(|file| is_wanted(file) && !self.leaves_out(file));
+            some
         })
     }
 
