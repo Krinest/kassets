@@ -329,7 +329,9 @@ impl Library {
         let run = cx.subscribe(&view, |this, _, asked: &RunScripts, cx| {
             this.trust(&asked.0, cx);
         });
-        let stop = cx.subscribe(&view, |this, _, _: &StopRun, cx| this.stop_run(cx));
+        let stop = cx.subscribe(&view, |this, _, asked: &StopRun, cx| {
+            this.stop_run(asked, cx);
+        });
         // Less is left to the view beside the list than in a tab of its own.
         let room = cx.subscribe_in(&view, window, |this, _, _: &NeedsRoom, window, cx| {
             this.open_chosen(window, cx);

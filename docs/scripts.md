@@ -551,8 +551,7 @@ with what is still to come:
 - **Script**: the panel widens to 42 % of the window, 600 px at most, and the model stays beside. One tab for
   each script it uses.
 - **What is typed is run at once.** On an error, the last good model stays, with a line over it that says so;
-  the message is at the foot of the text, and leads to its line. The message is not there yet: it is over the
-  picture.
+  the message is at the foot of the text, and [leads to its line](window.md#where-it-is-wrong).
 - **A part leads to its lines, and a line to the parts it makes.** Kassets notes the calls that led to each
   shape.
 - **Saved by a button** or `Ctrl S`, with its `Undo`. What another editor saves is seen at once. When the

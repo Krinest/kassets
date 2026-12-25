@@ -971,6 +971,7 @@ impl Render for ModelView {
         let covered = fade("script-there", is_beside, PANEL, window, cx);
         let covered = covered * Self::script_width(window);
         let can_read = self.scripting.has_script() && !is_beside;
+        let is_told = is_beside && self.scripting.is_wrong_told();
         let shown = self.shown.as_ref();
         // Of this model: the one that takes its place is not dimmed, not even for a moment.
         let id = shown.map(Model::id);
@@ -1036,7 +1037,9 @@ impl Render for ModelView {
                     .absolute()
                     .inset_0()
                     .right(px(covered))
-                    .children((self.page.as_ref()).map(|page| said::page(page, can_read, cx)))
+                    .children(
+                        (self.page.as_ref()).map(|page| said::page(page, (can_read, is_told), cx)),
+                    )
                     .children(notices.map(|notices| div().opacity(1.0 - late).child(notices)))
                     .children(gone)
                     .children(hidden)

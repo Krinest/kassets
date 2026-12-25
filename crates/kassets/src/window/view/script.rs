@@ -4,6 +4,7 @@
 //! the disk.
 
 mod typing;
+mod wrong;
 
 use std::collections::HashMap;
 use std::io;
@@ -28,10 +29,11 @@ use kassets_core::{Folder, project};
 use super::history::FOOT;
 use super::{ModelView, Trouble, luau};
 use crate::output::shown;
-use crate::window::said::sentence;
+use crate::window::said::{Wrong, sentence};
 use crate::window::tabs::end;
 use typing::Typing;
 pub use typing::{Base, Draft, NOT_SAVED, Save};
+use wrong::{Goes, Told};
 
 /// What the script takes of the window, and the least and the most of it. Less holds no line of code.
 const SHARE: f32 = 0.42;
@@ -67,8 +69,8 @@ pub struct Answer {
     pub path: PathBuf,
     /// The other ones it read, when it gave its model.
     pub used: Option<Vec<PathBuf>>,
-    /// The script that is wrong, from the root of the project, and its line.
-    pub wrong: Option<(PathBuf, u32)>,
+    /// Why it gives no model.
+    pub wrong: Option<Wrong>,
     /// It was not run, for its project is not trusted.
     pub is_locked: bool,
 }
@@ -82,8 +84,11 @@ pub struct Scripting {
     of: Option<Answer>,
     /// It gave no model: those it names are read too.
     is_named: bool,
-    /// The line that is wrong was not shown yet.
-    is_wrong_new: bool,
+    /// The line that is wrong is still to be gone to.
+    goes: Option<Goes>,
+    told: Told,
+    /// What was done last in the text was done by the hand, not by another tool.
+    is_by_hand: bool,
     /// What is on the disk may not be what is known of it.
     is_due: bool,
     is_reading: bool,
@@ -128,7 +133,9 @@ impl Default for Scripting {
             has_room: true,
             of: None,
             is_named: false,
-            is_wrong_new: false,
+            goes: None,
+            told: Told::default(),
+            is_by_hand: false,
             is_due: false,
             is_reading: false,
             _reading: None,
@@ -188,13 +195,39 @@ impl Scripting {
         self.sheets.get(self.path()?)?.editor.as_ref()
     }
 
-    /// The tab of the script that is wrong, and its line.
-    fn wrong(&self) -> Option<(&PathBuf, usize)> {
-        let (file, line) = self.of.as_ref()?.wrong.as_ref()?;
+    /// Why the script gives no model.
+    fn fault(&self) -> Option<&Wrong> {
+        self.of.as_ref()?.wrong.as_ref()
+    }
+
+    /// The tab of a script, by its path from the root of the project.
+    fn tab_of(&self, file: &Path) -> Option<&PathBuf> {
         // What is under a folder may end as what is at the root.
         let tabs = self.tabs.iter().filter(|tab| tab.ends_with(file));
-        let tab = tabs.min_by_key(|tab| tab.components().count())?;
-        Some((tab, (*line).max(1) as usize))
+        tabs.min_by_key(|tab| tab.components().count())
+    }
+
+    /// The tab of the script that is wrong, and its line.
+    fn wrong(&self) -> Option<(&PathBuf, usize)> {
+        let wrong = self.fault()?;
+        Some((self.tab_of(&wrong.file)?, wrong.line?.max(1) as usize))
+    }
+
+    /// Says what is wrong, or not any more.
+    fn settle_told(&mut self) {
+        let now = self.of.as_ref().and_then(|of| of.wrong.as_ref());
+        // Nothing comes under the hand of who types.
+        self.told.settle(now, self.typing.is_any_resting());
+    }
+
+    /// Whether what is wrong is said to the user.
+    pub fn is_wrong_told(&self) -> bool {
+        self.told.is_there
+    }
+
+    /// The height of what is said of it at the foot of the text.
+    pub fn told_height(&self) -> f32 {
+        self.told.height()
     }
 
     /// What is on the disk has to be read once more, whatever is being read.
@@ -243,15 +276,20 @@ impl ModelView {
         scripting.typing.is_locked = answer.as_ref().is_some_and(|answer| answer.is_locked);
         scripting.typing.is_told &= scripting.typing.is_locked;
         let Some(mut answer) = answer else {
-            scripting.is_wrong_new = false;
+            scripting.goes = None;
             if before.is_some() {
                 cx.notify();
             }
             return;
         };
         let before = before.filter(|before| before.path == answer.path);
-        let was_wrong = before.as_ref().and_then(|before| before.wrong.clone());
-        scripting.is_wrong_new = answer.wrong.is_some() && answer.wrong != was_wrong;
+        let was_wrong = before.as_ref().and_then(|before| before.wrong.as_ref());
+        let at = |wrong: &Wrong| (wrong.file.clone(), wrong.line);
+        scripting.goes = match (&answer.wrong, scripting.goes) {
+            (None, _) => None,
+            (Some(_), Some(Goes::Asked)) => Some(Goes::Asked),
+            (Some(now), _) => (was_wrong.map(at) != Some(at(now))).then_some(Goes::New),
+        };
         if answer.used.is_none() {
             // Those of the last good run, with what is named now.
             scripting.of = Some(Answer {
@@ -276,6 +314,7 @@ impl ModelView {
 
     /// Brings the side of the script up to date, before it is drawn.
     pub(super) fn settle_script(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.scripting.settle_told();
         if !(self.has_panel() && self.is_script_side()) {
             // It went away with the model.
             if self.scripting.has_keys(window, cx) {
@@ -288,6 +327,14 @@ impl ModelView {
         }
         if let Some((of, texts)) = self.scripting.arrived.take() {
             self.take_texts(of, texts, window, cx);
+        }
+        if self.scripting.goes == Some(Goes::Asked)
+            && !self.scripting.is_reading
+            && let Some(wrong) = self.scripting.fault()
+            && let Some(tab) = self.scripting.tab_of(&wrong.file).cloned()
+        {
+            let of = self.scripting.tabs_of.clone();
+            self.scripting.left.insert(of, tab);
         }
         self.make_editor(window, cx);
         let is_over = !self.scripting.is_reading;
@@ -307,11 +354,16 @@ impl ModelView {
         let mut used = of.used.clone().unwrap_or_default();
         // What is not saved keeps its tab, whatever the model asks for now.
         used.extend(self.scripting.typing.beside(&path).cloned());
+        // The one that is wrong may only be asked for by a text that is not saved.
+        let wrong = self.scripting.fault().map(|wrong| wrong.file.clone());
         let is_named = self.scripting.is_named;
         let reading = cx.background_spawn(async move {
             // The project may be above the folder that is opened, as for a run.
             let texts = match Folder::open(project::root_of(&folder)) {
-                Ok(project) => texts(&project, &path, &used, is_named),
+                Ok(project) => {
+                    used.extend(wrong.map(|file| project.root().join(file)));
+                    texts(&project, &path, &used, is_named)
+                }
                 Err(error) => vec![Text {
                     path: path.clone(),
                     text: Err(error.to_string()),
@@ -406,6 +458,7 @@ impl ModelView {
             editor.set_text(text.clone(), window, cx);
             editor.set_saved(text, cx);
         });
+        self.scripting.is_by_hand = false;
         sheet.lit = lit;
         sheet._lighting = Some(cx.spawn(async move |view, cx| {
             cx.background_executor().timer(LIT).await;
@@ -475,14 +528,16 @@ impl ModelView {
             sheet.is_touched &= !is_locked;
             editor.update(cx, |editor, cx| editor.set_read_only(is_locked, cx));
         }
-        let is_typed = self.scripting.has_keys(window, cx) && self.scripting.typing.has(&path);
+        // A text that is still to be read may be another one.
+        if self.scripting.is_reading {
+            return;
+        }
+        let goes = self.scripting.goes.take();
+        // Who types stays where they are: the line is marked.
+        let is_typed = self.scripting.is_by_hand && self.scripting.has_keys(window, cx);
         let wrong = self.scripting.wrong();
         let wrong = wrong.filter(|(tab, _)| **tab == path).map(|(_, line)| line);
-        // A text that is still to be read may be another one.
-        if !self.scripting.is_reading
-            && std::mem::take(&mut self.scripting.is_wrong_new)
-            // Who types stays where they are: the line is marked.
-            && !is_typed
+        if (goes == Some(Goes::Asked) || goes.is_some() && !is_typed)
             && let (Some(line), Some(editor)) = (wrong, self.scripting.editor())
         {
             editor
@@ -585,6 +640,7 @@ impl ModelView {
             .children(tabs)
             .child(self.over_text(cx))
             .child(self.around_text(sheet, cx))
+            .child(self.wrong_foot(cx))
             .child(self.script_foot(window, cx))
     }
 

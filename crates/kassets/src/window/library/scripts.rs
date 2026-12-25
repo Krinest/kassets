@@ -10,7 +10,7 @@ use kassets_render::{Loaded, Unread, Untrusted};
 
 use super::{Library, text};
 use crate::window::said::{Model, Wrong};
-use crate::window::view::Answer;
+use crate::window::view::{Answer, StopRun};
 
 impl Library {
     /// From the parts of the model to its script, or back.
@@ -31,7 +31,7 @@ impl Library {
             path: path.to_owned(),
             used: answer.as_ref().ok().map(Loaded::scripts),
             wrong: match answer {
-                Err(Unread::Script(error)) => error.line.map(|line| (error.file.clone(), line)),
+                Err(Unread::Script(error)) => Some(Wrong::of(path, error)),
                 _ => None,
             },
             is_locked: matches!(answer, Err(Unread::Untrusted(_))),
@@ -93,10 +93,12 @@ impl Library {
         .detach();
     }
 
-    pub(super) fn stop_run(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn stop_run(&mut self, asked: &StopRun, cx: &mut Context<Self>) {
         self.loader.follow_no_more();
         self.loader.scripts().stop();
-        self.take_keys_back(cx);
+        if asked.gives_keys {
+            self.take_keys_back(cx);
+        }
     }
 
     /// The button that was clicked goes away: the keys would go with it.

@@ -5,7 +5,7 @@
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{Button, ProgressRing, Type, fade, palette};
+use gpui_design_system::{Button, ProgressRing, Type, enter, fade, palette};
 use gpui_kit::{
     AnyElement, Context, EventEmitter, InteractiveElement, IntoElement, ParentElement,
     SharedString, Styled, Task, TestSupportExt, Window, div, px,
@@ -22,7 +22,10 @@ pub const RUN_LATE: Duration = Duration::from_millis(500);
 const TICK: Duration = Duration::from_millis(250);
 
 /// The user stops the script that runs.
-pub struct StopRun;
+pub struct StopRun {
+    /// The keyboard is not in the text: it may be on the button, which goes away.
+    pub gives_keys: bool,
+}
 
 impl EventEmitter<StopRun> for ModelView {}
 
@@ -118,13 +121,24 @@ impl ModelView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let shown = self.shown.as_ref();
-        let is_there = shown.is_some_and(|model| self.stale.over(&model.file).is_some());
+        let is_stale = shown.is_some_and(|model| self.stale.over(&model.file).is_some());
+        // Not under the hand of who types, as the message beside the text.
+        let is_there = is_stale && self.scripting.is_wrong_told();
         let there = fade("wrong-there", is_there, HOVER, window, cx);
         if there <= 0.0 {
             return None;
         }
         let (_, wrong) = self.stale.of.as_ref()?;
-        let card = said::wrong(wrong, !self.stale.is_folded, Self::unfold_wrong, cx);
+        // The text beside has the reason at its foot: it is not said twice.
+        let is_beside = self.has_panel() && self.is_script_side();
+        let card = match is_beside {
+            true => said::last_model(cx).into_any_element(),
+            false => {
+                let is_open = !self.stale.is_folded;
+                said::wrong(wrong, is_open, Self::unfold_wrong, cx).into_any_element()
+            }
+        };
+        let card = enter(("wrong-way", u64::from(is_beside)), 0, card);
         Some(div().opacity(there).child(card).into_any_element())
     }
 
@@ -151,7 +165,10 @@ impl ModelView {
         let what = SharedString::from(format!("Running {}", self.running.file));
         let stop = Button::secondary("stop-script", "Stop")
             .disabled(!is_said)
-            .on_click(cx.listener(|_, _, _, cx| cx.emit(StopRun)));
+            .on_click(cx.listener(|view, _, window, cx| {
+                let gives_keys = !view.scripting.has_keys(window, cx);
+                cx.emit(StopRun { gives_keys });
+            }));
         let card = said::floating(cx)
             .id("running")
             .items_center()
@@ -162,6 +179,8 @@ impl ModelView {
             .py(px(2.0))
             // What is done on it is not done on the picture.
             .occlude()
+            // Who types goes on after it.
+            .capture_any_mouse_down(|_, window, _| window.prevent_default())
             .child(ProgressRing::unknown("running-ring").label(what.clone()))
             .child(
                 div()

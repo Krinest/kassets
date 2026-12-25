@@ -173,8 +173,18 @@ impl ModelView {
     /// it. Nothing without the panel.
     pub fn foot(&self, window: &Window) -> Pixels {
         match self.has_panel() {
-            true => window.viewport_size().height - self.hand.picture.bottom() + px(FOOT),
+            true => {
+                window.viewport_size().height - self.hand.picture.bottom()
+                    + px(FOOT + self.told_at_foot())
+            }
             false => px(0.0),
+        }
+    }
+
+    fn told_at_foot(&self) -> f32 {
+        match self.is_script_side() {
+            true => self.scripting.told_height(),
+            false => 0.0,
         }
     }
 
