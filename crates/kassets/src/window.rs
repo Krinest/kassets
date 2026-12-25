@@ -154,7 +154,7 @@ async fn open(
     let window = cx.update(|cx| {
         let identity = Identity::new("Kassets").desktop(Omarchy::from_system());
         gpui_design_system::init(identity, cx);
-        gpui_kit::open_window(options(kept, cx), cx, |window, cx| {
+        gpui_kit::open_window(options(kept, cx), cx, move |window, cx| {
             let view = cx.new(|cx| {
                 let mut view = ModelView::new(Box::new(shared::current), window, cx);
                 view.read_with(Arc::new(wake), textures);
