@@ -5,6 +5,7 @@ mod guest;
 mod history;
 mod keeping;
 mod kept;
+mod looking;
 mod luau;
 mod panel;
 mod running;
@@ -51,6 +52,8 @@ use history::Comparing;
 use keeping::Keeping;
 pub use keeping::{Keep, TakeBack};
 use kept::{Waits, end_gestures};
+use looking::Looking;
+pub use looking::{AboutLook, Onto, Seen};
 use panel::Panel;
 #[cfg(test)]
 pub use running::RUN_LATE;
@@ -145,6 +148,7 @@ pub struct ModelView {
     stacking: Stacking,
     waits: Waits,
     texturing: Texturing,
+    looking: Looking,
     /// The name that is asked for what is tried.
     keeping: Keeping,
     /// The model is seen as it was opened, as long as something holds it.
@@ -238,6 +242,7 @@ impl ModelView {
             stacking: Stacking::new(cx),
             waits: Waits::default(),
             texturing: Texturing::new(window, cx),
+            looking: Looking::default(),
             keeping: Keeping::default(),
             comparing: Comparing::new(cx),
             guesting: Guesting::default(),

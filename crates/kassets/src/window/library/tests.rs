@@ -17,6 +17,7 @@ mod keeping;
 mod kept;
 mod line;
 mod lines;
+mod looks;
 mod panel;
 mod script_side;
 mod scripts;

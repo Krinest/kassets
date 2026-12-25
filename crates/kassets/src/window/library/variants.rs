@@ -30,6 +30,7 @@ use kassets_core::variants::{Variant, VariantError, Variants};
 use super::acting::{Acted, Naming, On};
 use super::exports::Gone;
 use super::filing::DONE;
+use super::looks::Looked;
 use super::setting::Artist;
 use super::shots::Shots;
 use super::starting::Started;
@@ -116,6 +117,8 @@ pub(super) enum Done {
     Exported(Box<Gone>),
     /// A variant was renamed, copied or deleted.
     Acted(Box<Acted>),
+    /// A look was kept, renamed or deleted.
+    Looked(Box<Looked>),
     Started(Box<Started>),
     /// The text of a script that is gone.
     GivenUp(Box<GivenUp>),
@@ -334,9 +337,15 @@ impl Varying {
         }
     }
 
-    /// Whether a variant was renamed, copied or deleted, and nothing was tried since.
+    /// Whether a variant was renamed, copied or deleted, or something was done to a look, and nothing
+    /// was tried since.
     pub fn is_last(&self) -> bool {
-        matches!(self.steps.last(), Some(Done::Acted(last)) if last.after == self.tries)
+        let after = match self.steps.last() {
+            Some(Done::Acted(last)) => last.after,
+            Some(Done::Looked(last)) => last.after,
+            _ => return false,
+        };
+        after == self.tries
     }
 
     /// A picture that nobody shows any more.
@@ -745,6 +754,7 @@ impl Library {
             Some(Done::Saved(last)) => self.unsave(last, cx),
             Some(Done::Exported(last)) => self.take_exports_back(last, cx),
             Some(Done::Acted(last)) => self.take_act_back(last, cx),
+            Some(Done::Looked(last)) => self.take_look_back(last, cx),
             Some(Done::Started(last)) => self.take_script_back(last, cx),
             Some(Done::GivenUp(last)) => self.bring_back(*last, cx),
             // Asked for without one too: some are not known yet.

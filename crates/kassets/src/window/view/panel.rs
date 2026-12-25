@@ -18,9 +18,9 @@ use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, Entity, FocusHandle, Focusable, FontWeight,
-    InteractiveElement, IntoElement, Keystroke, Modifiers, ParentElement, Pixels, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, TestSupportExt,
-    Window, div, point, px,
+    InteractiveElement, IntoElement, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+    ParentElement, Pixels, Point, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
+    Styled, Subscription, TestSupportExt, Window, div, point, px,
 };
 
 use super::changing::eye;
@@ -134,6 +134,13 @@ impl Panel {
     /// Gives the keyboard to its list.
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         window.focus(&self.focus, cx);
+    }
+
+    /// The left of the list, under one of its rows.
+    pub fn under(&self, row: usize) -> Point<Pixels> {
+        let bounds = self.scroll.bounds();
+        let top = self.scroll.offset().y + px(ROW) * (row + 1) as f32;
+        point(bounds.left(), bounds.top() + top)
     }
 
     /// The list got lower, for the window did or something unfolded under it: the row that is
@@ -270,7 +277,7 @@ impl ModelView {
         }
     }
 
-    fn choose_part(&mut self, part: usize, how: How, cx: &mut Context<Self>) {
+    pub(super) fn choose_part(&mut self, part: usize, how: How, cx: &mut Context<Self>) {
         self.parts.choose(part, how);
         self.chose_by_hand(cx);
     }
@@ -295,6 +302,9 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if !self.is_typed(window, cx) && self.look_key(pressed, window, cx) {
+            return true;
+        }
         let shift = Modifiers::shift();
         if pressed.modifiers.modified() && pressed.modifiers != shift {
             return false;
@@ -310,6 +320,15 @@ impl ModelView {
         }
         if self.texturing.is_open() && is_escape {
             self.close_textures(window, cx);
+            return true;
+        }
+        // From the search too, which has no use for it.
+        if self.texturing.is_open()
+            && pressed.key == "f2"
+            && !is_shift
+            && let Some(file) = self.hot_look()
+        {
+            self.name_look(Some(file), cx);
             return true;
         }
         if self.is_typed(window, cx) {
@@ -329,6 +348,10 @@ impl ModelView {
         }
         match pressed.key.as_str() {
             "enter" if self.texturing.is_in_list(window) => self.take_hot(window, cx),
+            "delete" if self.texturing.is_in_list(window) => match self.hot_look() {
+                Some(file) => self.delete_look(file, cx),
+                None => return false,
+            },
             "escape" if self.leave_layer(window, cx) => {}
             "escape" if self.changing.has_keys(window, cx) => self.panel.focus(window, cx),
             "escape" if self.deciding.has_keys(window, cx) => self.panel.focus(window, cx),
@@ -541,6 +564,7 @@ impl ModelView {
             )
             .child(self.panel_foot(window, cx))
             .child(self.pictures_end(cx))
+            .child(div().absolute().children(self.looking.menu.clone()))
     }
 
     /// `script` is how much of the script is there, in the place of the parts.
@@ -729,10 +753,19 @@ impl ModelView {
                 });
                 row = row.actions(eye, is_hidden);
             }
-            let view = view.clone();
+            let (view, asked) = (view.clone(), view.clone());
             div()
                 .id(("part-around", part))
                 .w_full()
+                .on_mouse_down(
+                    MouseButton::Right,
+                    move |event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        let _ = asked.update(cx, |view, cx| {
+                            view.open_part_menu(part, event.position, window, cx);
+                        });
+                    },
+                )
                 .on_hover(move |is_there, _, cx| {
                     let _ = view.update(cx, |view, cx| view.point_at(part, *is_there, cx));
                 })

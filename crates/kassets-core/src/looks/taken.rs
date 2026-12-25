@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use glam::Vec3;
 
-use super::{FOLDERS, KeptLooks, LookError};
+use super::{FOLDERS, KeptLook, KeptLooks, LookError};
 use crate::changes::{
     Appearance, Look, Looks, Piece, Said, Settings, Share, TextureFile, Tint, Worn,
 };
@@ -29,6 +29,15 @@ pub struct Taken {
     pub written: Vec<Copied>,
     /// What it does not hold, one sentence each.
     pub lost: Vec<String>,
+}
+
+/// What the look of a part is kept as.
+#[derive(Clone, Copy, Debug)]
+pub enum KeptAs<'a> {
+    /// A new one, of this name.
+    New(&'a str),
+    /// It takes the place of this one.
+    Over(&'a KeptLook),
 }
 
 impl From<WriteError> for LookError {
@@ -109,6 +118,35 @@ impl KeptLooks {
             written,
             lost,
         })
+    }
+
+    /// Keeps the look of a piece at once: see [`take`](Self::take) and [`keep`](Self::keep). What it
+    /// does not hold is said beside it, one sentence each. The textures that are written for it are
+    /// taken back with it, and after an error.
+    pub fn keep_taken(
+        &self,
+        kept_as: KeptAs<'_>,
+        model: &Model,
+        looks: &Looks,
+        piece: Piece,
+    ) -> Result<(KeptLook, Vec<String>), LookError> {
+        let made = kept::not_there(self.root(), &FOLDERS);
+        let taken = self.take(model, looks, piece)?;
+        let kept = match kept_as {
+            KeptAs::New(name) => self.keep(name, &taken.look),
+            KeptAs::Over(before) => self.keep_over(before, &taken.look),
+        };
+        match kept {
+            Ok(mut kept) => {
+                kept.copied.extend(taken.written);
+                Ok((KeptLook { made, ..kept }, taken.lost))
+            }
+            Err(why) => {
+                Shelf(&self.project).remove_copies(&taken.written, &[]);
+                kept::remove_empty(&made);
+                Err(why)
+            }
+        }
     }
 
     /// The pictures of the material that are files and can be worn as they are: they are not written

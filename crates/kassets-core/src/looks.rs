@@ -20,7 +20,7 @@ use crate::variants::{Copied, CopyError, Shelf, TEXTURES};
 use crate::{Folder, project};
 
 pub use crate::kept::{Deleted, KeptError, LONGEST_NAME, folded, name_of};
-pub use taken::Taken;
+pub use taken::{KeptAs, Taken};
 
 /// From the root of the project.
 pub const LOOKS: &str = "kassets/looks";
