@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use gpui_kit::SharedString;
 use kassets_core::changes::{
-    Changes, Choices, Given as Value, Layer, LayerChange, LayerId, Length, Look, Looks,
+    Appearance, Changes, Choices, Given as Value, Layer, LayerChange, LayerId, Length, Look, Looks,
     MOST_LAYERS, Mask, Places, Said, Setting, Settings, Share, Target, Tint, Trial, Worn,
 };
 use kassets_core::facts::{Facts, MaterialFacts};
@@ -284,6 +284,19 @@ pub struct Step {
     moved: Option<Moved>,
 }
 
+/// What was tried and is given up, with its steps.
+pub struct Thrown {
+    pub of: Of,
+    trial: Trial,
+    moved: Option<Moved>,
+}
+
+impl Thrown {
+    pub fn changes(&self) -> &Changes {
+        self.trial.changes()
+    }
+}
+
 /// What a variant that is deleted takes with it.
 pub struct TakenOut {
     trial: Option<Trial>,
@@ -298,6 +311,11 @@ impl TakenOut {
 }
 
 impl Step {
+    /// What was tried then.
+    pub fn changes(&self) -> &Changes {
+        self.trial.changes()
+    }
+
     /// What was kept, which is worn since.
     pub fn to(&self) -> Of {
         Of::on(&self.from.file, &self.kept)
@@ -485,8 +503,18 @@ pub enum Change {
     /// The hand goes on.
     Going(LayerChange),
     Done(LayerChange),
+    /// The look of another part is only looked at, all of it.
+    TriedLook(Arc<Appearance>),
+    DoneLook(Arc<Appearance>),
     /// All is as it was before the hand came.
     GivenUp,
+}
+
+/// What a hand says.
+enum What {
+    One(LayerChange),
+    /// All that a look holds.
+    Look(Arc<Appearance>),
 }
 
 /// What a hand is doing. It holds on to what was chosen when it began.
@@ -495,9 +523,9 @@ struct Gesture {
     /// The layer it is on. None for the material.
     on: Option<LayerId>,
     /// The last thing it said, until the next image.
-    said: Option<LayerChange>,
-    /// Which setting it is on, whatever its value.
-    kind: LayerChange,
+    said: Option<What>,
+    /// Which setting it is on, whatever its value. None for a look, which is on all of them.
+    kind: Option<LayerChange>,
     /// It leaves nothing behind, unless it is done.
     is_tried: bool,
     /// The history when it began.
@@ -760,6 +788,11 @@ impl Trials {
         all.map(|(_, trial)| trial.changes())
     }
 
+    /// All that is tried on the models that were looked at.
+    pub fn all_tried(&self) -> impl Iterator<Item = &Changes> {
+        self.by_worn.values().map(Trial::changes)
+    }
+
     /// All that is kept and tried on a model.
     pub fn every(&self, file: &SharedString) -> impl Iterator<Item = &Changes> {
         let tried = self.by_worn.iter().filter(move |(of, _)| of.file == *file);
@@ -847,8 +880,35 @@ impl Trials {
         left
     }
 
+    /// What is tried there is given up. None when nothing is.
+    pub fn throw(&mut self, of: &Of) -> Option<Thrown> {
+        if self.worn().as_ref() == Some(of) {
+            self.finish();
+        }
+        let moved = self.moved.get(of).cloned();
+        let trial = self.by_worn.get(of).cloned()?;
+        self.forget_all_of(of);
+        self.see();
+        Some(Thrown {
+            of: of.clone(),
+            trial,
+            moved,
+        })
+    }
+
+    /// The same is tried again, with its steps.
+    pub fn bring(&mut self, thrown: Thrown) {
+        let Thrown { of, trial, moved } = thrown;
+        self.by_worn.insert(of.clone(), trial);
+        if let Some(moved) = moved {
+            self.ask(&of, moved);
+        }
+        self.changed.insert(of);
+        self.see();
+    }
+
     /// What was done on a variant is of no use any more.
-    fn forget_all_of(&mut self, of: &Of) {
+    pub fn forget_all_of(&mut self, of: &Of) {
         if self.worn().as_ref() == Some(of) {
             // What is only looked at is given up.
             self.finish();
@@ -1345,20 +1405,25 @@ impl Trials {
         on: Option<LayerId>,
         targets: impl FnOnce() -> Vec<Target>,
     ) {
-        let (setting, is_done, is_tried) = match change {
-            Change::Tried(setting) => (setting, false, true),
-            Change::Going(setting) => (setting, false, false),
-            Change::Done(setting) => (setting, true, false),
+        let (what, is_done, is_tried) = match change {
+            Change::Tried(setting) => (What::One(setting), false, true),
+            Change::Going(setting) => (What::One(setting), false, false),
+            Change::Done(setting) => (What::One(setting), true, false),
+            Change::TriedLook(look) => (What::Look(look), false, true),
+            Change::DoneLook(look) => (What::Look(look), true, false),
             Change::GivenUp => return self.give_up(),
         };
-        let kind = kind(&setting);
+        let kind = match &what {
+            What::One(setting) => Some(kind(setting)),
+            What::Look(_) => None,
+        };
         let is_another = |it: &Gesture| it.kind != kind || it.on != on;
         if self.gesture.as_ref().is_some_and(is_another) {
             self.finish();
         }
         match &mut self.gesture {
             Some(gesture) => {
-                gesture.said = Some(setting);
+                gesture.said = Some(what);
                 gesture.is_tried &= is_tried;
             }
             None => {
@@ -1370,7 +1435,7 @@ impl Trials {
                 self.gesture = Some(Gesture {
                     targets,
                     on,
-                    said: Some(setting),
+                    said: Some(what),
                     kind,
                     is_tried,
                     before,
@@ -1390,23 +1455,31 @@ impl Trials {
         let Some(gesture) = &mut self.gesture else {
             return;
         };
-        let Some(setting) = gesture.said.take() else {
+        let Some(what) = gesture.said.take() else {
             return;
         };
         let (targets, on) = (mem::take(&mut gesture.targets), gesture.on);
         if let Some((trial, now)) = self.trial() {
             let places = &now.opened.places;
-            match (on, setting) {
-                (Some(id), change) => trial.change_layer(places, &targets, id, &change),
-                (None, LayerChange::Setting(setting)) => trial.set(places, &targets, setting),
+            match (on, what) {
+                (_, What::Look(look)) => trial.dress(places, &targets, &look),
+                (Some(id), What::One(change)) => trial.change_layer(places, &targets, id, &change),
+                (None, What::One(LayerChange::Setting(setting))) => {
+                    trial.set(places, &targets, setting);
+                }
                 // A material has nothing else.
-                (None, _) => {}
+                (None, What::One(_)) => {}
             }
         }
         if let Some(gesture) = &mut self.gesture {
             gesture.targets = targets;
         }
         self.look();
+    }
+
+    /// Puts a look on some places, in one step.
+    pub fn dress(&mut self, targets: &[Target], look: &Appearance) {
+        self.in_one_step(|trial, now| trial.dress(&now.opened.places, targets, look));
     }
 
     /// Hides some places, or shows their pieces again when all of them are hidden.

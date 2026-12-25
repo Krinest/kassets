@@ -489,6 +489,12 @@ impl TrialFile {
         }
     }
 
+    /// The trial was made on what the variant said then, by its number: [`Opened::base`]. A file that was
+    /// taken away and comes back says it again. The disk is not asked.
+    pub fn stood_on(&self, base: Option<String>) {
+        held(&self.on_disk).base = base;
+    }
+
     /// Writes what was given last, if it is not what the file holds. When it is what is seen without
     /// a trial, the model as opened or the variant, the file is removed, unless it holds something
     /// that is not known here.

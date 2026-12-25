@@ -36,6 +36,7 @@ means a file that is broken, or made to do harm.
 | Files of the [variants](variants.md) that are listed | 100,000 entries of their folder, 64 KiB of each | The search for textures sees as many. The name and the model are in the first lines |
 | The [records of the exports](scripts.md#an-export-and-what-it-was-made-from) | 1 MiB each, 64 MiB in all, 100,000 entries of their folder | Some ten thousand sources in one. Past the others, nothing is exported in the project: which file is whose would not be known. No path of a record leads out of the project |
 | Files of the [views](views.md) | 100,000 entries of their folder, and less than 64 KiB for each | A view takes some hundred bytes |
+| Files of the [looks](looks.md), and one that is pasted | 100,000 entries of their folder, and less than 64 KiB for each | A look of many layers takes some thousand bytes. A text of the clipboard that is not one is not said. The pictures of a look that is copied are written in the state folder of the user, never in the project |
 | Files of the [references](references.md) | 100,000 entries of their folder, and less than 64 KiB for each | A reference takes some hundred bytes |
 | The picture of a reference | 1 GiB for its file, the memory of a model for its pixels, 65,536 on a side | Those of a texture, known before it is decoded. A WebP that says a piece is larger than its file is refused before that memory is asked for |
 | A [variant](variants.md) that is opened | 8 MiB | The one of the changes |

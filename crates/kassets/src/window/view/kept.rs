@@ -11,7 +11,7 @@ use gpui_kit::{
     AnyElement, Context, DispatchPhase, Entity, IntoElement, MouseButton, MouseUpEvent,
     ParentElement, SharedString, Styled, Window, div,
 };
-use kassets_core::changes::{Changes, Choices, Looks, Target};
+use kassets_core::changes::{Changes, Choices, Target};
 use kassets_core::scripts::is_script;
 
 use super::ModelView;
@@ -30,7 +30,6 @@ pub struct Sitter {
 /// The model that is shown, as it is seen.
 pub struct Seen {
     pub ready: Ready,
-    pub looks: Arc<Looks>,
     /// What its script was run with.
     pub choices: Choices,
 }
@@ -65,13 +64,11 @@ impl ModelView {
     pub fn sitter(&self, file: &SharedString) -> Option<Sitter> {
         let shared = (self.current)().filter(|shared| !shared.is_lost())?;
         let shown = self.shown.as_ref().filter(|shown| shown.file == *file);
-        let looks = self.trials.looks().cloned();
         Some(Sitter {
             device: shared.device().clone(),
             queue: shared.queue().clone(),
-            seen: shown.zip(looks).map(|(shown, looks)| Seen {
+            seen: shown.map(|shown| Seen {
                 ready: shown.ready.clone(),
-                looks,
                 choices: shown.settings.with.kept.clone(),
             }),
         })

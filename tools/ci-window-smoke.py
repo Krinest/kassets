@@ -11,7 +11,8 @@ and has it back for a part that is chosen, in both themes. Chooses parts of a mo
 one that is hidden by a search, then changes some and hides them, in both themes. Looks at a model
 glide beside the panel of the parts, and come back. Takes back what was tried, and shows the model
 as it was opened. Points at a texture of the folder, leaves it, then chooses it and measures its
-pattern, in both themes. Puts layers over a part, names them, says where they are, carries one under
+pattern, in both themes. Copies the look of a part, keeps it under a name and puts it on another
+part, by the keys, from the page of the textures and by the menus, in both themes. Puts layers over a part, names them, says where they are, carries one under
 the other and hides it, in both themes. Kills the window while something is tried on a model, finds
 it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
 one, points at a variant in the list, and takes one back, in both themes. Looks at the variants of a
@@ -171,6 +172,12 @@ class Mouse:
         self.send(self.pointer, 2, struct.pack("=III", self.now(), 0x110, pressed))
         self.send(self.pointer, 4, b"")
         time.sleep(0.05)
+
+    def right(self):
+        for pressed in (1, 0):
+            self.send(self.pointer, 2, struct.pack("=III", self.now(), 0x111, pressed))
+            self.send(self.pointer, 4, b"")
+            time.sleep(0.05)
 
     def closer(self, notches):
         for _ in range(notches):
@@ -1221,11 +1228,17 @@ def kept(binary, folder, home, environment, mouse, theme=""):
         chair.write_bytes(whole)
         until("the chair again", 60, lambda: len(window.drawn()) > before)
         window.key("w", "ctrl")
-        window.shot(f"kept-question{theme}")
+        time.sleep(5)
+        window.glance(f"kept-question{theme}")
         screen(environment, 1100, 700, 1)
-        window.shot(f"kept-question-1100{theme}")
+        time.sleep(3)
+        window.glance(f"kept-question-1100{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
-        window.key("Return")
+        window.leaves()
+        time.sleep(1)
+        window.glance(f"kept-left-said{theme}")
+        # The message goes after eight seconds.
+        time.sleep(10)
         left = window.shot(f"kept-left{theme}")
         # The library as it was before the tab: neither the question nor the tab is there.
         share = difference(again, left, COLUMN + 1)
@@ -1237,7 +1250,8 @@ def kept(binary, folder, home, environment, mouse, theme=""):
 
 
 def variants(binary, folder, home, environment, mouse, theme=""):
-    """Keeps what is tried on a chair as two variants, wears them from their list, takes one back."""
+    """Keeps what is tried on a chair as two variants, wears them from their list, takes one back. Its tab is
+    closed with something else tried on it, and comes back."""
     opened = models_with_parts(home)
     files = opened / "kassets/variants"
     metal, roughness, tint = (HEIGHT - BAR - FOOT - 27 - 34 * row for row in range(3))
@@ -1332,6 +1346,35 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         keyboard.wait()
         screen(environment, WIDTH, HEIGHT, 1)
         window.shot(f"variant-wide{theme}")
+
+        # Something is tried on the model too: its tab asks for both.
+        click(mouse, pill, over)
+        time.sleep(3)
+        drawn_by("the model as it was opened", lambda: click(mouse, pill - 100, rows[0]))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"closing-opened{theme}")
+        drawn_by("the metal of the model", lambda: click(mouse, line, metal))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"closing-tried{theme}")
+        window.key("w", "ctrl")
+        # The pictures are made one after the other.
+        time.sleep(10)
+        window.glance(f"closing-question{theme}")
+        screen(environment, 1100, 700, 1)
+        time.sleep(3)
+        window.glance(f"closing-question-1100{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        command = ["wtype", "-s", "500", "Red seat", "-s", "5000", "-k", "Return", "-s", "500"]
+        keyboard = subprocess.Popen(command, env=environment)
+        time.sleep(3)
+        window.glance(f"closing-named{theme}")
+        keyboard.wait()
+        until_kept(3)
+        time.sleep(1)
+        window.glance(f"closing-kept{theme}")
+        window.key("z", "ctrl")
+        until_kept(2)
+        window.model(f"closing-back{theme}")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -1503,7 +1546,9 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         # The chair, whose materials have pictures.
         # Its tab asks what becomes of the tint, which stays.
         window.key("w", "ctrl")
-        window.key("Return")
+        window.leaves()
+        # The message goes after eight seconds.
+        time.sleep(10)
         window.shot(f"change-library{theme}")
         click(mouse, COLUMN - 150, 182)
         mouse.move(WIDTH - 1, HEIGHT - 1)
@@ -1603,6 +1648,90 @@ def textures(binary, folder, home, environment, mouse, theme=""):
         time.sleep(5)
         window.glance(f"texture-1100-page{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+@scene
+def looks_dark(binary, folder, home, environment, mouse):
+    looks(binary, folder, home, environment, mouse)
+
+
+@scene
+def looks_light(binary, folder, home, environment, mouse):
+    with light(home):
+        looks(binary, folder, home, environment, mouse, "-light")
+
+
+def looks(binary, folder, home, environment, mouse, theme=""):
+    """Copies the look of a part, keeps it under a name, and puts it on another part."""
+    opened = models_with_parts(home)
+    # The first tile of the page, once a look is kept, and a row of the list.
+    first = WIDTH - PANEL + 54, TABS + LINE + 2 * HEAD + 92
+    row = WIDTH - 200, TABS + LINE + HEAD + 6 + 14 + 28 * 3
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        window.model(f"look-first{theme}")
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model(f"look-closed{theme}")
+        window.key("Return")
+        window.shot(f"look-tab{theme}")
+        drawn_by("the outline", lambda: click(mouse, WIDTH // 2, 420))
+        mouse.move(WIDTH // 2, 120)
+        window.key("c", "ctrl")
+        time.sleep(2)
+        window.glance(f"look-copied{theme}")
+        # Its page, where the tile before the one that is worn asks for a name. One keyboard for all: the field goes with it.
+        typed = ["wtype", "-s", "500", "-k", "t", "-s", "3000", "-k", "Left", "-s", "500"]
+        typed += ["-k", "Return", "-s", "1000", "Dark fabric", "-s", "4000", "-k", "Return"]
+        keyboard = subprocess.Popen([*typed, "-s", "500"], env=environment)
+        time.sleep(7.5)
+        window.glance(f"look-name{theme}")
+        keyboard.wait(timeout=30)
+        kept = opened / "kassets/looks"
+        until("the look in the project", 30, lambda: list(kept.glob("dark-fabric-*.toml")))
+        time.sleep(2)
+        window.glance(f"look-kept{theme}")
+        window.key("Escape")
+
+        # On another part, by the keys, then by its menu.
+        drawn_by("the other part", lambda: click(mouse, *row))
+        mouse.move(WIDTH // 2, 120)
+        before = window.shot(f"look-other{theme}")
+        drawn_by("the look that is put", lambda: window.key("v", "ctrl"))
+        after = window.shot(f"look-put{theme}")
+        share = difference(before, after, COLUMN + 1)
+        print(f"the look: {share:.1%} of the picture changed")
+        if share == 0:
+            fail("the look is not put on the other part")
+        drawn_by("the look that is taken back", lambda: window.key("z", "ctrl"))
+        mouse.move(*row)
+        mouse.right()
+        time.sleep(1)
+        window.glance(f"look-part-menu{theme}")
+        window.key("Escape")
+
+        # From the page: pointed at, then chosen.
+        window.key("t")
+        time.sleep(3)
+        drawn_by("the look under the pointer", lambda: mouse.move(*first))
+        time.sleep(2)
+        window.glance(f"look-pointed{theme}")
+        drawn_by("the look that is left", lambda: mouse.move(WIDTH // 2, 120))
+        drawn_by("the look that is chosen", lambda: click(mouse, *first))
+        mouse.right()
+        time.sleep(1)
+        window.glance(f"look-menu{theme}")
+        window.key("Escape")
+        window.key("Escape")
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"look-worn{theme}")
+        window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -3273,6 +3402,12 @@ class Kassets:
         words = ["wtype", "-s", "500", *press, "-k", name, *release, "-s", "500"]
         subprocess.check_call(words, env=self.environment)
 
+    def leaves(self):
+        """In the question of a tab, what leaves all as it is: after what throws it away and Cancel."""
+        steps = ["-k", "Tab", "-s", "200"] * 3
+        command = ["wtype", "-s", "500", *steps, "-k", "Return", "-s", "500"]
+        subprocess.check_call(command, env=self.environment)
+
     def type(self, opens, words, ends):
         """A field that comes with a key, what is typed in it, and the key that keeps it. In one go: a
         field is done with once the keyboard is gone."""
@@ -3359,6 +3494,8 @@ GROUPS = {
         library_of_variants_dark,
         textures_dark,
         textures_light,
+        looks_dark,
+        looks_light,
         layers_dark,
         layers_light,
         scripts_dark,

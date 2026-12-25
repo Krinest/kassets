@@ -18,7 +18,7 @@ use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
 use kassets_core::trust::{Answer, Question, Runnable, Trust, TrustError};
 use kassets_core::typed::Typed;
-use kassets_core::{Folder, Limits, ReadError, Reading, Sources, read_with_sources};
+use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::{
     Asked, Chosen, Files, Inscribed, Lines, Made, ScriptError, ScriptErrorKind, Sleeping, Stop,
     Took, Unmet, inscribe,
@@ -289,6 +289,24 @@ impl Scripts {
             },
         });
         Some(given.map_err(Unread::Script))
+    }
+
+    /// Reads the model of what is shown again, for what is not held of it: its materials and the
+    /// pictures inside it. It waits for the models that are looked at, and begins again when one of
+    /// them comes meanwhile.
+    pub fn read_again(&self, folder: &Folder, path: &Path, with: &With) -> Result<Model, Unread> {
+        let how = How {
+            who: Who::Small,
+            with,
+            is_stopped: &|| false,
+        };
+        let limits = Limits::default();
+        loop {
+            let mut sources = Sources::default();
+            if let Some(given) = self.read(folder, path, &limits, how, &mut sources, &|| true) {
+                return given.map(|given| given.reading.model);
+            }
+        }
     }
 
     /// What a script is known to give, for the changes whose part is not in what is shown: see

@@ -23,8 +23,8 @@ use crate::kept::{self, Files, HEAD, KeptError};
 use crate::{Folder, content, project, trials};
 
 pub use crate::kept::{Deleted, LONGEST_NAME, folded, name_of};
-pub(crate) use copies::is_copy;
 pub use copies::{Copied, TEXTURES};
+pub(crate) use copies::{CopyError, Shelf, is_copy, write_made};
 pub use given::{AllChanges, GiveError, Given, Holder, Losses};
 pub use moved::Found;
 
@@ -91,6 +91,25 @@ impl Variant {
     /// Its file, from the root of the project.
     pub fn path(&self) -> String {
         format!("{VARIANTS}/{}.toml", self.file)
+    }
+}
+
+/// `Blue 2` for `Blue`, or the next number that is free, and so for `Blue 2`. `taken` are the names
+/// that are not, [folded].
+pub fn next_name(name: &str, taken: &HashSet<String>) -> String {
+    let numbered = name.rsplit_once(' ').filter(|(_, number)| {
+        !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit())
+    });
+    let name = numbered.map_or(name, |(name, _)| name);
+    let mut rank = 2;
+    loop {
+        let end = format!(" {rank}");
+        let start: String = name.chars().take(LONGEST_NAME - end.len()).collect();
+        let free = start.trim_end().to_owned() + &end;
+        if !taken.contains(&folded(&free)) {
+            return free;
+        }
+        rank += 1;
     }
 }
 
@@ -175,6 +194,15 @@ impl From<KeptError> for VariantError {
             KeptError::Changed => Self::Changed,
             KeptError::Link(path) => Self::Link(path),
             KeptError::Io(error) => Self::Io(error),
+        }
+    }
+}
+
+impl From<CopyError> for VariantError {
+    fn from(error: CopyError) -> Self {
+        match error {
+            CopyError::Texture(file, why) => Self::Texture(file, why),
+            CopyError::Kept(error) => error.into(),
         }
     }
 }
@@ -353,7 +381,7 @@ impl Variants {
             None => drop(self.files.delete(&kept.file, &kept.bytes)?),
         }
         let worn = worn.iter().map(|it| it.rebased(&self.opened, &self.root));
-        self.remove_copies(&kept.copied, &worn.collect::<Vec<_>>());
+        Shelf(&self.project).remove_copies(&kept.copied, &worn.collect::<Vec<_>>());
         kept::remove_empty(&kept.made);
         Ok(())
     }
@@ -379,22 +407,8 @@ impl Variants {
     /// `Blue 2`.
     pub fn free_name(&self, variant: &Variant) -> Result<String, VariantError> {
         let taken = self.beside(variant)?;
-        let taken: HashSet<String> = taken.iter().map(|it| folded(&it.name)).collect();
-        let name = variant.name.as_str();
-        let numbered = name.rsplit_once(' ').filter(|(_, number)| {
-            !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit())
-        });
-        let name = numbered.map_or(name, |(name, _)| name);
-        let mut rank = 2;
-        loop {
-            let end = format!(" {rank}");
-            let start: String = name.chars().take(LONGEST_NAME - end.len()).collect();
-            let free = start.trim_end().to_owned() + &end;
-            if !taken.contains(&folded(&free)) {
-                return Ok(free);
-            }
-            rank += 1;
-        }
+        let taken = taken.iter().map(|it| folded(&it.name)).collect();
+        Ok(next_name(&variant.name, &taken))
     }
 
     /// Whether no variant of the same model has this name, but for the one of the file `but`.
@@ -453,7 +467,9 @@ impl Variants {
         let made = kept::not_there(self.root(), &FOLDERS);
         let mut copied = Vec::new();
         let changes = changes.rebased(&self.opened, &self.root);
-        let written = self.with_copies(&changes, &mut copied).and_then(write);
+        let shelf = Shelf(&self.project);
+        let inside = shelf.with_copies(&changes, &mut copied);
+        let written = inside.map_err(VariantError::from).and_then(write);
         match written {
             Ok(variant) => Ok(Variant {
                 copied,
@@ -461,7 +477,7 @@ impl Variants {
                 ..variant
             }),
             Err(why) => {
-                self.remove_copies(&copied, &[]);
+                shelf.remove_copies(&copied, &[]);
                 kept::remove_empty(&made);
                 Err(why)
             }

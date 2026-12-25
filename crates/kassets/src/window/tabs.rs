@@ -12,7 +12,7 @@ use super::pose::Pose;
 use super::rows::Row;
 use crate::output::shown;
 
-/// A tab, as long as it is there. The number of one that is closed is never given again.
+/// A tab, as long as it is there. The number of one that is closed is never given to another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Id(pub u64);
 
@@ -23,6 +23,14 @@ struct Tab {
     id: Id,
     row: Row,
     pose: Pose,
+}
+
+/// A tab that was closed, and where it was.
+pub struct Gone {
+    tab: Tab,
+    at: usize,
+    /// Its place among those that were shown.
+    used: usize,
 }
 
 pub struct OpenTabs {
@@ -120,12 +128,26 @@ impl OpenTabs {
         }
     }
 
-    /// The one that was shown before it is shown again.
-    pub fn close(&mut self, id: Id) {
-        if id != LIBRARY {
-            self.models.retain(|tab| tab.id != id);
-            self.used.retain(|used| *used != id);
-        }
+    /// The one that was shown before it is shown again. None for the library, which stays.
+    pub fn close(&mut self, id: Id) -> Option<Gone> {
+        let at = self.models.iter().position(|tab| tab.id == id)?;
+        let used = self.used.iter().position(|used| *used == id)?;
+        self.used.remove(used);
+        Some(Gone {
+            tab: self.models.remove(at),
+            at,
+            used,
+        })
+    }
+
+    /// The same tab again, at its place. It is not shown yet.
+    pub fn bring_back(&mut self, gone: Gone) -> Id {
+        let id = gone.tab.id;
+        let used = gone.used.min(self.used.len() - 1);
+        self.used.insert(used, id);
+        let at = gone.at.min(self.models.len());
+        self.models.insert(at, gone.tab);
+        id
     }
 
     pub fn close_all(&mut self) {
@@ -241,6 +263,26 @@ mod tests {
         let mut tabs = tabs(&["old/chair.glb", "new/chair.glb"]);
         tabs.close(tabs.ids()[1]);
         assert_eq!(tabs.names(), ["chair"]);
+    }
+
+    #[test]
+    fn a_tab_comes_back_at_its_place() {
+        let mut tabs = tabs(&["a.glb", "b.glb", "c.glb"]);
+        let before = tabs.ids();
+        let [_, a, b, c] = before[..] else {
+            panic!("the library and three models");
+        };
+        let gone = tabs.close(b).unwrap();
+        assert_eq!(tabs.bring_back(gone), b);
+        assert_eq!((tabs.ids(), tabs.shown()), (before, c));
+        // The one that was shown, once fewer are there.
+        let gone = tabs.close(c).unwrap();
+        tabs.close(a);
+        tabs.bring_back(gone);
+        assert_eq!((tabs.ids(), tabs.shown()), (vec![LIBRARY, b, c], b));
+        tabs.close(b);
+        assert_eq!(tabs.shown(), c);
+        assert!(tabs.close(LIBRARY).is_none());
     }
 
     #[test]

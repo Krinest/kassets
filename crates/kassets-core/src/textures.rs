@@ -102,30 +102,45 @@ pub(crate) fn complete(
     }
 }
 
-/// The pictures of the folder that a reading may have chosen among, for the names it looked for
-/// ([`Sources::names`]), sorted. As for a reading, the disk is only asked the first time: open the
-/// folder again to see what was added since.
-pub fn pictures_named(folder: &Folder, names: &[String]) -> Vec<PathBuf> {
+/// The pictures of the folder that a reading of this model may have chosen among, for the names it
+/// looked for ([`Sources::names`]), sorted. As for a reading, what the folder holds is only asked the
+/// first time: open it again to see what was added since.
+pub fn pictures_named(folder: &Folder, model: &Path, names: &[String]) -> Vec<PathBuf> {
     if names.is_empty() {
         return Vec::new();
     }
+    let real = folder.locate(model);
+    let here = real.as_deref().unwrap_or(model).parent();
+    let here = here.unwrap_or(folder.root());
     let index = folder.index(folder.root(), true);
     let stems = names.iter().filter_map(|name| index.stems.get(name));
     let roles = names.iter().filter_map(|name| index.roles.get(name));
     let roles = roles.flatten().map(|(_, file)| file);
+    let roles = roles.filter(|file| may_take(folder, here, file));
     let mut files: Vec<_> = stems.flatten().chain(roles).cloned().collect();
     files.sort();
     files.dedup();
     files
 }
 
-/// Whether a reading that looked for these names would still choose among the same pictures.
-/// `before` is the folder it was done with, and `now` the same one, which may be
+/// Whether a model of the folder `here` may take a picture that it does not name. One that is kept
+/// with other models is theirs: `Material` is a name that models without anything in common share.
+fn may_take(folder: &Folder, here: &Path, picture: &Path) -> bool {
+    // Those beside the model and under its folder are its own, whatever else is there.
+    picture.starts_with(here)
+        || picture
+            .parent()
+            .and_then(|it| folder.nearest_with_a_model(it))
+            .is_none_or(|holder| here.starts_with(holder))
+}
+
+/// Whether a reading of this model that looked for these names would still choose among the same
+/// pictures. `before` is the folder it was done with, and `now` the same one, which may be
 /// [listed again](Folder::listed_again): only then are the pictures looked for.
-pub fn same_pictures(before: &Folder, now: &Folder, names: &[String]) -> bool {
+pub fn same_pictures(before: &Folder, now: &Folder, model: &Path, names: &[String]) -> bool {
     names.is_empty()
         || before.has_lists_of(now)
-        || pictures_named(before, names) == pictures_named(now, names)
+        || pictures_named(before, model, names) == pictures_named(now, model, names)
 }
 
 /// Where a file is looked for, the nearest first.
@@ -431,7 +446,7 @@ impl<'a> Search<'a> {
                 if self.looked > self.most_looked {
                     return Vec::new();
                 }
-                if !self.is_in(scope, file) {
+                if !self.is_in(scope, file) || !may_take(self.folder, self.here, file) {
                     continue;
                 }
                 if !self.real.contains_key(file) {

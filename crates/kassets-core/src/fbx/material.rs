@@ -30,7 +30,7 @@ pub(super) const TRANSMISSION: &str = "KassetsTransmission";
 pub(super) const DOUBLE_SIDED: &str = "KassetsDoubleSided";
 
 /// How strong the occlusion is. Its picture is put on it.
-pub(super) const OCCLUSION: &str = "KassetsOcclusion";
+pub(crate) const OCCLUSION: &str = "KassetsOcclusion";
 
 /// The pictures of the file, and which one each texture of the file shows.
 pub(super) struct Textures {

@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -65,6 +66,8 @@ impl Place {
 pub struct Disk {
     trials: Trials,
     held: Mutex<HashMap<Key, Held>>,
+    /// What is to be written of the trials whose variant is not there any more. Nothing takes one away.
+    left: Mutex<HashMap<Key, (Folder, Changes)>>,
     /// Held while a file is read or written: the window never takes it.
     turn: Mutex<()>,
     /// The number of the next gift. None is given twice: a write under way knows its own.
@@ -126,6 +129,7 @@ impl Disk {
         Self {
             trials,
             held: Mutex::default(),
+            left: Mutex::default(),
             turn: Mutex::default(),
             next: AtomicU64::default(),
         }
@@ -218,10 +222,58 @@ impl Disk {
         self.read(place)
     }
 
+    /// What is to be written of a trial whose variant is not there any more, in the file where it waits.
+    /// Nothing takes it away.
+    pub fn give_left(&self, folder: &Folder, model: &Path, variant: &str, changes: Changes) {
+        let of = Some(variant.to_owned());
+        let key = (folder.root().to_owned(), model.to_owned(), of);
+        // What was known of it with its variant.
+        lock(&self.held).remove(&key);
+        lock(&self.left).insert(key, (folder.clone(), changes));
+    }
+
+    fn write_left(&self) {
+        let _turn = lock(&self.turn);
+        let left = mem::take(&mut *lock(&self.left));
+        for (key, (folder, changes)) in left {
+            let (_, model, variant) = &key;
+            let variant = variant.as_deref().unwrap_or_default();
+            let opened = self.trials.open_left(&folder, model, variant);
+            let written = opened.and_then(|opened| {
+                opened.file.give(changes.clone());
+                opened.file.write()
+            });
+            if let Err(error) = written {
+                say(model, &error);
+                // It waits for the next time, unless something else was given meanwhile.
+                lock(&self.left).entry(key).or_insert((folder, changes));
+            }
+        }
+    }
+
+    /// What waits on a model for the variants that are not there any more, by the names of their files.
+    pub fn waits(&self, folder: &Folder, model: &Path) -> Vec<(String, Changes)> {
+        self.write_left();
+        let real = fs::canonicalize(model).unwrap_or_else(|_| model.to_owned());
+        let listed = self.list(folder);
+        let _turn = lock(&self.turn);
+        let variants = listed.of(&real).iter().filter_map(|it| it.variant.as_ref());
+        let gone = variants.filter(|variant| !variant.is_there);
+        let left = gone.filter_map(|variant| {
+            let opened = self.trials.open_left(folder, model, &variant.file);
+            let opened = opened.map_err(|error| say(model, &error)).ok()?;
+            let is_any = !opened.changes.is_empty();
+            is_any.then(|| (variant.file.clone(), opened.changes))
+        });
+        left.collect()
+    }
+
     /// What was tried on the variants of a model that are not there any more. The first is tried on the
     /// model from now on, when nothing else is: `own` is what was read of it. The others wait in their
     /// files, and nothing is lost if this is cut in the middle.
     pub fn bring_orphans(&self, place: &Place, own: &mut Read) -> Vec<Orphan> {
+        // One that was thrown away is not to come back.
+        self.write_left();
         let real = fs::canonicalize(&place.model).unwrap_or_else(|_| place.model.clone());
         let listed = self.list(&place.folder);
         let variants = listed.of(&real).iter().filter_map(|it| it.variant.as_ref());
@@ -280,6 +332,7 @@ impl Disk {
 
     /// Writes all that waits. What cannot be written waits for the next time.
     pub fn write(&self) -> Vec<Written> {
+        self.write_left();
         let _turn = lock(&self.turn);
         let held = lock(&self.held);
         let waiting = held.iter().filter(|(_, held)| held.given.is_some());
@@ -354,11 +407,12 @@ impl Disk {
                 file
             }
         };
-        if let Some(variant) = &given.place.variant
-            && given.moved.is_none()
-        {
+        match (&given.place.variant, &given.moved) {
             // It may have been kept over since the file was read.
-            file.stands_on(variant);
+            (Some(variant), None) => file.stands_on(variant),
+            // The file may have been taken away since, and be made again.
+            (_, Some(moved)) => file.stood_on(moved.0.clone()),
+            (None, None) => {}
         }
         file.give(given.changes.clone());
         match is_over {
@@ -390,7 +444,8 @@ impl Disk {
     }
 
     fn end_within(self: Arc<Self>, time: Duration) {
-        if lock(&self.held).values().all(|held| held.given.is_none()) {
+        let is_written = lock(&self.held).values().all(|held| held.given.is_none());
+        if is_written && lock(&self.left).is_empty() {
             return;
         }
         let (say, written) = mpsc::channel();
@@ -474,6 +529,33 @@ mod tests {
         assert!(one.write().is_empty());
         let other = disk(&home);
         assert_eq!(other.read(&place).unwrap().changes, hidden("leg"));
+    }
+
+    #[test]
+    fn what_waits_for_a_variant_is_given_up_and_comes_back() {
+        let (home, place) = home();
+        let one = disk(&home);
+        let variants = Variants::of(&place.folder).unwrap();
+        let blue = variants.keep(&place.model, "Blue", &hidden("leg")).unwrap();
+        let on_blue = Place {
+            variant: Some(Arc::new(blue.clone())),
+            ..place.clone()
+        };
+        one.give(on_blue, hidden("arm"));
+        one.write();
+        assert!(one.waits(&place.folder, &place.model).is_empty());
+        variants.delete(&blue).unwrap();
+        let waits = [(blue.file.clone(), hidden("arm"))];
+        assert_eq!(one.waits(&place.folder, &place.model), waits);
+
+        // Given up, it does not come to the model, written or not.
+        one.give_left(&place.folder, &place.model, &blue.file, Changes::default());
+        let mut own = one.read(&place).unwrap();
+        assert!(one.bring_orphans(&place, &mut own).is_empty());
+        assert!(own.changes.is_empty());
+        one.give_left(&place.folder, &place.model, &blue.file, hidden("arm"));
+        one.write();
+        assert_eq!(disk(&home).waits(&place.folder, &place.model), waits);
     }
 
     #[test]

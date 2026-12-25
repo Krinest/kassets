@@ -88,7 +88,7 @@ fn history(view: &Entity<ModelView>, cx: &VisualTestContext) -> History {
 }
 
 fn tiles(view: &Entity<ModelView>, cx: &VisualTestContext) -> Vec<String> {
-    view.read_with(cx, |view, _| view.texture_tiles_there())
+    view.read_with(cx, |view, _| view.textures_there())
 }
 
 /// The texture that the wood of the left box was given.

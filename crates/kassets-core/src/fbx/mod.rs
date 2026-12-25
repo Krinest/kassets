@@ -19,7 +19,7 @@
 mod geometry;
 mod material;
 mod text;
-mod write;
+pub(crate) mod write;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

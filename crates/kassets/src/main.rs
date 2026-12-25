@@ -3,6 +3,7 @@ mod asked;
 mod categories;
 mod export;
 mod inspect;
+mod looks;
 mod named;
 mod new;
 mod output;
@@ -91,6 +92,8 @@ enum Command {
     Size(size::Options),
     /// List the views of the project, or keep, rename and delete one: where any model is seen from
     Views(views::Options),
+    /// List the looks of the project, or rename and delete one: what a part looks like, to be put on others
+    Looks(looks::Options),
     /// List the variants of the models of the project, or rename, duplicate and delete one
     #[command(visible_alias = "variant")]
     Variants(variants::Options),
@@ -156,6 +159,7 @@ fn main() -> ExitCode {
         Some(Command::Categories(options)) => categories::run(&options, cli.json),
         Some(Command::Size(options)) => size::run(&options, cli.json),
         Some(Command::Views(options)) => views::run(&options, cli.json),
+        Some(Command::Looks(options)) => looks::run(&options, cli.json),
         Some(Command::Variants(options)) => variants::run(&options, cli.json),
         Some(Command::References(options)) => references::run(&options, cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),

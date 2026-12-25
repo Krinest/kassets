@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use gpui_kit::{App, AppContext, Context, SharedString, Window, WindowBounds, px, size};
+use kassets_core::looks::Pictures;
 use kassets_core::state::{self, FolderState, Tab, WindowState};
 use kassets_core::trials::Trials;
 use kassets_core::unsaved::Unsaved;
@@ -196,6 +197,12 @@ impl Back {
     /// Where the trials are. None when there is nowhere to write.
     pub(super) fn disk(&self) -> Option<Arc<Disk>> {
         self.keeper.as_ref().map(|keeper| keeper.trials.clone())
+    }
+
+    /// Where the pictures of the looks that are copied go. The same.
+    pub(super) fn pictures(&self) -> Option<Pictures> {
+        let keeper = self.keeper.as_ref();
+        keeper.map(|keeper| Pictures::beside(&keeper.state))
     }
 
     /// Where the texts that are not saved are. The same.
