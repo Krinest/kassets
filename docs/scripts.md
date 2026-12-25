@@ -6,7 +6,7 @@ projects](#the-list-of-the-trusted-projects) are built. So are [the settings in 
 trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka api`, `new`, `inspect`,
 `render`, `validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window
 shows such a model](window.md#a-model-made-by-a-script), changes [its settings](window.md#its-settings) and shows
-[its text](window.md#the-script-beside-its-model), which is only read. The rest of the window is in
+[its text](window.md#the-script-beside-its-model), which can be written. It [starts one](window.md#starting-a-script) too. The rest of the window is in
 [its mockup](mockups/scripts/README.md), which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts

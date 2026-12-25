@@ -160,7 +160,7 @@ impl Library {
     }
 
     /// The list is about this now. It comes back where it was left.
-    fn look_in(&mut self, entry: Entry, cx: &mut Context<Self>) {
+    pub(super) fn look_in(&mut self, entry: Entry, cx: &mut Context<Self>) {
         self.column.awaited = None;
         if self.column.chosen == entry {
             return;
@@ -235,6 +235,7 @@ impl Library {
             // between, what is looked at stays in its place.
             self.list.stay();
         }
+        self.bring_fresh(cx);
     }
 
     /// Some files are seen to have no shape: they are not with the models.

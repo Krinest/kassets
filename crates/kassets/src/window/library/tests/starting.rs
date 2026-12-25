@@ -77,7 +77,7 @@ fn a_new_script_is_started_from_the_window(cx: &mut TestAppContext) {
     let file = folder.join("chair.luau");
     assert_eq!(fs::read_to_string(&file).unwrap(), START);
     assert_eq!(bench.toasts(), ["chair.luau written"]);
-    assert!(!bench.sees("new-script-name"));
+    assert!(!bench.sees("new-script-text"));
     bench.waits_for("chair");
     assert_eq!(bench.names(), ["chair", "stool"]);
     assert_eq!(bench.chosen(), Some(file.clone()));
@@ -98,7 +98,7 @@ fn a_name_that_is_taken_is_said_and_writes_nothing(cx: &mut TestAppContext) {
     assert_eq!(bench.why().as_deref(), Some(TAKEN));
     bench.press("enter");
     bench.click("new-script-go");
-    assert!(bench.sees("new-script-name") && bench.toasts().is_empty());
+    assert!(bench.sees("new-script-text") && bench.toasts().is_empty());
 
     // It goes as soon as the name is another one.
     bench.write("s");
@@ -116,7 +116,7 @@ fn a_name_that_is_taken_is_said_and_writes_nothing(cx: &mut TestAppContext) {
         let said = bench.why().unwrap_or_default();
         assert!(said.contains(why), "{name}: {said}");
         bench.press("enter");
-        assert!(bench.sees("new-script-name"), "{name}");
+        assert!(bench.sees("new-script-text"), "{name}");
         bench.empties(name.len());
     }
 
@@ -126,7 +126,7 @@ fn a_name_that_is_taken_is_said_and_writes_nothing(cx: &mut TestAppContext) {
     bench.press("enter");
     assert!(bench.why().unwrap_or_default().contains("ends in .luau"));
     bench.press("escape");
-    assert!(!bench.sees("new-script-name"));
+    assert!(!bench.sees("new-script-text"));
     assert_eq!(content(&folder), before);
 }
 
@@ -152,6 +152,12 @@ fn an_empty_folder_offers_a_first_script(cx: &mut TestAppContext) {
     assert_eq!(bench.shown(), None);
     bench.click("run-scripts");
     bench.waits_for("chair");
+
+    // Without it, the folder is empty again.
+    bench.press("escape");
+    bench.library.update(&mut bench.cx, Library::undo);
+    bench.settle();
+    assert!(bench.sees("no-model") && content(&folder).len() == 1);
 }
 
 #[gpui_kit::test]
@@ -175,7 +181,7 @@ fn a_new_script_goes_where_its_category_is(cx: &mut TestAppContext) {
     assert_eq!(bench.chosen_category().as_deref(), Some("seats"));
 
     // A path is from the root, and what would hide the script goes.
-    bench.click_tab("library");
+    bench.click_tab("tabs-library");
     bench.press("ctrl-n");
     bench.write("tables/desk");
     assert_eq!(bench.hint(), "tables/desk.luau");
