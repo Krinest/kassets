@@ -49,6 +49,7 @@ struct Stops {
     first: FocusHandle,
     act: FocusHandle,
     run: FocusHandle,
+    limits: FocusHandle,
     copy: FocusHandle,
 }
 
@@ -98,6 +99,7 @@ impl Checks {
             first: stop(),
             act: stop(),
             run: stop(),
+            limits: stop(),
             copy: stop(),
         }))
     }
@@ -437,16 +439,21 @@ impl Library {
             .track_focus(&self.checks.stops.copy)
             .disabled(is_never)
             .on_click(cx.listener(|this, _, _, cx| this.copy_checks(cx)));
+        let limits = Button::quiet("checks-limits", "Limits…")
+            .leading(Icon::Lucide("ruler"))
+            .track_focus(&self.checks.stops.limits)
+            .on_click(cx.listener(|this, _, window, cx| this.open_limits(None, window, cx)));
         let foot = div()
             .flex_none()
             .flex()
             .items_center()
-            .justify_end()
+            .justify_between()
             .h(px(HEAD))
             .px(px(SIDE))
             .bg(colors.rail)
             .border_t_1()
             .border_color(colors.line)
+            .child(limits)
             .child(copy);
         div()
             .id("checks")

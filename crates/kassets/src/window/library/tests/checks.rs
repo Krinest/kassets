@@ -126,6 +126,15 @@ fn the_window_and_the_command_find_the_same(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_checks_lead_to_the_limits(cx: &mut TestAppContext) {
+    let (mut bench, _) = trusted(&[("a.luau", STOOL)], cx);
+    bench.wait("the model", |bench| bench.shown().is_some());
+    bench.click("column-checks");
+    bench.click("checks-limits");
+    assert!(bench.sees("limits-page") && bench.sees("checks-limits"));
+}
+
+#[gpui_kit::test]
 fn a_check_is_stopped_and_keeps_what_it_found(cx: &mut TestAppContext) {
     let (mut bench, folder) = trusted(&[("a.luau", STOOL), ("b.luau", ENDLESS)], cx);
     bench.wait("the model", |bench| bench.shown().is_some());

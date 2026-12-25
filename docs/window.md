@@ -137,6 +137,7 @@ beside it.
 | Open its model in a tab | Two clicks | Enter |
 | Look for a model, or for a word of what is said | The field over the list | / or Ctrl F |
 | Let the scripts of the project run | `Run them` | Tab to it, then Enter |
+| Say what its models may be | `Limits…` opens [the page of the limits](#the-limits-of-the-project) | Tab to it, then Enter |
 | Copy all of it | `Copy as JSON` | Tab to it, then Enter |
 
 - **Nothing is checked before it is asked**, and the window goes on meanwhile. One model is read at a time, and only
@@ -149,12 +150,13 @@ beside it.
 - **A click opens the model there**: on its part, with the camera near it, or on the line of the script that is
   wrong. A text that has no room beside the list is in the tab of its model. What is only true with other settings,
   and what is not there any more, shows the model and nothing else.
-- **`Check again` reads only what changed**: the model, a file or a script it uses, its variants, its size or its
-  limits. How many did is said before, while the list is looked at. All is kept in memory, as long as the folder is
-  open.
+- **`Check again` reads only what changed**: the model, a file or a script it uses, its variants, its size, its
+  limits or the [materials that are left out](kassets-toml.md#checks). How many did is said before, while the list is
+  looked at. All is kept in memory, as long as the folder is open.
 - **The scripts of a project that nobody allowed are not run**: one line says how many, and `Run them` is the yes
   for the [whole project](scripts.md#when-it-runs), after which they are checked.
-- A file that only holds an animation is not listed. It is in `Animations`.
+- A file that only holds an animation is not listed. It is in `Animations`. Neither is a script whose text gives no
+  model: only the copy has it.
 
 `Copy as JSON` gives the [document](cli.md#validate-1) of `ka validate --json`, with the paths from the opened folder.
 `complete` is `false` as long as the check is not over. It holds no path that says where the folder is: the `project`
