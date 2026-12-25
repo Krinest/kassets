@@ -5,6 +5,7 @@
 ```
 ka [<folder>]
 ka api [<name>] [--json | --luau]
+ka new <file.luau> [--json]
 ka inspect <model or script> [--folder <path>] [--json]
 ka validate <model, script or folder> [--folder <path>] [--trust] [--json]
 ka search <words>... [--folder <path>] [--json]
@@ -85,6 +86,24 @@ Says the functions that a [script](scripts.md) makes a model with. No project is
 - `--luau` is a file of types for the tools that check Luau: [how to use it](scripts.md#in-an-editor).
 
 A limit so far that it only stops a mistake, such as 1,000 km, is in the JSON and not in the text.
+
+## `new`
+
+Writes a [script](scripts.md) to start from: the one that is whole on the page of [`ka api`](#api), a stool, to
+the byte. One line says what was written and how to see it:
+
+```text
+chair.luau: written. See it: ka render chair.luau
+```
+
+- `.luau` is added to a name without an ending. Another ending is a wrong command, which says the right name.
+- **Nothing is written over**: neither a file, also one that appears meanwhile, nor a link, wherever it leads.
+  That is a wrong command. The file is written whole or not at all.
+- A folder that does not exist is not made: the code is 3, as when the file cannot be written.
+- A name that Kassets would not follow is a wrong command: one that begins with a dot, that is not UTF-8, or
+  that holds a control character or a `\`.
+- Writing a script [trusts](#trust) nothing. When its project is not trusted, a second line says it, with the
+  command.
 
 ## `inspect`
 
@@ -471,11 +490,20 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `export`: `not_written` (the model cannot be a GLB, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `views`: the same two, about the file of a view (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `views`: the same two, about the file of a view (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
 | `message` | A sentence |
+
+### `new`
+
+```json
+{ "version": 1, "error": null, "file": "chair.luau", "project": "/projects/furniture", "trusted": false }
+```
+
+`file` is the name as given, with its ending. `project` is the [root](variants.md#the-root-of-the-project) of its
+project, `trusted` whether the commands on a folder run its scripts.
 
 ### `api`
 
