@@ -55,7 +55,7 @@ pub struct Starting {
     /// A script is being written.
     is_busy: bool,
     /// The one that was started, until it is in sight in the list.
-    fresh: Option<PathBuf>,
+    pub(super) fresh: Option<PathBuf>,
 }
 
 /// What a name comes to.
@@ -296,11 +296,16 @@ impl Library {
         let shelf = &self.filing.shelf;
         let at = match self.column_entry() {
             Entry::Category(id) => shelf.index_of(id),
-            Entry::All | Entry::Favourites | Entry::Variants | Entry::Animations => None,
+            Entry::All | Entry::Favourites | Entry::Variants | Entry::Files | Entry::Animations => {
+                None
+            }
         };
         let is_in = |number: &usize| {
             let its = shelf.of().get(*number).copied().flatten();
-            at.is_some() && its == at
+            // Where the files are says nothing of where the scripts go.
+            let is_model = !self.rows.are_apart()
+                || (self.rows.of_number(*number)).is_some_and(Row::is_script);
+            at.is_some() && its == at && is_model
         };
         let models = self.rows.every().into_iter().map(|(number, _)| number);
         let models = self.rows.there(models.filter(is_in).collect());
@@ -409,10 +414,10 @@ impl Library {
         // What would hide it goes.
         self.look_for("", window, cx);
         self.is_used = true;
+        self.starting.fresh = Some(path.to_owned());
         self.welcome(vec![Row::of(folder.root(), path.to_owned())], cx);
         self.rows.choose_path(path);
         self.show_chosen(cx);
-        self.starting.fresh = Some(path.to_owned());
         self.bring_fresh(cx);
         // The view may never have been drawn.
         let width = self.line_width(window);
@@ -451,7 +456,7 @@ impl Library {
         let is_elsewhere = match self.column_entry() {
             Entry::All => false,
             Entry::Category(_) => category.is_some() && self.rows.chosen_index().is_none(),
-            Entry::Favourites | Entry::Variants | Entry::Animations => true,
+            Entry::Favourites | Entry::Variants | Entry::Files | Entry::Animations => true,
         };
         if is_elsewhere {
             self.look_in(Entry::All, cx);

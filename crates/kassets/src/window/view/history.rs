@@ -113,7 +113,8 @@ impl ModelView {
         true
     }
 
-    pub fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn key_up(&mut self, event: &KeyUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.reference_key_up(&event.keystroke.key, window, cx);
         if event.keystroke.key == KEY {
             self.let_go_of_b(cx);
         }
@@ -148,7 +149,10 @@ impl ModelView {
         let was = as_was(&file.unwrap_or_default());
         let what = format!("{was}, while held (B)");
         // The kit draws a button on while it is held itself: the key has to say so.
-        let button = match (self.folded().has_no_room(), self.comparing.by_key.is_some()) {
+        let button = match (
+            self.folded().has_only_icons(),
+            self.comparing.by_key.is_some(),
+        ) {
             (true, _) => Button::icon("before", Icon::Lucide("rotate-ccw-clock"), what),
             (false, false) => Button::secondary("before", "Before").tooltip(what),
             (false, true) => Button::choice("before", "Before", true).tooltip(what),

@@ -12,7 +12,7 @@ use crate::limits::Over;
 use crate::model::Model;
 
 /// Something to know about a model that was read.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Finding {
     pub kind: FindingKind,
     /// Where in the file, in its own words: `meshes[2].primitives[0]`. The first place when the
@@ -35,6 +35,39 @@ pub struct Finding {
     pub texture: Option<usize>,
     /// The limit of the project that the model goes over. None for anything else.
     pub limit: Option<Box<Over>>,
+    /// What else there is to say of two faces in one plane. None for any other kind.
+    pub conflict: Option<Box<Conflict>>,
+}
+
+/// A material of a part, by their places in the model.
+pub type Side = (usize, Option<usize>);
+
+/// The faces that share a plane with those a finding is about.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Conflict {
+    /// Those of the finding, then these.
+    #[serde(skip)]
+    pub sides: [Side; 2],
+    /// The path of their part, which may be the one of the finding.
+    pub object: String,
+    /// The key of their material.
+    pub material: Option<String>,
+    /// What both cover, in square metres.
+    pub area_m2: f64,
+    /// A place that both cover, in metres, in the model.
+    pub at_m: [f64; 3],
+    /// The lines of the scripts that led to each of the two, in the order of `sides`. None when no
+    /// script did, or when it was not asked.
+    pub lines: Option<[Vec<ScriptLine>; 2]>,
+}
+
+/// A line of a script.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ScriptLine {
+    /// The script, as an error names it.
+    pub file: String,
+    /// From 1.
+    pub line: u32,
 }
 
 impl Finding {
@@ -49,6 +82,7 @@ impl Finding {
             material: None,
             texture: None,
             limit: None,
+            conflict: None,
         }
     }
 
@@ -110,14 +144,22 @@ pub enum FindingKind {
     SearchStopped,
     /// A material has a picture, and a surface has no texture coordinates to put it with.
     NoUvs,
+    /// The picture of a material is far longer one way than the other on a part.
+    Stretched,
+    /// The texture coordinates of a part are on lines of its picture.
+    FlatUvs,
     /// Triangles of a part show their back where their front should be.
     InsideOut,
+    /// Two faces are in one plane, one over a part of the other.
+    FacesInConflict,
     /// The model is under a centimetre.
     TooSmall,
     /// The model is over a kilometre.
     TooBig,
     /// The project corrects the size of the model, or may, and it could not be done.
     NotCorrected,
+    /// The project leaves materials out of the checks, or may, and which ones is not known.
+    NotLeftOut,
     /// The file holds an animation and no mesh: nothing to show, and nothing wrong with it.
     AnimationOnly,
     /// No triangle is shown.
@@ -148,10 +190,14 @@ impl FindingKind {
             | Self::Ambiguous
             | Self::SearchStopped
             | Self::NoUvs
+            | Self::Stretched
+            | Self::FlatUvs
             | Self::InsideOut
+            | Self::FacesInConflict
             | Self::TooSmall
             | Self::TooBig
             | Self::NotCorrected
+            | Self::NotLeftOut
             | Self::AnimationOnly
             | Self::NothingShown
             | Self::PartGone
@@ -167,6 +213,13 @@ impl FindingKind {
     pub fn of_several(self, count: usize) -> Option<String> {
         let what = match self {
             Self::InsideOut => "parts are inside out: in whole or in part",
+            Self::FacesInConflict => "places have two faces in one plane: they flicker",
+            Self::Stretched => {
+                "parts have a stretched picture: their texture coordinates do not follow their shape"
+            }
+            Self::FlatUvs => {
+                "parts have a picture drawn as lines: their texture coordinates hold no surface"
+            }
             Self::NoUvs => "materials have a picture: their surfaces have no texture coordinates",
             Self::SameName => "names are those of several parts: only their order tells them apart",
             Self::PartGone => {
@@ -182,6 +235,7 @@ impl FindingKind {
             | Self::TooSmall
             | Self::TooBig
             | Self::NotCorrected
+            | Self::NotLeftOut
             | Self::AnimationOnly
             | Self::NothingShown
             | Self::SettingUnmet
@@ -288,7 +342,7 @@ const MOST_FINDINGS: usize = 100_000;
 
 /// The bytes the names of the parts and of the materials may take in the findings of a reading: a
 /// thousand of them may be about one material whose name is as long as the file.
-const MOST_NAMES: usize = 16 << 20;
+pub(crate) const MOST_NAMES: usize = 16 << 20;
 
 /// What a place of a file is in the model, by its index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

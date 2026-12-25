@@ -17,6 +17,8 @@ mod limiting;
 mod line;
 mod listing;
 mod looks;
+mod pixels;
+mod references;
 mod scripts;
 mod setting;
 mod shelf;
@@ -52,7 +54,7 @@ use gpui_kit::{
 use kassets_core::Folder;
 use kassets_core::exports::Filed;
 use kassets_core::folder::Models;
-use kassets_core::scripts::is_script;
+use kassets_core::pixels::Filter;
 use kassets_core::state::FolderState;
 use kassets_core::trials::Listed;
 use kassets_core::unsaved::Listed as Typed;
@@ -71,6 +73,7 @@ use self::kept::Kept;
 use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
+use self::references::Referring;
 use self::setting::Making;
 use self::starting::Starting;
 use self::variants::{Listing, Varying};
@@ -84,8 +87,8 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    AboutLook, Ask, Keep, Left, ModelView, NeedsRoom, OnLimits, OnView, Retry, RunScripts, Save,
-    StopRun, TakeBack, Trouble, WriteSettings,
+    AboutLook, Ask, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnLimits, OnReference, OnView,
+    Retry, RunScripts, Save, StopRun, TakeBack, Trouble, WriteSettings,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -149,6 +152,10 @@ pub struct Library {
     viewing: Viewing,
     /// The limits of the project, and what is known of the models to judge.
     limiting: Limiting,
+    /// The references of the project, and the pictures that are read.
+    referring: Referring,
+    /// How the project says its textures look.
+    pixels: pixels::Reading,
     /// What the model is compared with.
     guests: Guests,
     /// The files made from the script that is looked at.
@@ -178,6 +185,8 @@ pub struct Library {
     _looks: Subscription,
     _views: Subscription,
     _limits: Subscription,
+    _references: Subscription,
+    _pixels: Subscription,
     _save: Subscription,
     _write: Subscription,
     _take_back: Subscription,
@@ -215,6 +224,8 @@ struct Open {
 enum News {
     /// The folder, and how it was left.
     Opened(Folder, Option<Box<FolderState>>),
+    /// How its project says that textures look, or why that is not known.
+    Pixels(Result<Filter, String>),
     Refused(io::Error),
     /// The texts that are not saved, and the scripts of them that are gone.
     Typed(Typed, BTreeSet<PathBuf>),
@@ -224,6 +235,8 @@ enum News {
     Varied(Listing),
     /// The files that are exports, as far as a glance says.
     Filed(Filed),
+    /// Whether the folder has a script that gives a model: its files are apart from the start then.
+    Scripted(bool),
     Found {
         rows: Vec<Row>,
         unread: Vec<PathBuf>,
@@ -294,7 +307,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
                 // A change of a model that is in reach comes before the rest.
-                // Unless a variant, a view or a look was changed since.
+                // Unless a variant, a view, a look or a reference was changed since.
                 if !library.is_writing(window, cx)
                     && (library.varying.is_last() || !library.travel(Way::Undo, cx))
                 {
@@ -387,6 +400,12 @@ impl Library {
         let limits = cx.subscribe_in(&view, window, |this, _, asked: &OnLimits, window, cx| {
             this.limits_asked(asked, window, cx);
         });
+        let references = cx.subscribe(&view, |this, _, asked: &OnReference, cx| {
+            this.reference_asked(asked, cx);
+        });
+        let pixels = cx.subscribe(&view, |this, _, asked: &KeepPixels, cx| {
+            this.keep_pixels(*asked, cx);
+        });
         let save = cx.subscribe(&view, |this, _, asked: &Save, cx| {
             this.save_script(asked, cx);
         });
@@ -417,6 +436,7 @@ impl Library {
             this.keep_trials(cx);
             this.follow_worn(cx);
             this.keep_texts(cx);
+            this.keep_references(cx);
             this.follow_settings(cx);
             this.follow_limited(cx);
         });
@@ -449,6 +469,8 @@ impl Library {
             styling: Styling::default(),
             viewing: Viewing::default(),
             limiting: Limiting::default(),
+            referring: Referring::default(),
+            pixels: pixels::Reading::default(),
             guests: Guests::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
@@ -469,6 +491,8 @@ impl Library {
             _looks: looks,
             _views: views,
             _limits: limits,
+            _references: references,
+            _pixels: pixels,
             _save: save,
             _write: write,
             _take_back: take_back,
@@ -515,6 +539,10 @@ impl Library {
             if say.send(opened).await.is_err() {
                 return;
             }
+            // Before the first picture is made.
+            if say.send(News::Pixels(pixels::read(&folder))).await.is_err() {
+                return;
+            }
             // Before any script runs: it runs with them.
             if let Some(texts) = &texts {
                 let (listed, gone) = texts.list(&folder);
@@ -538,6 +566,9 @@ impl Library {
                 return;
             }
             back.opened(folder.root());
+            if say.send(News::Scripted(folder.has_script())).await.is_err() {
+                return;
+            }
             for Models { files, unread, cut } in folder.models_and_scripts_as_read() {
                 let rows = files.into_iter().map(|file| Row::of(folder.root(), file));
                 let found = News::Found {
@@ -591,6 +622,8 @@ impl Library {
         self.styling = Styling::default();
         self.viewing = Viewing::default();
         self.limiting = Limiting::default();
+        self.referring = Referring::default();
+        self.pixels = pixels::Reading::default();
         self.guests.leave();
         self.exporting.leave();
         self.starting.leave();
@@ -635,6 +668,7 @@ impl Library {
         let mut tried = Listed::default();
         let mut typed = (Typed::default(), BTreeSet::new());
         let mut varied = None;
+        let mut pixels = None;
         let mut is_opened = false;
         for news in news {
             match news {
@@ -648,12 +682,14 @@ impl Library {
                     open.folder = Some(folder);
                     is_opened = true;
                 }
+                News::Pixels(read) => pixels = Some(read),
                 News::Typed(listed, gone) => typed = (listed, gone),
                 News::Tried(listed) => tried = listed,
                 News::Varied(listing) => varied = Some(listing),
                 News::Filed(filed) => {
                     self.rows.set_exports(filed);
                 }
+                News::Scripted(are_there) => self.rows.expect_scripts(are_there),
                 News::Refused(error) => {
                     // It is the last news: what follows them stops by itself.
                     self.page = Page::Refused(open.path.clone(), error);
@@ -672,10 +708,14 @@ impl Library {
                 }
             }
         }
+        if let Some(read) = pixels {
+            self.pixels_read(read, cx);
+        }
         if is_opened {
             self.looks_again(cx);
             self.views_again(cx);
             self.limits_again(cx);
+            self.references_again(cx);
         }
         self.texts_listed(typed, cx);
         self.trials_listed(tried);
@@ -698,6 +738,7 @@ impl Library {
         }
         let is_used = self.is_used || self.list.scrolled() > 0.0;
         self.rows.add(found);
+        self.follow_files(cx);
         if !is_used {
             self.list.back_to_the_top();
         }
@@ -712,6 +753,7 @@ impl Library {
         };
         open.is_whole = true;
         self.rows.end();
+        self.follow_files(cx);
         self.following.look_at_exports();
         if let Some(pictures) = &mut self.pictures {
             let paths = self.rows.every().into_iter().map(|(_, path)| path);
@@ -771,8 +813,7 @@ impl Library {
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
         }
-        let is_script = is_script(&path);
-        (self.view).update(cx, |view, cx| view.expect(name, is_script, cx));
+        (self.view).update(cx, |view, cx| view.expect(name, cx));
         self.tell_run(&path, cx);
         self.again.choose();
         self.ask_trial(cx);
@@ -1084,7 +1125,11 @@ impl Library {
             .child(self.start_button())
             .children(self.turn_button(cx));
         let nothing = self.nothing_found(cx);
-        let list = if self.rows.total() == 0 {
+        // The files are not shown as models while the first script is on its way.
+        let is_awaited = matches!(&self.page, Page::Open(open) if !open.is_whole)
+            && self.rows.len() == 0
+            && self.rows.query().is_none();
+        let list = if self.rows.total() == 0 || is_awaited {
             let line = |id: &'static str, index: usize, width, height| {
                 Skeleton::new((id, index)).w(px(width)).h(px(height))
             };

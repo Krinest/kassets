@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
-use kassets_core::facts::{Facts, Memory};
+use kassets_core::facts::Memory;
 use kassets_core::limits::ModelLimits;
 use kassets_core::{Finding, FindingKind, Limits, same_names};
 use kassets_render::memory;
@@ -204,27 +204,30 @@ impl Tries<'_> {
             Err(failure) => return Some(Err(failure.into_error())),
         };
         for mut finding in found {
-            let is_it = |it: &Finding| {
-                // A limit is named once, by the first that goes over it, whichever part it is then.
-                if let (Some(one), Some(other)) = (&it.limit, &finding.limit) {
-                    return one.line == other.line
-                        && it.object.is_some() == finding.object.is_some();
-                }
-                (it.kind, &it.place, &it.object, &it.material)
-                    == (
-                        finding.kind,
-                        &finding.place,
-                        &finding.object,
-                        &finding.material,
-                    )
-            };
-            if !self.tried.findings.iter().any(is_it) {
+            if !self.tried.findings.iter().any(|it| is_same(it, &finding)) {
                 finding.what = format!("{with}, {}", finding.what);
                 self.tried.findings.push(finding);
             }
         }
         Some(Ok(made))
     }
+}
+
+/// Whether two findings say the same thing of the same place, whatever the numbers.
+fn is_same(one: &Finding, other: &Finding) -> bool {
+    // A limit is named once, by the first that goes over it, whichever part it is then.
+    if let (Some(limit), Some(same)) = (&one.limit, &other.limit) {
+        return limit.line == same.line && one.object.is_some() == other.object.is_some();
+    }
+    let is_with_same = match (&one.conflict, &other.conflict) {
+        (Some(one), Some(other)) => one.object == other.object && one.material == other.material,
+        _ => true,
+    };
+    one.kind == other.kind
+        && one.place == other.place
+        && one.object == other.object
+        && one.material == other.material
+        && is_with_same
 }
 
 /// A part that a variant says and that the model does not have.
@@ -248,7 +251,7 @@ fn findings(
     on_card: impl Fn() -> Memory,
 ) -> Result<Vec<Finding>, Failure> {
     let (file, folder, model) = (script.given(), script.folder(), &made.reading.model);
-    let facts = Facts::of(file, &made.reading, folder)?;
+    let facts = script.facts(made)?;
     let over = allowed.judge(file, &facts, model, folder, on_card);
     let mut findings = facts.findings;
     findings.extend(same_names(&facts.parts));

@@ -8,7 +8,7 @@ use kassets_core::categories::Categories;
 use kassets_core::changes::{Known, Places};
 use kassets_core::facts::{self, Facts, Memory};
 use kassets_core::folder::Models;
-use kassets_core::limits::{ModelLimits, ProjectLimits};
+use kassets_core::limits::{Kind, ModelLimits, ProjectLimits};
 use kassets_core::project::{self, ProjectError};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Sizes;
@@ -26,6 +26,9 @@ use crate::variants::{self, OfFolder, Unread, WithoutModel};
 /// The most lines of a list that may hold thousands: beyond, only their number is said.
 const MOST_LINES: usize = 40;
 
+/// The most helpers that are named on their line.
+const MOST_NAMES: usize = 5;
+
 #[derive(Serialize)]
 struct Validation {
     /// By path.
@@ -37,11 +40,16 @@ struct Validation {
     not_corrected: Option<String>,
     /// Why the limits in `kassets.toml` are not known.
     not_judged: Option<String>,
+    /// Why the materials left out in `kassets.toml` are not known.
+    not_left_out: Option<String>,
     /// The files of variants that are not understood.
     unread_variants: Vec<Unread>,
     variants_without_model: Vec<WithoutModel>,
     /// None when every script could run, or when there is none.
     scripts_not_run: Option<NotRun>,
+    /// The scripts of the folder that are not checked: their text gives no model. From the opened
+    /// folder, by path.
+    helpers: Vec<String>,
 }
 
 /// The scripts of a project that is not trusted.
@@ -128,6 +136,7 @@ fn one(path: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> 
     let mut report = Report::new(json);
     let sizes = report.sizes(&folder);
     let allowed = report.limits(&folder, slice::from_ref(&real)).of(0);
+    report.left_out(&folder);
     let mut of_folder = OfFolder::list(&folder);
     let findings = match check(&folder, path, sizes.as_ref(), &allowed, &mut of_folder) {
         // The path given itself: there is nothing to report on.
@@ -137,7 +146,7 @@ fn one(path: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> 
     report.add(facts::relative(&folder, &real), path, findings);
     // The model that is checked is there: none of its variants is without it.
     let unread = of_folder.unread();
-    Ok(report.end(Vec::new(), unread, Vec::new(), None))
+    Ok(report.end(Vec::new(), unread, Vec::new(), None, Vec::new()))
 }
 
 fn one_script(script: &Script, json: bool) -> Result<Code, Failure> {
@@ -145,6 +154,7 @@ fn one_script(script: &Script, json: bool) -> Result<Code, Failure> {
     let mut report = Report::new(json);
     let file = script.path().to_owned();
     let allowed = report.limits(folder, slice::from_ref(&file)).of(0);
+    report.left_out(folder);
     let mut of_folder = OfFolder::list(folder);
     let found = match tries::check(script, &allowed, &mut of_folder, tries::LONGEST) {
         Err(failure) if failure.is_unreadable() => return Err(failure),
@@ -153,7 +163,7 @@ fn one_script(script: &Script, json: bool) -> Result<Code, Failure> {
     let name = facts::relative(folder, script.path());
     report.add(name, script.given(), found);
     let unread = of_folder.unread();
-    Ok(report.end(Vec::new(), unread, Vec::new(), None))
+    Ok(report.end(Vec::new(), unread, Vec::new(), None, Vec::new()))
 }
 
 /// Every model of a folder, one in memory at a time.
@@ -167,6 +177,7 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<Code, Failure> {
     let mut report = Report::new(json);
     let sizes = report.sizes(&folder);
     let limits = report.limits(&folder, &found.files);
+    report.left_out(&folder);
     let mut of_folder = OfFolder::list(&folder);
     for (at, file) in found.files.iter().enumerate() {
         let name = facts::relative(&folder, file);
@@ -196,8 +207,11 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<Code, Failure> {
     }
     let not_run = trusted.and_then(Result::err).map(|why| (not_run, why));
     let unseen = unseen(&folder, &found);
+    let helpers = folder.helpers(&found);
+    let helpers = helpers.iter().map(|file| facts::relative(&folder, file));
+    let helpers = helpers.collect();
     let unread = of_folder.unread();
-    Ok(report.end(unseen, unread, of_folder.without_model, not_run))
+    Ok(report.end(unseen, unread, of_folder.without_model, not_run, helpers))
 }
 
 /// The folder of the commands that only list it: the one of `--folder`, or the current one.
@@ -306,6 +320,7 @@ struct Report {
     counts: Counts,
     not_corrected: Option<String>,
     not_judged: Option<String>,
+    not_left_out: Option<String>,
 }
 
 impl Report {
@@ -319,6 +334,7 @@ impl Report {
             counts: Counts::default(),
             not_corrected: None,
             not_judged: None,
+            not_left_out: None,
         }
     }
 
@@ -348,6 +364,17 @@ impl Report {
         Judges::default()
     }
 
+    /// Whether the materials that the project leaves out are known. When they are not, it is said once,
+    /// and all are checked.
+    fn left_out(&mut self, folder: &Folder) {
+        if let Err(error) = project::left_out(folder) {
+            let error = error.to_string();
+            let what = format!("{error}. No material is left out");
+            output::message_line("warning", Some(project::FILE), None, &what);
+            self.not_left_out = Some(error);
+        }
+    }
+
     /// `given` names the model in the messages.
     fn add(&mut self, model: String, given: &Path, checked: Result<Found, Failure>) {
         let (error, found) = match checked {
@@ -360,6 +387,10 @@ impl Report {
             tried,
             broken,
         } = found;
+        // It was said once for all the models.
+        if self.not_left_out.is_some() {
+            findings.retain(|finding| finding.kind != FindingKind::NotLeftOut);
+        }
         // What makes the model wrong is read first.
         findings.sort_by_key(|finding| !finding.kind.is_error());
         let has_errors =
@@ -388,7 +419,7 @@ impl Report {
                 let message = format!("{more_broken} more settings give no model, all in the JSON");
                 output::message_line("error", Some(&file), None, &message);
             }
-            let (said, left) = listed(&findings);
+            let (said, left, of_which) = listed(&findings);
             for finding in said {
                 let level = if finding.kind.is_error() {
                     "error"
@@ -399,8 +430,8 @@ impl Report {
                 output::message_line(level, Some(&file), Some(&finding.place), &message);
             }
             if left > 0 {
-                let message = format!("{left} more warnings of parts, all in the JSON");
-                output::message_line("warning", Some(&file), None, &message);
+                let message = format!("{left} more {of_which}s of parts, all in the JSON");
+                output::message_line(of_which, Some(&file), None, &message);
             }
             self.models.push(Checked {
                 model,
@@ -424,7 +455,7 @@ impl Report {
         let errors = error.iter().map(|e| line(&e.place(), e.message()));
         let of_settings = broken.iter().take(MOST_LINES);
         let of_settings = of_settings.map(|it| line(&it.error.place(), &it.message()));
-        let (said, left) = listed(&findings);
+        let (said, left, of_which) = listed(&findings);
         let findings = said.into_iter().map(|f| line(&f.place, &counted(f)));
         block.extend(errors.chain(of_settings));
         if more_broken > 0 {
@@ -435,7 +466,7 @@ impl Report {
         block.extend(findings);
         if left > 0 {
             block.push_str(&format!(
-                "  … {left} more warnings of parts, all listed with --json\n"
+                "  … {left} more {of_which}s of parts, all listed with --json\n"
             ));
         }
         if has_errors {
@@ -445,13 +476,15 @@ impl Report {
         }
     }
 
-    /// `unseen` says what was not looked into, and `not_run` the scripts that were not run.
+    /// `unseen` says what was not looked into, `not_run` the scripts that were not run, and `helpers`
+    /// those that give no model.
     fn end(
         mut self,
         unseen: Vec<String>,
         unread: Vec<Unread>,
         without_model: Vec<WithoutModel>,
         not_run: Option<(Vec<String>, NotTrusted)>,
+        helpers: Vec<String>,
     ) -> Code {
         let code = if self.counts.errors > 0 {
             Code::ModelErrors
@@ -496,6 +529,7 @@ impl Report {
                 complete: unseen.is_empty(),
                 not_corrected: self.not_corrected,
                 not_judged: self.not_judged,
+                not_left_out: self.not_left_out,
                 unread_variants: unread,
                 variants_without_model: without_model,
                 scripts_not_run: not_run.map(|(scripts, not_trusted)| NotRun {
@@ -503,6 +537,7 @@ impl Report {
                     project: not_trusted.root.display().to_string(),
                     why: not_trusted.why,
                 }),
+                helpers,
             };
             return output::print_document(&validation, code);
         }
@@ -534,7 +569,11 @@ impl Report {
         if let Some(words) = &not_run_words {
             end.push_str(&format!("not run: {}\n", shown(words)));
         }
-        let is_all = unseen.is_empty() && of_variants.is_empty() && not_run_words.is_none();
+        end.extend(line_of_helpers(&helpers));
+        let is_all = unseen.is_empty()
+            && of_variants.is_empty()
+            && not_run_words.is_none()
+            && helpers.is_empty();
         if errors + warnings > 0 || !is_all {
             end.push('\n');
         }
@@ -553,25 +592,57 @@ impl Report {
     }
 }
 
-/// The findings that are said one by one, and how many of those of parts are left out: the variants of a
-/// model may have lost thousands, a script may give thousands of one name, and a tool may have turned
-/// all of them over.
-fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize) {
+/// The scripts that were not checked, on one line. None without any.
+fn line_of_helpers(helpers: &[String]) -> Option<String> {
+    let (scripts, their) = match helpers.len() {
+        0 => return None,
+        1 => ("1 script is".to_owned(), "its"),
+        count => (format!("{count} scripts are"), "their"),
+    };
+    let named: Vec<String> = helpers
+        .iter()
+        .take(MOST_NAMES)
+        .map(|it| shown(it))
+        .collect();
+    let more = match helpers.len().saturating_sub(MOST_NAMES) {
+        0 => String::new(),
+        more => format!(" and {more} more, all listed with --json"),
+    };
+    Some(format!(
+        "helpers: {scripts} not checked, as {their} text gives no model: {}{more}\n",
+        named.join(", ")
+    ))
+}
+
+/// The findings that are said one by one, and how many of those of parts are left out, with the word for
+/// the worst of them: the variants of a model may have lost thousands, a script may give thousands of
+/// one name, a tool may have turned all of them over or stretched their pictures, and each may share a
+/// plane with the next.
+fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize, &'static str) {
     let mut parts = 0;
+    let mut of_which = "warning";
     let said = findings.iter().filter(|finding| {
         let of_part = [
             FindingKind::PartGone,
             FindingKind::SameName,
             FindingKind::InsideOut,
+            FindingKind::FacesInConflict,
+            FindingKind::Stretched,
+            FindingKind::FlatUvs,
         ];
-        if !of_part.contains(&finding.kind) {
+        let limit = finding.limit.as_ref();
+        let is_density = limit.is_some_and(|limit| limit.name == Kind::Density.name());
+        if !is_density && !of_part.contains(&finding.kind) {
             return true;
         }
         parts += 1;
+        if parts > MOST_LINES && finding.kind.is_error() {
+            of_which = "error";
+        }
         parts <= MOST_LINES
     });
     let said = said.collect();
-    (said, parts.saturating_sub(MOST_LINES))
+    (said, parts.saturating_sub(MOST_LINES), of_which)
 }
 
 /// Whether all there is to say is that the file is an animation.

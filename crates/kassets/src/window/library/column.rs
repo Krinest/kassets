@@ -1,5 +1,5 @@
 //! The column at the left of the list: every model, the favourites, the variants, the categories with their counts,
-//! and what has no shape. One of them is chosen, and the list is about it. The categories are changed
+//! then the files that are no models and those that have no shape. One of them is chosen, and the list is about it. The categories are changed
 //! here: they take the models that are dropped on them, go one into another, and are renamed in
 //! place. What they are is said by [`Shelf`](super::shelf::Shelf), and every change goes through
 //! `filing`.
@@ -38,6 +38,7 @@ const PLACE: f32 = 36.0;
 
 const NEW: &str = "New category";
 const FAVOURITES: &str = "Favourites";
+const FILES: &str = "Files";
 const ANIMATIONS: &str = "Animations";
 const VARIANTS: &str = "Variants";
 
@@ -51,7 +52,9 @@ pub enum Entry {
     Variants,
     /// By its id, which it keeps under another name.
     Category(usize),
-    /// The files without a shape. Nothing is dropped there.
+    /// The files that no script made, in a folder that has scripts. Nothing is dropped there.
+    Files,
+    /// The files without a shape. The same.
     Animations,
 }
 
@@ -139,7 +142,7 @@ impl Library {
     pub fn chosen_category(&self) -> Option<&str> {
         match self.column.chosen {
             Entry::Category(id) => self.filing.shelf.get(id).map(|kind| kind.name.as_str()),
-            Entry::All | Entry::Favourites | Entry::Variants | Entry::Animations => {
+            Entry::All | Entry::Favourites | Entry::Variants | Entry::Files | Entry::Animations => {
                 self.column.awaited.as_deref()
             }
         }
@@ -161,6 +164,7 @@ impl Library {
         match self.column.chosen {
             Entry::Favourites => Some(FAVOURITES),
             Entry::Variants => Some(VARIANTS),
+            Entry::Files => Some(FILES),
             Entry::Animations => Some(ANIMATIONS),
             _ => self.chosen_category(),
         }
@@ -174,6 +178,7 @@ impl Library {
         }
         // The list does not go back to where it was.
         self.back.first = None;
+        self.back.is_brought = false;
         let was = self.column.chosen;
         self.column.chosen = entry;
         let is_searched = self.rows.query().is_some();
@@ -200,6 +205,7 @@ impl Library {
             Entry::All => Part::Models,
             Entry::Favourites => Part::Favourites,
             Entry::Variants => Part::Variants,
+            Entry::Files => Part::Files,
             Entry::Animations => Part::Shapeless,
             Entry::Category(id) => match self.filing.shelf.index_of(id) {
                 Some(at) => Part::Category(at),
@@ -216,8 +222,52 @@ impl Library {
         if self.tabs.is_library() && self.rows.chosen() != before.as_ref() {
             self.show_chosen(cx);
         }
+        self.follow_files(cx);
         self.say_count(cx);
         cx.notify();
+    }
+
+    /// The files may have gone apart from the models, or come back among them: the column says where
+    /// the list is now, and is not about what has nothing any more. To call when the rows are others.
+    pub(super) fn follow_files(&mut self, cx: &mut Context<Self>) {
+        let is_in_files = self.rows.part() == Part::Files;
+        if is_in_files != (self.column.chosen == Entry::Files) {
+            self.column.chosen = if is_in_files {
+                Entry::Files
+            } else {
+                Entry::All
+            };
+            self.column.awaited = None;
+            // They were of other lists.
+            self.column.left.clear();
+            self.list.bring_chosen_back();
+        }
+        let is_on_a_file = self.rows.is_on_a_file();
+        let shelf = &self.filing.shelf;
+        let is_empty = match self.column.chosen {
+            Entry::Files => self.rows.files().next().is_none(),
+            Entry::Favourites => !self.rows.has_favourite(),
+            // A script that is started there is on its way.
+            Entry::Category(id) if self.rows.are_apart() && self.starting.fresh.is_none() => shelf
+                .index_of(id)
+                .is_some_and(|at| !self.rows.has_model_in(at)),
+            // A file was the last one that was looked at, before the folder was opened again.
+            Entry::All => {
+                let is_free = self.column.awaited.is_none() && !self.is_used;
+                is_free && self.back.is_brought && is_on_a_file
+            }
+            Entry::Category(_) | Entry::Variants | Entry::Animations => false,
+        };
+        if is_empty {
+            let first = self.back.first.take();
+            let to = if is_on_a_file {
+                Entry::Files
+            } else {
+                Entry::All
+            };
+            self.look_in(to, cx);
+            self.back.first = first;
+        }
     }
 
     /// The categories are others, or have other models.
@@ -237,11 +287,12 @@ impl Library {
             self.column.chosen = Entry::All;
         }
         let (of, kinds, part) = (shelf.of().to_vec(), shelf.list().len(), self.part());
+        let entry = self.column.chosen;
         let (order, is_first) = (self.rows.order(), self.rows.counts().categories.is_empty());
         self.relist(cx, |rows| rows.file(&of, kinds, part));
         if is_gone {
             self.list.back_to_the_top();
-        } else if !is_first && !is_kept(&order, &self.rows.order()) {
+        } else if self.column.chosen == entry && !is_first && !is_kept(&order, &self.rows.order()) {
             // A model that goes elsewhere does not take the list with it. When others only come
             // between, what is looked at stays in its place.
             self.list.stay();
@@ -498,8 +549,16 @@ impl Library {
             lines.push(gap("before-categories"));
             lines.extend(kinds);
         }
-        if counts.shapeless > 0 || self.column.chosen == Entry::Animations {
-            lines.push(gap("before-animations"));
+        let has_files = counts.files > 0 || self.column.chosen == Entry::Files;
+        let has_animations = counts.shapeless > 0 || self.column.chosen == Entry::Animations;
+        if has_files || has_animations {
+            lines.push(gap("before-files"));
+        }
+        if has_files {
+            let files = line(Entry::Files, FILES, counts.files);
+            lines.push(("files".to_owned(), files));
+        }
+        if has_animations {
             let animations = line(Entry::Animations, ANIMATIONS, counts.shapeless);
             lines.push(("animations".to_owned(), animations));
         }
@@ -626,6 +685,7 @@ impl Library {
             Entry::Favourites => ("column-favourites".to_owned(), Some("star")),
             Entry::Variants => ("column-variants".to_owned(), Some("bookmark")),
             Entry::Category(id) => (format!("column-{id}"), None),
+            Entry::Files => ("column-files".to_owned(), Some("box")),
             Entry::Animations => ("column-animations".to_owned(), Some("clapperboard")),
         };
         let count = SharedString::from(line.count.to_string());
@@ -647,7 +707,9 @@ impl Library {
                 let around = div().on_mouse_down(MouseButton::Right, open);
                 return around.child(row).into_any_element();
             }
-            Entry::Variants | Entry::Animations => return row.into_any_element(),
+            Entry::Variants | Entry::Files | Entry::Animations => {
+                return row.into_any_element();
+            }
             Entry::Favourites => {
                 let [asked, dropped] = [(); 2].map(|()| cx.weak_entity());
                 let place = CarryPlace::new(format!("{id}-place")).takes(

@@ -454,6 +454,140 @@ fn the_options_change_the_picture() {
     assert_eq!((wide.width, wide.height), (200, 100));
 }
 
+/// A folder with `plate.gltf`: a plate of 1 m that stands, with a texture of four pixels.
+fn plate() -> TempDir {
+    let folder = TempDir::new().unwrap();
+    let positions = [
+        0.0_f32, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0,
+    ];
+    let normals = [0.0_f32, 0.0, 1.0].repeat(4);
+    let places = [0.0_f32, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0];
+    let floats = positions.iter().chain(&normals).chain(&places);
+    let mut bytes: Vec<u8> = floats.flat_map(|it| it.to_le_bytes()).collect();
+    bytes.extend(
+        [0_u16, 1, 2, 0, 2, 3]
+            .iter()
+            .flat_map(|at| at.to_le_bytes()),
+    );
+    let model = gltf(
+        json!([{"name": "plate", "mesh": 0}]),
+        json!({
+            "meshes": [{"primitives": [{
+                "attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2},
+                "indices": 3, "material": 0,
+            }]}],
+            "materials": [{"pbrMetallicRoughness": {
+                "baseColorTexture": {"index": 0}, "metallicFactor": 0.0,
+            }}],
+            "textures": [{"source": 0}],
+            "images": [{"uri": "tiles.png"}],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"},
+                {"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC3"},
+                {"bufferView": 2, "componentType": 5126, "count": 4, "type": "VEC2"},
+                {"bufferView": 3, "componentType": 5123, "count": 6, "type": "SCALAR"},
+            ],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 48},
+                {"buffer": 0, "byteOffset": 48, "byteLength": 48},
+                {"buffer": 0, "byteOffset": 96, "byteLength": 32},
+                {"buffer": 0, "byteOffset": 128, "byteLength": 12},
+            ],
+            "buffers": [{"byteLength": bytes.len(), "uri": "plate.bin"}],
+        }),
+    );
+    let tiles = Picture {
+        width: 2,
+        height: 2,
+        rgba: [
+            [200, 30, 30, 255],
+            [30, 200, 30, 255],
+            [30, 30, 200, 255],
+            [200; 4],
+        ]
+        .concat(),
+    };
+    fs::write(folder.path().join("tiles.png"), tiles.png().unwrap()).unwrap();
+    fs::write(folder.path().join("plate.bin"), bytes).unwrap();
+    fs::write(folder.path().join("plate.gltf"), model).unwrap();
+    folder
+}
+
+/// Draws the plate from the front: the picture, and what is said of it.
+fn plated(folder: &Path, more: &[&str]) -> (Picture, Output) {
+    let args = [
+        "render",
+        "plate.gltf",
+        "--driver",
+        "software",
+        "--view",
+        "front",
+    ];
+    let made = ["--size", "128x128", "--output", "a.png", "--force"];
+    let output = run(folder, &[&args[..], &made, more].concat());
+    done(&output);
+    (picture(&folder.join("a.png")), output)
+}
+
+fn says(folder: &Path, text: &str) {
+    fs::write(folder.join("kassets.toml"), text).unwrap();
+}
+
+#[test]
+fn the_option_goes_over_the_project() {
+    let folder = plate();
+    let folder = folder.path();
+    let made = |more: &[&str]| plated(folder, more).0;
+    let (smooth, sharp) = (made(&[]), made(&["--textures", "sharp"]));
+    let is_same = |one: &Picture, other: &Picture| one.rgba == other.rgba;
+    let difference = Difference::between(&smooth, &sharp).unwrap();
+    assert!(!difference.is_tolerated(), "{difference}");
+
+    says(folder, "[render]\ntextures = \"sharp\"\n");
+    assert!(is_same(&made(&[]), &sharp));
+    assert!(is_same(&made(&["--textures", "smooth"]), &smooth));
+    says(folder, "[render]\ntextures = \"smooth\"\n");
+    assert!(is_same(&made(&[]), &smooth));
+    assert!(is_same(&made(&["--textures", "sharp"]), &sharp));
+}
+
+#[test]
+fn a_render_says_which_filter_it_used() {
+    let folder = plate();
+    let folder = folder.path();
+    let said = |more: &[&str]| {
+        let found = document(&plated(folder, &[&["--json"], more].concat()).1);
+        found["textures"].clone()
+    };
+    let line = |more: &[&str]| text(&plated(folder, more).1.stdout);
+    assert_eq!(said(&[]), json!({"filter": "smooth", "from": "default"}));
+    assert_eq!(line(&[]), "a.png: 128 x 128\n");
+    let option = ["--textures", "sharp"];
+    assert_eq!(said(&option), json!({"filter": "sharp", "from": "option"}));
+    assert_eq!(line(&option), "a.png: 128 x 128, sharp textures\n");
+
+    says(folder, "[render]\ntextures = \"sharp\"\n");
+    assert_eq!(said(&[]), json!({"filter": "sharp", "from": "project"}));
+    let expected = "a.png: 128 x 128, sharp textures, as the project says\n";
+    assert_eq!(line(&[]), expected);
+    let option = ["--textures", "smooth"];
+    assert_eq!(said(&option), json!({"filter": "smooth", "from": "option"}));
+
+    // What is not understood is said, and the picture is made.
+    says(folder, "[render]\ntextures = \"crisp\"\n");
+    let (_, output) = plated(folder, &["--json"]);
+    let found = document(&output);
+    let default = json!({"filter": "smooth", "from": "default"});
+    assert_eq!(found["textures"], default);
+    let finding = &found["drawing_findings"][0];
+    assert_eq!(finding["kind"], "not_read");
+    assert!(finding["message"].as_str().unwrap().contains("line 2"));
+    assert!(text(&output.stderr).contains("kassets.toml"));
+    let (_, output) = plated(folder, &["--textures", "sharp"]);
+    // The option goes over it: there is nothing to say. The driver may have its own words there.
+    assert!(!text(&output.stderr).contains("kassets.toml"));
+}
+
 #[test]
 fn a_model_is_drawn_with_its_trial() {
     let (folder, home) = (cube(), TempDir::new().unwrap());
@@ -750,4 +884,233 @@ fn a_variant_that_does_not_fit_any_more_is_said() {
     let finding = &drawn["drawing_findings"][0];
     assert_eq!(finding["kind"], "part_gone", "{drawn}");
     assert_eq!(finding["place"], "object `cube_left`");
+}
+
+/// The folder of the cube with `box.gltf` too: the same one half as large, that its file puts at
+/// `BOX_AT`.
+fn cube_and_box() -> TempDir {
+    let folder = cube();
+    let text = fs::read_to_string(folder.path().join("cube.gltf")).unwrap();
+    let mut model: Value = serde_json::from_str(&text).unwrap();
+    model["nodes"][0]["scale"] = json!([0.5, 0.5, 0.5]);
+    model["nodes"][0]["translation"] = json!(BOX_AT);
+    fs::write(folder.path().join("box.gltf"), model.to_string()).unwrap();
+    folder
+}
+
+const BOX_AT: [f64; 3] = [3.0, 1.0, 0.0];
+
+/// These columns of a picture, from the first to before the last.
+fn columns(picture: &Picture, from: u32, to: u32) -> Picture {
+    let rows = picture.rgba.chunks_exact(4 * picture.width as usize);
+    let part = rows.flat_map(|row| &row[4 * from as usize..4 * to as usize]);
+    Picture {
+        width: to - from,
+        height: picture.height,
+        rgba: part.copied().collect(),
+    }
+}
+
+fn looks_the_same(one: &Picture, other: &Picture) -> bool {
+    let difference = Difference::between(one, other).expect("two pictures of one size");
+    difference.is_tolerated()
+}
+
+#[test]
+fn a_render_under_a_curtain_is_cut_where_it_is_said() {
+    let folder = cube_and_box();
+    let drawn = |model: &str, name: &str, more: &[&str]| {
+        let mut args = vec!["render", model, "--driver", "software", "--json"];
+        args.extend(["--size", "128x128", "--output", name]);
+        args.extend(more);
+        let output = run(folder.path(), &args);
+        done(&output);
+        (picture(&folder.path().join(name)), document(&output))
+    };
+    let (middle, said) = drawn("cube.gltf", "middle.png", &["--curtain", "box.gltf"]);
+    // The larger one fills the picture as it does alone, and the other stands where it does.
+    let (own, alone) = drawn("cube.gltf", "own.png", &[]);
+    assert_eq!(said["camera"], alone["camera"]);
+    let mut there = alone["camera"].clone();
+    for (axis, moved) in BOX_AT.into_iter().enumerate() {
+        let at = there["target"][axis].as_f64().unwrap();
+        there["target"][axis] = json!(at + moved);
+    }
+    let (theirs, _) = drawn("box.gltf", "theirs.png", &["--camera", &there.to_string()]);
+    assert!(!looks_the_same(&own, &theirs));
+
+    for (at, line) in [("0", 0), ("0.3", 38), ("0.5", 64), ("1", 128)] {
+        let name = format!("at-{at}.png");
+        let more = ["--curtain", "box.gltf", "--at", at];
+        let (both, said) = drawn("cube.gltf", &name, &more);
+        for (alone, from, to) in [(&own, 0, line), (&theirs, line, 128)] {
+            let [obtained, expected] = [&both, alone].map(|it| columns(it, from, to));
+            assert!(looks_the_same(&obtained, &expected), "{at}: {from} to {to}");
+        }
+        let other = &said["other"];
+        assert_eq!(
+            (&other["way"], &other["model"]),
+            (&json!("curtain"), &json!("box.gltf"))
+        );
+        let expected: f64 = at.parse().unwrap();
+        assert_eq!(other["at"].as_f64(), Some(expected));
+        if at == "0.5" {
+            assert!(both == middle, "it is in the middle when nothing is said");
+        }
+    }
+}
+
+/// A red stool whose width is a setting.
+const STOOL: &str = "local red = ka.material('red', { tint = '#cc0000', roughness = 1 })
+return ka.model({ version = 1,
+settings = { ka.length('width', 0.4, { min = 0.2, max = 1.2 }) },
+make = function(s)
+return ka.part('stool', { ka.box(s.width, 0.4, 0.3):paint(red) })
+end })";
+
+/// How many columns have something red, and the lowest row that has.
+fn red_part(picture: &Picture) -> (usize, usize) {
+    let width = picture.width as usize;
+    let pixels = picture.rgba.as_chunks::<4>().0.iter().enumerate();
+    let red = pixels.filter(|(_, [r, g, b, _])| *r > 60 && *r / 2 > (*g).max(*b));
+    let places: Vec<_> = red.map(|(at, _)| (at % width, at / width)).collect();
+    let across = (0..width).filter(|x| places.iter().any(|place| place.0 == *x));
+    let lowest = places.iter().map(|place| place.1).max();
+    (across.count(), lowest.expect("something red"))
+}
+
+#[test]
+fn a_script_is_drawn_beside_what_it_was_with_other_settings() {
+    let folder = TempDir::new().unwrap();
+    fs::write(folder.path().join("stool.luau"), STOOL).unwrap();
+    let drawn = |more: &[&str]| {
+        let mut args = vec!["render", "stool.luau", "--driver", "software", "--json"];
+        args.extend(["--view", "front", "--size", "256x128", "--force"]);
+        args.extend(["--set", "width=0.8", "--beside", "stool.luau"]);
+        args.extend(more);
+        let output = run(folder.path(), &args);
+        done(&output);
+        let both = picture(&folder.path().join("stool.png"));
+        let halves = [(0, 128), (128, 256)].map(|(from, to)| red_part(&columns(&both, from, to)));
+        (halves, document(&output))
+    };
+    // As it is written, then with a setting of its own.
+    for (more, width) in [(&[][..], 0.4), (&["--other-set", "width=0.6"][..], 0.6)] {
+        let ([(own, foot), (theirs, other_foot)], said) = drawn(more);
+        let expected = own as f64 * width / 0.8;
+        // The edge of each side may be in a pixel or in the next one.
+        assert!(
+            (theirs as f64 - expected).abs() <= 2.0,
+            "{theirs} columns for {width} m, and {own} for 0.8 m"
+        );
+        assert!(own > 64, "{own}: it is framed in its half");
+        assert!(foot.abs_diff(other_foot) <= 1, "{foot} and {other_foot}");
+
+        let other = &said["other"];
+        for (model, value) in [(&said, 0.8), (other, width)] {
+            assert_eq!(model["model"], "stool.luau");
+            assert_eq!(model["variant"], Value::Null);
+            assert_eq!(model["settings"][0]["name"], "width");
+            assert_eq!(model["settings"][0]["value"], value);
+        }
+        assert_eq!(
+            (&other["way"], &other["at"]),
+            (&json!("beside"), &Value::Null)
+        );
+    }
+}
+
+#[test]
+fn each_of_two_models_wears_its_own_variant() {
+    let (folder, home) = (cube(), TempDir::new().unwrap());
+    let from = folder.path();
+    let (variants, model) = variants_of(from);
+    for (name, color) in [("Blue", BLUE_TINT), ("Green", GREEN_TINT)] {
+        let changes = tinted(Target::Model, color);
+        variants.keep(&model, name, &changes).unwrap();
+    }
+    let drawn = |more: &[&str]| {
+        let args = [
+            &["--variant", "Blue", "--beside", "cube.gltf", "--json"][..],
+            more,
+        ]
+        .concat();
+        let output = render_in(from, &home, &args);
+        done(&output);
+        let both = picture(&from.join("a.png"));
+        let halves = [(0, 64), (64, 128)].map(|(from, to)| faces(&columns(&both, from, to)));
+        (halves, document(&output))
+    };
+    let ([own, theirs], said) = drawn(&["--other-variant", "Green"]);
+    assert_eq!((own, theirs), (vec!["blue"], vec!["green"]));
+    assert_eq!(said["variant"]["name"], "Blue");
+    assert_eq!(said["other"]["variant"]["name"], "Green");
+    // What the first one wears is not for the other.
+    let ([own, theirs], said) = drawn(&[]);
+    assert_eq!((own, theirs), (vec!["blue"], vec!["blue", "green", "red"]));
+    assert_eq!(said["other"]["variant"], Value::Null);
+}
+
+#[test]
+fn what_does_not_go_with_two_models_is_refused() {
+    let folder = cube_and_box();
+    let before = fs::read_dir(folder.path()).unwrap().count();
+    let wrong: &[(&[&str], &str)] = &[
+        (&["--at", "0.5"], "--at goes with --curtain"),
+        (
+            &["--beside", "box.gltf", "--at", "0.5"],
+            "--at goes with --curtain",
+        ),
+        (&["--curtain", "box.gltf", "--at", "1.1"], "from 0 to 1"),
+        (&["--curtain", "box.gltf", "--at", "-0.1"], "from 0 to 1"),
+        (&["--curtain", "box.gltf", "--at", "nan"], "from 0 to 1"),
+        (
+            &["--other-variant", "Blue"],
+            "go with --beside or --curtain",
+        ),
+        (&["--other-set", "a=1"], "go with --beside or --curtain"),
+        (
+            &["--beside", "box.gltf", "--curtain", "box.gltf"],
+            "cannot be used with",
+        ),
+        (
+            &["--beside", "box.gltf", "--with-reference"],
+            "cannot be used with",
+        ),
+        (
+            &["--beside", "box.gltf", "--other-set", "a=1"],
+            "--other-set goes with a script",
+        ),
+    ];
+    for (more, why) in wrong {
+        let output = render(folder.path(), more);
+        let said = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{more:?}: {said}");
+        assert!(said.contains(why), "{more:?}: {said}");
+    }
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), before);
+}
+
+#[test]
+fn a_picture_of_the_other_model_is_never_written_over() {
+    let folder = cube();
+    let path = folder.path().join("skin.png");
+    fs::copy(demo().join("textures/fabric_basecolor.png"), &path).unwrap();
+    let other = gltf(
+        json!([{"name": "box", "mesh": 0}]),
+        json!({
+            "images": [{"uri": "skin.png"}],
+            "textures": [{"source": 0}],
+            "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+        }),
+    );
+    fs::write(folder.path().join("box.gltf"), other).unwrap();
+    let before = fs::read(&path).unwrap();
+    let args = ["--beside", "box.gltf", "--output", "skin.png", "--force"];
+    let output = render(folder.path(), &args);
+    let said = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains("part of the model"), "{said}");
+    assert_eq!(fs::read(&path).unwrap(), before);
 }

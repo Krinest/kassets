@@ -14,7 +14,7 @@ use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits};
-use kassets_render::{Portrait, Scripts, Unread, With};
+use kassets_render::{Filter, Portrait, Scripts, Unread, With};
 use kassets_script::Sleeping;
 
 use super::Library;
@@ -326,6 +326,7 @@ pub struct Artist {
     pub scripts: Scripts,
     /// The texts that are not saved: a picture is of the model that is seen.
     pub typed: Typed,
+    pub textures: Filter,
 }
 
 impl Artist {
@@ -376,6 +377,7 @@ impl Artist {
             queue: &self.queue,
             folder: &self.folder,
             limits: Limits::default(),
+            filter: self.textures,
         }
     }
 }

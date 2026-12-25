@@ -198,7 +198,7 @@ pub(super) fn file_of(folder: &Folder) -> String {
     name.display().to_string()
 }
 
-fn of_file(folder: &Folder, error: &ProjectError) -> String {
+pub(super) fn of_file(folder: &Folder, error: &ProjectError) -> String {
     format!("{}: {error}", file_of(folder))
 }
 

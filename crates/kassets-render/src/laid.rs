@@ -1,13 +1,48 @@
 //! The picture of a reference put with a render: beside it, or over it. It is done here for the window
-//! and the command line, by the processor.
+//! and the command line, by the processor. Where it goes is said by [`Placed::area`].
 
 use std::ops::Range;
 
 use kassets_core::pictures::Photo;
-use kassets_core::references::{Placed, Way};
+use kassets_core::references::{Area, Placed, Way};
 
 use crate::pixels::{to_light, to_srgb};
 use crate::{LONGEST_SIDE, Picture};
+
+/// What is seen of a photograph in a view, made to the size it is seen at: laid there, it gives what
+/// [`Picture::with_reference`] gives.
+pub struct Laid {
+    /// Where its top left corner is in the view.
+    pub at: [u32; 2],
+    pub picture: Picture,
+}
+
+impl Laid {
+    /// In a view of this size, in pixels. None when nothing of it is seen.
+    pub fn of(photo: &Photo, area: &Area, (width, height): (u32, u32)) -> Option<Self> {
+        let [across, down] = Side::both(area);
+        let [columns, rows] = [across.seen(width), down.seen(height)];
+        if columns.is_empty() || rows.is_empty() {
+            return None;
+        }
+        let size = [&columns, &rows].map(|seen| (seen.end - seen.start) as u32);
+        let mut picture = Picture {
+            width: size[0],
+            height: size[1],
+            rgba: vec![0; size[0] as usize * size[1] as usize * 4],
+        };
+        picture.put(
+            photo,
+            across.seen_from(columns.start),
+            down.seen_from(rows.start),
+            1.0,
+        );
+        Some(Self {
+            at: [columns.start, rows.start].map(|start| start as u32),
+            picture,
+        })
+    }
+}
 
 impl Picture {
     /// This one with a photograph, as a reference places it. Beside, the whole is wider: this one is
@@ -15,27 +50,18 @@ impl Picture {
     /// than a render may be. Over, the size stays, and what is out of it is cut.
     pub fn with_reference(&self, photo: &Photo, placed: &Placed) -> Self {
         let mut whole = self.clone();
-        let height = f64::from(self.height);
+        let view = [f64::from(self.width), f64::from(self.height)];
         let ratio = f64::from(photo.width) / f64::from(photo.height);
-        match placed.way {
+        let room = (view[1] * ratio).min(f64::from(LONGEST_SIDE));
+        let [across, down] = Side::both(&placed.area(view, room, ratio));
+        let opacity = match placed.way {
             Way::Beside => {
-                let wide = (height * ratio).min(f64::from(LONGEST_SIDE));
-                let across = Side {
-                    start: i64::from(self.width),
-                    length: (wide.round() as i64).max(1),
-                };
                 whole.widen(across.length as u32);
-                let down = Side::around(height / 2.0, wide / ratio);
-                whole.put(photo, across, down, 1.0);
+                1.0
             }
-            Way::Over => {
-                let high = height * f64::from(placed.scale);
-                let [right, down] = placed.moved.map(|it| f64::from(it) * height);
-                let across = Side::around(f64::from(self.width) / 2.0 + right, high * ratio);
-                let down = Side::around(height / 2.0 + down, high);
-                whole.put(photo, across, down, placed.opacity);
-            }
-        }
+            Way::Over => placed.opacity,
+        };
+        whole.put(photo, across, down, opacity);
         whole
     }
 
@@ -115,6 +141,19 @@ struct Side {
 }
 
 impl Side {
+    /// Across, then down.
+    fn both(area: &Area) -> [Self; 2] {
+        [0, 1].map(|axis| Self::around(area.middle[axis], area.size[axis]))
+    }
+
+    /// The same on an axis that starts there.
+    fn seen_from(self, start: i64) -> Self {
+        Self {
+            start: self.start - start,
+            ..self
+        }
+    }
+
     /// Between whole pixels, and never less than one.
     fn around(middle: f64, length: f64) -> Self {
         let start = (middle - length / 2.0).round() as i64;
@@ -211,6 +250,37 @@ mod tests {
             assert_eq!(at(&beside, x, y), GREY);
             assert_eq!(at(&beside, x + 16, y), at(&whole, x, y));
         }
+    }
+
+    #[test]
+    fn what_is_seen_of_a_picture_is_all_that_is_made() {
+        let all = photo(90, 60, |x, y| [(x * 2) as u8, (y * 4) as u8, 90, 255]);
+        for (moved, scale) in [([0.0, 0.0], 0.5), ([0.3, -0.4], 1.0), ([0.1, 0.2], 40.0)] {
+            let placed = Placed {
+                moved,
+                scale,
+                ..over(1.0)
+            };
+            let area = placed.area([48.0, 32.0], 0.0, 1.5);
+            let laid = Laid::of(&all, &area, (48, 32)).unwrap();
+            // However large it is there, no more than the view.
+            assert!(laid.picture.width <= 48 && laid.picture.height <= 32);
+            let whole = render(48, 32).with_reference(&all, &placed);
+            for (x, y) in (0..32).flat_map(|y| (0..48).map(move |x| (x, y))) {
+                let [left, top] = laid.at;
+                let is_in = |at: u32, start: u32, size: u32| (start..start + size).contains(&at);
+                let is_laid =
+                    is_in(x, left, laid.picture.width) && is_in(y, top, laid.picture.height);
+                let expected = match is_laid {
+                    true => at(&laid.picture, x - left, y - top),
+                    false => GREY,
+                };
+                assert_eq!(at(&whole, x, y), expected, "{moved:?} {scale}: {x} {y}");
+            }
+        }
+        let mut far = over(1.0);
+        far.moved = [100.0, 0.0];
+        assert!(Laid::of(&all, &far.area([48.0, 32.0], 0.0, 1.5), (48, 32)).is_none());
     }
 
     #[test]

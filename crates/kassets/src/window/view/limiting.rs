@@ -352,6 +352,13 @@ fn title(kind: Kind) -> String {
 
 /// What a model has, for a narrow place.
 fn said(value: &Value) -> SharedString {
+    if let Some([least, most]) = value.as_array().map(Vec::as_slice) {
+        let [least, most] = [least, most].map(said);
+        return match least == most {
+            true => least,
+            false => format!("{least} to {most}").into(),
+        };
+    }
     if let Some(count) = value.as_u64() {
         return grouped(count).into();
     }
