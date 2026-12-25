@@ -138,6 +138,18 @@ impl NotTrusted {
         }
     }
 
+    /// What is said when a script is written there. None when `ka trust` would change nothing.
+    pub fn line_for_a_new_script(&self) -> Option<String> {
+        let root = self.root.display().to_string();
+        self.can_be.then(|| {
+            format!(
+                "the project {root} is not trusted: a command on a folder does not run it until \
+                 `ka trust {}`",
+                typed(&root)
+            )
+        })
+    }
+
     /// What is said of so many scripts, and what can be done.
     pub fn words(&self, scripts: usize) -> String {
         let (scripts, them) = match scripts {
