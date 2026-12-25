@@ -2,6 +2,7 @@
 //! Its shape is written in `docs/kassets-toml.md`. It belongs to the user, who may version it and
 //! write in it: a change touches the lines of its own rules, and no other byte.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::ffi::OsString;
@@ -19,6 +20,7 @@ use crate::categories::{Change, Rules};
 use crate::exports::EXPORTS;
 use crate::folder::FolderError;
 use crate::looks::LOOKS;
+use crate::pixels::Filter;
 use crate::references::REFERENCES;
 use crate::sizes::{self, SaidSize, Sizes};
 use crate::toml_text::{self, Refused};
@@ -215,6 +217,52 @@ pub fn correct(
     Ok((Sizes::new(project.folder.root(), factors), done))
 }
 
+/// What the project the opened folder is in says of how its textures look from close. None when it
+/// says nothing.
+pub fn textures(folder: &Folder) -> Result<Option<Filter>, ProjectError> {
+    Ok(Project::of(folder)?.table::<Render>()?.textures)
+}
+
+/// How the project said its textures look, before and after a change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Said {
+    pub before: Option<Filter>,
+    pub after: Option<Filter>,
+}
+
+/// Has the project say how its textures look from close.
+pub fn keep_textures(folder: &Folder, filter: Filter) -> Result<(Said, Done), ProjectError> {
+    say_textures(folder, |_| Some(filter))
+}
+
+/// Takes back what was kept. What something else has written since stays.
+pub fn take_textures_back(folder: &Folder, kept: Said) -> Result<(Said, Done), ProjectError> {
+    say_textures(folder, |now| match now == kept.after {
+        true => kept.before,
+        false => now,
+    })
+}
+
+fn say_textures(
+    folder: &Folder,
+    say: impl Fn(Option<Filter>) -> Option<Filter>,
+) -> Result<(Said, Done), ProjectError> {
+    let before = Cell::new(None);
+    let change = |_: &Project, render: &Render| {
+        before.set(render.textures);
+        Ok(Render {
+            textures: say(render.textures),
+            ..render.clone()
+        })
+    };
+    let (_, render, done) = rewrite(folder, change, || {})?;
+    let said = Said {
+        before: before.get(),
+        after: render.textures,
+    };
+    Ok((said, done))
+}
+
 /// Keeps a change, made to the rules of the opened folder as they are in the file now. The other
 /// rules of the project stay as they are written.
 pub fn keep(folder: &Folder, change: &Change) -> Result<Kept, ProjectError> {
@@ -371,6 +419,11 @@ impl Found {
 trait Values: Default + PartialEq {
     const NAME: &'static str;
 
+    /// How a place that is new is written.
+    fn key(place: &str) -> String {
+        quoted(place)
+    }
+
     /// In the order they are written.
     fn places(&self) -> impl Iterator<Item = &str>;
 
@@ -424,6 +477,51 @@ impl Values for BTreeMap<String, f64> {
     }
 }
 
+/// How the pictures of the models are drawn.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Render {
+    textures: Option<Filter>,
+    /// What another version of Kassets may have written there: it is left as it is. With whether it is
+    /// a value, on lines that are known; a key with a dot, or a table below, has none.
+    others: BTreeMap<String, bool>,
+}
+
+const TEXTURES: &str = "textures";
+
+impl Values for Render {
+    const NAME: &'static str = "render";
+
+    /// The names are those of Kassets: nothing in them has to be quoted.
+    fn key(place: &str) -> String {
+        place.to_owned()
+    }
+
+    fn places(&self) -> impl Iterator<Item = &str> {
+        let textures = self.textures.map(|_| TEXTURES);
+        self.others.keys().map(String::as_str).chain(textures)
+    }
+
+    fn written(&self, place: &str) -> Option<String> {
+        if place == TEXTURES {
+            return self.textures.map(|filter| quoted(filter.name()));
+        }
+        // The same as before for its lines to be kept, and nothing to write where none is known.
+        self.others.get(place)?.then(|| place.to_owned())
+    }
+
+    fn take(&mut self, place: &str, value: Option<&Value>) -> Result<(), String> {
+        if place != TEXTURES {
+            self.others.insert(place.to_owned(), value.is_some());
+            return Ok(());
+        }
+        let said = value.and_then(Value::as_str);
+        let filter = Filter::ALL.into_iter().find(|it| Some(it.name()) == said);
+        let filter = filter.ok_or(r#"`textures` is neither "smooth" nor "sharp""#)?;
+        self.textures = Some(filter);
+        Ok(())
+    }
+}
+
 /// What the text of the file says in one of its tables, and where.
 struct Content<T> {
     rules: T,
@@ -471,8 +569,11 @@ impl<T: Values> Content<T> {
             let key = table.key(place).and_then(|key| key.span());
             let taken = rules.take(place, item.as_value());
             taken.map_err(|what| not_understood(text, key.clone(), &what))?;
-            let value = item.as_value().and_then(Value::span);
-            let (Some(key), Some(value)) = (key.clone(), value) else {
+            // A table of its own that is nobody's here: its lines are not touched.
+            let Some(value) = item.as_value() else {
+                continue;
+            };
+            let (Some(key), Some(value)) = (key.clone(), value.span()) else {
                 let what = format!("\"{place}\" is nowhere in it");
                 return Err(not_understood(text, key, &what));
             };
@@ -498,7 +599,7 @@ impl<T: Values> Content<T> {
         let entries = self.table.iter().flat_map(|table| &table.entries);
         let there: HashSet<&str> = entries.map(|entry| entry.place.as_str()).collect();
         let new = rules.places().filter(|place| !there.contains(place));
-        let new = new.filter_map(|place| Some((place, rule(place, &rules.written(place)?))));
+        let new = new.filter_map(|place| Some((place, rule::<T>(place, &rules.written(place)?))));
         let mut new = new.peekable();
         let header = format!("[{}]", T::NAME);
 
@@ -621,8 +722,8 @@ fn drop_header(out: &mut String, header: Range<usize>, name: &str) {
 }
 
 /// Always written the same way, on one line, whatever the names hold.
-fn rule(place: &str, value: &str) -> String {
-    format!("{} = {value}", quoted(place))
+fn rule<T: Values>(place: &str, value: &str) -> String {
+    format!("{} = {value}", T::key(place))
 }
 
 fn quoted(text: &str) -> String {
@@ -757,6 +858,46 @@ mod tests {
         factors.insert("a/".to_owned(), 0.5);
         let changed = content.with(text, &factors);
         assert!(changed.contains("\"a/\" = 0.5 # why\n"), "{changed}");
+    }
+
+    #[test]
+    fn what_the_project_says_of_textures_is_one_line() {
+        let said = |text: &str| Content::<Render>::of(text);
+        let with = |text: &str, textures: Option<Filter>| {
+            let content = said(text).unwrap();
+            let others = content.rules.others.clone();
+            content.with(text, &Render { textures, others })
+        };
+        let sharp = Some(Filter::Sharp);
+        assert_eq!(with("", sharp), "[render]\ntextures = \"sharp\"\n");
+        for text in [
+            "",
+            "[scale]\n\"a/\" = 2\n",
+            "[render]\nlater = 1 # of another version\n\n[scale]\n\"a/\" = 2\n",
+            "[render]\nwide.b = 1\nzoom = [\n  1,\n  2,\n]\n",
+            "[render]\nlater = 1\n\n[render.below]\ntextures = 3\n",
+            // Nothing there is a line that Kassets knows: its header stays with it.
+            "[scale]\n\"a/\" = 2\n\n[render]\nwide.b = 1\n",
+        ] {
+            let changed = with(text, sharp);
+            assert_eq!(said(&changed).unwrap().rules.textures, sharp, "{changed}");
+            assert_eq!(with(&changed, None), text, "{changed}");
+        }
+        let text = "[render] # mine\n  textures = 'smooth' # why\nlater = 1\n";
+        assert_eq!(
+            with(text, sharp),
+            text.replace("'smooth'", "\"sharp\""),
+            "a change touches its value only"
+        );
+        for (text, line) in [
+            ("[render]\ntextures = \"Sharp\"\n", "line 2"),
+            ("a = 1\n\n[render]\ntextures = true\n", "line 4"),
+            ("[render.textures]\na = 1\n", ""),
+            ("render = 3\n", "line 1"),
+        ] {
+            let error = said(text).err().expect(text).to_string();
+            assert!(error.contains(line), "{text}: {error}");
+        }
     }
 
     #[test]

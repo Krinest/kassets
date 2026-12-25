@@ -9,6 +9,7 @@ mod kept;
 mod looking;
 mod luau;
 mod panel;
+mod pixels;
 mod reference;
 mod references;
 mod running;
@@ -60,6 +61,8 @@ use kept::{Waits, end_gestures};
 use looking::Looking;
 pub use looking::{AboutLook, Onto, Seen};
 use panel::Panel;
+pub use pixels::KeepPixels;
+use pixels::Pixels as Seeing;
 use reference::Placing;
 pub use reference::{Laying, OnReference, Source, Writing};
 use references::Referring;
@@ -162,6 +165,8 @@ pub struct ModelView {
     keeping: Keeping,
     /// The views of the project, and the name that is asked for a new one.
     eyeing: Eyeing,
+    /// How the textures look from close.
+    pixels: Seeing,
     /// The model is seen as it was opened, as long as something holds it.
     comparing: Comparing,
     /// The other model it is compared with.
@@ -259,6 +264,7 @@ impl ModelView {
             looking: Looking::default(),
             keeping: Keeping::default(),
             eyeing: Eyeing::new(window, cx),
+            pixels: Seeing::default(),
             comparing: Comparing::new(cx),
             guesting: Guesting::default(),
             placing: Placing::default(),
@@ -465,6 +471,7 @@ impl ModelView {
         self.eyeing.leave();
         self.placing.leave();
         self.referring.leave();
+        self.pixels = Seeing::default();
         self.leave_folder();
         self.beat = None;
     }
@@ -773,6 +780,9 @@ impl ModelView {
         if self.eyes_key(&event.keystroke, window, cx) {
             return cx.stop_propagation();
         }
+        if self.pixels_key(&event.keystroke, cx) {
+            return cx.stop_propagation();
+        }
         if !event.keystroke.modifiers.modified() && self.guest_key(&event.keystroke.key, cx) {
             return cx.stop_propagation();
         }
@@ -971,6 +981,7 @@ impl ModelView {
         let mut request = Request::new(seen.0, width, height);
         request.aside = seen.1 + cut.map_or(0.0, |cut| cut.host);
         request.light = self.pose.light(self.now);
+        request.textures = self.pixels.seen();
         request.beside = self.pose.beside(self.now).filter(|it| card.has_beside(it));
         if let Some(cut) = cut {
             // The guest is what tells the size.
@@ -1090,6 +1101,8 @@ impl Render for ModelView {
             keep: self.eye_keep(window, cx),
             asked: self.eye_name(cx),
             before,
+            keep_pixels: self.pixels_keep(window, cx),
+            pixels: self.pixels_button(cx),
             compare,
             references: self.references_in_bar(),
             is_referring: self.laying().is_some(),

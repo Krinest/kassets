@@ -22,6 +22,7 @@ mod memory;
 pub mod model;
 mod own_file;
 pub mod pictures;
+pub mod pixels;
 pub mod project;
 pub mod references;
 pub mod report;
