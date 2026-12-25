@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::asked::{Asked, Making, Opened};
 use crate::inspect::counted;
-use crate::named::{ENDING, Named};
+use crate::named::Named;
 use crate::output::{self, Code, Failure, shown};
 use crate::variants;
 use crate::views::{self, Eyes};
@@ -285,10 +285,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         height,
         camera: camera.into(),
         view,
-        variant: opened.variant.map(|variant| Named {
-            file: format!("{}{ENDING}", variant.file),
-            name: variant.name,
-        }),
+        variant: opened.variant.map(Named::from),
         adapter: Adapter {
             driver,
             version: format!("{} {}", gpu.adapter.driver, gpu.adapter.driver_info),

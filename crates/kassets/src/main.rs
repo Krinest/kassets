@@ -55,14 +55,7 @@ enum Command {
     /// Start a script that makes a model: one that runs, to change
     New(new::Options),
     /// Say what a model contains: size, parts, materials, textures, triangles, settings
-    Inspect {
-        /// The model: FBX, GLB or glTF, or the script that makes it, which is run
-        model: PathBuf,
-        /// The folder files may be read from, when the textures are not beside the model
-        /// [default: the folder of the model]
-        #[arg(long)]
-        folder: Option<PathBuf>,
-    },
+    Inspect(inspect::Options),
     /// Say whether a model, or every model of a folder, can be used
     Validate {
         /// A model (FBX, GLB or glTF), a script, which is run with each setting at its limits, or a
@@ -143,9 +136,7 @@ fn main() -> ExitCode {
         }
         Some(Command::Api(options)) => api::run(&options, cli.json),
         Some(Command::New(options)) => new::run(&options, cli.json),
-        Some(Command::Inspect { model, folder }) => {
-            inspect::run(&model, folder.as_deref(), cli.json)
-        }
+        Some(Command::Inspect(options)) => inspect::run(&options, cli.json),
         Some(Command::Validate {
             path,
             folder,
