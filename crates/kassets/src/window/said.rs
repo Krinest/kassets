@@ -17,6 +17,7 @@ use gpui_kit::{
 };
 use kassets_core::facts::Facts;
 use kassets_core::limits::Measures;
+use kassets_core::sizes::Correction;
 use kassets_core::{ReadError, ReadErrorKind};
 use kassets_render::{Error, Loaded, Unread, Untrusted};
 use kassets_script::{Lines, ScriptError, ScriptErrorKind};
@@ -62,6 +63,8 @@ pub struct Model {
     pub lines: Arc<Lines>,
     pub facts: Arc<Facts>,
     pub measures: Arc<Measures>,
+    /// What gave it its size, when it is not the one its file says.
+    pub correction: Option<Correction>,
 }
 
 /// What there is to know of what is done to a model, over its picture.
@@ -101,12 +104,19 @@ impl Model {
             file,
             facts: loaded.facts.clone(),
             measures: loaded.measures.clone(),
+            correction: loaded.correction.clone(),
             settings: Arc::new(Settings::of(&loaded.script)),
             lines: loaded.script.lines.clone(),
             ready: Arc::new(loaded),
             parts: Arc::new(parts),
             opened: Arc::new(opened),
         }
+    }
+
+    /// So many times the size its file says.
+    pub fn factor(&self) -> f64 {
+        let correction = self.correction.as_ref();
+        correction.map_or(1.0, |correction| correction.factor)
     }
 
     /// The same number is the same model, already sent.

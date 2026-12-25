@@ -38,6 +38,7 @@ use super::pixels::PixelsKept;
 use super::references::Referred;
 use super::setting::Artist;
 use super::shots::Shots;
+use super::sizing::SizeKept;
 use super::starting::Started;
 use super::unsaved::SavedScript;
 use super::views::Viewed;
@@ -142,6 +143,8 @@ pub(super) enum Done {
     Referred(Box<Referred>),
     /// The project says how its textures look.
     Pixels(Box<PixelsKept>),
+    /// The project gives another size to a model.
+    Sized(Box<SizeKept>),
     /// The text of a script that is gone.
     GivenUp(Box<GivenUp>),
     /// A tab was closed, with what was not kept.
@@ -389,8 +392,8 @@ impl Varying {
     }
 
     /// Whether a variant was renamed, copied or deleted, something was done to a view, to a look, to a
-    /// reference, to how textures look or to the limits, or a tab was closed with what was not kept, and
-    /// nothing was tried since.
+    /// reference, to how textures look, to the size of a model or to the limits, or a tab was closed with
+    /// what was not kept, and nothing was tried since.
     pub fn is_last(&self) -> bool {
         let after = match self.steps.last() {
             Some(Done::Acted(last)) => last.after,
@@ -399,6 +402,7 @@ impl Varying {
             Some(Done::Limited(last)) => last.after,
             Some(Done::Referred(last)) => last.after,
             Some(Done::Pixels(last)) => last.after,
+            Some(Done::Sized(last)) => last.after,
             Some(Done::Closed(last)) => last.after,
             _ => return false,
         };
@@ -934,6 +938,7 @@ impl Library {
             Some(Done::Limited(last)) => self.take_limits_back(last, cx),
             Some(Done::Referred(last)) => self.take_reference_back(last, cx),
             Some(Done::Pixels(last)) => self.take_pixels_back(last, cx),
+            Some(Done::Sized(last)) => self.take_size_back(last, cx),
             Some(Done::GivenUp(last)) => self.bring_back(*last, cx),
             Some(Done::Closed(last)) => self.reopen(last, cx),
             // Asked for without one too: some are not known yet.

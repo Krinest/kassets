@@ -1,5 +1,6 @@
 //! What a picture is made of, besides the model.
 
+use kassets_core::glam::{Mat4, Vec3};
 use kassets_core::pixels::Filter;
 
 use crate::{Beside, Camera};
@@ -18,6 +19,7 @@ pub struct Request {
     pub grid: bool,
     /// Something of a known size, with its own shadow. The model is drawn as without it.
     pub beside: Option<Beside>,
+    pub growth: Growth,
     /// How far to the right the picture is slid, in shares of its height. The camera does not move:
     /// the same is seen from the same place.
     pub aside: f32,
@@ -36,6 +38,7 @@ impl Request {
             shadow: true,
             grid: false,
             beside: None,
+            growth: Growth::default(),
             aside: 0.0,
             width,
             height,
@@ -44,6 +47,56 @@ impl Request {
 
     pub(crate) fn aspect(&self) -> f32 {
         self.width as f32 / self.height as f32
+    }
+}
+
+/// A model that is drawn in another size than its own, on its way from one to the other. The camera, and
+/// what is beside the model, are those of the picture: neither of them grows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Growth {
+    /// So many times its own size.
+    pub by: f32,
+    /// The point of the model that does not move, and where it is in the picture.
+    pub from: Vec3,
+    pub to: Vec3,
+    /// How far from its place what is beside the model is.
+    pub apart: Vec3,
+}
+
+impl Default for Growth {
+    fn default() -> Self {
+        Self {
+            by: 1.0,
+            from: Vec3::ZERO,
+            to: Vec3::ZERO,
+            apart: Vec3::ZERO,
+        }
+    }
+}
+
+impl Growth {
+    /// The camera that sees the model in its own size as the one of the picture sees it grown. All that
+    /// is of the model, its light and its ground included, is then drawn as it always is.
+    pub(crate) fn camera(&self, camera: &Camera) -> Camera {
+        // To the last bit when nothing grows.
+        if *self == Self::default() {
+            return *camera;
+        }
+        Camera {
+            target: self.from + (camera.target - self.to) / self.by,
+            distance: camera.distance / self.by,
+            ..*camera
+        }
+    }
+
+    /// From what is beside the model to where that camera has to see it.
+    pub(crate) fn beside(&self) -> Mat4 {
+        if *self == Self::default() {
+            return Mat4::IDENTITY;
+        }
+        Mat4::from_translation(self.from)
+            * Mat4::from_scale(Vec3::splat(1.0 / self.by))
+            * Mat4::from_translation(self.apart - self.to)
     }
 }
 

@@ -24,6 +24,7 @@ mod scripts;
 mod setting;
 mod shelf;
 mod shots;
+mod sizing;
 mod starting;
 #[cfg(test)]
 mod tests;
@@ -77,12 +78,14 @@ use self::listing::List;
 use self::looks::Styling;
 use self::references::Referring;
 use self::setting::Making;
+use self::sizing::Sizing;
 use self::starting::Starting;
 use self::variants::{Listing, Varying};
 use self::views::Viewing;
 use self::waiting::Waiting;
 use super::choice::How;
 use super::item::ROW;
+use super::number_in_place;
 use super::pictures::Pictures;
 use super::rows::{Mark, Row, Rows};
 use super::said::{self, Model, Page as Said, Wrong};
@@ -90,7 +93,7 @@ use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
     AboutLook, Ask, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnLimits, OnReference, OnView,
-    Retry, RunScripts, Save, StopRun, TakeBack, Trouble, WriteSettings,
+    Resize, Retry, RunScripts, Save, StopRun, TakeBack, Trouble, WriteSettings,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -158,6 +161,8 @@ pub struct Library {
     referring: Referring,
     /// How the project says its textures look.
     pixels: pixels::Reading,
+    /// What gives a model back as its file.
+    sizing: Sizing,
     /// What the model is compared with.
     guests: Guests,
     /// The files made from the script that is looked at.
@@ -191,6 +196,7 @@ pub struct Library {
     _limits: Subscription,
     _references: Subscription,
     _pixels: Subscription,
+    _sizes: Subscription,
     _save: Subscription,
     _write: Subscription,
     _take_back: Subscription,
@@ -271,6 +277,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
         KeyBinding::new("ctrl-s", KeepChanges, None),
         KeyBinding::new("ctrl-shift-s", KeepAsNew, None),
     ]);
+    cx.bind_keys(number_in_place::keys());
     let library = library.downgrade();
     let act = move |act: fn(&mut Library, &mut Window, &mut Context<Library>), cx: &mut App| {
         let library = library.clone();
@@ -410,6 +417,9 @@ impl Library {
         let pixels = cx.subscribe(&view, |this, _, asked: &KeepPixels, cx| {
             this.keep_pixels(*asked, cx);
         });
+        let sizes = cx.subscribe(&view, |this, _, asked: &Resize, cx| {
+            this.resize_asked(asked, cx);
+        });
         let save = cx.subscribe(&view, |this, _, asked: &Save, cx| {
             this.save_script(asked, cx);
         });
@@ -475,6 +485,7 @@ impl Library {
             limiting: Limiting::default(),
             referring: Referring::default(),
             pixels: pixels::Reading::default(),
+            sizing: Sizing::new(cx),
             guests: Guests::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
@@ -498,6 +509,7 @@ impl Library {
             _limits: limits,
             _references: references,
             _pixels: pixels,
+            _sizes: sizes,
             _save: save,
             _write: write,
             _take_back: take_back,

@@ -190,6 +190,7 @@ fn named(prepared: Prepared) -> Model {
         lines: Arc::default(),
         facts: Arc::default(),
         measures: Arc::default(),
+        correction: None,
     }
 }
 

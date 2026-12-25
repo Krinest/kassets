@@ -12,7 +12,7 @@ use std::time::SystemTime;
 use toml_edit::{Array, ArrayOfTables, Item, Table, TableLike, Value, value};
 
 use crate::scripts::is_script;
-use crate::{is_model, own_file};
+use crate::{is_model, own_file, sizes};
 
 /// How many folders are kept, beside those that have favourites. The ones written the longest ago go
 /// first.
@@ -84,6 +84,9 @@ pub struct Aim {
     pub distance: f32,
     /// What was done for the sizes to be seen too: the distance multiplied, and the target moved.
     pub back: Option<(f32, [f32; 3])>,
+    /// What the project corrected the size of the model by: these lengths are for it. None when that is
+    /// not known.
+    pub corrected: Option<f64>,
 }
 
 /// Someone who looks at the model.
@@ -247,11 +250,16 @@ fn read_look(table: &dyn TableLike) -> Look {
         <[f32; 3]>::try_from(numbers?).ok()
     };
     let angle = |key| number(table, key).map(|angle| angle % 360.0);
+    let corrected = || {
+        let factor = table.get("corrected")?.as_float()?;
+        sizes::factor(factor).ok()
+    };
     let aim = || {
         Some(Aim {
             target: place("target")?,
             distance: length("distance")?,
             back: length("stepped_back").zip(place("moved")),
+            corrected: corrected(),
         })
     };
     Look {
@@ -327,6 +335,10 @@ fn write_look(table: &mut dyn TableLike, look: &Look) {
         ("distance", look.aim.map(|aim| decimal(aim.distance))),
         ("stepped_back", back.map(|(by, _)| decimal(by))),
         ("moved", back.map(|(_, moved)| place(moved))),
+        (
+            "corrected",
+            look.aim.and_then(|aim| Some(aim.corrected?.into())),
+        ),
         ("light", look.light.map(decimal)),
         ("sizes", is_on(look.has_sizes)),
         ("eye_level", is_on(look.is_at_eye_level)),
@@ -407,6 +419,7 @@ mod tests {
                 target: [0.1, 0.45, -1e-7],
                 distance: 1.234_567_9,
                 back: Some((1.3, [0.2, 0.0, 0.0])),
+                corrected: Some(0.885),
             }),
             light: Some(75.0),
             has_sizes: true,

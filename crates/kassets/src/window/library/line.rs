@@ -74,6 +74,7 @@ impl Library {
             .font_weight(FontWeight::SEMIBOLD)
             .child(CutText::new("line-name", title));
         let variants = one.and_then(|row| self.variant_pill(&row.place.path, window, cx));
+        let size = one.and_then(|row| self.size_pill(row, window, cx));
         let category = match models.is_empty() {
             true => None,
             false => self.category(&models, cx),
@@ -141,6 +142,7 @@ impl Library {
                     .child(self.folder_line(one, cx)),
             )
             .children(variants)
+            .children(size)
             .children(category)
             .children(star)
             .children(export)

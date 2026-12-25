@@ -1220,6 +1220,42 @@ The figure is made in the background like the model, and comes with it when anot
 
 The lines and the figure are of the window: `ka render` makes the picture of the model alone.
 
+### Correcting the size
+
+A number of the picture is a field: the real length of that side is typed where it is read, and the
+[project corrects](kassets-toml.md#scale) the size of this model, as [`ka size`](cli.md#size) does.
+
+| | Mouse | Keys |
+|---|---|---|
+| Type a length | Click on the number | Tab to it, then Enter |
+| Keep it | | Enter |
+| Give up | Click elsewhere | Escape |
+| The next side, the one before | | Tab, Shift Tab |
+| Take back what this model has of its own | The round arrow, at the end of the field | |
+| Give the model back as its file | `×0.89`, over the picture, then `As its file` | |
+| Undo | `Undo` of the message | Ctrl Z |
+
+- Without a unit, a length is in the one that was read. `77 cm`, `0.8 m` and `770 mm` are understood.
+- The two other numbers follow what is typed. **Only Enter writes**: a field that is left, or another one
+  that is opened, changes nothing.
+- The factor is from what the file says, never from the size already corrected. It has no more digits than
+  it takes for the three sides to read as they were asked, to the millimetre: `0.885`.
+- A length that is not above 0, or out of what `ka size` takes, is refused in the field, which says why.
+- `×0.89` says that the project corrects the model, by its own line or by the one of a folder. When it is a
+  folder, only this model is given back: it has the line `1`, and the others stay as they are.
+- The line is of the project: the variants and what is tried do not change. It is taken back as long as
+  nothing else has changed it since.
+- The numbers of a [script](scripts.md) are only read: it says its size in metres.
+
+**The model takes its size at once**, before its file is read again. When `kassets.toml` is not understood or
+cannot be written, it goes back to the size it had, and it is said why.
+
+**The model changes, then the view.** The camera waits while the model grows or shrinks beside what does not.
+It only goes with a model that would leave the picture, or be lost in it. Then a view that is chosen frames
+the model again, and a camera held by the hand stays, unless it had to move. At eye level, the eyes keep
+their height and their distance, and look at the new middle. A line that something else writes is followed
+in the same way, and a tab that was not shown comes back as it was left.
+
 ## Comparing two models
 
 Another model beside the one that is worked on, in real sizes: a variant of it, the model as its script

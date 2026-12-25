@@ -310,3 +310,41 @@ fn the_model_stays_in_the_picture_while_it_shrinks(cx: &mut TestAppContext) {
         assert!(between.count() > 5, "{seen:?}");
     }
 }
+
+#[gpui_kit::test]
+fn a_tab_follows_a_correction(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool("stool.gltf", None, cx);
+    bench.press("s");
+    bench.press("enter");
+    for key in ["right", "+"] {
+        bench.press(key);
+    }
+    assert_eq!(bench.named(), None);
+    let before = bench.looks().0;
+    bench.press("ctrl-pageup");
+    bench.project_says(&folder, "[scale]\n\"stool.gltf\" = 100\n");
+    bench.settle();
+    // As it was left, for a model of another size: the lengths of a camera are in metres.
+    bench.press("ctrl-pagedown");
+    bench.wait("the tab", |bench| {
+        bench.looks().0.distance > before.distance * 50.0
+    });
+    bench.settle();
+    let after = bench.looks().0;
+    assert!((after.distance / before.distance - 100.0).abs() < 1e-2);
+    assert!(after.target.distance(before.target * 100.0) < 1e-2);
+    assert_eq!((after.yaw, after.pitch), (before.yaw, before.pitch));
+}
+
+#[gpui_kit::test]
+fn a_script_says_its_own_size(cx: &mut TestAppContext) {
+    let text = "return ka.model({ version = 1, make = function()\n\
+                return ka.part('stool', { ka.box(0.45, 0.87, 0.4) })\nend })\n";
+    let (mut bench, folder) = super::scripts::trusted(&[("stool.luau", text)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.press("s");
+    bench.click("size-height");
+    assert!(!bench.is_typed());
+    assert!(!bench.sees("size-height-field") && !bench.sees("size-pill"));
+    assert_eq!(kept(&folder), None);
+}

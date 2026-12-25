@@ -610,6 +610,17 @@ def pixels_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def sizing_dark(binary, folder, home, environment, mouse):
+    sizing(binary, folder, home, environment, mouse)
+
+
+@scene
+def sizing_light(binary, folder, home, environment, mouse):
+    with light(home):
+        sizing(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def eyes_dark(binary, folder, home, environment, mouse):
     eyes(binary, folder, home, environment, mouse)
 
@@ -2478,6 +2489,118 @@ def pixels(binary, folder, home, environment, mouse, theme=""):
             fail("what another tool writes is not followed")
 
 
+def height_over(picture, is_light, top):
+    """The middle of the number of the height, over the picture: the label that is the farthest to the
+    right. A label is a flat block of the colour of a card, which nothing in the studio has."""
+    wide, pixels = picture
+    found = []
+    for y in range(top, len(pixels) // 3 // wide - BAR * 2):
+        start = None
+        for x in range(wide):
+            at = (y * wide + x) * 3
+            red, green, blue = pixels[at : at + 3]
+            is_card = max(red, green, blue) - min(red, green, blue) < 8
+            is_card = is_card and (red > 225 if is_light else red < 45)
+            if is_card and start is None:
+                start = x
+            if not is_card and start is not None:
+                if 30 <= x - start <= 130:
+                    found.append((x, start, y))
+                start = None
+    if not found:
+        fail("no number is over the picture")
+    last = max(end for end, _, _ in found)
+    rows = [(start, y) for end, start, y in found if end > last - 12]
+    left = min(start for start, _ in rows)
+    return (left + last) // 2, sum(y for _, y in rows) // len(rows)
+
+
+def sizing(binary, folder, home, environment, mouse, theme=""):
+    """Types the height of a model on its picture, takes that back, and types what makes no sense."""
+    opened = pathlib.Path(home, "sizing")
+    opened.mkdir()
+    box(opened / "stool.gltf", 0.45, 0.87, 0.4)
+    said = opened / "kassets.toml"
+    away = WIDTH - 1, HEIGHT - 1
+
+    def types(*words):
+        """In one go: a field is done with once the keyboard is gone."""
+        command = ["wtype", "-s", "500", *words, "-s", "500"]
+        return subprocess.Popen(command, env=environment)
+
+    def height(picture):
+        return height_over(picture, bool(theme), TABS + LINE + 4)
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"size-library{theme}")
+        # In its tab, which is as wide as the window.
+        window.key("Return")
+        window.key("s")
+        mouse.move(*away)
+        before = window.shot(f"size-numbers{theme}")
+        window.is_idle()
+        at = height(before)
+        mouse.move(*at)
+        # Longer than what a tooltip waits.
+        time.sleep(1.5)
+        window.glance(f"size-pointed{theme}")
+
+        click(mouse, *at)
+        typed = types("77", "-s", "3000", "-k", "Return")
+        time.sleep(2)
+        window.glance(f"size-typed{theme}")
+        if said.exists():
+            fail("a size is written before Enter")
+        typed.wait()
+        mouse.move(*away)
+        until("the line of the project", 20, said.exists)
+        time.sleep(1.5)
+        window.glance(f"size-corrected{theme}")
+        if said.read_text() != '[scale]\n"stool.gltf" = 0.885\n':
+            fail(f"the project does not say it: {said.read_text()}")
+        # The message goes: what is over the picture says that the model is corrected.
+        time.sleep(6)
+        corrected = window.shot(f"size-corrected-rest{theme}")
+        window.is_idle()
+        if difference(before, corrected, 1) < 0.005:
+            fail("the model has the size it had")
+
+        window.key("z", "ctrl")
+        until("the project as it was", 20, lambda: not said.exists())
+        time.sleep(8)
+        undone = window.shot(f"size-undone{theme}")
+        if difference(before, undone, 1) > 0.002:
+            fail("the model is not as it was")
+
+        click(mouse, *height(undone))
+        typed = types("0", "-k", "Return", "-s", "3000", "-k", "Escape")
+        time.sleep(2.5)
+        window.glance(f"size-refused{theme}")
+        typed.wait()
+        if said.exists():
+            fail("a length of nothing is written")
+
+        # Another tool writes it while someone looks: the eyes stay where they are.
+        window.key("e")
+        mouse.move(*away)
+        window.shot(f"size-eyes{theme}")
+        drawn = len(window.drawn())
+        said.write_text('[scale]\n"stool.gltf" = 2\n')
+        until("what another tool says", 60, lambda: len(window.drawn()) > drawn)
+        window.shot(f"size-eyes-corrected{theme}")
+
+        # Little room: a field by the edge of the picture is whole.
+        window.key("e")
+        screen(environment, 700, 460, 1)
+        low = window.shot(f"size-low{theme}")
+        click(mouse, *height(low))
+        typed = types("0 cm", "-k", "Return", "-s", "3000", "-k", "Escape")
+        time.sleep(2.5)
+        window.glance(f"size-low-field{theme}")
+        typed.wait()
+        screen(environment, WIDTH, HEIGHT, 1)
+
+
 def files(binary, folder, home, environment, mouse, theme=""):
     """The files of a project apart from its scripts, then a folder of files that gets a script."""
     opened, alone = pathlib.Path(home, "workshop"), pathlib.Path(home, "shelves")
@@ -4142,6 +4265,8 @@ GROUPS = {
         compared_dark,
         references_dark,
         pixels_dark,
+        sizing_dark,
+        sizing_light,
         files_dark,
         eyes_dark,
         thousands,

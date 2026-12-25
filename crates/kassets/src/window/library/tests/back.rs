@@ -185,6 +185,7 @@ fn a_tab_whose_model_is_gone_says_so(cx: &mut TestAppContext) {
             target: [0.1, 0.4, 0.0],
             distance: 2.5,
             back: None,
+            corrected: None,
         }),
         light: Some(10.0),
         ..Look::default()

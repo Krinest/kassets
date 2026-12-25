@@ -23,6 +23,7 @@ impl Pose {
             back: self
                 .has_sizes
                 .then_some((self.free.back.0, self.free.back.1.to_array())),
+            corrected: self.factor,
         };
         let is_usual = camera.field_of_view == FIELD_OF_VIEW;
         let usual = EyeLevel::default();
@@ -71,6 +72,7 @@ impl Pose {
             Some(aim) => {
                 free.camera.target = aim.target.into();
                 free.camera.distance = aim.distance;
+                pose.factor = aim.corrected;
                 let back = aim.back.map(|(by, moved)| (by, Vec3::from(moved)));
                 free.back = back.unwrap_or(free.back);
             }

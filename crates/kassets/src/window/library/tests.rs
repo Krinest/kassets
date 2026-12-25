@@ -661,6 +661,7 @@ fn a_box(folder: &Folder) -> Ready {
         facts: Arc::new(Facts::of(Path::new("box.glb"), &reading, folder).unwrap()),
         measures: Arc::default(),
         places: Arc::new(Places::of(&reading.model)),
+        correction: None,
         script: Scripted::default(),
     }
 }

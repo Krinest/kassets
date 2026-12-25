@@ -3,6 +3,7 @@
 
 mod aside;
 mod company;
+mod growing;
 mod kept;
 mod near;
 mod referred;
@@ -16,6 +17,7 @@ use kassets_core::model::Bounds;
 use kassets_render::{Beside, Camera, Company, EyeLevel, FIELD_OF_VIEW, Light, View};
 
 use aside::Aside;
+use growing::Growing;
 
 /// The distance after one step closer, for a distance of 1.
 pub const CLOSER: f32 = 0.87;
@@ -147,6 +149,9 @@ struct Eyes {
 pub struct Pose {
     /// The file of the model that was last framed.
     pub file: SharedString,
+    /// What the project corrected its size by: the lengths of the camera are for it. None when that is
+    /// not known.
+    pub factor: Option<f64>,
     bounds: Bounds,
     /// The width of the picture over its height.
     aspect: f32,
@@ -169,6 +174,8 @@ pub struct Pose {
     aside: Aside,
     /// Whether all of the model was in the picture before a hand changed its shape.
     was_whole: Option<bool>,
+    /// It is on its way to the size that the project gives it.
+    growing: Option<Growing>,
     company: Option<Company>,
 }
 
@@ -183,6 +190,7 @@ impl Default for Pose {
         let camera = Camera::named(view, &bounds, 1.0);
         Self {
             file: SharedString::default(),
+            factor: None,
             bounds,
             aspect: 1.0,
             free: Free {
@@ -205,6 +213,7 @@ impl Default for Pose {
             light: Motion::settled(Light::default().yaw),
             aside: Aside::default(),
             was_whole: None,
+            growing: None,
             company: None,
         }
     }
@@ -214,6 +223,7 @@ impl Pose {
     /// Frames another model at once: from the view that is chosen, or else from the same side. The
     /// eyes stay where they are.
     pub fn show(&mut self, bounds: Bounds) {
+        self.growing = None;
         self.bounds = bounds;
         self.was_whole = None;
         self.frame();
@@ -225,6 +235,7 @@ impl Pose {
     /// The same model has another shape. A view that is chosen is framed again, and a camera held by
     /// the hand stays, but for the ground.
     pub fn reshape(&mut self, bounds: Bounds) {
+        self.growing = None;
         self.bounds = bounds;
         self.was_whole = None;
         if self.free.named.is_some() {
@@ -342,7 +353,7 @@ impl Pose {
         let shown = self.sizes(now);
         (shown > 0.0).then(|| Beside {
             shown,
-            ..Beside::of(&self.bounds)
+            ..self.stands_beside(now)
         })
     }
 
@@ -352,6 +363,9 @@ impl Pose {
 
     /// The one of the user. The picture has the one of [`Self::seen`].
     pub fn camera(&self, now: Instant) -> Camera {
+        if let Some(camera) = self.waiting(now) {
+            return camera;
+        }
         // To the last bit once it is there.
         if !self.way.is_running(now) {
             return self.goal;
@@ -385,6 +399,7 @@ impl Pose {
         [&self.way, &self.light, &self.sizes]
             .into_iter()
             .any(is_running)
+            || self.is_growing()
             || self.aside.is_moving(now)
     }
 
@@ -411,6 +426,9 @@ impl Pose {
 
     /// Does it over that time: none when the hand leads.
     pub fn act(&mut self, act: Act, over: Duration, at: Moment) {
+        if !matches!(act, Act::Light(_)) {
+            self.free_camera(at);
+        }
         match act {
             Act::Light(degrees) => self.turn_light(degrees, over, at),
             Act::EyeLevel => self.change_level(over, at),
@@ -608,6 +626,7 @@ impl Pose {
 
     fn go(&mut self, goal: Camera, over: Duration, at: Moment) {
         self.from = self.camera(at.now);
+        self.stop_waiting();
         self.goal = goal;
         self.way = Motion::settled(0.0);
         self.way.animate(1.0, over, at.now, at.is_calm);
