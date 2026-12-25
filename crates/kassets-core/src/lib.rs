@@ -20,6 +20,7 @@ pub mod masks;
 mod memory;
 pub mod model;
 mod own_file;
+pub mod pixels;
 pub mod project;
 pub mod report;
 mod rewrite;

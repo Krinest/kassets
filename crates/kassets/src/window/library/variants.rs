@@ -26,12 +26,14 @@ use kassets_core::changes::{Changes, Looks};
 use kassets_core::scripts::is_script;
 use kassets_core::trials::TrialError;
 use kassets_core::variants::{Variant, VariantError, Variants};
+use kassets_render::Filter;
 
 use super::acting::{Acted, Naming, On};
 use super::closing::Closed;
 use super::exports::Gone;
 use super::filing::DONE;
 use super::looks::Looked;
+use super::pixels::PixelsKept;
 use super::setting::Artist;
 use super::shots::Shots;
 use super::starting::Started;
@@ -108,6 +110,8 @@ pub struct Varying {
     /// What was chosen in the library, until its model is read.
     pub(super) to_wear: Option<Of>,
     pub(super) shots: Shots,
+    /// How textures look on all these pictures: what the project says.
+    pub(super) textures: Filter,
     drawn: HashMap<Of, Drawn>,
     /// Goes up with each round of pictures: the one before stops.
     drawing: u64,
@@ -130,6 +134,8 @@ pub(super) enum Done {
     Started(Box<Started>),
     /// A view was kept, renamed or deleted.
     Viewed(Box<Viewed>),
+    /// The project says how its textures look.
+    Pixels(Box<PixelsKept>),
     /// The text of a script that is gone.
     GivenUp(Box<GivenUp>),
     /// A tab was closed, with what was not kept.
@@ -150,6 +156,7 @@ struct Drawn {
     /// Of the model it is of, as it was read. Of the text of a script, which gives several.
     model: u64,
     changes: Changes,
+    textures: Filter,
     picture: Arc<RenderImage>,
 }
 
@@ -331,6 +338,15 @@ impl Varying {
         drawn.map(|it| it.picture.clone())
     }
 
+    /// Whether the pictures are to be made that way, and were not.
+    pub fn draw_textures(&mut self, textures: Filter) -> bool {
+        let is_other = mem::replace(&mut self.textures, textures) != textures;
+        if is_other {
+            self.shots.draw_all_again();
+        }
+        is_other
+    }
+
     pub fn round(&self) -> u64 {
         self.round
     }
@@ -366,13 +382,14 @@ impl Varying {
         }
     }
 
-    /// Whether a variant was renamed, copied or deleted, something was done to a view or to a look, or a
-    /// tab was closed with what was not kept, and nothing was tried since.
+    /// Whether a variant was renamed, copied or deleted, something was done to a view, to a look or to
+    /// how textures look, or a tab was closed with what was not kept, and nothing was tried since.
     pub fn is_last(&self) -> bool {
         let after = match self.steps.last() {
             Some(Done::Acted(last)) => last.after,
             Some(Done::Looked(last)) => last.after,
             Some(Done::Viewed(last)) => last.after,
+            Some(Done::Pixels(last)) => last.after,
             Some(Done::Closed(last)) => last.after,
             _ => return false,
         };
@@ -905,6 +922,7 @@ impl Library {
             Some(Done::Looked(last)) => self.take_look_back(last, cx),
             Some(Done::Started(last)) => self.take_script_back(last, cx),
             Some(Done::Viewed(last)) => self.take_view_back(last, cx),
+            Some(Done::Pixels(last)) => self.take_pixels_back(last, cx),
             Some(Done::GivenUp(last)) => self.bring_back(*last, cx),
             Some(Done::Closed(last)) => self.reopen(last, cx),
             // Asked for without one too: some are not known yet.
@@ -1214,13 +1232,16 @@ impl Library {
             true => self.making.texts(),
             false => model,
         };
+        let textures = self.varying.textures;
         let variants = view.trials.variants.list(&file).iter();
         let all = [Of::opened(&file)].into_iter();
         let all = all.chain(variants.map(|variant| Of::on(&file, variant)));
         let due = all.filter_map(|of| {
             let changes = view.trials.of(&of).cloned().unwrap_or_default();
             let drawn = self.varying.drawn.get(&of);
-            if drawn.is_some_and(|it| it.model == model && it.changes == changes) {
+            let is_right =
+                |it: &Drawn| it.model == model && it.changes == changes && it.textures == textures;
+            if drawn.is_some_and(is_right) {
                 return None;
             }
             let looks = view.trials.looks_with(&file, Some(&changes))?;
@@ -1236,6 +1257,7 @@ impl Library {
             folder,
             scripts: self.loader.scripts().clone(),
             typed: self.view.read(cx).typed(),
+            textures,
         };
         let Some(path) = self.kept.known().find(|(known, _)| **known == file) else {
             return;
@@ -1265,11 +1287,12 @@ impl Library {
                 let drawn = Drawn {
                     model,
                     changes,
+                    textures,
                     picture,
                 };
                 let is_wanted = library.update(cx, |library, cx| {
                     let varying = &mut library.varying;
-                    if varying.round != round {
+                    if varying.round != round || varying.textures != textures {
                         return false;
                     }
                     if let Some(old) = varying.drawn.insert(of, drawn) {

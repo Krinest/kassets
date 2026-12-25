@@ -82,12 +82,19 @@ fn what_is_kept_is_read_back() {
     let folder = bench.folder();
     let path = bench.write("chair.glb", b"not a model");
     let shown = |thumbnail: &Thumbnail| {
-        assert!(
-            bench
-                .cache
-                .keep(&folder, &path, &version(&folder, &path), thumbnail)
-        );
-        bench.cache.find(&folder, &path, true).unwrap().1.unwrap()
+        assert!(bench.cache.keep(
+            &folder,
+            &path,
+            Filter::Smooth,
+            &version(&folder, &path),
+            thumbnail
+        ));
+        bench
+            .cache
+            .find(&folder, &path, Filter::Smooth, true)
+            .unwrap()
+            .1
+            .unwrap()
     };
     let Thumbnail::Picture(read) = shown(&picture(90)) else {
         panic!("it is not a picture");
@@ -105,9 +112,26 @@ fn what_is_kept_is_read_back() {
     // Another program may read more than this one: what it could not show is tried again.
     let mut other = Cache::new(bench.home.path().join("cache"), 1 << 40, SystemTime::now);
     other.program = Stamp { size: 1, date: 1 };
-    assert!(other.find(&folder, &path, true).is_none());
+    assert!(other.find(&folder, &path, Filter::Smooth, true).is_none());
     shown(&picture(90));
-    assert!(other.find(&folder, &path, true).is_some());
+    assert!(other.find(&folder, &path, Filter::Smooth, true).is_some());
+}
+
+/// The names of those kept before there was a choice: after the update, none is made again.
+#[test]
+fn a_smooth_picture_keeps_its_name() {
+    let home = tempfile::tempdir().unwrap();
+    let cache = Cache::new(home.path().join("cache"), 1 << 40, SystemTime::now);
+    let folder = Folder::open(home.path()).unwrap();
+    let path = folder.root().join("chair.glb");
+    let mut hash = Fnv::new();
+    hash.add(folder.root().as_os_str().as_bytes());
+    hash.add(&[0]);
+    hash.add(path.as_os_str().as_bytes());
+    let name = |textures| cache.file(&folder, &path, textures);
+    let kept = home.path().join(format!("cache/{VERSION}/{:032x}", hash.0));
+    assert_eq!(name(Filter::Smooth), kept);
+    assert_ne!(name(Filter::Sharp), kept);
 }
 
 /// Whatever the file holds, it is refused or right, and nothing panics.
@@ -118,14 +142,24 @@ fn a_file_that_is_not_what_was_written_is_not_there() {
     let path = bench.write("chair.glb", b"not a model");
     let other = bench.write("table.glb", b"not a model");
     let version = version(&folder, &path);
-    let write = |bytes: &[u8]| fs::write(bench.cache.file(&folder, &path), bytes).unwrap();
-    let is_there = || bench.cache.find(&folder, &path, true).is_some();
+    let write =
+        |bytes: &[u8]| fs::write(bench.cache.file(&folder, &path, Filter::Smooth), bytes).unwrap();
+    let is_there = || {
+        bench
+            .cache
+            .find(&folder, &path, Filter::Smooth, true)
+            .is_some()
+    };
     let of = |path: &Path, version: &Version, thumbnail: &Thumbnail| {
         let written = bench.cache.written(&folder, path, version, thumbnail);
         written.unwrap()
     };
     let unshown = Thumbnail::unshown(Reason::NothingShown, "nothing is shown");
-    assert!(bench.cache.keep(&folder, &path, &version, &unshown));
+    assert!(
+        bench
+            .cache
+            .keep(&folder, &path, Filter::Smooth, &version, &unshown)
+    );
     let whole = of(&path, &version, &unshown);
     write(&whole);
     assert!(is_there());
@@ -179,7 +213,7 @@ fn a_file_that_is_not_what_was_written_is_not_there() {
     }
 
     // Something that would never answer, and a file without end.
-    let file = bench.cache.file(&folder, &path);
+    let file = bench.cache.file(&folder, &path, Filter::Smooth);
     fs::remove_file(&file).unwrap();
     std::os::unix::fs::symlink("/dev/zero", &file).unwrap();
     assert!(!is_there());
@@ -221,8 +255,17 @@ fn a_model_that_loses_a_picture_to_another_one_is_drawn_again() {
     };
     let folder = bench.folder();
     let version = Version::new(&folder, &path, Stamp::of(&path), sources, later());
-    assert!(bench.cache.keep(&folder, &path, &version, &picture(120)));
-    let is_there = || bench.cache.find(&bench.folder(), &path, true).is_some();
+    assert!(
+        bench
+            .cache
+            .keep(&folder, &path, Filter::Smooth, &version, &picture(120))
+    );
+    let is_there = || {
+        bench
+            .cache
+            .find(&bench.folder(), &path, Filter::Smooth, true)
+            .is_some()
+    };
     assert!(is_there());
     // The picture is kept with a model now.
     bench.write("other/lamp.glb", b"not a model");
@@ -250,14 +293,23 @@ fn how_long_the_pictures_of_a_folder_take_to_find_again() {
             names: vec!["wood".to_owned()],
         };
         let version = Version::new(&folder, path, Stamp::of(path), sources, later());
-        assert!(bench.cache.keep(&folder, path, &version, &thumbnail));
+        assert!(
+            bench
+                .cache
+                .keep(&folder, path, Filter::Smooth, &version, &thumbnail)
+        );
     }
     println!("{MODELS} pictures of a grey kept in {:?}", start.elapsed());
     let folder = bench.folder();
     for shown in [false, true] {
         let start = Instant::now();
         for path in &models {
-            assert!(bench.cache.find(&folder, path, shown).is_some());
+            assert!(
+                bench
+                    .cache
+                    .find(&folder, path, Filter::Smooth, shown)
+                    .is_some()
+            );
         }
         let what = if shown { "and decoded" } else { "alone" };
         println!("{MODELS} found again {what} in {:?}", start.elapsed());

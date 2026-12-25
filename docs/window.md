@@ -129,7 +129,8 @@ The line between the list and the picture goes from the one to the other, and so
 the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
-instead of the name of a view.
+instead of the name of a view, and `Sizes` a ruler. `Smooth` or `Sharp` is the last word that becomes an
+icon. In the narrowest picture the light and the middle have no button: L, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -584,6 +585,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Eye level, or back to where the camera was | The bar | E |
 | The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |
 | Sizes, with something of a known size beside the model | The bar | S |
+| [Smooth or sharp textures](#smooth-or-sharp) | The bar | I |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 
 A named view is the one of `ka render --view`, for the shape the picture has: it is framed again when
@@ -591,6 +593,20 @@ the window changes size. Once the model is turned, moved or brought closer by ha
 and the camera keeps its distance.
 
 The camera never goes under the ground, which is at the lowest point of the model.
+
+### Smooth or sharp
+
+How the pixels of a texture look from close. The bar says which way is seen, `Smooth` or `Sharp`, and a
+click on it, or I, tries the other one: at once, on every model that is looked at, the two of a comparison
+too. **It is only tried**: nothing is written, no model is changed by it, and it is gone with the window.
+
+`Keep for the project` is beside it as long as what is seen is not what the project says. It writes
+[the line of `kassets.toml`](kassets-toml.md#render) that `ka render` and the small pictures follow, and these
+are made again. `Undo`, in the message, or Ctrl Z, gives the project its line back: what is seen stays, and is
+only tried again.
+
+A line that something else writes is followed, over what was tried. One that is not understood is said, and
+changes nothing in what is seen.
 
 ## The panel
 

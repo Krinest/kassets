@@ -1,9 +1,11 @@
 //! The list with its pictures, and the grid. What makes the pictures is false: they are grey, and a
 //! test says how many are made.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use gpui_kit::Bounds;
-use kassets_render::Picture;
 use kassets_render::thumbnails::{Cache, HEIGHT, Made, Maker, Reason, Thumbnail, WIDTH};
+use kassets_render::{Filter, Picture};
 
 use super::*;
 
@@ -12,6 +14,8 @@ use super::*;
 pub(super) struct Easel {
     state: Mutex<(Vec<String>, usize)>,
     changed: Condvar,
+    /// How the textures of the last one look.
+    pub(super) sharp: AtomicBool,
 }
 
 impl Easel {
@@ -30,7 +34,13 @@ impl Easel {
 struct Painter(Arc<Easel>);
 
 impl Maker for Painter {
-    fn make(&mut self, _: &Folder, path: &Path, go_on: &dyn Fn() -> bool) -> Made {
+    fn make(
+        &mut self,
+        _: &Folder,
+        path: &Path,
+        textures: Filter,
+        go_on: &dyn Fn() -> bool,
+    ) -> Made {
         let state = self.0.state.lock().unwrap();
         let is_shut = |state: &mut (Vec<String>, usize)| state.1 == 0;
         let waited = (self.0.changed).wait_timeout_while(state, TOO_LONG, is_shut);
@@ -45,6 +55,9 @@ impl Maker for Painter {
         }
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         self.0.state.lock().unwrap().0.push(name.clone());
+        self.0
+            .sharp
+            .store(textures == Filter::Sharp, Ordering::Relaxed);
         let picture = Picture {
             width: WIDTH,
             height: HEIGHT,

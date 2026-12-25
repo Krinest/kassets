@@ -31,7 +31,9 @@ both themes. Goes from a line of a script to the parts it makes, and from parts 
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
 another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
 one, hides them and takes that back, in both themes. Compares a model with another one beside it,
-then under a curtain that is dragged, and with one of its variants, in both themes. Reads the texts
+then under a curtain that is dragged, and with one of its variants, in both themes. Tries sharp textures on
+a model, keeps them for the project, takes that back and follows what another tool writes, in both
+themes. Reads the texts
 of three scripts that are gone, makes one again, gives another up and takes that back, in both
 themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
@@ -574,6 +576,17 @@ def compared_dark(binary, folder, home, environment, mouse):
 def compared_light(binary, folder, home, environment, mouse):
     with light(home):
         compared(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def pixels_dark(binary, folder, home, environment, mouse):
+    pixels(binary, folder, home, environment, mouse)
+
+
+@scene
+def pixels_light(binary, folder, home, environment, mouse):
+    with light(home):
+        pixels(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -2241,6 +2254,74 @@ def compared(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+def pixels(binary, folder, home, environment, mouse, theme=""):
+    """Tries sharp textures, keeps them for the project, takes that back, and follows another tool."""
+    opened = pathlib.Path(home, "pixels")
+    incomplete(opened)
+    maps = opened / "maps"
+    maps.mkdir()
+    light_and_dark = [bytes([230, 200, 120]), bytes([40, 60, 110])]
+    (maps / "plate_color.png").write_bytes(painted(8, lambda x, y: light_and_dark[(x + y) % 2]))
+    (maps / "plate_normal.png").write_bytes(painted(8, lambda x, y: bytes([128, 128, 255])))
+    shutil.copy(ASSETS / "demo/chair.glb", opened / "chair.glb")
+    said = opened / "kassets.toml"
+    # What keeps it, in the bar of a tab, which is as wide as the window.
+    keep = WIDTH - 365, HEIGHT - BAR // 2
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"pixels-first{theme}")
+        # The chair comes first.
+        window.key("Down")
+        smooth = window.model(f"pixels-smooth{theme}")
+        window.key("i")
+        tried = window.shot(f"pixels-tried{theme}")
+        window.is_idle()
+        changed = difference(smooth, tried, COLUMN + 1)
+        print(f"sharp textures: {changed:.1%} of the picture changed")
+        if changed < 0.01:
+            fail("the key does not show the pixels of the texture")
+        # What keeps it has less and less room, then what says it has none.
+        for wide in [1100, 900]:
+            screen(environment, wide, 700, 1)
+            window.shot(f"pixels-{wide}{theme}")
+            window.key("e")
+            window.shot(f"pixels-{wide}-eyes{theme}")
+            window.key("e")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.key("Return")
+        window.shot(f"pixels-tab{theme}")
+        if said.exists():
+            fail("a filter that is only tried is written")
+
+        click(mouse, *keep)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("the line of the project", 20, said.exists)
+        time.sleep(1)
+        window.glance(f"pixels-kept{theme}")
+        if said.read_text() != '[render]\ntextures = "sharp"\n':
+            fail(f"the project does not say it: {said.read_text()}")
+        # The message goes, and the small pictures are made again.
+        time.sleep(6)
+        window.key("w", "ctrl")
+        window.shot(f"pixels-kept-library{theme}")
+        window.is_idle()
+        window.key("z", "ctrl")
+        until("the project as it was", 20, lambda: not said.exists())
+        time.sleep(6)
+        window.shot(f"pixels-undone{theme}")
+
+        # Smooth again, then another tool writes the line.
+        window.key("i")
+        before = window.shot(f"pixels-smooth-again{theme}")
+        said.write_text('[render]\ntextures = "sharp"\n')
+        drawn = len(window.drawn())
+        until("what another tool says", 60, lambda: len(window.drawn()) > drawn)
+        followed = window.shot(f"pixels-followed{theme}")
+        window.is_idle()
+        if difference(before, followed, COLUMN + 1) < 0.01:
+            fail("what another tool writes is not followed")
+
+
 def files(binary, folder, home, environment, mouse, theme=""):
     """The files of a project apart from its scripts, then a folder of files that gets a script."""
     opened, alone = pathlib.Path(home, "workshop"), pathlib.Path(home, "shelves")
@@ -3141,13 +3222,18 @@ def same(binary, folder, home, environment, mouse, theme=""):
 
 def blue():
     """A picture of one colour."""
+    return painted(64, lambda x, y: bytes([30, 70, 200]))
+
+
+def painted(side, colour):
+    """A square picture, with the colour of each of its pixels."""
 
     def chunk(kind, data):
         whole = kind + data
         return struct.pack(">I", len(data)) + whole + struct.pack(">I", zlib.crc32(whole))
 
-    side = 64
-    rows = (b"\0" + bytes([30, 70, 200]) * side) * side
+    lines = [b"".join(colour(x, y) for x in range(side)) for y in range(side)]
+    rows = b"".join(b"\0" + line for line in lines)
     header = struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)
     chunks = chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
     return b"\x89PNG\r\n\x1a\n" + chunks
@@ -3597,6 +3683,7 @@ GROUPS = {
         shapes_dark,
         inscribed_dark,
         compared_dark,
+        pixels_dark,
         files_dark,
         eyes_dark,
         thousands,
@@ -3625,6 +3712,7 @@ GROUPS = {
         shapes_light,
         inscribed_light,
         compared_light,
+        pixels_light,
         files_light,
         eyes_light,
         kept_light,

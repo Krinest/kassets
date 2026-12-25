@@ -10,6 +10,7 @@ use kassets_core::changes::{Looks, MOST_LAYERS, Places, TextureFile};
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::TextureSource;
+use kassets_core::project;
 use kassets_core::views::{Views, taken};
 use kassets_core::{Finding, FindingKind, Folder, Limits};
 use kassets_render::{
@@ -71,7 +72,7 @@ pub struct Options {
     /// [default: studio]
     #[arg(long)]
     background: Option<BackgroundName>,
-    /// How textures look from close [default: smooth]
+    /// How textures look from close [default: what the project says, or else smooth]
     #[arg(long)]
     textures: Option<TexturesName>,
     /// Draw lines on the ground every 10 cm
@@ -95,6 +96,15 @@ enum BackgroundName {
 enum TexturesName {
     Smooth,
     Sharp,
+}
+
+impl From<TexturesName> for Filter {
+    fn from(name: TexturesName) -> Self {
+        match name {
+            TexturesName::Smooth => Self::Smooth,
+            TexturesName::Sharp => Self::Sharp,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -164,6 +174,7 @@ struct Report {
     width: u32,
     height: u32,
     camera: CameraValues,
+    textures: Textures,
     /// The one of the project that was asked for.
     view: Option<Named>,
     /// The one that was drawn.
@@ -173,6 +184,15 @@ struct Report {
     findings: Vec<Finding>,
     /// What could not be drawn as the model says.
     drawing_findings: Vec<Finding>,
+}
+
+/// How the textures look from close, and who said so.
+#[derive(Serialize)]
+struct Textures {
+    /// `smooth` or `sharp`.
+    filter: &'static str,
+    /// `option`, `project` or `default`.
+    from: &'static str,
 }
 
 #[derive(Serialize)]
@@ -231,9 +251,8 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     if let Some(BackgroundName::Transparent) = options.background {
         request.background = Background::Transparent;
     }
-    if let Some(TexturesName::Sharp) = options.textures {
-        request.textures = Filter::Sharp;
-    }
+    let (filter, from, not_said) = textures(options, folder);
+    request.textures = filter;
     request.grid = options.grid;
 
     let changed = (options.trial || opened.variant.is_some())
@@ -244,6 +263,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let mut scene = renderer.upload(&prepared).map_err(not_drawn)?;
     let mut drawing_findings = prepared.findings.clone();
     drawing_findings.extend(scene.findings.iter().cloned());
+    drawing_findings.extend(not_said);
     if let Some((looks, gone)) = &changed {
         drawing_findings.extend(gone.iter().cloned());
         let wardrobe = Wardrobe::new(&renderer.uploader(), limits, 0, || {});
@@ -284,6 +304,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         width,
         height,
         camera: camera.into(),
+        textures: Textures {
+            filter: filter.name(),
+            from,
+        },
         view,
         variant: opened.variant.map(Named::from),
         adapter: Adapter {
@@ -297,9 +321,36 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     Ok(if json {
         output::print_document(&report, Code::Done)
     } else {
-        let line = format!("{}: {width} x {height}\n", shown(&report.file));
+        // Smooth is what is expected.
+        let sharp = match (filter, from) {
+            (Filter::Smooth, _) => "",
+            (Filter::Sharp, "project") => ", sharp textures, as the project says",
+            (Filter::Sharp, _) => ", sharp textures",
+        };
+        let line = format!("{}: {width} x {height}{sharp}\n", shown(&report.file));
         output::print(&line, Code::Done)
     })
+}
+
+/// How the textures look: the option first, then what the project says. When that is not understood,
+/// the picture is made all the same, and it is said.
+fn textures(options: &Options, folder: &Folder) -> (Filter, &'static str, Option<Finding>) {
+    if let Some(name) = options.textures {
+        return (name.into(), "option", None);
+    }
+    match project::textures(folder) {
+        Ok(Some(filter)) => (filter, "project", None),
+        Ok(None) => (Filter::default(), "default", None),
+        Err(error) => {
+            let finding = Finding {
+                kind: FindingKind::NotRead,
+                place: "textures".to_owned(),
+                what: format!("they are drawn smooth: {}: {error}", project::FILE),
+                count: 1,
+            };
+            (Filter::default(), "default", Some(finding))
+        }
+    }
 }
 
 /// The model with its changes, and the parts of a variant that it does not have. What is not right in
