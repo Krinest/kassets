@@ -431,7 +431,8 @@ fn squares(faces: &[Face]) -> Vec<Square> {
         // The first triangle goes from, to, its own corner; the other one goes back.
         let [from, to] = there.points;
         let mut points = [from, back.opposite, to, there.opposite];
-        points.rotate_left(lowest(&points));
+        let first = lowest(&points);
+        points.rotate_left(first);
         Some(Square {
             points,
             faces: [a.face, b.face],
