@@ -1,12 +1,12 @@
 //! What a hand does to the changes of a model, one gesture after the other.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 use super::layers::Stacks;
 use super::looks::Place;
 use super::{
-    Changes, Choices, Given, Layer, LayerChange, LayerId, Layers, Places, Setting, Settings,
-    Target, Whole,
+    Appearance, Changes, Choices, Given, Layer, LayerChange, LayerId, Layers, Piece, Places,
+    Setting, Settings, Target, Whole,
 };
 
 /// The gestures that can be undone.
@@ -145,6 +145,18 @@ impl Trial {
     /// Puts one setting back as the model says it.
     pub fn put_back(&mut self, places: &Places, targets: &[Target], setting: Setting) {
         self.set(places, targets, setting.as_opened());
+    }
+
+    /// Gives some places, and all that is inside, the look of another part: its settings and its layers
+    /// take the place of all that is there, but for what is hidden. It is a copy: nothing leads back to
+    /// where it comes from.
+    pub fn dress(&mut self, places: &Places, targets: &[Target], look: &Appearance) {
+        self.in_one_step(|trial| {
+            for setting in look.to_set() {
+                trial.say(places, targets, &setting);
+            }
+            trial.put_stack(places, targets, look.layers());
+        });
     }
 
     /// Hides objects or materials, or shows them again. What is inside keeps what it says: it is
@@ -479,6 +491,45 @@ impl Trial {
                 trial.put_layers(target, layers);
             }
         });
+    }
+
+    /// Puts these layers in place of all those that some places have. They are new ones, unless those
+    /// that are there say the same.
+    fn put_stack(&mut self, places: &Places, targets: &[Target], layers: &[Layer]) {
+        let found: Vec<Place> = targets.iter().filter_map(|it| places.find(it)).collect();
+        let cover = places.cover(&found);
+        let touched = places.pieces();
+        let touched = touched.filter(|&it| places.is_in(&cover, Place::MaterialOf(it)));
+        let touched: Vec<Piece> = touched.collect();
+        let looks = places.looks(&self.changes);
+        let is_there = |piece: &Piece| {
+            let has = looks.layers(*piece);
+            let mut both = has.iter().zip(layers);
+            has.len() == layers.len()
+                && both.all(|(has, wanted)| {
+                    let id = wanted.id;
+                    Layer { id, ..has.clone() } == *wanted
+                })
+        };
+        if touched.iter().all(is_there) {
+            return;
+        }
+        let gone = touched.iter().flat_map(|piece| looks.layers(*piece));
+        let gone: BTreeSet<LayerId> = gone.map(|layer| layer.id).collect();
+        let mut wanted = Vec::with_capacity(layers.len());
+        for layer in layers {
+            let id = self.last_layer.checked_add(1).and_then(LayerId::new);
+            let Some(id) = id else { return };
+            self.last_layer = id.get();
+            wanted.push(Layer {
+                id,
+                ..layer.clone()
+            });
+        }
+        self.relayer(places, targets, |stack| stack.clone_from(&wanted));
+        for id in gone {
+            self.forget_layer(places, id);
+        }
     }
 
     /// Takes away what is still said of a layer that no piece has any more.

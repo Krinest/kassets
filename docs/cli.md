@@ -20,6 +20,9 @@ ka views [--folder <path>] [--json]
 ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--direction <side or degrees>] [--replace]
 ka views rename <name or file> <new name>
 ka views delete <name or file>
+ka looks [--folder <path>] [--json]
+ka looks rename <name or file> <new name>
+ka looks delete <name or file>
 ka variants [--folder <path>] [--json]
 ka variants rename <name or file> <new name>
 ka variants duplicate <name or file> [<new name>]
@@ -289,6 +292,23 @@ A name that `--view` always has, such as `front`, is a wrong command, and so is 
 A file that is not understood is a warning, with its line, and does not stop the rest. It is never written
 over.
 
+## `looks`
+
+Lists the [looks](looks.md) of the project, by name: the file of each, and what it holds. A look is what a part
+looks like, to be put on others.
+
+| Command | |
+|---|---|
+| `rename <name or file> <new name>` | The file keeps its own name. A name that is there already, whatever the case and the accents, is refused |
+| `delete <name or file>` | Removes the file. The parts that took the look keep what they have, and so do the textures |
+
+A look is given by its name, or by its file, with or without `.toml`. When several have the name, the command is
+wrong, and the message gives their files. The project is the one of the current folder, or of `--folder`,
+[from it up](variants.md#the-root-of-the-project).
+
+A file that is not understood is a warning, with its line, and does not stop the rest. It is never written
+over.
+
 ## `variants`
 
 Lists the [variants](variants.md) of the project, by model and then by name: the model, the name and the file
@@ -525,7 +545,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views`, `looks` and `variants`: the same two, about the file of a view, of a look or of a variant (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -684,6 +704,23 @@ After a change, they are what they became, with:
 | `action` | `written`, `removed` or `unchanged` |
 | `file` | The file of the view, said as `folder` is |
 | `view` | The view, as in `views`. After `delete`, what it was |
+
+### `looks`
+
+| Field | |
+|---|---|
+| `folder` | `kassets/looks`, by the folder given, or its whole path when it is not in that folder. It may not be there |
+| `looks` | By name: `name`, `file`, `texture` (the path of each picture from the root of the project, by what it is for), `pattern` (metres), `tint`, `roughness` and `metallic`, as they are [in the file](looks.md) and `null` for what it does not say, and `layers` (how many) |
+| `unread` | The files that are not understood: `file` (said as `folder` is) and `message` |
+| `complete` | `false` when there are too many files: some were not looked at |
+
+After a change, they are what they became, with:
+
+| Field | |
+|---|---|
+| `action` | `written`, `removed` or `unchanged` |
+| `file` | The file of the look, said as `folder` is |
+| `look` | The look, as in `looks`. After `delete`, what it was |
 
 ### `variants`
 

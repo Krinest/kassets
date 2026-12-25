@@ -6,7 +6,7 @@
 
 mod geometry;
 mod materials;
-mod pictures;
+pub(crate) mod pictures;
 mod place;
 mod records;
 

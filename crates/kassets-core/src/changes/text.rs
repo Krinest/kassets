@@ -16,8 +16,8 @@ use toml_edit::{
 
 use super::choices::is_name;
 use super::{
-    Changes, Choices, Given, Giving, Layer, LayerId, Layers, Length, MOST_CHOICES, Mask, Said,
-    Setting, Settings, Share, Target, TextureFile, Tint, Worn,
+    Appearance, Changes, Choices, Given, Giving, Layer, LayerId, Layers, Length, MOST_CHOICES,
+    Mask, Said, Setting, Settings, Share, Target, TextureFile, Tint, Worn,
 };
 use crate::Role;
 use crate::content::Number;
@@ -53,6 +53,8 @@ const MASK: &str = "mask";
 const OF_LAYER: [&str; 10] = [
     ID, NAME, STRENGTH, MASK, TEXTURE, PATTERN, TINT, ROUGHNESS, METALLIC, HIDDEN,
 ];
+/// What a look says, in the order it is written.
+const OF_LOOK: [&str; 6] = [TEXTURE, PATTERN, TINT, ROUGHNESS, METALLIC, LAYER];
 /// What is written for a mask that is not known, when what was read is not there any more.
 const NOT_KNOWN: &str = "not known";
 
@@ -121,6 +123,8 @@ pub enum At {
     Setting(String),
     /// The settings of the script, as a whole.
     Settings,
+    /// A look, which is of no place.
+    Look,
 }
 
 impl fmt::Display for Wrong {
@@ -134,6 +138,7 @@ impl fmt::Display for Wrong {
                 None => write!(f, "setting {name:?}: ")?,
             },
             At::Settings => f.write_str("settings: ")?,
+            At::Look => {}
         }
         f.write_str(self.what)
     }
@@ -380,10 +385,8 @@ pub fn read(text: &str) -> Result<Read, TextError> {
                 continue;
             };
             here.insert(id);
-            let layer = layer(id, &table);
-            tidy_texture(&mut table);
-            let commented = keep_comments_only(&mut table);
-            if commented || layer.mask == Mask::NotKnown || has_unknown(&table, &OF_LAYER) {
+            let (layer, holds_more) = tidy_layer(id, &mut table);
+            if holds_more {
                 read.unknown.layers.insert((target.clone(), id), table);
             }
             layers.list.push(layer);
@@ -395,13 +398,111 @@ pub fn read(text: &str) -> Result<Read, TextError> {
             read.unknown.by_target.insert(target, table);
         }
     }
-    keep_comments_only(&mut document);
+    tidy_document(&mut document);
+    read.unknown.document = document;
+    Ok(read)
+}
+
+/// The layer of a table that was checked, and whether the table holds something else to keep.
+fn tidy_layer(id: LayerId, table: &mut Table) -> (Layer, bool) {
+    let layer = layer(id, table);
+    tidy_texture(table);
+    let commented = keep_comments_only(table);
+    let holds_more = commented || layer.mask == Mask::NotKnown || has_unknown(table, &OF_LAYER);
+    (layer, holds_more)
+}
+
+fn tidy_document(document: &mut DocumentMut) {
+    keep_comments_only(document);
     let end = document.trailing().as_str().unwrap_or_default();
     if !end.contains('#') {
         document.set_trailing("");
     }
-    read.unknown.document = document;
-    Ok(read)
+}
+
+/// A look as a text says it: what a change says, without its place.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct One {
+    pub look: Appearance,
+    pub wrong: Vec<Wrong>,
+    /// Without the layers.
+    document: DocumentMut,
+    /// The layers that hold something that is not known here.
+    layers: BTreeMap<LayerId, Table>,
+}
+
+impl One {
+    /// What whoever keeps the text put under a key.
+    pub fn own(&self, key: &str) -> Option<&str> {
+        self.document.get(key)?.as_str()
+    }
+}
+
+/// Reads one look. What is wrong in it is said and left out, as in a change.
+pub(crate) fn read_one(text: &str) -> Result<One, TextError> {
+    let mut document = parsed(text)?.into_mut();
+    check_version(document.get(VERSION_KEY), VERSION)?;
+    forget_positions(document.as_table_mut());
+    let mut wrong = Vec::new();
+    let mut say = |what| {
+        let at = At::Look;
+        wrong.push(Wrong { at, what });
+    };
+    for key in OF_LOOK {
+        let checked = document.get(key).map(|item| check_setting(key, item));
+        if let Some(Err(what)) = checked {
+            say(what);
+            document.remove(key);
+        }
+    }
+    let tables = document.remove(LAYER);
+    let tables = tables.and_then(|item| checked_layers(item, &mut say));
+    let (mut list, mut layers) = (Vec::new(), BTreeMap::new());
+    let numbers = (1..).map_while(LayerId::new);
+    for (id, mut table) in numbers.zip(tables.unwrap_or_default()) {
+        let (layer, holds_more) = tidy_layer(id, &mut table);
+        if holds_more {
+            layers.insert(id, table);
+        }
+        list.push(layer);
+    }
+    let settings = settings(&document);
+    tidy_texture(&mut document);
+    tidy_document(&mut document);
+    Ok(One {
+        look: Appearance::new(settings, list),
+        wrong,
+        document,
+        layers,
+    })
+}
+
+/// Writes one look, with the keys of whoever keeps the text before it. `like` is what was read of the
+/// text it takes the place of.
+pub(crate) fn write_one(
+    look: &Appearance,
+    like: Option<&One>,
+    own: &[(&str, Value)],
+) -> Result<String, TextError> {
+    let mut document = like.map_or_else(DocumentMut::new, |like| like.document.clone());
+    put(&mut document, VERSION_KEY, Some(VERSION.into()));
+    let mut keys = vec![VERSION_KEY];
+    for (key, value) in own {
+        put(&mut document, key, Some(value.clone()));
+        keys.push(key);
+    }
+    put_settings(&mut document, look.settings());
+    let layers = look.layers().iter().map(|layer| {
+        let read = like.and_then(|like| like.layers.get(&layer.id));
+        layer_table(layer, read.cloned().unwrap_or_default())
+    });
+    let layers: ArrayOfTables = layers.collect();
+    if !layers.is_empty() {
+        document.insert(LAYER, Item::ArrayOfTables(layers));
+    }
+    keys.extend(OF_LOOK);
+    first(&mut document, &keys);
+    in_limits(&document)
 }
 
 /// The same changes always give the same text. `unknown` is what was read with them, if they were.
