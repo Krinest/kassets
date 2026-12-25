@@ -108,6 +108,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Part | A piece of the model that can be chosen: an object, a material, or a zone drawn by the user |
 | Layer | A texture or a colour put over a material, with its strength and its mask |
 | Variant | The differences from the model as it was opened, kept under a name |
+| Look | What a part looks like, without the part, to be put on others |
 | View | Where someone looks at any model from, kept under a name |
 | Project | The folder around the opened one that [holds what is kept](variants.md#the-root-of-the-project), or else its repository, or else the opened folder |
 | Category | What a model is filed under: the name of its folder, unless it was changed |
@@ -120,6 +121,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
 | Scripts, and what they export | In the project, where one puts them. A file for each export says [what it was made from](scripts.md#an-export-and-what-it-was-made-from): `kassets/exports/` |
 | Views | In the project, a file for each: [`kassets/views/`](views.md) |
+| Looks | In the project, a file for each: [`kassets/looks/`](looks.md) |
 | The projects whose scripts may run | The user's state folder (XDG), never the project: [`kassets/trusted.toml`](scripts.md#the-list-of-the-trusted-projects) |
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
 | The last folder, the size of the window, whether its panel is closed | The user's state folder (XDG): `kassets/state.toml` |
@@ -127,6 +129,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | The favourites of a folder | In the same file: they are personal |
 | The trials that are not finished | A file for each model, and for each variant, in the user's state folder (XDG): [`kassets/trials/`](changes.md#where-a-trial-is-kept) |
 | The texts of the scripts that are not saved | A file for each script, in the user's state folder (XDG): [`kassets/texts/`](scripts.md#a-text-that-is-not-saved) |
+| The pictures of a look that was copied from inside a model | A folder for each texture, in the user's state folder (XDG): [`kassets/pictures/`](looks.md#the-pictures-that-are-inside-a-model) |
 | Index and thumbnails | The user's cache folder (XDG): can be deleted at any time |
 
 Opening a folder writes nothing in it. The first file appears when something is kept.

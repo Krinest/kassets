@@ -140,7 +140,7 @@ impl Worn {
     }
 
     /// See [`Changes::rebased`](super::Changes::rebased).
-    pub(super) fn rebased(&self, from: &str, to: &str) -> Self {
+    pub(crate) fn rebased(&self, from: &str, to: &str) -> Self {
         let files = self.0.iter();
         let files = files.map(|(role, file)| (*role, file.rebased(from, to)));
         Self(Arc::new(files.collect()))

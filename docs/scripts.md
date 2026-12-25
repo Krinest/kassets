@@ -387,7 +387,7 @@ once every link is followed, to the letter.
 | A link to a trusted project | The same project |
 | A folder of a trusted project | The same project, whatever was put there, a clone of another repository too |
 | A folder that was trusted, in a repository where nothing of Kassets is kept | The project is the repository: it is asked. The yes to the folder does not grow |
-| A folder of a trusted project, opened, when it has a `kassets.toml`, a `kassets/variants/`, a `kassets/views/`, a `kassets/exports/` or a `.git` of its own | Another project: it is asked |
+| A folder of a trusted project, opened, when it has a `kassets.toml`, a `kassets/variants/`, a `kassets/views/`, a `kassets/looks/`, a `kassets/exports/` or a `.git` of its own | Another project: it is asked |
 | The folder around a trusted project | Another project. When something of Kassets comes there, or a `.git` when the project keeps nothing, it becomes the root, and it is asked |
 | A project that was moved | Asked again |
 | **Another folder that comes at the same path** | **Trusted.** What a project holds changes all the time, and nothing in it says that it is still the same one. `ka trust --remove` works on a folder that is gone |

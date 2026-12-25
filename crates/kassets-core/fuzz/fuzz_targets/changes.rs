@@ -1,12 +1,21 @@
 #![no_main]
-//! Reads the bytes as the text of some changes, and writes them again.
+//! Reads the bytes as the text of some changes, then as a look that is pasted, and writes them again.
 
+use std::path::Path;
+use std::sync::LazyLock;
+
+use kassets_core::Folder;
 use kassets_core::changes::text::{TextError, read, write};
+use kassets_core::looks::KeptLooks;
+
+static LOOKS: LazyLock<KeptLooks> =
+    LazyLock::new(|| KeptLooks::of(&Folder::open(Path::new(".")).unwrap()).unwrap());
 
 libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
     let Ok(text) = str::from_utf8(bytes) else {
         return;
     };
+    look(text);
     let first = match read(text) {
         Ok(read) => read,
         Err(error) => return assert!(!error.to_string().is_empty()),
@@ -24,3 +33,15 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
     let again = write(&second.changes, &second.unknown).unwrap();
     assert_eq!(again, written);
 });
+
+fn look(text: &str) {
+    let start = "# A look, copied by Kassets\nfolder = \"/a\"\n";
+    let Some(look) = LOOKS.of_text(&format!("{start}{text}")) else {
+        return;
+    };
+    let written = LOOKS.to_text(&look).unwrap();
+    // Longer once it is written, it may be too long to be read.
+    if written.len() < 64 << 10 {
+        assert_eq!(LOOKS.of_text(&written), Some(look), "{written}");
+    }
+}
