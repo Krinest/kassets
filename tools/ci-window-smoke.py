@@ -1563,10 +1563,9 @@ def textures(binary, folder, home, environment, mouse, theme=""):
     # The line over the three others, and the texture over it.
     pattern = HEIGHT - BAR - FOOT - 27 - 34 * 3
     middle = WIDTH - PANEL // 2
-    # The first line of the page, then the middle tile of the first line of the folder, under the looks
-    # and the model.
+    # The first line of the page, then the middle tile of the first line of the folder.
     head = TABS + LINE + HEAD + HEAD // 2
-    tile = head + 426
+    tile = head + 270
     with Kassets(binary, folder, environment, opened) as window:
 
         def drawn_by(what, act):
@@ -1628,7 +1627,7 @@ def looks_light(binary, folder, home, environment, mouse):
 def looks(binary, folder, home, environment, mouse, theme=""):
     """Copies the look of a part, keeps it under a name, and puts it on another part."""
     opened = models_with_parts(home)
-    # The first tile of the page, and a row of the list.
+    # The first tile of the page, once a look is kept, and a row of the list.
     first = WIDTH - PANEL + 54, TABS + LINE + 2 * HEAD + 92
     row = WIDTH - 200, TABS + LINE + HEAD + 6 + 14 + 28 * 3
     with Kassets(binary, folder, environment, opened) as window:
@@ -1649,8 +1648,8 @@ def looks(binary, folder, home, environment, mouse, theme=""):
         window.key("c", "ctrl")
         time.sleep(2)
         window.glance(f"look-copied{theme}")
-        # Its page, whose first tile asks for a name. One keyboard for all: the field goes with it.
-        typed = ["wtype", "-s", "500", "-k", "t", "-s", "3000", "-k", "Up", "-s", "500"]
+        # Its page, where the tile before the one that is worn asks for a name. One keyboard for all: the field goes with it.
+        typed = ["wtype", "-s", "500", "-k", "t", "-s", "3000", "-k", "Left", "-s", "500"]
         typed += ["-k", "Return", "-s", "1000", "Dark fabric", "-s", "4000", "-k", "Return"]
         keyboard = subprocess.Popen([*typed, "-s", "500"], env=environment)
         time.sleep(7.5)

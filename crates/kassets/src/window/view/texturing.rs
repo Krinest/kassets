@@ -332,22 +332,23 @@ impl Texturing {
         let mut shelf = Shelf::default();
         // A layer has none.
         let is_layer = looks.is_none();
-        if let Some(looks) = looks {
+        // There is a project to keep it in.
+        let is_new = !is_layer && query.is_none() && root.is_some();
+        let mut new = is_new.then_some((KEEP.into(), Tile::Keep));
+        // Without one that is kept, it takes no line of its own: the textures would be further down.
+        if let Some(looks) = looks.filter(|looks| !looks.is_empty()) {
             let is_found = |look: &KeptLook| {
                 let name = || Index::new([PathBuf::from(&look.name)]);
                 query.as_ref().is_none_or(|query| name().count(query) > 0)
             };
             let found = looks.iter().enumerate().filter(|(_, it)| is_found(it));
             let found = found.map(|(at, look)| (key_of_look(look), Tile::Look(at)));
-            // There is a project to keep it in.
-            let is_new = query.is_none() && root.is_some();
-            let new = is_new.then_some((KEEP.into(), Tile::Keep));
-            shelf.put("Looks".into(), found.chain(new));
+            shelf.put("Looks".into(), found.chain(new.take()));
         }
         if query.is_none() {
             let as_opened = (SharedString::from(AS_OPENED), Tile::AsOpened);
             let name = if is_layer { "Layer" } else { "Model" };
-            shelf.put(name.into(), [as_opened].into_iter());
+            shelf.put(name.into(), new.into_iter().chain([as_opened]));
         }
         let is_found = |it: &Elsewhere| {
             let found = |query| it.index.count(query) > 0;

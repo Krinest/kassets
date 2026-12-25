@@ -180,6 +180,11 @@ fn a_look_is_kept_and_used_again(cx: &mut TestAppContext) {
     let (seat, back) = (bench.part(SEAT), bench.part(BACK));
     bench.chooses(seat);
     bench.press("t");
+    // There is none yet: the page is no longer for it.
+    let tiles = bench.library.read_with(&bench.cx, |library, cx| {
+        library.view.read(cx).texture_tiles_there()
+    });
+    assert_eq!(tiles[..2], ["look-keep", "texture-as-opened"]);
     // Giving up the name writes nothing.
     bench.click("look-keep");
     bench.write("Si");

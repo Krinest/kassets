@@ -755,8 +755,8 @@ found by choosing their part alone.
 ## Choosing a texture
 
 The textures of the opened folder take the place of the list of the parts, by folder, each with its
-picture. `As opened`, the first one, gives back what the model has. Over them are
-[the looks that are kept](#using-the-look-of-a-part-again), but for a layer.
+picture. `As opened`, over them, gives back what the model has. The first ones are
+[the looks that are kept](#using-the-look-of-a-part-again), when there are some, but for a layer.
 
 | | Mouse | Keys |
 |---|---|---|
