@@ -981,8 +981,6 @@ fn what_is_done_to_a_shape_is_done_in_order() {
     assert_eq!(Place::HERE.matrix(), Mat4::IDENTITY);
 }
 
-/// Every bit of every shape, as one number. Another one means that a machine, a compiler or a change
-/// gives other models from the same scripts.
 /// The volume of a closed skin is that of the triangles that are drawn: a bend moves the middle of an
 /// end away from the mean of its ring, and a corner of an end away from the flat of the others.
 #[test]
@@ -1084,6 +1082,8 @@ fn add(hash: &mut u64, surface: &Surface) {
     }
 }
 
+/// Every bit of every shape, as one number. Another one means that a machine, a compiler or a change
+/// gives other models from the same scripts.
 #[test]
 fn the_same_numbers_give_the_same_bits() {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
