@@ -326,9 +326,18 @@ fn an_inspection_of_a_variant_is_the_one_that_is_exported() {
     let found = inspect(&asked);
     ended(&workshop.run(&[&["export"][..], &asked].concat()), 0);
     let exported = inspect(&["furniture/stool-meeting-room.glb"]);
-    for key in ["size_m", "triangles", "parts", "materials"] {
+    for key in ["size_m", "triangles", "materials"] {
         assert_eq!(found[key], exported[key], "{key}");
     }
+    // But for what each part came from, which a file does not say.
+    let parts = |found: &Value| {
+        let mut parts = found["parts"].as_array().unwrap().clone();
+        for part in &mut parts {
+            part["source"] = Value::Null;
+        }
+        parts
+    };
+    assert_eq!(parts(&found), parts(&exported));
     assert_eq!(found["size_m"]["width"], 0.5);
     assert_eq!(found["triangles"], 12);
     // The picture under the tint is another one, that the file holds.

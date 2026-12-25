@@ -16,11 +16,11 @@ use kassets_core::solids::{Axis, Budget, Place};
 use crate::check::Bench;
 use crate::error::Said;
 use crate::lines::{Lead, Shaped};
-use crate::things::{Content, Held, Look, Part};
+use crate::things::{Content, GivenBy, Held, Look, Part};
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
-/// it. With what led to each part, in the same order.
-pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>), Said> {
+/// it. With what led to each part and what gave it, in the same order.
+pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<GivenBy>), Said> {
     let mut assembly = Assembly {
         bench,
         // Those of the shapes were counted as they were made, and what a model shows is counted with
@@ -36,10 +36,11 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>), Said> {
         materials: HashMap::new(),
         textures: HashMap::new(),
         leads: Vec::new(),
+        given_by: Vec::new(),
         shaped: HashMap::new(),
     };
     assembly.add(root, None, false)?;
-    Ok((assembly.model, assembly.leads))
+    Ok((assembly.model, assembly.leads, assembly.given_by))
 }
 
 struct Assembly<'a> {
@@ -55,6 +56,7 @@ struct Assembly<'a> {
     materials: HashMap<*const Look, usize>,
     textures: HashMap<PathBuf, usize>,
     leads: Vec<Lead>,
+    given_by: Vec<GivenBy>,
     /// What led to the shapes of a part, which its copies share.
     shaped: HashMap<*const Content, Arc<[Shaped]>>,
 }
@@ -101,6 +103,7 @@ impl Assembly<'_> {
             shapes: self.shaped(&part.content),
         };
         self.leads.push(lead);
+        self.given_by.push(part.given_by.clone());
         for thing in &part.content.things {
             if let Held::Part(part) = thing {
                 self.add(part, Some((index, world)), mirrored)?;

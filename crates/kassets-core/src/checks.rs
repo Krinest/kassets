@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use crate::Folder;
 use crate::conflicts;
 use crate::faces::{self, Turned};
-use crate::facts::{PartFacts, Size};
+use crate::facts::{PartFacts, Size, SourceFacts};
 use crate::model::{Map, Material, Model};
 use crate::project::FILE;
 use crate::report::{Conflict, Finding, FindingKind, Findings, MOST_NAMES, quoted};
@@ -53,22 +53,58 @@ pub(crate) fn of(
 
 /// The parts of a script that only their order tells apart: a change on one of them goes to another when
 /// the script gives them otherwise. In a file, the tool that wrote it keeps their order.
-pub fn same_names(parts: &[PartFacts]) -> Vec<Finding> {
-    // The first of each name, and how many there are.
-    let mut names: HashMap<_, (usize, usize)> = HashMap::new();
+pub(crate) fn same_names(parts: &[PartFacts], sources: &[SourceFacts]) -> Vec<Finding> {
+    let mut names: HashMap<_, SameName> = HashMap::new();
+    // Whatever their settings.
+    let model = |part: &PartFacts| {
+        let source = &sources[part.source?];
+        Some((source.script.as_str(), source.line))
+    };
     for (at, part) in parts.iter().enumerate() {
         let of_name = names.entry((part.parent.as_deref(), part.name.as_str()));
-        of_name.or_insert((at, 0)).1 += 1;
+        let of_name = of_name.or_insert(SameName {
+            first: at,
+            count: 0,
+            are_occurrences: true,
+            are_of_one: true,
+        });
+        of_name.count += 1;
+        of_name.are_occurrences &= part.source.is_some();
+        of_name.are_of_one &= model(part) == model(&parts[of_name.first]);
     }
-    let several = names.into_values().filter(|(_, count)| *count > 1);
+    let several = names.into_values().filter(|it| it.count > 1);
     let mut several: Vec<_> = several.collect();
-    several.sort_unstable();
-    let finding = |(first, count): (usize, usize)| {
-        let path = parts[first].path.clone();
-        let what = format!("{count} parts have this name here: only their order tells them apart");
+    several.sort_unstable_by_key(|it| it.first);
+    // The path of a script may be long, and be in as many findings as there are parts.
+    let mut left = MOST_NAMES;
+    let finding = |it: SameName| {
+        let (first, count) = (&parts[it.first], it.count);
+        let source = first.source.filter(|_| it.are_of_one);
+        let name = source.map(|at| sources[at].name()).filter(|name| {
+            let after = left.checked_sub(name.len());
+            left = after.unwrap_or(left);
+            after.is_some()
+        });
+        let what = if it.are_occurrences {
+            let of = name.map(|name| format!(" of {name}")).unwrap_or_default();
+            format!("{count} occurrences{of} have this name here: give each its own with :named")
+        } else {
+            format!("{count} parts have this name here: only their order tells them apart")
+        };
+        let path = first.path.clone();
         Finding::new(FindingKind::SameName, path.clone(), what).about(Some(path), None)
     };
     several.into_iter().map(finding).collect()
+}
+
+/// The parts of one name in one place.
+struct SameName {
+    first: usize,
+    count: usize,
+    /// Whether `:make` gave them all.
+    are_occurrences: bool,
+    /// Whether the same model did.
+    are_of_one: bool,
 }
 
 /// The parts whose triangles show their back. A mesh is judged once, whatever the parts that show it:

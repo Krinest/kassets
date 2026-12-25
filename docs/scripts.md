@@ -287,8 +287,8 @@ two. What is done is done in the order it is written.
 - Options and lists are plain ones: a name that is not known, a hole in a list or a metatable is an error.
 
 **The names of the parts are made to last.** A script names them, so an export or another order changes
-nothing. Two parts of the same name in the same place are `leg` and `leg#2`, as in a file; `ka validate`
-says it, since their order alone tells them apart. A name is one line of 100 letters at most, without `/`, `#`
+nothing. Two parts of the same name in the same place are `leg` and `leg#2`, as in a file; `ka inspect` and
+`ka validate` say it, since their order alone tells them apart. A name is one line of 100 letters at most, without `/`, `#`
 nor `~`, which [the path of a part](changes.md) is written with.
 
 ### The shapes
@@ -351,6 +351,8 @@ to know that the model is no longer the right one.
   and is not itself mirrored: many tools turn such an object inside out.
 - Two parts that were made apart share their mesh too when it is
   [the same to the last bit](assemblies.md#one-mesh-for-one-source): a `:make` in a loop gives one mesh.
+- `Made::made_of` says the calls to `:make` that gave each part, which its copies keep:
+  [what an assembly is made of](assemblies.md#what-it-is-made-of) comes from it.
 - A part has one surface for each material, in the order they are first met.
 
 | What | At most |

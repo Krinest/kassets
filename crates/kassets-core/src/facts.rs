@@ -7,15 +7,19 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use glam::Vec3;
-use serde::Serialize;
+use serde::{Serialize, Serializer};
+use serde_json::Value;
 
+use crate::changes::Given;
 use crate::folder::Folder;
+use crate::made_of::{MadeOf, Source};
 use crate::model::{Found, Map, Material, Model, TextureSource, Transparency};
 use crate::report::{Finding, ReadError, ReadErrorKind};
 use crate::{Reading, checks, faces};
 
-/// The bytes the paths of the parts and the names of their materials may take together. A path
-/// holds every name above its part, so a small hostile file could ask for gigabytes of them.
+/// The bytes the paths of the parts, the names of their materials and the texts of their sources may
+/// take together. A path holds every name above its part, so a small hostile file could ask for
+/// gigabytes of them.
 const MOST_NAMES: usize = 16 << 20;
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -29,6 +33,8 @@ pub struct Facts {
     /// How many meshes these are in.
     pub meshes: usize,
     pub parts: Vec<PartFacts>,
+    /// What the parts of a script came from, each after the one it is in. None for a file.
+    pub sources: Option<Vec<SourceFacts>>,
     pub materials: Vec<MaterialFacts>,
     pub textures: Vec<TextureFacts>,
     pub findings: Vec<Finding>,
@@ -72,9 +78,58 @@ pub struct PartFacts {
     pub same_corners: Option<usize>,
     /// The keys of the materials of its surfaces. A surface without one is not listed.
     pub materials: Vec<String>,
+    /// The place of its own source in [`Facts::sources`], for a part that `:make` gave.
+    pub source: Option<usize>,
     /// Whether it has such a surface. For the window: the command line does not say it.
     #[serde(skip)]
     pub is_partly_bare: bool,
+}
+
+/// A model of a script, with the settings it was given: what is repeated.
+#[derive(Clone, Debug, Serialize)]
+pub struct SourceFacts {
+    /// From the opened folder.
+    pub script: String,
+    /// That of a model that stays in its script. None for the one that the script gives back.
+    pub line: Option<u32>,
+    /// Those that were given, whether the script says the same or not.
+    #[serde(serialize_with = "as_object")]
+    pub settings: Vec<(String, Given)>,
+    /// The source whose part holds its first one. None for the script itself.
+    pub by: Option<usize>,
+    /// How many parts have it as their source.
+    pub occurrences: usize,
+}
+
+impl SourceFacts {
+    /// `chair.luau`, or `street.luau:5` for a model that stays in its script.
+    pub fn name(&self) -> String {
+        match self.line {
+            Some(line) => format!("{}:{line}", self.script),
+            None => self.script.clone(),
+        }
+    }
+}
+
+fn as_object<S: Serializer>(
+    settings: &[(String, Given)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(settings.iter().map(|(name, value)| (name, json(value))))
+}
+
+/// A whole number is written as one.
+fn json(value: &Given) -> Value {
+    /// Every whole number is exact up to there.
+    const LARGEST: f64 = (1_u64 << 53) as f64;
+    match value {
+        Given::Number(number) if number.fract() == 0.0 && number.abs() <= LARGEST => {
+            Value::from(*number as i64)
+        }
+        Given::Number(number) => Value::from(*number),
+        Given::Switch(value) => Value::from(*value),
+        Given::Word(word) => Value::from(word.as_str()),
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -123,13 +178,44 @@ pub struct TextureFacts {
 impl Facts {
     /// `file` is the model as it was asked for, to name it in the error.
     pub fn of(file: &Path, reading: &Reading, folder: &Folder) -> Result<Self, ReadError> {
+        Self::with(file, reading, folder, None)
+    }
+
+    /// The same for the model of a script, with what its parts came from, and those of one name that
+    /// only their order tells apart.
+    pub fn of_script(
+        file: &Path,
+        reading: &Reading,
+        folder: &Folder,
+        made_of: &MadeOf,
+    ) -> Result<Self, ReadError> {
+        Self::with(file, reading, folder, Some(made_of))
+    }
+
+    fn with(
+        file: &Path,
+        reading: &Reading,
+        folder: &Folder,
+        made_of: Option<&MadeOf>,
+    ) -> Result<Self, ReadError> {
         let model = &reading.model;
-        let parts = parts(model).ok_or_else(|| ReadError {
+        let too_large = |what: &str| ReadError {
             file: file.to_owned(),
             kind: ReadErrorKind::TooLarge,
             place: String::new(),
-            what: format!("the paths of its parts take more than {MOST_NAMES} bytes"),
-        })?;
+            what: format!("{what} take more than {MOST_NAMES} bytes"),
+        };
+        let mut left = MOST_NAMES;
+        let parts = parts(model, &mut left);
+        let mut parts = parts.ok_or_else(|| too_large("the paths of its parts"))?;
+        let sources = match made_of {
+            Some(made_of) => {
+                let all = sources(model, made_of, folder, &mut parts, &mut left);
+                let what = "the paths of its parts and the settings of what it is made of";
+                Some(all.ok_or_else(|| too_large(what))?)
+            }
+            None => None,
+        };
         let textures = model.textures.iter().enumerate();
         let textures = textures.map(|(index, texture)| {
             let (source, path, named) = match &texture.source {
@@ -156,6 +242,9 @@ impl Facts {
         let size_m = model.bounds().map(|bounds| size(bounds.size()));
         let mut findings = reading.findings.clone();
         findings.extend(checks::of(model, size_m, &parts, folder));
+        if let Some(sources) = &sources {
+            findings.extend(checks::same_names(&parts, sources));
+        }
         let held = model.held_meshes().map(|mesh| mesh.triangle_count());
         let held: Vec<usize> = held.collect();
         Ok(Self {
@@ -164,6 +253,7 @@ impl Facts {
             unique_triangles: held.iter().sum(),
             meshes: held.len(),
             parts,
+            sources,
             materials: (0..model.materials.len())
                 .map(|index| material(model, index))
                 .collect(),
@@ -190,8 +280,8 @@ pub fn size(size: Vec3) -> Size {
     }
 }
 
-/// None when their names take too much room.
-fn parts(model: &Model) -> Option<Vec<PartFacts>> {
+/// None when their names take more room than there is left.
+fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
     let keys: Vec<String> = (0..model.materials.len())
         .map(|index| model.material_key(index))
         .collect();
@@ -207,14 +297,13 @@ fn parts(model: &Model) -> Option<Vec<PartFacts>> {
         .collect();
     let same_corners: Vec<Option<usize>> = model.meshes.iter().map(faces::same_corners).collect();
 
-    let mut left = MOST_NAMES;
     let mut parts: Vec<PartFacts> = Vec::with_capacity(model.parts.len());
     for part in &model.parts {
         // A part comes after its parent, whose path is then known.
         let parent = part.parent.map(|parent| parts[parent].path.as_str());
         let step = model.part_step(part);
         let length = parent.map_or(0, |parent| 2 * parent.len() + 1) + step.len();
-        left = left.checked_sub(length)?;
+        *left = left.checked_sub(length)?;
         let path = match parent {
             Some(parent) => format!("{parent}/{step}"),
             None => step,
@@ -222,7 +311,7 @@ fn parts(model: &Model) -> Option<Vec<PartFacts>> {
         let used = part.mesh.map_or(&[][..], |mesh| &of_meshes[mesh]);
         let mut materials = Vec::with_capacity(used.len());
         for &material in used {
-            left = left.checked_sub(keys[material].len())?;
+            *left = left.checked_sub(keys[material].len())?;
             materials.push(keys[material].clone());
         }
         let surfaces = part
@@ -238,10 +327,64 @@ fn parts(model: &Model) -> Option<Vec<PartFacts>> {
                 .map_or(0, |mesh| model.meshes[mesh].triangle_count()),
             same_corners: part.mesh.map_or(Some(0), |mesh| same_corners[mesh]),
             materials,
+            source: None,
             is_partly_bare: surfaces.iter().any(|surface| surface.material.is_none()),
         });
     }
     Some(parts)
+}
+
+/// Those of the parts that are there, and says to each part its own. None when their texts take more
+/// room than there is left.
+fn sources(
+    model: &Model,
+    made_of: &MadeOf,
+    folder: &Folder,
+    parts: &mut [PartFacts],
+    left: &mut usize,
+) -> Option<Vec<SourceFacts>> {
+    let mut all: Vec<SourceFacts> = Vec::new();
+    let mut places: Vec<Option<usize>> = vec![None; made_of.sources.len()];
+    // The nearest one around what each part holds.
+    let mut around: Vec<Option<usize>> = Vec::with_capacity(parts.len());
+    for ((part, facts), given_by) in model.parts.iter().zip(parts).zip(&made_of.parts) {
+        let mut by = part.parent.and_then(|parent| around[parent]);
+        for (depth, &source) in given_by.iter().flat_map(|all| all.iter()).enumerate() {
+            let place = match places[source] {
+                Some(place) => place,
+                None => {
+                    let Source {
+                        script,
+                        line,
+                        settings,
+                    } = &made_of.sources[source];
+                    let script = relative(folder, script);
+                    let texts = settings.iter().map(|(name, value)| match value {
+                        Given::Word(word) => name.len() + word.len(),
+                        Given::Number(_) | Given::Switch(_) => name.len(),
+                    });
+                    *left = left.checked_sub(script.len() + texts.sum::<usize>())?;
+                    all.push(SourceFacts {
+                        script,
+                        line: *line,
+                        settings: settings.clone(),
+                        by,
+                        occurrences: 0,
+                    });
+                    all.len() - 1
+                }
+            };
+            places[source] = Some(place);
+            // The others gave it to this one, which gave it back.
+            if depth == 0 {
+                all[place].occurrences += 1;
+                facts.source = Some(place);
+            }
+            by = Some(place);
+        }
+        around.push(by);
+    }
+    Some(all)
 }
 
 fn material(model: &Model, index: usize) -> MaterialFacts {

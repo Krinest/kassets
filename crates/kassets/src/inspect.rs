@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
-use kassets_core::facts::{self, Facts, MaterialFacts, Memory, PartFacts, TextureFacts};
+use kassets_core::facts::{
+    self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
+};
 use kassets_core::folder::FolderError;
 use kassets_core::project;
 use kassets_core::scripts::is_script;
@@ -109,15 +111,19 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     let is_changed = opened.variant.is_some();
     let seen = is_changed.then(|| export::seen(asked, &opened, &places));
     let seen = seen.transpose()?;
-    let mut reading = opened.reading;
+    let (mut reading, mut made_of) = (opened.reading, opened.made_of);
     if let Some(seen) = seen {
         export::say(model, &[], &seen.lost);
         reading.model = seen.model;
+        made_of = made_of.left(&seen.parts);
     }
-    let facts = match (&script, &opened.lines) {
-        // Those of the model as the script gives it: a variant that hides a part moves the others.
-        (Some(script), Some(lines)) if !is_changed => script.facts_of(&reading, lines)?,
-        _ => Facts::of(model, &reading, &opened.folder)?,
+    let facts = match &script {
+        Some(script) => {
+            // Those of the model as the script gives it: a variant that hides a part moves the others.
+            let lines = opened.lines.as_ref().filter(|_| !is_changed);
+            script.facts_of(&reading, &made_of, lines)?
+        }
+        None => Facts::of(model, &reading, &opened.folder)?,
     };
     let mut sleeping = Sleeping::default();
     let known = |changes: &Changes| match &script {
@@ -264,6 +270,7 @@ fn text(inspection: &Inspection) -> String {
     if let Some(settings) = &inspection.settings {
         settings_of(&mut lines, settings);
     }
+    made_of(&mut lines, facts.sources.as_deref().unwrap_or_default());
     section(&mut lines, "parts", facts.parts.len(), tree(&facts.parts));
     // Every material of an FBX is double sided: it is only worth a word when some are not.
     let materials = &facts.materials;
@@ -306,6 +313,29 @@ fn settings_of(lines: &mut Vec<String>, settings: &[Chosen]) {
     lines.extend(more);
 }
 
+/// What a script is made of. Nothing when it is of itself alone.
+fn made_of(lines: &mut Vec<String>, sources: &[SourceFacts]) {
+    if sources.len() < 2 {
+        return;
+    }
+    let titles = ["source", "times", "asked by", "settings"];
+    let mut rows = vec![titles.map(str::to_owned).to_vec()];
+    rows.extend(sources.iter().take(MOST_ROWS).map(|source| {
+        let by = source.by.map(|by| shown(&sources[by].name()));
+        let settings = source.settings.iter();
+        let settings = settings.map(|(name, value)| format!("{name} = {}", script::typed(value)));
+        let settings = settings.collect::<Vec<_>>().join(", ");
+        vec![
+            shown(&source.name()),
+            source.occurrences.to_string(),
+            by.unwrap_or_default(),
+            shown(&settings),
+        ]
+    }));
+    section(lines, "made of", sources.len(), table(rows));
+    lines.extend(left_out(sources.len()));
+}
+
 /// Each variant, and under it the parts it lost. Nothing for a model without any.
 fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
     if variants.is_empty() {
@@ -332,8 +362,14 @@ const MOST_ROWS: usize = 40;
 
 /// Cuts a list that is too long, and gives the line that says how much of it is left out.
 fn cut<T>(rows: &mut Vec<T>) -> Option<String> {
-    let left = rows.len().saturating_sub(MOST_ROWS);
+    let more = left_out(rows.len());
     rows.truncate(MOST_ROWS);
+    more
+}
+
+/// The line that says how much of a list of so many rows is left out.
+fn left_out(count: usize) -> Option<String> {
+    let left = count.saturating_sub(MOST_ROWS);
     (left > 0).then(|| format!("  … {left} more, all listed with --json"))
 }
 

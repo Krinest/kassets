@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::facts::Facts;
+use kassets_core::made_of::MadeOf;
 use kassets_core::report::{ScriptLine, Side};
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Reading};
@@ -136,12 +137,20 @@ impl Script {
 
     /// The facts of a model it made, with the lines that led to the faces that are in one plane.
     pub fn facts(&self, made: &Made) -> Result<Facts, Failure> {
-        self.facts_of(&made.reading, &made.lines)
+        self.facts_of(&made.reading, &made.made_of, Some(&made.lines))
     }
 
-    /// The same, of what is left of it.
-    pub fn facts_of(&self, reading: &Reading, lines: &Lines) -> Result<Facts, Failure> {
-        let mut facts = Facts::of(&self.given, reading, self.folder())?;
+    /// The same, of what is left of it. Without the lines, they are not said.
+    pub fn facts_of(
+        &self,
+        reading: &Reading,
+        made_of: &MadeOf,
+        lines: Option<&Lines>,
+    ) -> Result<Facts, Failure> {
+        let mut facts = Facts::of_script(&self.given, reading, self.folder(), made_of)?;
+        let Some(lines) = lines else {
+            return Ok(facts);
+        };
         let conflicts = facts.findings.iter_mut();
         for conflict in conflicts.filter_map(|finding| finding.conflict.as_mut()) {
             conflict.lines = Some(conflict.sides.map(|side| self.lines_of(lines, side)));

@@ -17,6 +17,7 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
             triangles: 12,
             same_corners: Some(0),
             materials: worn.iter().map(|key| (*key).to_owned()).collect(),
+            source: None,
             is_partly_bare: false,
         }
     });
@@ -32,6 +33,7 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
         unique_triangles: 12 * objects.len(),
         meshes: objects.len(),
         parts: parts.collect(),
+        sources: None,
         materials: keys.into_iter().map(material).collect(),
         textures: Vec::new(),
         findings: Vec::new(),

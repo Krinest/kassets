@@ -3,12 +3,13 @@
 
 mod common;
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::{Project, assert_error, holding, made};
 use kassets_core::solids::Budget;
 use kassets_script::api::{FUNCTIONS, On};
-use kassets_script::{Made, ScriptError, ScriptErrorKind};
+use kassets_script::{Given, Made, ScriptError, ScriptErrorKind};
 
 fn failed(made: Result<Made, ScriptError>, line: u32, what: &str) {
     let error = made.unwrap_err();
@@ -321,6 +322,30 @@ fn a_part_in_two_places_is_two_parts() {
     ];
     assert_eq!(all, wanted);
     assert_eq!(model.meshes.len(), 1);
+}
+
+#[test]
+fn a_part_that_is_given_back_without_end_does_not_note_all_that_gave_it() {
+    let made = made(
+        "local kept = ka.point('a')
+        local same = ka.model({
+            version = 1,
+            settings = { ka.whole('at', 0) },
+            make = function() return kept end,
+        })
+        for i = 1, 20000 do kept = same:make({ at = i }) end
+        return ka.part('all', { kept, kept })",
+    );
+    let made_of = made.unwrap().made_of;
+    let [Some(all), Some(one), Some(other)] = &made_of.parts[..] else {
+        panic!("{:?}", made_of.parts)
+    };
+    assert_eq!((all.len(), one.len()), (1, 50));
+    // The copies share the list, and the last one to give it comes first.
+    assert!(Arc::ptr_eq(one, other));
+    assert_eq!(made_of.sources.len(), 51);
+    let last = &made_of.sources[one[0]];
+    assert_eq!(last.settings, [("at".to_owned(), Given::Number(20_000.0))]);
 }
 
 /// Nothing that is kept out of Luau is without a limit, caught or not.

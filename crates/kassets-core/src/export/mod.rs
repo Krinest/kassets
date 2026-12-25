@@ -43,6 +43,8 @@ const UV_SETS: usize = 2;
 pub struct Seen {
     /// Without what is hidden, nor what nothing wears.
     pub model: Model,
+    /// The place that each of its parts had in the model it was made from.
+    pub parts: Vec<usize>,
     /// What it does not hold as it is seen, one sentence each. What
     /// [`glb::write`](crate::glb::write) cannot hold comes after.
     pub lost: Vec<String>,
@@ -63,7 +65,7 @@ pub fn as_seen(
     let meshes: Vec<Option<usize>> = (0..model.parts.len())
         .map(|part| making.mesh(part))
         .collect::<Result<_, _>>()?;
-    let parts = parts(model, looks, &meshes);
+    let (parts, kept_parts) = parts(model, looks, &meshes);
     making.say_layers();
     let (materials, ranks) = making.named();
     let mut seen = Model {
@@ -88,6 +90,7 @@ pub fn as_seen(
     }
     Ok(Seen {
         model: seen,
+        parts: kept_parts,
         lost: making.lost,
     })
 }
@@ -105,8 +108,9 @@ fn maps_mut(material: &mut Material) -> [&mut Option<Map>; 7] {
 }
 
 /// The tree, without what shows nothing any more. A part that showed nothing before and held nothing
-/// is a point to put something at: it goes away only with what holds it.
-fn parts(model: &Model, looks: &Looks, meshes: &[Option<usize>]) -> Vec<Part> {
+/// is a point to put something at: it goes away only with what holds it. With the place that each one
+/// had.
+fn parts(model: &Model, looks: &Looks, meshes: &[Option<usize>]) -> (Vec<Part>, Vec<usize>) {
     let mut is_there: Vec<bool> = meshes.iter().map(Option::is_some).collect();
     let mut holds = vec![false; model.parts.len()];
     for (index, part) in model.parts.iter().enumerate().rev() {
@@ -122,13 +126,14 @@ fn parts(model: &Model, looks: &Looks, meshes: &[Option<usize>]) -> Vec<Part> {
     }
     let mut ranks = Ranks::default();
     let mut places: Vec<Option<usize>> = vec![None; model.parts.len()];
-    let mut parts: Vec<Part> = Vec::new();
+    let (mut parts, mut kept): (Vec<Part>, Vec<usize>) = (Vec::new(), Vec::new());
     for (index, part) in model.parts.iter().enumerate() {
         if !is_there[index] {
             continue;
         }
         let parent = part.parent.and_then(|parent| places[parent]);
         places[index] = Some(parts.len());
+        kept.push(index);
         parts.push(Part {
             rank: ranks.next(parent, &part.name),
             parent,
@@ -136,7 +141,7 @@ fn parts(model: &Model, looks: &Looks, meshes: &[Option<usize>]) -> Vec<Part> {
             ..part.clone()
         });
     }
-    parts
+    (parts, kept)
 }
 
 /// Where the pictures of a material are read on a surface.

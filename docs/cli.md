@@ -179,6 +179,21 @@ settings (10)
     depth        0.476 m  0.4 to 0.56 m
 ```
 
+A script that uses others, or models of its own, says what it is [made of](assemblies.md#what-it-is-made-of): each with
+the settings it was given, how many times it is there, and which one asked for it. A number after the script is the
+line of a model that stays in it. One that is there 0 times gave its part to the one that asked, which gave it back as
+it is.
+
+```text
+made of (3)
+  source          times  asked by        settings
+  street.luau     1
+  street.luau:16  2      street.luau     lamps = 6
+  street.luau:5   10     street.luau:16
+```
+
+Two parts of one name in one place are [a warning](#validate), as for `validate`.
+
 | Option | |
 |---|---|
 | `--folder <path>` | [The folder](#the-opened-folder) that files may be read from |
@@ -356,7 +371,8 @@ error: chair.luau
 ```
 
 - A warning that only comes with one of them is said once, with the first that brings it.
-- Two parts of one name in one place are a warning, `same_name`: only their order tells them apart.
+- Two parts of one name in one place are a warning, `same_name`: only their order tells them apart. When `:make` gave
+  them all, it says [what to do](assemblies.md#the-key).
 - What a variant says of the settings and that the script does not take is one too, `setting_unmet`.
 - All these runs take a minute at most for each script, and are 10,000 at most. What was left out is a
   warning, `not_tried`.
@@ -962,7 +978,8 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `unique_triangles` | The same with each mesh once, as the file holds it. With `--variant`, the file that would be written |
 | `meshes` | How many meshes these are in. One without a triangle, or that no part shows, does not count |
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
-| `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys) |
+| `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys), `source` (the place in `sources` of the model that gave it, or `null` for a part that `:make` did not give) |
+| `sources` | What a script is made of, itself first: see below. `null` for a file |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
@@ -995,6 +1012,11 @@ something is said of the pictures of the model), `animation_only` (the file hold
 | `settings[].choices` | The words of a `choice`, or `null` |
 | `settings[].group`, `note` | The title it is under and its sentence, or `null` |
 | `settings[].is_read` | `false` when the script did not ask for it: it changes nothing for now |
+| `sources[].script` | The script of the model, from the opened folder |
+| `sources[].line` | Where the model is made in it, or `null` for the one that the script gives back |
+| `sources[].settings` | Those it was given, by their names, also when the script says the same: numbers, `true` or `false`, or words. `detail` is there when it was given to `:make`. For the script itself, those of `--set` and of `--variant` |
+| `sources[].by` | The place in `sources` of the one that asked for it, which comes before it. `null` for the script itself |
+| `sources[].occurrences` | How many parts have it as their `source`. 0 for one whose part was given back as it is by the one that asked |
 | `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost` and `has_trial`. Empty without any |
 | `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
 | `unread_variants` | The files of variants that are not understood, for any model: `file` (from the root of the project) and `message` |
@@ -1017,8 +1039,8 @@ something is said of the pictures of the model), `animation_only` (the file hold
 | `helpers` | The scripts of the folder that were not checked, as their text gives no model: by path, from the opened folder. Empty for a model alone. `complete` does not count them |
 
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
-message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`, `setting_unmet`
-and `not_tried`: [see above](#validate).
+message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`,
+which `inspect` says too, `setting_unmet` and `not_tried`: [see above](#validate).
 
 `over_limit` is the only finding that is an error. Its `place` is the line of the limit, `kassets.toml:9`, its
 `object` the first part whose name is wrong, or the part whose density is, with its `material`, and its `limit` holds:

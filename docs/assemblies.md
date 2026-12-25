@@ -56,12 +56,14 @@ variant of the table, as [for any part](changes.md#on-the-place).
 `:make` called in a loop gives [one mesh](#one-mesh-for-one-source) too: a box made 150 times is written once.
 [Both are counted](#two-budgets): what is drawn, and what is held once.
 
+`ka inspect` says [what it is made of](#what-it-is-made-of): each script with its settings, and how many times it is
+there.
+
 **What is missing**, in the order it hurts:
 
-1. Once made, nothing says that a part came from `chair.luau`, nor with which settings.
-2. `math.random` gives another number to all that follows when one call is added before.
-3. A name is the only text: one that reads better loses the changes.
-4. A [variant](variants.md) of a source, or a GLB, cannot be placed.
+1. `math.random` gives another number to all that follows when one call is added before.
+2. A name is the only text: one that reads better loses the changes.
+3. A [variant](variants.md) of a source, or a GLB, cannot be placed.
 
 ## One mesh for one source
 
@@ -83,11 +85,11 @@ coordinates and triangles, same materials, same mirror. They are compared when t
 ## The occurrence
 
 **An occurrence is a part that `:make` gave.** `:named`, `:move`, `:turn` and `:mirror` keep what it came
-from, and so do copies. Kassets notes the script, the settings that were given, and the variant. The script
+from, and so do copies. Kassets notes the script and the settings that were given, and later the variant. The script
 writes nothing for it, and existing scripts have occurrences at once.
 
 - When `make` gives back the part of another model as it is, the occurrence is of the outer one. The other is
-  still among [what it is made of](#what-it-is-made-of).
+  still among [what it is made of](#what-it-is-made-of), with no occurrence of its own there.
 - A part of `ka.part` that is copied shares its mesh and is no occurrence: it has no source to open.
 - It is not flattened: its parts are under it, with their names, everywhere.
 
@@ -141,8 +143,9 @@ return ka.model({
   others. A number in a key is right as long as it is that of a place, not a count of what is left.
 - **Two of one key in one holder** stay what they are for any part: `chair` and `chair#2`, told by their order
   alone, with the warning `same_name`. For occurrences it says what to do:
-  `2 occurrences of chair.luau have this name here: give each its own with :named`. An error would stop
-  scripts that run today.
+  `2 occurrences of chair.luau have this name here: give each its own with :named`, whatever their settings. Of
+  several models, it names none. When one of them is no occurrence, it says what it does for any part. An error
+  would stop scripts that run today.
 - **The same key under two holders is right**, and nothing is said. What a key may be does not change.
 
 ### The label
@@ -324,18 +327,30 @@ number says both: `triangles  2,140, in 20 meshes`.
 
 ## What it is made of
 
-`ka inspect --json` gets one list, `sources`. The lamps of the street are its second entry:
+`ka inspect --json` has [one list, `sources`](cli.md#inspect-1). The lamps of the street are its third entry, after
+the street and the row:
 
 ```json
-{ "script": "street.luau", "line": 5, "file": null, "settings": {}, "variant": null, "by": 0,
-  "occurrences": 10 }
+{ "script": "street.luau", "line": 5, "settings": {}, "by": 1, "occurrences": 10 }
 ```
 
-- One entry for each source with its settings and its variant. `settings` are those that were given. `by` is
-  the entry that asked for it, `null` for the script itself. `line` is that of a model that stays in its
-  script.
-- `parts[].source` is the place of its source in that list, and `parts[].label` its label, or `null`.
-- In text: `made of`, a line for each, with its occurrences, 40 at most as for the other lists.
+- **One entry for each source with its settings**, in the order of the parts. The first is the script itself, with
+  the settings that the command or the variant gave it.
+- **`settings` are those that were given**: what is written between the braces of `:make`, once checked, whatever the
+  order. One that says the same as its script was given too: `chair:make()` and `chair:make({ arms = true })` are two
+  entries, of one mesh. `detail` is among them when it is written there.
+- **`line`** is that of a model that stays in its script, and `null` for the one that a script gives back.
+- **`by`** is the entry that asked for it: the one whose part holds it, the first one when there are several. It comes
+  before it in the list, and is `null` for the script itself.
+- **`occurrences`** are the parts of the whole model that have it as their source, whatever holds them: the row is
+  there twice, with five lamps in each. `parts[].source` is the place of that source in the list, and `null` for any
+  other part. One whose part another model gave back as it is has 0, and that other one is its `by`.
+- **With `--variant`**, it is that of the file to be written, as all the rest: a part that is hidden is not counted.
+- A file has no list: `sources` is `null`.
+- **In text**: `made of`, a line for each, 40 at most as for the other lists. Nothing when the script is alone.
+
+`file`, `variant`, and the `label` of a part come [with what they say](#with-settings-a-variant-or-a-file): until then
+they would always be `null`, and a field may be added later, never taken away.
 
 **What is read again**: nothing is new. A run already gives the scripts, the textures and what it looked for;
 the window watches them, and an export says them in `sources` and is out of date when one changes. A variant
@@ -352,7 +367,7 @@ at 50.
 | Scripts, models inside each other, parts, parts inside each other | As [today](scripts.md#in-the-code): 100, 50, 100,000, 100 |
 | Triangles, and memory | As today: 2,000,000 made, counted before they are taken, and 2,000,000 drawn, which is 56 demo chairs |
 | Meshes compared | Each is read once for a number, a SHA-256, and those of one number are the same |
-| Entries of `sources` | One for a part at most. Their settings count in the 16 MiB of the paths |
+| Entries of `sources` | One for a part, and 50 at most for one that models gave back to each other: those before are not noted. Their scripts and the texts of their settings count in the 16 MiB of the paths |
 | `ka.random` | A text of 300 letters: a bounded work, between two looks at the stop |
 | A variant that is placed | 8 MiB, read once in a run, through the `Folder` of the project. 100 in a run |
 | A file that is placed | [Those of a file](hostile-files.md), in the time of the run. The parts and the triangles of the script hold for it too |
@@ -383,7 +398,6 @@ time of `inspect`, of the light and of the masks was measured on 10,000 occurren
 
 | | Issue | Tests |
 |---|---|---|
-| 4 | `inspect` says the sources | `an_occurrence_says_its_script_and_settings`, `a_copy_keeps_its_source`, `a_source_inside_a_source_says_by_which`, `two_occurrences_of_one_name_say_what_to_do` |
 | 5 | `ka.random` | `a_number_does_not_move_when_another_is_asked`, `one_book_less_leaves_the_others`, `the_numbers_are_those_of_the_document`, `a_wrong_seed_is_an_error` |
 | 6 | The window: `Made of`, the two budgets, the occurrences | `made_of_lists_each_source`, `all_the_occurrences_are_chosen`, `an_occurrence_opens_its_source` |
 | 7 | The label | `a_new_label_keeps_the_changes`, `a_label_is_said_to_be_lost`, `two_labels_may_be_the_same` |
@@ -393,6 +407,6 @@ time of `inspect`, of the light and of the masks was measured on 10,000 occurren
 | 11 | A file is placed | `a_file_is_an_occurrence`, `a_file_keeps_its_corrected_size`, `a_file_has_no_settings`, `an_export_of_a_script_is_refused` |
 | 12 | Points and pivots are seen in the window, then volumes | `a_point_is_shown_with_its_name`, `a_volume_is_carried_and_not_drawn`, `a_volume_is_read_again` |
 
-The first three are done: [one mesh for one source](#one-mesh-for-one-source), then what is unique, counted and
-[limited](#two-budgets). 4 and 5 need no screen. 9 waits for a file that is too large, 10 and 11 for somebody who
-needs them, and volumes for the first tool that reads one.
+The first four are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
+[limited](#two-budgets), then [the sources](#what-it-is-made-of). 5 needs no screen. 9 waits for a file that is too
+large, 10 and 11 for somebody who needs them, and volumes for the first tool that reads one.

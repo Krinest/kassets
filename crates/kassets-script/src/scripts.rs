@@ -18,6 +18,7 @@ use crate::files::Used;
 use crate::given;
 use crate::library::{self, Desk};
 use crate::lines::RanScript;
+use crate::things::{Model, held};
 use crate::words::quoted;
 
 /// How a script asks for another one, by its path from the folder it is in.
@@ -193,6 +194,11 @@ impl Scripts {
             return Err(Said::failed(what).into());
         }
         let value = values.pop_front().unwrap_or(Value::Nil);
+        if let Some(Model(making)) = held::<Model>(&value) {
+            // One that gives back the model of another script does not make it its own.
+            let given_back = &making.home.given_back;
+            given_back.set(given_back.get().or(Some(rank)));
+        }
         let given_back: Table = lua.named_registry_value(GIVEN_BACK)?;
         given_back.raw_set(rank + 1, &value)?;
         Ok(value)

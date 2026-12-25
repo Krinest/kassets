@@ -14,6 +14,7 @@ mod maths;
 mod scripts;
 mod settings;
 mod sleeping;
+mod sources;
 mod things;
 mod value;
 mod words;
@@ -30,6 +31,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::Choices;
+use kassets_core::made_of::MadeOf;
 use kassets_core::solids::{Budget, Detail};
 use kassets_core::trust::Runnable;
 use kassets_core::typed::Typed;
@@ -155,6 +157,8 @@ pub struct Made {
     pub unmet: Vec<Unmet>,
     /// The lines that led to each part.
     pub lines: Lines,
+    /// What each part came from.
+    pub made_of: MadeOf,
     pub took: Took,
 }
 
@@ -414,10 +418,9 @@ impl Ran<'_> {
             kind: ScriptErrorKind::Refused,
             ..Said::failed(why)
         })?);
-        let detail = self.bench.detail.get();
-        let (part, values) = library::part_of_model(self.bench, &making, given, detail)?;
+        let (part, values) = library::part_of_model(self.bench, &making, given, None)?;
         let assembling = Instant::now();
-        let (model, leads) = assemble::model(&part, self.bench)?;
+        let (model, leads, given_by) = assemble::model(&part, self.bench)?;
         let shapes = self.bench.shaping.get();
         let took = Took {
             script: (assembling - self.start).saturating_sub(shapes),
@@ -429,11 +432,14 @@ impl Ran<'_> {
             value: valued.value.clone(),
             is_read: valued.is_read.get(),
         });
+        let ran = self.scripts.ran();
+        let made_of = sources::made_of(&given_by, &ran, self.bench)?;
         Ok(Made {
             reading: Reading::made(model, self.folder),
             settings: settings.collect(),
             unmet,
-            lines: Lines::new(self.scripts.ran(), leads),
+            lines: Lines::new(ran, leads),
+            made_of,
             took,
         })
     }

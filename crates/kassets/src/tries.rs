@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use kassets_core::changes::{Choices, Places};
 use kassets_core::facts::{Facts, Memory};
 use kassets_core::limits::ModelLimits;
-use kassets_core::{Finding, FindingKind, Limits, same_names};
+use kassets_core::{Finding, FindingKind, Limits};
 use kassets_render::memory;
 use kassets_script::{
     Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Sleeping,
@@ -263,7 +263,6 @@ fn findings(
     let mut facts = script.facts(made)?;
     let over = allowed.judge(file, &facts, model, folder, on_card);
     let mut findings = mem::take(&mut facts.findings);
-    findings.extend(same_names(&facts.parts));
     findings.extend(over);
     Ok((findings, facts))
 }

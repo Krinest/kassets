@@ -32,7 +32,7 @@ use kassets_core::limits::Measures;
 use kassets_core::project::{self, LeftOut};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::SaidSize;
-use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_names, same_pictures};
+use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_pictures};
 
 use crate::decoded::Decoded;
 use crate::freed;
@@ -452,6 +452,7 @@ fn read(
         mut reading,
         textures,
         script,
+        made_of,
     } = match read {
         Ok(given) => given,
         Err(error) => return Some(Err(error)),
@@ -463,12 +464,11 @@ fn read(
     if !still_wanted() {
         return None;
     }
-    let facts = Facts::of(path, &reading, folder).map_err(Unread::File);
-    Some(facts.map(|mut facts| {
-        if is_script(path) {
-            let same = same_names(&facts.parts);
-            facts.findings.extend(same);
-        }
+    let facts = match is_script(path) {
+        true => Facts::of_script(path, &reading, folder, &made_of),
+        false => Facts::of(path, &reading, folder),
+    };
+    Some(facts.map_err(Unread::File).map(|facts| {
         let prepared = Prepared::after(&textures, &reading.model, limits, decoded);
         let measures = Measures::of(&reading.model, &textures, prepared.on_card());
         Ready {

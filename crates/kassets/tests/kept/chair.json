@@ -25,7 +25,8 @@
       "parent": null,
       "triangles": 0,
       "same_corners": 0,
-      "materials": []
+      "materials": [],
+      "source": null
     },
     {
       "path": "chair/frame",
@@ -37,7 +38,8 @@
         "plastic",
         "painted_metal",
         "brushed_metal"
-      ]
+      ],
+      "source": null
     },
     {
       "path": "chair/frame/armrest_left",
@@ -49,7 +51,8 @@
         "plastic",
         "painted_metal",
         "rubber"
-      ]
+      ],
+      "source": null
     },
     {
       "path": "chair/frame/armrest_right",
@@ -61,7 +64,8 @@
         "plastic",
         "painted_metal",
         "rubber"
-      ]
+      ],
+      "source": null
     },
     {
       "path": "chair/frame/back",
@@ -72,7 +76,8 @@
       "materials": [
         "fabric",
         "plastic"
-      ]
+      ],
+      "source": null
     },
     {
       "path": "chair/frame/caster_1",
@@ -84,7 +89,8 @@
         "plastic",
         "brushed_metal",
         "rubber"
-      ]
+      ],
+      "source": null
     },
     {
       "path": "chair/frame/caster_2",
@@ -96,7 +102,8 @@
         "plastic",
         "brushed_metal",
         "rubber"
-      ]
+      ],
+      "source": null
     },
     {
       "path": "chair/frame/caster_3",
@@ -108,7 +115,8 @@
         "plastic",
         "brushed_metal",
         "rubber"
-      ]
+      ],
+      "source": null
     },
     {
       "path": "chair/frame/caster_4",
@@ -120,7 +128,8 @@
         "plastic",
         "brushed_metal",
         "rubber"
-      ]
+      ],
+      "source": null
     },
     {
       "path": "chair/frame/caster_5",
@@ -132,7 +141,8 @@
         "plastic",
         "brushed_metal",
         "rubber"
-      ]
+      ],
+      "source": null
     },
     {
       "path": "chair/frame/gas_lift",
@@ -143,7 +153,8 @@
       "materials": [
         "plastic",
         "brushed_metal"
-      ]
+      ],
+      "source": null
     },
     {
       "path": "chair/frame/seat",
@@ -154,9 +165,11 @@
       "materials": [
         "fabric",
         "plastic"
-      ]
+      ],
+      "source": null
     }
   ],
+  "sources": null,
   "materials": [
     {
       "key": "plastic",
