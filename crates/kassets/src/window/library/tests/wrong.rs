@@ -146,8 +146,8 @@ fn an_error_in_a_script_it_uses_opens_its_tab(cx: &mut TestAppContext) {
     let said = bench.label(MESSAGE);
     assert!(said.starts_with("Line 2: "), "{said}");
 
-    bench.save(&folder.join("wide.luau"), "return 1");
-    bench.wait_for_width(1.0);
+    bench.save(&folder.join("wide.luau"), "return 2");
+    bench.wait_for_width(2.0);
     assert!(!bench.sees(MESSAGE));
 
     // Only the text that is typed names this one, which never gave anything.

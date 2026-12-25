@@ -314,8 +314,8 @@ impl ModelView {
 
     /// Brings the side of the script up to date, before it is drawn.
     pub(super) fn settle_script(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.scripting.settle_told();
         if !(self.has_panel() && self.is_script_side()) {
+            self.scripting.settle_told();
             // It went away with the model.
             if self.scripting.has_keys(window, cx) {
                 window.focus(&self.focus, cx);
@@ -328,6 +328,7 @@ impl ModelView {
         if let Some((of, texts)) = self.scripting.arrived.take() {
             self.take_texts(of, texts, window, cx);
         }
+        self.scripting.settle_told();
         if self.scripting.goes == Some(Goes::Asked)
             && !self.scripting.is_reading
             && let Some(wrong) = self.scripting.fault()
@@ -424,7 +425,9 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.scripting.typing.is_resting(&path) {
+        let known = self.scripting.sheets.get(&path);
+        let is_same = known.is_some_and(|sheet| sheet.disk == disk);
+        if !is_same && self.scripting.typing.is_resting(&path) {
             // It was typed over what the disk held before.
             self.take_draft(&path, cx);
         }
