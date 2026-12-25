@@ -163,13 +163,13 @@ jobs:
         run: cargo clippy --locked --workspace --exclude kassets-core --exclude kassets-script --all-targets -- -D warnings
       - name: Tests of the library in the window
         if: matrix.part == 'library'
-        run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --bins -- window::library
+        run: tools/crash.sh cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --bins -- window::library
       - name: Other tests of the window
         if: matrix.part == 'view'
-        run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --bins -- --skip window::library
+        run: tools/crash.sh cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --bins -- --skip window::library
       - name: Other tests
         if: matrix.part == 'rest'
-        run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --lib --test '*'
+        run: tools/crash.sh cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --lib --test '*'
       - name: Tests of the documentation
         if: matrix.part == 'rest'
         run: cargo test --locked --workspace --exclude kassets-core --exclude kassets-script --doc
@@ -198,7 +198,7 @@ jobs:
     needs: quick
     if: needs.quick.outputs.build == 'true'
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

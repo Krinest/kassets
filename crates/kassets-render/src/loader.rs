@@ -86,12 +86,12 @@ struct MadeOf {
 type Known = Result<Loaded, (Arc<MadeOf>, Unread)>;
 
 /// Gives a model in the size that is said, or nothing when it stopped because the model was no longer
-/// wanted: the last argument says whether it still is. It says what the model is made of, even when
-/// it fails.
+/// wanted: the last argument says whether it still is. The one beside the settings says whether the
+/// user stopped its script. It says what the model is made of, even when it fails.
 type Read = dyn Fn(
         &Folder,
         &Path,
-        (&SaidSize, &With),
+        (&SaidSize, &With, &dyn Fn() -> bool),
         &mut Sources,
         &dyn Fn() -> bool,
     ) -> Option<Result<Ready, Unread>>
@@ -114,6 +114,8 @@ struct State {
     want: Want,
     /// The same model with other settings, asked for once what is wanted now is answered.
     next: Option<Ask>,
+    /// The user stopped the script of what is wanted, whether it runs yet or not.
+    is_stopped: bool,
     /// The one of the last model asked for, until it is taken.
     answer: Option<Result<Loaded, Unread>>,
     /// What the readers are at, wanted or not, by the number of each reading. Those begun before a
@@ -201,7 +203,7 @@ impl Loader {
         let (theirs, decoded) = (scripts.clone(), Decoded::default());
         let read = move |folder: &Folder,
                          path: &Path,
-                         as_asked: (&SaidSize, &With),
+                         as_asked: (&SaidSize, &With, &dyn Fn() -> bool),
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
             let how = (&limits, &theirs, &decoded);
@@ -227,7 +229,7 @@ impl Loader {
     ) -> io::Result<Self> {
         let read = move |folder: &Folder,
                          path: &Path,
-                         _: (&SaidSize, &With),
+                         _: (&SaidSize, &With, &dyn Fn() -> bool),
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
             let read = read(folder, path, sources, still_wanted);
@@ -303,6 +305,7 @@ impl Loader {
             state.next = Some(ask);
         } else {
             state.want = Want::Asked(ask);
+            state.is_stopped = false;
             self.shared.changed.notify_all();
         }
     }
@@ -318,12 +321,16 @@ impl Loader {
         let mut state = self.shared.lock();
         state.want = Want::Nothing;
         state.next = None;
+        state.is_stopped = false;
         state.answer = None;
     }
 
-    /// Only what is being made is still wanted.
-    pub fn follow_no_more(&self) {
-        self.shared.lock().next = None;
+    /// Stops the script of what is wanted, whose answer says so, even when it does not run yet.
+    /// Nothing follows it.
+    pub fn stop(&self) {
+        let mut state = self.shared.lock();
+        state.next = None;
+        state.is_stopped = !matches!(state.want, Want::Nothing);
     }
 
     fn ask_for(&self, folder: &Folder, path: &Path, with: &With, is_again: bool) {
@@ -339,6 +346,7 @@ impl Loader {
         }
         state.want = Want::Asked(ask);
         state.next = None;
+        state.is_stopped = false;
         state.answer = None;
         self.shared.changed.notify_all();
     }
@@ -384,13 +392,14 @@ fn read(
     folder: &Folder,
     path: &Path,
     (limits, scripts, decoded): (&Limits, &Scripts, &Decoded),
-    (size, with): (&SaidSize, &With),
+    (size, with, is_stopped): (&SaidSize, &With, &dyn Fn() -> bool),
     sources: &mut Sources,
     still_wanted: &dyn Fn() -> bool,
 ) -> Option<Result<Ready, Unread>> {
     let how = How {
         who: Who::Looked,
         with,
+        is_stopped,
     };
     let read = scripts.read(folder, path, limits, how, sources, still_wanted)?;
     let Given {
@@ -482,6 +491,10 @@ impl Shared {
                 // What was just asked for may be this one again.
                 is_wanted(&state) || matches!(state.want, Want::Asked(_) | Want::Looking)
             };
+            let is_stopped = || {
+                let state = self.lock();
+                is_wanted(&state) && state.is_stopped
+            };
             loop {
                 let mut sources = Sources::default();
                 let (model, began) = (Stamp::of(&key.file), SystemTime::now());
@@ -489,7 +502,7 @@ impl Shared {
                     (self.read)(
                         &ask.folder,
                         &ask.path,
-                        (&key.size, &key.with),
+                        (&key.size, &key.with, &is_stopped),
                         &mut sources,
                         &still_wanted,
                     )
@@ -560,6 +573,7 @@ impl State {
     fn answer(&mut self, answer: Option<Result<Loaded, Unread>>) {
         self.answer = answer;
         self.want = self.next.take().map_or(Want::Nothing, Want::Asked);
+        self.is_stopped = false;
     }
 
     fn next_asked(&mut self) -> Option<Ask> {

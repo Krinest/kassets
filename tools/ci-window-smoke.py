@@ -14,15 +14,16 @@ as it was opened. Points at a texture of the folder, leaves it, then chooses it 
 pattern, in both themes. Puts layers over a part, names them, says where they are, carries one under
 the other and hides it, in both themes. Kills the window while something is tried on a model, finds
 it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
-one, points at a variant in the list, and takes one back, in both themes. Lets the scripts of a
-folder run, looks at the model of one, saves it wrong then right, stops one that has no end, and
-reads why another gives no model, in both themes. Reads a script that may not run, then looks at it
-beside its model, at one that it uses, at a line that is wrong, and in a narrow window, in both
-themes. Types in a script, kills the window and finds the text again, closes its tab, lets another
-tool write the file, keeps the text and saves it, in both themes. Keeps three shapes of a script as
-variants, sees them in their list, and closes its tab on a fourth, in both themes. Exports a script,
-keeps what is tried for it, takes that back, and looks at forty exports of one script, in both
-themes.
+one, points at a variant in the list, and takes one back, in both themes. Clicks on what shows a
+hidden part while the picture without it is drawn. Lets the scripts of a folder run, looks at the
+model of one, saves it wrong then right, stops one that has no end, and reads why another gives no
+model, in both themes. Reads a script that may not run, then looks at it beside its model, at one
+that it uses, at a line that is wrong, and in a narrow window, in both themes. Types in a script,
+kills the window and finds the text again, closes its tab, lets another tool write the file, keeps
+the text and saves it, in both themes. Keeps three shapes of a script as variants, sees them in
+their list, and closes its tab on a fourth, in both themes. Exports a script, keeps what is tried
+for it, takes that back, and looks at forty exports of one script, in both themes. Types what is
+wrong in a script, reads why, and goes to the line of another one, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -37,6 +38,7 @@ import base64
 import json
 import os
 import pathlib
+import re
 import shutil
 import socket
 import struct
@@ -76,6 +78,9 @@ accent = "#1c1c1c"
 """
 TICKS = os.sysconf("SC_CLK_TCK")
 SCENES = []
+# What WAYLAND_DEBUG writes, and in it what is about the mouse and the keyboard.
+WIRE = re.compile(r"\[ *\d+\.\d+\]")
+SEAT = re.compile(r"wl_(seat|pointer|keyboard)\b")
 
 
 def scene(function):
@@ -232,7 +237,8 @@ def turn(binary, folder, run, environment, sway, chosen):
         # Out of the way: a row under it would be lit.
         mouse.move(WIDTH - 1, HEIGHT - 1)
         start = time.monotonic()
-        play(binary, folder, home, environment | own | {"HOME": home}, mouse)
+        own |= {"HOME": home, "SCENE": play.__name__}
+        play(binary, folder, home, environment | own, mouse)
         times.append((time.monotonic() - start, play.__name__))
     for seconds, name in sorted(times, reverse=True):
         print(f"{seconds:6.1f} s  {name}")
@@ -426,6 +432,42 @@ def variants_dark(binary, folder, home, environment, mouse):
 
 
 @scene
+def a_click_during_a_new_picture_is_not_lost(binary, folder, home, environment, mouse):
+    """Hides a part, then clicks to show it while the picture without it is still drawn."""
+    eye = WIDTH - 24, 435
+    with Kassets(binary, folder, environment, models_with_parts(home)) as window:
+
+        def is_hidden():
+            """Whether what counts the hidden parts is there, darker than the studio."""
+            wide, pixels = window.shot("click-now")
+            row = wide * (HEIGHT - BAR - 30)
+            return sum(pixels[3 * (row + x)] < 90 for x in range(20, 90)) > 30
+
+        def hide_by_key():
+            # Its keyboard leaves at once.
+            subprocess.check_call(["wtype", "-s", "300", "-k", "h"], env=environment)
+
+        window.model("click-closed")
+        window.key("Return")
+        window.shot("click-tab")
+        click(mouse, WIDTH // 2, 420)
+        window.shot("click-chosen")
+        window.key("h")
+        if not is_hidden():
+            fail("the key does not hide the part")
+        window.key("h")
+        for hide in (hide_by_key, lambda: click(mouse, *eye)):
+            for later in (0, 0.2, 0.4, 0.6):
+                mouse.move(WIDTH // 2, 120)
+                hide()
+                time.sleep(later)
+                click(mouse, *eye)
+                if is_hidden():
+                    fail(f"a click is lost, {later} s after what changed the picture")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+@scene
 def textures_dark(binary, folder, home, environment, mouse):
     textures(binary, folder, home, environment, mouse)
 
@@ -494,6 +536,17 @@ def typing_dark(binary, folder, home, environment, mouse):
 def typing_light(binary, folder, home, environment, mouse):
     with light(home):
         typing(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def wrong_dark(binary, folder, home, environment, mouse):
+    wrong(binary, folder, home, environment, mouse)
+
+
+@scene
+def wrong_light(binary, folder, home, environment, mouse):
+    with light(home):
+        wrong(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1522,7 +1575,8 @@ def crate(path):
 
 
 def settings(binary, folder, home, environment, mouse, theme=""):
-    """Drags a setting of the chair, takes its armrests away, then opens a choice of another script."""
+    """Drags a setting of the chair, takes its armrests away, chooses a part in a high window and a low one,
+    then opens a choice of another script."""
     opened = pathlib.Path(home, "settings")
     shutil.copytree(ASSETS / "demo/textures", opened / "textures")
     for name in ["chair.luau", "caster.luau"]:
@@ -1579,11 +1633,22 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH - 1, HEIGHT - 1)
         time.sleep(3)
         window.shot(f"settings-grey{theme}")
-        # A part folds them. Each key waits for what the one before it changed.
+        # They stay beside a part. Each key waits for what the one before it changed.
         for key in ["Escape", "Down", "Down"]:
             window.key(key)
-            window.shot(f"settings-folded{theme}")
+            window.shot(f"settings-beside{theme}")
         window.is_idle()
+        # Where the panel is low they fold, and a hand has them back.
+        screen(environment, WIDTH, 620, 1)
+        window.shot(f"settings-low{theme}")
+        window.is_idle()
+        # The false mouse counts in shares of the screen.
+        click(mouse, line, (top - 18) * HEIGHT // 620)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"settings-low-open{theme}")
+        window.is_idle()
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"settings-beside-again{theme}")
 
         # Back in the library, the script with many settings.
         window.key("Prior", "ctrl")
@@ -1773,9 +1838,10 @@ def exports(binary, folder, home, environment, mouse, theme=""):
     metal = HEIGHT - BAR - FOOT - 27
 
     with Kassets(binary, folder, environment, opened) as window:
-        # The row of the script, once the list is whole: a key is lost while the window is busy.
+        # The row of the script, once the list is whole: a key is lost while the window is busy. The
+        # exports are not in it.
         window.shot(f"export-opened{theme}")
-        click(mouse, CATEGORIES + 150, 352)
+        click(mouse, CATEGORIES + 150, 182)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.model(f"export-none{theme}")
         window.is_idle()
@@ -1815,7 +1881,7 @@ def exports(binary, folder, home, environment, mouse, theme=""):
         window.glance(f"export-undone{theme}")
         window.key("w", "ctrl")
         window.shot(f"export-closed{theme}")
-        click(mouse, CATEGORIES + 150, 352)
+        click(mouse, CATEGORIES + 150, 182)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.key("End")
         time.sleep(2)
@@ -2008,6 +2074,79 @@ def typing(binary, folder, home, environment, mouse, theme=""):
         # The message goes away by itself.
         time.sleep(10)
         window.is_idle()
+
+
+def wrong(binary, folder, home, environment, mouse, theme=""):
+    """What is said of a script that is wrong, beside its text and over its model."""
+    opened = pathlib.Path(home, "wrong")
+    opened.mkdir()
+    stool, leg = opened / "stool.luau", opened / "leg.luau"
+    stool.write_text(STOOL)
+    leg.write_text(LEG)
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    beside = WIDTH - SCRIPT
+    # The message, over the foot of the panel.
+    message = HEIGHT - BAR - FOOT - 18
+
+    def away():
+        mouse.move(beside // 2, HEIGHT - 1)
+
+    def last(letter):
+        """Another last letter on the line of the caret."""
+        keys = ["-k", "End", "-s", "100", "-k", "BackSpace", "-s", "100", letter, "-s", "500"]
+        subprocess.check_call(["wtype", "-s", "500", *keys], env=environment)
+        time.sleep(2)
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.key("Down")
+        window.key("e", "ctrl")
+        for y in range(420, 600, 12):
+            click(mouse, beside // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run beside the text")
+        away()
+        until("the stool", 60, window.drawn)
+        window.key("e", "ctrl")
+        window.key("e", "ctrl")
+        right = window.shot(f"wrong-before{theme}")
+
+        last("x")
+        typed = window.shot(f"wrong-typed{theme}")
+        changed = difference(right, typed, beside)
+        print(f"a text that is wrong: {changed:.1%} of the panel changed")
+        if changed < 0.01:
+            fail("what is wrong is not said beside the text")
+        click(mouse, WIDTH - 23, message)
+        away()
+        window.shot(f"wrong-whole{theme}")
+        window.key("e", "ctrl")
+        window.shot(f"wrong-parts{theme}")
+        window.key("e", "ctrl")
+        last("4")
+        window.shot(f"wrong-right{theme}")
+
+        leg.write_text(LEG.replace("ka.box", "ka.bax"))
+        time.sleep(3)
+        other = window.shot(f"wrong-other{theme}")
+        click(mouse, beside + 150, message)
+        away()
+        gone_to = window.shot(f"wrong-line{theme}")
+        changed = difference(other, gone_to, beside)
+        print(f"the line in the other script: {changed:.1%} of the panel changed")
+        if changed < 0.02:
+            fail("the message does not open the script that is wrong")
+        leg.write_text(LEG)
+        time.sleep(3)
+
+        # It is stopped after five seconds: it is looked at before.
+        stool.write_text("while true do end\n" + STOOL)
+        time.sleep(2)
+        window.glance(f"wrong-runs{theme}")
+        time.sleep(6)
+        window.shot(f"wrong-long{theme}")
 
 
 def blue():
@@ -2220,6 +2359,18 @@ def ask(environment, *words):
     return subprocess.check_output(["swaymsg", *words], env=environment, text=True)
 
 
+def stays(environment):
+    """A keyboard that types nothing and stays, once it is on the seat."""
+
+    def count():
+        return ask(environment, "-t", "get_inputs").count('"type": "keyboard"')
+
+    before = count()
+    keyboard = subprocess.Popen(["wtype", "-s", "3600000", "-k", "Shift_L"], env=environment)
+    until("the keyboard", 20, lambda: count() > before)
+    return keyboard
+
+
 def screen(environment, width, height, scale):
     # In one word: swaymsg would take --custom for itself.
     ask(environment, f"output * mode --custom {width}x{height}@60Hz")
@@ -2247,8 +2398,23 @@ class Kassets:
         self.is_killed = False
 
     def __enter__(self):
+        # As on a real machine, the keyboard stays. The one of `wtype` leaves after each key, and when
+        # it is the last of the seat GPUI takes another pointer: what the mouse does until the window has
+        # drawn its next image is then lost. It is a new one for each window: when the last keyboard used
+        # is gone, sway tells a new window which keys are held but not the layout, and GPUI panics.
+        self.keyboard = stays(self.environment)
+        try:
+            return self.start()
+        except BaseException:
+            self.keyboard.kill()
+            raise
+
+    def start(self):
         start = time.monotonic()
         environment = self.environment | {"KASSETS_TIMES": "1"}
+        # Every message to and from the compositor, for who looks for what is lost on the way.
+        if "WAYLAND_DEBUG" in os.environ:
+            environment["WAYLAND_DEBUG"] = os.environ["WAYLAND_DEBUG"]
         self.log = pathlib.Path(self.environment["HOME"], "window.log")
         with open(self.log, "w") as errors:
             self.process = subprocess.Popen(self.command, env=environment, stderr=errors)
@@ -2269,9 +2435,16 @@ class Kassets:
                 if code != 0:
                     fail(f"closing the window gives the code {code}")
                 print("closed")
+            elif self.process.poll() is None:
+                self.glance(f"failed-{self.environment['SCENE']}")
         finally:
             self.process.kill()
-            print("\n".join(self.said()))
+            self.keyboard.kill()
+            said = self.said()
+            print("\n".join(line for line in said if not WIRE.match(line)))
+            if kind is not None:
+                heard = [line for line in said if WIRE.match(line) and SEAT.search(line)]
+                print("\n".join(heard[-150:]))
 
     def crash(self):
         """Ends the process at once: nothing of it runs any more, as when it fails."""
@@ -2427,6 +2600,7 @@ GROUPS = {
         same_name_dark,
         script_side_dark,
         typing_dark,
+        wrong_dark,
     ],
     "light": [
         library_light,
@@ -2436,6 +2610,7 @@ GROUPS = {
         parts_light,
         glides_light,
         changes_light,
+        a_click_during_a_new_picture_is_not_lost,
         history_light,
         settings_light,
         shapes_light,
@@ -2445,6 +2620,7 @@ GROUPS = {
         long_folders_light,
         script_side_light,
         typing_light,
+        wrong_light,
     ],
 }
 

@@ -31,9 +31,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_design_system::Identity;
 use gpui_design_system::omarchy::Omarchy;
+use gpui_kit::base::Theme;
 use gpui_kit::{
     App, AppContext, AsyncApp, GraphicalEnvironment, TitlebarOptions, WindowOptions,
     WindowingRequest,
@@ -154,6 +156,7 @@ async fn open(
     let window = cx.update(|cx| {
         let identity = Identity::new("Kassets").desktop(Omarchy::from_system());
         gpui_design_system::init(identity, cx);
+        rest_the_caret(cx);
         gpui_kit::open_window(options(kept, cx), cx, move |window, cx| {
             let view = cx.new(|cx| {
                 let mut view = ModelView::new(Box::new(shared::current), window, cx);
@@ -212,6 +215,13 @@ fn pictures(of: Of, wake: impl Fn() + Send + Sync + 'static) -> Option<Pictures>
             None
         }
     }
+}
+
+/// The caret stops blinking, still seen, a while after what is typed: a window that is left with the
+/// keyboard in a text draws nothing more.
+fn rest_the_caret(cx: &mut App) {
+    let blink = &mut Theme::global_mut(cx).cursor_blink;
+    *blink = blink.with_idle_timeout(Duration::from_secs(5));
 }
 
 fn options(size: WindowState, cx: &App) -> WindowOptions {

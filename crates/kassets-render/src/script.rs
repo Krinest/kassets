@@ -44,7 +44,7 @@ struct Inner {
 struct Turns {
     running: Option<(Who, Stop)>,
     /// Those of the models that are looked at, which wait or run.
-    looked_at: Vec<(u64, Stop)>,
+    looked_at: Vec<u64>,
     /// How many of these there were.
     begun: u64,
 }
@@ -171,6 +171,8 @@ pub struct Scripted {
 pub(crate) struct How<'a> {
     pub who: Who,
     pub with: &'a With,
+    /// Whether the user stopped it. It may be so before it runs.
+    pub is_stopped: &'a dyn Fn() -> bool,
 }
 
 /// A model that was read.
@@ -211,7 +213,7 @@ impl Drop for Turn<'_> {
         }
         turns
             .looked_at
-            .retain(|(number, _)| Some(*number) != self.number);
+            .retain(|number| Some(*number) != self.number);
         drop(turns);
         self.inner.changed.notify_all();
     }
@@ -235,11 +237,10 @@ impl Scripts {
         trusted.map(drop).map_err(|error| error.to_string())
     }
 
-    /// Stops what runs for the models that are looked at. Their answer says so.
-    pub fn stop(&self) {
-        for (_, stop) in &self.0.lock().looked_at {
-            stop.stop();
-        }
+    /// Whether the scripts of the project of a folder may run. It asks the disk.
+    pub fn may_run(&self, folder: &Folder) -> bool {
+        let answer = self.0.trust.as_ref().map(|trust| trust.ask(folder));
+        matches!(answer, Some(Answer::Trusted(_)))
     }
 
     /// Reads a model, from a file or from a script, in the size it says. None when `go_on` said no
@@ -271,7 +272,7 @@ impl Scripts {
             detail: how.with.detail,
             ..Asked::default()
         };
-        let (made, files) = self.run(&script, how.who, &asked, go_on)?;
+        let (made, files) = self.run(&script, how.who, &asked, (how.is_stopped, go_on))?;
         *sources = sources_of(files, script.path());
         let given = made.map(|made| Given {
             reading: made.reading,
@@ -319,7 +320,8 @@ impl Scripts {
                 Ok(script) => script,
                 Err(error) => return Some(Err(error)),
             };
-            let Some((made, files)) = self.run(&script, Who::Small, asked, go_on) else {
+            let Some((made, files)) = self.run(&script, Who::Small, asked, (&|| false, go_on))
+            else {
                 continue;
             };
             let to_write = made.map(|made| ToWrite {
@@ -356,10 +358,13 @@ impl Scripts {
         script: &Runnable,
         who: Who,
         asked: &Asked,
-        go_on: &dyn Fn() -> bool,
+        (is_stopped, go_on): (&dyn Fn() -> bool, &dyn Fn() -> bool),
     ) -> Option<(Result<Made, ScriptError>, Files)> {
         let stop = Stop::default();
         let turn = self.0.turn(who, &stop, go_on)?;
+        if is_stopped() {
+            stop.stop();
+        }
         let limits = &self.0.limits;
         thread::scope(|scope| {
             let (sender, answer) = mpsc::channel();
@@ -395,6 +400,9 @@ impl Scripts {
                         return (is_wanted && !has_to_wait).then_some((made, files));
                     }
                     Err(RecvTimeoutError::Timeout) => {
+                        if is_stopped() {
+                            stop.stop();
+                        }
                         if is_wanted && !go_on() {
                             is_wanted = false;
                             stop.stop();
@@ -425,7 +433,7 @@ impl Inner {
             let mut turns = self.lock();
             turns.begun += 1;
             turn.number = Some(turns.begun);
-            let mine = (turns.begun, stop.clone());
+            let mine = turns.begun;
             turns.looked_at.push(mine);
             if let Some((Who::Small, small)) = &turns.running {
                 small.stop();

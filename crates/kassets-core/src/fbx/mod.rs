@@ -1,4 +1,5 @@
 //! Reads FBX, binary or text, recent or old, through the C library `ufbx`.
+//! [`write`](write()) makes one.
 //!
 //! The library is given bytes and opens no file. It calls nothing of Kassets back, so that no panic
 //! can cross it, and what it gives is checked again here: an index that leads nowhere is an error
@@ -18,6 +19,7 @@
 mod geometry;
 mod material;
 mod text;
+mod write;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -31,8 +33,10 @@ use ufbx::{
     SpaceConversion, WarningType,
 };
 
+pub use self::write::write;
 use crate::Limits;
 use crate::folder::Folder;
+use crate::glb::disk::GENERATOR;
 use crate::memory::Memory;
 use crate::model::{DEEPEST, Mesh, Model, Part, RawPart, too_deep, tree};
 use crate::report::{FindingKind, Findings, Problem, ReadErrorKind, quoted};
@@ -299,7 +303,8 @@ impl Reader<'_> {
             let what = "the meshes of the file are on no object: they are not shown";
             self.findings.add(FindingKind::Damaged, "Geometry", what);
         }
-        let parts = tree(raw, false).map_err(|part| {
+        // What shows nothing in a file of Kassets was a part when it was written.
+        let parts = tree(raw, is_ours(scene)).map_err(|part| {
             let what = "its place is not a number, or is far too large";
             Problem::damaged(place("Model", &origin[part].element), what)
         })?;
@@ -428,17 +433,19 @@ fn local(node: &Node, space: &DMat4, back: &DMat4) -> DMat4 {
 /// every object and every mesh takes it away, and moves nothing. What it has to be depends on the
 /// tool: most model in the axes and the unit the file declares; Blender models in metres with Z up
 /// whatever it declares, and turns and sizes the objects at the root. So the file is asked: the
-/// change is the one that leaves the least on those objects.
+/// change is the one that leaves the least on those objects. A file of Kassets is as it declares, and
+/// is not asked: a part that is turned or large was made so.
 fn space(scene: &Scene) -> DMat4 {
     let declared = scene.metadata.root_rotation;
     let declared = DQuat::from_xyzw(declared.x, declared.y, declared.z, declared.w);
     let unit = scene.metadata.root_scale;
     let up = declared.inverse() * DVec3::Y;
 
+    let is_ours = is_ours(scene);
     let shown = objects_that_lead_to_a_mesh(scene);
     let (mut upright, mut sized) = (0_i64, 0_i64);
     for node in &scene.root_node.children {
-        if !shown.contains(&node.element.typed_id) {
+        if is_ours || !shown.contains(&node.element.typed_id) {
             continue;
         }
         let world = matrix(&node.node_to_world);
@@ -456,6 +463,10 @@ fn space(scene: &Scene) -> DMat4 {
     };
     let scale = if sized > 0 || unit <= 0.0 { 1.0 } else { unit };
     DMat4::from_scale_rotation_translation(DVec3::splat(scale), turn, DVec3::ZERO)
+}
+
+fn is_ours(scene: &Scene) -> bool {
+    scene.metadata.creator == GENERATOR
 }
 
 fn votes(yes: bool) -> i64 {

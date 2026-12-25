@@ -538,6 +538,7 @@ impl ModelView {
                 false => {
                     self.shut_textures(cx);
                     self.stacking.leave();
+                    self.deciding.let_go();
                     self.keeping = Keeping::default();
                 }
             }
@@ -789,7 +790,9 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Overlay {
-        if Folded::of(bounds.size.width.into()) != self.folded() {
+        // What the panel holds was laid out by the height the picture had.
+        let is_as_high = bounds.size.height == self.hand.picture.size.height;
+        if !is_as_high || Folded::of(bounds.size.width.into()) != self.folded() {
             window.request_animation_frame();
         }
         self.hand.picture = bounds;
@@ -986,6 +989,7 @@ impl Render for ModelView {
         let covered = covered.min(most.max(0.0));
         let is_read = self.has_panel() && self.is_script_side();
         let can_read = self.scripting.has_script() && !is_read;
+        let is_told = is_read && self.scripting.is_wrong_told();
         let shown = self.shown.as_ref();
         // Of this model: the one that takes its place is not dimmed, not even for a moment.
         let id = shown.map(Model::id);
@@ -1058,7 +1062,9 @@ impl Render for ModelView {
                     .absolute()
                     .inset_0()
                     .right(px(covered))
-                    .children((self.page.as_ref()).map(|page| said::page(page, can_read, cx)))
+                    .children(
+                        (self.page.as_ref()).map(|page| said::page(page, (can_read, is_told), cx)),
+                    )
                     .children(notices.map(|notices| div().opacity(1.0 - late).child(notices)))
                     .children(gone)
                     .children(hidden)

@@ -155,7 +155,8 @@ later `version` is not read, and not touched.
   lost by the next tool that writes the file, and a file that is given away would tell the paths of a
   project.
 - An export is under its script, not in `All`: the same chair would be there three times. Its file without
-  its record is a file as another.
+  its record is a file as another. So is one that was changed since, one that several records say is theirs,
+  and one whose script is not in the opened folder or may not run: nothing else would show it.
 - By default it is beside the script: `chair.glb`, `chair-meeting-room-light.glb`. Its name does not say the settings
   of `--set`: an export with others is not written over without `--to`.
 - **Only the export of the same script and variant is written over**, and only while its file is the one that was
@@ -551,8 +552,7 @@ with what is still to come:
 - **Script**: the panel widens to 42 % of the window, 600 px at most, and the model stays beside. One tab for
   each script it uses.
 - **What is typed is run at once.** On an error, the last good model stays, with a line over it that says so;
-  the message is at the foot of the text, and leads to its line. The message is not there yet: it is over the
-  picture.
+  the message is at the foot of the text, and [leads to its line](window.md#where-it-is-wrong).
 - **A part leads to its lines, and a line to the parts it makes.** Kassets notes the calls that led to each
   shape.
 - **Saved by a button** or `Ctrl S`, with its `Undo`. What another editor saves is seen at once. When the
@@ -673,7 +673,8 @@ best, so it does not wait for the rest.
 as the model does, and does not replace a file that Kassets did not write. `kassets_core::export::as_seen` puts
 the changes of a variant or a trial on the model before: see [below](#a-model-with-its-changes). So is
 [the command](cli.md#export), and [the button of the window](window.md#exporting-a-script), with the pictures
-inside the file. What is missing is FBX.
+inside the file. Of FBX, [one part that is not moved](#what-an-fbx-asks) is written, and the command does not offer
+it yet.
 
 | | GLB | FBX |
 |---|---|---|
@@ -731,7 +732,10 @@ wrote](https://code.blender.org/2013/08/fbx-binary-file-format-specification/), 
   properties, the records inside, and 13 empty bytes after those. In 7400 the numbers are of 32 bits; from
   7500 they are of 64, and the empty record is 25. We write 7400.
 - **Lists are compressed or not** (zlib). Not, at first: one thing less to be wrong.
-- **An end** whose meaning is not known. What other tools write is written.
+- **An end** whose meaning is not known. What other tools write is written: 16 bytes that are always the same,
+  4 zeros, then as many as it takes to be at a multiple of 16 (16 when it is there already), the version, 120
+  zeros, and 16 more bytes. The bytes are those of `assets/demo/chair.fbx`; the zeros were counted in sixteen
+  files that Blender wrote, one for each place the end can start at. `FileId` and `CreationTime` go with it.
 - **What must be there**: `FBXHeaderExtension`, `GlobalSettings`, `Definitions` with the count of each kind,
   `Objects`, `Connections`.
 - **`Objects`**: a `Model` for each part, a `Geometry` for each shape (corners, polygons whose last index is
@@ -742,6 +746,22 @@ wrote](https://code.blender.org/2013/08/fbx-binary-file-format-specification/), 
 - **A material is a Phong.** Colour and normals have their place. The demo chair puts its roughness on
   `ShininessExponent`, as its exporter does; metal has none. Engines read it each in their own way, if at
   all.
+
+**The tree of the parts and their shapes are there**: `kassets_core::fbx::write` takes a whole model. The
+corners at the same place are one, the normals and the places on the picture are written, the materials are not,
+which it says. The numbers of the objects are counted and the date is always the same: a model gives the same
+bytes each time.
+
+- **A place is a move, a turn and a size** (`Lcl Translation` in centimetres, `Lcl Rotation` in degrees around
+  X, then Y, then Z, `Lcl Scaling`). A mirror is a negative size. A part that is sheared by more than a tenth of a
+  millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
+- **A mesh that several parts use is written once.** Its surfaces are one after the other, in their order.
+- **A part without a mesh is a `Null`.** Kassets reads it again as a point from a file of its own only.
+- **Two parts of the same name keep it**, and are read back in their order: `leg`, then `leg#2`. A tool that
+  finds a part by its name alone finds one of the two.
+- **A file of Kassets is read as it declares**: in that of another tool, the axes and the unit are guessed from
+  the parts at the root.
+- **1,000 parts inside each other at most**, as when it is read.
 
 In order: one box; the tree; the materials; the pictures. Each step is read back by Kassets, then once by
 hand in an engine. [`fbxcel`](https://docs.rs/fbxcel) 0.9 says it writes the records; it is of 2022 and was

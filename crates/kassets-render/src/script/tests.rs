@@ -165,6 +165,7 @@ fn nothing_runs_without_a_list_of_the_trusted_projects() {
     let how = How {
         who: Who::Looked,
         with: &With::default(),
+        is_stopped: &|| false,
     };
     let (path, mut sources) = (bench.path("a.luau"), Sources::default());
     let read = Scripts::default().read(
@@ -257,7 +258,7 @@ fn another_model_asked_for_stops_the_script() {
 fn a_script_stopped_by_hand_stays_so() {
     let bench = Bench::trusted(&[("a.luau", ENDLESS)]);
     bench.begin("a.luau");
-    bench.scripts.stop();
+    bench.loader.stop();
     let error = script_error(bench.answer());
     assert_eq!(error.kind, ScriptErrorKind::Stopped);
     // Something else changed on the disk: it is not run again for that.
@@ -267,7 +268,22 @@ fn a_script_stopped_by_hand_stays_so() {
     assert!(start.elapsed() < least, "{:?}", start.elapsed());
     // The user asks for it: it is.
     bench.begin("a.luau");
-    bench.scripts.stop();
+    bench.loader.stop();
+}
+
+#[test]
+fn a_script_stopped_before_it_runs_stays_so() {
+    let bench = Bench::trusted(&[("a.luau", ENDLESS), ("b.luau", &a_box("2"))]);
+    let start = Instant::now();
+    let with = With::default();
+    (bench.loader).ask(&bench.folder, &bench.path("a.luau"), &with);
+    bench.loader.stop();
+    let error = script_error(bench.answer());
+    assert_eq!(error.kind, ScriptErrorKind::Stopped);
+    let least = kassets_script::Limits::default().time;
+    assert!(start.elapsed() < least, "{:?}", start.elapsed());
+    // Only that one was stopped.
+    assert_eq!(width(bench.ask("b.luau")), 2.0);
 }
 
 #[test]
@@ -288,6 +304,7 @@ fn a_small_picture_lets_the_model_that_is_looked_at_go_first() {
         let small = How {
             who: Who::Small,
             with: &With::default(),
+            is_stopped: &|| false,
         };
         let read = scripts.read(&folder, &path, &limits, small, &mut sources, &go_on);
         read.is_none()
