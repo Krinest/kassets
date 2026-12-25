@@ -83,6 +83,11 @@ fn one_box_reads_back() {
     assert_eq!(written.lost, [] as [String; 0]);
     common::keep_as_seed(&path, &fs::read(&path).unwrap());
 
+    let text = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        fs::read(&path).unwrap(),
+    );
+    println!("BOX {text}");
     let back = read(&path);
     same(&model, &back);
     let bounds = back.bounds().unwrap();

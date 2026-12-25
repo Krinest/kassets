@@ -196,11 +196,36 @@ pub(super) fn file(records: &[Record]) -> Result<Vec<u8>, WriteError> {
 }
 
 /// Every length and every count in it is smaller than the file: when its end fits, all do.
-fn file_up_to(_: &[Record], _: u64) -> Result<Vec<u8>, WriteError> {
-    Ok(Vec::new())
+fn file_up_to(records: &[Record], most: u64) -> Result<Vec<u8>, WriteError> {
+    let mut size = (MAGIC.len() + 4 + HEAD) as u64;
+    for record in records {
+        size += record.size()?;
+    }
+    if size > most {
+        return Err(model("the model is over 4 GiB, which an FBX cannot hold"));
+    }
+    let mut out = Vec::with_capacity(size as usize + 200);
+    out.extend(MAGIC);
+    out.extend(VERSION.to_le_bytes());
+    for record in records {
+        record.write(&mut out);
+    }
+    out.extend([0; HEAD]);
+    end(&mut out);
+    Ok(out)
 }
 
-fn end(_: &mut Vec<u8>) {}
+/// Its zeros were counted in sixteen files, one for each place the foot can end at: 4 of them, then
+/// as many as it takes to be at a multiple of 16, 16 when it is there already.
+fn end(out: &mut Vec<u8>) {
+    out.extend(FOOT);
+    out.extend([0; 4]);
+    let next = (out.len() / 16 + 1) * 16;
+    out.resize(next, 0);
+    out.extend(VERSION.to_le_bytes());
+    out.extend([0; 120]);
+    out.extend(LAST);
+}
 
 #[cfg(test)]
 mod tests {
