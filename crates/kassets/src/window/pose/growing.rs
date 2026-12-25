@@ -111,6 +111,22 @@ impl Pose {
         self.jump();
     }
 
+    /// The same model is looked at as it was before, whatever size it is on its way to: the camera and
+    /// what is beside it go back while it does.
+    pub fn come_back(&mut self, before: &Self, at: Moment) {
+        let mut back = before.clone();
+        back.shape(self.aspect);
+        back.share_room(self);
+        back.bounds = self.bounds;
+        back.come_from(self, at);
+        let growing = self.growing.take();
+        back.growing = growing.map(|growing| Growing {
+            camera: None,
+            ..growing
+        });
+        *self = back;
+    }
+
     /// Once the model has its size, the camera comes to its place. To call at each image.
     pub fn end_growth(&mut self, at: Moment) {
         let growing = self.growing.as_ref();

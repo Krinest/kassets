@@ -54,15 +54,21 @@ pub fn factor_between(said: f64, real: f64) -> Option<f64> {
 /// may be.
 pub fn factor_of_side(said: [f64; 3], side: usize, real: f64) -> Option<f64> {
     let exact = factor(real / said[side]).ok()?;
-    let sides = said.map(|side| (side * exact) as f32);
-    let is_nothing = facts::size(Vec3::from_array(sides)).longest() == 0.0;
-    if is_nothing || sides.iter().any(|side| *side > FARTHEST) {
+    if !makes_sense(said, exact) {
         return None;
     }
     let read = |by: f64| said.map(|side| (side * by * 1e3).round());
     shortened(exact, |short| {
         (short / exact - 1.0).abs() <= LOOSE && read(short) == read(exact)
     })
+}
+
+/// Whether something is left of a model whose file says these three sides, once it is so many times
+/// larger, and no farther than any may be.
+pub fn makes_sense(said: [f64; 3], factor: f64) -> bool {
+    let sides = said.map(|side| (side * factor) as f32);
+    let is_nothing = facts::size(Vec3::from_array(sides)).longest() == 0.0;
+    !is_nothing && sides.iter().all(|side| *side <= FARTHEST)
 }
 
 /// With as few digits as it takes to be right.
@@ -143,8 +149,8 @@ impl Sizes {
         own.or_else(|| self.above(model))
     }
 
-    /// The one of the nearest folder of a model, whatever is said of the model itself.
-    pub(crate) fn above(&self, model: &Path) -> Option<Correction> {
+    /// The one of the nearest folder that a model or a folder is in, whatever is said of itself.
+    pub fn above(&self, model: &Path) -> Option<Correction> {
         let inside = model.strip_prefix(&self.root).ok()?;
         let mut places = inside.ancestors().skip(1).filter_map(place_of_folder);
         places.find_map(|place| {

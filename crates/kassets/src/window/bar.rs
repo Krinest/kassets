@@ -22,7 +22,8 @@ use super::tabs::Id;
 use super::view::ModelView;
 use super::widths::LEAST_VIEW;
 
-/// Of each of its lines. Those of the eye level, of the comparison and of a reference come and go.
+/// Of each of its lines. Those of the eye level, of a size, of the comparison and of a reference come
+/// and go.
 pub const HEIGHT: f32 = 46.0;
 
 gpui_kit::assets::icon_assets!(
@@ -179,6 +180,9 @@ pub struct Extras {
     /// The button that lists the references of the model.
     pub references: AnyElement,
     pub is_referring: bool,
+    /// The row where the size of several models is typed.
+    pub sizing: AnyElement,
+    pub is_sizing: bool,
     /// The line of the picture that is on the model.
     pub reference: AnyElement,
 }
@@ -414,6 +418,7 @@ pub fn bar(
         .bg(colors.rail)
         .border_t_1()
         .border_color(colors.line)
+        .child(presence("size-row-there", extras.is_sizing, extras.sizing))
         .child(presence("guest-row", extras.is_comparing, extras.guest))
         .child(presence(
             "reference-row",
