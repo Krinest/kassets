@@ -28,6 +28,7 @@
 mod camera;
 mod company;
 mod decoded;
+mod draft;
 mod freed;
 mod gpu;
 mod laid;
@@ -57,6 +58,7 @@ mod wearing;
 
 pub use camera::{Camera, FIELD_OF_VIEW, View};
 pub use company::{Company, Cut};
+pub use draft::Draft;
 pub use freed::give_large_back;
 pub use gpu::{Driver, Error, Gpu};
 /// What names a piece of a model: the material of one object. It stays the same whatever the piece is

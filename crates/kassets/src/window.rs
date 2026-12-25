@@ -28,6 +28,7 @@ mod unit_field;
 mod variants;
 mod view;
 mod widths;
+mod zoned;
 
 use std::cell::RefCell;
 use std::env;
