@@ -128,6 +128,11 @@ impl Kept {
         self.is_asked
     }
 
+    /// What the question says.
+    pub fn sentence(&self) -> String {
+        "What is tried on it can stay with it, and be there the next time.".to_owned()
+    }
+
     #[cfg(test)]
     pub fn picture(&self) -> Option<&Arc<RenderImage>> {
         self.leaving.as_ref()?.picture.as_ref()
@@ -677,7 +682,7 @@ impl Library {
         };
         let name = name.unwrap_or_default();
         Question::new("leave", format!("Close {name}?"))
-            .sentence("What is tried on it can stay with it, and be there the next time.")
+            .sentence(self.kept.sentence())
             .open(self.kept.is_asked)
             .pictures(picture)
             .action("Close and leave it", on(Self::leave_it))

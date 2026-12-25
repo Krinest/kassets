@@ -16,6 +16,7 @@ mod line;
 mod script_side;
 mod scripts;
 mod settings;
+mod settings_kept;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
