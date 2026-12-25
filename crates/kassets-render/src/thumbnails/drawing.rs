@@ -132,6 +132,7 @@ impl Maker for Drawing {
         let how = How {
             who: Who::Small,
             with: &with,
+            is_stopped: &|| false,
         };
         let read = (self.scripts).read(folder, path, &self.limits, how, &mut sources, go_on);
         let Some(read) = read else {
