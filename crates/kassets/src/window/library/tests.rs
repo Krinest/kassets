@@ -9,6 +9,7 @@ mod column;
 mod exports;
 mod favourites;
 mod filed;
+mod findings;
 mod folder;
 mod following;
 mod grid;
