@@ -434,6 +434,118 @@ fn nothing_is_said_of_the_demo_and_of_the_scripts_of_the_documents() {
 }
 
 #[test]
+fn an_inspection_takes_the_settings_of_a_script() {
+    let project = project(&[("bench.luau", BENCH)]);
+    let set = ["--set", "width=0.8", "--set", "arms=false"];
+    let inspect = |more: &[&str]| {
+        let args = [&["inspect", "bench.luau"][..], more].concat();
+        let output = run(project.path(), &args);
+        ended(&output, 0);
+        output
+    };
+    let paths = |found: &Value| {
+        let parts = found["parts"].as_array().unwrap().iter();
+        let paths = parts.map(|it| it["path"].as_str().unwrap().to_owned());
+        paths.collect::<Vec<_>>()
+    };
+
+    let written = document(&inspect(&["--json"]));
+    assert_eq!(written["triangles"], 36);
+    assert_eq!(
+        paths(&written),
+        ["bench", "bench/seat", "bench/arm", "bench/base_2"]
+    );
+
+    let found = document(&inspect(&[&set[..], &["--json"]].concat()));
+    assert_eq!(found["size_m"]["width"], 0.8);
+    assert_eq!(found["triangles"], 24);
+    assert_eq!(paths(&found), ["bench", "bench/seat", "bench/base_2"]);
+    let settings = found["settings"].as_array().unwrap().iter();
+    let values: Vec<_> = settings
+        .map(|it| (it["name"].as_str().unwrap(), it["value"].clone()))
+        .collect();
+    // The others are as the script is written.
+    let expected = [
+        ("width", json!(0.8)),
+        ("lean", json!(5.0)),
+        ("share", json!(0.5)),
+        ("boards", json!(4)),
+        ("arms", json!(false)),
+        ("arm_height", json!(0.2)),
+        ("base", json!("2")),
+    ];
+    assert_eq!(values, expected);
+
+    let report = text(&inspect(&set).stdout);
+    let mut lines = report.lines().map(str::trim_start);
+    let width = lines.find(|it| it.starts_with("width")).unwrap();
+    assert!(width.contains(" 0.8 m "), "{report}");
+}
+
+#[test]
+fn an_inspection_in_light_detail_counts_less() {
+    let make = "return ka.part('stool', { ka.turned({ { 0.2, 0 }, { 0.2, s.width } }) })";
+    let project = project(&[("stool.luau", &with_make(make))]);
+    let inspect = |more: &[&str]| {
+        let args = [&["inspect", "stool.luau"][..], more].concat();
+        let output = run(project.path(), &args);
+        ended(&output, 0);
+        output
+    };
+    let light = document(&inspect(&["--detail", "light", "--json"]));
+    let fine = document(&inspect(&["--detail", "fine", "--json"]));
+    let count = |found: &Value| found["triangles"].as_u64().unwrap();
+    assert!(count(&light) < count(&fine), "{light:#}");
+    // Fine is what is made when nothing is said.
+    assert_eq!(document(&inspect(&["--json"])), fine);
+    assert_eq!(
+        (&light["detail"], &fine["detail"]),
+        (&json!("light"), &json!("fine"))
+    );
+    assert_eq!(fine["variant"], Value::Null);
+    let report = text(&inspect(&["--detail", "light"]).stdout);
+    assert!(report.contains("\ndetail     light\n"), "{report}");
+}
+
+#[test]
+fn a_setting_that_a_script_does_not_take_is_refused() {
+    let project = project(&[("bench.luau", BENCH)]);
+    let glb = demo().join("chair.glb");
+    let glb = glb.to_str().unwrap();
+    let cases: [(&str, &[&str], &str); 7] = [
+        (
+            "bench.luau",
+            &["--set", "widht=1"],
+            "bench.luau: there is no setting \"widht\": \"width\"?",
+        ),
+        (
+            "bench.luau",
+            &["--set", "width=3"],
+            "the setting \"width\" is 3: from 0.6 to 2 metres",
+        ),
+        (
+            "bench.luau",
+            &["--set", "width=1", "--set", "width=1.1"],
+            "gives \"width\" twice",
+        ),
+        (
+            "bench.luau",
+            &["--set", "detail=light"],
+            "the detail is no setting",
+        ),
+        ("bench.luau", &["--variant", "Blue"], "no variant `Blue`"),
+        (glb, &["--set", "width=1"], "--set goes with a script"),
+        (glb, &["--detail", "light"], "--detail goes with a script"),
+    ];
+    for (model, more, what) in cases {
+        let said = |verb: &str| refused(project.path(), &[&[verb, model][..], more].concat(), 2);
+        let inspected = said("inspect");
+        assert!(inspected.contains(what), "{what}: {inspected}");
+        assert_eq!(inspected, said("render"));
+    }
+}
+
+#[test]
 fn validate_finds_the_limit_that_breaks_the_script() {
     let breaks = "if s.width > 0.6 then\nerror('too wide')\nend\n\
                   return ka.part('thing', { ka.box(s.width, 1, 1) })";

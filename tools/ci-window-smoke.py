@@ -513,6 +513,17 @@ def scripts_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def files_dark(binary, folder, home, environment, mouse):
+    files(binary, folder, home, environment, mouse)
+
+
+@scene
+def files_light(binary, folder, home, environment, mouse):
+    with light(home):
+        files(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def exports_dark(binary, folder, home, environment, mouse):
     exports(binary, folder, home, environment, mouse)
 
@@ -2173,8 +2184,7 @@ def compared(binary, folder, home, environment, mouse, theme=""):
             subprocess.check_call([*command, "-k", "Return", "-s", "500"], env=environment)
 
         window.model(f"compare-first{theme}")
-        for _ in range(2):
-            window.key("Down")
+        window.key("Down")
         alone = window.model(f"compare-alone{theme}")
         listed = ["wtype", "-s", "500", "-k", "x", "-s", "4000", "-k", "Escape", "-s", "500"]
         keyboard = subprocess.Popen(listed, env=environment)
@@ -2211,7 +2221,7 @@ def compared(binary, folder, home, environment, mouse, theme=""):
 
         # The list is walked: the bookcase stays.
         click(mouse, COLUMN + 40, ways)
-        click(mouse, COLUMN - 150, 182)
+        click(mouse, COLUMN - 150, 136)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.shot(f"compare-walked{theme}")
         screen(environment, 1100, 700, 1)
@@ -2344,6 +2354,61 @@ def references(binary, folder, home, environment, mouse, theme=""):
         until("the change on the disk", 20, lambda: files() != before)
         window.key("z", "ctrl")
         until("the reference as it was", 20, lambda: files() == before)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def files(binary, folder, home, environment, mouse, theme=""):
+    """The files of a project apart from its scripts, then a folder of files that gets a script."""
+    opened, alone = pathlib.Path(home, "workshop"), pathlib.Path(home, "shelves")
+    for place in [opened / "shelves", alone]:
+        place.mkdir(parents=True)
+        bookcase(place / "bookcase.gltf", 5, 8)
+        box(place / "low_box.gltf", 0.9, 0.4, 0.5)
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    for name in ["chair.luau", "caster.luau", "chair.glb"]:
+        shutil.copy(ASSETS / "demo" / name, opened / name)
+    for place in [opened, alone]:
+        subprocess.check_call([binary, "trust", place], env=environment, stdout=subprocess.DEVNULL)
+    # In the column: every model, one category, then the files. The rows of the files have no title.
+    top = TABS + 46
+    every, apart, first = top + 14, top + 28 + 12 + 28 + 12 + 14, top + 23
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"files-models{theme}")
+        window.key("Down")
+        model = window.model(f"files-model{theme}")
+        window.key("x")
+        window.shot(f"files-compare{theme}")
+        window.key("Escape")
+        click(mouse, 80, apart)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"files-apart{theme}")
+        click(mouse, CATEGORIES + 150, first)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        file = window.model(f"files-file{theme}")
+        window.is_idle()
+        if difference(model, file, COLUMN + 1) < 0.05:
+            fail("a file is chosen among the files and is not in the picture")
+        window.key("g")
+        window.shot(f"files-grid{theme}")
+        window.key("g")
+        click(mouse, 80, every)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.find("bookcase")
+        window.glance(f"files-elsewhere{theme}")
+
+    with Kassets(binary, folder, environment, alone) as window:
+        before = window.model(f"files-alone{theme}")
+        script = "return ka.model({ version = 1, make = function()\n\t"
+        script += "return ka.part('stool', { ka.box(0.4, 0.45, 0.4) })\nend })\n"
+        (alone / "stool.luau").write_text(script)
+        time.sleep(5)
+        after = window.shot(f"files-first-script{theme}")
+        changed = difference(before, after, COLUMN + 1)
+        print(f"the first script beside a file: {changed:.2%} of the picture changed")
+        if changed > 0.01:
+            fail("what is looked at does not stay when the first script comes")
+        window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -2497,6 +2562,27 @@ def scripts(binary, folder, home, environment, mouse, theme=""):
         time.sleep(2)
         window.shot(f"script-wrong{theme}")
         window.is_idle()
+
+    # The first model of a folder, which takes its time: what is on its way is said over nothing.
+    opened = pathlib.Path(home, "awaited")
+    opened.mkdir()
+    (opened / "endless.luau").write_text("while true do end\nreturn ka.model({})\n")
+    crate(opened / "stool.luau")
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    with Kassets(binary, folder, environment, opened) as window:
+        # It is stopped after five seconds: it is looked at before.
+        time.sleep(1.5)
+        window.glance(f"script-awaited{theme}")
+        if window.drawn():
+            fail("there is a picture before the first model")
+        window.key("Down")
+        window.model(f"script-first{theme}")
+        # The other one, as a guest.
+        words = ["-k", "x", "-s", "1500", "-k", "End", "-s", "1000", "-k", "Return", "-s", "500"]
+        subprocess.check_call(["wtype", "-s", "500", *words], env=environment)
+        # The list leaves first.
+        time.sleep(1.5)
+        window.glance(f"script-guest-awaited{theme}")
 
 
 def exports(binary, folder, home, environment, mouse, theme=""):
@@ -3629,6 +3715,7 @@ GROUPS = {
         inscribed_dark,
         compared_dark,
         references_dark,
+        files_dark,
         eyes_dark,
         thousands,
         long_folders_dark,
@@ -3657,6 +3744,7 @@ GROUPS = {
         inscribed_light,
         compared_light,
         references_light,
+        files_light,
         eyes_light,
         kept_light,
         variants_light,

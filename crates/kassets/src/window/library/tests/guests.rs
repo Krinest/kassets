@@ -8,7 +8,7 @@ use kassets_core::changes::Changes;
 use super::again::saved;
 use super::keeping::variants;
 use super::kept::SEAT;
-use super::scripts::{a_box, trusted};
+use super::scripts::{ENDLESS, a_box, trusted};
 use super::settings::{STOOL, stool};
 use super::variants::{seats, those_of, tile};
 use super::*;
@@ -137,6 +137,37 @@ fn the_guest_stays_while_the_list_is_walked(cx: &mut TestAppContext) {
     let other = bench.folder("other", &[]);
     bench.open(&other);
     assert_eq!(bench.guest_width(), None);
+}
+
+#[gpui_kit::test]
+fn a_guest_that_is_awaited_is_said(cx: &mut TestAppContext) {
+    let texts = ["1", "2"].map(a_box);
+    let files = [
+        ("a.luau", &*texts[0]),
+        ("b.luau", &*texts[1]),
+        ("c.luau", ENDLESS),
+    ];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    bench.compares("b.luau", "");
+    assert!(bench.sees("guest-ring"));
+    bench.wait_for_guest(2.0);
+    assert!(!bench.sees("guest-ring"));
+
+    // Saved again, it is read again in silence.
+    bench.save(&folder.join("b.luau"), &a_box("3"));
+    bench.settle();
+    assert!(!bench.sees("guest-ring"));
+    bench.wait_for_guest(3.0);
+
+    // One that gives nothing: why is said, and nothing is on its way any more.
+    bench.click("guest-pill");
+    bench.click("guest-list-c.luau##");
+    assert!(bench.sees("guest-ring"));
+    bench.wait("the end", |bench| !bench.toasts().is_empty());
+    bench.settle();
+    assert!(!bench.sees("guest-ring"));
 }
 
 #[gpui_kit::test]

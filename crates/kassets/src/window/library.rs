@@ -52,7 +52,6 @@ use gpui_kit::{
 use kassets_core::Folder;
 use kassets_core::exports::Filed;
 use kassets_core::folder::Models;
-use kassets_core::scripts::is_script;
 use kassets_core::state::FolderState;
 use kassets_core::trials::Listed;
 use kassets_core::unsaved::Listed as Typed;
@@ -224,6 +223,8 @@ enum News {
     Varied(Listing),
     /// The files that are exports, as far as a glance says.
     Filed(Filed),
+    /// Whether the folder has a script that gives a model: its files are apart from the start then.
+    Scripted(bool),
     Found {
         rows: Vec<Row>,
         unread: Vec<PathBuf>,
@@ -538,6 +539,9 @@ impl Library {
                 return;
             }
             back.opened(folder.root());
+            if say.send(News::Scripted(folder.has_script())).await.is_err() {
+                return;
+            }
             for Models { files, unread, cut } in folder.models_and_scripts_as_read() {
                 let rows = files.into_iter().map(|file| Row::of(folder.root(), file));
                 let found = News::Found {
@@ -654,6 +658,7 @@ impl Library {
                 News::Filed(filed) => {
                     self.rows.set_exports(filed);
                 }
+                News::Scripted(are_there) => self.rows.expect_scripts(are_there),
                 News::Refused(error) => {
                     // It is the last news: what follows them stops by itself.
                     self.page = Page::Refused(open.path.clone(), error);
@@ -698,6 +703,7 @@ impl Library {
         }
         let is_used = self.is_used || self.list.scrolled() > 0.0;
         self.rows.add(found);
+        self.follow_files(cx);
         if !is_used {
             self.list.back_to_the_top();
         }
@@ -712,6 +718,7 @@ impl Library {
         };
         open.is_whole = true;
         self.rows.end();
+        self.follow_files(cx);
         self.following.look_at_exports();
         if let Some(pictures) = &mut self.pictures {
             let paths = self.rows.every().into_iter().map(|(_, path)| path);
@@ -771,8 +778,7 @@ impl Library {
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
         }
-        let is_script = is_script(&path);
-        (self.view).update(cx, |view, cx| view.expect(name, is_script, cx));
+        (self.view).update(cx, |view, cx| view.expect(name, cx));
         self.tell_run(&path, cx);
         self.again.choose();
         self.ask_trial(cx);
@@ -1082,7 +1088,11 @@ impl Library {
             .child(self.start_button())
             .children(self.turn_button(cx));
         let nothing = self.nothing_found(cx);
-        let list = if self.rows.total() == 0 {
+        // The files are not shown as models while the first script is on its way.
+        let is_awaited = matches!(&self.page, Page::Open(open) if !open.is_whole)
+            && self.rows.len() == 0
+            && self.rows.query().is_none();
+        let list = if self.rows.total() == 0 || is_awaited {
             let line = |id: &'static str, index: usize, width, height| {
                 Skeleton::new((id, index)).w(px(width)).h(px(height))
             };

@@ -2,6 +2,7 @@
 
 use gpui_kit::Bounds;
 
+use super::column::model;
 use super::scripts::{a_box, scripts, trusted};
 use super::*;
 
@@ -256,7 +257,8 @@ fn a_file_without_a_script_has_no_switch(cx: &mut TestAppContext) {
     assert!(bench.is_on_script());
 
     bench.click_tab("tabs-library");
-    bench.press("down");
+    bench.click("column-files");
+    bench.click(&model(&folder.join(file)));
     bench.wait("the file", |bench| {
         bench.shown().as_deref() == Some("chair_simple")
     });

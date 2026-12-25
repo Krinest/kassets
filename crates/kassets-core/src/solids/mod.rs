@@ -31,6 +31,10 @@ const SMALLEST: f64 = 1e-5;
 /// Points of a shape that follow each other and are nearer than this are one. It is over what
 /// [`Solid::surface`] rounds to, so that two points never become one there.
 const NEAR: f64 = 2e-6;
+/// The least share of a pattern that is stretched to go once round a shape. Under it, the picture would
+/// be wider than it should by more than a third, and by any number of times round a thin bar: a seam is
+/// the lesser harm.
+const THIN: f64 = 0.75;
 
 /// How fine the round shapes are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,7 +191,9 @@ impl Solid {
     /// pattern is 12.8 cm divides by 0.128.
     ///
     /// With `pattern`, the length of the pattern along U, the picture is stretched a little where it
-    /// goes round the shape, so that it holds a whole number of times and meets itself.
+    /// goes round the shape, so that it holds a whole number of times and meets itself. Round one that
+    /// is too thin for it, it keeps its metres and has a seam. What goes round is one length for all
+    /// the rings laid together, so all of them do the same.
     pub fn surface(&self, pattern: Option<f64>, budget: &mut Budget) -> Result<Surface, Refusal> {
         if let Some(pattern) = pattern {
             size(format_args!("the pattern"), pattern)?;
@@ -213,9 +219,10 @@ impl Solid {
                 .push(rounded(self.place.direction(vertex.normal)));
             let mut u = vertex.uv.x;
             if let Some(pattern) = pattern
-                && vertex.around > 0.0
+                && vertex.around >= THIN * pattern
             {
-                let times = (vertex.around / pattern).round().max(1.0);
+                // Once at least: `THIN` is over a half.
+                let times = (vertex.around / pattern).round();
                 u *= times * pattern / vertex.around;
             }
             let u = if mirrored { -u } else { u };

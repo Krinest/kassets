@@ -388,6 +388,7 @@ impl Library {
         }
         let mut paths: Vec<_> = came.iter().map(|row| row.place.path.clone()).collect();
         let is_more = self.rows.add(came);
+        self.follow_files(cx);
         paths.retain(|path| !self.rows.is_export(path));
         if let Some(pictures) = &self.pictures {
             pictures.also(&paths);
@@ -493,8 +494,8 @@ impl Library {
             self.list.leave_chosen();
             self.show_chosen(cx);
         }
+        self.follow_files(cx);
         self.say_count(cx);
-        self.leave_no_favourite(cx);
         self.models_changed();
     }
 

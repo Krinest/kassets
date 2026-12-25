@@ -77,8 +77,11 @@ kassets/variants/meeting-room-4k2p.toml   as today
 kassets/exports/chair-9d1c.toml           what chair.glb was made from
 ```
 
-**A script is anywhere in the project**, beside the other models. Its folder gives its category, as for a
-file. Its name is the one of the file.
+**A script is anywhere in the project.** Its folder gives its category. Its name is the one of the file.
+
+**The model is the script.** A file is what a script exported, or something that lies there: in a project that
+has a script, those that none made are apart, in [`Files`](window.md#the-files). Without a script, the files are the
+models.
 
 - **It is a model when its text calls `ka.model`**, outside of comments and strings. Other `.luau` files
   are helpers: they are used by scripts, and are not listed. The text is read, in the background, 1 MiB at
@@ -293,8 +296,11 @@ strong bend can push a wide flat end through the skin, and the volume may then s
 
 **How the picture lies.** Where the skin goes along, the picture goes round it, up along the rings. Where it
 closes in by more than 50 degrees, and on the ends, it is laid flat, its right as near as it can be to +X. It
-is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its material is stretched a
-little so that it holds a whole number of times: no seam is seen there.
+is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its material is stretched so
+that it holds a whole number of times, by a half at most: no seam is seen there. **When less than three
+quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the picture keeps its metres. It then
+has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
+together: a cone is laid in one way from end to end.
 
 ### In the code
 
@@ -623,7 +629,7 @@ instead of 0.72: some 5 µs each time. On the demo chair, which takes 0.1 s ther
 |---|---|
 | `ka api [name] [--json \| --luau]` | The functions: all of them in one page, one with an example, or the types for an editor |
 | `ka new <file.luau>` | A script that runs, with one setting and one part |
-| `ka inspect <script>` | As for a file, with the settings, their limits and the exports |
+| `ka inspect <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file, with the settings, their limits and the exports |
 | `ka render <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file |
 | `ka validate <script or folder> [--trust]` | Runs it as written, then each setting at its limits, each choice and each switch, one at a time |
 | `ka export <script> [--to <file>] [--set …] [--variant …] [--detail …]` | Writes the file and its record |

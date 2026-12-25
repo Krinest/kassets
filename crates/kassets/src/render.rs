@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::against::{Against, Way};
 use crate::asked::{Asked, Making, Opened};
 use crate::inspect::counted;
-use crate::named::{ENDING, Named};
+use crate::named::Named;
 use crate::output::{self, Code, Failure, shown};
 use crate::references::Referred;
 use crate::script::SettingFacts;
@@ -320,10 +320,7 @@ impl<'a> Laid<'a> {
     }
 
     fn variant(&self) -> Option<Named> {
-        self.opened.variant.as_ref().map(|variant| Named {
-            file: format!("{}{ENDING}", variant.file),
-            name: variant.name.clone(),
-        })
+        self.opened.variant.clone().map(Named::from)
     }
 
     fn settings(&self) -> Option<Vec<SettingFacts>> {

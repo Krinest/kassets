@@ -402,6 +402,7 @@ fn what_the_user_does_meanwhile_wins(cx: &mut TestAppContext) {
         let (say, news) = async_channel::unbounded();
         let kept = Some(Box::new(left.clone()));
         say.try_send(News::Opened(opened, kept)).unwrap();
+        say.try_send(News::Scripted(false)).unwrap();
         say.try_send(found(&folder, names(0..50))).unwrap();
         let path = folder.clone();
         let follow = |library: &mut Library, cx: &mut Context<Library>| {

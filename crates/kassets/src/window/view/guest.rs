@@ -14,18 +14,18 @@ use gpui_design_system::popover::Toggle;
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
     Align, Button, Curtain, CurtainChange, CutText, Icon, PointedList, PointedRow, Pointing,
-    Segmented, Type, fade, icon, look, palette,
+    ProgressRing, Segmented, Type, fade, icon, look, palette,
 };
 use gpui_kit::{
     AnyElement, App, Bounds, Context, Div, EventEmitter, InteractiveElement, IntoElement,
     ParentElement, Pixels, RenderImage, Role, SharedString, StatefulInteractiveElement, Styled,
-    TestSupportExt, Window, black, div, px, white,
+    Task, TestSupportExt, Window, black, div, px, white,
 };
 use kassets_core::changes::{Changes, Looks};
 use kassets_render::{Company, Cut, Error};
 
 use super::texturing::Trouble;
-use super::{ModelView, moment};
+use super::{LATE, ModelView, moment};
 use crate::output::shown;
 use crate::window::bar::HEIGHT;
 use crate::window::card::{As, Part};
@@ -141,6 +141,10 @@ pub struct Guesting {
     guest: Option<Guest>,
     /// The one that takes its place once the card has it.
     next: Option<Guest>,
+    /// That one was chosen, and is said to be coming.
+    is_late: bool,
+    /// Until it is.
+    timer: Option<Task<()>>,
     /// It is on its way out.
     is_over: bool,
     /// What went wrong with the file of the guest, whose last model is still seen.
@@ -168,6 +172,8 @@ impl Default for Guesting {
             listed: None,
             guest: None,
             next: None,
+            is_late: false,
+            timer: None,
             is_over: false,
             trouble: None,
             is_called: false,
@@ -247,6 +253,15 @@ impl ModelView {
     pub fn expect_guest(&mut self, guest: Guest, cx: &mut Context<Self>) {
         self.guesting.trouble = None;
         self.guesting.next = Some(guest);
+        self.guesting.is_late = false;
+        self.guesting.timer = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(LATE).await;
+            // The view may be closed.
+            let _ = view.update(cx, |view, cx| {
+                view.guesting.is_late = true;
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
@@ -360,6 +375,8 @@ impl ModelView {
         }
         let (at, guesting) = (moment(cx), &mut self.guesting);
         guesting.guest = guesting.next.take();
+        guesting.is_late = false;
+        guesting.timer = None;
         guesting.is_over = false;
         if guesting.there.target() != 1.0 {
             guesting.there.animate(1.0, PANEL, at.now, at.is_calm);
@@ -681,6 +698,12 @@ impl ModelView {
         let name = name.unwrap_or_default();
         let is_coming = is_on && self.guesting.next.is_some();
         let coming = fade("guest-coming", is_coming, HOVER, window, cx);
+        let is_late = is_coming && self.guesting.is_late;
+        let late = fade("guest-late", is_late, HOVER, window, cx);
+        let ring = (late > 0.0).then(|| {
+            let ring = ProgressRing::unknown("guest-ring").label(format!("Opening {name}"));
+            div().flex_none().opacity(late).child(ring)
+        });
         let view = cx.weak_entity();
         let list = self.guest_list("guest-list", cx, move |open, toggle, window, cx| {
             let has_keys = toggle.focus().is_focused(window) && window.last_input_was_keyboard();
@@ -745,6 +768,7 @@ impl ModelView {
             .child(div().flex_none().child(ways))
             .child(div().flex_none().child("with"))
             .child(div().min_w_0().child(list))
+            .children(ring)
             .children(trouble)
             .child(div().flex_1())
             .child(end)
