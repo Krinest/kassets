@@ -1,0 +1,202 @@
+//! The limits of the project, seen and set beside a model: what is typed is a trial, `kassets.toml` is
+//! read and written for real, and what the watch says of it is said by the test.
+
+use kassets_core::project::FILE;
+use kassets_core::watch::Changes;
+
+use super::line::kept;
+use super::scripts::{a_box, trusted};
+use super::*;
+
+/// The page, the line of a limit and its field.
+const PAGE: &str = "limits-page";
+const PARTS: &str = "limit-parts";
+const FIELD: &str = "limit-parts-0";
+
+/// A stool of three parts, itself and the two it holds, in a category. The project may have limits.
+fn stool(limits: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    let script = a_box("1");
+    let mut files = vec![("seats/stool.luau", script.as_str())];
+    if !limits.is_empty() {
+        files.push((FILE, limits));
+    }
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    (bench, folder)
+}
+
+impl Bench {
+    /// Opens the limits of a row of the column, from its menu.
+    fn opens_limits(&mut self, row: &str) {
+        self.right_click(row);
+        assert!(self.sees("column-limits"), "nothing leads to the limits");
+        self.click("column-limits");
+        assert!(self.sees(PAGE));
+    }
+
+    /// Types in an empty field.
+    fn limits(&mut self, field: &str, to: &str) {
+        self.click(field);
+        self.write(to);
+    }
+
+    /// How many things are said of the model.
+    fn things(&self) -> usize {
+        self.library
+            .read_with(&self.cx, |library, cx| library.view.read(cx).to_know())
+    }
+
+    /// Another tool writes the file, and the watch says it.
+    fn rules_change(&mut self, folder: &Path, text: &str) {
+        fs::write(folder.join(FILE), text).unwrap();
+        self.changed(&Changes {
+            rules: true,
+            ..Changes::default()
+        });
+        self.settle();
+    }
+}
+
+#[gpui_kit::test]
+fn a_limit_is_set_for_the_project_and_for_a_category(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool("", cx);
+    assert_eq!(bench.things(), 0);
+    bench.opens_limits("column-all");
+    assert_eq!(bench.label(PARTS), "Parts: no limit, it has 3");
+    bench.limits(FIELD, "2");
+    bench.click("limits-save");
+    let project = "[limits]\nparts = 2\n";
+    assert_eq!(kept(&folder).as_deref(), Some(project));
+    assert_eq!(bench.toasts(), ["1 limit saved | kassets.toml"]);
+    assert_eq!(bench.label(PARTS), "Parts: 2, it has 3, over");
+    assert_eq!(bench.things(), 1);
+
+    // That of the project is there in grey, and counts as long as the category has none.
+    let seats = bench.row("Seats");
+    bench.opens_limits(&seats);
+    let grey = "Parts: 2 by the project, it has 3, over";
+    assert_eq!(bench.label(PARTS), grey);
+    bench.limits(FIELD, "9");
+    bench.click("limits-save");
+    let both = format!("{project}\n[limits.categories.\"Seats\"]\nparts = 9\n");
+    assert_eq!(kept(&folder), Some(both));
+    assert_eq!(bench.label(PARTS), "Parts: 9, it has 3");
+    assert_eq!(bench.things(), 0);
+
+    // Each save is one step.
+    bench.library.update(&mut bench.cx, Library::undo);
+    bench.settle();
+    assert_eq!(kept(&folder).as_deref(), Some(project));
+    assert_eq!((bench.label(PARTS), bench.things()), (grey.to_owned(), 1));
+    bench.library.update(&mut bench.cx, Library::undo);
+    bench.settle();
+    assert_eq!((kept(&folder), bench.things()), (None, 0));
+}
+
+#[gpui_kit::test]
+fn a_limit_is_not_saved_by_itself(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool("", cx);
+    let before = content(&folder);
+    bench.opens_limits("column-all");
+    assert_eq!(
+        bench.label("limits-over"),
+        "With no limit, nothing is judged"
+    );
+    assert!(!bench.sees("limits-save"));
+    bench.limits(FIELD, "2");
+    let tried = "Parts: 2, not saved, it has 3, over";
+    assert_eq!(bench.label(PARTS), tried);
+    assert_eq!(bench.label("limits-not-saved"), "Not saved, 1 limit");
+    let would = "The only model known so far would go over";
+    assert_eq!(bench.label("limits-over"), would);
+    // Only the page judges with it.
+    assert_eq!((bench.things(), content(&folder)), (0, before.clone()));
+
+    bench.click("limits-leave");
+    assert_eq!(bench.label(PARTS), "Parts: no limit, it has 3");
+    assert!(!bench.sees("limits-save"));
+
+    // What makes no sense is said, and cannot be saved.
+    bench.limits(FIELD, "1.5");
+    assert!(bench.label("limit-parts-why").contains("a whole number"));
+    bench.press("ctrl-s");
+    bench.click("limits-leave");
+
+    // Back with something typed: it is given up, and can be had back.
+    bench.limits(FIELD, "2");
+    bench.press("escape");
+    assert!(!bench.sees(PAGE));
+    let left = "1 limit not saved | What was typed is given up.";
+    assert_eq!(bench.toasts(), [left]);
+    bench.click("toast-1-action");
+    assert_eq!(bench.label(PARTS), tried);
+    assert_eq!((bench.things(), content(&folder)), (0, before));
+    bench.press("ctrl-s");
+    assert_eq!(kept(&folder).as_deref(), Some("[limits]\nparts = 2\n"));
+}
+
+#[gpui_kit::test]
+fn a_model_over_a_limit_says_so(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool("[limits]\nparts = 2\n", cx);
+    // In its tab, where there is room for its panel.
+    bench.press("enter");
+    assert!(
+        bench.sees("findings"),
+        "nothing is said of a model over a limit"
+    );
+    assert_eq!(bench.label("findings"), "1 thing to know");
+    bench.click("findings");
+    let over = "finding-OverLimit/parts";
+    assert_eq!(bench.label(over), "3 parts, 2 at most");
+    bench.click(over);
+    assert_eq!(bench.label("finding-words"), "3 parts, 2 at most.");
+    bench.click("finding-limit");
+    assert_eq!(bench.label(PARTS), "Parts: 2, it has 3, over");
+    bench.press("escape");
+    assert!(!bench.sees(PAGE));
+
+    // Its number says it too, as long as there is a limit.
+    bench.click("findings");
+    bench
+        .cx
+        .update(|window, cx| window.click(("part", 0_usize), cx));
+    bench.settle();
+    assert_eq!(bench.label("model-parts"), "Parts: 3, 2 at most");
+    bench.rules_change(&folder, "");
+    assert!(!bench.sees("findings"));
+    assert_eq!(bench.label("model-parts"), "Parts: 3");
+}
+
+#[gpui_kit::test]
+fn limits_changed_by_another_tool_are_followed(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool("[limits]\nparts = 9\n", cx);
+    assert_eq!(bench.things(), 0);
+    bench.opens_limits("column-all");
+    bench.limits("limit-triangles-0", "10");
+    let typed = "Triangles: 10, not saved, ";
+    assert!(bench.label("limit-triangles").starts_with(typed));
+
+    // What is typed stays, and the rest is taken.
+    let theirs = "# theirs\n[limits]\nparts = 2 # few\n";
+    bench.rules_change(&folder, theirs);
+    assert_eq!(bench.label(PARTS), "Parts: 2, it has 3, over");
+    assert!(bench.label("limit-triangles").starts_with(typed));
+    assert_eq!(bench.things(), 1);
+    assert_eq!(kept(&folder).as_deref(), Some(theirs));
+
+    // A file that is not understood is said with its line, and no limit counts.
+    bench.rules_change(&folder, "[limits]\nparts = -1\n");
+    let refused = bench.label("limits-refused");
+    assert!(refused.contains("not understood") && refused.contains("Line 2: "));
+    assert_eq!(bench.things(), 0);
+    bench.press("ctrl-s");
+    assert_eq!(kept(&folder).as_deref(), Some("[limits]\nparts = -1\n"));
+
+    // Put right, what was typed is still there to be saved, in what they wrote.
+    bench.rules_change(&folder, theirs);
+    assert!(!bench.sees("limits-refused"));
+    bench.click("limits-save");
+    assert_eq!(kept(&folder), Some(format!("{theirs}triangles = 10\n")));
+    assert_eq!(bench.things(), 2);
+}
