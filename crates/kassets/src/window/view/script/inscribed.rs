@@ -53,7 +53,8 @@ impl ModelView {
         if !self.replace_text(&done.script, &done.after, window, cx) {
             return;
         }
-        self.say_settings(done.settings.iter().map(|(name, _)| (name.clone(), None)));
+        let settings = done.settings.iter().map(|(name, _)| (name.clone(), None));
+        self.hold_settings(|view| view.say_settings(settings));
         if let Some(of) = &self.scripting.of {
             let of = of.path.clone();
             self.scripting.left.insert(of, done.script.clone());
