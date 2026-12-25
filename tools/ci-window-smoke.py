@@ -2398,6 +2398,8 @@ def scripts(binary, folder, home, environment, mouse, theme=""):
         # The other one, as a guest.
         words = ["-k", "x", "-s", "1500", "-k", "End", "-s", "1000", "-k", "Return", "-s", "500"]
         subprocess.check_call(["wtype", "-s", "500", *words], env=environment)
+        # The list leaves first.
+        time.sleep(1.5)
         window.glance(f"script-guest-awaited{theme}")
 
 
