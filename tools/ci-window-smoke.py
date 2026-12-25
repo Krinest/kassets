@@ -3652,6 +3652,8 @@ def checks(binary, folder, home, environment, mouse, theme=""):
         time.sleep(1)
         window.shot(f"checks-low{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
+        # The model is drawn again at that size first.
+        window.shot(f"checks-wide{theme}")
         window.is_idle()
     away()
 
