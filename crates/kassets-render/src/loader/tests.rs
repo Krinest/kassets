@@ -216,7 +216,8 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
     };
     Ready {
         prepared,
-        facts,
+        facts: Arc::new(facts),
+        measures: Arc::default(),
         places: Arc::new(Places::of(&Model::default())),
         script: Scripted::default(),
     }
@@ -597,10 +598,42 @@ fn a_model_is_read_again_when_its_correction_changes() {
     kept("[categories]\n\"./\" = \"Seats\"\n\n[scale]\n\"./\" = 2\n");
     assert!(Arc::ptr_eq(&read().0, &corrected.0));
 
+    // Nor are limits that are not understood: they take no size.
+    kept("[limits]\ntriangle = 3\n\n[scale]\n\"./\" = 2\n");
+    assert!(Arc::ptr_eq(&read().0, &corrected.0));
+
     // Damaged, the model is still there, and it is said.
     kept("[scale]\n\"./\" = 0\n");
     let damaged = read();
     assert_eq!(height(&damaged), height(&as_said));
     let mut findings = damaged.facts.findings.iter();
     assert!(findings.any(|finding| finding.kind == FindingKind::NotCorrected));
+}
+
+#[test]
+fn a_model_is_read_again_when_what_is_left_out_changes() {
+    let home = tempfile::tempdir().unwrap();
+    let demo = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
+    let model = home.path().join("chair.glb");
+    fs::copy(demo.join("chair_simple.glb"), &model).unwrap();
+    let folder = Folder::open(home.path()).unwrap();
+    let (wake, woken) = mpsc::channel();
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let loader = Loader::new(Limits::default(), LARGE, wake).unwrap();
+    let read = || {
+        loader.ask_again(&folder, &model, &With::default());
+        woken.recv_timeout(TOO_LONG).unwrap();
+        loader.take().unwrap().unwrap_or_else(|e| panic!("{e}"))
+    };
+    let kept = |text: &str| fs::write(home.path().join("kassets.toml"), text).unwrap();
+
+    kept("[checks]\nleave_out = [\"Labels\"]\n");
+    let first = read();
+    kept("[categories]\n\"./\" = \"Seats\"\n\n[checks]\nleave_out = [\"Labels\"]\n");
+    assert!(Arc::ptr_eq(&read().0, &first.0));
+    // Its findings may be others.
+    kept("[checks]\nleave_out = [\"Labels\", \"wood\"]\n");
+    assert!(!Arc::ptr_eq(&read().0, &first.0));
 }

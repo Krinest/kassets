@@ -459,7 +459,7 @@ impl Library {
     }
 
     /// The count of a model leads to its variants: the list over the view, once it is shown.
-    fn list_variants_of(&mut self, place: &Place, cx: &mut Context<Self>) {
+    pub(super) fn list_variants_of(&mut self, place: &Place, cx: &mut Context<Self>) {
         if let Some(index) = self.rows.index_of(place) {
             self.choose(index, How::Alone, cx);
             self.varying.opens = Some(place.path.clone());
@@ -469,7 +469,7 @@ impl Library {
 
     /// From the list to the grid, or back. Whether there is a grid.
     pub(super) fn turn(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
-        if !self.widths.has_grid() || !self.tabs.is_library() {
+        if !self.widths.has_grid() || !self.tabs.is_library() || self.is_checking() {
             return false;
         }
         let whole = f32::from(window.viewport_size().width);

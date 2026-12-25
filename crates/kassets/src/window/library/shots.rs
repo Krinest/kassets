@@ -99,6 +99,12 @@ impl Shots {
         }
     }
 
+    /// Textures look another way on all of them. The one that is being made is given up.
+    pub fn draw_all_again(&mut self) {
+        self.draw_again(|_| true);
+        self.making = None;
+    }
+
     /// What is in sight, for rows or for tiles.
     pub fn in_sight(&mut self, keys: Vec<Key>, is_grid: bool) {
         self.by = if is_grid { IN_TILE } else { IN_ROW };
@@ -175,6 +181,7 @@ impl Library {
             folder,
             scripts: self.loader.scripts().clone(),
             typed: view.typed(),
+            textures: self.varying.textures,
         };
         let (made, by) = (key.clone(), self.varying.shots.by);
         let task = cx.spawn(async move |library, cx| {

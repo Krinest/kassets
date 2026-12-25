@@ -15,6 +15,7 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
             name: name_in(step),
             parent,
             triangles: 12,
+            same_corners: Some(0),
             materials: worn.iter().map(|key| (*key).to_owned()).collect(),
             is_partly_bare: false,
         }

@@ -18,6 +18,23 @@ pub struct Files {
     pub missing: Vec<PathBuf>,
 }
 
+impl Files {
+    /// With those of another run of the same script.
+    pub fn also(&mut self, other: &Self) {
+        for file in &other.scripts {
+            add(&mut self.scripts, file);
+        }
+        for file in &other.textures {
+            add(&mut self.textures, file);
+        }
+        for file in &other.missing {
+            if self.missing.len() < MOST_MISSING {
+                add(&mut self.missing, file);
+            }
+        }
+    }
+}
+
 /// Shared with whoever waits for the run, which may be left to itself.
 #[derive(Clone, Default)]
 pub struct Used(Arc<Mutex<Files>>);

@@ -35,7 +35,8 @@ ok "a folder out of PATH is said" grep -q "is not in PATH" "$root/out"
 published v0.1.0-beta.1 v0.1.0-beta.2 v0.2.0-next.1
 run
 ok "running it again updates" [ "$(installed)" = "kassets 0.1.0-beta.2" ]
-ok "without a channel, none is kept" [ ! -e "$root/asked" ]
+ok "the program is asked for its entry in the menu" grep -qxF "update --desktop-entry" "$root/asked"
+ok "without a channel, none is kept" eval '! grep -q channel "$root/asked"'
 run --channel next
 ok "another channel can be asked for" [ "$(installed)" = "kassets 0.2.0-next.1" ]
 ok "and the command keeps it" grep -qxF "update --channel next" "$root/asked"
@@ -44,6 +45,16 @@ ok "and what was installed stays" [ "$(installed)" = "kassets 0.2.0-next.1" ]
 ok "an unknown channel is refused" eval '! run --channel nightly'
 run 0.1.0-beta.1
 ok "a version can be asked for" [ "$(installed)" = "kassets 0.1.0-beta.1" ]
+# A version from before the entry refuses the option, and another one cannot write it.
+for code in 2 3; do
+  release "0.0.$code"
+  printf '#!/bin/sh\n[ "$1" = --version ] && echo "kassets 0.0.%s" && exit\necho "error: no" >&2\nexit %s\n' "$code" "$code" >"$root/pack/kassets"
+  (cd "$root/bin/releases/v0.0.$code" && tar -czf "kassets-0.0.$code-x86_64-linux.tar.gz" -C "$root/pack" kassets ka \
+    && sha256sum "kassets-0.0.$code-x86_64-linux.tar.gz" >"kassets-0.0.$code-x86_64-linux.tar.gz.sha256")
+  ok "an entry that is not written stops nothing ($code)" run "0.0.$code"
+  ok "and what it says ($code)" [ "$(grep -c "menu of the desktop: error: no" "$root/out")" = "$((code - 2))" ]
+done
+run 0.1.0-beta.1
 echo damage >>"$root/bin/releases/v0.1.0-beta.2/kassets-0.1.0-beta.2-x86_64-linux.tar.gz"
 published v0.1.0-beta.2
 ok "a damaged archive is refused" eval '! run'

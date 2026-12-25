@@ -66,16 +66,21 @@ fn factor(text: &str) -> Result<f64, &'static str> {
 }
 
 fn metres(text: &str) -> Result<f64, &'static str> {
+    let is_length = |metres: &f64| metres.is_finite() && *metres > 0.0;
+    in_metres(text)
+        .filter(is_length)
+        .ok_or("a length is above 0 and has its unit: 77cm, 1.2m or 770mm")
+}
+
+/// A number with its unit, whatever number it is.
+pub(crate) fn in_metres(text: &str) -> Option<f64> {
     // The longest first: `m` ends them all.
     let units = [("mm", 1e3), ("cm", 1e2), ("m", 1.0)];
     let text = text.trim();
-    let read = units.into_iter().find_map(|(unit, in_a_metre)| {
+    units.into_iter().find_map(|(unit, in_a_metre)| {
         let number: f64 = text.strip_suffix(unit)?.trim_end().parse().ok()?;
         Some(number / in_a_metre)
-    });
-    let is_length = |metres: &f64| metres.is_finite() && *metres > 0.0;
-    read.filter(is_length)
-        .ok_or("a length is above 0 and has its unit: 77cm, 1.2m or 770mm")
+    })
 }
 
 #[derive(Serialize)]

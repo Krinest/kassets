@@ -7,7 +7,8 @@ in `kassets-render`, makes, keeps and gives them. It opens no window and knows n
 
 The one `ka render` gives without options: three quarters view, usual light and ground. One size,
 384 x 288: a tile of the largest grid, 185 x 139, on a screen of scale 2. Whoever shows it smaller
-reduces it. Textures are read whole, then kept up to 1024 pixels on a side.
+reduces it. Textures are read whole, then kept up to 1024 pixels on a side, and look from close as [the
+project says](kassets-toml.md#render).
 
 The model has the size its file says, also when the project [corrects it](kassets-toml.md#scale): framed
 whole and without a ruler, it gives the same picture. So a correction makes none again.
@@ -57,6 +58,10 @@ When any of these changed:
   looks for, without those that are
   [kept with other models](textures.md#a-material-without-any-picture);
 - the version of the pictures, `VERSION`: see [`image-tests.md`](image-tests.md).
+
+When the project has sharp textures, its pictures have files of their own: those that were smooth stay,
+and are there again at once if the project goes back to them. A project that says nothing keeps the ones
+it had.
 
 A file that changed while the model was read has its model made once more.
 
