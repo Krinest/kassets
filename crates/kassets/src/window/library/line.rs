@@ -6,8 +6,8 @@ use std::path::Path;
 
 use gpui_design_system::color::mix;
 use gpui_design_system::{
-    Button, CutText, Icon, Select, Toast, Type, changed, enter, palette, presence_of, pressable,
-    toast,
+    Badge, Button, CutText, Icon, Select, Toast, Type, changed, enter, palette, presence_of,
+    pressable, toast,
 };
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, ElementId, FontWeight, InteractiveElement, IntoElement,
@@ -94,8 +94,15 @@ impl Library {
         let export = path.and_then(|path| self.export_pill(&path));
         let view = self.view.read(cx);
         let (has_panel, can_turn) = (view.has_panel(), view.can_turn_panel());
+        // The panel says it once it is there.
+        let to_know = if has_panel { 0 } else { view.to_know() };
+        let label = match to_know {
+            0 => "Show the panel".to_owned(),
+            1 => "Show the panel, 1 thing to know".to_owned(),
+            many => format!("Show the panel, {many} things to know"),
+        };
         // Right over the corner of the panel: the hand that closed it finds it again.
-        let panel = Button::choice("panel-button", "Show the panel", has_panel)
+        let panel = Button::choice("panel-button", label, has_panel)
             .ghost()
             .icon_only(true)
             .leading(Icon::Lucide("panel-right"))
@@ -107,6 +114,10 @@ impl Library {
                     view.turn_panel(!is_there, cx);
                 });
             }));
+        let panel = match to_know {
+            0 => panel,
+            many => panel.badge(Badge::count(many)),
+        };
         div()
             .flex_none()
             .h(px(HEIGHT))

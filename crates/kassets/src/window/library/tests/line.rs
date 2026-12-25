@@ -351,6 +351,22 @@ fn a_file_that_is_not_understood_is_said(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn limits_that_are_not_understood_take_no_category(cx: &mut TestAppContext) {
+    let mut bench = bench(cx);
+    let folder = bench.folder("opened", &["chairs/a.glb"]);
+    let limits = "[limits]\ntriangle = 3\n";
+    fs::write(folder.join(FILE), limits).unwrap();
+    bench.open(&folder);
+    assert_eq!(bench.read(Library::missing), None);
+    assert_eq!(bench.line(), said("a", "Chairs"));
+    bench.ask_for("Seats");
+    bench.settle();
+    assert_eq!(bench.line(), said("a", "Seats"));
+    let filed = format!("{limits}\n[categories]\n\"chairs/a.glb\" = \"Seats\"\n");
+    assert_eq!(kept(&folder), Some(filed));
+}
+
+#[gpui_kit::test]
 fn a_change_is_written_even_when_another_folder_is_opened(cx: &mut TestAppContext) {
     let mut bench = bench(cx);
     let folder = bench.folder("opened", &["chairs/a.glb"]);

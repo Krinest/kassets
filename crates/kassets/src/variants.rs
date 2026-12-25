@@ -12,6 +12,7 @@ use kassets_core::folder::FolderError;
 use kassets_core::trials::{self, Trials};
 use kassets_core::variants::{Summary, VARIANTS, Variant, VariantError, Variants};
 use kassets_core::{Folder, facts, state};
+use kassets_render::thumbnails::Stamp;
 use serde::Serialize;
 
 use crate::categories::by_folder;
@@ -102,7 +103,7 @@ pub struct Entry {
 }
 
 /// A file of a variant that is not understood: it may be one of any model.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Unread {
     /// From the root of the project.
     pub file: String,
@@ -238,7 +239,7 @@ pub fn called(summary: &Summary, variant: &Variant) -> String {
 }
 
 /// A variant whose model is not there any more.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct WithoutModel {
     pub name: String,
     /// The file of the variant, from the root of the project.
@@ -329,6 +330,24 @@ impl OfFolder {
         open
     }
 
+    /// What the variants of a model are, without opening them: as long as it is the same, so are they.
+    pub fn stamps(&self, model: &Path) -> Vec<(Summary, Stamp)> {
+        let Some(variants) = self
+            .variants
+            .as_ref()
+            .filter(|_| !self.of_models.is_empty())
+        else {
+            return Vec::new();
+        };
+        let real = fs::canonicalize(model).ok();
+        let of_model = real.and_then(|real| self.of_models.get(&real));
+        let all = of_model.into_iter().flatten().map(|summary| {
+            let file = variants.root().join(file_of(&summary.file));
+            (summary.clone(), Stamp::of(&file))
+        });
+        all.collect()
+    }
+
     /// The files that are not understood, each one once.
     pub fn unread(&mut self) -> Vec<Unread> {
         let unread = std::mem::take(&mut self.unread).into_iter();
@@ -352,8 +371,14 @@ fn from_root(variants: &Variants, path: &Path) -> String {
 
 /// The variant of a model that was asked for, by its name or by its file, with or without
 /// `.toml`. A file that ends so is one that is meant; otherwise a name and a file both count, and
-/// two variants are refused.
-pub fn named(folder: &Folder, model: &Path, real: &Path, given: &str) -> Result<Variant, Failure> {
+/// two variants are refused. `option` is the one that asks for it.
+pub fn named(
+    folder: &Folder,
+    model: &Path,
+    real: &Path,
+    given: &str,
+    option: &str,
+) -> Result<Variant, Failure> {
     let refused = |why: VariantError| not_understood(model, why.to_string());
     let variants = Variants::of(folder).map_err(refused)?;
     let listed = variants.of_model(real).map_err(refused)?;
@@ -367,7 +392,7 @@ pub fn named(folder: &Folder, model: &Path, real: &Path, given: &str) -> Result<
         _ => {
             let each = found.iter();
             let each: Vec<_> = each
-                .map(|it| format!("--variant {}", word(&it.file)))
+                .map(|it| format!("{option} {}", word(&it.file)))
                 .collect();
             let what = format!(
                 "{} variants of this model are `{given}`: give one by its file, {}",

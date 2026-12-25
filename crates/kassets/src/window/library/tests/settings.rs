@@ -202,6 +202,7 @@ fn only_the_last_value_is_awaited(cx: &mut TestAppContext) {
     bench.takes("width", 0.3);
     for share in [0.4, 0.5, 0.6, 0.7, 0.8] {
         bench.moves("width", share);
+        assert!(!bench.sees("coming"));
     }
     bench.wait("the last", |bench| {
         let width = bench.width();

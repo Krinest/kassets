@@ -18,6 +18,13 @@ pub struct Kind {
     key: String,
 }
 
+impl Kind {
+    /// What the core tells it by: see [`key`].
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+}
+
 #[derive(Default)]
 pub struct Shelf {
     /// By name. None is empty.
