@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::{Folder, has_extension};
 
 /// As much as may be run: see `docs/closed-scripts.md`.
-const MOST_BYTES: u64 = 1 << 20;
+pub const MOST_BYTES: u64 = 1 << 20;
 
 /// As many as one that is run may ask for: see `docs/closed-scripts.md`.
 const MOST_SCRIPTS: usize = 100;

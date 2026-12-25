@@ -21,10 +21,11 @@ use gpui_kit::{
 };
 
 use super::changing::eye;
-use super::script::NeedsRoom;
+use super::script::{NOT_SAVED, NeedsRoom};
 use super::{ModelView, moment};
 use crate::window::choice::How;
 use crate::window::parts::{Said, WHOLE};
+use crate::window::variants::NOT_KEPT;
 
 /// With the parts. The script takes more.
 const WIDTH: f32 = 300.0;
@@ -369,7 +370,7 @@ impl ModelView {
             let place = div().absolute().top_0().bottom_0().left_0().w(px(wide));
             // The other one is under it, and goes away.
             let place = place.when(is_script, InteractiveElement::occlude);
-            place.opacity(script).child(self.script_side(cx))
+            place.opacity(script).child(self.script_side(window, cx))
         });
         let panel = div()
             .id("parts-panel")
@@ -507,6 +508,15 @@ impl ModelView {
         let at = usize::from(self.is_script_side());
         let options = [("parts", "Parts"), ("script", "Script")];
         let sides = Segmented::new("panel-side", "Side of the panel", options, at);
+        let is_tried = self.trials.history().is_unkept;
+        let sides = match is_tried {
+            true => sides.unkept(0, NOT_KEPT),
+            false => sides,
+        };
+        let sides = match self.has_unsaved(cx) {
+            true => sides.unkept(1, NOT_SAVED),
+            false => sides,
+        };
         let sides = match self.shown {
             Some(_) => sides,
             None => sides.unavailable(0),
