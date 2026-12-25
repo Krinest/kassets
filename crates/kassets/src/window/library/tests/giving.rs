@@ -182,6 +182,7 @@ fn each_of_them_can_be_undone(cx: &mut TestAppContext) {
     let (mut bench, file) = chair(cx);
     bench.keeps_two();
     let tried = bench.tried();
+    let own = fs::read(&file).unwrap();
     bench.renames_the_seat(&file);
     let before = texts(&file);
     bench.click("waits");
@@ -192,6 +193,11 @@ fn each_of_them_can_be_undone(cx: &mut TestAppContext) {
     assert_eq!(bench.tried(), tried);
     assert!(bench.sees("waits"), "the part is not said to be gone again");
 
+    // The variants hold the number of the chair as it was: with another seat, it is another model.
+    fs::write(&file, own).unwrap();
+    let first = bench.reading();
+    bench.changed(&saved(&file));
+    bench.wait_for_another(first);
     let row = model(&fs::canonicalize(&file).unwrap());
     let moved = file.with_file_name("kitchen").join("chair_02.glb");
     bench.moves_the_file(&file, &moved);
