@@ -303,12 +303,13 @@ impl Hand {
         held.click
     }
 
-    pub fn scroll(&mut self, event: &ScrollEvent, pose: &mut Pose, at: Moment) {
+    /// `aside` is how far the model that is under the pointer is from where the camera puts it.
+    pub fn scroll(&mut self, event: &ScrollEvent, pose: &mut Pose, aside: f32, at: Moment) {
         let from_middle = event.position - self.picture.center();
         let height = f32::from(self.picture.size.height).max(1.0);
         let toward = [
             // From the middle of what the camera sees.
-            f32::from(from_middle.x) / height - pose.across(at.now),
+            f32::from(from_middle.x) / height - pose.across(at.now) - aside,
             -f32::from(from_middle.y) / height,
         ];
         let (steps, is_smooth) = match event.delta {

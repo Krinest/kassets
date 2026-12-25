@@ -290,6 +290,12 @@ impl Varying {
         self.index.clone()
     }
 
+    /// The picture of a model or of one of its variants, if it is drawn with these changes.
+    pub fn picture(&self, of: &Of, changes: &Changes) -> Option<Arc<RenderImage>> {
+        let drawn = self.drawn.get(of).filter(|it| it.changes == *changes);
+        drawn.map(|it| it.picture.clone())
+    }
+
     pub fn round(&self) -> u64 {
         self.round
     }
@@ -506,6 +512,7 @@ impl Library {
                     for (file, model, came) in models {
                         library.came(&file, &model, came, cx);
                     }
+                    library.look_at_guest(cx);
                 }
             });
         })
@@ -1010,7 +1017,7 @@ impl Library {
 
     /// Makes the pictures of the list that are not there or say no more what is tried, one after the
     /// other and away from the window.
-    fn draw_variants(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn draw_variants(&mut self, cx: &mut Context<Self>) {
         let Some(folder) = self.folder().cloned() else {
             return;
         };

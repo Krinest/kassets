@@ -9,6 +9,7 @@ mod exports;
 mod filing;
 mod finding;
 mod following;
+mod guests;
 mod inscribing;
 mod kept;
 mod line;
@@ -58,6 +59,7 @@ use self::exports::Exporting;
 use self::filing::Filing;
 use self::finding::{Find, Finding};
 use self::following::Following;
+use self::guests::Guests;
 use self::kept::Kept;
 use self::listing::List;
 use self::setting::Making;
@@ -71,7 +73,7 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, Save, StopRun, TakeBack, Trouble,
+    Ask, Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, Save, StopRun, TakeBack, Trouble,
     WriteSettings,
 };
 use super::widths::{self, Widths};
@@ -128,6 +130,8 @@ pub struct Library {
     making: Making,
     /// The variants of the models, and what can be taken back.
     varying: Varying,
+    /// What the model is compared with.
+    guests: Guests,
     /// The files made from the script that is looked at.
     exporting: Exporting,
     /// The script that is about to be started.
@@ -156,6 +160,7 @@ pub struct Library {
     _run: Subscription,
     _stop: Subscription,
     _room: Subscription,
+    _guests: Subscription,
     _active: Subscription,
     _changed: Subscription,
     _sized: Subscription,
@@ -366,6 +371,9 @@ impl Library {
         let room = cx.subscribe_in(&view, window, |this, _, _: &NeedsRoom, window, cx| {
             this.open_chosen(window, cx);
         });
+        let guests = cx.subscribe(&view, |this, _, asked: &Ask, cx| {
+            this.guest_asked(asked, cx);
+        });
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.came_back(cx);
@@ -403,6 +411,7 @@ impl Library {
             kept: Kept::default(),
             making: Making::default(),
             varying: Varying::default(),
+            guests: Guests::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
             column: Column::new(cx),
@@ -424,6 +433,7 @@ impl Library {
             _run: run,
             _stop: stop,
             _room: room,
+            _guests: guests,
             _active: active,
             _changed: changed,
             _sized: sized,
@@ -532,6 +542,7 @@ impl Library {
         self.kept.leave();
         self.making.leave();
         self.varying.leave();
+        self.guests.leave();
         self.exporting.leave();
         self.starting.leave();
         self.column.leave();
@@ -695,6 +706,10 @@ impl Library {
         let Some(row) = self.wanted().filter(|_| self.folder().is_some()) else {
             return;
         };
+        let row = row.clone();
+        // A variant of the list is one of its model.
+        let model = self.rows.find(&row.place.path).cloned();
+        self.guests.look_at(model.as_ref().unwrap_or(&row));
         let (path, name) = (row.place.path.clone(), row.name.clone());
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
@@ -1082,6 +1097,7 @@ impl Library {
         let left = if is_library { room - width } else { whole };
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
+        self.offer_guests(cx);
         let column = (is_library || share > 0.0).then(|| self.models_pane(width, cx));
         if column.is_none()
             && let Some(pictures) = &mut self.pictures

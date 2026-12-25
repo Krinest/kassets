@@ -29,7 +29,8 @@ settings that are tried in the text of their script, but for one that is compute
 both themes. Goes from a line of a script to the parts it makes, and from parts to their lines, in
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
 another one in a folder and takes it back, in both themes. Chooses the parts that
-are the same as one, hides them and takes that back, in both themes.
+are the same as one, hides them and takes that back, in both themes. Compares a model with another
+one beside it, then under a curtain that is dragged, and with one of its variants, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -537,6 +538,17 @@ def inscribed_dark(binary, folder, home, environment, mouse):
 def inscribed_light(binary, folder, home, environment, mouse):
     with light(home):
         inscribed(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def compared_dark(binary, folder, home, environment, mouse):
+    compared(binary, folder, home, environment, mouse)
+
+
+@scene
+def compared_light(binary, folder, home, environment, mouse):
+    with light(home):
+        compared(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1888,6 +1900,102 @@ def shapes(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+def compared(binary, folder, home, environment, mouse, theme=""):
+    """Compares a chair with a bookcase, beside it then under a curtain, then with its variant."""
+    opened = pathlib.Path(home, "compared")
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    for name in ["chair.luau", "caster.luau"]:
+        shutil.copy(ASSETS / "demo" / name, opened / name)
+    bookcase(opened / "bookcase.gltf", 5, 8)
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    before = {path: path.read_bytes() for path in opened.glob("*.*") if path.is_file()}
+    # The line of the comparison is over the bar.
+    ways, middle = HEIGHT - BAR - 23, COLUMN + (WIDTH - COLUMN) // 2
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        def chosen_by(key):
+            """Opens the list and chooses the line that a key goes to, in one go as in a field."""
+            command = ["wtype", "-s", "500", "-k", "x", "-s", "1500", "-k", key, "-s", "1000"]
+            subprocess.check_call([*command, "-k", "Return", "-s", "500"], env=environment)
+
+        window.model(f"compare-first{theme}")
+        for _ in range(2):
+            window.key("Down")
+        alone = window.model(f"compare-alone{theme}")
+        listed = ["wtype", "-s", "500", "-k", "x", "-s", "4000", "-k", "Escape", "-s", "500"]
+        keyboard = subprocess.Popen(listed, env=environment)
+        time.sleep(3)
+        window.glance(f"compare-list{theme}")
+        keyboard.wait()
+        drawn_by("the bookcase", lambda: chosen_by("End"))
+        beside = window.shot(f"compare-beside{theme}")
+        window.is_idle()
+        changed = difference(alone, beside, COLUMN + 1)
+        print(f"another model beside it: {changed:.1%} of the picture changed")
+        if changed < 0.05:
+            fail("the other model is not there")
+        window.key("s")
+        window.shot(f"compare-sizes{theme}")
+        window.key("s")
+        window.key("p")
+        window.shot(f"compare-panel{theme}")
+        window.key("p")
+
+        window.shot(f"compare-beside-again{theme}")
+        drawn_by("the curtain", lambda: click(mouse, COLUMN + 100, ways))
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        curtain = window.shot(f"compare-curtain{theme}")
+        carry(mouse, (middle, 200), (middle - 150, 200))
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        dragged = window.shot(f"compare-dragged{theme}")
+        changed = difference(curtain, dragged, COLUMN + 1)
+        print(f"a curtain that is dragged: {changed:.1%} of the picture changed")
+        if changed < 0.01:
+            fail("the line does not follow the hand")
+        window.is_idle()
+
+        # The list is walked: the bookcase stays.
+        click(mouse, COLUMN + 40, ways)
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"compare-walked{theme}")
+        screen(environment, 1100, 700, 1)
+        window.shot(f"compare-1100{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.key("Down")
+        window.shot(f"compare-walked-back{theme}")
+        window.key("x")
+        left = window.shot(f"compare-left{theme}")
+        changed = difference(alone, left, COLUMN + 1)
+        print(f"without the other model again: {changed:.2%} of the picture changed")
+        if changed > 0.01:
+            fail("the model does not come back to where it was")
+
+        # Without its arms, beside the chair as it is written.
+        window.key("Return")
+        window.key("p")
+        window.shot(f"compare-tab{theme}")
+        arms = 163 + 3 * 26 + 5 * 31 + 15
+        drawn_by("a chair without arms", lambda: click(mouse, WIDTH - PANEL + 115, arms))
+        mouse.move(WIDTH // 2, 120)
+        window.names(["ctrl"], "Without arms", "-s", "500", "-k", "Return", "-s", "500").wait()
+        # The message is over the panel, for four seconds.
+        time.sleep(6)
+        drawn_by("the chair as written", lambda: chosen_by("Home"))
+        window.shot(f"compare-variant{theme}")
+        window.is_idle()
+        if any(path.read_bytes() != bytes for path, bytes in before.items()):
+            fail("a comparison changes a file")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 def scripts(binary, folder, home, environment, mouse, theme=""):
     """The first model that a script makes, then what is wrong with some."""
     opened = pathlib.Path(home, "workshop")
@@ -3007,6 +3115,7 @@ GROUPS = {
         settings_dark,
         shapes_dark,
         inscribed_dark,
+        compared_dark,
         thousands,
         long_folders_dark,
         list_and_grid,
@@ -3031,6 +3140,7 @@ GROUPS = {
         settings_light,
         shapes_light,
         inscribed_light,
+        compared_light,
         kept_light,
         variants_light,
         library_of_variants_light,

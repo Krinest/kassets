@@ -541,6 +541,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
 | Eye level, or back to where the camera was | The bar | E |
 | Sizes, with something of a known size beside the model | The bar | S |
+| [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 
 A named view is the one of `ka render --view`, for the shape the picture has: it is framed again when
 the window changes size. Once the model is turned, moved or brought closer by hand, no view is chosen
@@ -945,6 +946,38 @@ for both to be seen, but not at eye level, where the numbers hold it.
 The figure is made in the background like the model, and comes with it when another one is chosen.
 
 The lines and the figure are of the window: `ka render` makes the picture of the model alone.
+
+## Comparing two models
+
+Another model beside the one that is worked on, in real sizes: a variant of it, the model as its script
+is written, or any other of the folder.
+
+| | Mouse | Keys |
+|---|---|---|
+| Choose what to compare with | `Compare` in the bar, then a line of its list | X, then type or ↑ ↓, and Enter |
+| Compare two models of the library | | X, once both are [chosen](#the-models) |
+| Compare with another one | The name in the line over the bar | |
+| One beside the other, or one over the other | `Beside`, `Curtain` | |
+| Move the line of the curtain | Drag it, two clicks for the middle | On the line: ← →, Shift ← →, Home, End |
+| Stop | The cross at the end of the line, or `Compare` again | X or Escape |
+
+The other one is a guest. It is looked at, and nothing here changes it: the panel, the keys, the clicks
+and what is undone are those of the first one, and only the view moves both. It stays while the list is
+walked and from a tab to another, until it is sent away or another folder is opened.
+
+One camera sees both, in one light and on one ground, and each has its real size, with the
+[scale](kassets-toml.md) that the project gives it. A named view is framed for the two of them. `Sizes`
+measures both when they are beside each other, the first one alone under the curtain, and shows nobody
+beside them. The curtain cuts the picture and moves nothing.
+
+The list has the variants of the model first, then the last models that were looked at, then those of
+the list, sixty lines in all: two models, or two variants, chosen in the library reach the others. A
+model that is not as it was kept can be compared with itself as it is kept.
+
+A script gives the guest a model of its own, with the settings of its variant, made in the background
+after what is looked at. It wears what it wore when it was chosen: what is tried since is seen on the
+first one only. Saved again, by this window or by another tool, it is read again; when it cannot be, it
+stays as it was and the line says why.
 
 ## Keyboards
 
