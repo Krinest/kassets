@@ -2500,6 +2500,8 @@ def references(binary, folder, home, environment, mouse, theme=""):
         screen(environment, 700, 700, 1)
         window.shot(f"reference-700{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
+        # The button is where it is clicked once the window has its size again.
+        window.shot(f"reference-wide{theme}")
         click(mouse, keep, row)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         until("the change on the disk", 20, lambda: files() != before)
