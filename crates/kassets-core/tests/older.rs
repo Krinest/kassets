@@ -289,7 +289,7 @@ fn going_back_a_version_loses_nothing() {
         let views = Views::of(&folder);
         for view in views.list().unwrap().views {
             let over = views
-                .keep_over(&view, EyeLevel::default(), -90.0, true)
+                .keep_over(&view, EyeLevel::default(), -90.0, view.is_inside)
                 .unwrap();
             views
                 .keep_over(&over, view.eyes, view.direction, view.is_inside)
