@@ -35,7 +35,7 @@ pub const EXPORTS: &str = "kassets/exports";
 /// the number of each export, so raising it makes all of them out of date. It is raised when the same
 /// script gives another file, and only then: two tests hold it to what is made, in `tests/solids.rs` and
 /// `tests/exports.rs`.
-pub const MADE_BY: u32 = 2;
+pub const MADE_BY: u32 = 3;
 
 const FILE: &str = "file";
 const SCRIPT: &str = "script";
