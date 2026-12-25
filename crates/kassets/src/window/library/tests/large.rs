@@ -61,6 +61,7 @@ fn a_folder_of_five_thousand_models_builds_what_is_in_sight(cx: &mut TestAppCont
                 places: Arc::new(Places::of(&reading.model)),
                 correction: None,
                 script: Scripted::default(),
+                model: Arc::new(reading.model),
             }))
         };
     let loader = Loader::with_reader(1 << 30, || {}, reader).unwrap();

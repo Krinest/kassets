@@ -1309,7 +1309,7 @@ impl Library {
         let (round, drawing) = (self.varying.round, self.varying.drawing);
         cx.spawn(async move |library, cx| {
             for (of, changes, looks) in due {
-                let drawn = match seen.choices == *changes.choices() {
+                let drawn = match seen.is_for(&changes) {
                     true => {
                         let (ready, looks) = (seen.ready.clone(), Arc::new(looks));
                         artist.draw(ready, looks, SMALLER, cx).await
