@@ -97,6 +97,11 @@ impl Guest {
         self.read.as_ref().map(|(model, _)| model.id())
     }
 
+    #[cfg(test)]
+    pub fn model(&self) -> Option<&Model> {
+        self.read.as_ref().map(|(model, _)| model)
+    }
+
     fn size(&self) -> Option<Company> {
         let (model, _) = self.read.as_ref()?;
         let bounds = (*model.ready).as_ref().bounds?;
@@ -415,7 +420,7 @@ impl ModelView {
     }
 
     /// None when the model has all the picture.
-    pub(super) fn cut(&self) -> Option<Cut> {
+    pub fn cut(&self) -> Option<Cut> {
         let (now, guesting) = (self.now, &self.guesting);
         let id = guesting.guest.as_ref()?.id()?;
         self.card.as_ref().filter(|card| card.has_guest(id))?;
