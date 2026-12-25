@@ -60,7 +60,9 @@ pub use running::RUN_LATE;
 pub use running::{RunScripts, StopRun};
 use running::{Running, Stale};
 use script::Scripting;
-pub use script::{Answer, Base, Draft, Inscription, NeedsRoom, Save, WriteSettings};
+pub use script::{
+    Answer, Base, Draft, Inscription, NeedsRoom, Save, WriteSettings, script_to_read,
+};
 use setting::Deciding;
 use stacking::Stacking;
 use texturing::Texturing;

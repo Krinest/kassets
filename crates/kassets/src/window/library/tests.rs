@@ -26,6 +26,7 @@ mod starting;
 mod typing;
 mod variants;
 mod views;
+mod waiting;
 mod wrong;
 
 use std::collections::{BTreeMap, HashMap};

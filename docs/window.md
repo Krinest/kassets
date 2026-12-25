@@ -258,8 +258,8 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 - The arrow at the end of a line gives the setting back as written, and so does Delete on that line. `As
   written`, in the menu of the title, does it for all of them in one step. The title says how many are changed.
 - **`Write them in the script`**, in the same menu, makes them the values of the script, [in its
-  text](#writing-it), which is shown where it changed and is still to be saved. They are tried no more, and the model
-  is the same. A value that is [not written as such](scripts.md#settings-written-in-the-text) stays tried, and is said
+  text](#writing-it), which is shown where it changed, in the middle, and is still to be saved. They are tried no
+  more, and the model is the same: the settings that leave keep the values they had. A value that is [not written as such](scripts.md#settings-written-in-the-text) stays tried, and is said
   by its name. One undo of the text takes all of them back; `Undo`, in the message, also tries them again. The
   settings of a variant stay in it.
 - **A setting that did nothing is grey**, and still works: the height of armrests that are not there. Pointing
@@ -367,6 +367,24 @@ saved keeps the tab open. A text belongs to the model it was typed beside.
 **Closing the window asks nothing.** A text is written [in the state folder of the
 user](scripts.md#a-text-that-is-not-saved) a moment after the last key, and is there again at the next start, after
 a crash too.
+
+#### A text without its script
+
+A script that was taken away, or renamed by another tool, may leave a text that is not saved. When a folder is opened,
+one message says how many scripts are not there any more, and `See it` shows their texts over the window, whole and
+only to be read. Several are a list at the left. The message stays until it is answered, and comes again the next time
+the folder is opened.
+
+| | What it does |
+|---|---|
+| `Save` | The file is made again at its place, with the folders that are missing |
+| `Do not save` | The text is given up |
+| Escape, or a click beside | Nothing: the texts go on waiting |
+
+**Both have their `Undo`**, in the message: the file goes away again as long as it is as it was written, and the text
+waits. **Nothing is ever written over**, nor through a link, nor out of the project. When the script came back
+meanwhile it is left as it is, and its text waits in the tab of the model, where [it is asked](#writing-it) which one
+stays. `Save` beside a model whose script has just gone makes it again too.
 
 #### Where it is wrong
 
