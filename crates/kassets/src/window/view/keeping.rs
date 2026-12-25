@@ -24,6 +24,8 @@ pub struct Keep {
     /// The name of a new variant, or of one it takes the place of. None for the one it was tried
     /// on.
     pub name: Option<SharedString>,
+    /// It is kept to be exported, which comes next.
+    pub then_export: bool,
 }
 
 impl EventEmitter<Keep> for ModelView {}
@@ -37,6 +39,8 @@ impl EventEmitter<TakeBack> for ModelView {}
 #[derive(Default)]
 pub struct Keeping {
     is_asked: bool,
+    /// What is kept under it is to be exported.
+    then_export: bool,
     /// The one that could not be used: it is not to be typed again.
     proposed: SharedString,
     /// The pointer is on what says that something is not kept: what is changed is listed.
@@ -53,6 +57,17 @@ impl ModelView {
         if self.scripting.has_keys(window, cx) {
             return;
         }
+        self.keeping.then_export = false;
+        self.keep_or_name(is_new, window, cx);
+    }
+
+    /// `Keep`, by who wants the file of what is tried: it is exported once it is kept.
+    pub fn keep_to_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keeping.then_export = true;
+        self.keep_or_name(false, window, cx);
+    }
+
+    fn keep_or_name(&mut self, is_new: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.trials.finish();
         let Some(worn) = self.trials.worn() else {
             return;
@@ -64,7 +79,11 @@ impl ModelView {
             return;
         }
         if is_on_one && !is_new {
-            cx.emit(Keep { name: None });
+            let then_export = self.keeping.then_export;
+            cx.emit(Keep {
+                name: None,
+                then_export,
+            });
         } else {
             if !self.panel.is_open() {
                 self.turn_panel(true, window, cx);
@@ -246,7 +265,13 @@ impl ModelView {
             },
             move |name, _, cx| {
                 // The same.
-                let _ = named.update(cx, |_, cx| cx.emit(Keep { name: Some(name) }));
+                let _ = named.update(cx, |view, cx| {
+                    let then_export = view.keeping.then_export;
+                    cx.emit(Keep {
+                        name: Some(name),
+                        then_export,
+                    });
+                });
                 Ok(())
             },
         )

@@ -139,6 +139,7 @@ is there in the library and in the tab of a model.
 | Look at [a variant](#keeping-it-as-a-variant), or wear it | The list at the left of the category | |
 | Change the category | The list at the right: one that is there, or a new name | C opens it, then ↑ ↓, Enter, Escape |
 | Favourite | The star | F |
+| [Export](#exporting-a-script) a script | `Export`, at the end | Tab, then Enter |
 | Undo a change of category | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
 What is chosen changes together, in one step to undo. Models of several categories say how many
@@ -245,6 +246,38 @@ The panel at the right has two sides: `Parts | Script`. Only a model that comes 
   that is outside of the project is never read.
 - `Open in your editor` asks the desktop (`xdg-open`). What goes wrong is said in a message.
 - While the keyboard is in the text, no key is for the view.
+
+## Exporting a script
+
+`Export` is at the end of the line over the picture, for a script of a project whose scripts run. A file has no
+such button: it is what an export gives. The number beside it is how many of [the exports of this
+script](scripts.md#an-export-and-what-it-was-made-from) are out of date. While that is looked for there is no
+number. It is looked for again when a script, a texture, a variant or a record changes.
+
+The button opens a list, which is all used by the keyboard: Tab goes from one to the next, Enter exports, Escape
+closes.
+
+- **Each export that is there**, with its variant, its detail and when it was made. One that is out of date has its
+  own `Export`; from two on, `Export the 5` makes all of them again, each as it was made. They are made one at a
+  time, with how far it is and `Stop`. One that fails says why on its line, and the others go on.
+- One that nobody can tell is there with its reason and has no button: its file was changed by something else,
+  is gone, or what it was made from is gone. It is not in the number.
+- **What the next one is made of**: the variant that is worn, `Fine` or `Light`, the name of the file and
+  its folder, beside the script until another one is chosen. A name without an end is given `.glb`. The folder is one of the
+  project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
+  name may be a path from there.
+- **What the file will not hold** of what is seen is said beside the button, before.
+
+The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
+when something tried is not kept. It is then kept as `Keep` does, with its name asked when it has none, and
+exported after. Escape in place of the name keeps nothing and exports nothing.
+
+Nothing moves in the picture meanwhile: the script is run apart, and gives way to a model that is looked at.
+
+A message says where the file is, with `Undo` (also Ctrl Z, as for what is [kept](#keeping-it-as-a-variant)). It puts the disk
+back as it was, to the byte, with the file that was replaced, and takes away the folders that were made. Those
+exported together are taken back together. When something else wrote one of them since, nothing is taken back
+and it is said. What can be taken back is held in memory, up to 256 MiB, the last one whatever it takes, and until another folder is opened.
 
 ## What another tool saves
 

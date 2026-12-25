@@ -5,8 +5,8 @@
 //! known and what the disk holds once [`QUIET`] has passed without a change. So a file written
 //! beside and renamed is a change, and one made and removed meanwhile is nothing.
 //!
-//! The `kassets.toml` of the project counts too, and what it keeps under `kassets/`: variants, views
-//! and their textures. When its root is a folder above, only that file and `kassets/`, with its three
+//! The `kassets.toml` of the project counts too, and what it keeps under `kassets/`: variants, views,
+//! exports and textures. When its root is a folder above, only that file and `kassets/`, with its four
 //! folders, are watched there, and nothing else in it is told.
 //!
 //! One thread does all of it, and nothing but names, sizes and dates is read.
@@ -55,6 +55,8 @@ pub struct Changes {
     pub variants: bool,
     /// The same for its views.
     pub views: bool,
+    /// The same for the records of its exports.
+    pub exports: bool,
     /// The pictures kept in the project for its variants came, changed or went away.
     pub textures: bool,
     /// The watch has begun: what is listed from now on misses no change. Told once.
@@ -102,6 +104,7 @@ impl Changes {
         self.rules |= later.rules;
         self.variants |= later.variants;
         self.views |= later.views;
+        self.exports |= later.exports;
         self.textures |= later.textures;
         self.began |= later.began;
         self.list_again |= later.list_again;
@@ -269,7 +272,15 @@ struct Stamp {
 enum Kind {
     Variant,
     View,
+    Export,
     Texture,
+}
+
+impl Kind {
+    /// Whether it is a file of Kassets, which is told as one and not by its path.
+    fn is_kept(self) -> bool {
+        matches!(self, Self::Variant | Self::View | Self::Export)
+    }
 }
 
 struct Watched {
@@ -510,6 +521,8 @@ impl Tree {
                 Some(Kind::Variant)
             } else if is_file && parent == root.join(VIEWS) {
                 Some(Kind::View)
+            } else if is_file && parent == root.join(EXPORTS) {
+                Some(Kind::Export)
             } else {
                 let textures = root.join(TEXTURES);
                 (path != textures && path.starts_with(textures)).then_some(Kind::Texture)
@@ -519,7 +532,7 @@ impl Tree {
 
     /// Whether a file of the opened folder is one to follow.
     fn is_followed(&self, path: &Path) -> bool {
-        is_told(path) || matches!(self.kind(path), Some(Kind::Variant | Kind::View))
+        is_told(path) || self.kind(path).is_some_and(Kind::is_kept)
     }
 
     /// Watches the folders of Kassets of the root above that are there and are not watched yet, and
@@ -530,7 +543,7 @@ impl Tree {
         };
         let root = root.clone();
         // The one that holds the others first: nothing is reached through a link.
-        for name in [FOLDER, VARIANTS, VIEWS, TEXTURES] {
+        for name in [FOLDER, VARIANTS, VIEWS, EXPORTS, TEXTURES] {
             let path = root.join(name);
             let is_watched =
                 self.descriptors.contains_key(&path) || self.kept.values().any(|it| *it == path);
@@ -592,8 +605,7 @@ impl Tree {
         };
         // Those of Kassets are never followed. Over the opened folder, a texture is known by its
         // folder.
-        if matches!(kind, Some(Kind::Variant | Kind::View)) || !path.starts_with(self.folder.root())
-        {
+        if kind.is_some_and(Kind::is_kept) || !path.starts_with(self.folder.root()) {
             let is_entry = kind == Some(Kind::Texture) || !found.is_dir();
             return is_entry.then(|| stamped(&found));
         }
@@ -809,6 +821,7 @@ impl Tree {
                 match self.kind(&path) {
                     Some(Kind::Variant) => changes.variants = true,
                     Some(Kind::View) => changes.views = true,
+                    Some(Kind::Export) => changes.exports = true,
                     Some(Kind::Texture) => changes.textures = true,
                     None => {}
                 }
@@ -839,6 +852,7 @@ impl Tree {
         for root in [&before, &self.root] {
             changes.variants |= root.join(VARIANTS).is_dir();
             changes.views |= root.join(VIEWS).is_dir();
+            changes.exports |= root.join(EXPORTS).is_dir();
             changes.textures |= root.join(TEXTURES).is_dir();
         }
     }

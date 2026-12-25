@@ -129,6 +129,7 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
             export,
             is_unchanged,
             lost: of_file,
+            undo: _,
         } = written;
         lost.extend(of_file);
         let record = export.record_path();

@@ -4,6 +4,7 @@
 mod again;
 pub mod back;
 mod column;
+mod exports;
 mod filing;
 mod finding;
 mod following;
@@ -45,6 +46,7 @@ use kassets_render::{Loaded, Loader, Unread};
 use self::again::Again;
 use self::back::{Back, Keeper};
 use self::column::{Column, HEAD};
+use self::exports::Exporting;
 use self::filing::Filing;
 use self::finding::{Find, Finding};
 use self::following::Following;
@@ -112,6 +114,8 @@ pub struct Library {
     making: Making,
     /// The variants of the models, and what can be taken back.
     varying: Varying,
+    /// The files made from the script that is looked at.
+    exporting: Exporting,
     /// The categories, at the left of the list.
     column: Column,
     toasts: Entity<ToastStack>,
@@ -348,6 +352,7 @@ impl Library {
             kept: Kept::default(),
             making: Making::default(),
             varying: Varying::default(),
+            exporting: Exporting::new(window, cx),
             column: Column::new(cx),
             toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
@@ -457,6 +462,7 @@ impl Library {
         self.kept.leave();
         self.making.leave();
         self.varying.leave();
+        self.exporting.leave();
         self.column.leave();
         self.back.leave();
         self.list.back_to_the_top();
@@ -736,6 +742,7 @@ impl Library {
         let path = &row.place.path;
         let file = text(path.strip_prefix(folder.root()).unwrap_or(path));
         let (path, name) = (path.clone(), row.name.clone());
+        let is_untrusted = matches!(answer, Err(Unread::Untrusted(_)));
         self.tell_script(&path, &answer, cx);
         let mark = match answer {
             Ok(loaded) => {
@@ -780,6 +787,7 @@ impl Library {
                 (!matches!(error, Unread::Untrusted(_))).then_some(Mark::Unreadable)
             }
         };
+        self.may_export(&path, is_untrusted, cx);
         if self.rows.set_mark(path, mark) {
             cx.notify();
         }

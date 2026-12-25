@@ -24,6 +24,7 @@ use kassets_core::scripts::is_script;
 use kassets_core::trials::TrialError;
 use kassets_core::variants::{Variant, VariantError, Variants};
 
+use super::exports::Gone;
 use super::filing::DONE;
 use super::setting::Artist;
 use super::written::{Disk, Place, Read};
@@ -37,6 +38,9 @@ use crate::window::view::Keep;
 
 /// The toast of what could not be kept.
 const REFUSED: &str = "variant-not-kept";
+
+/// What the exports that can be taken back hold in memory, together.
+const MOST_HELD: usize = 256 << 20;
 
 /// The longest name over the view is cut there.
 const LONGEST: f32 = 180.0;
@@ -75,6 +79,8 @@ enum Done {
     /// A change of the categories, which knows what it was.
     Filed,
     Kept(Box<(PathBuf, Step)>),
+    /// One export, or several that were asked for together.
+    Exported(Box<Gone>),
 }
 
 /// The small picture of a variant.
@@ -213,6 +219,7 @@ struct Writing {
     name: SharedString,
     /// The name was asked for.
     is_named: bool,
+    then_export: bool,
 }
 
 impl Writing {
@@ -255,6 +262,39 @@ impl Varying {
         if let Some(at) = at {
             self.steps.remove(at);
         }
+    }
+
+    /// Some files were exported. They are held to be taken back, which may be a lot: the oldest are
+    /// let go, and never the last.
+    pub fn exported(&mut self, last: Gone) {
+        let mut held = last.undo.size();
+        let mut kept = Vec::new();
+        for step in mem::take(&mut self.steps).into_iter().rev() {
+            if let Done::Exported(gone) = &step {
+                held += gone.undo.size();
+                if held > MOST_HELD {
+                    continue;
+                }
+            }
+            kept.push(step);
+        }
+        kept.reverse();
+        kept.push(Done::Exported(Box::new(last)));
+        self.steps = kept;
+    }
+
+    /// The disk may let it be taken back later.
+    pub fn not_taken_back(&mut self, last: Box<Gone>) {
+        self.steps.push(Done::Exported(last));
+    }
+
+    /// Whether something may be written or taken back now. It is then said to be.
+    pub fn begin(&mut self) -> bool {
+        !mem::replace(&mut self.is_busy, true)
+    }
+
+    pub fn end(&mut self) {
+        self.is_busy = false;
     }
 }
 
@@ -432,6 +472,7 @@ impl Library {
             over,
             name,
             is_named: asked.name.is_some(),
+            then_export: asked.then_export,
         };
         self.write(writing, cx);
     }
@@ -479,8 +520,10 @@ impl Library {
             from,
             changes,
             over,
+            then_export,
             ..
         } = writing;
+        let script = then_export.then(|| model.clone());
         let step = self.view.update(cx, |view, cx| {
             cx.notify();
             view.was_kept();
@@ -503,13 +546,17 @@ impl Library {
                 let _ = library.update(cx, Self::undo);
             });
         toast(said.keyed(DONE), cx);
+        match script {
+            Some(script) => self.export_kept(script, &kept, cx),
+            None => self.count_exports(cx),
+        }
     }
 
     /// The view knows whether its `Undo` is for what was kept.
-    fn say_last(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn say_last(&mut self, cx: &mut Context<Self>) {
         let last = match self.varying.steps.last() {
             Some(Done::Kept(last)) => Some(last.1.to()),
-            Some(Done::Filed) | None => None,
+            Some(Done::Filed | Done::Exported(_)) | None => None,
         };
         self.view.update(cx, |view, cx| {
             view.trials.just_kept = last;
@@ -526,14 +573,15 @@ impl Library {
         self.say_last(cx);
     }
 
-    /// Takes back the last thing that was done: a variant that was kept, or a change of the
-    /// categories.
+    /// Takes back the last thing that was done: a variant that was kept, files that were exported, or a
+    /// change of the categories.
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
         if self.varying.is_busy {
             return;
         }
         match self.varying.steps.pop() {
             Some(Done::Kept(last)) => self.take_back(last, cx),
+            Some(Done::Exported(last)) => self.take_exports_back(last, cx),
             // Asked for without one too: some are not known yet.
             Some(Done::Filed) | None => self.unfile(cx),
         }
@@ -606,6 +654,7 @@ impl Library {
             let title = format!("{} is taken back", shown(&kept.name));
             toast(Toast::notice(title).keyed(DONE), cx);
         }
+        self.count_exports(cx);
     }
 
     fn say_not_undone(

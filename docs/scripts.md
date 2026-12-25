@@ -550,7 +550,8 @@ beside its model](window.md#the-script-beside-its-model), to be read. In short, 
   shape.
 - **Saved by a button** or `Ctrl S`, with its `Undo`. What another editor saves is seen at once. When the
   text of the window is not saved either, it asks: `Take it`, or `Keep mine`.
-- **`Export`** is in the line over the picture, with the number of those that are out of date.
+- **`Export`** is in the line over the picture, with the number of those that are out of date. It is built: see
+  [`window.md`](window.md#exporting-a-script).
 
 ## The command line
 
@@ -646,7 +647,8 @@ best, so it does not wait for the rest.
 **The writing of a GLB is there**: `kassets_core::glb::write` takes any model, says what the file does not hold
 as the model does, and does not replace a file that Kassets did not write. `kassets_core::export::as_seen` puts
 the changes of a variant or a trial on the model before: see [below](#a-model-with-its-changes). So is
-[the command](cli.md#export), with the pictures inside the file. What is missing is the button, and FBX.
+[the command](cli.md#export), and [the button of the window](window.md#exporting-a-script), with the pictures
+inside the file. What is missing is FBX.
 
 | | GLB | FBX |
 |---|---|---|
@@ -657,7 +659,8 @@ the changes of a variant or a trial on the model before: see [below](#a-model-wi
 | Layers | Not at first, and it is said before the export | The same |
 
 An export is made from what is saved and kept. When something is not, the button says `Save and export` or
-`Keep and export`: a file whose script exists nowhere could never be made again.
+`Keep and export`: a file whose script exists nowhere could never be made again. The first comes with the text of
+the script in the window.
 
 ### A model with its changes
 

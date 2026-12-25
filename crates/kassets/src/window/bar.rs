@@ -46,7 +46,9 @@ gpui_kit::assets::icon_assets!(
         Undo2,
         ArrowLeft,
         ChevronRight,
-        Image
+        Image,
+        Upload,
+        RefreshCw
     ]
 );
 
