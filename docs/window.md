@@ -209,8 +209,12 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
   written`, in the menu of the title, does it for all of them in one step. The title says how many are changed.
 - **A setting that did nothing is grey**, and still works: the height of armrests that are not there. Pointing
   at a name reads all of it, and the note of the script.
-- **Either the settings or a part.** Choosing a part folds them to their title, and unfolding them lets go of
-  the part. They leave some rows to the parts and scroll in what is left; only the lines in sight are drawn.
+- **They stay beside a part that is chosen when the panel is high enough** for four of their lines (or all, when
+  there are fewer), some rows of the list and all of the part, whatever is unfolded in it. Else they fold to
+  their title until it is let go, or until there is room again. They scroll in what the others leave; only the
+  lines in sight are drawn.
+- **Folded or unfolded by hand, they stay so** until another model is shown. Unfolded where there is no room, the
+  part stays too: both scroll, and the list keeps a row.
 - **`Detail`**, under the others, is for the eye: `Light` makes a coarser model, faster. It is of no trial, has no
   dot, and is `Fine` again with the next model.
 - What is chosen and what is tried on the parts stay from one shape to the next, by their names. A part that a

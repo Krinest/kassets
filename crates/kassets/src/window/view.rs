@@ -536,6 +536,7 @@ impl ModelView {
                 false => {
                     self.shut_textures(cx);
                     self.stacking.leave();
+                    self.deciding.let_go();
                     self.keeping = Keeping::default();
                 }
             }
@@ -786,7 +787,9 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Overlay {
-        if Folded::of(bounds.size.width.into()) != self.folded() {
+        // What the panel holds was laid out by the height the picture had.
+        let is_as_high = bounds.size.height == self.hand.picture.size.height;
+        if !is_as_high || Folded::of(bounds.size.width.into()) != self.folded() {
             window.request_animation_frame();
         }
         self.hand.picture = bounds;

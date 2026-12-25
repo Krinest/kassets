@@ -12,6 +12,14 @@ pub const LINE: f32 = 31.0;
 const GROUP: f32 = 26.0;
 /// Under the last of them.
 const END: f32 = 8.0;
+/// The least height they scroll in, once they need as much.
+pub const LEAST: f32 = 4.0 * LINE;
+/// What they leave to the list of the parts: so much, or this share of what is left to both.
+pub const PARTS: f32 = 96.0;
+const PARTS_SHARE: f32 = 0.27;
+/// What there has to be more than enough for them to come back beside a part: at one height, they
+/// would come and go.
+const MARGIN: f32 = 12.0;
 
 /// The digits after the point of a number without a unit, at most.
 const MOST_DECIMALS: usize = 6;
@@ -109,6 +117,21 @@ impl Settings {
         let line = lines.find(|(_, line)| *line == Line::Setting(rank));
         line.map(|(top, _)| *top)
     }
+}
+
+/// Whether what is under the title of the settings has room for them, some rows of the list and the
+/// part that is chosen, each by its height. `had_room` is what was said last.
+pub fn has_room(room: f32, settings: f32, part: f32, had_room: bool) -> bool {
+    let margin = if had_room { 0.0 } else { MARGIN };
+    settings.min(LEAST) + PARTS + part + margin <= room
+}
+
+/// The height they scroll in: what they need, but for the part and some rows of the list. `part` is
+/// how much of it is there, and `list` what all the rows need.
+pub fn height(room: f32, settings: f32, list: f32, part: f32) -> f32 {
+    let both = room - part;
+    let left = list.min(PARTS.max(both * PARTS_SHARE));
+    settings.min(LEAST.max(both - left))
 }
 
 /// `back_height` is read `Back height`.
@@ -386,6 +409,36 @@ mod tests {
         assert_eq!(settings.top_of(0), Some(GROUP));
         assert!(settings.between(0.0, 1e9).len() == 1100);
         assert!(Settings::default().between(0.0, 100.0).is_empty());
+    }
+
+    #[test]
+    fn they_stay_beside_a_part_as_long_as_all_fits() {
+        // Those of a long script scroll: they need no more than some lines.
+        let part = 300.0;
+        let enough = LEAST + PARTS + part;
+        assert!(has_room(enough, 1000.0, part, true));
+        assert!(!has_room(enough - 1.0, 1000.0, part, true));
+        // Once folded, they wait for a little more.
+        assert!(!has_room(enough + MARGIN - 1.0, 1000.0, part, false));
+        assert!(has_room(enough + MARGIN, 1000.0, part, false));
+        // Two lines need less, and a part with layers more.
+        assert!(has_room(enough - LEAST + 60.0, 60.0, part, true));
+        assert!(!has_room(enough, 1000.0, part + 30.0, true));
+    }
+
+    #[test]
+    fn they_leave_room_to_the_part_and_to_some_rows() {
+        assert_eq!(height(544.0, 100.0, 500.0, 0.0), 100.0);
+        assert_eq!(height(544.0, 1000.0, 30.0, 0.0), 514.0);
+        assert_eq!(height(544.0, 1000.0, 500.0, 300.0), 544.0 - 300.0 - PARTS);
+        // Whenever they have room, the part has all of it.
+        for room in 400..1500 {
+            let room = room as f32;
+            if has_room(room, 1000.0, 300.0, true) {
+                assert!(height(room, 1000.0, 500.0, 300.0) + PARTS + 300.0 <= room);
+            }
+        }
+        assert_eq!(height(200.0, 1000.0, 500.0, 300.0), LEAST);
     }
 
     #[test]

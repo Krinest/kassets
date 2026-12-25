@@ -345,7 +345,7 @@ fn a_low_window_still_folds_the_settings(cx: &mut TestAppContext) {
 
     // They come as the window gets higher, and go as it gets lower: once each, not at one height.
     let mut turns = Vec::new();
-    let heights: Vec<u16> = (600..=800).step_by(4).collect();
+    let heights: Vec<u16> = (600..=900).step_by(4).collect();
     for height in heights.iter().chain(heights.iter().rev()) {
         let before = bench.has_settings();
         bench.resize(WIDE, f32::from(*height));
