@@ -15,10 +15,11 @@ use gpui_kit::{
     App, Context, InteractiveElement, IntoElement, ParentElement, Pixels, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, div, px,
 };
+use kassets_core::changes::{Places, Target};
 use kassets_core::facts::Facts;
 use kassets_core::limits::Measures;
 use kassets_core::sizes::Correction;
-use kassets_core::{ReadError, ReadErrorKind};
+use kassets_core::{Model as Geometry, ReadError, ReadErrorKind};
 use kassets_render::{Error, Loaded, Unread, Untrusted};
 use kassets_script::{Lines, ScriptError, ScriptErrorKind};
 
@@ -27,6 +28,7 @@ use super::parts::Tree;
 use super::settings::Settings;
 use super::trials::Opened;
 use super::view::{ModelView, Retry, RunScripts};
+use super::zoned::{Apart, Wanted, Zones};
 use crate::output::shown;
 
 /// The lines of a notice.
@@ -65,6 +67,10 @@ pub struct Model {
     pub measures: Arc<Measures>,
     /// What gave it its size, when it is not the one its file says.
     pub correction: Option<Correction>,
+    /// What was read, to give it its zones. None for one that a test made.
+    pub read: Option<Loaded>,
+    /// Those it has. None as it was read.
+    pub zones: Option<Arc<Zones>>,
 }
 
 /// What there is to know of what is done to a model, over its picture.
@@ -107,6 +113,8 @@ impl Model {
             correction: loaded.correction.clone(),
             settings: Arc::new(Settings::of(&loaded.script)),
             lines: loaded.script.lines.clone(),
+            read: Some(loaded.clone()),
+            zones: None,
             ready: Arc::new(loaded),
             parts: Arc::new(parts),
             opened: Arc::new(opened),
@@ -122,6 +130,42 @@ impl Model {
     /// The same number is the same model, already sent.
     pub fn id(&self) -> u64 {
         (*self.ready).as_ref().id
+    }
+
+    /// The same number is the same reading, whatever zones it has.
+    pub fn read_id(&self) -> u64 {
+        let zones = self.zones.as_ref();
+        zones.map_or_else(|| self.id(), |zones| zones.read)
+    }
+
+    /// The zones it was given.
+    pub fn wanted(&self) -> Wanted {
+        let zones = self.zones.as_ref();
+        zones.map(|zones| zones.wanted.clone()).unwrap_or_default()
+    }
+
+    /// Without any zone.
+    pub fn as_read(&self) -> Option<Self> {
+        let loaded = self.read.clone()?;
+        Some(Self::of(self.name.clone(), self.file.clone(), loaded))
+    }
+
+    /// With the zones that `zoned` has, which were `looked` for.
+    pub fn with_zones(
+        &self,
+        zoned: &Geometry,
+        prepared: Apart,
+        (zones, looked): (Zones, Vec<Target>),
+    ) -> Self {
+        let places = Arc::new(Places::of(zoned));
+        let opened = Opened::of(places, &self.facts).with_zones(looked);
+        Self {
+            ready: Arc::new(prepared),
+            parts: Arc::new(Tree::with_zones(&self.name, &self.facts, zoned)),
+            opened: Arc::new(opened),
+            zones: Some(Arc::new(zones)),
+            ..self.clone()
+        }
     }
 }
 
