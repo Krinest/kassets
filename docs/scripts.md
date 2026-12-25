@@ -623,7 +623,7 @@ instead of 0.72: some 5 µs each time. On the demo chair, which takes 0.1 s ther
 |---|---|
 | `ka api [name] [--json \| --luau]` | The functions: all of them in one page, one with an example, or the types for an editor |
 | `ka new <file.luau>` | A script that runs, with one setting and one part |
-| `ka inspect <script>` | As for a file, with the settings, their limits and the exports |
+| `ka inspect <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file, with the settings, their limits and the exports |
 | `ka render <script> [--set name=value]... [--detail light] [--variant <name>]` | As for a file |
 | `ka validate <script or folder> [--trust]` | Runs it as written, then each setting at its limits, each choice and each switch, one at a time |
 | `ka export <script> [--to <file>] [--set …] [--variant …] [--detail …]` | Writes the file and its record |

@@ -6,7 +6,7 @@
 ka [<folder>]
 ka api [<name>] [--json | --luau]
 ka new <file.luau> [--json]
-ka inspect <model or script> [--folder <path>] [--json]
+ka inspect <model or script> [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka validate <model, script or folder> [--folder <path>] [--trust] [--json]
 ka search <words>... [--folder <path>] [--json]
 ka categories [--folder <path>] [--json]
@@ -137,9 +137,9 @@ be it when one is likely. A model without a variant has no line. The project is 
 folder up. A file of variant that is not understood is a warning, whatever model it is for, and does not
 stop the rest.
 
-**A script** is run as it is written. Its settings come before the parts, under the titles of their groups: the
-value, what each takes, and its note. One that the script did not ask for is `not read`: without armrests,
-their height changes nothing. A variant also says how many settings it gives. A part that
+**A script** is run as it is written, or with the options below. Its settings come before the parts, under the
+titles of their groups: the value it was run with, what each takes, and its note. One that the script did not ask
+for is `not read`: without armrests, their height changes nothing. A variant also says how many settings it gives. A part that
 [the settings take away](scripts.md#a-part-that-sleeps) is not one that is gone.
 
 ```text
@@ -148,6 +148,20 @@ settings (10)
     width        0.5 m    0.42 to 0.7 m
     depth        0.476 m  0.4 to 0.56 m
 ```
+
+| Option | |
+|---|---|
+| `--folder <path>` | [The folder](#the-opened-folder) that files may be read from |
+| `--set`, `--detail` | With a script, as for [`render`](#the-settings-of-a-script) |
+| `--variant <name or file>` | With a [variant](variants.md) of the model, named as for [`render`](#a-variant) |
+
+All that is said is then of the model so made: `ka inspect chair.luau --set width=0.62 --detail light` says its size
+and its triangles without an export. The variant and the light detail are said under the name of the model.
+
+With `--variant`, the model is the one that [`export`](#export) writes: with the settings of the variant and its
+changes, without what is hidden nor the materials that nothing wears any more. What a file does not hold, as the
+layers, is a warning, and so is a part that the variant says and that the model does not have any more. A model that is
+a file is said with its variant in the same way.
 
 ## `validate`
 
@@ -545,7 +559,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views`, `looks` and `variants`: the same two, about the file of a view, of a look or of a variant (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views`, `looks` and `variants`: the same two, about the file of a view, of a look or of a variant (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -600,6 +614,8 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `model` | The model, from the opened folder |
 | `correction` | What corrected the size: `factor`, and `place`, the line of `kassets.toml` it comes from. `null` when nothing did |
 | `settings` | Those of a script, in its order: see below. `null` for a file |
+| `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
+| `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown |
 | `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `materials` (keys) |
@@ -620,7 +636,7 @@ is too large for the model), `animation_only` (the file holds an animation and n
 |---|---|
 | `settings[].name` | As `--set` takes it |
 | `settings[].kind` | `length`, `angle`, `number`, `whole`, `switch` or `choice` |
-| `settings[].value` | As the script is written: a number, `true` or `false`, or a word |
+| `settings[].value` | The one the script was run with, which is as it is written without `--set` nor `--variant`: a number, `true` or `false`, or a word |
 | `settings[].min`, `max` | The limits, or `null`: a `whole` may have none, a `switch` and a `choice` never do |
 | `settings[].unit` | `m`, `degrees` or `null` |
 | `settings[].choices` | The words of a `choice`, or `null` |
