@@ -963,3 +963,37 @@ fn a_picture_never_takes_the_place_of_a_texture_of_a_script() {
         b"a picture"
     );
 }
+
+#[test]
+fn the_assemblies_of_the_document_that_run_today_do() {
+    let written = include_str!("../../../docs/assemblies.md");
+    let blocks = written.split("```lua\n").skip(1);
+    let blocks = blocks.map(|block| block.split("```").next().unwrap());
+    let today: Vec<&str> = blocks.filter(|it| it.contains("It runs today")).collect();
+    let [table, street] = today[..] else {
+        panic!("{} examples", today.len());
+    };
+    let project = workshop();
+    fs::write(project.path().join("table.luau"), table).unwrap();
+    fs::write(project.path().join("street.luau"), street).unwrap();
+    for (name, expected) in [
+        (
+            "table.luau",
+            ["dining/table", "dining/chair_back_left/frame/seat"],
+        ),
+        (
+            "street.luau",
+            ["street/north/lamp_1/head", "street/south/lamp_1/head"],
+        ),
+    ] {
+        let output = run(project.path(), &["inspect", name, "--json"]);
+        ended(&output, 0);
+        let found = document(&output);
+        let paths = found["parts"].as_array().unwrap().iter();
+        let paths: Vec<&str> = paths.map(|part| part["path"].as_str().unwrap()).collect();
+        for path in expected {
+            assert!(paths.contains(&path), "{path} is not in {paths:?}");
+        }
+        assert_eq!(found["findings"], json!([]), "{name}");
+    }
+}
