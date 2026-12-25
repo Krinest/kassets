@@ -41,7 +41,7 @@ fn record_of(folder: &Path) -> PathBuf {
 }
 
 impl Bench {
-    fn formats(&self) -> Vec<&'static str> {
+    pub(super) fn formats(&self) -> Vec<&'static str> {
         self.read(|library| {
             let rows = (0..library.rows.len()).filter_map(|index| library.rows.get(index));
             rows.map(|row| row.format).collect()
@@ -55,7 +55,7 @@ impl Bench {
     }
 
     /// The window is closed, then opened again on the folder. Its projects are trusted as they were.
-    fn starts_again(self, folder: &Path, cx: &mut TestAppContext) -> Self {
+    pub(super) fn starts_again(self, folder: &Path, cx: &mut TestAppContext) -> Self {
         let home = self.close();
         let loader = running(&home);
         let mut bench = bench_at(home, loader, None, cx);

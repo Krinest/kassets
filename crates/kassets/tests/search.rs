@@ -72,6 +72,32 @@ fn every_word_is_found_in_the_name_or_the_folders() {
 }
 
 #[test]
+fn a_search_finds_the_models_before_the_files() {
+    let folder = folder(&["a/chair.glb", "props/chair.fbx", "props/desk.glb"]);
+    let script = "local ka = require('@ka')\nreturn ka.model({})";
+    fs::create_dir(folder.path().join("seats")).unwrap();
+    fs::write(folder.path().join("seats/chair.luau"), script).unwrap();
+    // One that gives no model is not found.
+    fs::write(folder.path().join("chair_sizes.luau"), "return 2").unwrap();
+    let output = run(folder.path(), &["search", "chair"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        text(&output.stdout),
+        "seats/chair.luau\na/chair.glb\nprops/chair.fbx\n"
+    );
+
+    let output = run(folder.path(), &["search", "chair", "--json"]);
+    let said = document(&output);
+    assert_eq!(said["models"], json!(["seats/chair.luau"]));
+    assert_eq!(said["files"], json!(["a/chair.glb", "props/chair.fbx"]));
+    // Without a script that is found, the files are files all the same.
+    let output = run(folder.path(), &["search", "desk", "--json"]);
+    let said = document(&output);
+    assert_eq!(said["models"], json!([]));
+    assert_eq!(said["files"], json!(["props/desk.glb"]));
+}
+
+#[test]
 fn nothing_found_is_not_an_error() {
     let folder = folder(&["chair.glb"]);
     let output = run(folder.path(), &["search", "table"]);
