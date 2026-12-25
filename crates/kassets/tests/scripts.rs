@@ -970,12 +970,13 @@ fn the_assemblies_of_the_document_that_run_today_do() {
     let blocks = written.split("```lua\n").skip(1);
     let blocks = blocks.map(|block| block.split("```").next().unwrap());
     let today: Vec<&str> = blocks.filter(|it| it.contains("It runs today")).collect();
-    let [table, street] = today[..] else {
+    let [table, street, library] = today[..] else {
         panic!("{} examples", today.len());
     };
     let project = workshop();
     fs::write(project.path().join("table.luau"), table).unwrap();
     fs::write(project.path().join("street.luau"), street).unwrap();
+    fs::write(project.path().join("library.luau"), library).unwrap();
     for (name, expected) in [
         (
             "table.luau",
@@ -985,6 +986,7 @@ fn the_assemblies_of_the_document_that_run_today_do() {
             "street.luau",
             ["street/north/lamp_1/head", "street/south/lamp_1/head"],
         ),
+        ("library.luau", ["library/shelf/board_1", "library/book_12"]),
     ] {
         let output = run(project.path(), &["inspect", name, "--json"]);
         ended(&output, 0);
