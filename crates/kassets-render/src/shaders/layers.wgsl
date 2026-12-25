@@ -70,19 +70,20 @@ struct LayeredPoint {
     @location(9) @interpolate(flat) laid: vec2<f32>,
     @location(10) @interpolate(flat) metres: f32,
     @location(11) @interpolate(flat) face: u32,
-    @location(12) weights: vec2<f32>,
+    @location(12) weights: vec3<f32>,
 }
 
 struct Under {
     // How long one of the coordinates of the piece is, in metres. 0 when they are not even, and
     // below when there are none.
     @location(10) @interpolate(flat) metres: f32,
-    // The rank of the triangle in the model, and how much of its first two corners there is.
+    // The rank of the triangle in the model, then how much of its first two corners there is, and of
+    // the zone that is drawn.
     @location(11) @interpolate(flat) face: u32,
-    @location(12) weights: vec2<f32>,
+    @location(12) weights: vec3<f32>,
 }
 
-fn layered_point(at: Point, place: Place, face: u32, weights: vec2<f32>) -> LayeredPoint {
+fn layered_point(at: Point, place: Place, face: u32, weights: vec3<f32>) -> LayeredPoint {
     return LayeredPoint(
         at.clip,
         at.position,
@@ -103,7 +104,17 @@ fn layered_point(at: Point, place: Place, face: u32, weights: vec2<f32>) -> Laye
 
 @vertex
 fn under_layers(in: Vertex, place: Place, @builtin(instance_index) piece: u32) -> LayeredPoint {
-    return layered_point(point_of(in, place, piece, true), place, 0u, vec2(0.0));
+    return layered_point(point_of(in, place, piece, true), place, 0u, vec3(0.0));
+}
+
+@vertex
+fn zone(
+    in: Vertex,
+    place: Place,
+    @location(10) amount: f32,
+    @builtin(instance_index) piece: u32,
+) -> LayeredPoint {
+    return layered_point(point_of(in, place, piece, true), place, 0u, vec3(0.0, 0.0, amount));
 }
 
 // The same, without the indexes of the triangles: a fragment is not told which one it is in, and the
@@ -114,6 +125,21 @@ fn by_faces(
     @builtin(vertex_index) corner: u32,
     @builtin(instance_index) piece: u32,
 ) -> LayeredPoint {
+    return point_by_faces(place, corner, piece, 0.0);
+}
+
+// The vertices of a zone are in the order of the corners of its triangles.
+@vertex
+fn zone_by_faces(
+    place: Place,
+    @location(10) amount: f32,
+    @builtin(vertex_index) corner: u32,
+    @builtin(instance_index) piece: u32,
+) -> LayeredPoint {
+    return point_by_faces(place, corner, piece, amount);
+}
+
+fn point_by_faces(place: Place, corner: u32, piece: u32, amount: f32) -> LayeredPoint {
     let at = triangles[corner] * VERTEX_FLOATS;
     let in = Vertex(
         vec3(vertices[at], vertices[at + 1u], vertices[at + 2u]),
@@ -122,7 +148,7 @@ fn by_faces(
         vec4(vertices[at + 10u], vertices[at + 11u], vertices[at + 12u], vertices[at + 13u]),
     );
     let rank = corner % 3u;
-    let weights = vec2(select(0.0, 1.0, rank == 0u), select(0.0, 1.0, rank == 1u));
+    let weights = vec3(select(0.0, 1.0, rank == 0u), select(0.0, 1.0, rank == 1u), amount);
     let face = u32(place.normal_z.w) + corner / 3u;
     return layered_point(point_of(in, place, piece, true), place, face, weights);
 }
@@ -211,7 +237,7 @@ fn noise(place: vec3<f32>) -> f32 {
 fn masks_at(in: Point, under: Under, seen: Seen) -> vec4<f32> {
     var two = vec2(0.0);
     if stack.is_near != 0u {
-        let fade = away(under.face, in.position, under.weights) / bitcast<f32>(near[LENGTH]);
+        let fade = away(under.face, in.position, under.weights.xy) / bitcast<f32>(near[LENGTH]);
         let there = clamp(1.0 - fade, vec2(0.0), vec2(1.0));
         two = vec2(more(there.x, there.y), more(there.y, there.x));
     }
@@ -409,4 +435,22 @@ fn layered_added(
     @builtin(front_facing) front: bool,
 ) -> @location(0) vec4<f32> {
     return added_light(layered(in, under, front));
+}
+
+// ---- The zones ----
+
+// Its light takes the place of what is there, as much as there is of the zone.
+@fragment
+fn zone_solid(
+    in: Point,
+    under: Under,
+    @builtin(front_facing) front: bool,
+) -> @location(0) vec4<f32> {
+    return vec4(solid_light(layered(in, under, front)).rgb, under.weights.z);
+}
+
+@fragment
+fn zone_cutout(in: Point, under: Under, @builtin(front_facing) front: bool) -> Covered {
+    let there = cutout_light(layered(in, under, front));
+    return Covered(vec4(there.light.rgb, under.weights.z), there.samples);
 }

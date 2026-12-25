@@ -121,8 +121,17 @@ pub(crate) struct Piece {
     /// The same for its layers.
     pub asked_layers: Arc<[LayerLook]>,
     pub layered: Option<Arc<Layered>>,
+    /// For a piece of a zone, what it is over and how much of it there is at each of its vertices.
+    pub over: Option<Over>,
     /// Then nothing of it is there, neither its shadow nor a place to click.
     pub is_hidden: bool,
+}
+
+/// See [`crate::prepared::Over`].
+pub(crate) struct Over {
+    pub piece: usize,
+    pub triangles: Arc<Vec<u32>>,
+    pub weights: wgpu::Buffer,
 }
 
 pub(crate) struct Shape {
@@ -289,6 +298,21 @@ impl Scene {
                 count: shape.triangles.len() as u32 * 3,
             }));
         }
+        let mut over = Vec::with_capacity(prepared.pieces.len());
+        for piece in &prepared.pieces {
+            let Some(own) = &piece.over else {
+                over.push(None);
+                continue;
+            };
+            let weights: &[u8] = bytemuck::cast_slice(&own.weights);
+            memory += weights.len() as u64;
+            let vertex = wgpu::BufferUsages::VERTEX;
+            over.push(Some(Over {
+                piece: own.piece,
+                triangles: own.triangles.clone(),
+                weights: filled(device, &mut steps, "zone", weights, vertex)?,
+            }));
+        }
         memory += places.len() as u64 + changes_size;
         let vertex = wgpu::BufferUsages::VERTEX;
         let places = filled(device, &mut steps, "places", places, vertex)?;
@@ -299,7 +323,8 @@ impl Scene {
         // Not before: another scene would be drawn without them.
         common.sent().keep(new);
         let lighting = with_memory(device, || Lighting::new(common, map_side, few, &buffer))?;
-        let pieces = (0..).zip(&prepared.pieces).map(|(index, piece)| Piece {
+        let pieces = (0..).zip(&prepared.pieces).zip(over);
+        let pieces = pieces.map(|((index, piece), over)| Piece {
             index,
             key: piece.key,
             shape: piece.shape,
@@ -312,6 +337,7 @@ impl Scene {
             worn: None,
             asked_layers: Arc::default(),
             layered: None,
+            over,
             is_hidden: false,
         });
         let (center, radius, ground) = match &prepared.bounds {

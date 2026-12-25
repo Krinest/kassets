@@ -15,7 +15,7 @@ use std::path::Path;
 use glam::{Affine2, Mat4, Vec2, Vec3};
 
 use self::laying::Laying;
-use crate::changes::{Look, Looks, Piece, Share, TextureFile, Tint, Worn};
+use crate::changes::{Look, Looks, Piece, Share, Target, TextureFile, Tint, Worn};
 use crate::coordinates::{Coordinates, Laid};
 use crate::folder::read_at_most;
 use crate::glb::WriteError;
@@ -23,7 +23,7 @@ use crate::model::{
     Channel, Map, Material, Mesh, Part, Ranks, Surface, Texture, TextureSource, Transparency, Wrap,
 };
 use crate::report::quoted;
-use crate::{Folder, Limits, Model, Role, has_extension};
+use crate::{Folder, Limits, Model, Role, has_extension, zones};
 
 /// The pictures of a texture that are drawn.
 const DRAWN: [Role; 5] = [
@@ -58,7 +58,11 @@ pub fn as_seen(
     folder: &Folder,
     limits: &Limits,
 ) -> Result<Seen, WriteError> {
-    let mut making = Making::new(model, looks, folder, limits);
+    let whole = model;
+    let cut = cut(whole);
+    let model = cut.as_ref().unwrap_or(whole);
+    let mut making = Making::new((whole, model), looks, folder, limits);
+    making.say_zones();
     let meshes: Vec<Option<usize>> = (0..model.parts.len())
         .map(|part| making.mesh(part))
         .collect::<Result<_, _>>()?;
@@ -71,6 +75,8 @@ pub fn as_seen(
         materials,
         textures: Vec::new(),
         animated: model.animated,
+        // They are parts as the others now.
+        zones: None,
     };
     for surface in seen.meshes.iter_mut().flat_map(|mesh| &mut mesh.surfaces) {
         surface.material = surface.material.map(|at| ranks[at]);
@@ -91,6 +97,43 @@ pub fn as_seen(
     })
 }
 
+/// The model with each triangle in one part: that of a zone, or that of the object it is on. None
+/// when it has no zone. What is lost of their soft edges is said by [`Making::say_zones`].
+fn cut(model: &Model) -> Option<Model> {
+    let zones = model.zones.as_ref().filter(|zones| !zones.is_empty())?;
+    let mut cut = model.clone();
+    let under: BTreeSet<usize> = zones.iter().map(|zone| zone.on).collect();
+    for on in under {
+        let Some(mesh) = model.parts[on].mesh else {
+            continue;
+        };
+        // Another part may have the same one, and no zone.
+        let mut own = model.meshes[mesh].clone();
+        for (index, surface) in model.meshes[mesh].surfaces.iter().enumerate() {
+            let owners = zones::owners(model, on, index);
+            let of = |owner: Option<usize>| {
+                let triangles = (0_u32..).zip(&owners);
+                let triangles = triangles.filter(move |(_, own)| **own == owner);
+                surface.picked(triangles.map(|(triangle, _)| triangle))
+            };
+            if owners.iter().any(Option::is_some) {
+                own.surfaces[index] = of(None);
+            }
+            for (rank, zone) in zones.iter().enumerate().filter(|(_, zone)| zone.on == on) {
+                let covers = zone.covers.iter().enumerate();
+                for (at, _) in covers.filter(|(_, cover)| cover.surface == index) {
+                    if let Some(mesh) = model.parts[zone.part].mesh {
+                        cut.meshes[mesh].surfaces[at] = of(Some(rank));
+                    }
+                }
+            }
+        }
+        cut.parts[on].mesh = Some(cut.meshes.len());
+        cut.meshes.push(own);
+    }
+    Some(cut)
+}
+
 fn maps_mut(material: &mut Material) -> [&mut Option<Map>; 7] {
     [
         &mut material.base_color_map,
@@ -107,12 +150,14 @@ fn maps_mut(material: &mut Material) -> [&mut Option<Map>; 7] {
 /// is a point to put something at: it goes away only with what holds it.
 fn parts(model: &Model, looks: &Looks, meshes: &[Option<usize>]) -> Vec<Part> {
     let mut is_there: Vec<bool> = meshes.iter().map(Option::is_some).collect();
+    let zones: HashSet<usize> = model.zones.iter().flatten().map(|zone| zone.part).collect();
     let mut holds = vec![false; model.parts.len()];
     for (index, part) in model.parts.iter().enumerate().rev() {
         let shown = part
             .mesh
             .map_or(0, |mesh| model.meshes[mesh].triangle_count());
-        let is_point = shown == 0 && !holds[index];
+        // A zone that others cover all of is no point.
+        let is_point = shown == 0 && !holds[index] && !zones.contains(&index);
         is_there[index] |= is_point && !looks.hides(index);
         if let Some(parent) = part.parent {
             holds[parent] = true;
@@ -233,6 +278,8 @@ struct Outfit {
 type Cloths = Vec<(Role, usize, Channel)>;
 
 struct Making<'a> {
+    /// Before its zones took their triangles.
+    whole: &'a Model,
     model: &'a Model,
     looks: &'a Looks,
     folder: &'a Folder,
@@ -265,10 +312,16 @@ struct Making<'a> {
 }
 
 impl<'a> Making<'a> {
-    fn new(model: &'a Model, looks: &'a Looks, folder: &'a Folder, limits: &'a Limits) -> Self {
+    fn new(
+        (whole, model): (&'a Model, &'a Model),
+        looks: &'a Looks,
+        folder: &'a Folder,
+        limits: &'a Limits,
+    ) -> Self {
         let holed = model.materials.iter().filter_map(holes);
         let holed = holed.filter(|map| map.channel == Channel::Alpha);
         Self {
+            whole,
             model,
             looks,
             folder,
@@ -383,7 +436,7 @@ impl<'a> Making<'a> {
         let world = &self.model.parts[part].world;
         let laid = cloths
             .is_some()
-            .then(|| self.laid(surface, look, own, world));
+            .then(|| self.laid(self.measured(part, index), look, own, world));
         let dress = Dress {
             of,
             texture: look.texture.clone().filter(|_| cloths.is_some()),
@@ -419,6 +472,18 @@ impl<'a> Making<'a> {
             material: Some(material),
             laid: laid.map(|laying| (slot, laying)),
         }
+    }
+
+    /// The surface whose coordinates say how a texture is laid: all of the one a zone is on, as when it
+    /// is drawn, so that a pattern goes on from one side of the edge to the other.
+    fn measured(&self, part: usize, index: usize) -> &'a Surface {
+        let whole = self.whole;
+        let mut zones = whole.zones.iter().flatten();
+        let zone = zones.find(|zone| zone.part == part);
+        let (part, index) =
+            zone.map_or((part, index), |zone| (zone.on, zone.covers[index].surface));
+        let mesh = whole.parts[part].mesh.expect("it has this surface");
+        &whole.meshes[mesh].surfaces[index]
     }
 
     /// How a texture that is worn lies on a surface.
@@ -823,6 +888,30 @@ impl<'a> Making<'a> {
     }
 
     // ------------------------------------------------------------ the layers
+
+    /// Says the zones that are not written as they are drawn.
+    fn say_zones(&mut self) {
+        let looks = self.looks;
+        for target in looks.unlooked() {
+            if let Target::Zone { object, zone } = target {
+                let (object, zone) = (quoted(object), quoted(zone));
+                self.say(format!("the zone {zone} of {object} is not written"));
+            }
+        }
+        let zones = self.whole.zones.iter().flatten();
+        let soft = zones.filter(|zone| {
+            let mut weights = zone.covers.iter().flat_map(|cover| &cover.weights);
+            weights.any(|corners| *corners != [1.0; 3])
+        });
+        let names: Vec<String> = soft
+            .map(|zone| quoted(&self.whole.parts[zone.part].name))
+            .collect();
+        for zone in names {
+            self.say(format!(
+                "the soft edge of the zone {zone} is not written: each triangle is all in it, or not"
+            ));
+        }
+    }
 
     /// Says the layers that are seen, which a file does not hold.
     fn say_layers(&mut self) {

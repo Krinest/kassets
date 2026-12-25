@@ -167,14 +167,15 @@ settings (10)
 | Option | |
 |---|---|
 | `--folder <path>` | [The folder](#the-opened-folder) that files may be read from |
-| `--set`, `--detail` | With a script, as for [`render`](#the-settings-of-a-script) |
+| `--set`, `--detail` | With a script, as for [`render`](#the-settings-of-a-script). `--set` also takes [a zone](#a-zone), of any model |
 | `--variant <name or file>` | With a [variant](variants.md) of the model, named as for [`render`](#a-variant) |
 
 All that is said is then of the model so made: `ka inspect chair.luau --set width=0.62 --detail light` says its size
 and its triangles without an export. The variant and the light detail are said under the name of the model.
 
 With `--variant`, the model is the one that [`export`](#export) writes: with the settings of the variant and its
-changes, without what is hidden nor the materials that nothing wears any more. What a file does not hold, as the
+changes, without what is hidden nor the materials that nothing wears any more. Its [zones](zones.md) are parts like the
+others, inside their object. What a file does not hold, as the
 layers, is a warning, and so is a part that the variant says and that the model does not have any more. A model that is
 a file is said with its variant in the same way.
 
@@ -580,7 +581,7 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--camera <json or file>` | The exact camera, instead of `--view`: the `camera` object that `--json` gives, or a file that holds it |
 | `--reference <name or file>` | From the camera of [a reference of the model](#a-reference-of-the-model), instead of `--view` |
 | `--with-reference` | With its picture, beside the model or over it |
-| `--set <name>=<value>` | With a script, the value of a setting: [see below](#the-settings-of-a-script) |
+| `--set <name>=<value>` | With a script, the value of a setting: [see below](#the-settings-of-a-script). With any model, [a zone](#a-zone) |
 | `--detail fine\|light` | With a script, how round is what is round. `fine` without it |
 | `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
 | `--trial` | With the changes tried on the model in the window, or on the variant with `--variant`, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
@@ -663,6 +664,24 @@ ka render chair.luau --set base=legs --set width=0.62
 
 The textures of the materials of a script are never written over, whether a shape wears them or not.
 
+### A zone
+
+`--set zone.<name>='{ … }'` puts a [zone](zones.md#a-zone-that-is-kept) on the model, to see it without a window nor a file. The
+value is what [a change](changes.md#a-zone) says of a zone, on one line, with `object` in place of `on`:
+
+```text
+ka inspect chair.glb --json
+ka render chair.glb --set zone.Seat='{ object = "chair", steps = [{ region = [0, 0.45, 0.1] }], tint = "#3f6a8c" }'
+```
+
+- `ka inspect --json` gives the `box` of each part, in the coordinates that the places are in.
+- Once it is right, the same keys go in the file of a [variant](variants.md), under
+  `on = { object = "chair", zone = "Seat" }`. The command does not write one.
+- It comes over those of `--variant` or `--trial`, in place of one of the same name.
+- A key that is not known, or a value that is wrong, is a wrong command.
+- `ka export` does not take it: a zone is exported with the variant that holds it.
+- A step that finds nothing is a finding, and a zone too, as a part that is gone.
+
 ### A variant
 
 `--variant` draws the model as the window shows the variant: the same textures, tints and layers. It takes
@@ -722,7 +741,7 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 | Option | |
 |---|---|
 | `--to <file.glb\|file.fbx>` | The file to write, in a folder that is there. Its end says the format. Without it, a GLB beside the script: its name, the one of the variant, and `light` |
-| `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script) |
+| `--set`, `--detail`, `--variant` | As for [`render`](#the-settings-of-a-script), but for a zone, which goes in a variant |
 
 - A file is replaced only when it is the export of the same script and of the same variant, as it was written.
   Any other is left, and the command is wrong: there is no option to force it. With other settings than the
@@ -736,6 +755,8 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 - Another end than `.glb` or `.fbx` is a wrong command. So is a model that is already a file.
 - What the model holds and the file does not, as the layers, is a warning. A part that the variant says and that the
   model does not have any more is one too.
+- A [zone](zones.md#how-it-is-written-in-a-file) is an object of its name inside the one it is on, with its own material. Its soft edge
+  is lost, and it is said.
 
 **`--all` writes again the exports of the project that are out of date**, each with its variant, its settings and
 its detail. The project is the one that `--folder`, or the current folder, is in.
@@ -900,6 +921,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `triangles` | Those that are shown |
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
 | `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys) |
+| `parts[].box` | The box around its own triangles, in its own coordinates and unit: `min` and `max`, each `[x, y, z]`. `null` without any |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
@@ -934,6 +956,7 @@ something is said of the pictures of the model), `animation_only` (the file hold
 | `settings[].is_read` | `false` when the script did not ask for it: it changes nothing for now |
 | `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost` and `has_trial`. Empty without any |
 | `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
+| `variants[].lost[].zone` | The name of a [zone](zones.md) of that object. Only there for one |
 | `unread_variants` | The files of variants that are not understood, for any model: `file` (from the root of the project) and `message` |
 
 ### `validate`

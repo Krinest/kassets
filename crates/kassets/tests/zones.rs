@@ -390,3 +390,69 @@ fn a_later_zone_is_over_an_earlier_one() {
     assert_eq!((left[0], right[0]), (0, 0));
     assert!(left[1] > 500 && right[1] > 500);
 }
+
+/// An agent has no window: it reads where the object is, and types a place of it.
+#[test]
+fn a_zone_is_made_from_a_place_that_is_typed() {
+    let chair = shapes::block_chair(0.1, false);
+    let project = Project::with(&chair);
+    let found = document(&project.done(&["inspect", "chair.glb", "--json"]));
+    let own = json!({"min": [-0.4, 0.0, -0.4], "max": [0.4, 0.85, 0.5]});
+    assert_eq!(found["parts"][0]["box"], own);
+
+    let typed = format!("zone.Seat={{ object = \"chair\", steps = [{SEAT}], {BLUE} }}");
+    let with = ["inspect", "chair.glb", "--json", "--set", &typed];
+    let found = document(&project.done(&with));
+    let seat = ("chair/Seat", count(&chair, shapes::SEAT));
+    assert_eq!(triangles(&found)[1], seat);
+    let drawn = [
+        "render",
+        "chair.glb",
+        "--driver",
+        "software",
+        "--view",
+        "top",
+    ];
+    let small = ["--size", "64x64", "--output", "a.png", "--force"];
+    let [plain, zoned] = [&[][..], &["--set", &typed][..]].map(|more| {
+        project.done(&[&drawn[..], &small, more].concat());
+        compare::read(&project.path().join("a.png")).unwrap()
+    });
+    assert!(
+        compare::Difference::between(&plain, &zoned)
+            .unwrap()
+            .changed
+            > 300
+    );
+    // It comes over the one of the variant that has its name.
+    project.keep("chair.glb", &zone("Seat", "{ region = [0, 5, 0] }", GREEN));
+    let over = [&with[..], &["--variant", "Zoned"]].concat();
+    assert_eq!(triangles(&document(&project.done(&over)))[1], seat);
+
+    let refused = |command: &str, model: &str, set: &str, why: &str| {
+        let output = run(project.path(), &[command, model, "--set", set]);
+        let said = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{set}: {said}");
+        assert!(said.contains(why), "{said}");
+    };
+    let none = "zone.Seat={ object = \"chair\" }";
+    refused("inspect", "chair.glb", none, "steps");
+    refused("inspect", "chair.glb", "width=2", "goes with a script");
+    // No record would say it.
+    fs::write(project.path().join("plate.luau"), PLATE).unwrap();
+    refused("export", "plate.luau", &typed, "the variant that holds it");
+}
+
+/// The place goes by the object that the script names, whatever the size it is made at.
+#[test]
+fn a_zone_lives_through_another_setting() {
+    let project = Project::new();
+    fs::write(project.path().join("plate.luau"), PLATE).unwrap();
+    project.keep("plate.luau", &zone("Front", FRONT, BLUE));
+    for width in ["width=0.8", "width=2"] {
+        let args = ["inspect", "plate.luau", "--variant", "Zoned", "--json"];
+        let found = document(&project.done(&[&args[..], &["--set", width]].concat()));
+        assert_eq!(triangles(&found), [("chair", 10), ("chair/Front", 2)]);
+        assert_eq!(found["variants"][0]["lost"], json!([]));
+    }
+}

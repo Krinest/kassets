@@ -10,6 +10,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::{fmt, mem};
 
+use glam::Vec3;
 use toml_edit::{
     Array, ArrayOfTables, Decor, Document, DocumentMut, InlineTable, Item, Table, TableLike, Value,
 };
@@ -17,11 +18,12 @@ use toml_edit::{
 use super::choices::is_name;
 use super::{
     Appearance, Changes, Choices, Given, Giving, Layer, LayerId, Layers, Length, MOST_CHOICES,
-    Mask, Said, Setting, Settings, Share, Target, TextureFile, Tint, Worn,
+    Mask, Said, Setting, Settings, Share, Target, TextureFile, Tint, Worn, is_zone_name,
 };
 use crate::Role;
 use crate::content::Number;
 use crate::toml_text::{self, Refused};
+use crate::zones::{MOST_ZONES, Step, Steps};
 
 /// The version written. It is raised when what is known here changes its meaning, and only then:
 /// what is added is kept by who does not know it.
@@ -32,6 +34,8 @@ pub(crate) const VERSION_KEY: &str = "version";
 const SETTINGS: &str = "settings";
 const CHANGE: &str = "change";
 const ON: &str = "on";
+/// What makes a zone.
+const STEPS: &str = "steps";
 const TEXTURE: &str = "texture";
 const PATTERN: &str = "pattern";
 const TINT: &str = "tint";
@@ -41,8 +45,8 @@ const HIDDEN: &str = "hidden";
 const WITHOUT: &str = "without";
 const LAYER: &str = "layer";
 /// In the order they are written.
-const KNOWN: [&str; 9] = [
-    ON, TEXTURE, PATTERN, TINT, ROUGHNESS, METALLIC, HIDDEN, WITHOUT, LAYER,
+const KNOWN: [&str; 10] = [
+    ON, STEPS, TEXTURE, PATTERN, TINT, ROUGHNESS, METALLIC, HIDDEN, WITHOUT, LAYER,
 ];
 
 const ID: &str = "id";
@@ -61,6 +65,12 @@ const NOT_KNOWN: &str = "not known";
 const ON_MODEL: &str = "model";
 const OBJECT: &str = "object";
 const MATERIAL: &str = "material";
+const ZONE: &str = "zone";
+const REGION: &str = "region";
+const REACH: &str = "reach";
+const PAINT: &str = "paint";
+const ERASE: &str = "erase";
+const RADIUS: &str = "radius";
 const AS_OPENED: &str = "as opened";
 /// In place of a path from the opened folder: a whole one, that may lead anywhere on the disk.
 const ELSEWHERE: &str = "elsewhere";
@@ -326,6 +336,7 @@ pub fn read(text: &str) -> Result<Read, TextError> {
         read.changes.choices = choices(settings, &mut read.wrong);
     }
     let mut by_target: BTreeMap<Target, Table> = BTreeMap::new();
+    let mut zones = 0;
     for (index, mut table) in list.into_iter().enumerate() {
         let mut say = |what| {
             let at = At::Change(index + 1);
@@ -340,6 +351,27 @@ pub fn read(text: &str) -> Result<Read, TextError> {
                 continue;
             }
         };
+        if matches!(target, Target::Zone { .. }) {
+            // One that is not understood is kept whole: without its steps, it is lost.
+            let steps = match steps(table.get(STEPS)) {
+                _ if by_target.contains_key(&target) => {
+                    Err("a zone before it has its name, so it is kept and changes nothing")
+                }
+                _ if zones == MOST_ZONES => {
+                    Err("there are more than 64 zones, so it is kept and changes nothing")
+                }
+                steps => steps,
+            };
+            match steps {
+                Ok(steps) => read.changes.put_zone(target.clone(), Some(steps)),
+                Err(what) => {
+                    say(what);
+                    read.unknown.others.push(table);
+                    continue;
+                }
+            }
+            zones += 1;
+        }
         for key in KNOWN {
             if let Some(Err(what)) = table.get(key).map(|item| check(key, item, &target)) {
                 say(what);
@@ -393,7 +425,7 @@ pub fn read(text: &str) -> Result<Read, TextError> {
         }
         read.changes.put_layers(target.clone(), layers);
         tidy_texture(&mut table);
-        let commented = keep_comments_only(&mut table);
+        let commented = keep_comments_only(&mut table) || table.get(STEPS).is_some_and(has_comment);
         if commented || has_unknown(&table, &KNOWN) {
             read.unknown.by_target.insert(target, table);
         }
@@ -401,6 +433,40 @@ pub fn read(text: &str) -> Result<Read, TextError> {
     tidy_document(&mut document);
     read.unknown.document = document;
     Ok(read)
+}
+
+/// One zone as a person types it: what a change says of it, with `object` in place of `on`, as
+/// `{ object = "chair", steps = [{ region = [0, 0.45, 0.1] }], tint = "#3f6a8c" }`. Else, what is wrong.
+pub fn read_zone(name: &str, text: &str) -> Result<Changes, String> {
+    let whole = format!("{ZONE} = {text}");
+    let document = parsed(&whole).map_err(|error| error.to_string())?;
+    let mut document = document.into_mut();
+    let table = document.remove(ZONE).and_then(|it| it.into_table().ok());
+    let mut table = table
+        .filter(|_| document.is_empty())
+        .ok_or("a zone is written { object = \"…\", steps = [ … ] }")?;
+    let object = table.remove(OBJECT);
+    let object = object.as_ref().and_then(Item::as_str);
+    let object = object.ok_or("it does not say its `object`")?.to_owned();
+    let zone = name.to_owned();
+    if !is_zone_name(name) {
+        return Err("a zone has no such name".to_owned());
+    }
+    table.insert(ON, Item::Value(on(&Target::Zone { object, zone })));
+    let mut document = DocumentMut::new();
+    let list = ArrayOfTables::from_iter([table]);
+    document.insert(CHANGE, Item::ArrayOfTables(list));
+    let read = read(&document.to_string()).map_err(|error| error.to_string())?;
+    if let Some(wrong) = read.wrong.first() {
+        return Err(wrong.what.to_owned());
+    }
+    let Unknown {
+        by_target, layers, ..
+    } = &read.unknown;
+    if !by_target.is_empty() || !layers.is_empty() {
+        return Err("it holds something that is not known".to_owned());
+    }
+    Ok(read.changes)
 }
 
 /// The layer of a table that was checked, and whether the table holds something else to keep.
@@ -600,15 +666,29 @@ fn in_limits(document: &DocumentMut) -> Result<String, TextError> {
 fn compose(changes: &Changes, unknown: &Unknown) -> DocumentMut {
     let mut tables: BTreeMap<&Target, Table> = BTreeMap::new();
     for (target, table) in &unknown.by_target {
-        tables.insert(target, table.clone());
+        // A zone that was taken away leaves nothing: it would not be understood without its steps.
+        if !matches!(target, Target::Zone { .. }) || changes.zone(target).is_some() {
+            tables.insert(target, table.clone());
+        }
     }
     for (target, _) in changes.iter() {
         tables.entry(target).or_default();
     }
+    // The zones come last, those of an object in their order: the later ones are over the others.
+    let zones = changes.zones().map(|(zone, _)| zone);
+    let zones: Vec<(&Target, Table)> = zones
+        .filter_map(|zone| Some((zone, tables.remove(zone)?)))
+        .collect();
     let mut list = ArrayOfTables::new();
-    for (target, mut table) in tables {
+    for (target, mut table) in tables.into_iter().chain(zones) {
         let settings = changes.get(target);
         put(&mut table, ON, Some(on(target)));
+        if let Some(own) = changes.zone(target) {
+            let read = table.get(STEPS).filter(|item| has_comment(item));
+            if read.is_none_or(|read| steps(Some(read)).as_ref() != Ok(own)) {
+                table.insert(STEPS, Item::Value(steps_value(own)));
+            }
+        }
         put_settings(&mut table, &settings);
         let layers = changes.layers(target);
         let without = layers.without.iter().map(|id| number(*id));
@@ -823,14 +903,21 @@ fn target(on: Option<&Item>) -> Result<Target, &'static str> {
         return Ok(Target::Model);
     }
     let on = on.as_table_like().ok_or(WRONG)?;
-    let (mut object, mut material) = (None, None);
+    let (mut object, mut material, mut zone) = (None, None, None);
     for (key, item) in on.iter() {
         let name = item.as_str().ok_or(WRONG)?.to_owned();
         match key {
             OBJECT => object = Some(name),
             MATERIAL => material = Some(name),
+            ZONE => zone = Some(name),
             _ => return Err(WRONG),
         }
+    }
+    if let Some(zone) = zone {
+        return match (object, material) {
+            (Some(object), None) if is_zone_name(&zone) => Ok(Target::Zone { object, zone }),
+            _ => Err(WRONG),
+        };
     }
     Target::of_names(object, material).ok_or(WRONG)
 }
@@ -838,6 +925,10 @@ fn target(on: Option<&Item>) -> Result<Target, &'static str> {
 fn on(target: &Target) -> Value {
     if *target == Target::Model {
         return ON_MODEL.into();
+    }
+    if let Target::Zone { object, zone } = target {
+        let names = [(OBJECT, object.as_str()), (ZONE, zone.as_str())];
+        return names.into_iter().collect::<InlineTable>().into();
     }
     let (object, material) = target.names();
     let names = [(OBJECT, object), (MATERIAL, material)];
@@ -855,6 +946,7 @@ fn check(key: &str, item: &Item, target: &Target) -> Result<(), &'static str> {
             Some(true) if *target == Target::Model => Err("the whole model is not hidden"),
             Some(_) => Ok(()),
         },
+        STEPS if !matches!(target, Target::Zone { .. }) => Err("`steps` are those of a zone"),
         WITHOUT if ids(item).is_none() => Err("`without` does not give the `id` of layers"),
         _ => check_setting(key, item),
     }
@@ -870,6 +962,93 @@ fn check_setting(key: &str, item: &Item) -> Result<(), &'static str> {
         METALLIC if setting(key, item).is_none() => Err("`metallic` is not from 0 to 1"),
         _ => Ok(()),
     }
+}
+
+/// What makes a zone. One step that is not understood, or that says more than what is known, and
+/// none is: the zone would be another one.
+fn steps(item: Option<&Item>) -> Result<Steps, &'static str> {
+    const WRONG: &str =
+        "the `steps` of a zone are not understood, so it is kept and changes nothing";
+    let item = item.ok_or("a zone does not say its `steps`, so it is kept and changes nothing")?;
+    let steps = item.as_array().ok_or(WRONG)?.iter().map(step);
+    Steps::new(steps.collect::<Option<_>>().ok_or(WRONG)?)
+}
+
+fn step(value: &Value) -> Option<Step> {
+    let table = value.as_inline_table()?;
+    let number = |value: &Value| {
+        let whole = || value.as_integer().map(|whole| whole as f64);
+        Some(value.as_float().or_else(whole)? as f32)
+    };
+    let place = |value: &Value| {
+        let numbers = value.as_array()?.iter().map(number);
+        let numbers: Vec<f32> = numbers.collect::<Option<_>>()?;
+        Some(Vec3::from_array(numbers.try_into().ok()?))
+    };
+    let places = |value: &Value| {
+        let places = value.as_array()?.iter().map(place);
+        places.collect::<Option<Vec<Vec3>>>()
+    };
+    let radius = || table.get(RADIUS).and_then(number);
+    let (step, known) = if let Some(at) = table.get(REGION) {
+        let reach = table.get(REACH);
+        let said = reach.map(number);
+        let step = Step::Region {
+            at: place(at)?,
+            reach: match said {
+                Some(reach) => Some(reach?),
+                None => None,
+            },
+        };
+        (step, 1 + usize::from(reach.is_some()))
+    } else if let Some(stroke) = table.get(PAINT) {
+        let (places, radius) = (places(stroke)?, radius()?);
+        (Step::Paint { places, radius }, 2)
+    } else {
+        let (places, radius) = (places(table.get(ERASE)?)?, radius()?);
+        (Step::Erase { places, radius }, 2)
+    };
+    (table.len() == known).then_some(step)
+}
+
+/// Each step on its line: one that is added is one line of a Git diff.
+fn steps_value(steps: &Steps) -> Value {
+    // As short as it can be, and the same once it is read.
+    let number = |value: f32| -> Value {
+        let short = value.to_string().parse::<f64>();
+        (short.unwrap_or(f64::from(value)) + 0.0).into()
+    };
+    let place = |at: &Vec3| at.to_array().into_iter().map(number).collect::<Array>();
+    let stroke = |key, places: &[Vec3], radius| {
+        let places: Value = places.iter().map(place).collect::<Array>().into();
+        [(key, places), (RADIUS, number(radius))]
+            .into_iter()
+            .collect::<InlineTable>()
+    };
+    let mut lines = Array::new();
+    for step in steps.list() {
+        let step = match step {
+            Step::Region { at, reach } => {
+                let reach = reach.map(|reach| (REACH, number(reach)));
+                let at: Value = place(at).into();
+                [(REGION, at)]
+                    .into_iter()
+                    .chain(reach)
+                    .collect::<InlineTable>()
+            }
+            Step::Paint { places, radius } => stroke(PAINT, places, *radius),
+            Step::Erase { places, radius } => stroke(ERASE, places, *radius),
+        };
+        lines.push_formatted(Value::from(step).decorated("\n    ", ""));
+    }
+    lines.set_trailing("\n");
+    lines.set_trailing_comma(true);
+    lines.into()
+}
+
+/// Of steps, which hold no text: nothing else in them has that sign.
+fn has_comment(steps: &Item) -> bool {
+    steps.to_string().contains('#')
 }
 
 /// The layers of one change, without what is wrong in them. None when there is none.

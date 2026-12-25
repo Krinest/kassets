@@ -8,11 +8,11 @@ use kassets_core::glam::{Mat4, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::gpu::{with_memory, with_support};
-use crate::layers::Kit;
+use crate::layers::{Kit, Layered};
 use crate::lighting::{GROUND_REACH, MAP_SIDE, TRIANGLES_AN_IMAGE, frame_group};
 use crate::offscreen::{check_size, extent};
 use crate::parts::Marks;
-use crate::pipelines::{ByCull, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT};
+use crate::pipelines::{ByCull, Cull, LIGHT_FORMAT, Layouts, Lit, Pipelines, STUDIO_FORMAT, Zones};
 use crate::prepared::LookKind;
 use crate::scene::{Piece, Samplers, Sent, bind};
 use crate::sending::{Stop, wait};
@@ -74,6 +74,8 @@ pub(crate) struct Common {
     pub kit: OnceLock<Result<Kit, String>>,
     /// The same for the first one on the edges or in the hollows.
     pub by_faces: OnceLock<Result<Arc<Lit>, String>>,
+    /// The same for the first zone, then for the first one with such a layer.
+    pub zones: [OnceLock<Result<Zones, String>>; 2],
     /// What an image may ask of the card for a light that moves.
     pub triangles_an_image: usize,
     /// The pictures of the models that are there.
@@ -272,6 +274,7 @@ impl Renderer {
                 studio,
                 kit: OnceLock::new(),
                 by_faces: OnceLock::new(),
+                zones: Default::default(),
                 triangles_an_image: TRIANGLES_AN_IMAGE,
                 sent: Mutex::default(),
             }),
@@ -481,11 +484,12 @@ impl Renderer {
             Some((marks, outlined))
         });
         let mut encoder = common.device.create_command_encoder(&Default::default());
-        let by_kind = |kind| {
-            scene
-                .pieces_shown()
-                .filter(move |piece| scene.materials[piece.material].kind == kind)
+        let of_kind = |kind: LookKind, is_zone: bool| {
+            scene.pieces_shown().filter(move |piece| {
+                piece.over.is_some() == is_zone && scene.materials[piece.material].kind == kind
+            })
         };
+        let by_kind = |kind| of_kind(kind, false);
         let cull = |piece| scene.cull(piece);
         let within = |pass: &mut wgpu::RenderPass| {
             pass.set_scissor_rect(columns.start, 0, columns.len() as u32, request.height);
@@ -541,6 +545,10 @@ impl Renderer {
                 cull(piece),
             );
         }
+        // In their order: a later one is over the others.
+        for piece in of_kind(LookKind::Opaque, true) {
+            put_zone(&mut pass, common, scene, piece, |zones| &zones.solid);
+        }
         // Before the cutouts, whose edges mix with what is behind them.
         pass.set_pipeline(&common.pipelines.background);
         pass.set_bind_group(1, &scene.materials[0].values, &[]);
@@ -571,6 +579,9 @@ impl Renderer {
                 |lit| &lit.cutout,
                 cull(piece),
             );
+        }
+        for piece in of_kind(LookKind::Cutout, true) {
+            put_zone(&mut pass, common, scene, piece, |zones| &zones.cutout);
         }
         // The farthest first. The order of the model decides between two that are as far.
         let mut clear: Vec<_> = by_kind(LookKind::Clear).collect();
@@ -757,6 +768,11 @@ fn put_lit(
     };
     pass.set_pipeline(step(&layered.lit).get(cull));
     pass.set_bind_group(3, &layered.group, &[]);
+    put_layered(pass, scene, piece, layered);
+}
+
+/// Draws a piece with the pipeline that is set, which has its layers.
+fn put_layered(pass: &mut wgpu::RenderPass, scene: &Scene, piece: &Piece, layered: &Layered) {
     if layered.shape.is_none() {
         return put(pass, scene, piece);
     }
@@ -764,6 +780,28 @@ fn put_lit(
     pass.set_vertex_buffer(1, scene.places.slice(..));
     let corners = scene.triangles(piece) as u32 * 3;
     pass.draw(0..corners, piece.index..piece.index + 1);
+}
+
+/// Draws the light of a piece of a zone over what is there. Nothing until a
+/// [`Wardrobe`](crate::Wardrobe) has made what draws it.
+fn put_zone(
+    pass: &mut wgpu::RenderPass,
+    common: &Common,
+    scene: &Scene,
+    piece: &Piece,
+    step: fn(&Zones) -> &ByCull,
+) {
+    let (Some(over), Some(layered)) = (&piece.over, &piece.layered) else {
+        return;
+    };
+    let made = common.zones[usize::from(layered.shape.is_some())].get();
+    let Some(Ok(zones)) = made else {
+        return;
+    };
+    pass.set_pipeline(step(zones).get(scene.cull(piece)));
+    pass.set_bind_group(3, &layered.group, &[]);
+    pass.set_vertex_buffer(2, over.weights.slice(..));
+    put_layered(pass, scene, piece, layered);
 }
 
 /// Draws a piece with the pipeline that is set.

@@ -289,10 +289,12 @@ impl Tree {
     pub fn inside(&self, target: &Target, places: &HashMap<Target, usize>) -> Vec<usize> {
         let rows = match target {
             Target::Model | Target::Material(_) => 0..self.parts.len(),
-            Target::Object(_) | Target::MaterialOf { .. } => match places.get(target) {
-                Some(at) => *at..self.parts[*at].end,
-                None => 0..0,
-            },
+            Target::Object(_) | Target::MaterialOf { .. } | Target::Zone { .. } => {
+                match places.get(target) {
+                    Some(at) => *at..self.parts[*at].end,
+                    None => 0..0,
+                }
+            }
         };
         let is_in = |part: &Part| match target {
             Target::Material(key) => part.material() == Some(key),
@@ -457,7 +459,7 @@ impl Tree {
                 }
             }
             Target::Object(path) => path.into(),
-            Target::Model | Target::Material(_) => PathBuf::new(),
+            Target::Model | Target::Material(_) | Target::Zone { .. } => PathBuf::new(),
         })
     }
 }

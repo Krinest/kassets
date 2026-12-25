@@ -1,6 +1,7 @@
 //! `ka variants`, and what the other commands say of the variants of a model: the list of `inspect`,
 //! and the one that `render` is asked for.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::env;
 use std::fs;
@@ -11,7 +12,8 @@ use kassets_core::changes::{Changes, Known, Lost, Places, Target, lost_but};
 use kassets_core::folder::FolderError;
 use kassets_core::trials::{self, Trials};
 use kassets_core::variants::{Summary, VARIANTS, Variant, VariantError, Variants};
-use kassets_core::{Folder, facts, state};
+use kassets_core::zones::{self, Unfound};
+use kassets_core::{Folder, Model, facts, state};
 use kassets_render::thumbnails::Stamp;
 use serde::Serialize;
 
@@ -123,19 +125,24 @@ pub struct Gone {
 pub struct Part {
     pub object: Option<String>,
     pub material: Option<String>,
+    /// Of that object. Not there for anything else.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zone: Option<String>,
 }
 
 impl From<&Target> for Part {
     fn from(target: &Target) -> Self {
-        let (object, material) = match target {
-            Target::Model => (None, None),
-            Target::Material(material) => (None, Some(material)),
-            Target::Object(object) => (Some(object), None),
-            Target::MaterialOf { object, material } => (Some(object), Some(material)),
+        let (object, material, zone) = match target {
+            Target::Model => (None, None, None),
+            Target::Material(material) => (None, Some(material), None),
+            Target::Object(object) => (Some(object), None, None),
+            Target::MaterialOf { object, material } => (Some(object), Some(material), None),
+            Target::Zone { object, zone } => (Some(object), None, Some(zone)),
         };
         Self {
             object: object.cloned(),
             material: material.cloned(),
+            zone: zone.cloned(),
         }
     }
 }
@@ -143,6 +150,9 @@ impl From<&Target> for Part {
 impl Part {
     /// The place in words.
     pub fn words(&self) -> String {
+        if let (Some(object), Some(zone)) = (&self.object, &self.zone) {
+            return format!("zone `{zone}` of object `{object}`");
+        }
         match (&self.object, &self.material) {
             (Some(object), Some(material)) => {
                 format!("material `{material}` of object `{object}`")
@@ -155,8 +165,15 @@ impl Part {
 }
 
 /// The parts that some changes say and that the model does not have. For the model of a script, those
-/// that are `known` to come back with other settings are not gone.
-pub fn gone(places: &Places, known: &Known, changes: &Changes) -> Vec<Gone> {
+/// that are `known` to come back with other settings are not gone. `places` are those of the model, whose
+/// zones are looked for when it does not have them yet.
+pub fn gone(model: &Model, places: &Places, known: &Known, changes: &Changes) -> Vec<Gone> {
+    let (zoned, _) = zones::on(model, changes);
+    let with_zones = match &zoned {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(zoned) => Some(Places::of(zoned)),
+    };
+    let places = with_zones.as_ref().unwrap_or(places);
     let gone = |lost: Lost| Gone {
         part: Part::from(&lost.part),
         likely: lost.likely.first().map(|it| Part::from(&it.part)),
@@ -165,12 +182,17 @@ pub fn gone(places: &Places, known: &Known, changes: &Changes) -> Vec<Gone> {
     lost.into_iter().map(gone).collect()
 }
 
+/// What was not found of a zone, in words.
+pub fn unfound(unfound: &Unfound) -> String {
+    format!("{}: {}", Part::from(&unfound.zone).words(), unfound.what)
+}
+
 /// The variants of a model, by its real path, in the project of the opened folder. Nothing that
 /// cannot be read stops the rest: it is said. `known` says what only sleeps, in the model of a script.
 pub fn of_model(
     folder: &Folder,
     real: &Path,
-    places: &Places,
+    (model, places): (&Model, &Places),
     mut known: impl FnMut(&Changes) -> Known,
 ) -> OfModel {
     let mut of_model = OfModel::default();
@@ -221,7 +243,7 @@ pub fn of_model(
             file: format!("{}{ENDING}", variant.file),
             settings: changes.choices().len(),
             changes: said.len(),
-            lost: gone(places, &known(changes), changes),
+            lost: gone(model, places, &known(changes), changes),
             name: variant.name,
             has_trial,
         });

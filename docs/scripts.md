@@ -762,6 +762,7 @@ inside the file. **So is [that of an FBX](#what-an-fbx-asks)**, with its picture
 | Roughness, metal | As they are, in one picture for both | [No place of their own](#what-an-fbx-asks) |
 | A tint over a picture | [A new picture](#a-model-with-its-changes) | A new picture |
 | Layers | Not at first, and it is said before the export | The same |
+| [Zones](zones.md) | An object of their own. Their soft edge is lost, and it is said | The same |
 
 An export is made from what is saved and kept. When something is not, the button says `Save and export` or
 `Keep and export`: a file whose script exists nowhere could never be made again. When both wait it says the first,
@@ -919,7 +920,7 @@ A script that takes too long is said after half a second, with `Stop`.
 | Categories, search | Kept. A setting is not searched |
 | Giving back a part that is gone | Kept, for renames. Much rarer: a script does not rename its parts by accident |
 | [Correcting a size](kassets-toml.md#scale) | **Useless on a script**, which is in metres. Its line does not apply to one, even through its folder, and `Sizes` shows its numbers without a field. Kept for files |
-| [Zones](zones.md) | **Not offered on a script.** They are weights on triangles, which the next setting changes. Who wants a part makes a part. Kept for files |
+| [Zones](zones.md) | Kept as what was done and not as weights, so another setting keeps them. The window does not offer them on a script yet. Who writes the script would rather make a part |
 | [Finding textures by their name](textures.md) | Useless on a script, which writes them. Kept for files |
 | `gltf` and `fbx` readers | Kept. They also read back what is exported |
 | Work on files that came from elsewhere | **It stops being the centre.** What is there stays and is repaired. New work goes to scripts first |

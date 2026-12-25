@@ -106,9 +106,16 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     };
     // Those of the model before its changes: what a variant hides is not gone.
     let places = Places::of(&opened.reading.model);
-    let is_changed = opened.variant.is_some();
-    let seen = is_changed.then(|| export::seen(asked, &opened, &places));
+    let is_changed = opened.variant.is_some() || asked.making.has_zones();
+    let seen = is_changed.then(|| export::seen(asked, &opened));
     let seen = seen.transpose()?;
+    let mut sleeping = Sleeping::default();
+    let known = |changes: &Changes| match &script {
+        Some(script) => script.known(&mut sleeping, &places, changes),
+        None => Known::default(),
+    };
+    let model_places = (&opened.reading.model, &places);
+    let of_model = variants::of_model(&opened.folder, &opened.real, model_places, known);
     let mut reading = opened.reading;
     if let Some(seen) = seen {
         export::say(model, &[], &seen.lost);
@@ -119,12 +126,6 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
         (Some(script), Some(lines)) if !is_changed => script.facts_of(&reading, lines)?,
         _ => Facts::of(model, &reading, &opened.folder)?,
     };
-    let mut sleeping = Sleeping::default();
-    let known = |changes: &Changes| match &script {
-        Some(script) => script.known(&mut sleeping, &places, changes),
-        None => Known::default(),
-    };
-    let of_model = variants::of_model(&opened.folder, &opened.real, &places, known);
     Ok(Inspection {
         model: facts::relative(&opened.folder, &opened.real),
         correction: opened.correction,

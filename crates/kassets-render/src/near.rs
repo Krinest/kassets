@@ -70,12 +70,15 @@ impl Slot {
         self: &Arc<Self>,
         common: &Common,
         geometry: &Geometry,
-        pieces: &[(usize, usize)],
+        pieces: &[Faces],
         is_closed: &dyn Fn() -> bool,
     ) -> bool {
         let still_wanted = || Arc::strong_count(self) > 1 && !is_closed();
         let make = || {
             common.by_faces()?;
+            if pieces.iter().any(|piece| piece.over.is_some()) {
+                common.zones(true)?;
+            }
             near(common, geometry, pieces, &still_wanted)
         };
         let failed = |_| Err("Kassets failed while looking for them".to_owned());
@@ -92,17 +95,55 @@ impl Slot {
     }
 }
 
-/// The shape and the part of each piece: all that its triangles need.
-pub(crate) fn places(pieces: &[Piece]) -> Vec<(usize, usize)> {
-    let pieces = pieces.iter();
-    pieces.map(|piece| (piece.shape, piece.key.part)).collect()
+/// All that the triangles of a piece need.
+pub(crate) struct Faces {
+    shape: usize,
+    part: usize,
+    /// For a piece of a zone, the piece it is over and the ranks of its triangles there: they are as
+    /// far from an edge.
+    over: Option<(usize, Arc<Vec<u32>>)>,
+}
+
+pub(crate) fn places(pieces: &[Piece]) -> Vec<Faces> {
+    let faces = |piece: &Piece| Faces {
+        shape: piece.shape,
+        part: piece.key.part,
+        over: piece
+            .over
+            .as_ref()
+            .map(|over| (over.piece, over.triangles.clone())),
+    };
+    pieces.iter().map(faces).collect()
+}
+
+/// The rank that each triangle of a scene has among those of the pieces that are over no other.
+fn ranks(geometry: &Geometry, pieces: &[Faces]) -> Vec<u32> {
+    let mut end = 0;
+    let mut firsts = Vec::with_capacity(pieces.len());
+    let mut ranks = Vec::new();
+    for piece in pieces {
+        firsts.push(end);
+        if piece.over.is_none() {
+            end += geometry.shapes[piece.shape].triangles.len() as u32;
+        }
+    }
+    for (index, piece) in pieces.iter().enumerate() {
+        match &piece.over {
+            None => {
+                let count = geometry.shapes[piece.shape].triangles.len() as u32;
+                ranks.extend(firsts[index]..firsts[index] + count);
+            }
+            Some((under, own)) => ranks.extend(own.iter().map(|own| firsts[*under] + own)),
+        }
+    }
+    ranks
 }
 
 /// None once they are not wanted any more.
 fn near(
     common: &Common,
     geometry: &Geometry,
-    pieces: &[(usize, usize)],
+    pieces: &[Faces],
     still_wanted: &dyn Fn() -> bool,
 ) -> Result<Option<Near>, String> {
     let Common { device, queue, .. } = common;
@@ -115,10 +156,11 @@ fn near(
     let most = limits
         .max_storage_buffer_binding_size
         .min(limits.max_buffer_size);
-    if size(&masks) as u64 * 4 > most {
+    let ranks = ranks(geometry, pieces);
+    if size(&masks, &ranks) as u64 * 4 > most {
         return Err("the model has more of them than this graphics card takes".to_owned());
     }
-    let words = words(&masks);
+    let words = words(&masks, &ranks);
     drop(masks);
     let send = || -> Result<Near, Stop> {
         let mut steps = Steps::new(device, queue, still_wanted)?;
@@ -135,8 +177,9 @@ fn near(
     }
 }
 
-/// The pieces in their order, each as a part: its first triangle is where the scene says.
-fn model(geometry: &Geometry, pieces: &[(usize, usize)]) -> Model {
+/// The pieces in their order, each as a part: its first triangle is where the scene says. Those of the
+/// zones are not there: they would be faces that touch others everywhere.
+fn model(geometry: &Geometry, pieces: &[Faces]) -> Model {
     let mesh = |shape: &Shape| {
         let vertices = shape.vertices.iter();
         Mesh {
@@ -148,8 +191,9 @@ fn model(geometry: &Geometry, pieces: &[(usize, usize)]) -> Model {
             }],
         }
     };
-    let part = |(index, &(shape, part)): (usize, &(usize, usize))| {
-        let place = &geometry.places[part];
+    let pieces = pieces.iter().filter(|piece| piece.over.is_none());
+    let part = |(index, piece): (usize, &Faces)| {
+        let place = &geometry.places[piece.part];
         let row = |row: usize| Vec4::from_slice(&place[row * 4..]);
         let world = Mat4::from_cols(row(0), row(1), row(2), Vec4::W).transpose();
         Part {
@@ -158,12 +202,12 @@ fn model(geometry: &Geometry, pieces: &[(usize, usize)]) -> Model {
             parent: None,
             local: world,
             world,
-            mesh: Some(shape),
+            mesh: Some(piece.shape),
         }
     };
     Model {
         meshes: geometry.shapes.iter().map(mesh).collect(),
-        parts: pieces.iter().enumerate().map(part).collect(),
+        parts: pieces.enumerate().map(part).collect(),
         ..Model::default()
     }
 }
@@ -172,29 +216,42 @@ fn model(geometry: &Geometry, pieces: &[(usize, usize)]) -> Model {
 const HEAD: usize = 6;
 const LINE: usize = 8;
 
-fn size(masks: &Masks) -> usize {
-    HEAD + masks.starts().len()
-        + masks.of_faces().len()
-        + masks.lines().len() * LINE
-        + masks.corners().len() * 2
+/// The lines of a triangle, by its rank in the masks.
+fn lines_of(masks: &Masks, rank: u32) -> &[u32] {
+    let rank = rank as usize;
+    let [start, end] = [rank, rank + 1].map(|at| masks.starts()[at] as usize);
+    &masks.of_faces()[start..end]
 }
 
-fn words(masks: &Masks) -> Vec<u32> {
-    let starts = HEAD;
-    let of_faces = starts + masks.starts().len();
-    let lines = of_faces + masks.of_faces().len();
+fn size(masks: &Masks, ranks: &[u32]) -> usize {
+    let of_faces = ranks.iter().map(|rank| lines_of(masks, *rank).len());
+    HEAD + ranks.len() * 3 + 1 + of_faces.sum::<usize>() + masks.lines().len() * LINE
+}
+
+/// `ranks` is what [`ranks`] gives: each triangle of the scene has the numbers of the one it is.
+fn words(masks: &Masks, ranks: &[u32]) -> Vec<u32> {
+    let mut end = 0;
+    let starts = ranks.iter().map(|rank| {
+        end += lines_of(masks, *rank).len() as u32;
+        end
+    });
+    let starts: Vec<u32> = starts.collect();
+    let of_faces = HEAD + starts.len() + 1;
+    let lines = of_faces + end as usize;
     let corners = lines + masks.lines().len() * LINE;
-    let mut words = Vec::with_capacity(size(masks));
+    let mut words = Vec::with_capacity(size(masks, ranks));
     words.extend([masks.reach().to_bits(), masks.length().to_bits()]);
-    words.extend([starts, of_faces, lines, corners].map(|at| at as u32));
-    words.extend(masks.starts());
-    words.extend(masks.of_faces());
+    words.extend([HEAD, of_faces, lines, corners].map(|at| at as u32));
+    words.push(0);
+    words.extend(starts);
+    words.extend(ranks.iter().flat_map(|rank| lines_of(masks, *rank)));
     for line in masks.lines() {
         let ends = [line.from, line.to].map(|end| end.to_array().map(f32::to_bits));
         words.extend(ends.as_flattened());
         words.extend([line.late.to_bits(), line.kind as u32]);
     }
-    for [first, second, third] in masks.corners() {
+    for rank in ranks {
+        let [first, second, third] = masks.corners()[*rank as usize];
         words.push(u32::from_le_bytes([
             first[0], first[1], second[0], second[1],
         ]));

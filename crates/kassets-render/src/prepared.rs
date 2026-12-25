@@ -14,7 +14,7 @@ use kassets_core::model::{
     Bounds, Channel, Map, Material, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
 use kassets_core::same::{self, Object, Same};
-use kassets_core::{Finding, FindingKind, Folder, Limits, Model, tangents};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Model, tangents, zones};
 
 use crate::PieceKey;
 use crate::decoded::{Decoded, Source};
@@ -96,6 +96,20 @@ pub(crate) struct Piece {
     pub corners: [Vec3; 8],
     pub center: Vec3,
     pub coordinates: Coordinates,
+    /// For a piece of a zone, which is drawn over another one. None for one that has its triangles for
+    /// itself.
+    pub over: Option<Over>,
+}
+
+/// What a piece of a zone is over.
+pub(crate) struct Over {
+    /// The place of the piece under it.
+    pub piece: usize,
+    /// The ranks of its triangles in that one.
+    pub triangles: Arc<Vec<u32>>,
+    /// How much of the zone there is at each of its vertices, which are in the order of the corners of
+    /// its triangles.
+    pub weights: Vec<f32>,
 }
 
 /// What the coordinates of a shape are worth on a part. `uvs` are the ones of the pictures of the
@@ -134,6 +148,7 @@ impl Piece {
             corners: std::array::from_fn(corner),
             center: world.transform_point3(low + (high - low) / 2.0),
             coordinates: Coordinates::None,
+            over: None,
         }
     }
 }
@@ -375,6 +390,9 @@ impl Prepared {
                 pieces.push(piece);
             }
         }
+        if model.zones.iter().flatten().next().is_some() {
+            put_zones(model, &materials, &looks, &mut shapes, &mut pieces);
+        }
         let places = model.parts.iter().map(place).collect();
         Self {
             id: next(),
@@ -463,6 +481,79 @@ impl Prepared {
     /// The same, when it was asked for already.
     pub fn known_same(&self) -> Option<Arc<Same>> {
         self.same.get().cloned()
+    }
+}
+
+/// Puts the pieces of the zones over those they are on. Where something is seen through, there is
+/// nothing to put them over: each triangle is then of the zone or of what is under it, as in a file.
+fn put_zones(
+    model: &Model,
+    materials: &[Material],
+    looks: &[Look],
+    shapes: &mut Vec<Shape>,
+    pieces: &mut Vec<Piece>,
+) {
+    let mut left = Vec::new();
+    for (rank, zone) in model.zones.iter().flatten().enumerate() {
+        // The pieces of a part are in the order of its surfaces, without those that show nothing.
+        let own = pieces.iter().position(|piece| piece.key.part == zone.part);
+        let under = pieces.iter().position(|piece| piece.key.part == zone.on);
+        let (Some(own), Some(under)) = (own, under) else {
+            continue;
+        };
+        let Some(mesh) = model.parts[zone.on].mesh else {
+            continue;
+        };
+        let surfaces = &model.meshes[mesh].surfaces;
+        for (at, cover) in zone.covers.iter().enumerate() {
+            let before = surfaces[..cover.surface].iter();
+            let own = own + at;
+            let under = under + before.filter(|it| !it.triangles.is_empty()).count();
+            // As under it, so that a pattern goes on.
+            pieces[own].coordinates = pieces[under].coordinates;
+            let material = pieces[own].material;
+            if looks[material].kind != LookKind::Clear {
+                pieces[own].over = Some(Over {
+                    piece: under,
+                    triangles: Arc::new(cover.triangles.clone()),
+                    weights: cover.weights.as_flattened().to_vec(),
+                });
+                continue;
+            }
+            let owners = zones::owners(model, zone.on, cover.surface);
+            let normal_map = materials[material].normal_map.as_ref();
+            let of = |owner: Option<usize>| {
+                let triangles = (0_u32..).zip(&owners);
+                let triangles = triangles.filter(|(_, own)| **own == owner);
+                let surface = &surfaces[cover.surface];
+                Shape::new(
+                    &surface.picked(triangles.map(|(triangle, _)| triangle)),
+                    normal_map,
+                )
+            };
+            let shape = pieces[own].shape;
+            shapes[shape] = of(Some(rank));
+            // Another part may have the same shape, and no zone.
+            if !left.contains(&under) {
+                left.push(under);
+                pieces[under].shape = shapes.len();
+                shapes.push(of(None));
+            }
+        }
+    }
+    // One that has nothing left is not drawn. Those that are over another keep its place.
+    let is_there = |piece: &Piece| !shapes[piece.shape].triangles.is_empty();
+    let there: Vec<bool> = pieces.iter().map(is_there).collect();
+    let places = there.iter().scan(0, |next, is_there| {
+        let place = *next;
+        *next += usize::from(*is_there);
+        Some(place)
+    });
+    let places: Vec<usize> = places.collect();
+    let mut there = there.into_iter();
+    pieces.retain(|_| there.next().unwrap_or(true));
+    for over in pieces.iter_mut().filter_map(|piece| piece.over.as_mut()) {
+        over.piece = places[over.piece];
     }
 }
 

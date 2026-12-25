@@ -591,7 +591,8 @@ impl Scene {
                     &common.pipelines.map_with_holes
                 });
                 let first = making.triangle;
-                let count = if piece.is_hidden {
+                // What a zone is over hides the light already.
+                let count = if piece.is_hidden || piece.over.is_some() {
                     0
                 } else {
                     self.triangles(piece)

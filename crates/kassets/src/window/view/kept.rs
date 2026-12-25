@@ -157,6 +157,7 @@ fn place(target: &Target) -> String {
         Target::MaterialOf { object, material } => {
             format!("{} · {}", named(object), named(material))
         }
+        Target::Zone { object, zone } => format!("{} · {}", named(object), shown(zone)),
     }
 }
 

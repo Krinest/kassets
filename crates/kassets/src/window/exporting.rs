@@ -12,12 +12,13 @@ use kassets_core::exports::{
 use kassets_core::project::root_of;
 use kassets_core::solids::Detail;
 use kassets_core::variants::{Variant, Variants};
-use kassets_core::{Folder, Limits, export, glb};
+use kassets_core::{Folder, Limits, export, glb, zones};
 use kassets_render::{Scripts, Unread};
 use kassets_script::Asked;
 
 use super::said::sentence;
 use crate::output::shown;
+use crate::variants::unfound;
 
 /// An export that is there, whatever its file became.
 #[derive(Clone, Debug)]
@@ -349,9 +350,9 @@ pub fn write(
         };
         // First: what changes while the pictures are read is then seen.
         let origin: Origin = exports.origin(&inputs).map_err(said)?;
-        let model = &made.made.reading.model;
-        let looks = Places::of(model).looks(&changes);
-        let seen = export::as_seen(model, &looks, &project, &Limits::default());
+        let (model, not_there) = zones::on(&made.made.reading.model, &changes);
+        let looks = Places::of(&model).looks(&changes);
+        let seen = export::as_seen(&model, &looks, &project, &Limits::default());
         let seen = seen.map_err(|error| sentence(&error.to_string()))?;
         let (file, before) = match order {
             Order::Again { row, .. } => (row.file.clone(), Some(row.export.clone())),
@@ -371,6 +372,7 @@ pub fn write(
         let written = exports.write(&origin, &file, before.as_ref(), &seen.model);
         let written = written.map_err(said)?;
         let mut lost = seen.lost;
+        lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));
         lost.extend(written.lost);
         let project = exports.root().file_name().unwrap_or_default();
         Ok(Some(Exported {
@@ -403,10 +405,11 @@ pub fn lost(
         ..Asked::default()
     };
     let made = scripts.make(folder, script, &asked, go_on)?.ok()?;
-    let model = &made.made.reading.model;
-    let looks = Places::of(model).looks(changes);
-    let seen = export::as_seen(model, &looks, folder, &Limits::default()).ok()?;
+    let (model, not_there) = zones::on(&made.made.reading.model, changes);
+    let looks = Places::of(&model).looks(changes);
+    let seen = export::as_seen(&model, &looks, folder, &Limits::default()).ok()?;
     let mut lost = seen.lost;
+    lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));
     if go_on() {
         lost.extend(glb::lost(&seen.model).ok()?);
     }

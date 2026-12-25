@@ -13,7 +13,7 @@ use kassets_core::model::{Bounds, TextureSource};
 use kassets_core::project;
 use kassets_core::scripts::is_script;
 use kassets_core::views::{Views, taken};
-use kassets_core::{Finding, FindingKind, Folder, Limits};
+use kassets_core::{Finding, FindingKind, Folder, Limits, zones};
 use kassets_render::{
     Background, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, Guest, LONGEST_SIDE, Light,
     Prepared, Renderer, Request, SIDE, Scene, View, Viewpoint, Wardrobe,
@@ -272,21 +272,23 @@ struct Laid<'a> {
 impl<'a> Laid<'a> {
     fn new(
         asked: Asked<'a>,
-        opened: Opened,
+        mut opened: Opened,
         destination: &Destination,
         limits: &Limits,
     ) -> Result<Self, Failure> {
-        let Opened {
-            folder, reading, ..
-        } = &opened;
-        let findings = Facts::of(asked.model, reading, folder)?.findings;
+        let findings = Facts::of(asked.model, &opened.reading, &opened.folder)?.findings;
         if let Destination::File(path) = destination {
             never_a_source(path, &opened)?;
         }
-        let prepared = Prepared::new(folder, &reading.model, limits);
+        // Its facts are those of the model alone.
+        let (model, mut worked) = (&mut opened.reading.model, zones::Worked::default());
+        let unfound = zones::put(model, &opened.changes, &mut worked, &|| true);
+        let unfound = unfound.unwrap_or_default();
+        let prepared = Prepared::new(&opened.folder, &opened.reading.model, limits);
         let bounds = bounds(&prepared, asked.model)?;
-        let changed = (asked.trial || opened.variant.is_some())
-            .then(|| changed(&asked, &opened, destination))
+        let is_changed = asked.trial || opened.variant.is_some() || asked.making.has_zones();
+        let changed = is_changed
+            .then(|| changed(&asked, &opened, destination, &unfound))
             .transpose()?;
         Ok(Self {
             asked,
@@ -535,6 +537,7 @@ fn changed(
     asked: &Asked,
     opened: &Opened,
     destination: &Destination,
+    unfound: &[zones::Unfound],
 ) -> Result<(Looks, Vec<Finding>), Failure> {
     let Opened { changes, known, .. } = opened;
     let places = Places::of(&opened.reading.model);
@@ -552,14 +555,19 @@ fn changed(
     let mut gone = Vec::new();
     let waiting = looks.waiting().iter().filter(|place| !known.has(place));
     let waiting = waiting.count();
-    if opened.variant.is_some() {
-        let lost = variants::gone(&places, known, changes);
+    if opened.variant.is_some() || asked.making.has_zones() {
+        let lost = variants::gone(&opened.reading.model, &places, known, changes);
         gone.extend(lost.into_iter().map(part_gone));
     } else if waiting > 0 {
         asked.warn(&format!(
             "{waiting} of its changes are for places the model does not have"
         ));
     }
+    gone.extend(unfound.iter().map(|unfound| {
+        let part = variants::Part::from(&unfound.zone);
+        let finding = Finding::new(FindingKind::NotRead, part.words(), unfound.what.clone());
+        finding.about(part.object, None)
+    }));
     if !looks.too_many_layers().is_empty() {
         let count = looks.too_many_layers().len();
         asked.warn(&format!(
@@ -570,12 +578,18 @@ fn changed(
 }
 
 pub(crate) fn part_gone(gone: variants::Gone) -> Finding {
-    let mut what = "the model does not have it any more: what is set on it is not drawn".to_owned();
+    let why = match gone.part.zone {
+        Some(_) => "nothing of the model is where it was made",
+        None => "the model does not have it any more",
+    };
+    let mut what = format!("{why}: what is set on it is not drawn");
     if let Some(likely) = &gone.likely {
         what.push_str(&format!(". It may be {}", likely.words()));
     }
     let place = gone.part.words();
-    let variants::Part { object, material } = gone.part;
+    let variants::Part {
+        object, material, ..
+    } = gone.part;
     Finding::new(FindingKind::PartGone, place, what).about(object, material)
 }
 
