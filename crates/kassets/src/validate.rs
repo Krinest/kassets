@@ -179,13 +179,17 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<Code, Failure> {
     Ok(report.end(unseen, unread, of_folder.without_model, not_run))
 }
 
-/// The folder of the commands that only list it.
-pub fn listable(path: &Path) -> Result<Folder, Failure> {
+/// The folder of the commands that only list it: the one of `--folder`, or the current one.
+pub fn listable(given: Option<&Path>) -> Result<Folder, Failure> {
+    let path = given.unwrap_or(Path::new("."));
     let unreadable = |error: std::io::Error| Failure::unreadable(path, error.to_string());
     let folder = Folder::open(path).map_err(unreadable)?;
     // What cannot be listed would pass for an empty folder.
     fs::read_dir(path).map_err(unreadable)?;
-    Ok(folder)
+    Ok(match given {
+        Some(_) => folder.known_as_project(),
+        None => folder,
+    })
 }
 
 /// What a listing of the models did not look into.

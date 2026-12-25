@@ -43,6 +43,15 @@ return ka.model({ version = 1, make = function()
 end })
 ";
 
+/// A stool that asks for a script above its folder.
+const HIGH_STOOL: &str = "\
+local feet = require('../parts/feet')
+
+return ka.model({ version = 1, make = function()
+	return ka.part('stool', { feet:make({}) })
+end })
+";
+
 const FILE: &str = "furniture/stool.glb";
 
 /// A project with a stool, and a home that lasts where it may be trusted.
@@ -53,11 +62,17 @@ struct Workshop {
 
 impl Workshop {
     fn new() -> Self {
+        let workshop = Self::bare();
+        workshop.put("kassets.toml", "");
+        workshop
+    }
+
+    /// One where Kassets keeps nothing yet.
+    fn bare() -> Self {
         let workshop = Self {
             project: TempDir::new().unwrap(),
             home: TempDir::new().unwrap(),
         };
-        workshop.put("kassets.toml", "");
         workshop.put("furniture/stool.luau", STOOL);
         workshop.put("furniture/feet.luau", FEET);
         workshop.put("furniture/textures/oak.png", picture([150, 100, 50]));
@@ -83,14 +98,45 @@ impl Workshop {
     }
 
     fn run(&self, args: &[&str]) -> Output {
+        self.run_from("", args)
+    }
+
+    fn run_from(&self, folder: &str, args: &[&str]) -> Output {
         let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
-        let output = command(binary, self.project.path(), &self.home)
+        let output = command(binary, &self.at(folder), &self.home)
             .args(args)
             .output()
             .unwrap();
         println!("$ ka {}", args.join(" "));
         println!("{}{}", text(&output.stdout), text(&output.stderr));
         output
+    }
+
+    /// The real path of one of its folders, as the commands say it.
+    fn real(&self, folder: &str) -> String {
+        let real = fs::canonicalize(self.at(folder)).unwrap();
+        real.to_str().unwrap().to_owned()
+    }
+
+    /// Exports the stool from a folder, and gives the project it went to and the file.
+    #[track_caller]
+    fn exports_from(&self, folder: &str, args: &[&str]) -> (String, String) {
+        let output = self.run_from(folder, &[&["export", "--json"][..], args].concat());
+        ended(&output, 0);
+        let said = document(&output);
+        let word = |key: &str| said[key].as_str().unwrap().to_owned();
+        assert!(said["record"].is_string(), "{said}");
+        (word("project"), word("file"))
+    }
+
+    /// The folder that `ka trust` names from one of the project.
+    #[track_caller]
+    fn trusts_from(&self, folder: &str) -> String {
+        let output = self.run_from(folder, &["trust", "--json"]);
+        ended(&output, 0);
+        let said = document(&output);
+        assert_eq!(said["projects"].as_array().unwrap().len(), 1);
+        said["projects"][0].as_str().unwrap().to_owned()
     }
 
     /// What `--all` says of the only export, `--check` or not.
@@ -576,5 +622,99 @@ fn a_text_that_is_not_saved_is_in_no_export() {
     let before = workshop.files();
     workshop.all(&[], 0);
     ended(&workshop.run(&["export", "furniture/stool.luau"]), 0);
+    assert_eq!(workshop.files(), before);
+}
+
+#[test]
+fn the_first_export_of_a_repository_goes_to_its_root() {
+    // The `.git` of a worktree, or of a submodule, is a file.
+    for is_file in [false, true] {
+        for (from, script) in [("", "furniture/stool.luau"), ("furniture", "stool.luau")] {
+            let workshop = Workshop::bare();
+            if is_file {
+                workshop.put(".git", "gitdir: ../elsewhere\n");
+            } else {
+                fs::create_dir(workshop.at(".git")).unwrap();
+            }
+            let root = workshop.real("");
+            assert_eq!(
+                workshop.exports_from(from, &[script]),
+                (root.clone(), FILE.to_owned())
+            );
+            assert!(workshop.at("kassets/exports").is_dir());
+            assert!(!workshop.at("furniture/kassets").exists());
+            assert!(workshop.at(FILE).is_file());
+            workshop.assert_state("up_to_date", 0);
+            assert_eq!(workshop.trusts_from("furniture"), root);
+        }
+    }
+
+    // It is so before anything is kept, and what the script may read follows.
+    let workshop = Workshop::bare();
+    workshop.put(".git", "gitdir: ../elsewhere\n");
+    workshop.put("furniture/high.luau", HIGH_STOOL);
+    workshop.put("parts/feet.luau", FEET);
+    let before = workshop.files();
+    assert_eq!(workshop.trusts_from("furniture"), workshop.real(""));
+    ended(&workshop.run(&["inspect", "furniture/high.luau"]), 0);
+    assert_eq!(workshop.files(), before);
+}
+
+#[test]
+fn a_script_without_a_repository_is_as_before() {
+    let workshop = Workshop::bare();
+    workshop.put("furniture/high.luau", HIGH_STOOL);
+    workshop.put("parts/feet.luau", FEET);
+    let furniture = workshop.real("furniture");
+    assert_eq!(workshop.trusts_from("furniture"), furniture);
+    // What is above its folder is not read.
+    ended(&workshop.run(&["export", "furniture/high.luau"]), 1);
+    assert_eq!(
+        workshop.exports_from("", &["furniture/stool.luau"]),
+        (furniture, "stool.glb".to_owned())
+    );
+    assert!(workshop.at("furniture/kassets/exports").is_dir());
+    assert!(!workshop.at("kassets").exists());
+}
+
+#[test]
+fn the_folder_that_is_given_is_the_project() {
+    let workshop = Workshop::bare();
+    fs::create_dir(workshop.at(".git")).unwrap();
+    workshop.put("furniture/high.luau", HIGH_STOOL);
+    workshop.put("parts/feet.luau", FEET);
+    let given = ["--folder", "furniture"];
+    let run = |args: &[&str]| workshop.run(&[args, &given].concat());
+    // Nothing around it is read, by any of the commands that run a script.
+    for verb in ["inspect", "validate", "export"] {
+        let output = run(&[verb, "furniture/high.luau"]);
+        ended(&output, 1);
+        assert!(!workshop.at("furniture/kassets").exists());
+    }
+    assert_eq!(
+        workshop.exports_from("", &["furniture/stool.luau", "--folder", "furniture"]),
+        (workshop.real("furniture"), "stool.glb".to_owned())
+    );
+    assert!(workshop.at("furniture/kassets/exports").is_dir());
+    assert!(!workshop.at("kassets").exists());
+
+    // So is it for the files of the project that are written without a script.
+    let views = Workshop::bare();
+    fs::create_dir(views.at(".git")).unwrap();
+    let seat = ["categories", "move", "furniture/chair.glb", "--to", "Seats"];
+    fs::copy(demo().join("chair.glb"), views.at("furniture/chair.glb")).unwrap();
+    ended(&views.run(&[&seat[..], &given].concat()), 0);
+    assert!(views.at("furniture/kassets.toml").is_file());
+    assert!(!views.at("kassets.toml").exists());
+}
+
+#[test]
+fn an_export_made_before_in_a_folder_of_a_repository_is_found_there() {
+    let workshop = Workshop::bare();
+    let first = workshop.exports_from("", &["furniture/stool.luau"]);
+    fs::create_dir(workshop.at(".git")).unwrap();
+    let before = workshop.files();
+    assert_eq!(workshop.exports_from("", &["furniture/stool.luau"]), first);
+    assert_eq!(workshop.trusts_from("furniture"), first.0);
     assert_eq!(workshop.files(), before);
 }

@@ -127,7 +127,11 @@ pub(crate) fn open(
     let real = fs::canonicalize(model).map_err(|e| unreadable(model, e.into()))?;
     // The folder of a file always exists: only the root of the disk has none.
     let root = folder.or_else(|| real.parent()).unwrap_or(&real);
-    let folder = Folder::open(root).map_err(|e| unreadable(root, e.into()))?;
+    let opened = Folder::open(root).map_err(|e| unreadable(root, e.into()))?;
+    let folder = match folder {
+        Some(_) => opened.known_as_project(),
+        None => opened,
+    };
     match folder.locate(&real) {
         Ok(real) => Ok((folder, real)),
         Err(FolderError::Outside) => Err(Failure::usage_of(

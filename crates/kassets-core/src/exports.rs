@@ -332,7 +332,7 @@ pub fn check_format(file: &Path) -> Result<(), ExportError> {
 impl Exports {
     /// Those of the project the opened folder is in: see [`project::root_of`]. Nothing is written.
     pub fn of(opened: &Folder) -> Result<Self, KeptError> {
-        let project = Folder::open(project::root_of(opened))?;
+        let project = project::open(opened)?;
         let whole = |folder: &Folder| folder.root().to_str().map(str::to_owned);
         Ok(Self {
             root: whole(&project).ok_or(KeptError::NotUtf8)?,

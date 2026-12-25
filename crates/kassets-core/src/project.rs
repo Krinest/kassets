@@ -3,6 +3,7 @@
 //! write in it: a change touches the lines of its own rules, and no other byte.
 
 use std::collections::{BTreeMap, HashSet};
+use std::env;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, Permissions};
@@ -19,6 +20,7 @@ use crate::exports::EXPORTS;
 use crate::folder::FolderError;
 use crate::sizes::{self, SaidSize, Sizes};
 use crate::toml_text::{self, Refused};
+use crate::trust;
 use crate::variants::VARIANTS;
 use crate::views::VIEWS;
 
@@ -69,10 +71,21 @@ pub struct Kept {
     pub done: Done,
 }
 
+/// In a worktree or a submodule, it is a file.
+const REPOSITORY: &str = ".git";
+
 /// The root of the project the opened folder is in: from it up, the nearest folder where Kassets
-/// keeps something, and else itself. A project does not go past the root of its Git repository.
+/// keeps something, or else the root of its Git repository, or else itself. A project does not go
+/// past the root of its repository. The window and the commands all ask it here: what a script may
+/// read, what is trusted and where the exports go follow from it.
 pub fn root_of(folder: &Folder) -> &Path {
-    around(folder).unwrap_or(folder.root())
+    let found = around(folder).or_else(|| repository(folder));
+    found.unwrap_or(folder.root())
+}
+
+/// The project the opened folder is in, opened at its root.
+pub fn open(opened: &Folder) -> io::Result<Folder> {
+    Ok(Folder::open(root_of(opened))?.known_as_project())
 }
 
 /// The same, or None when Kassets keeps nothing around the folder.
@@ -83,11 +96,26 @@ pub fn around(folder: &Folder) -> Option<&Path> {
         if file.is_file() || file.is_symlink() || keeps_files(at) {
             return Some(at);
         }
-        if at.join(".git").exists() {
+        if at.join(REPOSITORY).exists() {
             break;
         }
     }
     None
+}
+
+/// The root of the repository the folder is in, when it can be a project that nobody named. None for
+/// the home folder and what holds it, which may be a repository for its settings alone, and for a
+/// folder where every user writes, `.git` included. Without a home, nothing tells them: None too.
+fn repository(folder: &Folder) -> Option<&Path> {
+    if folder.is_project() {
+        return None;
+    }
+    let mut above = folder.root().ancestors();
+    let root = above.find(|at| at.join(REPOSITORY).exists())?;
+    let home = env::var_os("HOME").map(PathBuf::from);
+    let home = fs::canonicalize(home.filter(|home| home.is_absolute())?).ok()?;
+    let is_shared = trust::is_shared(&fs::metadata(root).ok()?);
+    (!home.starts_with(root) && !is_shared).then_some(root)
 }
 
 /// Whether something was kept there under a name.
@@ -106,6 +134,8 @@ struct Project {
     folder: Folder,
     /// The path of the opened folder in it. Empty when it is the root.
     inside: PathBuf,
+    /// Whether the root is the one of the repository of the opened folder.
+    is_repository: bool,
 }
 
 impl Project {
@@ -120,12 +150,13 @@ impl Project {
         Ok(Self {
             folder,
             inside: inside.to_owned(),
+            is_repository: repository(opened) == Some(root),
         })
     }
 
     /// Whether it is still the project of the opened folder without its `kassets.toml`.
     fn holds_without_file(&self) -> bool {
-        self.inside.as_os_str().is_empty() || keeps_files(self.folder.root())
+        self.inside.as_os_str().is_empty() || self.is_repository || keeps_files(self.folder.root())
     }
 
     fn table<T: Values>(&self) -> Result<T, ProjectError> {
