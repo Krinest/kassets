@@ -331,12 +331,12 @@ fn a_tab_follows_a_correction(cx: &mut TestAppContext) {
     bench.settle();
     // As it was left, for a model of another size: the lengths of a camera are in metres.
     bench.press("ctrl-pagedown");
-    bench.wait("the tab", |bench| {
-        bench.looks().0.distance > before.distance * 50.0
-    });
+    // The camera of the library is still on a view that was chosen.
+    bench.wait("the tab", |bench| bench.named().is_none());
     bench.settle();
     let after = bench.looks().0;
-    assert!((after.distance / before.distance - 100.0).abs() < 1e-2);
+    let larger = after.distance / before.distance;
+    assert!((larger - 100.0).abs() < 1e-2, "{larger}");
     assert!(after.target.distance(before.target * 100.0) < 1e-2);
     assert_eq!((after.yaw, after.pitch), (before.yaw, before.pitch));
 }
