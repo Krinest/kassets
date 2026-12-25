@@ -508,3 +508,51 @@ fn a_script_that_calls_each_function() {
         .model;
     assert_eq!(model.parts.len(), 7);
 }
+
+#[test]
+fn a_label_that_is_not_one_line_to_read_is_refused() {
+    let long = "\"label\" of :named is one line of 300 letters at most";
+    for (label, why) in [
+        ("''", "\"label\" of :named is \"\": it is empty"),
+        ("'  '", "\"label\" of :named is \"  \": it is empty"),
+        ("'a\\nb'", long),
+        ("'a\\0'", long),
+        ("'\\27[31m'", long),
+        ("string.rep('é', 301)", long),
+        ("string.rep('a', 1e7)", "too long"),
+        ("'\\xff'", "not UTF-8"),
+        ("1", "\"label\" of :named is a number: a text is asked for"),
+    ] {
+        let make = format!("return ka.point('a'):named('b', {{ label = {label} }})");
+        failed(made(&make), 2, why);
+    }
+    // What a name may not have is right there.
+    for label in ["string.rep('é', 300)", "'Lampe n° 2 / entrée #~'"] {
+        let make = format!("return ka.point('a'):named('b', {{ label = {label} }})");
+        let made = made(&make);
+        assert!(made.is_ok(), "{label}: {:?}", made.err());
+    }
+}
+
+/// A thousand names take 1 MB, and the labels of 900 bytes beside them as much again.
+#[test]
+fn the_labels_count_in_the_memory_of_a_run() {
+    let run = |options: &str| {
+        let script = format!(
+            "return ka.model({{ version = 1, make = function()
+                local a = ka.point('a')
+                for _ = 1, 1000 do a:named('b', {options}) end
+                return a
+            end }})"
+        );
+        let mut project = Project::new(&[("main.luau", &script)]);
+        project.limits.shapes = Budget {
+            bytes: 1_500_000,
+            ..Budget::default()
+        };
+        project.model("main.luau")
+    };
+    assert!(run("nil").is_ok());
+    let label = "{ label = string.rep('灯', 300) }";
+    over(run(label), "more memory than allowed");
+}

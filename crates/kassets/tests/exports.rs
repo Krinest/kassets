@@ -882,3 +882,72 @@ fn an_export_is_said_as_one() {
     assert_eq!(found["exports"], json!([]));
     assert_eq!(found["files"].as_array().unwrap().len(), 2);
 }
+
+const NO_LABEL: &str = "the labels are not written: the parts go by their names";
+
+/// The stool with a label on its feet.
+fn labelled_feet() -> String {
+    let feet = "feet:make({}):named('feet', { label = 'What it stands on' })";
+    STOOL.replace("feet:make({})", feet)
+}
+
+#[test]
+fn a_label_is_said_to_be_lost() {
+    let workshop = Workshop::new();
+    // Two labels, and one sentence.
+    let seat = ":paint(wood) }):named('seat', { label = 'Where one sits' }),";
+    let both = labelled_feet().replace(":paint(wood) }),", seat);
+    workshop.put("furniture/stool.luau", both);
+    let export = ["export", "furniture/stool.luau", "--json"];
+    for file in ["furniture/stool.glb", "furniture/stool.fbx"] {
+        let output = workshop.run(&[&export[..], &["--to", file]].concat());
+        ended(&output, 0);
+        assert_eq!(document(&output)["lost"], json!([NO_LABEL]), "{file}");
+        assert_eq!(text(&output.stderr).matches(NO_LABEL).count(), 1, "{file}");
+        // The names are there, and nothing else of it.
+        let output = workshop.run(&["inspect", file, "--json"]);
+        ended(&output, 0);
+        let read = document(&output);
+        let parts = read["parts"].as_array().unwrap();
+        let paths: Vec<_> = parts.iter().map(|it| it["path"].clone()).collect();
+        assert_eq!(paths, ["stool", "stool/seat", "stool/feet"], "{file}");
+        assert!(parts.iter().all(|it| it["label"].is_null()), "{file}");
+    }
+
+    // A variant that hides the only part with a label loses none.
+    workshop.put("furniture/stool.luau", labelled_feet());
+    workshop.keep("Blue", &blue(0.5));
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    let mut alone = Changes::default();
+    alone.put(Target::Object("stool/feet".into()), hidden);
+    workshop.keep("Seat alone", &alone);
+    for (variant, lost) in [("Blue", json!([NO_LABEL])), ("Seat alone", json!([]))] {
+        let asked = ["--variant", variant];
+        let output = workshop.run(&[&export[..], &asked].concat());
+        ended(&output, 0);
+        assert_eq!(document(&output)["lost"], lost, "{variant}");
+        // An inspection says it before.
+        let inspect = ["inspect", "furniture/stool.luau", "--json"];
+        let output = workshop.run(&[&inspect[..], &asked].concat());
+        ended(&output, 0);
+        let said = text(&output.stderr).matches(NO_LABEL).count();
+        assert_eq!(said, lost.as_array().unwrap().len(), "{variant}");
+    }
+}
+
+/// The text of the script is another one, and the file that is written again is the same.
+#[test]
+fn a_new_label_puts_an_export_out_of_date() {
+    let workshop = Workshop::exported();
+    let before = fs::read(workshop.at(FILE)).unwrap();
+    workshop.put("furniture/stool.luau", labelled_feet());
+    workshop.assert_state("out_of_date", 1);
+    let output = workshop.run(&["export", "--all"]);
+    ended(&output, 0);
+    assert_eq!(text(&output.stderr).matches(NO_LABEL).count(), 1);
+    assert!(fs::read(workshop.at(FILE)).unwrap() == before);
+    workshop.assert_state("up_to_date", 0);
+}
