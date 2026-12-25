@@ -983,14 +983,110 @@ fn what_is_done_to_a_shape_is_done_in_order() {
 
 /// Every bit of every shape, as one number. Another one means that a machine, a compiler or a change
 /// gives other models from the same scripts.
+/// The volume of a closed skin is that of the triangles that are drawn: a bend moves the middle of an
+/// end away from the mean of its ring, and a corner of an end away from the flat of the others.
+#[test]
+fn a_bent_closed_skin_keeps_its_outside() {
+    let holds = |name: &str, solid: &Solid| {
+        let surface = seen(solid);
+        check(name, &surface);
+        let volume = volume(&surface);
+        assert!(volume > 0.0, "{name}: {volume}");
+    };
+    let across = |[x, y, z]: [f64; 3]| [x, y + 2.0 * x * x, z];
+    let left = |[x, y, z]: [f64; 3]| [-x, y, z];
+
+    // Both its ends are fans around a point of their own.
+    let closed = dome(Open::None);
+    holds("as made", &closed);
+    let bent = warped(&closed, across);
+    holds("bent", &bent);
+    holds("in a mirror", &bent.mirrored(Axis::X));
+    holds("bent, then warped to the left", &warped(&bent, left));
+    holds("bent to the left", &warped(&closed, |p| left(across(p))));
+
+    // Ends that are cut from corner to corner: the one under goes by the two that stay low.
+    let square = |half: f64, y: f64| {
+        [[1.0, 1.0], [-1.0, 1.0], [-1.0, -1.0], [1.0, -1.0]].map(|[x, z]| [half * x, y, half * z])
+    };
+    let rings = [square(0.2, 0.0).to_vec(), square(0.02, 0.005).to_vec()];
+    let flat = skin(&rings, Open::None, &mut Budget::default()).unwrap();
+    holds("a flat pyramid", &flat);
+    let folded = |[x, y, z]: [f64; 3]| [x, y + 0.5 * (x + z) * (x + z), z];
+    holds("folded", &warped(&flat, folded));
+
+    // Ends that are closed by themselves hold nothing: a point, and a ring folded flat.
+    let round = |size: f64, y: f64| {
+        ring(0.4 * size, 0.3 * size, y, Outline::default(), Detail::Fine).unwrap()
+    };
+    let flattened = |mut ring: Vec<[f64; 3]>| {
+        let count = ring.len();
+        for side in 1..count / 2 {
+            ring[count - side] = ring[side];
+        }
+        ring
+    };
+    for (name, end) in [
+        ("a point", vec![[0.0, 0.03, 0.0]; round(1.0, 0.0).len()]),
+        ("an edge", flattened(round(0.5, 0.03))),
+    ] {
+        let rings = [round(1.0, 0.0), round(0.8, 0.012), end];
+        let made = skin(&rings, Open::None, &mut Budget::default()).unwrap();
+        holds(name, &made);
+        holds(name, &warped(&made, across));
+    }
+
+    // A skin closed on itself has no end.
+    for (name, solid) in each(Detail::Fine) {
+        if name == "tube" {
+            holds(name, &warped(&solid, across));
+        }
+    }
+}
+
+/// The bits of what these shapes gave before the volume was that of the drawn triangles.
+#[test]
+fn no_shape_that_is_right_today_changes() {
+    let across = |[x, y, z]: [f64; 3]| [x, y + 0.2 * x * x, z];
+    let mirroring = |[x, y, z]: [f64; 3]| [-x, y + x * x, z];
+    let mut shapes = Vec::new();
+    for detail in DETAILS {
+        for (_, solid) in each(detail) {
+            shapes.push(warped(&solid, across));
+            shapes.push(warped(&solid, mirroring));
+            shapes.push(solid);
+        }
+    }
+    for open in [Open::None, Open::Start, Open::End, Open::Both] {
+        let solid = dome(open);
+        shapes.push(warped(&solid, across));
+        shapes.push(warped(&solid, mirroring));
+        shapes.push(solid);
+    }
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for solid in &shapes {
+        add(&mut hash, &seen(solid));
+    }
+    assert_eq!(hash, 0, "it is now {hash:#018x}");
+}
+
+/// Every bit of what is drawn, put into the hash.
+fn add(hash: &mut u64, surface: &Surface) {
+    let vectors = surface.positions.iter().chain(&surface.normals);
+    let vectors = vectors.flat_map(Vec3::to_array).map(f32::to_bits);
+    let uvs = surface.uv_sets[0].iter();
+    let uvs = uvs.flat_map(Vec2::to_array).map(f32::to_bits);
+    let indices = surface.triangles.iter().flatten().copied();
+    for bits in vectors.chain(uvs).chain(indices) {
+        for byte in bits.to_le_bytes() {
+            *hash = (*hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+}
+
 #[test]
 fn the_same_numbers_give_the_same_bits() {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    let mut add = |bits: u32| {
-        for byte in bits.to_le_bytes() {
-            hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-        }
-    };
     let budget = &mut Budget::default();
     let line = [
         [0.0, 0.0, 0.0],
@@ -1013,17 +1109,7 @@ fn the_same_numbers_give_the_same_bits() {
         skin(&rings, Open::Start, budget),
     ] {
         let surface = seen(&solid.unwrap().turned(Axis::X, 33.0).unwrap());
-        let vectors = surface.positions.iter().chain(&surface.normals);
-        vectors
-            .flat_map(Vec3::to_array)
-            .for_each(|v| add(v.to_bits()));
-        let uvs = surface.uv_sets[0].iter();
-        uvs.flat_map(Vec2::to_array).for_each(|v| add(v.to_bits()));
-        surface
-            .triangles
-            .iter()
-            .flatten()
-            .for_each(|&index| add(index));
+        add(&mut hash, &surface);
     }
     // When this fails, the scripts give other models than before: raise `MADE_BY`, for the exports to be
     // out of date, and write both here.
