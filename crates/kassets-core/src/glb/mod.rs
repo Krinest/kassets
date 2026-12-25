@@ -20,6 +20,7 @@ use self::geometry::{Buffer, check_size};
 use self::materials::Materials;
 use crate::Model;
 use crate::model::Part;
+use crate::own_file::refusal;
 use crate::report::quoted;
 
 /// What stays as it is in the address of a file beside.
@@ -70,7 +71,7 @@ impl fmt::Display for WriteError {
             Self::Foreign(path) => {
                 write!(f, "{}: Kassets did not write this file", path.display())
             }
-            Self::Io(path, error) => write!(f, "{}: {error}", path.display()),
+            Self::Io(path, error) => write!(f, "{}: {}", path.display(), refusal(error)),
         }
     }
 }

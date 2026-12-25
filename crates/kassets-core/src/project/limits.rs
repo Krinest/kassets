@@ -271,6 +271,8 @@ mod tests {
             ("[limits]\nheight = [1, 2, 3]\n", "line 2"),
             ("[limits]\nheight = [2, 1]\n", "line 2"),
             ("[limits]\nheight = [-1, 1]\n", "line 2"),
+            ("[limits]\ndensity = 400\n", "line 2"),
+            ("[limits]\ndensity = [1200, 400]\n", "line 2"),
             ("[limits]\nnames = \"Snake_Case\"\n", "line 2"),
             ("[limits.seats]\nparts = 3\n", "line 1"),
             ("[limits]\ncategories = 3\n", "line 2"),

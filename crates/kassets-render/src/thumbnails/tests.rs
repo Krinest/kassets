@@ -73,7 +73,13 @@ struct Actor {
 }
 
 impl Maker for Actor {
-    fn make(&mut self, _: &Folder, path: &Path, go_on: &dyn Fn() -> bool) -> Made {
+    fn make(
+        &mut self,
+        _: &Folder,
+        path: &Path,
+        textures: Filter,
+        go_on: &dyn Fn() -> bool,
+    ) -> Made {
         let model = name(path);
         self.begin.send(model.clone()).unwrap();
         let mut files: Vec<_> = fs::read_dir(path.parent().unwrap())
@@ -100,6 +106,11 @@ impl Maker for Actor {
             Made::Right(Thumbnail::Picture(Arc::new(picture)), sources.clone())
         };
         match end {
+            End::Grey(grey) if textures == Filter::Sharp => picture(
+                pixels
+                    .flat_map(|_| [grey / 2, grey / 2, grey / 2, 255])
+                    .collect(),
+            ),
             End::Grey(grey) => picture(pixels.flat_map(|_| [grey, grey, grey, 255]).collect()),
             End::Noise => {
                 let noise = |at: u32| (at.wrapping_mul(2_654_435_761) >> 24) as u8;
@@ -335,6 +346,46 @@ fn a_picture_is_made_once() {
         assert_eq!(window.get("chair"), None);
     }
     assert_eq!(window.made(), ["table"]);
+}
+
+#[test]
+fn each_way_to_see_textures_has_its_pictures() {
+    let home = Home::new();
+    let window = home.window();
+    window.see(&["chair", "lamp"]);
+    assert_eq!(window.made(), ["chair", "lamp"]);
+    let smooth = home.kept();
+
+    // The one from before is there until the new one is.
+    home.stage.shut("chair");
+    window.thumbnails.draw_textures(Filter::Sharp);
+    assert_eq!(window.next_begun(), "chair");
+    assert!(is_near(window.grey("chair"), 100));
+    home.stage.open("chair");
+    assert_eq!(window.made(), ["lamp"]);
+    assert!(is_near(window.grey("chair"), 50) && is_near(window.grey("lamp"), 50));
+
+    // Those of both are kept: nothing is made to go back, nor at the next start.
+    assert_eq!(home.kept().len(), 4);
+    assert!(smooth.iter().all(|file| home.kept().contains(file)));
+    window.thumbnails.draw_textures(Filter::Smooth);
+    assert_eq!(window.made(), [] as [&str; 0]);
+    assert!(is_near(window.grey("chair"), 100));
+    drop(window);
+    let window = home.window();
+    window.thumbnails.draw_textures(Filter::Sharp);
+    window.see(&["chair"]);
+    assert_eq!(window.made(), [] as [&str; 0]);
+    assert!(is_near(window.grey("chair"), 50));
+
+    // It changes while one is being made: that one is made again.
+    home.stage.shut("table");
+    window.see(&["table"]);
+    assert_eq!(window.next_begun(), "table");
+    window.thumbnails.draw_textures(Filter::Smooth);
+    home.stage.open("table");
+    assert_eq!(window.made(), ["table"]);
+    assert!(is_near(window.grey("table"), 100));
 }
 
 #[test]
@@ -763,6 +814,27 @@ fn the_memory_of_the_pictures_is_bounded() {
     let pictures = state.known.values().filter_map(|k| k.thumbnail.as_ref());
     assert_eq!(pictures.map(Thumbnail::memory).sum::<u64>(), state.held);
     assert_eq!(state.held, one * 2);
+}
+
+#[test]
+fn a_picture_made_out_of_sight_waits_on_the_disk() {
+    let home = Home::new();
+    let window = home.window();
+    let models = home.models(&["chair", "lamp", "table"]);
+    // Read just after it was written, a model may be another one: its picture would stay in memory.
+    thread::sleep(Duration::from_millis(50));
+    window.see(&["chair"]);
+    window.settle();
+    window.thumbnails.in_folder(&models);
+    assert_eq!(window.made().len(), 3);
+    let one = u64::from(WIDTH * HEIGHT * 4);
+    assert_eq!(window.thumbnails.shared.lock().held, one);
+    assert_eq!(window.get("table"), None);
+
+    // It is found again, and not made.
+    window.see(&["table"]);
+    assert_eq!(window.made(), [] as [&str; 0]);
+    assert!(is_near(window.grey("table"), 100));
 }
 
 #[test]

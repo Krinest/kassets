@@ -28,7 +28,7 @@ pub const PATIENCE: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub struct Again {
     /// Tells the window that there is something to take. None when folders are not watched.
-    wake: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub(super) wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Dropped with the folder, which ends it.
     watcher: Option<Watcher>,
     /// Some changes are not told: the folder is looked at when the window comes back.
@@ -112,6 +112,7 @@ impl Library {
     pub fn woken(&mut self, cx: &mut Context<Self>) {
         self.answered(cx);
         self.guest_answered(cx);
+        self.hear_checks(cx);
         self.sort_shapes(cx);
         let changes = self.again.watcher.as_ref().and_then(Watcher::take);
         if let Some(changes) = changes {
@@ -125,7 +126,11 @@ impl Library {
 
     /// All that the watch says comes here.
     pub(super) fn changed(&mut self, changes: &Changes, cx: &mut Context<Self>) {
-        self.again.is_blind |= changes.unwatched.is_some() || changes.gone;
+        if changes.gone {
+            // Its files did not leave it one by one.
+            return self.is_away(cx);
+        }
+        self.again.is_blind |= changes.unwatched.is_some();
         // This list is only of use to find pictures. A model that comes or goes may change whose they
         // are, which is seen the next time: listing all again for each one would be long.
         let mut moved = changes.added.iter().chain(&changes.removed);
@@ -150,6 +155,8 @@ impl Library {
         }
         if changes.rules || changes.list_again || has_begun {
             self.models_changed();
+            self.limits_again(cx);
+            self.pixels_again(cx);
         }
         if changes.variants || changes.list_again || has_begun {
             self.variants_again(cx);
@@ -157,12 +164,16 @@ impl Library {
         if changes.views || changes.list_again || has_begun {
             self.views_again(cx);
         }
+        if changes.references || changes.list_again || has_begun {
+            self.references_again(cx);
+        }
         if changes.looks || changes.list_again || has_begun {
             self.looks_again(cx);
         }
         self.follow_changes(changes, cx);
         // Any file may be one that went in an export, or one that was made.
         self.count_exports(cx);
+        self.count_changed(cx);
         // What a script that is running gives is of before.
         let has_script = moved_or_saved(changes).any(|path| is_script(path));
         if has_script {
@@ -177,12 +188,20 @@ impl Library {
 
     /// The window has the focus again.
     pub(super) fn came_back(&mut self, cx: &mut Context<Self>) {
+        // All that is read of a folder that is away is that it holds nothing.
+        if self.following.is_gone() {
+            return;
+        }
         if self.again.is_blind {
             self.compare_soon(cx);
             self.variants_again(cx);
             self.looks_again(cx);
             self.views_again(cx);
+            self.limits_again(cx);
+            self.references_again(cx);
+            self.pixels_again(cx);
             self.count_exports(cx);
+            self.count_changed(cx);
             self.view.update(cx, |view, cx| view.scripts_changed(cx));
         }
         // Also when it is watched: a texture in a hidden folder is not.

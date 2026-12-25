@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <!-- A box seen in three quarters. The white rim is what is seen of it on a dark background. -->
+  <path d="M32 4 57 18v28L32 60 7 46V18z" fill="#fff" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M32 4 57 18v28L32 60 7 46V18z" fill="#000" stroke="#000" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M32 9 51.5 20 32 31 12.5 20z" fill="#fff"/>
+  <path d="M12 26 29 35.5V53L12 43.5z" fill="#999"/>
+</svg>

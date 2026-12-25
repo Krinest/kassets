@@ -136,6 +136,8 @@ pub struct Scripting {
     pub wants_keys: bool,
     /// The same, once the text is the one of this script.
     awaits: Option<PathBuf>,
+    /// A line that was asked for, in one of the scripts, once they are read.
+    sought: Option<(PathBuf, usize)>,
     pub opener: Opener,
 }
 
@@ -182,6 +184,7 @@ impl Default for Scripting {
             made: 0,
             wants_keys: false,
             awaits: None,
+            sought: None,
             opener: Arc::new(open_outside),
         }
     }
@@ -202,6 +205,21 @@ impl Scripting {
     /// The model that is looked at comes from a script.
     pub fn has_script(&self) -> bool {
         self.of.is_some()
+    }
+
+    /// Whether what is known is of this script.
+    pub fn is_of(&self, script: &Path) -> bool {
+        self.of.as_ref().is_some_and(|of| of.path == script)
+    }
+
+    /// Whether its text has its place beside the model.
+    pub fn has_room(&self) -> bool {
+        self.has_room
+    }
+
+    /// Goes to a line of a script once the text is there.
+    pub fn seek_line(&mut self, script: PathBuf, line: usize) {
+        self.sought = Some((script, line));
     }
 
     fn is_shown(&self) -> bool {
@@ -393,9 +411,13 @@ impl ModelView {
             let of = self.scripting.tabs_of.clone();
             self.scripting.left.insert(of, tab);
         }
+        let sought = self.sought_line();
         self.turn_to_lines(window, cx);
         self.make_editor(window, cx);
         self.settle_lines(cx);
+        if let (Some(line), Some(editor)) = (sought, self.scripting.editor().cloned()) {
+            editor.update(cx, |editor, cx| editor.go_to_line(line, cx));
+        }
         let is_over = !self.scripting.is_reading;
         if is_over && std::mem::take(&mut self.scripting.wants_keys)
             // One that cannot be shown has no use for them.
@@ -403,6 +425,18 @@ impl ModelView {
         {
             window.focus(&editor.focus_handle(cx), cx);
         }
+    }
+
+    /// The line that was asked for, once the scripts of the model are read: its tab is then shown.
+    fn sought_line(&mut self) -> Option<usize> {
+        let scripting = &mut self.scripting;
+        let is_read = !scripting.is_reading && scripting.is_of(&scripting.tabs_of);
+        let (script, line) = scripting.sought.take_if(|_| is_read)?;
+        if !scripting.tabs.contains(&script) {
+            return None;
+        }
+        scripting.left.insert(scripting.tabs_of.clone(), script);
+        Some(line.max(1))
     }
 
     fn read_script(&mut self, cx: &mut Context<Self>) {

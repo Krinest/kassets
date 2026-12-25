@@ -96,7 +96,7 @@ impl fmt::Display for NotKept {
             Self::TooMany => write!(f, "{MOST_TEXTS} texts wait to be saved already"),
             Self::NotOurs(what) => f.write_str(what),
             Self::Later(version) => write!(f, "another one waits, which is {}", later(*version)),
-            Self::Io(error) => error.fmt(f),
+            Self::Io(error) => f.write_str(&own_file::refusal(error)),
         }
     }
 }
@@ -175,6 +175,21 @@ impl Unsaved {
         listed.texts.sort_by(|a, b| a.script.cmp(&b.script));
         listed.unread.sort();
         Ok(listed)
+    }
+
+    /// The scripts whose text is kept, wherever they are. A file that is not used is left out, and
+    /// left as it is.
+    pub fn scripts(&self) -> io::Result<Vec<PathBuf>> {
+        let files = match self.files() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            files => files?,
+        };
+        let texts = files
+            .iter()
+            .filter_map(|file| self.read(file).ok().flatten());
+        let mut scripts: Vec<PathBuf> = texts.map(|text| text.script).collect();
+        scripts.sort();
+        Ok(scripts)
     }
 
     /// Keeps a text, in place of the one that was kept of this script, unless a later Kassets kept that

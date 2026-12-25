@@ -32,9 +32,11 @@ const GATHERED: Duration = Duration::from_millis(200);
 /// on it when it comes.
 pub const PATIENCE: Duration = Duration::from_secs(2);
 
-/// What the tab of a model says when something is tried on it, and when a script is typed in it.
+/// What the tab of a model says when something is tried on it, when a script is typed in it, and when a
+/// picture of reference is tried beside it.
 const NOT_KEPT: &str = "Changes not kept";
 const NOT_SAVED: &str = "Script not saved";
+const NOT_PICTURED: &str = "Picture not kept";
 
 /// The toast of a trial that is not written.
 const NOT_WRITTEN: &str = "trial-not-written";
@@ -57,9 +59,11 @@ pub struct Kept {
     /// There is more to write since.
     is_due: bool,
     /// It was said that the disk refuses: once is enough.
-    is_refused: bool,
+    pub is_refused: bool,
     /// The models beside which a script is typed and not saved.
     pub unsaved: HashSet<PathBuf>,
+    /// The models whose picture of reference is not kept as it is.
+    pub pictured: HashSet<PathBuf>,
     /// Scripts are being saved, or a save is taken back: one at a time.
     pub is_saving: bool,
     /// It was said that a text cannot be kept.
@@ -104,10 +108,12 @@ impl Kept {
 
     /// What waits on a model, for its dot.
     pub fn unkept(&self, model: &Path) -> Option<&'static str> {
-        match self.unsaved.contains(model) {
-            true => Some(NOT_SAVED),
-            false => self.is_tried(model).then_some(NOT_KEPT),
+        if self.unsaved.contains(model) {
+            return Some(NOT_SAVED);
         }
+        let is_pictured = self.pictured.contains(model);
+        let tried = self.is_tried(model).then_some(NOT_KEPT);
+        tried.or(is_pictured.then_some(NOT_PICTURED))
     }
 
     pub fn round(&self) -> u64 {
@@ -461,17 +467,21 @@ impl Library {
             Some((name, written)) => {
                 if let Err(error) = &written.result {
                     self.say_refused(&name, &written.place.model, error, cx);
+                    if matches!(error, TrialError::Io(_) | TrialError::NotSetAside(..)) {
+                        self.try_later(cx);
+                    }
                 }
             }
             None if is_done && self.kept.is_refused => {
                 self.kept.is_refused = false;
                 toast::withdraw(NOT_WRITTEN, cx);
+                self.is_taken();
             }
             None => {}
         }
     }
 
-    /// Once: what waits is tried again at the next change, and nothing more is said of it.
+    /// Once: what waits is [tried again](Self::try_later), and nothing more is said of it.
     fn say_refused(
         &mut self,
         name: &str,
@@ -485,7 +495,7 @@ impl Library {
         written::say(model, error);
         let failure = Toast::failure(format!("What is tried on {name} is not written"));
         let why = sentence(&error.to_string());
-        let detail = format!("{why} It goes on in this window. The next change tries again.");
+        let detail = format!("{why} It goes on in this window, and is tried again by itself.");
         toast(failure.detail(detail).keyed(NOT_WRITTEN), cx);
     }
 

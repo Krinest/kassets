@@ -98,6 +98,10 @@ says.
   corner is darker.
 - Under a texture, the picture is the one of that texture, and so is its average.
 
+A tint also takes the place of the [colours of the corners](design.md#the-description-of-a-model). So does the
+colour of a texture. Their opacity stays, as that of the material does. A layer covers them as it covers the
+rest.
+
 Glass takes the colour of its tint, and stays glass whatever its metal is set to. The opacity, the holes
 and what a material emits are not changed by these settings.
 

@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 
 use toml_edit::{Item, value};
 
-pub use self::folders::{Aim, Eyes, FolderState, Look, Tab, folder, keep_favourites, keep_folder};
+pub use self::folders::{
+    Aim, Eyes, FolderState, Look, Tab, folder, keep_favourites, keep_folder, opened,
+};
 use self::folders::{decimal, is, number, put};
 use crate::own_file;
 

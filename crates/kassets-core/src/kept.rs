@@ -16,6 +16,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use crate::changes::text::TextError;
+use crate::own_file::refusal;
 use crate::{folder, project, trials};
 
 /// Where all that Kassets keeps in a project is, but `kassets.toml`.
@@ -70,7 +71,7 @@ impl fmt::Display for KeptError {
             Self::NotThere => f.write_str("it is not there any more"),
             Self::Changed => f.write_str("it was changed by something else"),
             Self::Link(path) => write!(f, "{} is a link, and none is followed", path.display()),
-            Self::Io(error) => write!(f, "the disk refuses: {error}"),
+            Self::Io(error) => write!(f, "the disk refuses: {}", refusal(error)),
         }
     }
 }
@@ -292,6 +293,8 @@ pub(crate) fn make_folder(root: &Path, name: &str) -> Result<PathBuf, KeptError>
     if let Some(folder) = folder_in(root, name)? {
         return Ok(folder);
     }
+    // A disk that is away leaves its place: what would be made there is taken for the project.
+    fs::metadata(root)?;
     let folder = root.join(name);
     fs::create_dir_all(&folder)?;
     Ok(folder)

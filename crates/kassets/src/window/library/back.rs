@@ -2,18 +2,23 @@
 //! cameras, its search and its list.
 //!
 //! What there is to keep is gathered when nothing has moved for a moment, and written away from the
-//! thread of the window. It is gathered once more when another folder is opened and when the window
-//! closes. The favourites wait for nothing: each change of them is written as it is made.
+//! thread of the window: a process that is killed loses less than a second of it. It is gathered once
+//! more when another folder is opened and when the window closes. The favourites wait for nothing:
+//! each change of them is written as it is made. What the disk refuses waits for the next time.
 
 use std::collections::BTreeSet;
 use std::fmt::Display;
 use std::io;
+use std::mem;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use gpui_design_system::{Toast, toast};
 use gpui_kit::{App, AppContext, Context, SharedString, Window, WindowBounds, px, size};
 use kassets_core::looks::Pictures;
+use kassets_core::refusal;
 use kassets_core::state::{self, FolderState, Tab, WindowState};
 use kassets_core::trials::Trials;
 use kassets_core::unsaved::Unsaved;
@@ -21,14 +26,19 @@ use kassets_core::unsaved::Unsaved;
 use super::unsaved::Texts;
 use super::written::Disk;
 use super::{Library, text};
-use crate::output::message_line;
+use crate::output::{message_line, shown};
 use crate::window::choice::How;
 use crate::window::pose::Pose;
 use crate::window::rows::Row;
+use crate::window::said::sentence;
 use crate::window::tabs::LIBRARY;
 
-/// What is there is written once it was the same twice, this far apart.
-const SETTLED: Duration = Duration::from_secs(1);
+/// What is there is written once it was the same twice, this far apart: less than a second after the
+/// last gesture.
+const SETTLED: Duration = Duration::from_millis(400);
+
+/// The toast of a state that is not written.
+const NOT_WRITTEN: &str = "state-not-written";
 
 /// Reads and writes the files. None of it is done on the thread of the window while there is one.
 pub struct Keeper {
@@ -37,6 +47,8 @@ pub struct Keeper {
     waiting: Mutex<Waiting>,
     /// Held while a file is read or written: the last to be written is the last that was put.
     files: Mutex<()>,
+    /// The last write was refused, which was said: once is enough.
+    is_refused: AtomicBool,
     trials: Arc<Disk>,
     texts: Arc<Texts>,
 }
@@ -44,6 +56,8 @@ pub struct Keeper {
 #[derive(Default)]
 struct Waiting {
     window: Option<WindowState>,
+    /// The folder that was opened last.
+    last: Option<PathBuf>,
     folders: Vec<(PathBuf, FolderState)>,
     /// The oldest first.
     stars: Vec<Stars>,
@@ -65,6 +79,7 @@ impl Keeper {
             state,
             waiting: Mutex::default(),
             files: Mutex::default(),
+            is_refused: AtomicBool::default(),
         }
     }
 
@@ -78,9 +93,8 @@ impl Keeper {
 
     /// The folder is the last one.
     fn opened(&self, root: &Path) {
-        let _files = lock(&self.files);
-        let kept = state::keep_last_folder(&self.state, root);
-        self.say("the last folder is not kept", kept);
+        lock(&self.waiting).last = Some(root.to_owned());
+        self.write();
     }
 
     /// The folder as it was left. None the first time.
@@ -90,26 +104,71 @@ impl Keeper {
         self.say("the folder opens as the first time", folder)?
     }
 
-    /// Writes what was put. What is put meanwhile is for the next time.
-    pub fn write(&self) {
+    /// Writes what was put. What is put meanwhile is for the next time, and so is what the disk
+    /// refuses: why it does, for the last of them.
+    pub fn write(&self) -> Option<String> {
         let _files = lock(&self.files);
         let Waiting {
             window,
+            last,
             folders,
             stars,
-        } = std::mem::take(&mut *lock(&self.waiting));
-        if let Some(window) = window {
-            let kept = state::keep_window(&self.state, &window);
-            self.say("the size of the window is not kept", kept);
+        } = mem::take(&mut *lock(&self.waiting));
+        let mut left = Waiting::default();
+        let mut why = None;
+        let mut refuses = |what: &str, error: io::Error| {
+            let refused = refusal(&error);
+            if !self.is_refused.load(Ordering::Relaxed) {
+                let state = self.state.to_string_lossy();
+                message_line("warning", Some(&state), None, &format!("{what}: {refused}"));
+            }
+            why = Some(refused);
+        };
+        if let Some(window) = window
+            && let Err(error) = state::keep_window(&self.state, &window)
+        {
+            refuses("the size of the window is not kept", error);
+            left.window = Some(window);
+        }
+        if let Some(root) = last
+            && let Err(error) = state::keep_last_folder(&self.state, &root)
+        {
+            refuses("the last folder is not kept", error);
+            left.last = Some(root);
         }
         for (root, folder) in folders {
-            let kept = state::keep_folder(&self.state, &root, &folder);
-            self.say("the folder is not kept as it is", kept);
+            if let Err(error) = state::keep_folder(&self.state, &root, &folder) {
+                refuses("the folder is not kept as it is", error);
+                left.folders.push((root, folder));
+            }
         }
         for it in stars {
-            let kept = state::keep_favourites(&self.state, &it.root, &it.models, it.are_favourites);
-            self.say("the favourites are not kept", kept);
+            // In their order: what comes after one that waits waits with it.
+            if left.stars.is_empty() {
+                let (root, models) = (&it.root, &it.models);
+                let kept = state::keep_favourites(&self.state, root, models, it.are_favourites);
+                let Err(error) = kept else { continue };
+                refuses("the favourites are not kept", error);
+            }
+            left.stars.push(it);
         }
+        self.is_refused.store(why.is_some(), Ordering::Relaxed);
+        self.wait_again(left);
+        why
+    }
+
+    /// Under what was put since, which is newer.
+    fn wait_again(&self, mut left: Waiting) {
+        let mut waiting = lock(&self.waiting);
+        waiting.window = waiting.window.or(left.window);
+        waiting.last = waiting.last.take().or(left.last);
+        for (root, folder) in left.folders {
+            if waiting.folders.iter().all(|(newer, _)| *newer != root) {
+                waiting.folders.push((root, folder));
+            }
+        }
+        left.stars.append(&mut waiting.stars);
+        waiting.stars = left.stars;
     }
 
     /// What the window left as it closed.
@@ -162,6 +221,8 @@ pub struct Back {
     window: WindowState,
     /// Something may have changed, and is looked at in a moment.
     is_stirred: bool,
+    /// The disk refused what was written last.
+    pub(super) is_refused: bool,
     /// What there was then.
     seen: Option<Kept>,
     written: Option<Kept>,
@@ -171,6 +232,8 @@ pub struct Back {
     pub(super) first: Option<PathBuf>,
     /// The first model of the list was chosen for want of another.
     pub(super) is_first_chosen: bool,
+    /// The chosen model is the one of the last time, and the list did not go where it is yet.
+    pub(super) is_brought: bool,
 }
 
 #[derive(Clone, PartialEq)]
@@ -186,11 +249,13 @@ impl Back {
             keeper,
             window: state_of(window),
             is_stirred: false,
+            is_refused: false,
             seen: None,
             written: None,
             chosen: None,
             first: None,
             is_first_chosen: false,
+            is_brought: false,
         }
     }
 
@@ -222,6 +287,7 @@ impl Back {
         self.chosen = None;
         self.first = None;
         self.is_first_chosen = false;
+        self.is_brought = false;
     }
 
     /// Leaves out what is already written.
@@ -248,11 +314,9 @@ impl Back {
 pub(super) struct Reader(Option<Arc<Keeper>>);
 
 impl Reader {
-    /// The one before is written first: it may be the same.
-    pub fn left(&self) {
-        if let Some(keeper) = &self.0 {
-            keeper.write();
-        }
+    /// The one before is written first: it may be the same. Why it cannot be.
+    pub fn left(&self) -> Option<String> {
+        self.0.as_ref()?.write()
     }
 
     pub fn folder(&self, root: &Path) -> Option<Box<FolderState>> {
@@ -288,8 +352,7 @@ impl Library {
             self.back.seen = None;
         } else if now == self.back.seen {
             self.set_down(cx);
-            let reader = self.back.reader();
-            cx.background_spawn(async move { reader.left() }).detach();
+            self.write_state(cx);
         } else {
             // It may still be moving.
             self.back.seen = now;
@@ -379,8 +442,42 @@ impl Library {
             models: paths.iter().map(below).collect(),
             are_favourites,
         });
+        self.write_state(cx);
+    }
+
+    /// Writes what was put, away from the window.
+    pub(super) fn write_state(&self, cx: &mut Context<Self>) {
         let reader = self.back.reader();
-        cx.background_spawn(async move { reader.left() }).detach();
+        cx.spawn(async move |library, cx| {
+            let refused = cx.background_spawn(async move { reader.left() }).await;
+            // The window may be closed: its end writes what waits.
+            let _ = library.update(cx, |library, cx| library.state_written(refused, cx));
+        })
+        .detach();
+    }
+
+    /// Said once, and not when it is said already of what is tried or typed: it is the same disk.
+    fn state_written(&mut self, refused: Option<String>, cx: &mut Context<Self>) {
+        let Some(why) = refused else {
+            if mem::take(&mut self.back.is_refused) {
+                toast::withdraw(NOT_WRITTEN, cx);
+                self.is_taken();
+            }
+            return;
+        };
+        self.try_later(cx);
+        let was_said = mem::replace(&mut self.back.is_refused, true);
+        if was_said || self.kept.is_refused || self.kept.is_text_refused {
+            return;
+        }
+        let root = self.folder().and_then(|folder| folder.root().file_name());
+        let name = shown(&root.unwrap_or_default().to_string_lossy());
+        let failure = Toast::failure(format!(
+            "The tabs and the favourites of {name} are not kept"
+        ));
+        let why = sentence(&why);
+        let detail = format!("{why} They stay in this window, and it is tried again by itself.");
+        toast(failure.detail(detail).keyed(NOT_WRITTEN), cx);
     }
 
     /// Nobody scrolled nor chose since the folder is opened: the list may still go to its place.
@@ -453,6 +550,8 @@ impl Library {
             let chosen = self.rows.script_of(chosen).unwrap_or(chosen).to_owned();
             if self.rows.choose_path(&chosen) {
                 self.back.chosen = None;
+                self.back.is_brought = true;
+                self.follow_files(cx);
                 if self.tabs.is_library() {
                     self.ask(cx);
                 }

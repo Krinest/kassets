@@ -1,7 +1,6 @@
 //! A model made ready for the graphics card, without one: this part is slow and belongs to a thread
 //! that draws nothing.
 
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, OnceLock};
@@ -18,6 +17,7 @@ use kassets_core::{Finding, FindingKind, Folder, Limits, Model, tangents};
 
 use crate::PieceKey;
 use crate::decoded::{Decoded, Source};
+use crate::packed::{InFile, Packed};
 use crate::pixels::{self, Header, Kind, Pixels};
 use crate::thumbnails::Stamp;
 
@@ -40,9 +40,14 @@ const UV_SETS: usize = 2;
 pub(crate) const WHITE: usize = 0;
 pub(crate) const FLAT_NORMAL: usize = 1;
 const CHECKER: usize = 2;
+/// How many they are.
+pub(crate) const USUAL: usize = 3;
 
 /// A model ready to be sent to a graphics card, with [`Renderer::upload`](crate::Renderer::upload).
 /// It can be sent again when the device was lost.
+///
+/// An [`Uploader`](crate::Uploader) that has sent it lets go of its pixels: they are then decoded
+/// again from what their files held, which stays, if it has to be sent once more.
 pub struct Prepared {
     /// Not the same for two of them, even of the same file.
     pub id: u64,
@@ -55,7 +60,7 @@ pub struct Prepared {
     pub(crate) pieces: Vec<Piece>,
     pub(crate) materials: Vec<Look>,
     /// Shared with the models made from the same files, and on the card too.
-    pub(crate) pictures: Vec<Arc<Pixels>>,
+    pub(crate) pictures: Vec<Arc<Packed>>,
     /// The box around the model. None when it shows nothing.
     pub bounds: Option<Bounds>,
     /// What could not be shown as the model says.
@@ -82,6 +87,8 @@ impl AsRef<Prepared> for Prepared {
 /// The triangles of a surface.
 pub(crate) struct Shape {
     pub vertices: Vec<[f32; VERTEX_FLOATS]>,
+    /// Of the vertices, linear, and their opacity. Empty when the surface has none.
+    pub colours: Vec<[u16; 4]>,
     pub triangles: Vec<[u32; 3]>,
 }
 
@@ -172,7 +179,8 @@ pub(crate) struct LookValues {
     /// One of the maps of the texture that is worn, from 1: they all have the same coordinates. 0
     /// without one.
     worn: u32,
-    unused: f32,
+    /// Whether the opacity is looked at: that of the corners counts then too.
+    has_opacity: u32,
     /// Then how a texture is laid with the coordinates of the model.
     maps: [MapValues; ROLES + 1],
 }
@@ -333,6 +341,11 @@ impl Prepared {
         let mut materials = model.materials.clone();
         // The one of the surfaces that have none.
         materials.push(Material::default());
+        // Then the one of those that have colours in its place.
+        let mut surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
+        if surfaces.any(is_bare) {
+            materials.push(Material::under_colours());
+        }
 
         let from = (folder, decoded);
         let (pictures, known) = pictures(from, model, &materials, limits, detail, &mut findings);
@@ -348,7 +361,8 @@ impl Prepared {
                 if surface.triangles.is_empty() {
                     continue;
                 }
-                let material = surface.material.unwrap_or(model.materials.len());
+                let bare = model.materials.len() + usize::from(is_bare(surface));
+                let material = surface.material.unwrap_or(bare);
                 let shape = Shape::new(surface, materials[material].normal_map.as_ref());
                 shape_of.insert((mesh_index, index), (shapes.len(), material));
                 shapes.push(shape);
@@ -427,6 +441,27 @@ impl Prepared {
         }
     }
 
+    /// The bytes of the decoded pixels that are held here, whether a card has them or not. The usual
+    /// pictures, which all the models share, are among them: 350 KB.
+    pub fn decoded(&self) -> u64 {
+        self.pictures.iter().map(|picture| picture.decoded()).sum()
+    }
+
+    /// Lets go of the pixels, which are on a card. To free them takes time.
+    pub(crate) fn let_go(&self) {
+        for picture in &self.pictures {
+            drop(picture.let_go());
+        }
+    }
+
+    /// The box around some pieces. None when the model has none of them.
+    pub fn bounds_of(&self, pieces: &HashSet<PieceKey>) -> Option<Bounds> {
+        let there = self.pieces.iter().filter(|it| pieces.contains(&it.key));
+        let corners = there.flat_map(|it| it.corners);
+        let points = corners.map(|at| Bounds { min: at, max: at });
+        points.reduce(Bounds::and)
+    }
+
     /// Which parts are the same, by their indices. The first call may take seconds on a large model:
     /// away from the window. The next ones have its answer.
     pub fn same(&self) -> Arc<Same> {
@@ -456,22 +491,27 @@ impl Prepared {
     }
 }
 
+/// Whether it has only the colours of its corners.
+fn is_bare(surface: &Surface) -> bool {
+    surface.material.is_none() && !surface.colours.is_empty()
+}
+
 fn next() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
 /// What a material has in place of the pictures it does not name.
-fn usual_pictures() -> Vec<Arc<Pixels>> {
-    static USUAL: LazyLock<[Arc<Pixels>; 3]> = LazyLock::new(|| {
+fn usual_pictures() -> Vec<Arc<Packed>> {
+    static PICTURES: LazyLock<[Arc<Packed>; USUAL]> = LazyLock::new(|| {
         let usual = [
             Pixels::flat([255; 4]),
             Pixels::flat([128, 128, 255, 255]),
             Pixels::checker(),
         ];
-        usual.map(Arc::new)
+        usual.map(|pixels| Arc::new(Packed::made(pixels)))
     });
-    USUAL.to_vec()
+    PICTURES.to_vec()
 }
 
 fn place(part: &Part) -> [f32; PLACE_FLOATS] {
@@ -516,12 +556,19 @@ impl same::Shape for Shape {
     fn normal(&self, vertex: u32) -> Vec3 {
         Vec3::from_slice(&self.vertices[vertex as usize][3..])
     }
+
+    fn colour(&self, vertex: u32) -> [u8; 4] {
+        let colour = self.colours.get(vertex as usize);
+        colour.map_or([255; 4], |colour| colour.map(|value| (value >> 8) as u8))
+    }
 }
 
 impl Shape {
-    /// The bytes of its two lists, on the card too.
+    /// The bytes of its lists, on the card too.
     pub fn bytes(&self) -> u64 {
-        size_of_val(&*self.vertices) as u64 + size_of_val(&*self.triangles) as u64
+        size_of_val(&*self.vertices) as u64
+            + size_of_val(&*self.colours) as u64
+            + size_of_val(&*self.triangles) as u64
     }
 
     /// Only the vertices the triangles use are kept. Tangents are computed when a normal map needs
@@ -532,6 +579,7 @@ impl Shape {
             .and_then(|map| tangents::of_corners(surface, uv_set(map), map.uv_transform));
         let mut shape = Self {
             vertices: Vec::new(),
+            colours: Vec::new(),
             triangles: Vec::with_capacity(surface.triangles.len()),
         };
         let mut known: HashMap<(u32, [u32; 4]), u32> = HashMap::new();
@@ -555,6 +603,12 @@ impl Shape {
                             vertex[10 + set * 2..][..2].copy_from_slice(&uvs[at].to_array());
                         }
                         shape.vertices.push(vertex);
+                        // They are linear: eight bits would show steps in the dark.
+                        let colour = surface.colours.get(at);
+                        shape.colours.extend(colour.map(|colour| {
+                            let whole = |value: f32| (value * f32::from(u16::MAX)).round() as u16;
+                            colour.to_array().map(whole)
+                        }));
                         (shape.vertices.len() - 1) as u32
                     })
             }));
@@ -672,7 +726,7 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
                 None => 0.0,
             },
             worn: 0,
-            unused: 0.0,
+            has_opacity: u32::from(material.transparency != Transparency::Opaque),
             maps,
         },
         pictures,
@@ -741,7 +795,7 @@ fn pictures(
     limits: &Limits,
     detail: Detail,
     findings: &mut Vec<Finding>,
-) -> (Vec<Arc<Pixels>>, Known) {
+) -> (Vec<Arc<Packed>>, Known) {
     let (wanted, with_opacity) = wanted(materials);
 
     // One after the other, so that the same pictures are refused each time when the memory allowed
@@ -756,7 +810,7 @@ fn pictures(
         .collect();
 
     let next = AtomicUsize::new(0);
-    let done: Vec<OnceLock<Result<Vec<Arc<Pixels>>, String>>> =
+    let done: Vec<OnceLock<Result<Vec<Arc<Packed>>, String>>> =
         files.iter().map(|_| OnceLock::new()).collect();
     let work = || {
         loop {
@@ -800,7 +854,7 @@ fn pictures(
     let known = Known {
         pictures: known,
         with_opacity,
-        lightness: pictures.iter().map(|it| it.lightness()).collect(),
+        lightness: pictures.iter().map(|it| it.lightness).collect(),
     };
     (pictures, known)
 }
@@ -823,19 +877,19 @@ enum Refused {
 }
 
 /// The file of a picture, whose size is known and accepted.
-struct File<'a> {
-    bytes: Cow<'a, [u8]>,
+struct File {
+    bytes: Arc<Vec<u8>>,
     header: Header,
     /// None when it is in the model.
     source: Option<Source>,
     /// What was made from it for another model. Its bytes are not read then.
-    made: Option<Vec<Arc<Pixels>>>,
+    made: Option<Vec<Arc<Packed>>>,
 }
 
-impl<'a> File<'a> {
+impl File {
     fn open(
         (folder, decoded): (&Folder, &Decoded),
-        texture: &'a Texture,
+        texture: &Texture,
         kinds: &[Kind],
         largest: u64,
         left: &mut u64,
@@ -852,12 +906,12 @@ impl<'a> File<'a> {
         };
         let (bytes, tga, source) = match &texture.source {
             TextureSource::Missing(_) => return Err(Refused::Missing),
-            TextureSource::Embedded(bytes) => (Cow::from(bytes), is_tga(&texture.name), None),
+            TextureSource::Embedded(bytes) => (bytes.clone(), is_tga(&texture.name), None),
             TextureSource::File(path) => {
                 if let Some(again) = decoded.find(folder, path, kinds, largest) {
                     takes(&again.header, again.size)?;
                     return Ok(Self {
-                        bytes: Cow::default(),
+                        bytes: Arc::default(),
                         header: again.header,
                         source: None,
                         made: Some(again.made),
@@ -873,13 +927,13 @@ impl<'a> File<'a> {
                     file,
                 };
                 let tga = is_tga(&path.to_string_lossy());
-                (Cow::from(bytes), tga, Some(source))
+                (bytes, tga, Some(source))
             }
         };
         let header = pixels::header(&bytes, tga).map_err(Refused::Because)?;
         takes(&header, bytes.len() as u64)?;
         Ok(Self {
-            bytes,
+            bytes: Arc::new(bytes),
             header,
             source,
             made: None,
@@ -891,15 +945,20 @@ impl<'a> File<'a> {
         kinds: &[Kind],
         longest: u32,
         decoded: &Decoded,
-    ) -> Result<Vec<Arc<Pixels>>, String> {
+    ) -> Result<Vec<Arc<Packed>>, String> {
         if let Some(made) = &self.made {
             return Ok(made.clone());
         }
         let rgba = pixels::decode(&self.bytes, &self.header)?;
-        let (width, height) = (self.header.width, self.header.height);
-        let make =
-            |&kind: &Kind| Pixels::new(width, height, rgba.clone(), kind).no_longer_than(longest);
-        let made: Vec<_> = kinds.iter().map(make).map(Arc::new).collect();
+        let make = |&kind: &Kind| {
+            let file = InFile {
+                bytes: self.bytes.clone(),
+                header: self.header,
+                longest,
+            };
+            Arc::new(Packed::of(file, rgba.clone(), kind))
+        };
+        let made: Vec<_> = kinds.iter().map(make).collect();
         if let Some(source) = &self.source {
             decoded.keep(source.clone(), self.header, &made);
         }
@@ -933,6 +992,7 @@ mod tests {
             normals: vec![Vec3::Z; 4],
             tangents: Vec::new(),
             uv_sets: vec![vec![Vec2::Y, Vec2::ONE, Vec2::X, Vec2::ZERO]],
+            colours: Vec::new(),
             triangles: vec![[0, 1, 2], [0, 2, 3]],
         }
     }

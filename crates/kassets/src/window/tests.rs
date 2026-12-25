@@ -2,6 +2,7 @@
 //! ones: they are drawn by a device of their own, in textures of the format of the window's.
 
 mod changes;
+mod findings;
 mod glide;
 mod layers;
 mod parts;
@@ -16,7 +17,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use clap::Parser;
 use gpui_design_system::Identity;
@@ -85,6 +87,23 @@ impl Screen {
 
     fn card(&self) -> Card {
         self.card.borrow().clone().expect("a card is there")
+    }
+
+    /// The device ends, as with a driver that starts again. It stays there until another one is
+    /// [plugged](Self::plug_a_card).
+    pub fn lose_the_card(&self) {
+        let lost = self.card();
+        lost.device.destroy();
+        // It is lost once what it was drawing is over.
+        let start = Instant::now();
+        while !lost.lost.load(Ordering::Relaxed) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "the device is not lost"
+            );
+            let _ = lost.device.poll(wgpu::PollType::Poll);
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 
     /// What gives the view its device.
@@ -187,7 +206,8 @@ fn named(prepared: Prepared) -> Model {
         opened: OPENED.clone(),
         settings: Arc::default(),
         lines: Arc::default(),
-        notice: None,
+        facts: Arc::default(),
+        measures: Arc::default(),
     }
 }
 
@@ -306,6 +326,27 @@ fn redraw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+/// The picture of `ka render`, which writes it in `output`.
+fn rendered(model: &Path, output: &Path, options: &[&str]) -> Picture {
+    let mut words = vec!["ka", "render", model.to_str().unwrap()];
+    words.extend(["--output", output.to_str().unwrap()]);
+    words.extend(["--force", "--driver", "software"]);
+    words.extend(options);
+    let Some(Command::Render(options)) = Cli::parse_from(words).command else {
+        panic!("not the command that draws");
+    };
+    render::run(&options, false).unwrap();
+    let file = BufReader::new(File::open(output).unwrap());
+    let mut reader = png::Decoder::new(file).read_info().unwrap();
+    let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+    let read = reader.next_frame(&mut rgba).unwrap();
+    Picture {
+        width: read.width,
+        height: read.height,
+        rgba,
+    }
+}
+
 /// The share of the pixels that are not the same, a rounding apart.
 pub fn difference(one: &Picture, other: &Picture) -> f32 {
     assert_eq!((one.width, one.height), (other.width, other.height));
@@ -402,10 +443,7 @@ fn a_lost_device_is_replaced(cx: &mut TestAppContext) {
     let before = screen.picture();
     screen.shown.take();
 
-    let lost = screen.card();
-    lost.device.destroy();
-    let _ = lost.device.poll(wgpu::PollType::Poll);
-    assert!(lost.lost.load(Ordering::Relaxed), "the device is not lost");
+    screen.lose_the_card();
     redraw(&mut cx);
     assert!(screen.shown.borrow().is_none());
 
@@ -862,28 +900,6 @@ fn the_light_of_a_large_model_ends_as_the_one_of_the_command_line(cx: &mut TestA
     assert_eq!(difference(&picture, &screen.picture()), 0.0);
 }
 
-/// What `ka render` makes of the chair with these options.
-fn rendered(output: &Path, options: &[&str]) -> Picture {
-    let model = demo().join("chair_simple.glb");
-    let mut words = vec!["ka", "render", model.to_str().unwrap()];
-    words.extend(["--output", output.to_str().unwrap(), "--driver", "software"]);
-    words.extend(options);
-    let cli = Cli::try_parse_from(words).unwrap_or_else(|error| panic!("{error}"));
-    let Some(Command::Render(options)) = cli.command else {
-        panic!("not the command that draws");
-    };
-    render::run(&options, false).unwrap();
-    let file = BufReader::new(File::open(output).unwrap());
-    let mut reader = png::Decoder::new(file).read_info().unwrap();
-    let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
-    let read = reader.next_frame(&mut rgba).unwrap();
-    Picture {
-        width: read.width,
-        height: read.height,
-        rgba,
-    }
-}
-
 #[gpui_kit::test]
 fn a_render_beside_is_the_picture_of_the_window(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open(cx);
@@ -924,7 +940,7 @@ fn a_render_beside_is_the_picture_of_the_window(cx: &mut TestAppContext) {
         let size = format!("{}x{}", seen.width, seen.height);
         let output = home.path().join(format!("{side}{way}.png"));
         let options = [way, other, "--view", side, "--size", &size];
-        let drawn = rendered(&output, &options);
+        let drawn = rendered(&demo().join("chair_simple.glb"), &output, &options);
         assert_eq!(difference(&drawn, &seen), 0.0, "{way} from {side}");
         drawn
     };
@@ -951,8 +967,10 @@ fn an_eye_level_view_gives_the_picture_of_the_command_line(cx: &mut TestAppConte
     settle(&mut cx);
     let folder = tempfile::tempdir().unwrap();
     let check = |name: &str, options: &[&str], cx: &VisualTestContext| {
-        let options = [&["--size", "1520x400", "--view", "eye-level"][..], options].concat();
-        let picture = rendered(&folder.path().join(name), &options);
+        let model = demo().join("chair_simple.glb");
+        let output = folder.path().join(name);
+        let words = [&["--size", "1520x400", "--view", "eye-level"], options].concat();
+        let picture = rendered(&model, &output, &words);
         assert_eq!(difference(&picture, &screen.picture()), 0.0, "{name}");
         // Not a rounding apart: the same camera, to the last bit.
         let eyes = Viewpoint::EyeLevel(eyes(&view, cx), View::ThreeQuarters.yaw());
@@ -1093,7 +1111,7 @@ fn the_views_are_in_a_menu_when_there_is_no_room(cx: &mut TestAppContext) {
     assert_eq!(named(&cx), Some(View::Back));
     // The numbers go to the next line, and the buttons have their place.
     click("eye-level", &mut cx);
-    for id in ["eye-height-text", "eye-field-text", "sizes", "centre"] {
+    for id in ["eye-height-text", "eye-field-text", "pixels", "reference"] {
         let bounds = find(id, &mut cx).expect(id);
         assert!(bounds.right() <= px(330.0), "{id}: {bounds:?}");
     }

@@ -10,6 +10,7 @@ use std::{io, thread};
 use kassets_core::{Folder, Limits, Model};
 
 use super::*;
+use crate::packed::Packed;
 use crate::pixels::{Kind, Pixels};
 use crate::{COLOR_FORMAT, Driver, Gpu, Light, Picture, Prepared, Renderer};
 
@@ -94,12 +95,12 @@ fn prepared(side: u32) -> Prepared {
     let home = tempfile::tempdir().unwrap();
     let folder = Folder::open(home.path()).unwrap();
     let mut prepared = Prepared::new(&folder, &Model::default(), &Limits::default());
-    prepared.pictures.push(Arc::new(Pixels {
+    prepared.pictures.push(Arc::new(Packed::made(Pixels {
         width: side,
         height: side,
         kind: Kind::Color,
         levels: vec![noise(side as usize * side as usize * 4)],
-    }));
+    })));
     prepared
 }
 

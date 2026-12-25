@@ -7,7 +7,8 @@ in `kassets-render`, makes, keeps and gives them. It opens no window and knows n
 
 The one `ka render` gives without options: three quarters view, usual light and ground. One size,
 384 x 288: a tile of the largest grid, 185 x 139, on a screen of scale 2. Whoever shows it smaller
-reduces it. Textures are read whole, then kept up to 1024 pixels on a side.
+reduces it. Textures are read whole, then kept up to 1024 pixels on a side, and look from close as [the
+project says](kassets-toml.md#render).
 
 The model has the size its file says, also when the project [corrects it](kassets-toml.md#scale): framed
 whole and without a ruler, it gives the same picture. So a correction makes none again.
@@ -46,7 +47,9 @@ beside them. The folder can be deleted at any time, also while a window is open.
   get their picture, and the others are not made only to be lost.
 - 512 MiB at most, all versions together. Past it the ones used the longest ago go, down to nine tenths.
   The date of a file is the day it was last used.
-- In memory, 96 MiB of pictures at most, unless those in sight take more: they never go.
+- In memory, 96 MiB of pictures at most, unless those in sight take more: they never go. One that is
+  made out of sight is not held there when the disk keeps it: it is read again once it is looked at, as
+  after a new start.
 
 ## When one is made again
 
@@ -57,6 +60,10 @@ When any of these changed:
   looks for, without those that are
   [kept with other models](textures.md#a-material-without-any-picture);
 - the version of the pictures, `VERSION`: see [`image-tests.md`](image-tests.md).
+
+When the project has sharp textures, its pictures have files of their own: those that were smooth stay,
+and are there again at once if the project goes back to them. A project that says nothing keeps the ones
+it had.
 
 A file that changed while the model was read has its model made once more.
 
@@ -90,6 +97,9 @@ On CI, in a build of development, with a driver that draws with the processor:
 
 The files had just been written: a disk that has to look for them takes longer. The time on a graphics
 card, and that no image of the window is late, were not measured: there is no card on CI.
+
+In a folder of five thousand models, a test holds that without a cache only those in sight are made, each of
+them once: see [the large models](window.md#large-models).
 
 ## A model without a picture
 

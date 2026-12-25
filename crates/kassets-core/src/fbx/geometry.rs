@@ -2,11 +2,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use glam::{DMat3, DMat4, DVec3, Vec2, Vec3, Vec4};
-use ufbx::{AllocatorOpts, UvSet, VertexStream};
+use glam::{DMat3, DMat4, DVec3, DVec4, Vec2, Vec3, Vec4};
+use ufbx::{AllocatorOpts, ColorSet, UvSet, VertexStream};
 
 use super::{Reader, own_allocator, place};
-use crate::model::{FARTHEST, Mesh, Surface};
+use crate::model::{FARTHEST, Mesh, Surface, mend_colours};
 use crate::report::{FindingKind, Problem, ReadErrorKind};
 
 /// The value a list gives to a corner, if the file has one there.
@@ -20,6 +20,11 @@ pub(super) fn uv_sets(mesh: &ufbx::Mesh) -> impl Iterator<Item = &UvSet> {
     mesh.uv_sets.iter().filter(|set| set.vertex_uv.exists)
 }
 
+/// The layers of colours of a mesh. The first one is read.
+fn color_sets(mesh: &ufbx::Mesh) -> impl Iterator<Item = &ColorSet> {
+    mesh.color_sets.iter().filter(|set| set.vertex_color.exists)
+}
+
 impl Reader<'_> {
     /// A mesh, moved to the space of its part. `slots` are the materials its faces choose from.
     pub(super) fn mesh(
@@ -29,8 +34,8 @@ impl Reader<'_> {
         slots: &[u32],
     ) -> Result<Mesh, Problem> {
         let here = place("Geometry", &mesh.element);
-        if !mesh.color_sets.is_empty() {
-            let what = "the colours of the vertices are not read";
+        if color_sets(mesh).count() > 1 {
+            let what = "only the first colours of the corners are read";
             self.findings.add(FindingKind::NotRead, &here, what);
         }
         if mesh.generated_normals && mesh.num_triangles > 0 {
@@ -116,8 +121,10 @@ impl Reader<'_> {
         let tangents = uv_sets(mesh)
             .next()
             .filter(|set| set.vertex_tangent.exists && set.vertex_bitangent.exists);
+        let colours = color_sets(mesh).next();
         let vertex = size_of::<Vec3>() * 2
             + size_of::<Vec2>() * uv_sets(mesh).count()
+            + colours.map_or(0, |_| size_of::<Vec4>())
             + tangents.map_or(0, |_| size_of::<Vec4>());
         self.memory
             .take(here, corners.len(), vertex + size_of::<u32>())?;
@@ -153,6 +160,25 @@ impl Reader<'_> {
             if wrong {
                 let what = "texture coordinates that are missing or not numbers are replaced by 0";
                 self.findings.add(FindingKind::Damaged, here, what);
+            }
+        }
+        if let Some(set) = colours {
+            let list = &set.vertex_color;
+            let colour = |corner: &u32| {
+                let colour = value(&list.values, &list.indices, *corner);
+                colour.map_or(Vec4::NAN, |it| {
+                    let [red, green, blue] = [it.x, it.y, it.z].map(light_of);
+                    DVec4::new(red, green, blue, it.w).as_vec4()
+                })
+            };
+            surface.colours = corners.iter().map(colour).collect();
+            for what in mend_colours(&mut surface.colours).into_iter().flatten() {
+                self.findings.add(FindingKind::Damaged, here, what);
+            }
+            // The layer is the one of all the materials of the mesh: those that it leaves white have
+            // no colours.
+            if surface.colours.iter().all(|colour| *colour == Vec4::ONE) {
+                surface.colours = Vec::new();
             }
         }
         self.directions(mesh, tangents, corners, to_part, &mut surface, here);
@@ -226,6 +252,9 @@ fn weld(surface: &mut Surface, corners: usize, most_memory: usize) -> Option<usi
     if !surface.tangents.is_empty() {
         streams.push(VertexStream::new(&mut surface.tangents));
     }
+    if !surface.colours.is_empty() {
+        streams.push(VertexStream::new(&mut surface.colours));
+    }
     let sets = surface.uv_sets.iter_mut();
     streams.extend(sets.map(|set| VertexStream::new(set)));
     let allocator = AllocatorOpts {
@@ -237,6 +266,7 @@ fn weld(surface: &mut Surface, corners: usize, most_memory: usize) -> Option<usi
     keep(&mut surface.positions, count);
     keep(&mut surface.normals, count);
     keep(&mut surface.tangents, count);
+    keep(&mut surface.colours, count);
     for set in &mut surface.uv_sets {
         keep(set, count);
     }
@@ -255,6 +285,16 @@ fn matrix_for_normals(m: &DMat3) -> DMat3 {
     let (x, y, z) = (m.x_axis, m.y_axis, m.z_axis);
     let side = if m.determinant() < 0.0 { -1.0 } else { 1.0 };
     DMat3::from_cols(y.cross(z) * side, z.cross(x) * side, x.cross(y) * side)
+}
+
+/// The light of a value in sRGB, which is what Blender writes in an FBX and reads in one unless it is
+/// told otherwise.
+fn light_of(value: f64) -> f64 {
+    if value <= 0.040_45 {
+        value / 12.92
+    } else {
+        ((value + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 fn unit(direction: DVec3) -> Option<Vec3> {

@@ -3,6 +3,7 @@
 pub mod categories;
 pub mod changes;
 mod checks;
+mod conflicts;
 mod content;
 pub mod coordinates;
 pub mod export;
@@ -23,6 +24,7 @@ mod memory;
 pub mod model;
 mod own_file;
 pub mod pictures;
+pub mod pixels;
 pub mod project;
 pub mod references;
 pub mod report;
@@ -38,6 +40,7 @@ pub mod sizes;
 pub mod solids;
 mod sources;
 pub mod state;
+mod stretch;
 pub mod tangents;
 mod textures;
 mod toml_text;
@@ -56,12 +59,14 @@ pub mod zones;
 use std::path::Path;
 use std::time::Duration;
 
+pub use checks::same_names;
 pub use folder::Folder;
 /// The vectors and matrices of the model, so that everyone uses the same version.
 pub use glam;
 pub use model::Model;
 /// Where Kassets keeps what is the user's: see the XDG specification.
 pub use own_file::folder as user_folder;
+pub use own_file::refusal;
 pub use report::{Finding, FindingKind, ReadError, ReadErrorKind};
 pub use roles::{Role, is_texture};
 pub use sources::Sources;
