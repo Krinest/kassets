@@ -137,6 +137,11 @@ fn a_part_shows_the_lines_that_made_it(cx: &mut TestAppContext) {
     assert_eq!((bench.led(), bench.place().0), (vec![line(8)], line(8)));
 
     // The text is typed in: nothing points at a line that may be another one, and nobody is moved.
+    // The keyboard is in it once it comes back.
+    bench.press("ctrl-e");
+    bench.press("ctrl-e");
+    assert!(bench.is_typed());
+    assert_eq!(bench.led(), [line(8)]);
     let before = bench.reading();
     bench.types_at(1, "x");
     bench.tap("enter");
