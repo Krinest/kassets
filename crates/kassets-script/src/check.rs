@@ -1,17 +1,18 @@
 //! Checks what a function is given, by the table of `api.rs`.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use kassets_core::solids::{Budget, Detail, Refusal};
-use mlua::{Table, Value};
+use mlua::{Lua, Table, Value};
 
 use crate::api::{Function, Kind, Unit};
 use crate::error::{Said, ScriptErrorKind};
+use crate::lines::{self, Calls};
 use crate::things::Look;
 use crate::words::{key, kind_of, or_which, plain, quoted};
 
@@ -34,6 +35,8 @@ pub struct Bench {
     pub making: Cell<usize>,
     /// By their names.
     pub looks: RefCell<BTreeMap<String, Rc<Look>>>,
+    /// The lines that led to what was made, each list once.
+    calls: RefCell<HashSet<Calls>>,
     pub is_over: Arc<AtomicBool>,
     /// The time taken by the shapes.
     pub shaping: Cell<Duration>,
@@ -47,6 +50,7 @@ impl Bench {
             detail: Cell::new(detail),
             making: Cell::default(),
             looks: RefCell::default(),
+            calls: RefCell::default(),
             is_over,
             shaping: Cell::default(),
         }
@@ -84,6 +88,19 @@ impl Bench {
             ..Said::failed("it needs more memory than allowed")
         })?;
         Ok(())
+    }
+
+    /// The lines that lead to what is being made.
+    pub fn calls(&self, lua: &Lua) -> Result<Calls, Said> {
+        let running: Vec<lines::Line> = Vec::new();
+        let _ = (lua, lines::running);
+        if let Some(known) = self.calls.borrow().get(running.as_slice()) {
+            return Ok(Arc::clone(known));
+        }
+        self.keep(64 + size_of_val(running.as_slice()))?;
+        let calls: Calls = running.into();
+        self.calls.borrow_mut().insert(Arc::clone(&calls));
+        Ok(calls)
     }
 
     /// Before points are read: a shape has a triangle at least for each of them.

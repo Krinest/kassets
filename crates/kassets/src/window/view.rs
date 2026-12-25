@@ -150,7 +150,7 @@ pub struct ModelView {
     asked: Option<(Camera, (Camera, f32))>,
     /// What has an outline, which goes away after the choice, and how much of it is there.
     outlined: (Vec<PieceKey>, f32),
-    /// The same for the hidden part whose row is pointed at.
+    /// The same for the hidden part whose row is pointed at, or for what the line of the caret makes.
     pointed: (Vec<PieceKey>, f32),
     /// The keys act on the picture while it, or the bar, has the focus.
     pub focus: FocusHandle,
@@ -764,7 +764,7 @@ impl ModelView {
             return self.act(Act::Centre, cx);
         }
         self.parts.click(answer.piece, click.how);
-        self.chose(cx);
+        self.chose_by_hand(cx);
     }
 
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -941,7 +941,7 @@ impl Render for ModelView {
         }
         let is_outlined = self.parts.on().is_some() && !self.changing.is_judged;
         self.outlined.1 = fade("outlined", is_outlined, HOVER, window, cx);
-        let is_pointed = self.point(window);
+        let is_pointed = self.point(window) || self.point_from_text(window, cx);
         self.pointed.1 = fade("pointed", is_pointed, HOVER, window, cx);
         self.compare(window, cx);
         // Nothing is around what is compared.

@@ -20,7 +20,7 @@ use kassets_core::trust::{Answer, Question, Runnable, Trust, TrustError};
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::{
-    Asked, Chosen, Files, Made, ScriptError, ScriptErrorKind, Sleeping, Stop, Took, Unmet,
+    Asked, Chosen, Files, Lines, Made, ScriptError, ScriptErrorKind, Sleeping, Stop, Took, Unmet,
 };
 
 /// How often it is asked whether a model is still wanted.
@@ -163,6 +163,8 @@ pub struct Scripted {
     pub settings: Vec<Chosen>,
     /// What was kept of them, and that it does not take as it is.
     pub unmet: Vec<Unmet>,
+    /// The lines that led to each of its parts.
+    pub lines: Arc<Lines>,
     pub took: Took,
 }
 
@@ -286,6 +288,7 @@ impl Scripts {
                 with: how.with.clone(),
                 settings: made.settings,
                 unmet: made.unmet,
+                lines: Arc::new(made.lines),
                 took: made.took,
             },
         });

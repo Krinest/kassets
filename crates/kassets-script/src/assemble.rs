@@ -1,8 +1,9 @@
 //! Makes the model of `kassets-core` from the part a script gave.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use kassets_core::Model;
 use kassets_core::Role;
@@ -14,11 +15,12 @@ use kassets_core::solids::{Axis, Budget, Place};
 
 use crate::check::Bench;
 use crate::error::Said;
+use crate::lines::{Lead, Shaped};
 use crate::things::{Content, Held, Look, Part};
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
-/// it.
-pub fn model(root: &Part, bench: &Bench) -> Result<Model, Said> {
+/// it. With what led to each part, in the same order.
+pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>), Said> {
     let mut assembly = Assembly {
         bench,
         // Those of the shapes were counted as they were made, and what a model shows is counted with
@@ -32,9 +34,11 @@ pub fn model(root: &Part, bench: &Bench) -> Result<Model, Said> {
         meshes: HashMap::new(),
         materials: HashMap::new(),
         textures: HashMap::new(),
+        leads: Vec::new(),
+        shaped: HashMap::new(),
     };
     assembly.add(root, None, false)?;
-    Ok(assembly.model)
+    Ok((assembly.model, assembly.leads))
 }
 
 struct Assembly<'a> {
@@ -46,6 +50,9 @@ struct Assembly<'a> {
     meshes: HashMap<(*const Content, bool), usize>,
     materials: HashMap<*const Look, usize>,
     textures: HashMap<PathBuf, usize>,
+    leads: Vec<Lead>,
+    /// What led to the shapes of a part, which its copies share.
+    shaped: HashMap<*const Content, Arc<[Shaped]>>,
 }
 
 impl Assembly<'_> {
@@ -84,6 +91,12 @@ impl Assembly<'_> {
             world: world.matrix(),
             mesh,
         });
+        let own = part.named.iter().chain([&part.content.calls]);
+        let lead = Lead {
+            own: own.cloned().collect(),
+            shapes: self.shaped(&part.content),
+        };
+        self.leads.push(lead);
         for thing in &part.content.things {
             if let Held::Part(part) = thing {
                 self.add(part, Some((index, world)), mirrored)?;
@@ -137,6 +150,37 @@ impl Assembly<'_> {
         });
         self.meshes.insert(key, index);
         Ok(Some(index))
+    }
+
+    /// What led to the shapes of a part whose mesh is made: its materials are known.
+    fn shaped(&mut self, content: &Rc<Content>) -> Arc<[Shaped]> {
+        let key = Rc::as_ptr(content);
+        if let Some(known) = self.shaped.get(&key) {
+            return Arc::clone(known);
+        }
+        let mut all: Vec<Shaped> = Vec::new();
+        let mut seen = HashSet::new();
+        for thing in &content.things {
+            let Held::Shape(shape) = thing else {
+                continue;
+            };
+            let material = shape.paint.as_deref().map(|look| self.material(look));
+            // Those that are alike are one: most shapes of a loop end here.
+            if !seen.insert((material, Arc::as_ptr(&shape.calls))) {
+                continue;
+            }
+            let calls = Arc::clone(&shape.calls);
+            match all.iter_mut().find(|it| it.material == material) {
+                Some(known) => known.calls.push(calls),
+                None => all.push(Shaped {
+                    material,
+                    calls: vec![calls],
+                }),
+            }
+        }
+        let all: Arc<[Shaped]> = all.into();
+        self.shaped.insert(key, Arc::clone(&all));
+        all
     }
 
     fn material(&mut self, look: &Look) -> usize {

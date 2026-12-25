@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_kit::SharedString;
@@ -11,6 +11,7 @@ use kassets_core::changes::Target;
 use kassets_core::facts::Facts;
 use kassets_core::search::{Index, Query};
 use kassets_render::PieceKey;
+use kassets_script::{Calls, Line, Lines};
 
 use super::choice::How;
 use super::settings::title;
@@ -95,6 +96,9 @@ pub struct Part {
     end: usize,
     /// What the renderer calls it, when it is the material of one object.
     pub piece: Option<PieceKey>,
+    /// Its place among the parts of the model, when it is an object and not only a material of it. That
+    /// of the single root for the whole model.
+    object: Option<usize>,
 }
 
 impl Part {
@@ -128,6 +132,10 @@ impl Tree {
             }
         }
 
+        let root = match roots[..] {
+            [root] => Some(root),
+            _ => None,
+        };
         let mut parts = vec![Part {
             name: name.clone(),
             target: Target::Model,
@@ -135,11 +143,8 @@ impl Tree {
             up: None,
             end: 1,
             piece: None,
+            object: root,
         }];
-        let root = match roots[..] {
-            [root] => Some(root),
-            _ => None,
-        };
         // Each with what holds it. The next one is the last.
         let mut next: Vec<(usize, usize)> = roots.into_iter().rev().map(|at| (at, 0)).collect();
         while let Some((at, up)) = next.pop() {
@@ -164,6 +169,7 @@ impl Tree {
                     up: Some(up),
                     end: of_object + 1,
                     piece: None,
+                    object: Some(at),
                 });
             }
             for (key, material) in worn {
@@ -185,6 +191,7 @@ impl Tree {
                     up: Some(up),
                     end,
                     piece: Some(PieceKey { part: at, material }),
+                    object: is_one.then_some(at),
                 });
             }
             next.extend(held[at].iter().rev().map(|inside| (*inside, of_object)));
@@ -212,6 +219,53 @@ impl Tree {
         let end = self.parts.get(part).map_or(part, |it| it.end);
         let inside = self.parts.get(part..end).unwrap_or_default();
         inside.iter().filter_map(|it| it.piece)
+    }
+
+    /// The lines of the scripts that made a part and all it holds, each once: first where it was made,
+    /// or for a material of an object where the first shape that wears it was. None for the whole
+    /// model, which all of the script makes.
+    pub fn lines_of(&self, part: usize, lines: &Lines) -> Vec<Line> {
+        let end = self.parts.get(part).filter(|_| part > 0);
+        let inside = end.and_then(|it| self.parts.get(part..it.end));
+        let mut seen = HashSet::new();
+        let mut found = Vec::new();
+        let mut add = |calls: &Calls| {
+            found.extend(calls.iter().filter(|line| seen.insert(**line)));
+        };
+        for row in inside.unwrap_or_default() {
+            row.object
+                .iter()
+                .flat_map(|at| lines.of_part(*at))
+                .for_each(&mut add);
+            if let Some(PieceKey { part, material }) = row.piece {
+                lines.of_shapes(part, material).for_each(&mut add);
+                lines.of_part(part).for_each(&mut add);
+            }
+        }
+        found
+    }
+
+    /// The pieces that a line of a script makes, alone or with others.
+    pub fn made_by(&self, script: &Path, line: u32, lines: &Lines) -> Vec<PieceKey> {
+        let is_it = |it: &Line| it.line == line && lines.is_of(*it, script);
+        let leads = |calls: &Calls| calls.iter().any(is_it);
+        let mut made = Vec::new();
+        let mut at = 0;
+        while let Some(row) = self.parts.get(at) {
+            let mut own = row.object.iter().flat_map(|at| lines.of_part(*at));
+            if own.any(leads) {
+                // With all it holds.
+                made.extend(self.pieces(at));
+                at = row.end;
+                continue;
+            }
+            made.extend(row.piece.filter(|piece| {
+                let mut shapes = lines.of_shapes(piece.part, piece.material);
+                shapes.any(leads)
+            }));
+            at += 1;
+        }
+        made
     }
 
     /// The pieces of a material, wherever they are.

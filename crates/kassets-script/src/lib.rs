@@ -9,6 +9,7 @@ mod error;
 mod files;
 mod given;
 mod library;
+mod lines;
 mod maths;
 mod scripts;
 mod settings;
@@ -36,6 +37,7 @@ use mlua::InterruptHandle;
 
 pub use error::{ScriptError, ScriptErrorKind};
 pub use files::Files;
+pub use lines::{Calls, Line, Lines, RanScript};
 pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose};
 pub use sleeping::Sleeping;
 pub use value::Value;
@@ -137,6 +139,8 @@ pub struct Made {
     pub settings: Vec<Chosen>,
     /// What was kept of the settings, and that the script does not take as it is.
     pub unmet: Vec<Unmet>,
+    /// The lines that led to each part.
+    pub lines: Lines,
     pub took: Took,
 }
 
@@ -306,6 +310,7 @@ struct Ran<'a> {
     value: mlua::Value,
     bench: &'a Bench,
     folder: &'a Folder,
+    scripts: &'a Scripts,
     memory: usize,
     start: Instant,
 }
@@ -367,6 +372,7 @@ impl Work {
                 value,
                 bench: &bench,
                 folder: &self.folder,
+                scripts: &scripts,
                 memory: self.memory,
                 start,
             })
@@ -397,7 +403,7 @@ impl Ran<'_> {
         let detail = self.bench.detail.get();
         let (part, values) = library::part_of_model(self.bench, &making, given, detail)?;
         let assembling = Instant::now();
-        let model = assemble::model(&part, self.bench)?;
+        let (model, leads) = assemble::model(&part, self.bench)?;
         let shapes = self.bench.shaping.get();
         let took = Took {
             script: (assembling - self.start).saturating_sub(shapes),
@@ -413,6 +419,7 @@ impl Ran<'_> {
             reading: Reading::made(model, self.folder),
             settings: settings.collect(),
             unmet,
+            lines: Lines::new(self.scripts.ran(), leads),
             took,
         })
     }

@@ -3,6 +3,7 @@
 //! that. Each script keeps its editor, with where it was read and what is in it apart from what is on
 //! the disk.
 
+mod leading;
 mod typing;
 mod wrong;
 
@@ -32,6 +33,7 @@ use super::{ModelView, Trouble, luau};
 use crate::output::shown;
 use crate::window::said::{Wrong, sentence};
 use crate::window::tabs::end;
+use leading::Leading;
 use typing::Typing;
 pub use typing::{Base, Draft, NOT_SAVED, Save};
 use wrong::{Goes, Told};
@@ -89,6 +91,7 @@ pub struct Scripting {
     /// The line that is wrong is still to be gone to.
     goes: Option<Goes>,
     told: Told,
+    leading: Leading,
     /// What was done last in the text was done by the hand, not by another tool.
     is_by_hand: bool,
     /// What is on the disk may not be what is known of it.
@@ -122,6 +125,10 @@ struct Sheet {
     is_locked: bool,
     /// Something was done in its text, which can be taken back.
     is_touched: bool,
+    /// What tells the text that is shown from any other. None until it is looked for.
+    number: Option<String>,
+    /// The lines that made the part that is chosen.
+    led: Vec<usize>,
     /// The lines that just changed.
     lit: Vec<usize>,
     _lighting: Option<Task<()>>,
@@ -137,6 +144,7 @@ impl Default for Scripting {
             is_named: false,
             goes: None,
             told: Told::default(),
+            leading: Leading::default(),
             is_by_hand: false,
             is_due: false,
             is_reading: false,
@@ -180,6 +188,11 @@ impl Scripting {
         let editors = self.sheets.values().filter_map(|it| it.editor.as_ref());
         let mut focuses = editors.map(|editor| editor.focus_handle(cx));
         focuses.any(|focus| focus.contains_focused(window, cx))
+    }
+
+    /// The parts are shown instead: no line is waited for.
+    pub fn goes_nowhere(&mut self) {
+        self.leading.goes = false;
     }
 
     /// The tab that is shown.
@@ -340,7 +353,9 @@ impl ModelView {
             let of = self.scripting.tabs_of.clone();
             self.scripting.left.insert(of, tab);
         }
+        self.turn_to_lines(window, cx);
         self.make_editor(window, cx);
+        self.settle_lines(cx);
         let is_over = !self.scripting.is_reading;
         if is_over && std::mem::take(&mut self.scripting.wants_keys)
             // One that cannot be shown has no use for them.
@@ -440,6 +455,8 @@ impl ModelView {
                 editor: None,
                 is_locked: false,
                 is_touched: false,
+                number: None,
+                led: Vec::new(),
                 lit: Vec::new(),
                 _lighting: None,
                 _told: None,
@@ -464,6 +481,7 @@ impl ModelView {
             editor.set_text(text.clone(), window, cx);
             editor.set_saved(text, cx);
         });
+        sheet.number = None;
         self.scripting.is_by_hand = false;
         sheet.lit = lit;
         sheet._lighting = Some(cx.spawn(async move |view, cx| {
@@ -515,11 +533,13 @@ impl ModelView {
                     CodeEvent::Changed => {
                         if let Some(sheet) = view.scripting.sheets.get_mut(&script) {
                             sheet.is_touched = true;
+                            sheet.number = None;
                         }
                         view.typed_in(script.clone(), cx);
                     }
                     CodeEvent::Left => window.focus(&view.focus, cx),
-                    CodeEvent::CaretLine(_) => {}
+                    // What the line makes has its outline.
+                    CodeEvent::CaretLine(_) => cx.notify(),
                 },
             );
             sheet.editor = Some(editor);
@@ -564,7 +584,10 @@ impl ModelView {
         let wrong = wrong.map(|(_, line)| LineMark::new(line, Tone::Fail, Icon::Warning));
         let lit = sheet.lit.iter();
         let lit = lit.map(|line| LineMark::new(*line, Tone::Ok, Icon::Edit));
-        let marks: Vec<LineMark> = lit.chain(wrong).collect();
+        // A line has one mark: the last one.
+        let led = sheet.led.iter();
+        let led = led.map(|line| LineMark::new(*line, Tone::Strong, Icon::Lucide("box")));
+        let marks: Vec<LineMark> = led.chain(lit).chain(wrong).collect();
         editor.update(cx, |editor, cx| editor.set_marks(marks, cx));
     }
 
