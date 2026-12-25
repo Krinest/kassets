@@ -186,7 +186,9 @@ pictures.
 - It runs again when its file, another script it uses or a texture is saved, by any editor. The camera, the
   chosen part, what is compared and what is tried stay.
 - **An error takes nothing away.** The last model it gave stays, under the line of the script that is wrong and
-  why. With none to show, they are in the place of the picture. These words can be selected and copied.
+  why. With none to show, they are in the place of the picture. These words can be selected and copied, and a
+  click on the place, `chair.luau:12`, opens the script there. With the text beside, the picture only says
+  `This is the last model it gave`: [the rest is under the text](#where-it-is-wrong).
 - An error of a script is said at once, without the five seconds a file is given.
 - A script that does not call `ka.model` any more leaves the list once another model is looked at and it is
   saved again, or the folder opened again.
@@ -242,6 +244,8 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 | Undo and redo in the text | The two arrows at its foot | Ctrl Z; Ctrl Shift Z |
 | Back to the text of the file | `As saved`, the round arrow | |
 | Save it | `Save` | Ctrl S |
+| Go to the line that is wrong | The message at the foot of the text, or the line over the picture | Tab, then Enter |
+| Read the whole message | The arrow at its end | Tab, then Enter |
 | Open it elsewhere | `Open in your editor` | |
 
 - **It is the same model, looked at in the same way.** The camera, the part that is chosen and what is tried do
@@ -289,6 +293,19 @@ saved keeps the tab open. A text belongs to the model it was typed beside.
 **Closing the window asks nothing.** A text is written [in the state folder of the
 user](scripts.md#a-text-that-is-not-saved) a moment after the last key, and is there again at the next start, after
 a crash too.
+
+#### Where it is wrong
+
+**The line is red, and why is at the foot of the text**, on one line, always at the same place: under the line it
+would push the text while one types. It says the number of the line, with the name of the script when it is another
+one that is wrong. A click goes there, in the tab of that script, with the keyboard. The arrow shows it whole, to
+be read and copied.
+
+**While one types, a wrong text is normal.** The message comes once the hand rests, stays from a key to the next
+as long as the text is wrong, and goes as soon as it is right. Nothing takes the caret away.
+
+**`Stop`, after half a second**, is at the foot of the picture, for what is typed too. The text and the caret stay
+where they are, and the message says the line where it was stopped.
 
 ## Exporting a script
 
