@@ -1230,8 +1230,8 @@ def kept(binary, folder, home, environment, mouse, theme=""):
         window.leaves()
         time.sleep(1)
         window.glance(f"kept-left-said{theme}")
-        # The message goes.
-        time.sleep(6)
+        # The message goes after eight seconds.
+        time.sleep(10)
         left = window.shot(f"kept-left{theme}")
         # The library as it was before the tab: neither the question nor the tab is there.
         share = difference(again, left, COLUMN + 1)
@@ -1540,8 +1540,8 @@ def changes(binary, folder, home, environment, mouse, theme=""):
         # Its tab asks what becomes of the tint, which stays.
         window.key("w", "ctrl")
         window.leaves()
-        # The message goes.
-        time.sleep(6)
+        # The message goes after eight seconds.
+        time.sleep(10)
         window.shot(f"change-library{theme}")
         click(mouse, COLUMN - 150, 182)
         mouse.move(WIDTH - 1, HEIGHT - 1)
