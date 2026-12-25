@@ -11,7 +11,8 @@ and has it back for a part that is chosen, in both themes. Chooses parts of a mo
 one that is hidden by a search, then changes some and hides them, in both themes. Looks at a model
 glide beside the panel of the parts, and come back. Takes back what was tried, and shows the model
 as it was opened. Points at a texture of the folder, leaves it, then chooses it and measures its
-pattern, in both themes. Puts layers over a part, names them, says where they are, carries one under
+pattern, in both themes. Copies the look of a part, keeps it under a name and puts it on another
+part, by the keys, from the page of the textures and by the menus, in both themes. Puts layers over a part, names them, says where they are, carries one under
 the other and hides it, in both themes. Kills the window while something is tried on a model, finds
 it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
 one, points at a variant in the list, and takes one back, in both themes. Looks at the variants of a
@@ -171,6 +172,12 @@ class Mouse:
         self.send(self.pointer, 2, struct.pack("=III", self.now(), 0x110, pressed))
         self.send(self.pointer, 4, b"")
         time.sleep(0.05)
+
+    def right(self):
+        for pressed in (1, 0):
+            self.send(self.pointer, 2, struct.pack("=III", self.now(), 0x111, pressed))
+            self.send(self.pointer, 4, b"")
+            time.sleep(0.05)
 
     def closer(self, notches):
         for _ in range(notches):
@@ -1641,6 +1648,90 @@ def textures(binary, folder, home, environment, mouse, theme=""):
         time.sleep(5)
         window.glance(f"texture-1100-page{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+@scene
+def looks_dark(binary, folder, home, environment, mouse):
+    looks(binary, folder, home, environment, mouse)
+
+
+@scene
+def looks_light(binary, folder, home, environment, mouse):
+    with light(home):
+        looks(binary, folder, home, environment, mouse, "-light")
+
+
+def looks(binary, folder, home, environment, mouse, theme=""):
+    """Copies the look of a part, keeps it under a name, and puts it on another part."""
+    opened = models_with_parts(home)
+    # The first tile of the page, once a look is kept, and a row of the list.
+    first = WIDTH - PANEL + 54, TABS + LINE + 2 * HEAD + 92
+    row = WIDTH - 200, TABS + LINE + HEAD + 6 + 14 + 28 * 3
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        window.model(f"look-first{theme}")
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model(f"look-closed{theme}")
+        window.key("Return")
+        window.shot(f"look-tab{theme}")
+        drawn_by("the outline", lambda: click(mouse, WIDTH // 2, 420))
+        mouse.move(WIDTH // 2, 120)
+        window.key("c", "ctrl")
+        time.sleep(2)
+        window.glance(f"look-copied{theme}")
+        # Its page, where the tile before the one that is worn asks for a name. One keyboard for all: the field goes with it.
+        typed = ["wtype", "-s", "500", "-k", "t", "-s", "3000", "-k", "Left", "-s", "500"]
+        typed += ["-k", "Return", "-s", "1000", "Dark fabric", "-s", "4000", "-k", "Return"]
+        keyboard = subprocess.Popen([*typed, "-s", "500"], env=environment)
+        time.sleep(7.5)
+        window.glance(f"look-name{theme}")
+        keyboard.wait(timeout=30)
+        kept = opened / "kassets/looks"
+        until("the look in the project", 30, lambda: list(kept.glob("dark-fabric-*.toml")))
+        time.sleep(2)
+        window.glance(f"look-kept{theme}")
+        window.key("Escape")
+
+        # On another part, by the keys, then by its menu.
+        drawn_by("the other part", lambda: click(mouse, *row))
+        mouse.move(WIDTH // 2, 120)
+        before = window.shot(f"look-other{theme}")
+        drawn_by("the look that is put", lambda: window.key("v", "ctrl"))
+        after = window.shot(f"look-put{theme}")
+        share = difference(before, after, COLUMN + 1)
+        print(f"the look: {share:.1%} of the picture changed")
+        if share == 0:
+            fail("the look is not put on the other part")
+        drawn_by("the look that is taken back", lambda: window.key("z", "ctrl"))
+        mouse.move(*row)
+        mouse.right()
+        time.sleep(1)
+        window.glance(f"look-part-menu{theme}")
+        window.key("Escape")
+
+        # From the page: pointed at, then chosen.
+        window.key("t")
+        time.sleep(3)
+        drawn_by("the look under the pointer", lambda: mouse.move(*first))
+        time.sleep(2)
+        window.glance(f"look-pointed{theme}")
+        drawn_by("the look that is left", lambda: mouse.move(WIDTH // 2, 120))
+        drawn_by("the look that is chosen", lambda: click(mouse, *first))
+        mouse.right()
+        time.sleep(1)
+        window.glance(f"look-menu{theme}")
+        window.key("Escape")
+        window.key("Escape")
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"look-worn{theme}")
+        window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -3402,6 +3493,8 @@ GROUPS = {
         library_of_variants_dark,
         textures_dark,
         textures_light,
+        looks_dark,
+        looks_light,
         layers_dark,
         layers_light,
         scripts_dark,

@@ -679,6 +679,7 @@ Every part of any model has the same controls, under its name:
 | Hide, or show again | The eye beside its name, or the one of its row | H |
 | Show all that is hidden | The count of what is hidden, over the picture | Shift H |
 | All the objects that have its material | `×14`, beside the material | M |
+| Copy [its look](#using-the-look-of-a-part-again), put the one that was copied | Right click on its row | Ctrl C, Ctrl V |
 
 Tab goes from the list to the controls and from one to the next, and Escape back to the list. The
 keys of the picture still work there, but those that a control has a use for, and but in a field:
@@ -756,7 +757,8 @@ found by choosing their part alone.
 ## Choosing a texture
 
 The textures of the opened folder take the place of the list of the parts, by folder, each with its
-picture. `As opened`, the first one, gives back what the model has.
+picture. `As opened`, over them, gives back what the model has. The first ones are
+[the looks that are kept](#using-the-look-of-a-part-again), when there are some, but for a layer.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -785,6 +787,37 @@ not how long it is. See [the length of a pattern](changes.md#the-length-of-a-pat
 The textures are listed in the background, and only the pictures of those in sight are made: see
 [`thumbnails.md`](thumbnails.md#the-pictures-of-the-textures). One that cannot be read has a sign, with
 why in its tooltip. One that is put on the model and cannot be read is said once.
+
+## Using the look of a part again
+
+What a part looks like, its texture, its settings and its layers, goes on another part, of the same model or
+not. [`looks.md`](looks.md) says what a look holds, and what of it stays with its model.
+
+| | Mouse | Keys |
+|---|---|---|
+| Copy the look of a part | Right click on its row, `Copy the look` | Ctrl C |
+| Put it on what is chosen | Right click, `Put the look` | Ctrl V |
+| Keep the look of what is chosen under a name | `Keep this one`, at the top of [the textures](#choosing-a-texture) | Enter on it |
+| Put one that is kept | Click on it, there | Enter |
+| Rename it | Right click, `Rename` | F2 |
+| Delete it | Right click, `Delete` | Tab to the tiles, then Delete |
+
+**It is put like any change**: tried, in one step that Ctrl Z takes back, and [kept](#keeping-it-as-a-variant) when
+that is asked. A kept look is worn while it is pointed at, as a texture is. It takes the place of all that was
+changed on the part, and what is hidden stays so.
+
+**It is a copy.** A look that is changed, renamed or deleted later changes no part that took it.
+
+- The look that is copied is that of the row that was clicked, or of the last one that was chosen; of a group whose
+  pieces differ, that of the first one.
+- It goes through the clipboard of the desktop, so to another window too. Anything else that is there does
+  nothing, and the two keys stay those of the text in a field and in the script.
+- To copy writes nothing in the project. The pictures that are inside a model are
+  [beside the trials](looks.md#the-pictures-that-are-inside-a-model) until the look, or a variant that wears it, is
+  kept. The message says what the look does not hold.
+- The name is asked at the top of the page. That of another look takes its place, which the button says: `Replace`.
+- What is kept, renamed or deleted has its `Undo` in the message, and Ctrl Z as long as nothing was tried since.
+- The looks that something else writes are on the page at once.
 
 ## Taking it back
 

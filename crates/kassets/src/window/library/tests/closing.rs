@@ -60,7 +60,7 @@ impl Bench {
     }
 
     /// The model has the tab that is shown, wherever the keyboard is.
-    fn enters(&mut self) {
+    pub(super) fn enters(&mut self) {
         let library = self.library.clone();
         self.cx.update(|window, cx| {
             library.update(cx, |library, cx| library.open_chosen(window, cx));

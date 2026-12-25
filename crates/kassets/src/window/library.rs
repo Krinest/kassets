@@ -15,6 +15,7 @@ mod inscribing;
 mod kept;
 mod line;
 mod listing;
+mod looks;
 mod scripts;
 mod setting;
 mod shelf;
@@ -67,6 +68,7 @@ use self::following::Following;
 use self::guests::Guests;
 use self::kept::Kept;
 use self::listing::List;
+use self::looks::Styling;
 use self::setting::Making;
 use self::starting::Starting;
 use self::variants::{Listing, Varying};
@@ -80,8 +82,8 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    Ask, Keep, Left, ModelView, NeedsRoom, OnView, Retry, RunScripts, Save, StopRun, TakeBack,
-    Trouble, WriteSettings,
+    AboutLook, Ask, Keep, Left, ModelView, NeedsRoom, OnView, Retry, RunScripts, Save, StopRun,
+    TakeBack, Trouble, WriteSettings,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -139,6 +141,8 @@ pub struct Library {
     making: Making,
     /// The variants of the models, and what can be taken back.
     varying: Varying,
+    /// The looks of the parts.
+    styling: Styling,
     /// The views of the project.
     viewing: Viewing,
     /// What the model is compared with.
@@ -167,6 +171,7 @@ pub struct Library {
     _trouble: Subscription,
     _left: Subscription,
     _keep: Subscription,
+    _looks: Subscription,
     _views: Subscription,
     _save: Subscription,
     _write: Subscription,
@@ -284,7 +289,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
                 // A change of a model that is in reach comes before the rest.
-                // Unless a variant or a view was changed since.
+                // Unless a variant, a view or a look was changed since.
                 if !library.is_writing(window, cx)
                     && (library.varying.is_last() || !library.travel(Way::Undo, cx))
                 {
@@ -368,6 +373,9 @@ impl Library {
             this.tabs.keep(left.tab, &left.pose);
         });
         let keep = cx.subscribe(&view, |this, _, asked: &Keep, cx| this.keep(asked, cx));
+        let looks = cx.subscribe(&view, |this, _, asked: &AboutLook, cx| {
+            this.look_asked(asked, cx);
+        });
         let views = cx.subscribe(&view, |this, _, asked: &OnView, cx| {
             this.view_asked(asked, cx);
         });
@@ -429,6 +437,7 @@ impl Library {
             closing: Closing::default(),
             making: Making::default(),
             varying: Varying::default(),
+            styling: Styling::default(),
             viewing: Viewing::default(),
             guests: Guests::default(),
             exporting: Exporting::new(window, cx),
@@ -447,6 +456,7 @@ impl Library {
             _trouble: trouble,
             _left: left,
             _keep: keep,
+            _looks: looks,
             _views: views,
             _save: save,
             _write: write,
@@ -567,6 +577,7 @@ impl Library {
             self.varying.gone(Some(picture));
         }
         self.varying.leave();
+        self.styling = Styling::default();
         self.viewing = Viewing::default();
         self.guests.leave();
         self.exporting.leave();
@@ -650,6 +661,7 @@ impl Library {
             }
         }
         if is_opened {
+            self.looks_again(cx);
             self.views_again(cx);
         }
         self.texts_listed(typed, cx);
