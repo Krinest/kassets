@@ -322,7 +322,12 @@ fn a_tab_follows_a_correction(cx: &mut TestAppContext) {
     assert_eq!(bench.named(), None);
     let before = bench.looks().0;
     bench.press("ctrl-pageup");
+    let library = bench.looks().0.distance;
     bench.project_says(&folder, "[scale]\n\"stool.gltf\" = 100\n");
+    // Before that, the tab would be shown at its size of before, and grow under the eyes.
+    bench.wait("the size", |bench| {
+        bench.looks().0.distance > library * 50.0
+    });
     bench.settle();
     // As it was left, for a model of another size: the lengths of a camera are in metres.
     bench.press("ctrl-pagedown");
