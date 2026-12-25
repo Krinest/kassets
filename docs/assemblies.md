@@ -333,7 +333,7 @@ number says both: `triangles  2,140, in 20 meshes`.
 - **A mesh that no part shows** is in neither: a file that Kassets writes does not hold it.
 - **`[limits]`** has [a line `unique_triangles`](kassets-toml.md#limits) beside `triangles`, which judges as before.
 - **The window** says for [each source](window.md#the-occurrences-of-an-assembly) what one occurrence is and what all of
-  them are. Later: the two numbers under the whole model, each red over its own limit.
+  them are, and [the two numbers](window.md#what-there-is-to-know) under the whole model, each red over its own limit.
 
 ## What it is made of
 
@@ -421,6 +421,5 @@ over the picture, when it is asked.
 
 The first seven are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
 [limited](#two-budgets), [the sources](#what-it-is-made-of), [`ka.random`](#repeating-with-a-chance), [the
-window](#in-the-window), but for the two budgets under the whole model, and [the label](#the-label), but for the
-window. 9 waits for a file that is too large, 10 and 11 for somebody who needs them, and volumes for the first tool
-that reads one.
+window](#in-the-window), and [the label](#the-label), but for the window. 9 waits for a file that is too large, 10
+and 11 for somebody who needs them, and volumes for the first tool that reads one.

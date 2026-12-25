@@ -8,6 +8,7 @@ use gpui_kit::{
     App, Context, Div, EventEmitter, FontWeight, InteractiveElement, IntoElement, ParentElement,
     Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
+use kassets_core::solids::grouped;
 
 use super::ModelView;
 use crate::window::parts::Source;
@@ -123,6 +124,7 @@ impl ModelView {
         let more = sources.get(LISTED..).filter(|more| !more.is_empty());
         let more = more.map(|more| {
             let triangles: usize = more.iter().map(|source| source.in_all).sum();
+            let triangles = grouped(triangles as u64);
             let said = format!("And {} more, {triangles} triangles in all", more.len());
             div()
                 .id("made-of-more")
@@ -152,10 +154,11 @@ fn line_of(at: usize, source: &Source, cx: &App) -> impl IntoElement + use<> {
         1 => "once".to_owned(),
         times => format!("{times} times"),
     };
+    let (once, in_all) = (grouped(source.once as u64), grouped(source.in_all as u64));
     let triangles = match (&source.given_by, source.times) {
         (Some(by), _) => format!("given back by {by}"),
-        (None, 1) => format!("{} triangles", source.in_all),
-        (None, _) => format!("{} triangles, {} in all", source.once, source.in_all),
+        (None, 1) => format!("{in_all} triangles"),
+        (None, _) => format!("{once} triangles, {in_all} in all"),
     };
     let mut whole = format!("{}, {times}, {triangles}", source.name);
     if let Some(settings) = &source.settings {

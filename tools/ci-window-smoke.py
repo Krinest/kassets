@@ -3871,8 +3871,20 @@ def made_of(binary, folder, home, environment, mouse, theme=""):
         # The whole model, in a window where all that is said of it is in sight.
         window.key("Down")
         screen(environment, WIDTH, 1300, 1)
-        window.shot(f"made-of-whole{theme}")
+        both = window.shot(f"made-of-whole{theme}")
         window.is_idle()
+        # Its unique triangles go over a limit, and those that are drawn have none.
+        said = opened / "kassets.toml"
+        said.write_text("[limits]\nunique_triangles = 60\n")
+        time.sleep(3)
+        over = window.shot(f"made-of-over{theme}")
+        changed = difference(both, over, WIDTH - PANEL + 1)
+        print(f"the unique triangles over their limit: {changed:.2%} of the panel changed")
+        if changed < 0.003:
+            fail("nothing is said of the unique triangles over their limit")
+        said.unlink()
+        time.sleep(3)
+        window.shot(f"made-of-under{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
         whole = window.shot(f"made-of-low{theme}")
 

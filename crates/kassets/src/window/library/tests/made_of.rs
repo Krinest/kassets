@@ -78,7 +78,8 @@ impl Bench {
 fn made_of_lists_each_source(cx: &mut TestAppContext) {
     let (mut bench, _) = room(cx);
     bench.click_row(0);
-    assert_eq!(bench.label("model-triangles"), "Triangles: 144");
+    let triangles = "Triangles: 144 drawn, 96 unique";
+    assert_eq!(bench.label("model-triangles"), triangles);
     assert!(
         bench.sees("made-of"),
         "nothing says what the model is made of"
@@ -86,7 +87,7 @@ fn made_of_lists_each_source(cx: &mut TestAppContext) {
     let said: Vec<String> = (0..4)
         .map(|at| bench.label(&format!("made-of-{at}")))
         .collect();
-    // What is in all of each makes the triangles of the whole model.
+    // What is in all of each makes the triangles that the whole model draws.
     let expected = [
         "room.luau, once, 24 triangles",
         "room.luau:2, 2 times, 24 triangles, 48 in all",

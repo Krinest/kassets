@@ -734,6 +734,11 @@ parts, its materials, its textures, and what it takes in the memory of a graphic
 that is over a limit is red, with the limit beside it. Under them is [what it is made
 of](#the-occurrences-of-an-assembly).
 
+**The triangles are two numbers when parts share a mesh**: `2,140 drawn`, each mesh as many times as it is shown, and
+under it `214 unique`, each mesh once, as the file holds it. Each is red over its own limit, `triangles` or
+`unique_triangles`. When nothing is shared one number is both, and is red over either limit. A part that is hidden counts
+in the two.
+
 ### The limits of the project
 
 What the project says its models [may be](kassets-toml.md#limits), in a page over the panel, beside a model that says
@@ -846,7 +851,8 @@ sign reads the source with its folder. A file, and a script that is made of itse
 
 **`Made of`** has a line for each source with its settings, in the order of the parts, the script itself first: how many times
 it is there, the triangles of one and those of all. **A triangle is counted once, for the nearest source around it**: a shelf
-is without its books, which have their own line, and what is in all of each line makes the triangles of the whole model.
+is without its books, which have their own line, and what is in all of each line makes the triangles that are drawn. No line
+says what is unique: parts of one source may share a mesh, and so may two sources.
 The triangles of one are those of the first: where a script draws by chance, the others may have more or less. One whose part
 another model gave back as it is has no occurrence of its own, and says which one. A part that is hidden is counted, as in the
 numbers over it. After twelve lines, the others are counted together with their triangles; `ka inspect --json` has them all.
