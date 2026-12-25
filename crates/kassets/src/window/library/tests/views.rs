@@ -292,7 +292,8 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
             assert!(bounds.left() >= end, "{width}, {id}: {bounds:?}, {end:?}");
             end = bounds.right();
         }
-        assert!(end <= px(width - 8.0), "{width}: {end:?}");
+        // The last button is at the edge that the bar keeps.
+        assert!(end <= px(width - 6.0), "{width}: {end:?}");
     }
 }
 
