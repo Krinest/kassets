@@ -6,7 +6,7 @@ projects](#the-list-of-the-trusted-projects) are built. So are [the settings in 
 trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka api`, `new`, `inspect`,
 `render`, `validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window
 shows such a model](window.md#a-model-made-by-a-script), changes [its settings](window.md#its-settings) and shows
-[its text](window.md#the-script-beside-its-model), which is only read. The rest of the window is in
+[its text](window.md#the-script-beside-its-model), which can be written. It [starts one](window.md#starting-a-script) too. The rest of the window is in
 [its mockup](mockups/scripts/README.md), which runs the scripts of this page.
 
 **A model is a script.** The script says the settings, and makes the parts from them. The tree of parts
@@ -137,12 +137,15 @@ width = 0.62
 | `content` | The SHA-256 of the written file, to find it once it was moved |
 | `size` | The bytes of that file: only those of this size are read to find it |
 | `sources` | The files that went in, by path: the scripts, their textures, and those of the project that the variant puts on. One that the script looked for and did not find is there too |
+| `pictures` | Those of an FBX, which are beside it, by their path from its folder: `chair_textures/fabric-0f3a….png`. A GLB holds its own, and has no such key |
 
 What Kassets does not know in a record stays when it is written again, and so do the comments. One of a
 later `version` is not read, and not touched.
 
 - **It is out of date when `made` is no longer the same.** Only what is saved and kept counts: a text that
   is being written changes no export. Dates are not looked at, as Git does not keep them.
+- **It is out of date too when one of its `pictures` is not there**, beside the file wherever it was moved:
+  exporting it again puts it back. Only that they are there is looked at.
 - **No script is run to know it**: `sources` says what to read again. A file that comes later and that the script
   never looked for went in nothing.
 - `made` is the same on another machine: it holds no whole path. The name of a variant does not count, only
@@ -162,7 +165,10 @@ later `version` is not read, and not touched.
 - **Only the export of the same script and variant is written over**, and only while its file is the one that was
   written. The model of somebody, the export of another variant, or a file that was changed since are left, and
   it is said. So is a name that only differs from another by its case.
-- **The file is written, then its record**: both, or none. When the second cannot be, the file of before comes back. A
+- **The pictures of an FBX are written first.** Their names hold a number of their content, so those of the
+  export of before are not touched, and stay: something else may use them by now. One whose name is taken by
+  other bytes was changed by somebody: it is left, nothing is written, and it is said.
+- **The file is then written, then its record**: all of them, or none. When the second cannot be, the file of before comes back. A
   machine that stops between the two leaves a record that says another content: exporting the same again mends it.
 - One that was moved is found by its `content`, and its record follows it with `--all`. When several files hold it,
   or none does, it is said and nothing is guessed.
@@ -704,8 +710,8 @@ best, so it does not wait for the rest.
 as the model does, and does not replace a file that Kassets did not write. `kassets_core::export::as_seen` puts
 the changes of a variant or a trial on the model before: see [below](#a-model-with-its-changes). So is
 [the command](cli.md#export), and [the button of the window](window.md#exporting-a-script), with the pictures
-inside the file. Of FBX, [one part that is not moved](#what-an-fbx-asks) is written, and the command does not offer
-it yet.
+inside the file. **So is [that of an FBX](#what-an-fbx-asks)**, with its pictures beside it: a name that ends with
+`.fbx` asks for it.
 
 | | GLB | FBX |
 |---|---|---|
@@ -778,9 +784,8 @@ wrote](https://code.blender.org/2013/08/fbx-binary-file-format-specification/), 
   `ShininessExponent`, as its exporter does; metal has none. Engines read it each in their own way, if at
   all.
 
-**The tree of the parts, their shapes and their materials are there**: `kassets_core::fbx::write` takes a whole
-model. The corners at the same place are one, the normals and the places on the picture are written, the pictures
-are not, which it says. The numbers of the objects are counted and the date is always the same: a model gives the same
+**The tree of the parts, their shapes, their materials and their pictures are there**: `kassets_core::fbx::write` takes a whole
+model. The corners at the same place are one, the normals and the places on the picture are written. The numbers of the objects are counted and the date is always the same: a model gives the same
 bytes each time.
 
 - **A place is a move, a turn and a size** (`Lcl Translation` in centimetres, `Lcl Rotation` in degrees around
@@ -805,10 +810,23 @@ bytes each time.
   `cutout`, `blend`), `KassetsCutoff`, `KassetsTransmission`, `KassetsDoubleSided`. Kassets reads the same material
   again. Another tool does not know them, so the export says which material is cut out, lets light through or is
   seen from both sides.
+- **The pictures are in `<name>_textures/`**, and the file says where from its own folder, with `/`. It says the same
+  in the fields where other tools put a whole path: that one would be of the machine it was written on.
+- **What a material says over a picture is in the picture**: many tools take the picture in place of the value. A
+  colour, a roughness, a metal or an opacity that multiplies one makes a new one, and the value is then 1. What
+  is one number is a grey picture, whatever channel it came from. A picture that nothing changes keeps its bytes.
+- **Each picture is on a property**: `DiffuseColor`, `TransparentColor` (the same one, for its alpha), `EmissiveColor`,
+  `NormalMap` with its strength in `BumpFactor`, `ShininessExponent` for the roughness, `ReflectionFactor` for the
+  metal. The occlusion has none: it is on `KassetsOcclusion`, which only Kassets reads, and the export says so.
+- **How the pictures lie is in the coordinates of the corners**, when all those of a material that read the same
+  coordinates lie the same way. Otherwise each `Texture` says its move, its turn and its size. One that is sheared is
+  put straight, and one that is mirrored past its edges is repeated: both are said.
+- **A material of Kassets without a picture has none**: when its file is read again, no picture is [looked for by
+  name](textures.md), as is done for that of another tool.
 - **1,000 parts inside each other at most**, as when it is read.
 
 In order: one box; the tree; the materials; the pictures. Each step is read back by Kassets, then once by
-hand in an engine. [`fbxcel`](https://docs.rs/fbxcel) 0.9 says it writes the records; it is of 2022 and was
+hand in an engine; the pictures were by the two importers of Blender 5.3. [`fbxcel`](https://docs.rs/fbxcel) 0.9 says it writes the records; it is of 2022 and was
 not tried. Writing them ourselves is a few hundred lines, and is the plan.
 
 ## Speed

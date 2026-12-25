@@ -68,7 +68,8 @@ pub fn is_model(path: &Path) -> bool {
     is_fbx(path) || is_gltf(path)
 }
 
-fn is_fbx(path: &Path) -> bool {
+/// Whether a file is an FBX, judged on its name alone.
+pub fn is_fbx(path: &Path) -> bool {
     has_extension(path, "fbx")
 }
 

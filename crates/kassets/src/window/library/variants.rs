@@ -27,6 +27,7 @@ use kassets_core::variants::{Variant, VariantError, Variants};
 use super::exports::Gone;
 use super::filing::DONE;
 use super::setting::Artist;
+use super::starting::Started;
 use super::unsaved::SavedScript;
 use super::written::{Disk, Place, Read};
 use super::{Library, kept};
@@ -84,6 +85,7 @@ enum Done {
     Saved(Vec<SavedScript>),
     /// One export, or several that were asked for together.
     Exported(Box<Gone>),
+    Started(Box<Started>),
 }
 
 /// The small picture of a variant.
@@ -300,6 +302,11 @@ impl Varying {
     /// The disk may let it be taken back later.
     pub fn not_taken_back(&mut self, last: Box<Gone>) {
         self.steps.push(Done::Exported(last));
+    }
+
+    /// A script was started.
+    pub fn started(&mut self, last: Box<Started>) {
+        self.steps.push(Done::Started(last));
     }
 
     /// Whether something may be written or taken back now. It is then said to be.
@@ -571,7 +578,9 @@ impl Library {
     pub(super) fn say_last(&mut self, cx: &mut Context<Self>) {
         let last = match self.varying.steps.last() {
             Some(Done::Kept(last)) => Some(last.1.to()),
-            Some(Done::Filed | Done::Saved(_) | Done::Exported(_)) | None => None,
+            Some(Done::Filed | Done::Saved(_) | Done::Exported(_) | Done::Started(_)) | None => {
+                None
+            }
         };
         self.view.update(cx, |view, cx| {
             view.trials.just_kept = last;
@@ -594,8 +603,8 @@ impl Library {
         self.say_last(cx);
     }
 
-    /// Takes back the last thing that was done: a variant that was kept, files that were exported, or a
-    /// change of the categories.
+    /// Takes back the last thing that was done: a variant that was kept, files that were exported, a
+    /// script that was started, or a change of the categories.
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
         if self.varying.is_busy || self.kept.is_saving {
             return;
@@ -604,6 +613,7 @@ impl Library {
             Some(Done::Kept(last)) => self.take_back(last, cx),
             Some(Done::Saved(last)) => self.unsave(last, cx),
             Some(Done::Exported(last)) => self.take_exports_back(last, cx),
+            Some(Done::Started(last)) => self.take_script_back(last, cx),
             // Asked for without one too: some are not known yet.
             Some(Done::Filed) | None => self.unfile(cx),
         }

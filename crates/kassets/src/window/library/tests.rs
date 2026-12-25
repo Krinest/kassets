@@ -22,6 +22,7 @@ mod script_side;
 mod scripts;
 mod settings;
 mod settings_kept;
+mod starting;
 mod typing;
 mod wrong;
 

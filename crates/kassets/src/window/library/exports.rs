@@ -1206,8 +1206,14 @@ impl Library {
         .unavailable(1);
         let height = f32::from(look().sizes.segmented);
         let format = div().id("export-format-there").child(format);
-        let format =
-            tipped(format, "FBX is not written yet", height, window, cx).into_any_element();
+        let format = tipped(
+            format,
+            "Not in this menu yet: give the file a name that ends with .fbx",
+            height,
+            window,
+            cx,
+        )
+        .into_any_element();
         let at = match form.detail {
             Detail::Fine => 0,
             Detail::Light => 1,
