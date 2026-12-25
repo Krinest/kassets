@@ -11,8 +11,8 @@ use gpui_design_system::{
     palette, toast,
 };
 use gpui_kit::{
-    App, Context, ElementId, Entity, FocusHandle, IntoElement, ParentElement, ScrollHandle,
-    SharedString, Styled, Window, div, px,
+    App, AppContext, Context, ElementId, Entity, FocusHandle, IntoElement, ParentElement,
+    ScrollHandle, SharedString, Styled, Window, div, px,
 };
 use kassets_core::scripts::gives_model;
 use kassets_core::typed::is_gone;
@@ -312,20 +312,18 @@ impl Library {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         self.read_waiting(window, cx);
-        let act = |act: fn(&mut Self, &mut Window, &mut Context<Self>), cx: &mut Context<Self>| {
-            cx.listener(move |library, _, window, cx| act(library, window, cx))
-        };
         let library = cx.weak_entity();
         let modal = Modal::new("waiting", self.waiting.title.clone())
             .large()
             .open(self.waiting.is_open)
             .sentence(self.waiting.sentence)
             .action(
-                Button::danger("waiting-give-up", "Do not save").on_click(act(Self::give_up, cx)),
+                Button::danger("waiting-give-up", "Do not save")
+                    .on_click(cx.listener(|library, _, window, cx| library.give_up(window, cx))),
             )
             .action(
                 Button::primary("waiting-save", "Save")
-                    .on_click(act(|library, _, cx| library.save_waiting(cx), cx)),
+                    .on_click(cx.listener(|library, _, _, cx| library.save_waiting(cx))),
             )
             .on_close(move |_, cx| {
                 // It is what is drawn: it is there.
