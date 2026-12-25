@@ -2051,6 +2051,8 @@ def eyes(binary, folder, home, environment, mouse, theme=""):
         if files():
             fail("a view is kept before it is asked for")
         named("Across the table", f"eyes-name{theme}")
+        # The message is over the bar, for four seconds.
+        time.sleep(6)
         window.shot(f"eyes-kept{theme}")
         window.is_idle()
         if [text.count('name = "Across the table"') for text in files().values()] != [1]:
@@ -2085,6 +2087,7 @@ def eyes(binary, folder, home, environment, mouse, theme=""):
         if len(files()) != 1:
             fail(f"the view is not deleted: {files()}")
         window.key("z", "ctrl")
+        time.sleep(10)
         window.shot(f"eyes-back{theme}")
         window.is_idle()
         if len(files()) != 2:

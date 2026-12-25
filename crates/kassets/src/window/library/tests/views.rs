@@ -5,6 +5,7 @@ use kassets_core::views::{View as Kept, Views};
 use kassets_core::watch;
 use kassets_render::EyeLevel;
 
+use super::kept::SEAT;
 use super::*;
 use crate::window::pose::Act;
 
@@ -231,7 +232,7 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     // In its tab, the view is as wide as the window.
     bench.press("enter");
     // `Before` is there too.
-    bench.tries("Seat", 1.0);
+    bench.tries(SEAT, 1.0);
     bench.settle();
     bench.lists_views();
     bench.click(&row(&kept));
