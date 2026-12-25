@@ -396,7 +396,7 @@ pub(super) fn size_entry(
             let _ = library.update(cx, |library, cx| library.open_sizes(of, window, cx));
         });
     };
-    menu.entry(id, "Size…", Some(Icon::Lucide("ruler")), open)
+    menu.entry(id, "Size…", Some(Icon::Lucide("scaling")), open)
 }
 
 impl Library {
