@@ -214,6 +214,12 @@ impl FindingKind {
         let what = match self {
             Self::InsideOut => "parts are inside out: in whole or in part",
             Self::FacesInConflict => "places have two faces in one plane: they flicker",
+            Self::Stretched => {
+                "parts have a stretched picture: their texture coordinates do not follow their shape"
+            }
+            Self::FlatUvs => {
+                "parts have a picture drawn as lines: their texture coordinates hold no surface"
+            }
             Self::NoUvs => "materials have a picture: their surfaces have no texture coordinates",
             Self::SameName => "names are those of several parts: only their order tells them apart",
             Self::PartGone => {
@@ -229,6 +235,7 @@ impl FindingKind {
             | Self::TooSmall
             | Self::TooBig
             | Self::NotCorrected
+            | Self::NotLeftOut
             | Self::AnimationOnly
             | Self::NothingShown
             | Self::SettingUnmet
