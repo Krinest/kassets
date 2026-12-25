@@ -31,6 +31,7 @@ mod script_side;
 mod scripts;
 mod settings;
 mod settings_kept;
+mod sizing;
 mod starting;
 mod typing;
 mod variants;
