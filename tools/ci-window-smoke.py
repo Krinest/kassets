@@ -14,13 +14,13 @@ where they are, carries one under the other and hides it, in both themes. Kills 
 something is tried on a model, finds it again, and closes its tab, in both themes. Keeps what is
 tried under a name, over it and as a new one, points at a variant in the list, and takes one back, in
 both themes. Clicks on what shows a hidden part while the picture without it is drawn. Lets the
-scripts of a folder run, looks at the model of one, saves it wrong then right, stops one that has no end, and reads why another gives no model, in both themes. Reads a script that
-may not run, then looks at it beside its model, at one that it uses, at a line that is wrong, and in a
-narrow window, in both themes. Types in a script, kills the window and finds the text again, closes its
-tab, lets another tool write the file, keeps the text and saves it, in both themes. Keeps three shapes
-of a script as variants, sees them in their list, and closes its tab on a fourth, in both themes.
-Exports a script, keeps what is tried for it, takes that back, and looks
-at forty exports of one script, in both themes.
+scripts of a folder run, looks at the model of one, saves it wrong then right, stops one that has no
+end, and reads why another gives no model, in both themes. Reads a script that may not run, then looks
+at it beside its model, at one that it uses, at a line that is wrong, and in a narrow window, in both
+themes. Types in a script, kills the window and finds the text again, closes its tab, lets another
+tool write the file, keeps the text and saves it, in both themes. Keeps three shapes of a script as
+variants, sees them in their list, and closes its tab on a fourth, in both themes. Exports a script,
+keeps what is tried for it, takes that back, and looks at forty exports of one script, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
