@@ -26,6 +26,9 @@ use crate::variants::{self, OfFolder, Unread, WithoutModel};
 /// The most lines of a list that may hold thousands: beyond, only their number is said.
 const MOST_LINES: usize = 40;
 
+/// The most helpers that are named on their line.
+const MOST_NAMES: usize = 5;
+
 #[derive(Serialize)]
 struct Validation {
     /// By path.
@@ -44,6 +47,9 @@ struct Validation {
     variants_without_model: Vec<WithoutModel>,
     /// None when every script could run, or when there is none.
     scripts_not_run: Option<NotRun>,
+    /// The scripts of the folder that are not checked: their text gives no model. From the opened
+    /// folder, by path.
+    helpers: Vec<String>,
 }
 
 /// The scripts of a project that is not trusted.
@@ -140,7 +146,7 @@ fn one(path: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> 
     report.add(facts::relative(&folder, &real), path, findings);
     // The model that is checked is there: none of its variants is without it.
     let unread = of_folder.unread();
-    Ok(report.end(Vec::new(), unread, Vec::new(), None))
+    Ok(report.end(Vec::new(), unread, Vec::new(), None, Vec::new()))
 }
 
 fn one_script(script: &Script, json: bool) -> Result<Code, Failure> {
@@ -157,7 +163,7 @@ fn one_script(script: &Script, json: bool) -> Result<Code, Failure> {
     let name = facts::relative(folder, script.path());
     report.add(name, script.given(), found);
     let unread = of_folder.unread();
-    Ok(report.end(Vec::new(), unread, Vec::new(), None))
+    Ok(report.end(Vec::new(), unread, Vec::new(), None, Vec::new()))
 }
 
 /// Every model of a folder, one in memory at a time.
@@ -201,8 +207,11 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<Code, Failure> {
     }
     let not_run = trusted.and_then(Result::err).map(|why| (not_run, why));
     let unseen = unseen(&folder, &found);
+    let helpers = folder.helpers(&found);
+    let helpers = helpers.iter().map(|file| facts::relative(&folder, file));
+    let helpers = helpers.collect();
     let unread = of_folder.unread();
-    Ok(report.end(unseen, unread, of_folder.without_model, not_run))
+    Ok(report.end(unseen, unread, of_folder.without_model, not_run, helpers))
 }
 
 /// The folder of the commands that only list it: the one of `--folder`, or the current one.
@@ -467,13 +476,15 @@ impl Report {
         }
     }
 
-    /// `unseen` says what was not looked into, and `not_run` the scripts that were not run.
+    /// `unseen` says what was not looked into, `not_run` the scripts that were not run, and `helpers`
+    /// those that give no model.
     fn end(
         mut self,
         unseen: Vec<String>,
         unread: Vec<Unread>,
         without_model: Vec<WithoutModel>,
         not_run: Option<(Vec<String>, NotTrusted)>,
+        helpers: Vec<String>,
     ) -> Code {
         let code = if self.counts.errors > 0 {
             Code::ModelErrors
@@ -526,6 +537,7 @@ impl Report {
                     project: not_trusted.root.display().to_string(),
                     why: not_trusted.why,
                 }),
+                helpers,
             };
             return output::print_document(&validation, code);
         }
@@ -557,7 +569,11 @@ impl Report {
         if let Some(words) = &not_run_words {
             end.push_str(&format!("not run: {}\n", shown(words)));
         }
-        let is_all = unseen.is_empty() && of_variants.is_empty() && not_run_words.is_none();
+        end.extend(line_of_helpers(&helpers));
+        let is_all = unseen.is_empty()
+            && of_variants.is_empty()
+            && not_run_words.is_none()
+            && helpers.is_empty();
         if errors + warnings > 0 || !is_all {
             end.push('\n');
         }
@@ -576,9 +592,32 @@ impl Report {
     }
 }
 
+/// The scripts that were not checked, on one line. None without any.
+fn line_of_helpers(helpers: &[String]) -> Option<String> {
+    let (scripts, their) = match helpers.len() {
+        0 => return None,
+        1 => ("1 script is".to_owned(), "its"),
+        count => (format!("{count} scripts are"), "their"),
+    };
+    let named: Vec<String> = helpers
+        .iter()
+        .take(MOST_NAMES)
+        .map(|it| shown(it))
+        .collect();
+    let more = match helpers.len().saturating_sub(MOST_NAMES) {
+        0 => String::new(),
+        more => format!(" and {more} more, all listed with --json"),
+    };
+    Some(format!(
+        "helpers: {scripts} not checked, as {their} text gives no model: {}{more}\n",
+        named.join(", ")
+    ))
+}
+
 /// The findings that are said one by one, and how many of those of parts are left out, with the word for
 /// the worst of them: the variants of a model may have lost thousands, a script may give thousands of
-/// one name, and a tool may have turned all of them over, or stretched their pictures.
+/// one name, a tool may have turned all of them over or stretched their pictures, and each may share a
+/// plane with the next.
 fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize, &'static str) {
     let mut parts = 0;
     let mut of_which = "warning";
@@ -587,6 +626,7 @@ fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize, &'static str) {
             FindingKind::PartGone,
             FindingKind::SameName,
             FindingKind::InsideOut,
+            FindingKind::FacesInConflict,
             FindingKind::Stretched,
             FindingKind::FlatUvs,
         ];

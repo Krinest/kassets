@@ -30,8 +30,13 @@ settings that are tried in the text of their script, but for one that is compute
 both themes. Goes from a line of a script to the parts it makes, and from parts to their lines, in
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
 another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
-one, hides them and takes that back, in both themes. Compares a model with another one beside it,
-then under a curtain that is dragged, and with one of its variants, in both themes. Reads the texts
+one, hides them and takes that back, in both themes. Reads what there is to know about a model, goes to
+several parts from one line and to the line of a script, in both themes. Compares a model with another one beside it,
+then under a curtain that is dragged, and with one of its variants, in both themes. Pastes a picture of
+reference beside a model, lays it over, moves it by the key that is held, keeps it with its camera,
+finds that camera again, changes it and saves that, in both themes. Tries sharp textures on
+a model, keeps them for the project, takes that back and follows what another tool writes, in both
+themes. Reads the texts
 of three scripts that are gone, makes one again, gives another up and takes that back, in both
 themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
@@ -76,6 +81,10 @@ TURNS = 23
 SCRIPT = round(WIDTH * 0.42)
 HEAD = 46
 FOOT = 47
+# The line under that one that says what there is to know about a model, and the height of a line of its
+# list.
+KNOW = (WIDTH - PANEL + 100, TABS + LINE + HEAD + 18)
+KNOWN = 40
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
 # The same without its scripts, which come first in a list and ask before they run: `scripts` has them.
 MODELS = pathlib.Path(tempfile.mkdtemp()) / "assets"
@@ -511,6 +520,17 @@ def scripts_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def files_dark(binary, folder, home, environment, mouse):
+    files(binary, folder, home, environment, mouse)
+
+
+@scene
+def files_light(binary, folder, home, environment, mouse):
+    with light(home):
+        files(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def exports_dark(binary, folder, home, environment, mouse):
     exports(binary, folder, home, environment, mouse)
 
@@ -563,6 +583,28 @@ def compared_dark(binary, folder, home, environment, mouse):
 def compared_light(binary, folder, home, environment, mouse):
     with light(home):
         compared(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def references_dark(binary, folder, home, environment, mouse):
+    references(binary, folder, home, environment, mouse)
+
+
+@scene
+def references_light(binary, folder, home, environment, mouse):
+    with light(home):
+        references(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def pixels_dark(binary, folder, home, environment, mouse):
+    pixels(binary, folder, home, environment, mouse)
+
+
+@scene
+def pixels_light(binary, folder, home, environment, mouse):
+    with light(home):
+        pixels(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -640,6 +682,17 @@ def same_dark(binary, folder, home, environment, mouse):
 def same_light(binary, folder, home, environment, mouse):
     with light(home):
         same(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def findings_dark(binary, folder, home, environment, mouse):
+    findings(binary, folder, home, environment, mouse)
+
+
+@scene
+def findings_light(binary, folder, home, environment, mouse):
+    with light(home):
+        findings(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -851,10 +904,10 @@ def broken(binary, folder, home, environment, mouse):
         window.shot("unreadable")
         window.is_idle()
         window.key("Up")
-        # The notice, which unfolds.
-        mouse.move(COLUMN + 60, TABS + LINE + 28)
-        mouse.left(1)
-        mouse.left(0)
+        # What there is to know about it, in the panel.
+        window.key("p")
+        window.shot("missing-panel")
+        click(mouse, *KNOW)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.shot("missing-unfolded")
 
@@ -2160,8 +2213,7 @@ def compared(binary, folder, home, environment, mouse, theme=""):
             subprocess.check_call([*command, "-k", "Return", "-s", "500"], env=environment)
 
         window.model(f"compare-first{theme}")
-        for _ in range(2):
-            window.key("Down")
+        window.key("Down")
         alone = window.model(f"compare-alone{theme}")
         listed = ["wtype", "-s", "500", "-k", "x", "-s", "4000", "-k", "Escape", "-s", "500"]
         keyboard = subprocess.Popen(listed, env=environment)
@@ -2198,7 +2250,7 @@ def compared(binary, folder, home, environment, mouse, theme=""):
 
         # The list is walked: the bookcase stays.
         click(mouse, COLUMN + 40, ways)
-        click(mouse, COLUMN - 150, 182)
+        click(mouse, COLUMN - 150, 136)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.shot(f"compare-walked{theme}")
         screen(environment, 1100, 700, 1)
@@ -2228,6 +2280,232 @@ def compared(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
         if any(path.read_bytes() != bytes for path, bytes in before.items()):
             fail("a comparison changes a file")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def references(binary, folder, home, environment, mouse, theme=""):
+    """Tries a picture beside a chair, then over it, keeps it with its camera, and changes it."""
+    opened = pathlib.Path(home, "references")
+    opened.mkdir()
+    chair = shutil.copy(ASSETS / "demo/chair.glb", opened / "chair.glb")
+    # As another tool would give it: from another side, and not in the folder.
+    photo = pathlib.Path(home, "shop_window.png")
+    render = [binary, "render", chair, "--driver", "software"]
+    side = ["--camera", '{"target":[0,0.45,0],"yaw":60,"pitch":14,"distance":2.4,"field_of_view":40}']
+    subprocess.check_call([*render, *side, "--size", "900x700", "--output", photo], env=environment)
+    row, over, keep = HEIGHT - BAR - 23, 95, WIDTH - 34
+
+    def files():
+        return {path: path.read_bytes() for path in opened.glob("kassets/references/*")}
+
+    def text():
+        return next(iter(opened.glob("kassets/references/*.toml"))).read_text()
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def held(*keys, glance=None):
+            """What is pressed while R is held, in one go."""
+            words = ["wtype", "-s", "500", "-P", "r", "-s", "500"]
+            for key in keys:
+                words += ["-k", key, "-s", "200"]
+            keyboard = subprocess.Popen([*words, "-s", "3000", "-p", "r", "-s", "500"], env=environment)
+            time.sleep(1.5 + 0.2 * len(keys))
+            if glance:
+                window.glance(glance)
+            keyboard.wait()
+
+        window.model(f"reference-none{theme}")
+        # In its own tab, the line has the width of the window.
+        window.key("Return")
+        alone = window.shot(f"reference-alone{theme}")
+        with open(photo, "rb") as picture:
+            subprocess.run(["wl-copy", "--type", "image/png"], stdin=picture, env=environment, check=True)
+        window.key("v", "ctrl")
+        tried = window.shot(f"reference-tried{theme}")
+        changed = difference(alone, tried, 0)
+        if changed < 0.1:
+            fail("the picture is not there")
+        window.is_idle()
+        if files():
+            fail("a picture is in the project before it is asked for")
+
+        click(mouse, over, row)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        laid = window.shot(f"reference-over{theme}")
+        if difference(tried, laid, 0) < 0.1:
+            fail("the picture is not laid over the model")
+        held(*["Left"] * 6, "minus", "minus", glance=f"reference-held{theme}")
+        moved = window.shot(f"reference-moved{theme}")
+        if difference(laid, moved, 0) < 0.02:
+            fail("the key does not move the picture")
+
+        words = ["wtype", "-s", "3000", "Shop window", "-s", "4000", "-k", "Return", "-s", "1500"]
+        keyboard = subprocess.Popen(words, env=environment)
+        time.sleep(1.5)
+        click(mouse, keep, row)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(3.5)
+        window.glance(f"reference-name{theme}")
+        keyboard.wait()
+        # The message is over the end of the line, for eight seconds.
+        time.sleep(10)
+        kept = window.shot(f"reference-kept{theme}")
+        if len(files()) != 2 or 'name = "Shop window"' not in text():
+            fail(f"the picture is not kept: {list(files())}")
+        before = files()
+        written = folder / f"reference-command{theme}.png"
+        by = ["--reference", "Shop window", "--with-reference", "--size", "1280x650"]
+        subprocess.check_call([*render, *by, "--output", written], env=environment)
+
+        # The model is turned: the reference is as it was, and its camera is in the list.
+        window.key("4")
+        words = ["wtype", "-s", "500", "-M", "shift", "-k", "r", "-m", "shift", "-s", "5000"]
+        keyboard = subprocess.Popen([*words, "-k", "Return", "-s", "500"], env=environment)
+        time.sleep(4)
+        window.glance(f"reference-list{theme}")
+        keyboard.wait()
+        back = window.shot(f"reference-back{theme}")
+        changed = difference(kept, back, 0)
+        if changed > 0.01:
+            fail("the camera of the reference does not come back")
+        if files() != before:
+            fail("turning the model writes the reference")
+
+        held(*["Right"] * 4)
+        window.shot(f"reference-changed{theme}")
+        if files() != before:
+            fail("a change of a reference is saved before it is asked for")
+        screen(environment, 700, 700, 1)
+        window.shot(f"reference-700{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        click(mouse, keep, row)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("the change on the disk", 20, lambda: files() != before)
+        window.key("z", "ctrl")
+        until("the reference as it was", 20, lambda: files() == before)
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def pixels(binary, folder, home, environment, mouse, theme=""):
+    """Tries sharp textures, keeps them for the project, takes that back, and follows another tool."""
+    opened = pathlib.Path(home, "pixels")
+    incomplete(opened)
+    maps = opened / "maps"
+    maps.mkdir()
+    light_and_dark = [bytes([230, 200, 120]), bytes([40, 60, 110])]
+    (maps / "plate_color.png").write_bytes(painted(8, lambda x, y: light_and_dark[(x + y) % 2]))
+    (maps / "plate_normal.png").write_bytes(painted(8, lambda x, y: bytes([128, 128, 255])))
+    shutil.copy(ASSETS / "demo/chair.glb", opened / "chair.glb")
+    said = opened / "kassets.toml"
+    # What keeps it, in the bar of a tab, which is as wide as the window.
+    keep = WIDTH - 401, HEIGHT - BAR // 2
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"pixels-first{theme}")
+        # The chair comes first.
+        window.key("Down")
+        smooth = window.model(f"pixels-smooth{theme}")
+        window.key("i")
+        tried = window.shot(f"pixels-tried{theme}")
+        window.is_idle()
+        changed = difference(smooth, tried, COLUMN + 1)
+        print(f"sharp textures: {changed:.1%} of the picture changed")
+        if changed < 0.01:
+            fail("the key does not show the pixels of the texture")
+        # What keeps it has less and less room, then what says it has none.
+        for wide in [1100, 900]:
+            screen(environment, wide, 700, 1)
+            window.shot(f"pixels-{wide}{theme}")
+            window.key("e")
+            window.shot(f"pixels-{wide}-eyes{theme}")
+            window.key("e")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.key("Return")
+        window.shot(f"pixels-tab{theme}")
+        if said.exists():
+            fail("a filter that is only tried is written")
+
+        click(mouse, *keep)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("the line of the project", 20, said.exists)
+        time.sleep(1)
+        window.glance(f"pixels-kept{theme}")
+        if said.read_text() != '[render]\ntextures = "sharp"\n':
+            fail(f"the project does not say it: {said.read_text()}")
+        # The message goes, and the small pictures are made again.
+        time.sleep(6)
+        window.key("w", "ctrl")
+        window.shot(f"pixels-kept-library{theme}")
+        window.is_idle()
+        window.key("z", "ctrl")
+        until("the project as it was", 20, lambda: not said.exists())
+        time.sleep(6)
+        window.shot(f"pixels-undone{theme}")
+
+        # Smooth again, then another tool writes the line.
+        window.key("i")
+        before = window.shot(f"pixels-smooth-again{theme}")
+        said.write_text('[render]\ntextures = "sharp"\n')
+        drawn = len(window.drawn())
+        until("what another tool says", 60, lambda: len(window.drawn()) > drawn)
+        followed = window.shot(f"pixels-followed{theme}")
+        window.is_idle()
+        if difference(before, followed, COLUMN + 1) < 0.01:
+            fail("what another tool writes is not followed")
+
+
+def files(binary, folder, home, environment, mouse, theme=""):
+    """The files of a project apart from its scripts, then a folder of files that gets a script."""
+    opened, alone = pathlib.Path(home, "workshop"), pathlib.Path(home, "shelves")
+    for place in [opened / "shelves", alone]:
+        place.mkdir(parents=True)
+        bookcase(place / "bookcase.gltf", 5, 8)
+        box(place / "low_box.gltf", 0.9, 0.4, 0.5)
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    for name in ["chair.luau", "caster.luau", "chair.glb"]:
+        shutil.copy(ASSETS / "demo" / name, opened / name)
+    for place in [opened, alone]:
+        subprocess.check_call([binary, "trust", place], env=environment, stdout=subprocess.DEVNULL)
+    # In the column: every model, one category, then the files. The rows of the files have no title.
+    top = TABS + 46
+    every, apart, first = top + 14, top + 28 + 12 + 28 + 12 + 14, top + 23
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"files-models{theme}")
+        window.key("Down")
+        model = window.model(f"files-model{theme}")
+        window.key("x")
+        window.shot(f"files-compare{theme}")
+        window.key("Escape")
+        click(mouse, 80, apart)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"files-apart{theme}")
+        click(mouse, CATEGORIES + 150, first)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        file = window.model(f"files-file{theme}")
+        window.is_idle()
+        if difference(model, file, COLUMN + 1) < 0.05:
+            fail("a file is chosen among the files and is not in the picture")
+        window.key("g")
+        window.shot(f"files-grid{theme}")
+        window.key("g")
+        click(mouse, 80, every)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.find("bookcase")
+        window.glance(f"files-elsewhere{theme}")
+
+    with Kassets(binary, folder, environment, alone) as window:
+        before = window.model(f"files-alone{theme}")
+        script = "return ka.model({ version = 1, make = function()\n\t"
+        script += "return ka.part('stool', { ka.box(0.4, 0.45, 0.4) })\nend })\n"
+        (alone / "stool.luau").write_text(script)
+        time.sleep(5)
+        after = window.shot(f"files-first-script{theme}")
+        changed = difference(before, after, COLUMN + 1)
+        print(f"the first script beside a file: {changed:.2%} of the picture changed")
+        if changed > 0.01:
+            fail("what is looked at does not stay when the first script comes")
+        window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -2381,6 +2659,27 @@ def scripts(binary, folder, home, environment, mouse, theme=""):
         time.sleep(2)
         window.shot(f"script-wrong{theme}")
         window.is_idle()
+
+    # The first model of a folder, which takes its time: what is on its way is said over nothing.
+    opened = pathlib.Path(home, "awaited")
+    opened.mkdir()
+    (opened / "endless.luau").write_text("while true do end\nreturn ka.model({})\n")
+    crate(opened / "stool.luau")
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    with Kassets(binary, folder, environment, opened) as window:
+        # It is stopped after five seconds: it is looked at before.
+        time.sleep(1.5)
+        window.glance(f"script-awaited{theme}")
+        if window.drawn():
+            fail("there is a picture before the first model")
+        window.key("Down")
+        window.model(f"script-first{theme}")
+        # The other one, as a guest.
+        words = ["-k", "x", "-s", "1500", "-k", "End", "-s", "1000", "-k", "Return", "-s", "500"]
+        subprocess.check_call(["wtype", "-s", "500", *words], env=environment)
+        # The list leaves first.
+        time.sleep(1.5)
+        window.glance(f"script-guest-awaited{theme}")
 
 
 def exports(binary, folder, home, environment, mouse, theme=""):
@@ -3054,15 +3353,125 @@ def same(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
 
 
+# Its two legs have one name.
+TWO_LEGS = """\
+local function leg(x)
+	return ka.part("leg", { ka.box(0.06, 0.8, 0.06):move(x, 0.4, 0) })
+end
+
+return ka.model({
+	version = 1,
+	make = function()
+		return ka.part("stool", {
+			ka.part("top", { ka.box(0.9, 0.06, 0.4):move(0, 0.83, 0) }),
+			leg(-0.4),
+			leg(0.4),
+		})
+	end,
+})
+"""
+
+
+def findings(binary, folder, home, environment, mouse, theme=""):
+    """What there is to know: nothing of a chair, several crates inside out, and two legs of one name."""
+    opened = pathlib.Path(home, "findings")
+    opened.mkdir()
+    (opened / "a_chair.glb").write_bytes((MODELS / "demo/chair.glb").read_bytes())
+    inside_out(opened / "b_crates.gltf")
+    made = pathlib.Path(home, "made")
+    made.mkdir()
+    (made / "stool.luau").write_text(TWO_LEGS)
+    subprocess.check_call([binary, "trust", made], env=environment, stdout=subprocess.DEVNULL)
+    place = WIDTH - PANEL + 1
+
+    def away():
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+
+    def panel_changed(what, before, after, least):
+        changed = difference(before, after, place)
+        print(f"{what}: {changed:.1%} of the panel changed")
+        if changed < least:
+            fail(f"{what}: nothing is seen of it")
+
+    away()
+    with Kassets(binary, folder, environment, opened, has_panel=True) as window:
+        window.model(f"findings-none{theme}")
+        window.key("Down")
+        closed = window.model(f"findings-sign{theme}")
+        window.is_idle()
+        click(mouse, *KNOW)
+        away()
+        unfolded = window.shot(f"findings-open{theme}")
+        panel_changed("the list", closed, unfolded, 0.02)
+        # The second line is the one of the four crates.
+        click(mouse, KNOW[0], KNOW[1] + 18 + KNOWN + KNOWN // 2)
+        away()
+        several = window.shot(f"findings-several{theme}")
+        panel_changed("the four crates", unfolded, several, 0.05)
+        moved = difference(unfolded, several, COLUMN + 1)
+        print(f"near the crates: {moved:.1%} of the picture and of the panel changed")
+        window.key("Down")
+        window.shot(f"findings-one-of-them{theme}")
+        # Nothing is chosen any more, and the list is folded: the signs of the tree are left.
+        window.key("Escape")
+        click(mouse, *KNOW)
+        away()
+        window.shot(f"findings-tree{theme}")
+        window.is_idle()
+    with Kassets(binary, folder, environment, made, has_panel=True) as window:
+        window.model(f"findings-script{theme}")
+        window.key("Return")
+        window.shot(f"findings-script-tab{theme}")
+        click(mouse, *KNOW)
+        away()
+        before = window.shot(f"findings-script-open{theme}")
+        click(mouse, KNOW[0], KNOW[1] + 18 + KNOWN // 2)
+        away()
+        line = window.shot(f"findings-line{theme}")
+        panel_changed("the line of the script", before, line, 0.05)
+        window.is_idle()
+    away()
+
+
+def inside_out(path):
+    """Writes six crates in a frame, four of which show the back of their sides."""
+    box(path, 0.5, 0.5, 0.5)
+    model = json.loads(path.read_text())
+    prefix, content = model["buffers"][0]["uri"].split(",")
+    data = base64.b64decode(content)
+    points = model["bufferViews"][0]["byteLength"]
+    faces = struct.unpack("<36H", data[points:])
+    turned = [faces[at + corner] for at in range(0, 36, 3) for corner in (0, 2, 1)]
+    model["bufferViews"].append({"buffer": 0, "byteOffset": len(data), "byteLength": 72})
+    data += struct.pack("<36H", *turned)
+    model["buffers"] = [
+        {"byteLength": len(data), "uri": f"{prefix},{base64.b64encode(data).decode()}"}
+    ]
+    model["accessors"].append(model["accessors"][1] | {"bufferView": 2})
+    right = model["meshes"][0]["primitives"][0]
+    model["meshes"].append({"primitives": [right | {"indices": 2}]})
+    crates = [
+        {"name": f"Crate_{at + 1}", "mesh": int(at < 4), "translation": [at % 3 * 0.7, at // 3 * 0.6, 0]}
+        for at in range(6)
+    ]
+    model["nodes"] = [{"name": "Crates", "children": list(range(1, 7))}, *crates]
+    path.write_text(json.dumps(model))
+
+
 def blue():
     """A picture of one colour."""
+    return painted(64, lambda x, y: bytes([30, 70, 200]))
+
+
+def painted(side, colour):
+    """A square picture, with the colour of each of its pixels."""
 
     def chunk(kind, data):
         whole = kind + data
         return struct.pack(">I", len(data)) + whole + struct.pack(">I", zlib.crc32(whole))
 
-    side = 64
-    rows = (b"\0" + bytes([30, 70, 200]) * side) * side
+    lines = [b"".join(colour(x, y) for x in range(side)) for y in range(side)]
+    rows = b"".join(b"\0" + line for line in lines)
     header = struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)
     chunks = chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
     return b"\x89PNG\r\n\x1a\n" + chunks
@@ -3512,6 +3921,9 @@ GROUPS = {
         shapes_dark,
         inscribed_dark,
         compared_dark,
+        references_dark,
+        pixels_dark,
+        files_dark,
         eyes_dark,
         thousands,
         long_folders_dark,
@@ -3523,6 +3935,7 @@ GROUPS = {
         lines_dark,
         new_script_dark,
         same_dark,
+        findings_dark,
         lost_text_dark,
     ],
     "light": [
@@ -3539,6 +3952,9 @@ GROUPS = {
         shapes_light,
         inscribed_light,
         compared_light,
+        references_light,
+        pixels_light,
+        files_light,
         eyes_light,
         kept_light,
         variants_light,
@@ -3552,6 +3968,7 @@ GROUPS = {
         lines_light,
         new_script_light,
         same_light,
+        findings_light,
         lost_text_light,
     ],
 }

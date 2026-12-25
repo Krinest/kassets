@@ -28,7 +28,7 @@ fn is_pointer_file(folder: &Folder, path: &Path) -> bool {
 
 /// The pictures that were not downloaded are missing ones, wherever they were found.
 pub(crate) fn report_textures(model: &mut Model, folder: &Folder, findings: &mut Findings) {
-    for texture in &mut model.textures {
+    for (index, texture) in model.textures.iter_mut().enumerate() {
         let name = match &texture.source {
             TextureSource::File(path) if is_pointer_file(folder, path) => relative(folder, path),
             TextureSource::Embedded(bytes) if is_pointer(bytes) => texture.name.clone(),
@@ -38,7 +38,7 @@ pub(crate) fn report_textures(model: &mut Model, folder: &Folder, findings: &mut
             "the texture {} is left out: {NOT_DOWNLOADED}",
             quoted(&name)
         );
-        findings.add(FindingKind::NotFound, "", what);
+        findings.push(Finding::new(FindingKind::NotFound, "", what).without(index));
         texture.source = TextureSource::Missing(name);
         texture.found = None;
     }

@@ -1,7 +1,7 @@
 # `kassets.toml`
 
-The categories of a project, the sizes it corrects, what its models may be and what is left out of their checks are
-in one file at its root. It appears with the first change and
+The categories of a project, the sizes it corrects, what its models may be, what is left out of their checks,
+and how its textures look from close are in one file at its root. It appears with the first change and
 goes away when the last one is taken back. It is yours: put it in Git with the models. Kassets
 writes it, but it can be read and corrected by hand.
 
@@ -25,6 +25,9 @@ height = [0.4, 1.4]
 
 [checks]
 leave_out = ["Decals", "Labels"]
+
+[render]
+textures = "sharp"
 ```
 
 ## From any folder of the project
@@ -143,6 +146,21 @@ What is left out of the checks of the models. It is written by hand: no command 
   this one, or what is not a list of names. `ka validate` says it once, and the window and the other commands with
   what they say of the pictures of a model.
 
+## `[render]`
+
+`textures` says how the pixels of a texture look from close, once for the whole project: `"smooth"`,
+where they melt into each other, or `"sharp"`, where each one is a square, for pixel art. Without it,
+they are smooth.
+
+- The window, `ka render` and the small pictures of the library follow it. In the window, [a button
+  tries the other one](window.md#smooth-or-sharp) and another one writes this line; for one picture,
+  [`--textures`](cli.md#render) goes over it.
+- When it is not understood, textures are smooth, and it is said.
+- Another line in this table is kept, and says nothing.
+
+A Kassets older than this table does not read it: it draws smooth textures, and leaves the table as it
+is when it writes the others.
+
 ## How it is written
 
 - One line for each change, always in the same form, sorted by place, or by name for the limits. A rule that says the same as
@@ -157,8 +175,9 @@ What is left out of the checks of the models. It is written by hand: no command 
 - A file that is not understood is said, with the line, and never written over: it is not TOML, or more
   than 200 values are inside each other.
 - Each table is read without the others: one is not understood when it is not under its header, when a
-  category is not a name, when a number of `[scale]` is out of its limits, or when a line of `[limits]` makes no
-  sense. Nothing is then written in that table, and the others still count.
+  category is not a name, when a number of `[scale]` is out of its limits, when a line of `[limits]` makes no
+  sense, or when `textures` is neither `"smooth"` nor `"sharp"`. Nothing is then written in that table, and the
+  others still count.
 - A line for a folder or a model that is not there is kept and says nothing: it may be on another
   branch, or on a disk that is not plugged in. A model renamed or moved on the disk leaves its rule
   behind.

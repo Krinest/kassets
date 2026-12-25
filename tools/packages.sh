@@ -15,7 +15,7 @@ for set in "$@"; do
     run) packages+=(libfontconfig1 libfreetype6 libxkbcommon0 libxkbcommon-x11-0 libxcb1
       libwayland-client0 libvulkan1 libstdc++6 fonts-dejavu-core) ;;
     driver) packages+=(mesa-vulkan-drivers libvulkan1); driver=1 ;;
-    smoke) packages+=(sway grim wtype) ;;
+    smoke) packages+=(sway grim wtype wl-clipboard) ;;
     *) echo "usage: packages.sh build|run|driver|smoke..." >&2; exit 2 ;;
   esac
 done

@@ -7,20 +7,7 @@ use kassets_core::model::{Channel, Map, Material, Mesh, Surface, Texture, Wrap};
 use kassets_core::read_model;
 
 use super::*;
-use crate::prepared::Prepared;
 use crate::{COLOR_FORMAT, Driver, Gpu, Renderer};
-
-/// The pictures that every scene has, first in its list.
-const USUAL: usize = 3;
-
-fn held(prepared: &Prepared) -> Memory {
-    let pictures = prepared.pictures[USUAL..].iter();
-    let levels = pictures.flat_map(|pixels| &pixels.levels);
-    Memory {
-        shapes: prepared.shapes.iter().map(Shape::bytes).sum(),
-        textures: levels.map(|level| level.len() as u64).sum(),
-    }
-}
 
 #[test]
 fn the_memory_of_a_model_is_known_without_a_card() {
@@ -43,7 +30,7 @@ fn the_memory_of_a_model_is_known_without_a_card() {
         println!("{file}: {said:?}");
         assert!(said.shapes > 0 && said.textures > 0);
         let prepared = Prepared::new(&folder, &model, &limits);
-        assert_eq!(said, held(&prepared), "{file}");
+        assert_eq!(said, prepared.on_card(), "{file}");
 
         let scene = renderer.upload(&prepared).unwrap();
         let shapes = scene.shapes.iter().flatten();
@@ -88,7 +75,7 @@ fn what_is_not_shown_takes_no_memory() {
     let limits = Limits::default();
     let said = memory(&folder, &model, &limits);
     assert_eq!(said, Memory::default());
-    assert_eq!(said, held(&Prepared::new(&folder, &model, &limits)));
+    assert_eq!(said, Prepared::new(&folder, &model, &limits).on_card());
 }
 
 fn map(texture: usize) -> Map {
