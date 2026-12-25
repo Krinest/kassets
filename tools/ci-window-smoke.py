@@ -438,7 +438,8 @@ def variants_dark(binary, folder, home, environment, mouse):
 @scene
 def a_click_during_a_new_picture_is_not_lost(binary, folder, home, environment, mouse):
     """Hides a part, then clicks to show it while the picture without it is still drawn."""
-    eye = WIDTH - 24, 435
+    # Over the line that says how many are the same.
+    eye = WIDTH - 24, 402
     with Kassets(binary, folder, environment, models_with_parts(home)) as window:
 
         def is_hidden():
@@ -2374,15 +2375,11 @@ def same(binary, folder, home, environment, mouse, theme=""):
         window.model(f"same-closed{theme}")
         window.key("Return")
         window.shot(f"same-tab{theme}")
-        # Found by its name, then the list has the keys. One keyboard for all: a window whose keyboard
-        # goes away leaves the field.
-        typed = ["wtype", "-s", "3000", "caster", "-s", "4000", "-k", "Down", "-s", "1000"]
-        typed += ["-k", "Escape", "-s", "1000"]
-        keyboard = subprocess.Popen(typed, env=environment)
-        time.sleep(1)
-        click(mouse, WIDTH - PANEL + 200, TABS + LINE + HEAD // 2)
+        # A material of a caster, then the caster.
+        click(mouse, 575, 641)
         mouse.move(WIDTH - 1, HEIGHT - 1)
-        keyboard.wait()
+        window.shot(f"same-material{theme}")
+        window.key("u")
         one = window.shot(f"same-one{theme}")
         window.key("a")
         everyone = window.shot(f"same-all{theme}")
@@ -2400,6 +2397,15 @@ def same(binary, folder, home, environment, mouse, theme=""):
         print(f"after one step back: {left:.2%} of the window is not as before")
         if left > 0.002:
             fail("one step does not bring them all back")
+        # An armrest, and what is said of the other one over the button.
+        window.key("Escape")
+        click(mouse, 540, 358)
+        window.shot(f"same-armrest{theme}")
+        window.key("u")
+        mouse.move(WIDTH - PANEL + 55, 453)
+        window.shot(f"same-mirrored{theme}")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"same-two{theme}")
         window.is_idle()
 
 
