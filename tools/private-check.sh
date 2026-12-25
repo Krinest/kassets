@@ -48,7 +48,7 @@ diff_check() { # <where> <git diff arguments>...
   local where=$1; shift
   # Never `… | scan`: a pipe runs it in a subshell, and its refusal would be lost.
   scan "$where, file names" < <(git "$@" --name-only --diff-filter=d)
-  scan "$where, added lines" < <(git "$@" --unified=0 --no-color | grep -aE '^\+' | grep -avE '^\+\+\+ ')
+  scan "$where, added lines" < <(git "$@" --unified=0 --no-color | grep -aE '^\+')
   while IFS=$'\t' read -r added _ path; do
     if [ "$added" = "-" ] || grep -qiE "$MEDIA" <<<"$path"; then listed "$path"; fi
   done < <(git "$@" --numstat --diff-filter=d --no-renames)
