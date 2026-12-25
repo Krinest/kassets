@@ -42,6 +42,7 @@ mod variants;
 mod views;
 mod waiting;
 mod wrong;
+mod zones;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
