@@ -3718,6 +3718,9 @@ def limits(binary, folder, home, environment, mouse, theme=""):
         away()
         saved = window.shot(f"limits-saved{theme}")
         page_changed("the limit that is saved", none, saved, 0.003)
+        # The message is over that line, and goes away by itself.
+        time.sleep(10)
+        saved = window.shot(f"limits-judged{theme}")
         click(mouse, field, count)
         away()
         page_changed("the models over it", saved, window.shot(f"limits-over{theme}"), 0.003)
