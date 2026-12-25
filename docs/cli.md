@@ -912,11 +912,11 @@ project, `trusted` whether the commands on a folder run its scripts.
 | `functions` | One for each, or the one that was named |
 | `functions[].name`, `called`, `written` | `box`, `ka.box` and `ka.box(width, height, depth, { round? })`, where `?` marks what may be left out |
 | `functions[].on` | What it is called on: `shape`, `part`, `model`. Empty for those of `ka` |
-| `functions[].group` | `model`, `settings`, `parts`, `materials`, `shapes` or `things` (what is done with a shape or a part) |
+| `functions[].group` | `model`, `settings`, `parts`, `materials`, `shapes`, `numbers` or `things` (what is done with a shape or a part) |
 | `functions[].says` | A sentence |
 | `functions[].takes` | What it takes, in this order |
 | `functions[].options` | What it takes after that by name, in a table between `{ }` |
-| `functions[].gives` | `model`, `setting`, `part`, `material`, `shape`, `points` (a list of `{ x, y, z }`) or `same` (a shape for a shape, a part for a part) |
+| `functions[].gives` | `model`, `setting`, `part`, `material`, `shape`, `points` (a list of `{ x, y, z }`), `number` or `same` (a shape for a shape, a part for a part) |
 | `functions[].errors` | Mistakes that are easily made: `writes`, and the `message` that is said of it. Not all of them |
 | `functions[].example` | The text of a whole script that uses it |
 

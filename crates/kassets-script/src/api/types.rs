@@ -78,6 +78,7 @@ fn type_of(gives: Gives) -> &'static str {
         Gives::Material => "Material",
         Gives::Shape => "Shape",
         Gives::Points => "Ring",
+        Gives::Number => "number",
         Gives::Same => "Thing",
     }
 }

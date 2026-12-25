@@ -257,6 +257,10 @@ two. What is done is done in the order it is written.
 | `ka.skin(rings, { open })` | A skin over rings of as many points |
 | `ka.ring(width, depth, y, { soft, taper, sides })` | The points of a ring: an ellipse when `soft` is 2, a square with round corners above |
 
+| Numbers | |
+|---|---|
+| `ka.random(seed, name, min, max)` | [A number of chance](#a-number-of-chance) that belongs to a name, from `min` up to `max`, which is never reached |
+
 | On a shape or a part | |
 |---|---|
 | `:move(x, y, z)`, `:turn(axis, degrees)`, `:mirror(axis)` | Placed otherwise, around the origin |
@@ -335,6 +339,40 @@ quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the pi
 has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
 together: a cone is laid in one way from end to end.
 
+### A number of chance
+
+`ka.random(seed, name, min, max)` depends on these four, and on no other call. `math.random` is a line of
+numbers: one call more moves all those that follow. [The books of a shelf](assemblies.md#repeating-with-a-chance)
+show what it is for.
+
+- `seed` is a whole number from 0 to 9007199254740991, which is 2^53 - 1. `name` is one line of 300 letters at most.
+  `min` and `max` are finite, and `min` is not over `max`.
+- **How it is found does not change**, as it is a part of `version = 1`. It can be computed again in any language, with
+  numbers of 64 bits (IEEE 754) that are rounded to the nearest:
+
+1. The text is the seed in decimal digits, `1` and never `1.0` nor `1e3`, a line end (the byte 10), then the name, in
+   UTF-8 as it is written. Nothing comes after it.
+2. Its SHA-256 is read from its first byte, the highest bit of each byte first. The first 53 bits are a whole number:
+   that of the first 14 hexadecimal digits, divided by 8 and rounded down.
+3. `share` is that number divided by 2^53. It is exact, from 0 up to 1, which is never reached.
+4. The number is `min + share * (max - min)`, rounded after each of the three operations. When `max - min` is too large
+   for a number, all is done with the halves of `min` and `max`, and the result is doubled.
+5. When this was rounded up to `max`, it is the number just before `max`. When `min` and `max` are the same, it is that
+   one.
+
+For the first line below: `printf '1\nbook_1 thick' | sha256sum` starts with `871a48aa967a06`, which is
+38028021257894406. Divided by 8, it is 4753502657236800.
+
+| | |
+|---|---|
+| `ka.random(1, "book_1 thick", 0, 1)` | `0.5277448097681159` |
+| `ka.random(1, "book_1 thick", 2, 5)` | `3.5832344293043477` |
+| `ka.random(1, "book_2 thick", 2, 5)` | `2.7786512503907423` |
+| `ka.random(2, "book_1 thick", 2, 5)` | `4.896717815896824` |
+| `ka.random(0, "", 0, 1)` | `0.6021594504285696` |
+| `ka.random(0, "a", -1, 1)` | `-0.8966212190027252` |
+| `ka.random(9007199254740991, "étagère", -10, 10)` | `-9.856275944256456` |
+
 ### In the code
 
 `kassets_script::model` runs a script and gives the `Model` that a reader gives. What shows a model, puts
@@ -366,7 +404,6 @@ to know that the model is no longer the right one.
 |---|---|
 | Cuts and unions | The demo chair needs none: shapes go into one another. They need a library of solids, and give poor edges on a light model. To come first after this set |
 | Boxes for collisions | A box for each part is easy to compute, and each engine wants it in its own way. With the first who needs it |
-| `ka.random(seed)` | `math.random` always starts from the same number: [see below](#the-same-result-everywhere). It changes when another call is added before it |
 | `:smooth(degrees)` | Until 40 is wrong for something |
 | `:lay({ turn, move })`, how a picture lies on a shape | The chair does not need it. The grain of a plank will |
 | Settings that are a text or a colour | The colour of a part is changed in the window already |
@@ -487,7 +524,7 @@ goes in.) Luau does not promise it:
 
 | What differs | What is done |
 |---|---|
-| `math.random` starts from an address and the time (`lmathlib.cpp`) | It starts from a number that is always the same, and `math.randomseed` is taken away. `ka.random(seed)` later |
+| `math.random` starts from an address and the time (`lmathlib.cpp`) | It starts from a number that is always the same, and `math.randomseed` is taken away. [`ka.random`](#a-number-of-chance) has no start: it is made from what it is given |
 | `os`, `gcinfo` | Taken away |
 | `math.sin`, `exp`, `pow`… are those of each system, and the compiler computes some of them in advance | Replaced by those of a Rust library, `^` included, in the interpreter as in the compiler: [how](closed-scripts.md#the-same-thing-each-time) |
 | `pairs` over tables or functions as keys goes in the order of their addresses, and `tostring` shows it | `tostring` gives no address. An order that depends on such keys is not found by Kassets: it is said in the document of the functions |
