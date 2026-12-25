@@ -138,9 +138,13 @@ fn the_settings_of_a_variant_are_not_written(cx: &mut TestAppContext) {
     bench.rests();
     let tried = bench.choices();
     assert_eq!(tried.len(), 2);
-    let toasts = bench.toasts();
     bench.writes_them();
-    assert_eq!((bench.choices(), bench.toasts()), (tried, toasts));
+    assert_eq!(bench.choices(), tried);
+    let toasts = bench.toasts();
+    assert!(
+        !toasts.iter().any(|it| it.contains("written")),
+        "{toasts:?}"
+    );
     assert!(!bench.is_on_script() && !bench.sees("script-save"));
     assert_eq!(the_only(&folder.join("a.luau")).changes, kept.changes);
 }

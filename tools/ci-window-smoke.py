@@ -23,7 +23,8 @@ tool write the file, keeps the text and saves it, in both themes. Keeps three sh
 variants, sees them in their list, and closes its tab on a fourth, in both themes. Exports a script,
 keeps what is tried for it, takes that back, and looks at forty exports of one script, in both
 themes. Types what is wrong in a script, reads why, and goes to the line of another one, in both
-themes.
+themes. Writes the settings that are tried in the text of their script, but for one that is computed,
+and saves it, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -473,6 +474,17 @@ def shapes_dark(binary, folder, home, environment, mouse):
 def shapes_light(binary, folder, home, environment, mouse):
     with light(home):
         shapes(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def inscribed_dark(binary, folder, home, environment, mouse):
+    inscribed(binary, folder, home, environment, mouse)
+
+
+@scene
+def inscribed_light(binary, folder, home, environment, mouse):
+    with light(home):
+        inscribed(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1931,6 +1943,81 @@ def script_side(binary, folder, home, environment, mouse, theme=""):
             fail("the parts do not take the place of the script")
 
 
+def inscribed(binary, folder, home, environment, mouse, theme=""):
+    """Writes what is tried on a chair in its script, but for a lean that is computed there, saves it, then
+    looks at the same menu with a variant."""
+    opened = pathlib.Path(home, "inscribed")
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    shutil.copy(ASSETS / "demo/caster.luau", opened)
+    text = (ASSETS / "demo/chair.luau").read_text()
+    text = text.replace("return ka.model({", "local LEAN = 9\n\nreturn ka.model({")
+    text = text.replace('ka.angle("lean", 9,', 'ka.angle("lean", LEAN,')
+    chair = opened / "chair.luau"
+    chair.write_text(text)
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    # The lines of the settings, as in `settings`, and the menu of their title with its second entry.
+    top, line = 163, WIDTH - PANEL + 100
+    width, lean, arms = top + 26 + 15, top + 2 * 26 + 4 * 31 + 15, top + 3 * 26 + 5 * 31 + 15
+    menu, entry = (WIDTH - 23, top - 18), (WIDTH - 80, top + 49)
+    beside = WIDTH - SCRIPT
+
+    def typed():
+        texts = pathlib.Path(home, "kassets/texts").glob("*.toml")
+        return "".join(path.read_text() for path in texts)
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        window.model(f"inscribed-first{theme}")
+        window.key("Down")
+        window.model(f"inscribed-chair{theme}")
+        window.key("Return")
+        window.shot(f"inscribed-tab{theme}")
+        window.key("p")
+        window.shot(f"inscribed-written{theme}")
+        drawn_by("a wider chair", lambda: click(mouse, line + 50, width))
+        drawn_by("a chair that leans", lambda: click(mouse, line + 70, lean))
+        drawn_by("a chair without arms", lambda: click(mouse, line + 15, arms))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"inscribed-tried{theme}")
+        click(mouse, *menu)
+        window.shot(f"inscribed-menu{theme}")
+        click(mouse, *entry)
+        mouse.move(beside // 2, HEIGHT - 1)
+        until("the text that says them", 60, lambda: "LEAN" in typed())
+        time.sleep(1.5)
+        window.glance(f"inscribed-text{theme}")
+        # Its quotes are written with a sign before them there.
+        now = typed().replace("\\", "")
+        if '"arms", false,' not in now or '"lean", LEAN,' not in now or '"width", 0.50,' in now:
+            fail("the text does not say what was tried")
+        if chair.read_text() != text:
+            fail("a setting is written in the script before it is saved")
+        # The message goes away by itself.
+        time.sleep(10)
+        window.shot(f"inscribed-after{theme}")
+        window.is_idle()
+        window.key("s", "ctrl")
+        until("the script saved", 20, lambda: '"arms", false,' in chair.read_text())
+        time.sleep(8)
+        window.shot(f"inscribed-saved{theme}")
+
+        # What is left is kept in a variant, whose settings are not for the script.
+        window.key("e", "ctrl")
+        window.names(["ctrl"], "Leaning", "-s", "500", "-k", "Return", "-s", "500").wait()
+        until("a variant", 20, lambda: len(list(opened.glob("kassets/variants/*.toml"))) == 1)
+        time.sleep(8)
+        click(mouse, *menu)
+        window.shot(f"inscribed-variant{theme}")
+        window.key("Escape")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 STOOL = """\
 local wide = 0.4
 local deep = 0.3
@@ -2519,6 +2606,7 @@ GROUPS = {
         exports_dark,
         settings_dark,
         shapes_dark,
+        inscribed_dark,
         thousands,
         long_folders_dark,
         list_and_grid,
@@ -2538,6 +2626,7 @@ GROUPS = {
         history_light,
         settings_light,
         shapes_light,
+        inscribed_light,
         kept_light,
         variants_light,
         exports_light,

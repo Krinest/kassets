@@ -208,11 +208,16 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
   each model that is finished is shown, then the one of the last value. The eyes stay where they are as long as
   the hand is on the control. They step back at the end, only if the model left the picture.
 - **It is a trial, as a change of a part is**: the tab has its dot, the foot of the panel counts it under
-  `Not kept`, one gesture is one step of the history, and only `Keep` writes it, in a variant. The script is
-  never written. A variant is seen with its own settings, also when it is only pointed at, in the small
-  pictures of the list, and in the question of a tab that is closed.
+  `Not kept`, one gesture is one step of the history, and only `Keep` writes it in a file, a variant. A variant
+  is seen with its own settings, also when it is only pointed at, in the small pictures of the list, and in the
+  question of a tab that is closed.
 - The arrow at the end of a line gives the setting back as written, and so does Delete on that line. `As
   written`, in the menu of the title, does it for all of them in one step. The title says how many are changed.
+- **`Write them in the script`**, in the same menu, makes them the values of the script, [in its
+  text](#writing-it), which is shown where it changed and is still to be saved. They are tried no more, and the model
+  is the same. A value that is [not written as such](scripts.md#settings-written-in-the-text) stays tried, and is said
+  by its name. One undo of the text takes all of them back; `Undo`, in the message, also tries them again. The
+  settings of a variant stay in it.
 - **A setting that did nothing is grey**, and still works: the height of armrests that are not there. Pointing
   at a name reads all of it, and the note of the script.
 - **They stay beside a part that is chosen when the panel is high enough** for four of their lines (or all, when

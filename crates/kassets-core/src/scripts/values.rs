@@ -18,9 +18,6 @@ pub struct Place {
 /// The values that are written as such, in their order. One that is computed, were it `(1.2)` or
 /// `1 + 0.2`, has no place, nor has the one of a setting whose name is computed.
 pub fn values(text: &str) -> Vec<Place> {
-    if !text.is_empty() {
-        return Vec::new();
-    }
     let mut words = Words(text.as_bytes());
     let mut all: Vec<Range<usize>> = Vec::new();
     while let Some(word) = words.next() {
