@@ -37,7 +37,8 @@ understood, in both themes. Checks a project, stops it, goes on, and goes to wha
 scripts that are not run and with nothing wrong, in both themes. Compares a model with another one
 beside it, then under a curtain that is dragged, and with one of its variants, in both themes. Pastes a picture of
 reference beside a model, lays it over, moves it by the key that is held, keeps it with its camera,
-finds that camera again, changes it and saves that, in both themes. Tries sharp textures on a model,
+finds that camera again, changes it and saves that, in both themes. Stands in a closed room, and lights
+the inside of it, in both themes. Tries sharp textures on a model,
 keeps them for the project, takes that back and follows what another tool writes, in both themes.
 Reads the texts of three scripts that are gone, makes one again, gives another up and takes that back, in both
 themes.
@@ -596,6 +597,17 @@ def references_dark(binary, folder, home, environment, mouse):
 def references_light(binary, folder, home, environment, mouse):
     with light(home):
         references(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def inside_dark(binary, folder, home, environment, mouse):
+    inside(binary, folder, home, environment, mouse)
+
+
+@scene
+def inside_light(binary, folder, home, environment, mouse):
+    with light(home):
+        inside(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -2410,6 +2422,40 @@ def references(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+def inside(binary, folder, home, environment, mouse, theme=""):
+    """Stands in a closed room, where the usual light does not come, and lights the inside of it."""
+    opened = pathlib.Path(home, "rooms")
+    opened.mkdir()
+    room(opened / "room.gltf")
+
+    def red(picture):
+        seen = [red for _, red in reds(picture, COLUMN + 1)]
+        return sum(seen) / len(seen)
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"inside-room{theme}")
+        # The eyes are 3 m from the middle, and the walls 4 m.
+        window.key("e")
+        before = window.shot(f"inside-before{theme}")
+        window.key("i", "shift")
+        after = window.shot(f"inside-after{theme}")
+        window.is_idle()
+        print(f"in the room: {red(before):.0f} of red in the usual light, then {red(after):.0f}")
+        if red(after) < red(before) + 40:
+            fail("the key does not light the inside of the room")
+        # The names of the views have no room, then the button has none.
+        for wide in [1100, 900]:
+            screen(environment, wide, 700, 1)
+            window.shot(f"inside-{wide}{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.key("Return")
+        window.shot(f"inside-tab{theme}")
+        window.key("i", "shift")
+        window.shot(f"inside-tab-usual{theme}")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 def pixels(binary, folder, home, environment, mouse, theme=""):
     """Tries sharp textures, keeps them for the project, takes that back, and follows another tool."""
     opened = pathlib.Path(home, "pixels")
@@ -2422,7 +2468,7 @@ def pixels(binary, folder, home, environment, mouse, theme=""):
     shutil.copy(ASSETS / "demo/chair.glb", opened / "chair.glb")
     said = opened / "kassets.toml"
     # What keeps it, in the bar of a tab, which is as wide as the window.
-    keep = WIDTH - 401, HEIGHT - BAR // 2
+    keep = WIDTH - 475, HEIGHT - BAR // 2
 
     with Kassets(binary, folder, environment, opened) as window:
         window.model(f"pixels-first{theme}")
@@ -3828,6 +3874,25 @@ def box(path, width, height, depth):
     path.write_bytes(struct.pack("<4sII", b"glTF", 2, 12 + len(chunks)) + chunks)
 
 
+def room(path):
+    """Writes a room of six boxes, 8 m wide, with a table in its middle."""
+    box(path, 1, 1, 1)
+    model = json.loads(path.read_text())
+    paint = {"baseColorFactor": [0.75, 0.55, 0.35, 1], "metallicFactor": 0}
+    model["materials"] = [{"name": "Plaster", "pbrMetallicRoughness": paint}]
+    solids = [("Floor", [0, -0.1, 0], [8.2, 0.1, 8.2]), ("Roof", [0, 2.6, 0], [8.2, 0.1, 8.2])]
+    for side, at in [("left", -4.05), ("right", 4.05)]:
+        solids.append((f"Wall_{side}", [at, 0, 0], [0.1, 2.6, 8.2]))
+    for side, at in [("back", -4.05), ("front", 4.05)]:
+        solids.append((f"Wall_{side}", [0, 0, at], [8, 2.6, 0.1]))
+    solids.append(("Table_top", [0, 0.7, 0], [1.6, 0.06, 0.9]))
+    for leg, (x, z) in enumerate([(-0.7, -0.35), (0.7, -0.35), (-0.7, 0.35), (0.7, 0.35)]):
+        solids.append((f"Table_leg_{leg + 1}", [x, 0, z], [0.06, 0.7, 0.06]))
+    parts = [{"name": name, "translation": at, "scale": size, "mesh": 0} for name, at, size in solids]
+    model["nodes"] = [{"name": "Room", "children": list(range(1, len(parts) + 1))}, *parts]
+    path.write_text(json.dumps(model))
+
+
 def bookcase(path, shelves, books):
     """Writes shelves full of books, some names of which are long, and one book behind the others."""
     box(path, 1, 1, 1)
@@ -4141,6 +4206,7 @@ GROUPS = {
         inscribed_dark,
         compared_dark,
         references_dark,
+        inside_dark,
         pixels_dark,
         files_dark,
         eyes_dark,
@@ -4166,6 +4232,7 @@ GROUPS = {
         inscribed_light,
         compared_light,
         references_light,
+        inside_light,
         pixels_light,
         files_light,
         eyes_light,

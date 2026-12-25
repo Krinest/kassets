@@ -982,6 +982,7 @@ impl ModelView {
         let mut request = Request::new(seen.0, width, height);
         request.aside = seen.1 + cut.map_or(0.0, |cut| cut.host);
         request.light = self.pose.light(self.now);
+        request.inside = self.pose.inside(self.now);
         request.textures = self.pixels.seen();
         request.beside = self.pose.beside(self.now).filter(|it| card.has_beside(it));
         if let Some(cut) = cut {

@@ -28,13 +28,15 @@ direction = 35
 | `distance` | From the eyes to the middle of the model, measured on the ground, in metres. Above 0 |
 | `fov` | The field of view from the bottom of the picture to its top, in degrees, from 1 to 179 |
 | `direction` | Where the eyes are around the model, in degrees: `0` in front of it, `90` on the side of its +X (`right`), `180` behind it, `-90` on the other side (`left`). `35` is `three-quarters`. More than a turn is a number like another |
+| `light` | `"inside"`: it is drawn in [the light of the inside](cli.md#the-light-of-the-inside). Without it, or with a word that is not known, the usual light |
 
 [The window](window.md#a-view-under-a-name) keeps them, lists them and looks from them, and so do `ka views`
 and `ka render --view`.
 
 The eyes look at the middle of the model. These are the numbers of [`--view eye-level`](cli.md#render), with
 the same limits. **All of them are written, and all of them have to be there**: a view does not change with
-what Kassets takes when nothing is said.
+what Kassets takes when nothing is said. Only `light` may be left out, and is written once it is not the usual
+one. A Kassets that does not know it draws the view in the usual light, and leaves the line where it is.
 
 A turn around a model that is framed, such as `3/4`, is not a view: its distance follows the size of the
 model.

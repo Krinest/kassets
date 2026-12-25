@@ -741,6 +741,25 @@ fn what_is_beside_a_model_does_not_change_it() {
     }
 }
 
+/// The kept pictures hold it to what it was. Here, nothing of the light of the inside stays in it.
+#[test]
+fn the_usual_light_does_not_change() {
+    let prepared = chair();
+    let usual = three_quarters(prepared.bounds, 200, 160);
+    assert_eq!(usual.inside, 0.0);
+    let lit = |inside| Request { inside, ..usual };
+    let requests = [usual, lit(1.0), usual, lit(0.5), usual];
+    let pictures = draw_each(&prepared, requests);
+    let [before, inside, after, between, last] = &pictures[..] else {
+        panic!("a picture for each");
+    };
+    assert!(before == after && before == last);
+    assert!(*before == draw(&prepared, &usual));
+    for (one, other) in [(before, inside), (before, between), (between, inside)] {
+        assert!(largest_difference(one, other) > 4);
+    }
+}
+
 #[test]
 fn the_materials_look_like_the_kept_picture() {
     let prepared = prepare(&materials());

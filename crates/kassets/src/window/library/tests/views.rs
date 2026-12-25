@@ -57,7 +57,9 @@ fn two(kept: &[(&str, EyeLevel, f32)], cx: &mut TestAppContext) -> (Bench, PathB
     fs::copy(demo().join("chair.glb"), folder.join("a.glb")).unwrap();
     fs::copy(demo().join("chair_simple.glb"), folder.join("b.glb")).unwrap();
     for (name, eyes, direction) in kept {
-        project(&folder).keep(name, *eyes, *direction).unwrap();
+        project(&folder)
+            .keep(name, *eyes, *direction, false)
+            .unwrap();
     }
     (Bench::starts(home, &folder, cx), folder)
 }
@@ -238,11 +240,15 @@ fn the_button_of_the_eye_level_takes_its_name(cx: &mut TestAppContext) {
 
     // Something else changes it, then takes it away: the numbers stay.
     let kept = the_only(&folder);
-    let changed = project(&folder).keep_over(&kept, COUNTER, 0.0).unwrap();
+    let changed = project(&folder)
+        .keep_over(&kept, COUNTER, 0.0, false)
+        .unwrap();
     bench.views_changed();
     assert_eq!((bench.eyes(), bench.button()), (Some(TABLE), USUAL.into()));
     assert!(bench.sees("eye-keep"));
-    let back = project(&folder).keep_over(&changed, TABLE, 35.0).unwrap();
+    let back = project(&folder)
+        .keep_over(&changed, TABLE, 35.0, false)
+        .unwrap();
     bench.views_changed();
     assert_eq!(bench.button(), "Seated");
     project(&folder).delete(&back).unwrap();
@@ -272,7 +278,9 @@ fn the_list_of_the_views_says_their_side(cx: &mut TestAppContext) {
     }
 
     // It is the one of the file, also once something else has changed it.
-    project(&folder).keep_over(&all[0], TABLE, 0.0).unwrap();
+    project(&folder)
+        .keep_over(&all[0], TABLE, 0.0, false)
+        .unwrap();
     bench.views_changed();
     let line = bench.label(&format!("{}-line", row(&all[0])));
     assert_eq!(line, "1.20 m · 1.40 m · 50° · front");
@@ -295,17 +303,17 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     bench.rules_change();
     bench.press("i");
     let widths = [
-        330.0, 439.0, 440.0, 475.0, 689.0, 690.0, 827.0, 828.0, 969.0,
+        330.0, 479.0, 480.0, 515.0, 729.0, 730.0, 904.0, 905.0, 1049.0,
     ];
-    for width in widths.into_iter().chain([970.0, 1094.0, 1095.0, 1280.0]) {
+    for width in widths.into_iter().chain([1050.0, 1174.0, 1175.0, 1280.0]) {
         bench.cx.simulate_resize(size(px(width), px(600.0)));
         bench.settle();
         // The sizes, the light and the middle leave their place first.
-        let ends: &[&'static str] = match width < 440.0 {
+        let ends: &[&'static str] = match width < 480.0 {
             true => &[],
-            false => &["sizes", "turn-light", "centre"],
+            false => &["sizes", "inside", "turn-light", "centre"],
         };
-        let views = match width < 690.0 {
+        let views = match width < 730.0 {
             true => "view",
             false => "view-top",
         };
@@ -429,7 +437,7 @@ fn keeping_over_a_view_asks(cx: &mut TestAppContext) {
     );
 
     // One that came since, and that the window does not know of yet, is not written over.
-    project(&folder).keep("Bar", TABLE, 0.0).unwrap();
+    project(&folder).keep("Bar", TABLE, 0.0, false).unwrap();
     bench.click("eye-keep");
     bench.press("ctrl-a");
     bench.write("bar");

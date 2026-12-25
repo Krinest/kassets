@@ -20,7 +20,7 @@ ka limits [--folder <path>] [--json]
 ka limits set <limit> <value> [--category <category>]
 ka limits unset <limit>... [--category <category>]
 ka views [--folder <path>] [--json]
-ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--direction <side or degrees>] [--replace]
+ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--direction <side or degrees>] [--light inside] [--replace]
 ka views rename <name or file> <new name>
 ka views delete <name or file>
 ka looks [--folder <path>] [--json]
@@ -488,7 +488,7 @@ Its direction is said by the name of the nearest side, up to 5° away, or in deg
 
 | Command | |
 |---|---|
-| `keep <name>` | Keeps one, with `--eye-height`, `--distance`, `--fov` and `--direction` as [`render`](#render) takes them. Those that are not given are the ones of `eye-level`. A name that is there already is refused: `--replace` gives that view these numbers, and its file stays |
+| `keep <name>` | Keeps one, with `--eye-height`, `--distance`, `--fov` and `--direction` as [`render`](#render) takes them. Those that are not given are the ones of `eye-level`. With `--light inside`, it is drawn in [that light](#the-light-of-the-inside). A name that is there already is refused: `--replace` gives that view these numbers, and its file stays |
 | `rename <name or file> <new name>` | The file keeps its own name. A name that is there already is refused |
 | `delete <name or file>` | Removes the file. What it said is told, so that it can be kept again |
 
@@ -591,7 +591,7 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
 | `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close. Without it, what [the project says](kassets-toml.md#render), or else `smooth` |
 | `--grid` | Lines on the ground every 10 cm |
-| `--light <yaw>,<pitch>` | Where the main light comes from, in degrees (`-42,50`) |
+| `--light <yaw>,<pitch>\|inside` | Where the main light comes from, in degrees (`-42,50`). `inside`: from every side, for what is under a roof: [see below](#the-light-of-the-inside). Without it, what [the view of the project](#a-view-of-the-project) says |
 | `--driver card\|software` | What draws. Without it, a graphics card, or else the processor (Mesa's lavapipe): it is slow, and a warning says it |
 
 The file is written beside, then renamed: it is whole or not there. A file the model is made of is
@@ -615,6 +615,22 @@ For what a picture shows to be what is seen in the window, three things have to 
 
 What is tried on the model is only there with `--trial`.
 
+### The light of the inside
+
+The light of the studio comes from outside of the model, and a roof stops it: a closed room is nearly black.
+`--light inside` lights it without taking anything away:
+
+```text
+ka render room.glb --view eye-level --light inside
+```
+
+It comes from every side and nothing stops it: there is no shadow, neither in the room nor on the ground, not even
+where things touch. It is stronger from above, not the same on two walls that meet, and a little weaker low down,
+which tells the walls, the floor and what is on it apart. It has no direction and no number to set. It is only a
+way to look: nothing of it is exported.
+
+In the window, it is [`Inside`](window.md#the-light-of-the-inside), and gives the same picture.
+
 ### A view of the project
 
 `--view` also takes a [view](views.md) that the project keeps. The project is found from the opened folder up,
@@ -629,7 +645,7 @@ When it is two views, the command is wrong, and the message gives their files. W
 says the names that are always there and some of those of the project.
 
 `--eye-height`, `--distance`, `--fov` and `--direction` do not go with a view of the project: a picture that
-says it is from a view is from that view.
+says it is from a view is from that view. It has the light of that view too, unless `--light` says another.
 
 ### A reference of the model
 
@@ -1030,7 +1046,7 @@ After a change, they are what they became, with:
 | Field | |
 |---|---|
 | `folder` | `kassets/views`, by the folder given, or its whole path when it is not in that folder. It may not be there |
-| `views` | By name: `name`, `file` (as `--view` takes it), `height` and `distance` (metres), `fov` and `direction` (degrees), as they are [in the file](views.md) |
+| `views` | By name: `name`, `file` (as `--view` takes it), `height` and `distance` (metres), `fov` and `direction` (degrees), as they are [in the file](views.md), and `light` (`inside`, or `null` for the usual one) |
 | `unread` | The files that are not understood: `file` (said as `folder` is) and `message` |
 | `complete` | `false` when there are too many files: some were not looked at |
 
@@ -1100,6 +1116,7 @@ After a change, they are what they became, with:
 | `file` | The file written, as it was given, or the name chosen |
 | `width`, `height` | In pixels |
 | `camera` | The camera used: `target` (x, y and z in metres), `yaw` and `pitch` (degrees; yaw 0 is in front, 90 on the side of +X), `distance` (metres), `field_of_view` (degrees, from bottom to top) |
+| `light` | `inside` for [the light of the inside](#the-light-of-the-inside), whoever asked for it. `null` for the one that has a direction |
 | `view` | The view of the project that was asked for: `name` and `file`. `null` for the names that are always there |
 | `reference` | The reference whose camera was asked for: `name` and `file`, or `null` |
 | `model` | The model, as it was given |

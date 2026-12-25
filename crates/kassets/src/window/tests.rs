@@ -599,9 +599,12 @@ fn double_click(at: Point<Pixels>, cx: &mut VisualTestContext) {
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
 }
 
+/// A camera, and a light with how much of the one of the inside there is.
+type Seen = (Camera, (Light, f32));
+
 /// What a thing done on the picture changes: the side it is seen from, the target, the distance
 /// and the light.
-fn changed(before: (Camera, Light), after: (Camera, Light)) -> [bool; 4] {
+fn changed(before: Seen, after: Seen) -> [bool; 4] {
     let ((before, light), (after, other)) = (before, after);
     [
         (before.yaw, before.pitch) != (after.yaw, after.pitch),
@@ -623,7 +626,8 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
     let pose = |cx: &VisualTestContext| {
         view.read_with(cx, |view, cx| {
             let now = cx.background_executor().now();
-            (view.pose.camera(now), view.pose.light(now))
+            let light = (view.pose.light(now), view.pose.inside(now));
+            (view.pose.camera(now), light)
         })
     };
     // The same start for each, away from every view for all of them to change something.
@@ -702,6 +706,7 @@ fn everything_the_mouse_does_has_a_key(cx: &mut TestAppContext) {
                         ],
                         "Centre" => &["centre"],
                         "Turn the light" => &["turn-light"],
+                        "Inside" => &["inside"],
                         "Eye level" => &["eye-level"],
                         "Sizes" => &["sizes"],
                         _ => panic!("{name}: which button?"),

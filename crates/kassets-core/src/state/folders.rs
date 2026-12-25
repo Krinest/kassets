@@ -72,6 +72,8 @@ pub struct Look {
     /// None when the whole model is in the picture.
     pub aim: Option<Aim>,
     pub light: Option<f32>,
+    /// It is in the light of the inside, and not in the one that has a direction.
+    pub is_inside: bool,
     pub has_sizes: bool,
     pub is_at_eye_level: bool,
     pub eyes: Eyes,
@@ -260,6 +262,7 @@ fn read_look(table: &dyn TableLike) -> Look {
         pitch: number(table, "pitch").filter(|pitch| pitch.abs() <= 90.0),
         aim: aim(),
         light: angle("light"),
+        is_inside: is(table, "inside"),
         has_sizes: is(table, "sizes"),
         is_at_eye_level: is(table, "eye_level"),
         eyes: Eyes {
@@ -328,6 +331,7 @@ fn write_look(table: &mut dyn TableLike, look: &Look) {
         ("stepped_back", back.map(|(by, _)| decimal(by))),
         ("moved", back.map(|(_, moved)| place(moved))),
         ("light", look.light.map(decimal)),
+        ("inside", is_on(look.is_inside)),
         ("sizes", is_on(look.has_sizes)),
         ("eye_level", is_on(look.is_at_eye_level)),
         ("eye_view", eyes.view.as_deref().map(Value::from)),
@@ -409,6 +413,7 @@ mod tests {
                 back: Some((1.3, [0.2, 0.0, 0.0])),
             }),
             light: Some(75.0),
+            is_inside: true,
             has_sizes: true,
             is_at_eye_level: true,
             eyes: Eyes {
@@ -542,7 +547,7 @@ mod tests {
             "favourites = [3, \"../a.glb\", \"/a.glb\", \"notes.txt\", [\"a.glb\"]]",
             "[widths]\nlist = nan\ngrid = inf\nis_grid = 1",
             "[widths]\nlist = -4\ngrid = 1e30",
-            "[library]\nview = 3\nyaw = nan\npitch = 91\nlight = \"a\"\nsizes = 1",
+            "[library]\nview = 3\nyaw = nan\npitch = 91\nlight = \"a\"\ninside = 1\nsizes = 1",
             // Of what it looks at and how far, one alone says nothing.
             "[library]\ndistance = 2.0\ntarget = [1, 2]",
             "[library]\ndistance = -2.0\ntarget = [1, 2, 3]",

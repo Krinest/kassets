@@ -169,8 +169,9 @@ The line between the list and the picture goes from the one to the other, and so
 the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
-instead of the name of a view, and `Sizes` a ruler. `Smooth` or `Sharp` is the last word that becomes an
-icon. In the narrowest picture the light and the middle have no button: L, 0 and the mouse are left.
+instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
+that becomes an icon. In the narrowest picture the sizes, the light and the middle have no button: S, L,
+Shift I, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -620,6 +621,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Move | Drag with the right or the middle button, or with Shift | Shift ← → ↑ ↓ |
 | Closer, further | Wheel, toward the pointer | + − |
 | Turn the light | Drag with Ctrl | L, Shift L |
+| [`Inside`](#the-light-of-the-inside): light what is under a roof, or no longer | The bar | Shift I |
 | Centre: the whole model, from the same side | Double click beside the model | 0 |
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
 | Eye level, or back to where the camera was | The bar | E |
@@ -634,6 +636,15 @@ the window changes size. Once the model is turned, moved or brought closer by ha
 and the camera keeps its distance.
 
 The camera never goes under the ground, which is at the lowest point of the model.
+
+### The light of the inside
+
+The usual light comes from outside of the model: a closed room is nearly black. `Inside`, in the bar beside the
+light, or Shift I, lights it from every side, as [`ka render --light inside`](cli.md#the-light-of-the-inside) does,
+and leaves its roof where it is. It has no direction: the light does not turn meanwhile, and is found again as it was.
+
+It is kept with the camera of each tab, and with [a view](#a-view-under-a-name). The small pictures of the list
+are always in the usual light.
 
 ### Smooth or sharp
 
@@ -1195,9 +1206,10 @@ model: it serves them all, a comparison, and `ka render --view`.
 | Delete it | Its menu | Delete in the list |
 | Undo any of them | `Undo`, in the message | Ctrl Z, as long as the folder is open |
 
-**The button takes the name of the view that is worn**, as long as its numbers and its side are those of the
-view. Turned around, or with another number, it is the eye level again, and `Keep` is back: nothing is
-written before it is asked for. The first line of the list is the usual eye level, from the side that is seen.
+**The button takes the name of the view that is worn**, as long as its numbers, its side and its light, [the one
+of the inside](#the-light-of-the-inside) or not, are those of the view. Turned around, or with another number,
+it is the eye level again, and `Keep` is back: nothing is written before it is asked for. The first line of the
+list is the usual eye level, from the side that is seen.
 The line of a view says its side after its numbers: the name of the nearest one, up to 5° away, or the degrees.
 
 **The name of the view it comes from is proposed**, and `Replace` says that its numbers are the ones that

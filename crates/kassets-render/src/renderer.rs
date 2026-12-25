@@ -188,7 +188,8 @@ pub(crate) struct FrameValues {
     grid: u32,
     transparent: u32,
     size: [f32; 2],
-    unused: [f32; 2],
+    inside: f32,
+    unused: f32,
     beside: [f32; 4],
 }
 
@@ -462,7 +463,8 @@ impl Renderer {
             grid: u32::from(request.grid),
             transparent,
             size: [request.width as f32, request.height as f32],
-            unused: [0.0; 2],
+            inside: request.inside,
+            unused: 0.0,
             beside: companion.as_ref().map_or([0.0; 4], |(shown, other, _)| {
                 let reach = other.radius * GROUND_REACH;
                 [other.center.x, other.center.z, reach, shown.min(1.0)]
