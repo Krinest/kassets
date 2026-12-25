@@ -33,6 +33,13 @@ impl Typed {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
+
+    /// The same, with this text for a script.
+    pub fn with(&self, script: &Path, text: Arc<str>) -> Self {
+        let mut texts = BTreeMap::clone(&self.0);
+        texts.insert(script.to_owned(), text);
+        Self(Arc::new(texts))
+    }
 }
 
 impl FromIterator<(PathBuf, Arc<str>)> for Typed {

@@ -868,6 +868,22 @@ impl Trials {
         });
     }
 
+    /// Gives several settings of the script their values, or none for the script to say them, in one
+    /// step.
+    pub fn choose_all(
+        &mut self,
+        settings: &[Chosen],
+        said: impl Iterator<Item = (String, Option<Value>)>,
+    ) {
+        let order = settings.iter().map(|it| it.setting.name.as_str());
+        let order: Vec<&str> = order.collect();
+        self.in_one_step(|trial, _| {
+            for (name, value) in said {
+                trial.choose(&name, value, &order);
+            }
+        });
+    }
+
     /// What a model looks like with some changes, if it is the one that is shown.
     pub fn looks_with(&self, file: &SharedString, changes: Option<&Changes>) -> Option<Looks> {
         let now = self.now.as_ref().filter(|now| now.file == *file)?;

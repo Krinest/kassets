@@ -2,6 +2,8 @@
 //! only serves others, as `caster.luau` may serve `chair.luau`, never calls `ka.model`. Their texts
 //! are read here too, to be shown.
 
+pub mod values;
+
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -200,6 +202,8 @@ impl<'a> Iterator for Words<'a> {
         } else if matches!(self.0[0], b'"' | b'\'' | b'`') {
             let rest = after_quoted(self.0);
             self.0.split_at(self.0.len() - rest.len())
+        } else if let Some(length) = number(self.0) {
+            self.0.split_at(length)
         } else {
             let of_name = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'_' || *byte >= 128;
             let length = self.0.iter().take_while(|byte| of_name(byte)).count();
@@ -208,6 +212,28 @@ impl<'a> Iterator for Words<'a> {
         self.0 = rest;
         Some(word)
     }
+}
+
+/// How long the number is that begins a text, as Luau reads it: what cannot be one is still a single
+/// word. None when none begins there.
+fn number(text: &[u8]) -> Option<usize> {
+    if !matches!(text, [b'0'..=b'9', ..] | [b'.', b'0'..=b'9', ..]) {
+        return None;
+    }
+    let count = |from: usize, is_in: fn(&u8) -> bool| {
+        let rest = text[from..].iter();
+        from + rest.take_while(|byte| is_in(byte)).count()
+    };
+    let mut end = count(0, |byte| {
+        byte.is_ascii_digit() || matches!(byte, b'.' | b'_')
+    });
+    if matches!(text.get(end), Some(b'e' | b'E')) {
+        end += 1;
+        end += usize::from(matches!(text.get(end), Some(b'+' | b'-')));
+    }
+    Some(count(end, |byte| {
+        byte.is_ascii_alphanumeric() || *byte == b'_'
+    }))
 }
 
 /// What follows a text between `[[` and `]]`, or `[=[` and `]=]`, which goes to the end when it is
