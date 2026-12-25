@@ -29,7 +29,10 @@ const LARGEST: f64 = (1_u64 << 53) as f64;
 /// What is limited.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
+    /// Those that are drawn.
     Triangles,
+    /// Each mesh once, however many parts show it.
+    UniqueTriangles,
     Parts,
     Materials,
     Textures,
@@ -47,8 +50,9 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Triangles,
+        Self::UniqueTriangles,
         Self::Parts,
         Self::Materials,
         Self::Textures,
@@ -65,6 +69,7 @@ impl Kind {
     pub fn name(self) -> &'static str {
         match self {
             Self::Triangles => "triangles",
+            Self::UniqueTriangles => "unique_triangles",
             Self::Parts => "parts",
             Self::Materials => "materials",
             Self::Textures => "textures",
@@ -119,6 +124,7 @@ impl Kind {
         );
         let (is_right, what) = match self {
             Self::Triangles
+            | Self::UniqueTriangles
             | Self::Parts
             | Self::Materials
             | Self::Textures
@@ -471,6 +477,7 @@ impl Line {
 
     fn count(&self, most: f64, facts: &Facts) -> Option<Finding> {
         let (has, one) = match self.kind {
+            Kind::UniqueTriangles => (facts.unique_triangles, "unique triangle"),
             Kind::Parts => (facts.parts.len(), "part"),
             Kind::Materials => (facts.materials.len(), "material"),
             Kind::Textures => (facts.textures.len(), "texture"),
@@ -642,7 +649,7 @@ mod tests {
     use super::*;
     use crate::facts::{PartFacts, Size, TextureFacts};
 
-    /// Two parts of 12 triangles, and a picture of 16 pixels.
+    /// Two parts that show one mesh of 6 triangles, and a picture of 16 pixels.
     fn stool() -> (Facts, Measures) {
         let part = |name: &str| PartFacts {
             path: name.to_owned(),
@@ -668,6 +675,8 @@ mod tests {
                 height: 0.9,
             }),
             triangles: 12,
+            unique_triangles: 6,
+            meshes: 1,
             parts: vec![part("seat"), part("Leg")],
             textures: vec![picture],
             ..Facts::default()
@@ -694,6 +703,7 @@ mod tests {
             assert_eq!(has.contains_key(&kind), is_said);
         }
         assert_eq!(has[&Kind::Triangles], 12);
+        assert_eq!(has[&Kind::UniqueTriangles], 6);
         assert_eq!(has[&Kind::Materials], 0);
         assert_eq!(has[&Kind::TextureSize], 16);
         assert_eq!(has[&Kind::MemoryMb], 1.5);

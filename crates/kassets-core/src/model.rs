@@ -19,7 +19,7 @@
 //! when the file has them. The core does not compute them: only a surface with a normal map needs
 //! any, and the renderer derives them from the positions and the texture coordinates.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use glam::{Affine2, Mat4, Vec2, Vec3, Vec4};
@@ -341,6 +341,16 @@ impl Model {
     pub fn triangle_count(&self) -> usize {
         let of_mesh = |mesh: usize| self.meshes[mesh].triangle_count();
         self.parts.iter().filter_map(|p| p.mesh).map(of_mesh).sum()
+    }
+
+    /// The meshes that a file of the model holds, each once. One that no part shows, or that has no
+    /// triangle, is never written.
+    pub fn held_meshes(&self) -> impl Iterator<Item = &Mesh> {
+        let mut seen = HashSet::new();
+        let shown = self.parts.iter().filter_map(|part| part.mesh);
+        let once = shown.filter(move |mesh| seen.insert(*mesh));
+        let meshes = once.map(move |mesh| &self.meshes[mesh]);
+        meshes.filter(|mesh| mesh.triangle_count() > 0)
     }
 
     /// The box around what a part shows, in the space of the model, without the parts under it.

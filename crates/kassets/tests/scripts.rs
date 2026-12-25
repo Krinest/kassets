@@ -432,7 +432,7 @@ fn inspect_lists_the_settings_and_their_limits() {
         "\nparts (12)\n",
         "chair",
         "textures: 12 found",
-        "triangles  35660",
+        "triangles  35,660",
     ] {
         assert!(report.contains(said), "{said}: {report}");
     }

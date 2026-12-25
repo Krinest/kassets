@@ -995,7 +995,8 @@ impl ModelView {
                     .bg(colors.text)
                     .opacity(dot),
             )
-            .child(title.clone());
+            // A long one takes two lines, which hold in the height of one.
+            .child(div().w_full().line_height(px(15.0)).child(title.clone()));
         let field = match kind.form() {
             Form::Named => div().child(self.style_menu(line, now, cx)),
             Form::Most | Form::Between => {
@@ -1309,6 +1310,7 @@ mod tests {
 
     #[test]
     fn a_limit_has_a_name_that_is_read() {
+        assert_eq!(title(Kind::UniqueTriangles), "Unique triangles");
         assert_eq!(title(Kind::TextureSize), "Texture size");
         assert_eq!(title(Kind::MemoryMb), "Memory");
         assert_eq!(title(Kind::Width), "Width");

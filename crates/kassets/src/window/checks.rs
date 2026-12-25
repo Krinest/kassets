@@ -405,12 +405,8 @@ struct Words {
 }
 
 impl Words {
-    fn of(name: String, mut found: Result<Found, Failure>, root: &Path) -> Self {
-        let facts = match &mut found {
-            Ok(found) => mem::take(&mut found.facts),
-            Err(_) => Facts::default(),
-        };
-        let mut checked = Checked::of(name, found);
+    fn of(name: String, found: Result<Found, Failure>, root: &Path) -> Self {
+        let (mut checked, facts) = Checked::of(name, found);
         let mut said = Vec::new();
         if let Some(error) = &mut checked.error {
             error.name_from(root);

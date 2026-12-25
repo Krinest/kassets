@@ -140,6 +140,14 @@ are. The paths of the other parts are those they have when it is shown. Compress
 pictures are left out and said too. A glTF that needs another extension that is not read is an error, unless it only
 changes the look of a material.
 
+`triangles` are those that are drawn: a mesh counts each time a part shows it. When some meshes are shared, those that
+are `unique` come after them, each mesh once, as the file holds it. The meshes are those that have a triangle and
+that a part shows. When nothing is shared, one number says both.
+
+```text
+triangles  29,096 drawn, 22,376 unique, in 7 meshes
+```
+
 `memory` is what the model takes on a graphics card: its shapes, and its textures with their smaller copies.
 It is counted as the renderer lays them out, without a card and without decoding a picture. It is a fact,
 never a warning.
@@ -389,6 +397,9 @@ those with warnings, then the count of the three. A folder of game assets holds 
 an animation without a mesh: they have one line together, with their number. They count as warnings,
 and `--json` lists each.
 
+The triangles of a model given alone are said before the count, as [`inspect`](#inspect) says them, right or not. In a
+folder, `--json` has them for each. Those of a script are of the script as it is written.
+
 ## `search`
 
 Lists the models of a folder, the current one or `--folder <path>`, that have every word, in any
@@ -479,7 +490,7 @@ Lists what the models of the project [may be](kassets-toml.md#limits), or change
 
 | Command | |
 |---|---|
-| `set <limit> <value>` | `triangles 20000`, `parts`, `materials`, `textures`, `texture_size 2048`, `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
+| `set <limit> <value>` | `triangles 20000`, `unique_triangles 2000`, `parts`, `materials`, `textures`, `texture_size 2048`, `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
 | `unset <limit>...` | Takes them back. For a category, the limit of the project then counts, and is said |
 
 With `--category <category>`, it is for the models of that category only. No model has to be in it, and none is
@@ -947,7 +958,9 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
-| `triangles` | Those that are shown |
+| `triangles` | Those that are shown: a mesh counts for each part that shows it |
+| `unique_triangles` | The same with each mesh once, as the file holds it. With `--variant`, the file that would be written |
+| `meshes` | How many meshes these are in. One without a triangle, or that no part shows, does not count |
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
 | `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys) |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
@@ -990,7 +1003,7 @@ something is said of the pictures of the model), `animation_only` (the file hold
 
 | Field | |
 |---|---|
-| `models` | By path: `model` (from the opened folder), `error` (as the `error` above, or `null`), `findings` (as for `inspect`, empty with an error), `memory_bytes` (as for `inspect`, `null` with an error), `tried` and `broken` |
+| `models` | By path: `model` (from the opened folder), `error` (as the `error` above, or `null`), `findings` (as for `inspect`, empty with an error), `triangles`, `unique_triangles`, `meshes` and `memory_bytes` (as for `inspect`, `null` with an error), `tried` and `broken` |
 | `models[].tried` | How many times a script was run beside the first. `null` for a file, and with an error |
 | `models[].broken` | What gives no model: `setting` and `value`, or `variant` (its name) for all the settings of one, the others being `null`, and `error` (as the `error` above). Empty for a file |
 | `counts` | `models`, then `errors`, `warnings` and `right`: each model counts once, under the worst it has |

@@ -29,6 +29,8 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
     Facts {
         size_m: None,
         triangles: 12 * objects.len(),
+        unique_triangles: 12 * objects.len(),
+        meshes: objects.len(),
         parts: parts.collect(),
         materials: keys.into_iter().map(material).collect(),
         textures: Vec::new(),

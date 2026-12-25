@@ -17,7 +17,7 @@ use kassets_core::{Finding, FindingKind, Folder, Limits, Sources, read_with_sour
 use kassets_render::memory;
 use serde::Serialize;
 
-use crate::inspect::{counted, open};
+use crate::inspect::{counted, open, triangles};
 use crate::output::{self, Code, Failure, shown};
 use crate::script::Script;
 use crate::tries::{self, Broken, Tried};
@@ -71,7 +71,10 @@ pub struct Checked {
     pub model: String,
     pub error: Option<output::Error>,
     pub findings: Vec<Finding>,
-    /// As for `inspect`. None with an error.
+    /// As for `inspect`, and so are the three that follow. None with an error.
+    pub triangles: Option<usize>,
+    pub unique_triangles: Option<usize>,
+    pub meshes: Option<usize>,
     pub memory_bytes: Option<Memory>,
     /// How many times a script was run with other settings. None for a file.
     pub tried: Option<usize>,
@@ -80,7 +83,8 @@ pub struct Checked {
 }
 
 impl Checked {
-    pub fn of(model: String, checked: Result<Found, Failure>) -> Self {
+    /// With the facts that the findings are about.
+    pub fn of(model: String, checked: Result<Found, Failure>) -> (Self, Facts) {
         let (error, found) = match checked {
             Ok(found) => (None, found),
             Err(failure) => (Some(failure.into_error()), Found::default()),
@@ -90,14 +94,21 @@ impl Checked {
         findings.retain(|finding| finding.kind != FindingKind::NotLeftOut);
         // What makes the model wrong is read first.
         findings.sort_by_key(|finding| !finding.kind.is_error());
-        Self {
+        let facts = found.facts;
+        let is_read = error.is_none();
+        let count = |count: usize| is_read.then_some(count);
+        let checked = Self {
             model,
             error,
             findings,
+            triangles: count(facts.triangles),
+            unique_triangles: count(facts.unique_triangles),
+            meshes: count(facts.meshes),
             memory_bytes: found.memory,
             tried: found.tried,
             broken: found.broken,
-        }
+        };
+        (checked, facts)
     }
 
     fn has_errors(&self) -> bool {
@@ -117,7 +128,7 @@ pub struct Found {
     tried: Option<usize>,
     broken: Vec<Broken>,
     /// What the findings are about. They are not in it.
-    pub facts: Facts,
+    facts: Facts,
 }
 
 impl From<Tried> for Found {
@@ -193,9 +204,11 @@ fn one(path: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> 
         Err(failure) if failure.is_unreadable() => return Err(failure),
         checked => checked,
     };
+    let triangles = findings.as_ref().ok().map(|found| triangles(&found.facts));
     report.add(facts::relative(&folder, &real), path, findings);
     // The model that is checked is there: none of its variants is without it.
     Ok(report.end(Rest {
+        triangles,
         unread: of_folder.unread(),
         ..Rest::default()
     }))
@@ -213,8 +226,10 @@ fn one_script(script: &Script, json: bool) -> Result<Code, Failure> {
         checked => checked.map(Found::from),
     };
     let name = facts::relative(folder, script.path());
+    let triangles = found.as_ref().ok().map(|found| triangles(&found.facts));
     report.add(name, script.given(), found);
     Ok(report.end(Rest {
+        triangles,
         unread: of_folder.unread(),
         ..Rest::default()
     }))
@@ -231,6 +246,8 @@ struct Rest {
     not_run: Option<(Vec<String>, NotTrusted)>,
     /// Those that give no model.
     helpers: Vec<String>,
+    /// Those of a model that is checked alone, in words: in a folder, only JSON says them.
+    triangles: Option<String>,
 }
 
 /// Every model of a folder, one in memory at a time.
@@ -275,6 +292,7 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<(Report, Rest), Fail
         without_model: of_folder.without_model,
         not_run,
         helpers: helpers(&folder, &found),
+        triangles: None,
     };
     Ok((report, rest))
 }
@@ -460,7 +478,7 @@ impl Report {
 
     /// `given` names the model in the messages.
     fn add(&mut self, model: String, given: &Path, checked: Result<Found, Failure>) {
-        let checked = Checked::of(model, checked);
+        let (checked, _) = Checked::of(model, checked);
         self.counts.add(&checked);
         let has_errors = checked.has_errors();
         let Checked {
@@ -562,6 +580,7 @@ impl Report {
             without_model,
             not_run,
             helpers,
+            triangles,
         } = &rest;
         let code = if self.counts.errors > 0 {
             Code::ModelErrors
@@ -637,6 +656,9 @@ impl Report {
             && helpers.is_empty();
         if errors + warnings > 0 || !is_all {
             end.push('\n');
+        }
+        if let Some(triangles) = triangles {
+            end.push_str(&format!("triangles  {triangles}\n"));
         }
         end.push_str(&match models {
             0 if not_run_words.is_some() => "no other model in the folder\n".to_owned(),

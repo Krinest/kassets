@@ -10,7 +10,7 @@ use kassets_core::folder::FolderError;
 use kassets_core::project;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
-use kassets_core::solids::Detail;
+use kassets_core::solids::{Detail, grouped};
 use kassets_core::{Finding, Folder, Limits, Reading, read_model};
 use kassets_render::memory;
 use kassets_script::{Chosen, Sleeping};
@@ -196,6 +196,20 @@ pub(crate) fn counted(finding: &Finding) -> String {
     }
 }
 
+/// Those that are drawn, then those that are held: one number when nothing is shared.
+pub(crate) fn triangles(facts: &Facts) -> String {
+    let drawn = grouped(facts.triangles as u64);
+    let meshes = match facts.meshes {
+        1 => "1 mesh".to_owned(),
+        count => format!("{} meshes", grouped(count as u64)),
+    };
+    if facts.unique_triangles == facts.triangles {
+        return format!("{drawn}, in {meshes}");
+    }
+    let unique = grouped(facts.unique_triangles as u64);
+    format!("{drawn} drawn, {unique} unique, in {meshes}")
+}
+
 /// The text form. No colour: it reads the same in a terminal and in a file.
 fn text(inspection: &Inspection) -> String {
     let facts = &inspection.facts;
@@ -223,7 +237,7 @@ fn text(inspection: &Inspection) -> String {
             project::FILE
         ));
     }
-    lines.push(format!("triangles  {}", facts.triangles));
+    lines.push(format!("triangles  {}", triangles(facts)));
     let memory = &inspection.memory_bytes;
     lines.push(format!(
         "memory     {} on the card: shapes {}, textures {}",

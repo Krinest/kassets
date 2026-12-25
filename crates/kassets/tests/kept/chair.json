@@ -12,6 +12,8 @@
     "height": 1.05724
   },
   "triangles": 29096,
+  "unique_triangles": 22376,
+  "meshes": 7,
   "memory_bytes": {
     "shapes": 1028768,
     "textures": 7340016

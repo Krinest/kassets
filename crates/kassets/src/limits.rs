@@ -29,8 +29,8 @@ pub struct Options {
 enum Change {
     /// Set a limit of the project, or of one of its categories
     Set {
-        /// triangles, parts, materials, textures, texture_size, density, memory_mb, width, depth,
-        /// height or names
+        /// triangles, unique_triangles, parts, materials, textures, texture_size, density, memory_mb,
+        /// width, depth, height or names
         #[arg(value_name = "LIMIT", value_parser = kind)]
         limit: Kind,
         /// The most there may be, such as 20000. For a side, the smallest and the largest length,

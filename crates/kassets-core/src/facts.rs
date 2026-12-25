@@ -22,8 +22,12 @@ const MOST_NAMES: usize = 16 << 20;
 pub struct Facts {
     /// None when the model shows nothing.
     pub size_m: Option<Size>,
-    /// Those that are shown.
+    /// Those that are shown: a mesh counts for each part that uses it.
     pub triangles: usize,
+    /// Those of [the meshes that a file holds](Model::held_meshes), each once.
+    pub unique_triangles: usize,
+    /// How many meshes these are in.
+    pub meshes: usize,
     pub parts: Vec<PartFacts>,
     pub materials: Vec<MaterialFacts>,
     pub textures: Vec<TextureFacts>,
@@ -152,9 +156,13 @@ impl Facts {
         let size_m = model.bounds().map(|bounds| size(bounds.size()));
         let mut findings = reading.findings.clone();
         findings.extend(checks::of(model, size_m, &parts, folder));
+        let held = model.held_meshes().map(|mesh| mesh.triangle_count());
+        let held: Vec<usize> = held.collect();
         Ok(Self {
             size_m,
             triangles: model.triangle_count(),
+            unique_triangles: held.iter().sum(),
+            meshes: held.len(),
             parts,
             materials: (0..model.materials.len())
                 .map(|index| material(model, index))

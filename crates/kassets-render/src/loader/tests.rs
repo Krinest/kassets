@@ -211,6 +211,8 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
     let facts = Facts {
         size_m: None,
         triangles: 0,
+        unique_triangles: 0,
+        meshes: 0,
         parts: Vec::new(),
         materials: Vec::new(),
         textures: Vec::new(),
