@@ -305,6 +305,68 @@ fn an_export_has_its_record() {
 }
 
 #[test]
+fn an_inspection_of_a_variant_is_the_one_that_is_exported() {
+    let workshop = Workshop::new();
+    let inspect = |args: &[&str]| {
+        let output = workshop.run(&[&["inspect", "--json"][..], args].concat());
+        ended(&output, 0);
+        document(&output)
+    };
+    let without_feet = |mut changes: Changes| {
+        let hidden = Settings {
+            hidden: true,
+            ..Settings::default()
+        };
+        changes.put(Target::Object("stool/feet".into()), hidden);
+        changes
+    };
+    // It gives a setting, puts a tint on a part and hides another one.
+    workshop.keep("Meeting room", &without_feet(blue(0.5)));
+    let asked = ["furniture/stool.luau", "--variant", "Meeting room"];
+    let found = inspect(&asked);
+    ended(&workshop.run(&[&["export"][..], &asked].concat()), 0);
+    let exported = inspect(&["furniture/stool-meeting-room.glb"]);
+    for key in ["size_m", "triangles", "parts", "materials"] {
+        assert_eq!(found[key], exported[key], "{key}");
+    }
+    assert_eq!(found["size_m"]["width"], 0.5);
+    assert_eq!(found["triangles"], 12);
+    // The picture under the tint is another one, that the file holds.
+    assert_eq!(found["textures"].as_array().unwrap().len(), 1);
+    assert_eq!(found["textures"][0]["source"], "embedded");
+
+    assert_eq!(found["settings"][0]["value"], 0.5);
+    assert_eq!(found["variant"]["name"], "Meeting room");
+    assert_eq!(found["variant"]["file"], found["variants"][0]["file"]);
+    // What is hidden is not gone.
+    assert_eq!(found["variants"][0]["lost"], json!([]));
+    let output = workshop.run(&[&["inspect"][..], &asked].concat());
+    ended(&output, 0);
+    let report = text(&output.stdout);
+    assert!(report.contains("\nvariant    Meeting room ("), "{report}");
+
+    // What is typed comes over it.
+    let wide = inspect(&[&asked[..], &["--set", "width=0.6"]].concat());
+    assert_eq!(wide["size_m"]["width"], 0.6);
+    assert_eq!(wide["triangles"], 12);
+
+    // A file has its variants too.
+    ended(&workshop.run(&["export", "furniture/stool.luau"]), 0);
+    let (variants, stool) = workshop.variants();
+    let glb = stool.with_extension("glb");
+    let changes = without_feet(Changes::default());
+    variants.keep(&glb, "Seat alone", &changes).unwrap();
+    assert_eq!(inspect(&[FILE])["triangles"], 24);
+    let alone = inspect(&[FILE, "--variant", "Seat alone"]);
+    assert_eq!(alone["triangles"], 12);
+    assert_eq!(alone["variant"]["name"], "Seat alone");
+    assert_eq!(
+        (&alone["settings"], &alone["detail"]),
+        (&json!(null), &json!(null))
+    );
+}
+
+#[test]
 fn a_changed_script_makes_its_exports_out_of_date() {
     for changed in ["furniture/stool.luau", "furniture/feet.luau"] {
         let workshop = Workshop::exported();
