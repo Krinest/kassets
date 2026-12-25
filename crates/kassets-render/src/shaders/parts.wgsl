@@ -64,3 +64,34 @@ fn marked(in: Point) -> Marked {
     }
     return Marked(vec4(1.0), samples);
 }
+
+// ---- What is taken for a zone so far ----
+
+// The pixels of a light stripe and of a dark one, together.
+const STRIPES: f32 = 14.0;
+// What is left of them over the model.
+const VEIL: f32 = 0.45;
+
+struct Drafted {
+    @invariant @builtin(position) clip: vec4<f32>,
+    @location(0) amount: f32,
+}
+
+// As `point_of`, to the last bit: it is at the depth of the surface.
+@vertex
+fn drafted(
+    @location(0) position: vec3<f32>,
+    place: Place,
+    @location(10) amount: f32,
+) -> Drafted {
+    let point = vec4(position, 1.0);
+    let world = vec3(dot(place.x, point), dot(place.y, point), dot(place.z, point));
+    return Drafted(frame.view_projection * vec4(world, 1.0), amount);
+}
+
+// Both light and dark: it reads on any material.
+@fragment
+fn draft(in: Drafted) -> @location(0) vec4<f32> {
+    let stripe = fract((in.clip.x + in.clip.y) / STRIPES);
+    return vec4(vec3(select(0.02, 1.0, stripe >= 0.5)), in.amount * VEIL);
+}

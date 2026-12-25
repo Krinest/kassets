@@ -10,6 +10,7 @@ use kassets_core::{Finding, FindingKind};
 use wgpu::util::DeviceExt;
 
 use crate::camera;
+use crate::draft::Draft;
 use crate::gpu::with_memory;
 use crate::layers::Layered;
 use crate::lighting::{self, Lighting};
@@ -56,6 +57,8 @@ pub struct Scene {
     pub(crate) radius: f32,
     pub(crate) ground: f32,
     pub(crate) lighting: Lighting,
+    /// Over the picture.
+    pub(crate) draft: Option<Draft>,
     /// See [`Self::hold`].
     pub(crate) is_held: bool,
     device: wgpu::Device,
@@ -124,6 +127,8 @@ pub(crate) struct Piece {
     pub layered: Option<Arc<Layered>>,
     /// For a piece of a zone, what it is over and how much of it there is at each of its vertices.
     pub over: Option<Over>,
+    /// See [`crate::prepared::Piece::instead_of`].
+    pub instead_of: Option<PieceKey>,
     /// Then nothing of it is there, neither its shadow nor a place to click.
     pub is_hidden: bool,
 }
@@ -373,6 +378,7 @@ impl Scene {
             asked_layers: Arc::default(),
             layered: None,
             over,
+            instead_of: piece.instead_of,
             is_hidden: false,
         });
         let (center, radius, ground) = match &prepared.bounds {
@@ -399,6 +405,7 @@ impl Scene {
             radius,
             ground,
             lighting,
+            draft: None,
             is_held: false,
             device: device.clone(),
             queue: queue.clone(),

@@ -223,6 +223,7 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
         places: Arc::new(Places::of(&Model::default())),
         correction: None,
         script: Scripted::default(),
+        model: Arc::default(),
     }
 }
 
