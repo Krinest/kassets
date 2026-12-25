@@ -118,6 +118,10 @@ fn part(surfaces: Vec<Surface>) -> Model {
 }
 
 fn findings(model: Model) -> Vec<Finding> {
+    findings_of(model, FindingKind::FacesInConflict)
+}
+
+fn findings_of(model: Model, kind: FindingKind) -> Vec<Finding> {
     let reading = Reading {
         model,
         findings: Vec::new(),
@@ -125,7 +129,7 @@ fn findings(model: Model) -> Vec<Finding> {
     let folder = Folder::open(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
     let facts = Facts::of(Path::new("model.glb"), &reading, &folder).unwrap();
     let mut found = facts.findings;
-    found.retain(|finding| finding.kind == FindingKind::FacesInConflict);
+    found.retain(|finding| finding.kind == kind);
     found
 }
 
@@ -311,4 +315,23 @@ fn a_large_model_is_looked_at_in_little_time() {
     println!("20,000 boxes in one place: {:?}", start.elapsed());
     assert!(start.elapsed().as_secs() < 20);
     assert!(found.iter().all(|it| it.area_m2 < 6.001), "{found:?}");
+}
+
+/// Nothing said would be taken for nothing wrong.
+#[test]
+fn a_model_that_shows_too_much_is_said_not_to_be_looked_at() {
+    // 20,002 triangles each time.
+    let many = |count: usize| {
+        let mesh = vec![
+            ground(RED, 1.0, 100),
+            at(square(BLUE), Vec3::new(0.0, 0.0, 1.0)),
+        ];
+        let place = |at: usize| (0, Mat4::from_translation(Vec3::X * 2.0 * at as f32));
+        let places: Vec<_> = (0..count).map(place).collect();
+        findings_of(model(vec![mesh], &places), FindingKind::NotRead)
+    };
+    assert_eq!(many(2), []);
+    let said = many(200);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].what.contains("share a plane"), "{said:?}");
 }

@@ -556,3 +556,30 @@ fn the_labels_count_in_the_memory_of_a_run() {
     let label = "{ label = string.rep('灯', 300) }";
     over(run(label), "more memory than allowed");
 }
+
+#[test]
+fn what_is_made_past_the_limit_is_said_to_be_made() {
+    let script = "return ka.model({ version = 1, make = function()
+        for _ = 1, 100 do ka.box(1, 1, 1) end
+        return ka.point('a')
+    end })";
+    let mut project = Project::new(&[("main.luau", script)]);
+    project.limits.shapes.triangles = 100;
+    over(project.model("main.luau"), "it would make");
+}
+
+/// A shape that is put in another part is written again there: that is no mesh shown twice.
+#[test]
+fn a_shape_in_many_parts_is_made_for_each_of_them() {
+    let script = "return ka.model({ version = 1, make = function()
+        local box, lamps = ka.box(1, 1, 1), {}
+        for at = 1, 100 do lamps[at] = ka.part('lamp', { box:move(at, 0, 0) }) end
+        return ka.part('lamps', lamps)
+    end })";
+    let mut project = Project::new(&[("main.luau", script)]);
+    project.limits.shapes.triangles = 600;
+    over(
+        project.model("main.luau"),
+        "the mesh of the part \"lamp\": it would make 12 triangles",
+    );
+}

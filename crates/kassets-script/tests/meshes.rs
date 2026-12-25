@@ -9,7 +9,9 @@ use common::Project;
 use kassets_core::changes::{Changes, Places, Said, Settings, Target, Tint};
 use kassets_core::glam::Mat4;
 use kassets_core::model::{Mesh, Model};
+use kassets_core::solids::Budget;
 use kassets_core::{Limits as ReadLimits, export, fbx, glb, read_model};
+use kassets_script::ScriptErrorKind;
 
 /// A script whose own `make` is written, beside a box that is as wide as its setting.
 fn with_box(make: &str) -> Model {
@@ -229,4 +231,52 @@ fn a_tint_on_one_of_those_that_share_changes_it_alone() {
         colour("row/chair_2/other_leg")
     );
     assert_eq!(seen.meshes.len(), 4);
+}
+
+/// One post of so many boxes, of 12 triangles each, that is shown so many times.
+fn fence(boxes: usize, posts: usize) -> Project {
+    let script = format!(
+        "return ka.model({{ version = 1, make = function()
+            local boxes, posts = {{}}, {{}}
+            for at = 1, {boxes} do boxes[at] = ka.box(0.1, 0.01, 0.1):move(0, at * 0.02, 0) end
+            local post = ka.part('post', boxes)
+            for at = 1, {posts} do posts[at] = post:move(at * 0.2, 0, 0) end
+            return ka.part('fence', posts)
+        end }})"
+    );
+    Project::new(&[("main.luau", &script)])
+}
+
+#[test]
+fn many_occurrences_show_more_than_is_made() {
+    let mut project = fence(10, 100);
+    project.limits.shapes.triangles = 200;
+    let small = model(&project);
+    assert_eq!(small.meshes.len(), 1);
+    assert_eq!(small.meshes[0].triangle_count(), 10 * 12);
+    assert_eq!(small.triangle_count(), 100 * 10 * 12);
+
+    // With the limits of whoever runs a script.
+    let project = fence(100, 2_000);
+    let large = model(&project);
+    assert_eq!(large.triangle_count(), 2_000 * 100 * 12);
+    assert!(large.triangle_count() as u64 > Budget::default().triangles);
+    // Its file holds one post, and opens.
+    let folder = project.folder();
+    let path = folder.root().join("fence.glb");
+    glb::write(&large, &path, &glb::Options::default()).unwrap();
+    let length = fs::metadata(&path).unwrap().len();
+    assert!(length < 1 << 20, "{length}");
+    let read = read_model(&folder, &path, &ReadLimits::default()).unwrap();
+    assert_eq!(read.model.meshes.len(), 1);
+    assert_eq!(read.model.triangle_count(), large.triangle_count());
+}
+
+/// More than a file may show, so whatever the limit of a script is: it is counted, and never made.
+#[test]
+fn too_many_shown_is_still_refused() {
+    let error = fence(1_000, 5_000).model("main.luau").unwrap_err();
+    assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
+    let wanted = "the part \"fence\" shows 60000000 triangles: ";
+    assert!(error.what.contains(wanted), "{error}");
 }
