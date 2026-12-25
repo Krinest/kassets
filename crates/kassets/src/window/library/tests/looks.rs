@@ -104,7 +104,7 @@ impl Bench {
         assert!(!self.sees("look-name-field"), "a name is still asked");
     }
 
-    fn says(&self, start: &str) -> bool {
+    fn is_told(&self, start: &str) -> bool {
         self.toasts().iter().any(|said| said.starts_with(start))
     }
 }
@@ -120,7 +120,7 @@ fn the_look_of_a_part_is_put_on_another(cx: &mut TestAppContext) {
     // By the keys, on the same model and in one step.
     bench.chooses(seat);
     bench.press("ctrl-c");
-    assert!(bench.says("Look of seat copied"), "{:?}", bench.toasts());
+    assert!(bench.is_told("Look of seat copied"), "{:?}", bench.toasts());
     let copied = bench.clipboard().expect("it is copied");
     assert_eq!(bench.tried(), before);
     bench.chooses(back);
@@ -189,7 +189,7 @@ fn a_look_is_kept_and_used_again(cx: &mut TestAppContext) {
     bench.keeps_the_look("Silk");
     let silk = the_look(&file);
     assert_eq!(silk.name, "Silk");
-    assert!(bench.says("Silk kept"), "{:?}", bench.toasts());
+    assert!(bench.is_told("Silk kept"), "{:?}", bench.toasts());
 
     // It is the first tile, for another part, worn as long as it is pointed at.
     bench.chooses(back);
@@ -217,13 +217,13 @@ fn a_look_is_kept_and_used_again(cx: &mut TestAppContext) {
     bench.write("Satin");
     bench.press("enter");
     assert_eq!(the_look(&file).name, "Satin");
-    assert!(bench.says("Silk is now Satin"), "{:?}", bench.toasts());
+    assert!(bench.is_told("Silk is now Satin"), "{:?}", bench.toasts());
     bench.undoes();
     assert!(the_look(&file).is_as(&silk));
     bench.right_click(&tile(&silk));
     bench.click("look-delete");
     assert!(looks(&file).is_empty() && !bench.sees(&tile(&silk)));
-    assert!(bench.says("Silk deleted"), "{:?}", bench.toasts());
+    assert!(bench.is_told("Silk deleted"), "{:?}", bench.toasts());
     bench.undoes();
     assert!(the_look(&file).is_as(&silk) && bench.sees(&tile(&silk)));
 
