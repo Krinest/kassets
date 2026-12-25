@@ -21,6 +21,7 @@ mod line;
 mod lines;
 mod looks;
 mod panel;
+mod references;
 mod script_side;
 mod scripts;
 mod settings;
