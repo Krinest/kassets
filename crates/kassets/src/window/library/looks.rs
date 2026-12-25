@@ -114,9 +114,6 @@ fn left(lost: &[String]) -> Vec<String> {
 impl Library {
     /// What the view asks of the looks.
     pub(super) fn look_asked(&mut self, asked: &AboutLook, cx: &mut Context<Self>) {
-        if true {
-            return;
-        }
         match asked {
             AboutLook::Copy(seen) => self.copy_look(seen, cx),
             AboutLook::Put(onto) => self.put_look(onto, cx),
