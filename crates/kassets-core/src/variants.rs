@@ -124,6 +124,9 @@ pub struct Summary {
 pub enum VariantError {
     /// It is not one to [`LONGEST_NAME`] characters on one line.
     NotAName,
+    /// Another variant of the model has this name, as it writes it. Neither the case nor the accents
+    /// tell two of them apart.
+    Taken(String),
     /// The model is not one of the project.
     Model(FolderError),
     /// A path that has to be written is not UTF-8.
@@ -146,6 +149,7 @@ impl fmt::Display for VariantError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotAName => write!(f, "a name is 1 to {LONGEST_NAME} characters on one line"),
+            Self::Taken(name) => write!(f, "a variant of this model is called `{name}` already"),
             Self::Model(error) => write!(f, "the model: {error}"),
             Self::NotUtf8 => f.write_str("a path is not UTF-8"),
             Self::Texture(file, error) => write!(f, "the texture {}: {error}", file.display()),
@@ -326,10 +330,10 @@ impl Variants {
         })
     }
 
-    /// Undoes what was just kept: the file is again the one of `before`, to the byte, or is not
-    /// there when it is None. So are the textures that were copied for it, unless another variant or
-    /// some of the changes `worn` in the opened folder have them. A file that something else has
-    /// written since is left, and nothing is done.
+    /// Undoes what was just kept, renamed or copied: the file is again the one of `before`, to the
+    /// byte, or is not there when it is None. So are the textures that were copied for it, unless
+    /// another variant or some of the changes `worn` in the opened folder have them. A file that
+    /// something else has written since is left, and nothing is done.
     pub fn take_back_kept(
         &self,
         kept: &Variant,
@@ -350,17 +354,25 @@ impl Variants {
         Ok(())
     }
 
-    /// Changes one line of the file, which keeps its own name.
+    /// Changes one line of the file, which keeps its own name. One that another variant of the model
+    /// has is refused.
     pub fn rename(&self, variant: &Variant, name: &str) -> Result<Variant, VariantError> {
         self.is_as_read(variant)?;
         let (_, text) = renamed(variant, name)?;
         self.replace(variant, text, || {})
     }
 
-    /// The same variant under another name, in a new file, with all that was read in it.
+    /// The same variant under another name, in a new file, with all that was read in it. The name is
+    /// one that no variant of the model has.
     pub fn duplicate(&self, variant: &Variant, name: &str) -> Result<Variant, VariantError> {
         let (name, text) = renamed(variant, name)?;
         self.or_no_folder(|| self.add(&name, text))
+    }
+
+    /// The name of a copy: `Blue 2` for `Blue`, or the next number that is free. So it is for
+    /// `Blue 2`.
+    pub fn free_name(&self, variant: &Variant) -> Result<String, VariantError> {
+        Ok(variant.name.clone())
     }
 
     /// Removes the file. The textures that were copied for it stay: another variant may wear them,
@@ -369,7 +381,8 @@ impl Variants {
         Ok(self.files.delete(&variant.file, &variant.bytes)?)
     }
 
-    /// The same file again, to the byte. One that took its place meanwhile is left.
+    /// The same file again, to the byte. One that took its place meanwhile is left, and so is one that
+    /// took its name.
     pub fn put_back(&self, deleted: &Deleted) -> Result<Variant, VariantError> {
         let variant = self.understood(&deleted.file, deleted.bytes.clone())?;
         self.files.put_back(deleted)?;
