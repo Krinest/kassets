@@ -29,8 +29,6 @@ use crate::window::controls::EYE_CONTROL;
 use crate::window::pose::Act;
 use crate::window::variants::in_order;
 
-/// The letters of a name that the button shows. The whole of it is in its tooltip.
-const LETTERS: usize = 18;
 /// The width of the list, and the most of its height.
 const WIDTH: f32 = 280.0;
 const MOST: f32 = 320.0;
@@ -172,11 +170,11 @@ fn numbers(eyes: &EyeLevel) -> String {
 }
 
 /// The name of a view as the button has room for it.
-fn short(name: &str) -> String {
-    if name.chars().count() <= LETTERS {
+fn short(name: &str, letters: usize) -> String {
+    if name.chars().count() <= letters {
         return name.to_owned();
     }
-    let start: String = name.chars().take(LETTERS - 1).collect();
+    let start: String = name.chars().take(letters - 1).collect();
     format!("{}…", start.trim_end())
 }
 
@@ -310,7 +308,7 @@ impl ModelView {
             Some(view) => {
                 let name = shown(&view.name);
                 let tooltip = format!("{name}: {} (E)", numbers(&view.eyes));
-                (short(&name), tooltip)
+                (short(&name, folded.letters()), tooltip)
             }
             None => (EYE_CONTROL.name.to_owned(), EYE_CONTROL.tooltip()),
         };
@@ -646,8 +644,8 @@ mod tests {
 
     #[test]
     fn a_long_name_is_cut_between_letters() {
-        assert_eq!(short("Across the table"), "Across the table");
-        assert_eq!(short("Écrit à la fenêtre d'été"), "Écrit à la fenêtr…");
-        assert_eq!(short("From the last bed there"), "From the last bed…");
+        assert_eq!(short("Across the table", 18), "Across the table");
+        assert_eq!(short("Écrit à la fenêtre d'été", 18), "Écrit à la fenêtr…");
+        assert_eq!(short("From the last bed there", 18), "From the last bed…");
     }
 }

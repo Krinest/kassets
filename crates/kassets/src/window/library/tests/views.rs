@@ -1,6 +1,7 @@
 //! The eye level is kept in the project under a name, worn from the list of its button on any model,
 //! renamed and deleted. All is done by the keys and by the pointer, and read again on the disk.
 
+use kassets_core::project::FILE;
 use kassets_core::views::{View as Kept, Views};
 use kassets_core::watch;
 use kassets_render::EyeLevel;
@@ -236,50 +237,35 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     bench.settle();
     bench.lists_views();
     bench.click(&row(&kept));
-    // And what keeps the other way to see textures.
+    // And what keeps the other way to see textures, beside the longer of the two words.
+    fs::write(folder.join(FILE), "[render]\ntextures = \"sharp\"\n").unwrap();
+    bench.rules_change();
     bench.press("i");
-    for width in [330.0, 430.0, 500.0, 520.0, 600.0, 640.0, 760.0, 1000.0] {
+    let widths = [
+        330.0, 404.0, 405.0, 440.0, 609.0, 610.0, 789.0, 790.0, 884.0,
+    ];
+    for width in widths.into_iter().chain([885.0, 1009.0, 1010.0, 1280.0]) {
         bench.cx.simulate_resize(size(px(width), px(600.0)));
         bench.settle();
-        let bounds = |bench: &mut Bench, id: &'static str| {
-            bench.cx.update(|window, _| window.find(id).bounds())
-        };
         // The light and the middle leave their place first.
-        let last = if width < 425.0 { "sizes" } else { "centre" };
-        let [views, eyes, before, keep, pixels, compare, last] = [
-            "views",
-            "eye-level-split",
-            "before",
-            "pixels-keep",
-            "pixels",
-            "compare",
-            last,
-        ]
-        .map(|id| bounds(&mut bench, id));
-        // TO REMOVE
-        for (id, b) in [
-            "views", "eyes", "before", "keep", "pixels", "compare", "last",
-        ]
-        .iter()
-        .zip([views, eyes, before, keep, pixels, compare, last])
-        {
-            eprintln!("BAR {width} {id} {:?} {:?}", b.left(), b.right());
+        let ends: &[&'static str] = match width < 405.0 {
+            true => &[],
+            false => &["turn-light", "centre"],
+        };
+        let views = match width < 610.0 {
+            true => "view",
+            false => "view-top",
+        };
+        let line = [views, "eye-level-split", "before", "pixels-keep", "pixels"];
+        let line = line.iter().chain(&["compare", "sizes"]).chain(ends);
+        let mut end = px(0.0);
+        for id in line {
+            let bounds = bench.cx.update(|window, _| window.find(*id).bounds());
+            assert!(bounds.left() >= end, "{width}, {id}: {bounds:?}, {end:?}");
+            end = bounds.right();
         }
-        if width < 9000.0 {
-            continue;
-        }
-        assert!(views.right() <= eyes.left(), "{width}: {views:?} {eyes:?}");
-        assert!(
-            eyes.right() <= before.left() && before.right() <= keep.left(),
-            "{width}: {eyes:?} {before:?} {keep:?}"
-        );
-        assert!(
-            keep.right() <= pixels.left() && pixels.right() <= compare.left(),
-            "{width}: {keep:?} {pixels:?} {compare:?}"
-        );
-        assert!(last.right() <= px(width), "{width}: {last:?}");
+        assert!(end <= px(width - 8.0), "{width}: {end:?}");
     }
-    panic!("BAR");
 }
 
 #[gpui_kit::test]

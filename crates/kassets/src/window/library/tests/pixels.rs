@@ -19,7 +19,7 @@ impl Bench {
     }
 
     /// The watch says that `kassets.toml` was written.
-    fn rules_change(&mut self) {
+    pub(super) fn rules_change(&mut self) {
         self.changed(&Changes {
             rules: true,
             ..Changes::default()

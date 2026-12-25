@@ -112,8 +112,8 @@ The line between the list and the picture goes from the one to the other, and so
 the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
-instead of the name of a view, and `Sizes` a ruler. `Smooth` or `Sharp` stays a word until the views fold.
-In the narrowest picture the light and the middle have no button: L, 0 and the mouse are left.
+instead of the name of a view, and `Sizes` a ruler. `Smooth` or `Sharp` is the last word that becomes an
+icon. In the narrowest picture the light and the middle have no button: L, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
