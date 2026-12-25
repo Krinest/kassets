@@ -28,6 +28,10 @@ impl Gpu {
         let backends = wgpu::Backends::VULKAN;
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends,
+            // A debug build names what it makes on the card. For that, the Vulkan loader of Ubuntu 22.04
+            // (1.3.204) goes through the devices of the whole process without a lock, and dies when
+            // another thread opens or closes one.
+            flags: wgpu::InstanceFlags::from_build_config() - wgpu::InstanceFlags::DEBUG,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
         let adapters = pollster::block_on(instance.enumerate_adapters(backends));
