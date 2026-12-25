@@ -44,7 +44,7 @@ use kassets_core::state::WindowState;
 use kassets_core::trust::Trust;
 use kassets_core::{Limits, state};
 use kassets_render::thumbnails::Cache;
-use kassets_render::{Loader, Scripts, Thumbnails};
+use kassets_render::{Loader, Scripts, Thumbnails, give_large_back};
 
 use crate::output::{Code, Failure, message_line};
 use bar::Assets;
@@ -65,6 +65,8 @@ pub fn run(folder: Option<&Path>) -> Result<Code, Failure> {
             "there is no screen to open a window on. `ka --help` says what works without one",
         ));
     }
+    // Before any other thread starts.
+    give_large_back();
     // The way the first window takes the focus. GPUI takes it away as it starts.
     let activation_token = env::var("XDG_ACTIVATION_TOKEN").ok();
     let screen = GraphicalEnvironment {

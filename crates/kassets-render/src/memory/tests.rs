@@ -15,10 +15,9 @@ const USUAL: usize = 3;
 
 fn held(prepared: &Prepared) -> Memory {
     let pictures = prepared.pictures[USUAL..].iter();
-    let levels = pictures.flat_map(|pixels| &pixels.levels);
     Memory {
         shapes: prepared.shapes.iter().map(Shape::bytes).sum(),
-        textures: levels.map(|level| level.len() as u64).sum(),
+        textures: pictures.map(|picture| picture.decoded()).sum(),
     }
 }
 

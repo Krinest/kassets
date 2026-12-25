@@ -1,7 +1,6 @@
 //! A model made ready for the graphics card, without one: this part is slow and belongs to a thread
 //! that draws nothing.
 
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, OnceLock};
@@ -18,6 +17,7 @@ use kassets_core::{Finding, FindingKind, Folder, Limits, Model, tangents};
 
 use crate::PieceKey;
 use crate::decoded::{Decoded, Source};
+use crate::packed::{InFile, Packed};
 use crate::pixels::{self, Header, Kind, Pixels};
 use crate::thumbnails::Stamp;
 
@@ -43,6 +43,9 @@ const CHECKER: usize = 2;
 
 /// A model ready to be sent to a graphics card, with [`Renderer::upload`](crate::Renderer::upload).
 /// It can be sent again when the device was lost.
+///
+/// An [`Uploader`](crate::Uploader) that has sent it lets go of its pixels: they are then decoded
+/// again from what their files held, which stays, if it has to be sent once more.
 pub struct Prepared {
     /// Not the same for two of them, even of the same file.
     pub id: u64,
@@ -55,7 +58,7 @@ pub struct Prepared {
     pub(crate) pieces: Vec<Piece>,
     pub(crate) materials: Vec<Look>,
     /// Shared with the models made from the same files, and on the card too.
-    pub(crate) pictures: Vec<Arc<Pixels>>,
+    pub(crate) pictures: Vec<Arc<Packed>>,
     /// The box around the model. None when it shows nothing.
     pub bounds: Option<Bounds>,
     /// What could not be shown as the model says.
@@ -427,6 +430,19 @@ impl Prepared {
         }
     }
 
+    /// The bytes of the decoded pixels that are held here, whether a card has them or not. The usual
+    /// pictures, which all the models share, are among them: 350 KB.
+    pub fn decoded(&self) -> u64 {
+        self.pictures.iter().map(|picture| picture.decoded()).sum()
+    }
+
+    /// Lets go of the pixels, which are on a card. To free them takes time.
+    pub(crate) fn let_go(&self) {
+        for picture in &self.pictures {
+            drop(picture.let_go());
+        }
+    }
+
     /// Which parts are the same, by their indices. The first call may take seconds on a large model:
     /// away from the window. The next ones have its answer.
     pub fn same(&self) -> Arc<Same> {
@@ -462,14 +478,14 @@ fn next() -> u64 {
 }
 
 /// What a material has in place of the pictures it does not name.
-fn usual_pictures() -> Vec<Arc<Pixels>> {
-    static USUAL: LazyLock<[Arc<Pixels>; 3]> = LazyLock::new(|| {
+fn usual_pictures() -> Vec<Arc<Packed>> {
+    static USUAL: LazyLock<[Arc<Packed>; 3]> = LazyLock::new(|| {
         let usual = [
             Pixels::flat([255; 4]),
             Pixels::flat([128, 128, 255, 255]),
             Pixels::checker(),
         ];
-        usual.map(Arc::new)
+        usual.map(|pixels| Arc::new(Packed::made(pixels)))
     });
     USUAL.to_vec()
 }
@@ -741,7 +757,7 @@ fn pictures(
     limits: &Limits,
     detail: Detail,
     findings: &mut Vec<Finding>,
-) -> (Vec<Arc<Pixels>>, Known) {
+) -> (Vec<Arc<Packed>>, Known) {
     let (wanted, with_opacity) = wanted(materials);
 
     // One after the other, so that the same pictures are refused each time when the memory allowed
@@ -756,7 +772,7 @@ fn pictures(
         .collect();
 
     let next = AtomicUsize::new(0);
-    let done: Vec<OnceLock<Result<Vec<Arc<Pixels>>, String>>> =
+    let done: Vec<OnceLock<Result<Vec<Arc<Packed>>, String>>> =
         files.iter().map(|_| OnceLock::new()).collect();
     let work = || {
         loop {
@@ -800,7 +816,7 @@ fn pictures(
     let known = Known {
         pictures: known,
         with_opacity,
-        lightness: pictures.iter().map(|it| it.lightness()).collect(),
+        lightness: pictures.iter().map(|it| it.lightness).collect(),
     };
     (pictures, known)
 }
@@ -823,19 +839,19 @@ enum Refused {
 }
 
 /// The file of a picture, whose size is known and accepted.
-struct File<'a> {
-    bytes: Cow<'a, [u8]>,
+struct File {
+    bytes: Arc<Vec<u8>>,
     header: Header,
     /// None when it is in the model.
     source: Option<Source>,
     /// What was made from it for another model. Its bytes are not read then.
-    made: Option<Vec<Arc<Pixels>>>,
+    made: Option<Vec<Arc<Packed>>>,
 }
 
-impl<'a> File<'a> {
+impl File {
     fn open(
         (folder, decoded): (&Folder, &Decoded),
-        texture: &'a Texture,
+        texture: &Texture,
         kinds: &[Kind],
         largest: u64,
         left: &mut u64,
@@ -852,12 +868,12 @@ impl<'a> File<'a> {
         };
         let (bytes, tga, source) = match &texture.source {
             TextureSource::Missing(_) => return Err(Refused::Missing),
-            TextureSource::Embedded(bytes) => (Cow::from(bytes), is_tga(&texture.name), None),
+            TextureSource::Embedded(bytes) => (bytes.clone(), is_tga(&texture.name), None),
             TextureSource::File(path) => {
                 if let Some(again) = decoded.find(folder, path, kinds, largest) {
                     takes(&again.header, again.size)?;
                     return Ok(Self {
-                        bytes: Cow::default(),
+                        bytes: Arc::default(),
                         header: again.header,
                         source: None,
                         made: Some(again.made),
@@ -873,13 +889,13 @@ impl<'a> File<'a> {
                     file,
                 };
                 let tga = is_tga(&path.to_string_lossy());
-                (Cow::from(bytes), tga, Some(source))
+                (bytes, tga, Some(source))
             }
         };
         let header = pixels::header(&bytes, tga).map_err(Refused::Because)?;
         takes(&header, bytes.len() as u64)?;
         Ok(Self {
-            bytes,
+            bytes: Arc::new(bytes),
             header,
             source,
             made: None,
@@ -891,15 +907,20 @@ impl<'a> File<'a> {
         kinds: &[Kind],
         longest: u32,
         decoded: &Decoded,
-    ) -> Result<Vec<Arc<Pixels>>, String> {
+    ) -> Result<Vec<Arc<Packed>>, String> {
         if let Some(made) = &self.made {
             return Ok(made.clone());
         }
         let rgba = pixels::decode(&self.bytes, &self.header)?;
-        let (width, height) = (self.header.width, self.header.height);
-        let make =
-            |&kind: &Kind| Pixels::new(width, height, rgba.clone(), kind).no_longer_than(longest);
-        let made: Vec<_> = kinds.iter().map(make).map(Arc::new).collect();
+        let make = |&kind: &Kind| {
+            let file = InFile {
+                bytes: self.bytes.clone(),
+                header: self.header,
+                longest,
+            };
+            Arc::new(Packed::of(file, rgba.clone(), kind))
+        };
+        let made: Vec<_> = kinds.iter().map(make).collect();
         if let Some(source) = &self.source {
             decoded.keep(source.clone(), self.header, &made);
         }

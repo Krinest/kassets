@@ -45,7 +45,8 @@ How rule 6 is kept: the `Loader` of `kassets-render` reads and prepares with a f
 threads. What is no longer wanted is given up as soon as it can be, and when all the threads are
 held only the last model asked for waits. The last models seen are kept within a limit in bytes, by
 their real path, date and size, by those of the files they use, by what the project says of their
-size, and by the opened folder. Whoever draws never frees a model: that takes time too.
+size, and by the opened folder. Whoever draws never frees a model: that takes time too. The pixels of
+their textures are let go once the card has them: see [`window.md`](window.md#the-memory).
 
 The card is shared with the window, which waits behind whatever is asked of it. So an `Uploader` of
 `kassets-render` sends a model from another thread, 8 MB at a time, waits for the card between two

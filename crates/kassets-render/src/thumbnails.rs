@@ -18,6 +18,7 @@ use std::{io, mem};
 
 use kassets_core::{Folder, Limits, Sources};
 
+use crate::freed;
 use crate::loader::{panicked, spawn};
 use crate::{Picture, Scripts};
 
@@ -656,6 +657,8 @@ impl Shared {
             rests = matches!(work, Work::Rest);
             let Work::Make(job) = work else {
                 maker.rest();
+                // One after the other, the models left holes everywhere in what the process has.
+                freed::give_back();
                 continue;
             };
             if job.shown {
@@ -681,12 +684,14 @@ impl Shared {
             let make = || maker.make(folder, path, &go_on);
             let made = catch_unwind(AssertUnwindSafe(make))
                 .unwrap_or_else(|cause| Made::Failed(panicked(path, &*cause).what));
-            let mut keeps = None;
+            let (mut keeps, mut is_on_disk) = (None, false);
             let (thumbnail, version) = match made {
                 Made::Right(thumbnail, sources) => {
                     let version = Version::new(folder, path, model, sources, began);
                     let cache = self.cache.as_ref();
                     keeps = cache.map(|cache| cache.keep(folder, path, &version, &thumbnail));
+                    // One that may be of a file that changed meanwhile is not taken from there.
+                    is_on_disk = keeps == Some(true) && version.is_current(folder, path);
                     (thumbnail, Some(Arc::new(version)))
                 }
                 Made::Failed(what) => (Thumbnail::unshown(Reason::Unreadable, &what), None),
@@ -714,7 +719,13 @@ impl Shared {
             known.version = version;
             known.lost = 0;
             let shapes = state.shapes;
-            let old = state.show(&job.path, Some(thumbnail));
+            // Out of sight, a picture stays on the disk, where it is found once it is looked at.
+            let is_unseen = !state.sight.set.contains(&job.path) && thumbnail.memory() > 0;
+            let (thumbnail, _unseen) = match is_on_disk && is_unseen {
+                true => (None, Some(thumbnail)),
+                false => (Some(thumbnail), None),
+            };
+            let old = state.show(&job.path, thumbnail);
             let more = state.settle(&job.path, self.memory);
             let is_seen = state.sight.set.contains(&job.path) || state.shapes != shapes;
             drop(state);

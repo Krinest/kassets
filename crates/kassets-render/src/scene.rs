@@ -15,6 +15,7 @@ use crate::layers::Layered;
 use crate::lighting::{self, Lighting};
 use crate::near::{self, Slot};
 use crate::offscreen::extent;
+use crate::packed::{Packed, at_once, pixels_of};
 use crate::pipelines::Layouts;
 use crate::pixels::{Kind, Pixels};
 use crate::prepared::{
@@ -75,19 +76,19 @@ pub(crate) struct OnCard {
 /// them again. Nothing is held here.
 #[derive(Default)]
 pub(crate) struct Sent {
-    all: Vec<(Weak<Pixels>, Weak<OnCard>)>,
+    all: Vec<(Weak<Packed>, Weak<OnCard>)>,
     /// How many were sent since the start.
     #[cfg(test)]
     pub count: usize,
 }
 
 impl Sent {
-    fn find(&self, pixels: &Arc<Pixels>) -> Option<Arc<OnCard>> {
-        let is_it = |(from, _): &&(Weak<Pixels>, _)| Weak::as_ptr(from) == Arc::as_ptr(pixels);
+    fn find(&self, picture: &Arc<Packed>) -> Option<Arc<OnCard>> {
+        let is_it = |(from, _): &&(Weak<Packed>, _)| Weak::as_ptr(from) == Arc::as_ptr(picture);
         self.all.iter().find(is_it)?.1.upgrade()
     }
 
-    fn keep(&mut self, new: Vec<(Weak<Pixels>, Weak<OnCard>)>) {
+    fn keep(&mut self, new: Vec<(Weak<Packed>, Weak<OnCard>)>) {
         #[cfg(test)]
         {
             self.count += new.len();
@@ -223,31 +224,35 @@ impl Scene {
             .collect();
         let places: &[u8] = bytemuck::cast_slice(&places);
         let mut steps = Steps::new(device, queue, still_wanted)?;
-        let mut pictures = Vec::with_capacity(prepared.pictures.len());
-        let mut new = Vec::new();
-        for pixels in &prepared.pictures {
-            let first = pixels.first_level(limits.max_texture_dimension_2d);
+        let longest = limits.max_texture_dimension_2d;
+        let mut there = Vec::with_capacity(prepared.pictures.len());
+        for picture in &prepared.pictures {
+            let (first, (width, height)) = picture.first_level(longest);
             if first > 0 {
-                let (width, height) = pixels.size(first);
                 findings.push(reduced(format!(
                     "a picture of {} x {} is too large for this graphics card: it is shown at \
                      {width} x {height}",
-                    pixels.width, pixels.height
+                    picture.width, picture.height
                 )));
             }
-            let known = common.sent().find(pixels);
-            let picture = match known {
-                Some(known) => known,
-                None => {
-                    let (view, memory) = send(device, &mut steps, pixels, first)?;
-                    let sent = Arc::new(OnCard { view, memory });
-                    new.push((Arc::downgrade(pixels), Arc::downgrade(&sent)));
-                    sent
-                }
-            };
-            memory += picture.memory;
-            pictures.push(picture);
+            there.push(common.sent().find(picture));
         }
+        let missing: Vec<usize> = (0..there.len()).filter(|at| there[*at].is_none()).collect();
+        let mut new = Vec::new();
+        // A few at a time: they may have to be decoded again, and are only held until they are sent.
+        for some in missing.chunks(at_once()) {
+            let packed: Vec<&Packed> = some.iter().map(|at| &*prepared.pictures[*at]).collect();
+            for (at, pixels) in some.iter().zip(pixels_of(&packed, still_wanted)?) {
+                let first = pixels.first_level(longest);
+                let (view, memory) = send(device, &mut steps, &pixels, first)?;
+                let sent = Arc::new(OnCard { view, memory });
+                let from = Arc::downgrade(&prepared.pictures[*at]);
+                new.push((from, Arc::downgrade(&sent)));
+                there[*at] = Some(sent);
+            }
+        }
+        let pictures: Vec<Arc<OnCard>> = there.into_iter().flatten().collect();
+        memory += pictures.iter().map(|picture| picture.memory).sum::<u64>();
         let materials = with_memory(device, || {
             let looks = prepared.materials.iter();
             looks

@@ -94,6 +94,8 @@ pub struct Uploader(pub(crate) Arc<Common>);
 impl Uploader {
     /// Sends a model and lights it, in small steps: whoever draws with the same device never waits
     /// for more than one of them. It is given up, and gives nothing, once it is not wanted any more.
+    ///
+    /// The pixels of its textures are then only on the card: see [`Prepared`].
     pub fn upload(
         &self,
         prepared: &Prepared,
@@ -136,7 +138,10 @@ impl Uploader {
             true => scene.light_coarsely(common, light, &mut go_on),
             false => scene.light(common, light, &mut go_on),
         };
-        is_lit.then_some(Ok(scene))
+        is_lit.then(|| {
+            prepared.let_go();
+            Ok(scene)
+        })
     }
 
     /// The same for what is beside a model, to give to [`Renderer::put_beside`].

@@ -10,8 +10,7 @@ use kassets_core::{Finding, FindingKind, Model};
 use tempfile::TempDir;
 
 use super::*;
-use crate::pixels::Pixels;
-use crate::{COLOR_FORMAT, Driver, Gpu, Light, Renderer};
+use crate::{COLOR_FORMAT, Camera, Driver, Gpu, Light, Renderer, Request, View};
 
 const TOO_LONG: Duration = Duration::from_secs(60);
 const LARGE: u64 = 1 << 40;
@@ -202,10 +201,10 @@ fn name(path: &Path) -> String {
 /// A model that shows nothing and says its name.
 fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
     let mut prepared = Prepared::new(folder, &Model::default(), &Limits::default());
-    prepared.pictures = vec![Arc::new(Pixels {
+    prepared.pictures = vec![Arc::new(Packed::made(Pixels {
         levels: vec![vec![0; bytes]],
         ..Pixels::flat([0; 4])
-    })];
+    }))];
     let finding = Finding::new(FindingKind::NothingShown, name, "");
     let facts = Facts {
         size_m: None,
@@ -553,9 +552,8 @@ fn a_real_model_is_read_and_measured() {
     assert!(chair.facts.triangles > 0);
     let prepared = &chair.prepared;
     let vertices: usize = prepared.shapes.iter().map(|s| s.vertices.len()).sum();
-    let levels = prepared.pictures.iter().flat_map(|p| &p.levels);
-    let pixels: usize = levels.map(Vec::len).sum();
-    let least = (vertices * size_of::<[f32; crate::prepared::VERTEX_FLOATS]>() + pixels) as u64;
+    let vertices = vertices * size_of::<[f32; crate::prepared::VERTEX_FLOATS]>();
+    let least = vertices as u64 + prepared.decoded();
     // The triangles, and the room that lists keep to grow.
     let memory = prepared.memory();
     assert!(least < memory && memory < 3 * least, "{memory} for {least}");
@@ -679,4 +677,56 @@ fn the_textures_of_a_model_are_not_kept_twice() {
     let kept = decoded - let_go;
     assert_eq!(kept, 0, "bytes of pixels are held here and on the card");
     assert!(scene.memory > decoded);
+    assert_eq!(stool.prepared.decoded(), usual());
+}
+
+/// The bytes of the pictures that every model has.
+fn usual() -> u64 {
+    let home = tempfile::tempdir().unwrap();
+    let folder = Folder::open(home.path()).unwrap();
+    Prepared::new(&folder, &Model::default(), &Limits::default()).decoded()
+}
+
+#[test]
+fn a_model_comes_back_on_another_device_without_its_files() {
+    let home = tempfile::tempdir().unwrap();
+    let stool = stool(home.path(), 256);
+    let bounds = stool.prepared.bounds.unwrap();
+    let request = Request::new(Camera::named(View::Front, &bounds, 1.0), 64, 64);
+    let draw = || {
+        let gpu = Gpu::open(Driver::Software).expect("the tests need lavapipe");
+        let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).unwrap();
+        let uploader = renderer.uploader();
+        let scene = uploader.upload(&stool.prepared, request.light, &|| true);
+        let scene = scene.expect("it is wanted").unwrap();
+        assert_eq!(stool.prepared.decoded(), usual());
+        renderer.picture(&scene, &request).unwrap()
+    };
+    assert!(stool.prepared.decoded() > usual());
+    let before = draw();
+    drop(home);
+    assert!(draw() == before, "the picture is not the same");
+}
+
+#[test]
+fn only_the_last_model_given_holds_its_pixels() {
+    let demo = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
+    let folder = Folder::open(&demo).unwrap();
+    let (wake, woken) = mpsc::channel();
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let loader = Loader::new(Limits::default(), LARGE, wake).unwrap();
+    let read = |name: &str| {
+        loader.ask(&folder, &demo.join(name), &With::default());
+        woken.recv_timeout(TOO_LONG).unwrap();
+        loader.take().unwrap().unwrap_or_else(|e| panic!("{e}"))
+    };
+    let first = read("chair.glb");
+    assert!(first.prepared.decoded() > usual());
+    // The first one has not been on a card, and will be decoded again if it is asked for.
+    let second = read("chair_simple.glb");
+    assert_eq!(first.prepared.decoded(), usual());
+    assert!(second.prepared.decoded() > usual());
+    assert_eq!(read("chair.glb").prepared.id, first.prepared.id);
 }

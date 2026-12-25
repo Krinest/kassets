@@ -1111,3 +1111,25 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.
+
+## The memory
+
+What the window holds in the memory of the machine, beside what is on the card:
+
+| What | Until when |
+|---|---|
+| The decoded pixels of a model: four bytes each, and a third more for the smaller levels | The card has them, or another model is given before they were sent |
+| The files of its textures as they were read, and its shapes | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
+| The pixels of a texture that is tried, or of the layers | They are sent. Two are read at once at most |
+| The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
+
+**A model is sent again** to a new device when the one before is lost, and when it had left the card for
+others. Its textures are then decoded again, eight at once at most, from what is held of their files and
+not from the disk: they are the ones that were seen, whatever became of the files. So are they for the
+small picture of a model with its changes, in a list or in a question. Going back to one of the models
+that the card still has decodes nothing, and neither does a trial, a tint, the filter of the pixels or
+a comparison: the card alone reads the textures of the model. An export reads the files.
+
+**What is freed goes back to the system**, which glibc does not do by itself: a block of 128 KB or more
+at once, and what is left between the others two seconds after the last model that was freed, and ten
+seconds after the last picture of a list was made.
