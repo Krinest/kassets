@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui_design_system::{Button, Type, palette, presence_of};
 use gpui_kit::base::input::{Redo, Undo};
@@ -24,6 +24,10 @@ use super::{NOT_FOUND, name_of};
 
 /// The model follows what is typed this long after the last key.
 const REST: Duration = Duration::from_millis(250);
+
+/// A hand that types without a rest is not waited for longer than this: what it typed is taken as it
+/// is, for a process that is killed to lose no more.
+const LONGEST: Duration = Duration::from_millis(500);
 
 /// What a dot says of a script.
 pub const NOT_SAVED: &str = "Not saved";
@@ -89,6 +93,8 @@ pub struct Typing {
     changed: BTreeSet<PathBuf>,
     /// Those that are being typed in, until the hand rests.
     resting: HashMap<PathBuf, Task<()>>,
+    /// The first key of each that is in no draft yet.
+    since: HashMap<PathBuf, Instant>,
     /// The scripts of the project do not run: they are not typed in either.
     pub is_locked: bool,
     /// Somebody tried to.
@@ -211,6 +217,13 @@ impl ModelView {
 
     /// A key changed a text: the model waits for the hand to rest.
     pub(super) fn typed_in(&mut self, script: PathBuf, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let since = self.scripting.typing.since.get(&script);
+        if since.is_some_and(|since| now.saturating_duration_since(*since) >= LONGEST) {
+            self.take_draft(&script, cx);
+        }
+        let since = &mut self.scripting.typing.since;
+        since.entry(script.clone()).or_insert(now);
         let rested = script.clone();
         let rest = cx.spawn(async move |view, cx| {
             cx.background_executor().timer(REST).await;
@@ -240,6 +253,7 @@ impl ModelView {
     pub(super) fn take_draft(&mut self, script: &Path, cx: &mut Context<Self>) {
         let scripting = &mut self.scripting;
         scripting.typing.resting.remove(script);
+        scripting.typing.since.remove(script);
         let Some(sheet) = scripting.sheets.get(script) else {
             return;
         };
@@ -402,6 +416,7 @@ impl ModelView {
     pub fn throw_draft(&mut self, script: &Path, window: &mut Window, cx: &mut Context<Self>) {
         let scripting = &mut self.scripting;
         scripting.typing.resting.remove(script);
+        scripting.typing.since.remove(script);
         if scripting.typing.has(script) {
             scripting.typing.put(script, None);
         }

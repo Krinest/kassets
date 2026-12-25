@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gpui_design_system::motion::PANEL;
-use gpui_kit::{Context, SharedString, Task};
+use gpui_kit::{AppContext, Context, SharedString, Task};
 use kassets_core::exports::{Exports, Filed, Numbers};
 use kassets_core::scripts::{Reader, is_script};
 use kassets_core::watch::{Changes, Unwatched};
@@ -36,6 +36,9 @@ const A_MOMENT: Duration = Duration::from_millis(600);
 
 /// The least time between two comparisons with the disk that the window asks by coming back.
 const BETWEEN: Duration = Duration::from_secs(5);
+
+/// While the opened folder is not there, it is looked for this often.
+const LOOKED_FOR: Duration = Duration::from_secs(2);
 
 /// What is known of the folder that is not in the list yet. Dropped with the folder.
 #[derive(Default)]
@@ -58,6 +61,8 @@ pub struct Following {
     comparing: Option<Task<()>>,
     /// The opened folder itself is not there.
     is_gone: bool,
+    /// Until it is there again.
+    returning: Option<Task<()>>,
     unwatched: Option<Unwatched>,
 }
 
@@ -121,6 +126,10 @@ impl Told {
 }
 
 impl Following {
+    pub(super) fn is_gone(&self) -> bool {
+        self.is_gone
+    }
+
     /// The whole list is compared with the disk next. The folder was just [listed
     /// again](Library::list_again).
     pub(super) fn look_at_all(&mut self) {
@@ -158,6 +167,13 @@ fn of_exports(
     }
     let exports = Exports::of(folder).ok();
     exports.as_ref().and_then(look).unwrap_or_default()
+}
+
+/// Whether a folder that had models is away. The place where a disk is mounted is there without it, and
+/// holds nothing.
+fn holds_nothing(root: &Path) -> bool {
+    let is_bare = || fs::read_dir(root).is_ok_and(|mut entries| entries.next().is_none());
+    !root.is_dir() || is_bare()
 }
 
 /// What the disk says.
@@ -206,7 +222,8 @@ impl Found {
         // Some of what changed was not said.
         *told = Told::default();
         // A disk that is away does not empty the list.
-        if !folder.root().is_dir() {
+        let had_none = known.is_empty() && folder.root().is_dir();
+        if !had_none && holds_nothing(folder.root()) {
             return Self {
                 came: Vec::new(),
                 gone: Vec::new(),
@@ -240,11 +257,6 @@ impl Library {
     /// What the watch says of the models and of their pictures.
     pub(super) fn follow_changes(&mut self, changes: &Changes, cx: &mut Context<Self>) {
         self.following.unwatched = self.following.unwatched.or(changes.unwatched);
-        if changes.gone {
-            // Its models did not leave it one by one: they stay in the list.
-            self.following.is_gone = true;
-            return cx.notify();
-        }
         if let Some(pictures) = &self.pictures
             && !changes.changed.is_empty()
         {
@@ -278,6 +290,32 @@ impl Library {
         self.catch_up(cx);
     }
 
+    /// The opened folder is not there: a disk may be away. Nothing of it was deleted, and what is on the
+    /// screen stays. It is read again once it is back.
+    pub(super) fn is_away(&mut self, cx: &mut Context<Self>) {
+        self.following.is_gone = true;
+        self.again.is_blind = true;
+        cx.notify();
+        let Some(root) = self.folder().map(|folder| folder.root().to_owned()) else {
+            return;
+        };
+        self.following.returning = Some(cx.spawn(async move |library, cx| {
+            loop {
+                cx.background_executor().timer(LOOKED_FOR).await;
+                let root = root.clone();
+                let is_away = cx.background_spawn(async move { holds_nothing(&root) });
+                if !is_away.await {
+                    break;
+                }
+            }
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| {
+                library.following.returning = None;
+                library.look_at_whole(cx);
+            });
+        }));
+    }
+
     /// Compares the whole list with the disk as the window comes back, for a folder that does not
     /// tell its changes.
     pub(super) fn compare_soon(&mut self, cx: &mut Context<Self>) {
@@ -299,6 +337,10 @@ impl Library {
             return;
         }
         self.following.compared = Some(now);
+        self.look_at_whole(cx);
+    }
+
+    fn look_at_whole(&mut self, cx: &mut Context<Self>) {
         self.list_again(cx);
         self.renew_pictures();
         self.following.look_at_all();
@@ -376,11 +418,7 @@ impl Library {
     fn caught_up(&mut self, found: Found, cx: &mut Context<Self>) {
         self.following.working = None;
         match found.whole {
-            Some(None) => {
-                self.following.is_gone = true;
-                // It is looked for when the window comes back.
-                self.again.is_blind = true;
-            }
+            Some(None) => self.is_away(cx),
             Some(Some((unread, is_cut))) => {
                 self.unread = unread;
                 self.is_cut = is_cut;

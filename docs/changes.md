@@ -98,6 +98,10 @@ says.
   corner is darker.
 - Under a texture, the picture is the one of that texture, and so is its average.
 
+A tint also takes the place of the [colours of the corners](design.md#the-description-of-a-model). So does the
+colour of a texture. Their opacity stays, as that of the material does. A layer covers them as it covers the
+rest.
+
 Glass takes the colour of its tint, and stays glass whatever its metal is set to. The opacity, the holes
 and what a material emits are not changed by these settings.
 
@@ -297,8 +301,9 @@ one](window.md#a-part-that-is-gone) only when no other is there for as good a re
   changed is one line of a Git diff. What is wrong there is said, and stays.
 - A value that is wrong in a change is said and left out, alone. So is what a second change says again of the same
   place.
-- `version` is raised when something known changes its meaning, and only then. A text of a later
-  version is not read, so that it is not written over. Without a version, it is the first one.
+- `version` is raised when something known changes its meaning, [and only then](design.md#older-and-later-versions).
+  A text of a later version is not read, so that it is not written over: it is said, with its file and
+  `ka update`. Without a version, it is the first one.
 - More than 8 MiB is refused, when it is read and when it is written.
 
 ## Where a trial is kept

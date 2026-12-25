@@ -15,7 +15,8 @@ use crate::layers::Layered;
 use crate::lighting::{self, Lighting};
 use crate::near::{self, Slot};
 use crate::offscreen::extent;
-use crate::pipelines::Layouts;
+use crate::packed::{Packed, at_once, pixels_of};
+use crate::pipelines::{COLOURS_FORMAT, Layouts};
 use crate::pixels::{Kind, Pixels};
 use crate::prepared::{
     FIRST_FACE, LENGTH, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES, told,
@@ -75,19 +76,19 @@ pub(crate) struct OnCard {
 /// them again. Nothing is held here.
 #[derive(Default)]
 pub(crate) struct Sent {
-    all: Vec<(Weak<Pixels>, Weak<OnCard>)>,
+    all: Vec<(Weak<Packed>, Weak<OnCard>)>,
     /// How many were sent since the start.
     #[cfg(test)]
     pub count: usize,
 }
 
 impl Sent {
-    fn find(&self, pixels: &Arc<Pixels>) -> Option<Arc<OnCard>> {
-        let is_it = |(from, _): &&(Weak<Pixels>, _)| Weak::as_ptr(from) == Arc::as_ptr(pixels);
+    fn find(&self, picture: &Arc<Packed>) -> Option<Arc<OnCard>> {
+        let is_it = |(from, _): &&(Weak<Packed>, _)| Weak::as_ptr(from) == Arc::as_ptr(picture);
         self.all.iter().find(is_it)?.1.upgrade()
     }
 
-    fn keep(&mut self, new: Vec<(Weak<Pixels>, Weak<OnCard>)>) {
+    fn keep(&mut self, new: Vec<(Weak<Packed>, Weak<OnCard>)>) {
         #[cfg(test)]
         {
             self.count += new.len();
@@ -223,31 +224,35 @@ impl Scene {
             .collect();
         let places: &[u8] = bytemuck::cast_slice(&places);
         let mut steps = Steps::new(device, queue, still_wanted)?;
-        let mut pictures = Vec::with_capacity(prepared.pictures.len());
-        let mut new = Vec::new();
-        for pixels in &prepared.pictures {
-            let first = pixels.first_level(limits.max_texture_dimension_2d);
+        let longest = limits.max_texture_dimension_2d;
+        let mut there = Vec::with_capacity(prepared.pictures.len());
+        for picture in &prepared.pictures {
+            let (first, (width, height)) = picture.first_level(longest);
             if first > 0 {
-                let (width, height) = pixels.size(first);
                 findings.push(reduced(format!(
                     "a picture of {} x {} is too large for this graphics card: it is shown at \
                      {width} x {height}",
-                    pixels.width, pixels.height
+                    picture.width, picture.height
                 )));
             }
-            let known = common.sent().find(pixels);
-            let picture = match known {
-                Some(known) => known,
-                None => {
-                    let (view, memory) = send(device, &mut steps, pixels, first)?;
-                    let sent = Arc::new(OnCard { view, memory });
-                    new.push((Arc::downgrade(pixels), Arc::downgrade(&sent)));
-                    sent
-                }
-            };
-            memory += picture.memory;
-            pictures.push(picture);
+            there.push(common.sent().find(picture));
         }
+        let missing: Vec<usize> = (0..there.len()).filter(|at| there[*at].is_none()).collect();
+        let mut new = Vec::new();
+        // A few at a time: they may have to be decoded again, and are only held until they are sent.
+        for some in missing.chunks(at_once()) {
+            let packed: Vec<&Packed> = some.iter().map(|at| &*prepared.pictures[*at]).collect();
+            for (at, pixels) in some.iter().zip(pixels_of(&packed, still_wanted)?) {
+                let first = pixels.first_level(longest);
+                let (view, memory) = send(device, &mut steps, &pixels, first)?;
+                let sent = Arc::new(OnCard { view, memory });
+                let from = Arc::downgrade(&prepared.pictures[*at]);
+                new.push((from, Arc::downgrade(&sent)));
+                there[*at] = Some(sent);
+            }
+        }
+        let pictures: Vec<Arc<OnCard>> = there.into_iter().flatten().collect();
+        memory += pictures.iter().map(|picture| picture.memory).sum::<u64>();
         let materials = with_memory(device, || {
             let looks = prepared.materials.iter();
             looks
@@ -289,6 +294,33 @@ impl Scene {
                 count: shape.triangles.len() as u32 * 3,
             }));
         }
+        let colours = match colours(prepared, limits.max_texture_dimension_2d) {
+            Ok(None) => None,
+            Ok(Some((width, words))) => {
+                let size = (width, words.len() as u32 / width);
+                let texture = with_memory(device, || {
+                    device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some("colours of the corners"),
+                        size: extent(size.0, size.1),
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: COLOURS_FORMAT,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                        view_formats: &[],
+                        texture_binding_view_dimension: None,
+                    })
+                })?;
+                let bytes: &[u8] = bytemuck::cast_slice(&words);
+                steps.level(&texture, (0, 0), size, bytes)?;
+                memory += bytes.len() as u64;
+                Some(texture.create_view(&Default::default()))
+            }
+            Err(what) => {
+                findings.push(reduced(what));
+                None
+            }
+        };
         memory += places.len() as u64 + changes_size;
         let vertex = wgpu::BufferUsages::VERTEX;
         let places = filled(device, &mut steps, "places", places, vertex)?;
@@ -298,7 +330,10 @@ impl Scene {
         steps.go()?;
         // Not before: another scene would be drawn without them.
         common.sent().keep(new);
-        let lighting = with_memory(device, || Lighting::new(common, map_side, few, &buffer))?;
+        let colours = colours.as_ref().unwrap_or(&common.no_colours);
+        let lighting = with_memory(device, || {
+            Lighting::new(common, map_side, few, &buffer, colours)
+        })?;
         let pieces = (0..).zip(&prepared.pieces).map(|(index, piece)| Piece {
             index,
             key: piece.key,
@@ -391,6 +426,40 @@ impl Scene {
         // After all that was asked with it.
         wait(&self.device, self.queue.submit([]));
     }
+}
+
+/// The colours of the corners of a model, as `lacking` in `material.wgsl` reads them, and the width of
+/// the picture that holds them, which is no wider nor higher than `side`: where those of each piece start, or 0
+/// when it has none, then two words for each vertex. None when no piece has any.
+fn colours(prepared: &Prepared, side: u32) -> Result<Option<(u32, Vec<u32>)>, String> {
+    let shapes = prepared.shapes.iter();
+    let count: usize = shapes.map(|shape| shape.colours.len()).sum();
+    if count == 0 {
+        return Ok(None);
+    }
+    let all = prepared.pieces.len() + count * 2;
+    let width = all.min(side as usize);
+    let height = all.div_ceil(width);
+    if height > side as usize {
+        return Err(format!(
+            "the colours of {count} corners are too many for this graphics card: they are not shown"
+        ));
+    }
+    let mut words = vec![0; prepared.pieces.len()];
+    words.reserve_exact(width * height - words.len());
+    let mut starts = Vec::with_capacity(prepared.shapes.len());
+    for shape in prepared.shapes.iter() {
+        let is_there = !shape.colours.is_empty();
+        starts.push(if is_there { words.len() as u32 } else { 0 });
+        let two = |low: u16, high: u16| u32::from(low) | (u32::from(high) << 16);
+        let colours = shape.colours.iter();
+        words.extend(colours.flat_map(|&[r, g, b, a]| [two(r, g), two(b, a)]));
+    }
+    for (word, piece) in words.iter_mut().zip(&prepared.pieces) {
+        *word = starts[piece.shape];
+    }
+    words.resize(width * height, 0);
+    Ok(Some((width as u32, words)))
 }
 
 /// A buffer with those bytes in it.

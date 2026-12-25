@@ -12,6 +12,8 @@ pub const MAP_FORMAT: TextureFormat = TextureFormat::Depth16Unorm;
 pub const GROUND_FORMAT: TextureFormat = TextureFormat::R16Float;
 /// The number of a piece, from 1.
 pub const NUMBER_FORMAT: TextureFormat = TextureFormat::R32Uint;
+/// What the colours of the corners are in, two pixels for each: see `scene.rs`.
+pub const COLOURS_FORMAT: TextureFormat = TextureFormat::R32Uint;
 pub const MARK_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 pub const STUDIO_FORMAT: TextureFormat = TextureFormat::Rg16Float;
 
@@ -156,6 +158,12 @@ impl Layouts {
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled: true,
         };
+        // The only one that is read for each vertex: see `lacking` in `material.wgsl`.
+        let words = BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Uint,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
         let compare = BindingType::Sampler(wgpu::SamplerBindingType::Comparison);
         let layout = |label, entries: &[BindingType]| {
             let entries: Vec<_> = (0_u32..)
@@ -164,6 +172,10 @@ impl Layouts {
                     binding,
                     visibility: match ty {
                         BindingType::Buffer { .. } => both,
+                        BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Uint,
+                            ..
+                        } => ShaderStages::VERTEX,
                         _ => ShaderStages::FRAGMENT,
                     },
                     ty,
@@ -184,9 +196,9 @@ impl Layouts {
         Self {
             lights: layout(
                 "lights",
-                &[values(false), maps, compare, cube, smooth, numbers],
+                &[values(false), maps, compare, cube, smooth, numbers, words],
             ),
-            toward: layout("toward", &[values(true)]),
+            toward: layout("toward", &[values(true), words]),
             material: layout("material", &material),
             frame: layout("frame", &[values(false), flat, flat]),
             layers: layout("layers", &layers),

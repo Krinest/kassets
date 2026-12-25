@@ -59,7 +59,7 @@ pub struct Kept {
     /// There is more to write since.
     is_due: bool,
     /// It was said that the disk refuses: once is enough.
-    is_refused: bool,
+    pub is_refused: bool,
     /// The models beside which a script is typed and not saved.
     pub unsaved: HashSet<PathBuf>,
     /// The models whose picture of reference is not kept as it is.
@@ -472,17 +472,21 @@ impl Library {
             Some((name, written)) => {
                 if let Err(error) = &written.result {
                     self.say_refused(&name, &written.place.model, error, cx);
+                    if matches!(error, TrialError::Io(_) | TrialError::NotSetAside(..)) {
+                        self.try_later(cx);
+                    }
                 }
             }
             None if is_done && self.kept.is_refused => {
                 self.kept.is_refused = false;
                 toast::withdraw(NOT_WRITTEN, cx);
+                self.is_taken();
             }
             None => {}
         }
     }
 
-    /// Once: what waits is tried again at the next change, and nothing more is said of it.
+    /// Once: what waits is [tried again](Self::try_later), and nothing more is said of it.
     fn say_refused(
         &mut self,
         name: &str,
@@ -496,7 +500,7 @@ impl Library {
         written::say(model, error);
         let failure = Toast::failure(format!("What is tried on {name} is not written"));
         let why = sentence(&error.to_string());
-        let detail = format!("{why} It goes on in this window. The next change tries again.");
+        let detail = format!("{why} It goes on in this window, and is tried again by itself.");
         toast(failure.detail(detail).keyed(NOT_WRITTEN), cx);
     }
 

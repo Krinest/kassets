@@ -24,6 +24,7 @@ use crate::exports::EXPORTS;
 use crate::folder::FolderError;
 use crate::limits::{Allowed, Kind, ProjectLimits};
 use crate::looks::LOOKS;
+use crate::own_file::refusal;
 use crate::pixels::Filter;
 use crate::references::REFERENCES;
 use crate::sizes::{self, SaidSize, Sizes};
@@ -57,7 +58,9 @@ impl fmt::Display for ProjectError {
         match self {
             Self::Unreadable(error) => error.fmt(f),
             Self::NotUnderstood(what) => write!(f, "not understood, so left as it is: {what}"),
-            Self::Unwritable(error) => write!(f, "the file cannot be written: {error}"),
+            Self::Unwritable(error) => {
+                write!(f, "the file cannot be written: {}", refusal(error))
+            }
             Self::Busy => f.write_str("the file is being written by something else"),
         }
     }

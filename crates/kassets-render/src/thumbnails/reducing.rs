@@ -23,6 +23,7 @@ impl Maker for Reducing {
         let unreadable = |what: &str| {
             Made::Right(
                 Thumbnail::unshown(Reason::Unreadable, what),
+                None,
                 Sources::default(),
             )
         };
@@ -69,7 +70,11 @@ impl Maker for Reducing {
             height: size.1,
             rgba,
         };
-        Made::Right(Thumbnail::Picture(Arc::new(picture)), Sources::default())
+        Made::Right(
+            Thumbnail::Picture(Arc::new(picture)),
+            None,
+            Sources::default(),
+        )
     }
 }
 

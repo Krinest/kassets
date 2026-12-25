@@ -1,0 +1,27 @@
+folder = "/tmp/kassets-old-project/project"
+chosen = "furniture/stool.luau"
+words = "stool"
+category = "Seats"
+used = ["furniture/stool.luau", "furniture/chair.fbx", ""]
+favourites = ["furniture/chair.fbx"]
+
+[widths]
+list = 333.5
+grid = 620.0
+is_grid = true
+
+[library]
+view = "front"
+light = 75.0
+
+[[tabs]]
+path = "furniture/chair.fbx"
+yaw = -93.5
+pitch = 12.5
+target = [0.0, 0.45, 0.0]
+distance = 1.25
+sizes = true
+
+[[tabs]]
+path = "furniture/stool.luau"
+view = "left"

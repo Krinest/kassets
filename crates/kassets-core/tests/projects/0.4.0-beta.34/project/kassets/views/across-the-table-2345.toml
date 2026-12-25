@@ -1,0 +1,6 @@
+version = 1
+name = "Across the table"
+height = 1.2
+distance = 1.4
+fov = 50
+direction = 35

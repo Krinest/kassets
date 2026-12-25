@@ -14,9 +14,9 @@ use crate::solids::grouped;
 use crate::stretch::{self, Worn};
 
 /// A model whose longest side is under this, in metres, was most likely exported in a wrong unit.
-const SMALLEST: f64 = 0.01;
+pub(crate) const SMALLEST: f64 = 0.01;
 /// The same, over this.
-const BIGGEST: f64 = 1000.0;
+pub(crate) const BIGGEST: f64 = 1000.0;
 
 /// `size` and `parts` are those of the model as they are said, so that a finding never contradicts
 /// them.
@@ -34,7 +34,7 @@ pub(crate) fn of(
         }
         None => findings.add(FindingKind::NothingShown, "", "nothing is shown"),
         Some(size) => {
-            let longest = size.width.max(size.depth).max(size.height);
+            let longest = size.longest();
             if longest < SMALLEST {
                 let what = "the model is under a centimetre: if its unit is wrong, `ka size set` corrects it";
                 findings.add(FindingKind::TooSmall, "", what);

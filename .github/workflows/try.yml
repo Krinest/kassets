@@ -70,7 +70,7 @@ jobs:
           KASSETS_COMMIT: ${{ inputs.action == 'build' && github.sha || '' }}
       # In a tar: an artifact does not keep the right to execute.
       - if: env.ACTION == 'build'
-        run: tar -C target/release -czf kassets.tar.gz kassets
+        run: tar -czf kassets.tar.gz -C target/release kassets -C examples large-models
       - if: env.ACTION == 'build'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
