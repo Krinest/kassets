@@ -100,7 +100,8 @@ fn the_window_and_the_command_find_the_same(cx: &mut TestAppContext) {
         ("a.luau", NARROW),
         ("b.luau", STOOL),
         ("c.luau", WRONG),
-        ("d/box.glb", "no model"),
+        // After the category of the scripts, for the window to open on one of them and ask.
+        ("z/box.glb", "no model"),
         ("kassets.toml", "[limits]\ntriangles = 24\n"),
         ("kassets/variants/blue.toml", &*blue),
         ("kassets/variants/old.toml", &*old),
@@ -115,7 +116,7 @@ fn the_window_and_the_command_find_the_same(cx: &mut TestAppContext) {
     assert_eq!(copied["models"][0]["broken"][0]["setting"], "width");
     assert_eq!(copied["models"][0]["findings"][0]["kind"], "part_gone");
     assert_eq!(copied["variants_without_model"][0]["name"], "Old");
-    assert_eq!(copied["models"][3]["error"]["file"], "d/box.glb");
+    assert_eq!(copied["models"][3]["error"]["file"], "z/box.glb");
 
     // But for the paths, which do not say where the folder is.
     let command = validate::said(&folder, true).to_string();
