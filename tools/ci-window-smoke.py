@@ -453,8 +453,8 @@ def library_of_variants_dark(binary, folder, home, environment, mouse):
 @scene
 def a_click_during_a_new_picture_is_not_lost(binary, folder, home, environment, mouse):
     """Hides a part, then clicks to show it while the picture without it is still drawn."""
-    # Over the line that says how many are the same.
-    eye = WIDTH - 24, 402
+    # On the line of the name.
+    eye = WIDTH - 24, 434
     with Kassets(binary, folder, environment, models_with_parts(home)) as window:
 
         def is_hidden():
@@ -2917,7 +2917,7 @@ def same(binary, folder, home, environment, mouse, theme=""):
         click(mouse, 540, 358)
         window.shot(f"same-armrest{theme}")
         window.key("u")
-        mouse.move(WIDTH - PANEL + 55, 453)
+        mouse.move(WIDTH - 115, 434)
         window.shot(f"same-mirrored{theme}")
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.shot(f"same-two{theme}")
