@@ -252,7 +252,7 @@ fn refused(file: &Path, error: &ExportError) -> Failure {
         | ExportError::Twice(_)
         | ExportError::Model(WriteError::Foreign(_)) => (Code::Usage, "usage"),
         ExportError::Source(..) => (Code::Unreadable, "unreadable"),
-        ExportError::TooMany => (Code::Unreadable, "not_understood"),
+        ExportError::TooMany | ExportError::Later(..) => (Code::Unreadable, "not_understood"),
         ExportError::Folder(..)
         | ExportError::Stopped(_)
         | ExportError::Model(WriteError::Io(..)) => (Code::Unreadable, "unwritable"),

@@ -52,6 +52,7 @@ pub fn quad(center: Vec3, right: Vec3, up: Vec3) -> Surface {
         normals: vec![right.cross(up).normalize(); 4],
         tangents: Vec::new(),
         uv_sets: vec![vec![Vec2::Y, Vec2::ONE, Vec2::X, Vec2::ZERO]],
+        colours: Vec::new(),
         triangles: vec![[0, 1, 2], [0, 2, 3]],
     }
 }

@@ -27,6 +27,8 @@ The normal of a corner may be some thirty degrees away: a tool computes it from 
 those of the two armrests are ten degrees apart where the squares are cut otherwise. So soft edges are
 told from sharp ones, but a round of many sides that is smooth is the same as one that has faces.
 
+The colours of the corners have to be the same too, to one part in 256. White is the same as none.
+
 What is not looked at: the coordinates of the textures. Two boxes that show two places of one picture
 are the same here.
 

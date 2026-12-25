@@ -4,7 +4,7 @@ use std::f32::consts::TAU;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use kassets_core::glam::{EulerRot, Mat4, Quat, Vec3};
+use kassets_core::glam::{EulerRot, Mat4, Quat, Vec3, Vec4};
 use kassets_core::model::{Mesh, Model, Part, Surface};
 use kassets_core::same::Same;
 use kassets_core::{Folder, Limits, read_model};
@@ -376,6 +376,23 @@ fn a_mirrored_one_is_the_same_and_said_so() {
         chance.place(1.0) * mirror(),
     ));
     assert_eq!(bench.groups(), [[(0, false), (1, false), (2, false)]]);
+}
+
+#[test]
+fn the_same_shape_in_other_colours_is_not() {
+    let mut chance = Chance(61);
+    let mut bench = Bench::default();
+    let (red, blue) = (Vec4::new(1.0, 0.0, 0.0, 1.0), Vec4::new(0.0, 0.0, 1.0, 1.0));
+    for colour in [Some(red), None, Some(red), Some(blue), Some(Vec4::ONE)] {
+        let mut hook = applied(&hook(), chance.place(1.0));
+        if let Some(colour) = colour {
+            hook.colours = vec![colour; hook.positions.len()];
+        }
+        bench.piece(hook);
+    }
+    // White is what a corner without a colour is.
+    let expected = [[(0, false), (2, false)], [(1, false), (4, false)]];
+    assert_eq!(bench.groups(), expected);
 }
 
 #[test]

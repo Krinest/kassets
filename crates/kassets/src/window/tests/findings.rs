@@ -106,7 +106,9 @@ fn a_finding_chooses_its_part(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_thousand_findings_are_listed_without_a_wait(cx: &mut TestAppContext) {
     let mut reading = boxes_right();
-    reading.model.meshes.push(turned(a_box(0, 0.02)));
+    // Apart from each other: nothing else is to be said of them.
+    let small = a_box(0, 0.02);
+    reading.model.meshes.extend([turned(small.clone()), small]);
     for at in 0..4_000 {
         let place = Vec3::new((at % 80) as f32 * 0.03, (at / 80) as f32 * 0.03, 1.0);
         reading.model.parts.push(Part {
@@ -115,7 +117,7 @@ fn a_thousand_findings_are_listed_without_a_wait(cx: &mut TestAppContext) {
             parent: Some(0),
             local: Mat4::from_translation(place),
             world: Mat4::from_translation(place),
-            mesh: Some(if at < 1_000 { 2 } else { 1 }),
+            mesh: Some(if at < 1_000 { 2 } else { 3 }),
         });
     }
     cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));

@@ -119,8 +119,13 @@ impl Pixels {
     }
 
     pub fn size(&self, level: usize) -> (u32, u32) {
-        ((self.width >> level).max(1), (self.height >> level).max(1))
+        size((self.width, self.height), level)
     }
+}
+
+/// The size of a level of a picture whose largest one has this size.
+pub fn size((width, height): (u32, u32), level: usize) -> (u32, u32) {
+    ((width >> level).max(1), (height >> level).max(1))
 }
 
 /// The first of the smaller levels of a picture whose sides are no longer than this, or the picture

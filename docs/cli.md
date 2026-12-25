@@ -30,6 +30,8 @@ ka variants [--folder <path>] [--json]
 ka variants rename <name or file> <new name>
 ka variants duplicate <name or file> [<new name>]
 ka variants delete <name or file>
+ka variants give <model> [<other model>]
+ka variants give <model> [--object <gone> <new>] [--material <gone> <new>]
 ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
@@ -39,6 +41,7 @@ ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detai
 ka export --all [--check | --trust] [--folder <path>] [--json]
 ka trust [<folder>] [--remove] [--json]
 ka update [--channel stable|beta|next | --version <X>] [--check] [--yes] [--json]
+ka remove [--all] [--yes] [--json]
 ka --version
 ```
 
@@ -132,6 +135,12 @@ texture is marked with `!` and listed first; one found is shown by its path, and
 than where the model says is it said; one held by the model goes by its name. `double sided` is said
 when the materials of the model differ.
 A list stops after 40 rows and says how many more there are.
+
+The lights of a glTF are left out, even when it says it needs them: Kassets has its own. So is a node that it hides
+(`KHR_node_visibility`), with all that is under it: none of them is a part, and a warning says how many they
+are. The paths of the other parts are those they have when it is shown. Compressed shapes and
+pictures are left out and said too. A glTF that needs another extension that is not read is an error, unless it only
+changes the look of a material.
 
 `memory` is what the model takes on a graphics card: its shapes, and its textures with their smaller copies.
 It is counted as the renderer lays them out, without a card and without decoding a picture. It is a fact,
@@ -554,11 +563,18 @@ of each. `ka variant` is the same command.
 | `rename <name or file> <new name>` | The file keeps its own name |
 | `duplicate <name or file> [<new name>]` | Another file with the same changes. Without a name, it is the one of the variant with the next number that is free: `Blue 2` |
 | `delete <name or file>` | Removes the file. The command line does not bring it back, Git may. When something was [tried](changes.md#where-a-trial-is-kept) on it and not kept, it is said, and stays for the day the file is back |
+| `give <model> [<other model>]` | The variants of a model that is [not there any more](variants.md#a-model-that-is-not-there-any-more) go to another one, all together. Without the other one, they go to the model of the project that has the same content, when there is only one: several are named, and nothing is given |
+| `give <model> --object <gone> <new>` | What was set on an object that the model [does not have any more](changes.md#a-part-that-is-gone) goes to one that it has, in every variant. `--material` does so for a material, and with both, for the material of that object alone |
+
+`give` writes the trials of the model too, and all the files or none. The parts are named as
+[`inspect`](#inspect) gives them, which also says those that are gone and what may be them. A script is run as it is
+written: the new part is one that it then has, and one that other settings bring back is not gone. The command line
+does not take it back, Git may.
 
 A variant is given by its name, or by its file, with or without `.toml`. When several have the name, of one model
 or not, the command is wrong, and the message gives their files with their models. The project is the one of the
-current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read, and a
-variant whose model is gone can be changed too.
+current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read
+but by `give`, and a variant whose model is gone can be changed too.
 
 A name that another variant of the same model has, whatever the case and the accents, is a wrong command. A file
 that is not understood is a warning, and does not stop the rest. It is never written over.
@@ -821,6 +837,46 @@ The file that runs is replaced, by one rename, once the sum of the archive is ri
 binary started and said its version. `ka` stays a link to it. A build that was not published, or one
 in a folder that cannot be written, is not replaced.
 
+The version that is there then writes [its entry in the menu](#the-entry-in-the-menu), also when there was
+nothing to install. `tools/install.sh` asks it the same. When it cannot, it is said and stops nothing.
+
+### The entry in the menu
+
+For the user alone, in `$XDG_DATA_HOME` (`~/.local/share` without the variable):
+
+- `applications/kassets.desktop`. It opens the last folder, or the one that is dropped on it or given by
+  `Open with`. It follows the program when that moves.
+- `icons/hicolor/scalable/apps/kassets.svg`.
+
+The last line of each is the sum of what is before it. A file that was changed has not its sum any more, and
+is never written again: to hide the entry, add `NoDisplay=true` to it. One that was removed comes back with the next update.
+
+Kassets writes no list of default programs, so what opens folders stays the same when it is chosen
+there. Nor does it write the index of the types of files, which some desktops need for `Open with`:
+`update-desktop-database ~/.local/share/applications` does. Where no program is chosen for folders, choose one first.
+
+## `remove`
+
+Takes Kassets away from this machine. It lists what it takes and what stays, then asks. `--yes` does not ask;
+elsewhere than in a terminal, and under `--json`, nothing is removed without it, and the code is 2.
+
+| | |
+|---|---|
+| Always | The entry in the menu and its icon, the cache, `ka`, and the program |
+| With `--all` | The settings and the state too, with the trials and the texts of scripts that are not saved, and an entry or an icon that was changed |
+| Never | What is kept in the projects |
+
+What stays is said: the last projects that were opened, the trials and the texts by name.
+
+- **The program is only removed when it is a published build in the home folder**, where `tools/install.sh` and
+  `ka update` put it. A local build, or one from a package, goes as it came.
+- **Only files with a name that Kassets gives are removed**, then the folders that are empty, those above them
+  in the home folder too. What else is there is left and said.
+- **A link is removed, never what it leads to.**
+- **A window that is open has to be closed first**: it writes its state again as it closes. As long as
+  the program runs elsewhere, nothing is removed, and the code is 1.
+- What cannot be removed is said and stops nothing; the code is then 3.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -833,6 +889,9 @@ in a folder that cannot be written, is not replaced.
 
 For `update`, 1 means that it could not update (nothing is changed), 2 that the command is wrong,
 a lower version without `--yes` included, and 3 that the settings cannot be read or written.
+
+For `remove`, 1 means that Kassets is running (nothing is removed), 2 that nobody can be asked, and 3
+that something cannot be read or removed. An answer of no is 0.
 
 A missing texture is a warning: the model is shown without it. Every finding is a warning, but `over_limit`; any
 other error is what stops the model from being shown.
@@ -867,7 +926,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1; of `inspect` and `--variant` too, when the changes need too much memory), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `remove`: `running` (code 1); of `categories`, `size` and `limits`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `looks`: the same two, about the file of a look (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -1122,6 +1181,16 @@ After a change, they are what they became, with:
 | `file` | The file of the variant, said as `folder` is |
 | `variant` | The variant, as in `variants`: the copy after `duplicate`. After `delete`, what it was |
 
+After `give`, `variant` and `file` are not there, and these are:
+
+| Field | |
+|---|---|
+| `model` | The model whose variants say it now, said as `folder` is |
+| `files` | The files of the variants that were written, said as `folder` is |
+| `trials` | How many trials were written |
+| `has_stayed` | Whether what was tried on the model as opened stays with the one that is gone, as the other has its own |
+| `left` | The files that are not understood, and were left: `file` and `message` |
+
 ### `render`
 
 | Field | |
@@ -1189,3 +1258,15 @@ With `--all`:
 | `older` | `to` is lower than `from` |
 | `changes` | The subjects of what changed between the two, the newest first, a dozen at most; empty for a lower version |
 | `more` | How many are not listed |
+
+### `remove`
+
+| Field | |
+|---|---|
+| `action` | `removed`, `declined`, or `nothing` when there is nothing to remove |
+| `takes` | What is removed: its `path`, and `what` it is, a sentence |
+| `stays` | What is there and stays: `path`, `what`, and `why`, two sentences |
+| `projects` | The last folders that were opened and are still there, the last one first |
+| `trials` | The trials that are not kept: their `model`, a whole path, and the file of their `variant` without `.toml`, or `null`. They stay without `--all` |
+| `texts` | The scripts whose text is not saved, whole paths. The same |
+| `failed` | What cannot be read or removed: `path` and `message`. The code is then 3 |

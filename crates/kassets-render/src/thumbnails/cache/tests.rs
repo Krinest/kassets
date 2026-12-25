@@ -117,6 +117,57 @@ fn what_is_kept_is_read_back() {
     assert!(other.find(&folder, &path, Filter::Smooth, true).is_some());
 }
 
+#[test]
+fn a_size_that_makes_no_sense_is_none() {
+    let bench = Bench::new();
+    let folder = bench.folder();
+    let path = bench.write("stool.glb", b"not a model");
+    let old = version(&folder, &path);
+    let size = Size {
+        width: 0.4,
+        depth: 0.4,
+        height: 0.45,
+    };
+    let of = |size| Version {
+        size: Some(size),
+        ..old.clone()
+    };
+    let cache = &bench.cache;
+    let find = || cache.find(&folder, &path, Filter::Smooth, false).unwrap().0;
+    let keep =
+        |version: &Version| cache.keep(&folder, &path, Filter::Smooth, version, &picture(90));
+    for wrong in [f64::NAN, f64::INFINITY, -0.4] {
+        assert!(keep(&of(Size {
+            depth: wrong,
+            ..size
+        })));
+        assert_eq!(find().size, None, "{wrong}");
+        // It gets a right one, without the picture.
+        assert!(cache.keep_size(&folder, &path, Filter::Smooth, &of(size)));
+        assert_eq!(find().size, Some(size), "{wrong}");
+    }
+
+    // A file from before sizes were kept is one without its end.
+    let file = cache.file(&folder, &path, Filter::Smooth);
+    let bytes = fs::read(&file).unwrap();
+    assert!(keep(&old));
+    let before = fs::read(&file).unwrap();
+    assert_eq!(before, signed(&bytes[..bytes.len() - 24]));
+    assert_eq!(find().size, None);
+
+    // One that another window made of another version keeps what it says.
+    let other = Version {
+        model: Stamp { size: 1, date: 1 },
+        ..of(size)
+    };
+    assert!(cache.keep_size(&folder, &path, Filter::Smooth, &other));
+    assert_eq!(fs::read(&file).unwrap(), before);
+    // Nor is one made of nothing.
+    fs::remove_file(&file).unwrap();
+    assert!(cache.keep_size(&folder, &path, Filter::Smooth, &of(size)));
+    assert!(!file.exists());
+}
+
 /// The names of those kept before there was a choice: after the update, none is made again.
 #[test]
 fn a_smooth_picture_keeps_its_name() {
@@ -207,6 +258,7 @@ fn a_file_that_is_not_what_was_written_is_not_there() {
             missing: Vec::new(),
             names: Vec::new(),
             pictures: version.pictures,
+            size: None,
         };
         write(&of(&path, &version, &unshown));
         assert!(!is_there(), "{outside}");

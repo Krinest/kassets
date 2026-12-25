@@ -1,10 +1,12 @@
 //! Pictures drawn without a window and compared (see docs/image-tests.md).
 
 mod changes;
+mod colours;
 mod compare;
 mod export;
 mod layers;
 mod model;
+mod older;
 mod parts;
 mod scene;
 mod scripts;

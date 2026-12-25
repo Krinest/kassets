@@ -1,11 +1,12 @@
 //! The thumbnail of the demo chair, made as a window has it made.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use kassets_core::{Folder, Limits};
+use kassets_core::{Folder, Limits, facts, project, read_model};
 use kassets_render::thumbnails::{HEIGHT, VERSION, WIDTH};
 use kassets_render::{Picture, Thumbnail, Thumbnails};
 
@@ -25,9 +26,11 @@ struct Window {
 
 impl Window {
     fn new(cache: &Path) -> Self {
-        let demo =
-            Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
-        let folder = Folder::open(&demo).unwrap();
+        Self::on(&demo(), cache)
+    }
+
+    fn on(folder: &Path, cache: &Path) -> Self {
+        let folder = Folder::open(folder).unwrap();
         let chair = folder.root().join("chair.glb");
         let (wake, woken) = mpsc::channel();
         let wake = move || {
@@ -55,6 +58,39 @@ impl Window {
             }
         }
     }
+
+    /// The width, the depth and the height that are given for the chair.
+    fn size(&self) -> [f64; 3] {
+        let size = self.thumbnails.size(&self.chair).unwrap();
+        [size.width, size.depth, size.height]
+    }
+}
+
+fn demo() -> PathBuf {
+    Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo")
+}
+
+/// The only file of the cache.
+fn kept(cache: &Path) -> Vec<u8> {
+    let files = fs::read_dir(cache.join(VERSION.to_string())).unwrap();
+    let files: Vec<_> = files.map(|file| file.unwrap().path()).collect();
+    assert_eq!(files.len(), 1);
+    fs::read(&files[0]).unwrap()
+}
+
+/// The width, the depth and the height that end a kept file, in metres.
+fn kept_size(file: &[u8]) -> [f64; 3] {
+    let sides = file[file.len() - 24..].as_chunks::<8>().0;
+    [0, 1, 2].map(|side| f64::from_le_bytes(sides[side]))
+}
+
+/// What the file of the chair says, read apart.
+fn said_size(folder: &Path) -> [f64; 3] {
+    let folder = Folder::open(folder).unwrap();
+    let chair = folder.root().join("chair.glb");
+    let reading = read_model(&folder, &chair, &Limits::default()).unwrap();
+    let size = facts::size(reading.model.bounds().unwrap().size());
+    [size.width, size.depth, size.height]
 }
 
 #[test]
@@ -90,6 +126,50 @@ fn a_thumbnail_is_the_usual_picture_and_is_found_again_without_a_device() {
 }
 
 #[test]
+fn the_size_of_the_file_is_kept_with_its_picture() {
+    let home = tempfile::tempdir().unwrap();
+    let gpu = gpu();
+    let window = Window::new(home.path());
+    window.thumbnails.draw_with(Some((&gpu.device, &gpu.queue)));
+    window.picture();
+    drop(window);
+    assert_eq!(kept_size(&kept(home.path())), said_size(&demo()));
+
+    // It is given with the picture, by the next window too.
+    let window = Window::new(home.path());
+    window.picture();
+    assert_eq!(window.size(), said_size(&demo()));
+}
+
+#[test]
+fn a_correction_does_not_make_a_picture_again() {
+    let home = tempfile::tempdir().unwrap();
+    let [shop, cache] = ["shop", "cache"].map(|name| home.path().join(name));
+    fs::create_dir(&shop).unwrap();
+    fs::copy(demo().join("chair.glb"), shop.join("chair.glb")).unwrap();
+    let gpu = gpu();
+    let window = Window::on(&shop, &cache);
+    window.thumbnails.draw_with(Some((&gpu.device, &gpu.queue)));
+    window.picture();
+    drop(window);
+    let made = kept(&cache);
+
+    let folder = Folder::open(&shop).unwrap();
+    let change = BTreeMap::from([("chair.glb".to_owned(), Some(100.0))]);
+    project::correct(&folder, &change).unwrap();
+    // Without a device, it can only be the one that is kept.
+    let window = Window::on(&shop, &cache);
+    window.picture();
+    let correction = project::size_of(&folder, &window.chair).unwrap();
+    assert_eq!(correction.unwrap().factor, 100.0);
+    assert_eq!(window.size(), said_size(&shop));
+    drop(window);
+    assert!(kept(&cache) == made, "it was written again");
+    // Never the corrected one.
+    assert_eq!(kept_size(&made), said_size(&shop));
+}
+
+#[test]
 fn a_thumbnail_waits_for_the_device_that_replaces_a_lost_one() {
     let home = tempfile::tempdir().unwrap();
     let window = Window::new(home.path());
@@ -114,7 +194,7 @@ fn a_thumbnail_waits_for_the_device_that_replaces_a_lost_one() {
 /// a kept picture was replaced: raise `VERSION`, and write both here.
 #[test]
 fn a_new_look_has_a_new_version() {
-    const LOOK: (u32, u64) = (3, 0x3c0e706416a1b87b);
+    const LOOK: (u32, u64) = (4, 0x3c0e706416a1b87b);
     let kept = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("tests/images/kept");
     let files = ["chair.png", "materials.png"].map(|file| fs::read(kept.join(file)).unwrap());
     let hash = files

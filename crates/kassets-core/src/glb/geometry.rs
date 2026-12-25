@@ -187,6 +187,11 @@ impl Buffer {
             attributes.insert(format!("TEXCOORD_{set}"), json!(accessor));
         }
 
+        if !surface.colours.is_empty() {
+            let colours = order.iter().map(|&at| surface.colours[at].to_array());
+            attributes.insert("COLOR_0".into(), json!(self.floats(colours, "VEC4")?));
+        }
+
         let indices = self.indices(&triangles, order.len())?;
         let mut primitive = json!({ "attributes": attributes, "indices": indices });
         if let Some(material) = surface.material {
@@ -202,6 +207,7 @@ pub(crate) fn check(surface: &Surface, materials: usize) -> Result<(), WriteErro
     let is_wrong = surface.normals.len() != vertices
         || !(surface.tangents.is_empty() || surface.tangents.len() == vertices)
         || surface.uv_sets.iter().any(|set| set.len() != vertices)
+        || !(surface.colours.is_empty() || surface.colours.len() == vertices)
         || surface
             .triangles
             .iter()

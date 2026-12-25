@@ -125,6 +125,10 @@ main() {
   if [ -n "$channel" ] && ! "$bin/ka" update --channel "$channel" >/dev/null; then
     echo "the channel is not kept: run ka update --channel $channel" >&2
   fi
+  # The program writes its own entry in the menu. A version from before it refuses the option, as a
+  # wrong command: it has none.
+  said=$("$bin/ka" update --desktop-entry 2>&1 >/dev/null) || [ $? -eq 2 ] ||
+    echo "Kassets is not written in the menu of the desktop: $said" >&2
   case ":$PATH:" in
     *":$bin:"*) ;;
     *) echo "$bin is not in PATH: add it to run ka" ;;

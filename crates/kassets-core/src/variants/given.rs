@@ -399,6 +399,7 @@ impl Given {
 fn of_trial(why: TrialError) -> VariantError {
     match why {
         TrialError::Text(why) => VariantError::Text(why),
+        TrialError::Later(_, version) => VariantError::Text(TextError::Newer(version)),
         TrialError::Io(error) => VariantError::Io(error),
         // It was written over since it was listed.
         _ => VariantError::Changed,

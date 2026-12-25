@@ -471,17 +471,11 @@ fn a_trial_of_a_later_version_is_left_alone() {
     let later = home.text().replace("version = 1", "version = 2");
     fs::write(home.file(), &later).unwrap();
     let error = home.try_from("project", CHAIR).unwrap_err();
-    assert!(
-        matches!(error, TrialError::Text(TextError::Newer(2))),
-        "{error}"
-    );
+    assert!(matches!(error, TrialError::Later(_, 2)), "{error}");
     // Not even by who asks for it.
     early.file.give(rougher(0.9));
     let error = early.file.write_over().unwrap_err();
-    assert!(
-        matches!(error, TrialError::Text(TextError::Newer(2))),
-        "{error}"
-    );
+    assert!(matches!(error, TrialError::Later(_, 2)), "{error}");
     assert_eq!(home.text(), later);
     let listed = home.trials().list(&home.folder("project")).unwrap();
     assert_eq!(listed.models.len(), 1);

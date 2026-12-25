@@ -17,7 +17,8 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use clap::Parser;
 use gpui_design_system::Identity;
@@ -86,6 +87,23 @@ impl Screen {
 
     fn card(&self) -> Card {
         self.card.borrow().clone().expect("a card is there")
+    }
+
+    /// The device ends, as with a driver that starts again. It stays there until another one is
+    /// [plugged](Self::plug_a_card).
+    pub fn lose_the_card(&self) {
+        let lost = self.card();
+        lost.device.destroy();
+        // It is lost once what it was drawing is over.
+        let start = Instant::now();
+        while !lost.lost.load(Ordering::Relaxed) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "the device is not lost"
+            );
+            let _ = lost.device.poll(wgpu::PollType::Poll);
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 
     /// What gives the view its device.
@@ -425,10 +443,7 @@ fn a_lost_device_is_replaced(cx: &mut TestAppContext) {
     let before = screen.picture();
     screen.shown.take();
 
-    let lost = screen.card();
-    lost.device.destroy();
-    let _ = lost.device.poll(wgpu::PollType::Poll);
-    assert!(lost.lost.load(Ordering::Relaxed), "the device is not lost");
+    screen.lose_the_card();
     redraw(&mut cx);
     assert!(screen.shown.borrow().is_none());
 

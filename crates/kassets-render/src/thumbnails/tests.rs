@@ -32,6 +32,10 @@ enum End {
 struct Script {
     shut: HashSet<String>,
     ends: HashMap<String, End>,
+    /// The pictures are made without a size, as they were before sizes were kept.
+    is_old: bool,
+    /// The models that were only measured.
+    measured: Vec<String>,
 }
 
 /// What the test and the maker share.
@@ -54,6 +58,15 @@ impl Stage {
     fn end(&self, name: &str, end: End) {
         let mut script = self.script.lock().unwrap();
         script.ends.insert(name.to_owned(), end);
+    }
+
+    fn is_old(&self, is_old: bool) {
+        self.script.lock().unwrap().is_old = is_old;
+    }
+
+    /// The names of the models that were measured since the last time.
+    fn measured(&self) -> Vec<String> {
+        mem::take(&mut self.script.lock().unwrap().measured)
     }
 
     fn pass(&self, name: &str) -> End {
@@ -103,7 +116,9 @@ impl Maker for Actor {
                 height: HEIGHT,
                 rgba,
             };
-            Made::Right(Thumbnail::Picture(Arc::new(picture)), sources.clone())
+            let is_old = self.stage.script.lock().unwrap().is_old;
+            let size = (!is_old).then(|| size_of(path));
+            Made::Right(Thumbnail::Picture(Arc::new(picture)), size, sources.clone())
         };
         match end {
             End::Grey(grey) if textures == Filter::Sharp => picture(
@@ -119,16 +134,43 @@ impl Maker for Actor {
             }
             End::Shapeless => Made::Right(
                 Thumbnail::unshown(Reason::AnimationOnly, "it only moves"),
+                None,
                 sources.clone(),
             ),
             End::Unreadable => Made::Right(
                 Thumbnail::unshown(Reason::Unreadable, "it is cut"),
+                None,
                 sources.clone(),
             ),
             End::Failed => Made::Failed("no memory left".to_owned()),
             End::Panic => panic!("no luck with {model}"),
             End::DeviceLost => Made::DeviceLost,
         }
+    }
+
+    fn measure(
+        &mut self,
+        _: &Folder,
+        path: &Path,
+        go_on: &dyn Fn() -> bool,
+    ) -> Option<Option<Size>> {
+        let model = name(path);
+        let end = self.stage.pass(&model);
+        if !go_on() {
+            return None;
+        }
+        self.stage.script.lock().unwrap().measured.push(model);
+        assert!(!matches!(end, End::Panic), "no luck");
+        Some((!matches!(end, End::Failed)).then(|| size_of(path)))
+    }
+}
+
+/// A model is as many metres high as its file has bytes.
+fn size_of(path: &Path) -> Size {
+    Size {
+        width: 1.0,
+        depth: 0.5,
+        height: fs::metadata(path).map_or(0.0, |about| about.len() as f64),
     }
 }
 
@@ -251,6 +293,11 @@ impl Window<'_> {
         self.thumbnails.get(&self.home.path(name))
     }
 
+    fn height(&self, name: &str) -> Option<f64> {
+        let size = self.thumbnails.size(&self.home.path(name));
+        size.map(|size| size.height)
+    }
+
     /// Waits until nothing is left to do.
     fn settle(&self) {
         self.until("something is still to be done", |state| {
@@ -327,6 +374,8 @@ fn a_picture_is_made_once() {
     assert!(is_near(window.grey("chair"), 180));
     assert_eq!(window.made(), ["chair"]);
 
+    assert_eq!(window.height("chair"), Some(5.0));
+
     // Seen again, then after the folder was opened again.
     window.see(&[]);
     window.see(&["chair"]);
@@ -344,8 +393,87 @@ fn a_picture_is_made_once() {
         window.see(&["table"]);
         window.settle();
         assert_eq!(window.get("chair"), None);
+        // Its size takes no room, and stays.
+        assert_eq!(window.height("chair"), Some(5.0));
     }
     assert_eq!(window.made(), ["table"]);
+}
+
+#[test]
+fn a_picture_without_a_size_gets_one() {
+    let home = Home::new();
+    home.stage.is_old(true);
+    let models = home.models(&["box", "stool"]);
+    let window = home.window();
+    window.see(&["box", "stool"]);
+    assert_eq!(window.made(), ["box", "stool"]);
+    assert_eq!(window.height("box"), None);
+    drop(window);
+
+    // The picture is there while the model is read, and is not said to be made.
+    home.stage.is_old(false);
+    home.stage.shut("box");
+    let window = home.window();
+    window.see(&["box"]);
+    window.until("it is not measured", |state| {
+        let mut known = state.known.values();
+        known.any(|known| known.step == Step::Making)
+    });
+    assert!(is_near(window.grey("box"), 100));
+    assert_eq!(window.height("box"), None);
+    assert!(!window.thumbnails.is_being_made(&home.path("box")));
+    // One out of sight gets its own too.
+    window.thumbnails.in_folder(&models);
+    home.stage.open("box");
+    assert_eq!(window.made(), [] as [&str; 0]);
+    assert_eq!(home.stage.measured(), ["box", "stool"]);
+    assert_eq!(window.height("box"), Some(3.0));
+    assert_eq!(window.height("stool"), Some(5.0));
+    assert!(is_near(window.grey("box"), 100));
+    drop(window);
+
+    // They are kept, and known without being in sight.
+    let window = home.window();
+    window.thumbnails.in_folder(&models);
+    assert_eq!(window.made(), [] as [&str; 0]);
+    assert_eq!(window.height("stool"), Some(5.0));
+    assert_eq!(home.stage.measured(), [] as [&str; 0]);
+}
+
+#[test]
+fn a_picture_whose_size_is_not_found_stays() {
+    let home = Home::new();
+    home.stage.is_old(true);
+    let window = home.window();
+    window.see(&["box", "chair", "stool"]);
+    assert_eq!(window.made(), ["box", "chair", "stool"]);
+    drop(window);
+
+    home.stage.is_old(false);
+    home.stage.end("box", End::Failed);
+    home.stage.end("stool", End::Panic);
+    home.stage.end("chair", End::Grey(200));
+    home.stage.shut("chair");
+    let window = home.window();
+    window.see(&["box", "stool", "chair"]);
+    window.until("the chair is not measured", |state| {
+        let known = state.known.get(home.path("chair").as_path());
+        known.is_some_and(|known| known.step == Step::Making)
+    });
+    // Saved meanwhile, it is not the one of the picture any more: another picture is made.
+    home.write("chair", "another chair");
+    home.stage.open("chair");
+    assert_eq!(window.made(), ["chair"]);
+    assert!(is_near(window.grey("chair"), 200));
+    assert_eq!(window.height("chair"), Some(13.0));
+    assert!(is_near(window.grey("box"), 100));
+    assert!(is_near(window.grey("stool"), 100));
+    assert_eq!(window.height("box"), None);
+    // It was looked for once.
+    window.see(&[]);
+    window.see(&["box"]);
+    assert_eq!(window.made(), [] as [&str; 0]);
+    assert_eq!(home.stage.measured(), ["box", "stool", "chair"]);
 }
 
 #[test]
@@ -814,6 +942,27 @@ fn the_memory_of_the_pictures_is_bounded() {
     let pictures = state.known.values().filter_map(|k| k.thumbnail.as_ref());
     assert_eq!(pictures.map(Thumbnail::memory).sum::<u64>(), state.held);
     assert_eq!(state.held, one * 2);
+}
+
+#[test]
+fn a_picture_made_out_of_sight_waits_on_the_disk() {
+    let home = Home::new();
+    let window = home.window();
+    let models = home.models(&["chair", "lamp", "table"]);
+    // Read just after it was written, a model may be another one: its picture would stay in memory.
+    thread::sleep(Duration::from_millis(50));
+    window.see(&["chair"]);
+    window.settle();
+    window.thumbnails.in_folder(&models);
+    assert_eq!(window.made().len(), 3);
+    let one = u64::from(WIDTH * HEIGHT * 4);
+    assert_eq!(window.thumbnails.shared.lock().held, one);
+    assert_eq!(window.get("table"), None);
+
+    // It is found again, and not made.
+    window.see(&["table"]);
+    assert_eq!(window.made(), [] as [&str; 0]);
+    assert!(is_near(window.grey("table"), 100));
 }
 
 #[test]

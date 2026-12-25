@@ -52,6 +52,8 @@ pub trait Shape {
     fn triangles(&self) -> &[[u32; 3]];
     fn place(&self, vertex: u32) -> Vec3;
     fn normal(&self, vertex: u32) -> Vec3;
+    /// Its colour and its opacity. White when it has none.
+    fn colour(&self, vertex: u32) -> [u8; 4];
 }
 
 impl Shape for &Surface {
@@ -65,6 +67,16 @@ impl Shape for &Surface {
 
     fn normal(&self, vertex: u32) -> Vec3 {
         self.normals[vertex as usize]
+    }
+
+    fn colour(&self, vertex: u32) -> [u8; 4] {
+        let colour = self.colours.get(vertex as usize);
+        colour.map_or([255; 4], |colour| {
+            let steps = colour
+                .to_array()
+                .map(|value| (value * 65535.0).round() as u16);
+            steps.map(|value| (value >> 8) as u8)
+        })
     }
 }
 
