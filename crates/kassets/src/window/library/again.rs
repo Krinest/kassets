@@ -150,12 +150,16 @@ impl Library {
         }
         if changes.rules || changes.list_again || has_begun {
             self.models_changed();
+            self.pixels_again(cx);
         }
         if changes.variants || changes.list_again || has_begun {
             self.variants_again(cx);
         }
         if changes.views || changes.list_again || has_begun {
             self.views_again(cx);
+        }
+        if changes.references || changes.list_again || has_begun {
+            self.references_again(cx);
         }
         if changes.looks || changes.list_again || has_begun {
             self.looks_again(cx);
@@ -182,6 +186,8 @@ impl Library {
             self.variants_again(cx);
             self.looks_again(cx);
             self.views_again(cx);
+            self.references_again(cx);
+            self.pixels_again(cx);
             self.count_exports(cx);
             self.view.update(cx, |view, cx| view.scripts_changed(cx));
         }

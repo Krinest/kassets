@@ -24,6 +24,7 @@ use gpui_kit::{
 };
 
 use super::changing::eye;
+use super::knowing::sign;
 use super::script::{NOT_SAVED, NeedsRoom};
 use super::{ModelView, moment};
 use crate::window::choice::How;
@@ -270,6 +271,7 @@ impl ModelView {
 
     /// The same, from the picture or the list: the text follows when it is there.
     pub(super) fn chose_by_hand(&mut self, cx: &mut Context<Self>) {
+        self.knowing.let_go();
         self.chose(cx);
         if self.has_panel() && self.is_script_side() {
             self.goes_to_part();
@@ -356,6 +358,12 @@ impl ModelView {
             "escape" if self.deciding.has_keys(window, cx) => self.panel.focus(window, cx),
             "escape" if self.parts.on().is_some() => {
                 self.parts.clear();
+                self.knowing.let_go();
+                cx.notify();
+            }
+            "escape" if self.knowing.has_keys(window, cx) => {
+                self.knowing.let_go();
+                window.focus(&self.focus, cx);
                 cx.notify();
             }
             // It closes nothing: pressed once too many, it would for good.
@@ -444,7 +452,8 @@ impl ModelView {
         self.settle_script(window, cx);
         let is_there = self.has_panel();
         // The keyboard does not go away with it.
-        if !is_there && self.has_parts_keys(window, cx) {
+        let has_keys = self.has_parts_keys(window, cx) || self.knowing.has_keys(window, cx);
+        if !is_there && has_keys {
             window.focus(&self.focus, cx);
         }
         // The page may be about a layer that is not there any more.
@@ -487,6 +496,8 @@ impl ModelView {
             let place = place.when(is_script, InteractiveElement::occlude);
             place.opacity(script).child(self.script_side(window, cx))
         });
+        // Over both sides: it is still there on the way from a part to its line.
+        let to_know = self.things_to_know(window, cx);
         let panel = div()
             .id("parts-panel")
             .absolute()
@@ -502,6 +513,7 @@ impl ModelView {
             .border_l_1()
             .border_color(colors.line)
             .child(self.panel_head(script, cx))
+            .child(to_know)
             .child(
                 div()
                     .relative()
@@ -692,6 +704,13 @@ impl ModelView {
             is_under && unkept.holding.contains(part)
         });
         let holding: HashSet<usize> = holding.collect();
+        // What holds one that is wrong says so in the same way.
+        let (signs, holds) = self.knowing.signs();
+        let seeks = rows.iter().map(|(part, _)| *part).filter(|part| {
+            let is_under = is_found || self.parts.unfolded(*part) == Some(false);
+            is_under && holds.contains(part)
+        });
+        let seeks: HashSet<usize> = seeks.collect();
         let faint = palette(cx).faint;
         let on = self.parts.on();
         let on = on.and_then(|on| rows.iter().position(|(part, _)| *part == on));
@@ -740,9 +759,11 @@ impl ModelView {
                     .text_color(faint)
                     .child(of)
             });
-            if of.is_some() || dot.is_some() {
+            let is_wrong = signs.get(&part).copied();
+            let sign = sign(part, is_wrong, seeks.contains(&part), window, cx);
+            if of.is_some() || dot.is_some() || sign.is_some() {
                 let trailing = div().flex().items_center().gap(px(6.0));
-                row = row.trailing(trailing.children(of).children(dot));
+                row = row.trailing(trailing.children(of).children(sign).children(dot));
             }
             // The whole model is never hidden.
             if part > 0 {

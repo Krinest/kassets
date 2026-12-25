@@ -39,7 +39,8 @@ scale = 1.2
 too: they wait for the day it is put there.
 
 [`ka references`](cli.md#references) lists them, adds, renames and deletes them.
-[`ka render --reference`](cli.md#a-reference-of-the-model) draws the model from the camera of one.
+[`ka render --reference`](cli.md#a-reference-of-the-model) draws the model from the camera of one. The window
+[tries, keeps and changes them](window.md#a-picture-of-reference).
 
 Nothing is measured between the picture and the model, and the camera is not found from the photograph: it is
 the one that was given.
@@ -66,6 +67,8 @@ picture upright. The place, the date and the rest are neither read nor shown.
   One that would be wider than 8192 pixels is made smaller, in the middle of the height.
 - **Over**, its middle is on the middle of the view, then moved. What is out of the view is cut. The colours are
   mixed as they are written in a picture: at 0.5, black and white give 128.
+
+In the window, the picture that is beside has half of the view, and is in the middle of that half.
 
 ## One without its model, or its picture
 

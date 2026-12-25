@@ -6,14 +6,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::slice;
 
-use kassets_core::Folder;
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::facts::Facts;
 use kassets_core::report::{ScriptLine, Side};
 use kassets_core::trust::Runnable;
+use kassets_core::{Folder, Reading};
 use kassets_script::{
-    Asked, Chosen, Files, Given, Limits, Made, ScriptError, ScriptErrorKind, SettingKind, Sleeping,
-    Stop, model, plain,
+    Asked, Chosen, Files, Given, Limits, Lines, Made, ScriptError, ScriptErrorKind, SettingKind,
+    Sleeping, Stop, model, plain,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -79,22 +79,27 @@ impl Script {
 
     /// The facts of a model it made, with the lines that led to the faces that are in one plane.
     pub fn facts(&self, made: &Made) -> Result<Facts, Failure> {
-        let mut facts = Facts::of(&self.given, &made.reading, self.folder())?;
+        self.facts_of(&made.reading, &made.lines)
+    }
+
+    /// The same, of what is left of it.
+    pub fn facts_of(&self, reading: &Reading, lines: &Lines) -> Result<Facts, Failure> {
+        let mut facts = Facts::of(&self.given, reading, self.folder())?;
         let conflicts = facts.findings.iter_mut();
         for conflict in conflicts.filter_map(|finding| finding.conflict.as_mut()) {
-            conflict.lines = Some(conflict.sides.map(|side| self.lines_of(made, side)));
+            conflict.lines = Some(conflict.sides.map(|side| self.lines_of(lines, side)));
         }
         Ok(facts)
     }
 
     /// The lines that led to the shapes of a material in a part, each once.
-    fn lines_of(&self, made: &Made, (part, material): Side) -> Vec<ScriptLine> {
+    fn lines_of(&self, all: &Lines, (part, material): Side) -> Vec<ScriptLine> {
         let mut seen = HashSet::new();
-        let calls = made.lines.of_shapes(part, material);
+        let calls = all.of_shapes(part, material);
         let lines = calls.flat_map(|calls| calls.iter());
         let lines = lines.filter(|line| seen.insert(**line));
         let lines = lines.filter_map(|line| {
-            let script = made.lines.scripts().get(line.script as usize)?;
+            let script = all.scripts().get(line.script as usize)?;
             let file = self.named_from_here(&script.path);
             Some(ScriptLine {
                 file: file.to_string_lossy().into_owned(),

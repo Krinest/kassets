@@ -1,6 +1,8 @@
 //! What is worth knowing about a model that was read, whatever file it comes from. Each check is a
 //! warning: the model is shown all the same.
 
+use std::collections::HashMap;
+
 use crate::conflicts;
 use crate::faces::{self, Turned};
 use crate::facts::{PartFacts, Size};
@@ -37,6 +39,26 @@ pub(crate) fn of(model: &Model, size: Option<Size>, parts: &[PartFacts]) -> Vec<
     inside_out(model, parts, &mut findings);
     in_conflict(model, parts, &mut findings);
     findings.into_vec()
+}
+
+/// The parts of a script that only their order tells apart: a change on one of them goes to another when
+/// the script gives them otherwise. In a file, the tool that wrote it keeps their order.
+pub fn same_names(parts: &[PartFacts]) -> Vec<Finding> {
+    // The first of each name, and how many there are.
+    let mut names: HashMap<_, (usize, usize)> = HashMap::new();
+    for (at, part) in parts.iter().enumerate() {
+        let of_name = names.entry((part.parent.as_deref(), part.name.as_str()));
+        of_name.or_insert((at, 0)).1 += 1;
+    }
+    let several = names.into_values().filter(|(_, count)| *count > 1);
+    let mut several: Vec<_> = several.collect();
+    several.sort_unstable();
+    let finding = |(first, count): (usize, usize)| {
+        let path = parts[first].path.clone();
+        let what = format!("{count} parts have this name here: only their order tells them apart");
+        Finding::new(FindingKind::SameName, path.clone(), what).about(Some(path), None)
+    };
+    several.into_iter().map(finding).collect()
 }
 
 /// The parts whose triangles show their back. A mesh is judged once, whatever the parts that show it:

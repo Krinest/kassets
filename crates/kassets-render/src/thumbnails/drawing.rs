@@ -24,7 +24,8 @@ use super::{HEIGHT, Made, Maker, Reason, Thumbnail, WIDTH};
 use crate::gpu::until;
 use crate::script::{Given, How, Who};
 use crate::{
-    COLOR_FORMAT, Camera, Error, Picture, Prepared, Renderer, Request, Scripts, Unread, View, With,
+    COLOR_FORMAT, Camera, Error, Filter, Picture, Prepared, Renderer, Request, Scripts, Unread,
+    View, With,
 };
 
 /// The longest side a texture is kept at. A tile shows most of the model, and a part of a texture
@@ -121,7 +122,13 @@ impl Drawing {
 }
 
 impl Maker for Drawing {
-    fn make(&mut self, folder: &Folder, path: &Path, go_on: &dyn Fn() -> bool) -> Made {
+    fn make(
+        &mut self,
+        folder: &Folder,
+        path: &Path,
+        textures: Filter,
+        go_on: &dyn Fn() -> bool,
+    ) -> Made {
         let mut sources = Sources::default();
         // In the size its file says: the picture of a model that is corrected is the same, and is not
         // to be made again.
@@ -139,7 +146,9 @@ impl Maker for Drawing {
             return Made::GivenUp;
         };
         let Given {
-            reading, textures, ..
+            reading,
+            textures: files,
+            ..
         } = match read {
             Ok(given) => given,
             Err(Unread::Untrusted(_)) => {
@@ -192,7 +201,7 @@ impl Maker for Drawing {
             };
             return Made::Right(Thumbnail::unshown(reason, what), sources);
         }
-        let prepared = Prepared::small(&textures, &reading.model, &self.limits, LONGEST);
+        let prepared = Prepared::small(&files, &reading.model, &self.limits, LONGEST);
         drop(reading);
         let Some(bounds) = prepared.bounds else {
             return Made::Failed("nothing is shown".to_owned());
@@ -202,7 +211,8 @@ impl Maker for Drawing {
         }
         let aspect = WIDTH as f32 / HEIGHT as f32;
         let camera = Camera::named(View::ThreeQuarters, &bounds, aspect);
-        let request = Request::new(camera, WIDTH, HEIGHT);
+        let mut request = Request::new(camera, WIDTH, HEIGHT);
+        request.textures = textures;
         // wgpu panics when it asks a device that was just lost whether it is done.
         let drawn = catch_unwind(AssertUnwindSafe(|| self.draw(&prepared, &request, go_on)));
         let what = match drawn {

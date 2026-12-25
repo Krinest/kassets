@@ -24,6 +24,7 @@ mod memory;
 pub mod model;
 mod own_file;
 pub mod pictures;
+pub mod pixels;
 pub mod project;
 pub mod references;
 pub mod report;
@@ -57,6 +58,7 @@ pub mod zones;
 use std::path::Path;
 use std::time::Duration;
 
+pub use checks::same_names;
 pub use folder::Folder;
 /// The vectors and matrices of the model, so that everyone uses the same version.
 pub use glam;

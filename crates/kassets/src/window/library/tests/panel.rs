@@ -1,6 +1,8 @@
 //! The panel at the right of the picture: there from the start, closed by a choice that is kept, and
 //! back for a part that is chosen.
 
+use super::again::came;
+use super::column::model;
 use super::kept::{SEAT, chair};
 use super::scripts::{a_box, scripts};
 use super::*;
@@ -32,7 +34,7 @@ impl Bench {
 
 #[gpui_kit::test]
 fn the_panel_is_there_with_the_first_model(cx: &mut TestAppContext) {
-    let (mut bench, folder) = scripts(&[("z.luau", &a_box("3"))], cx);
+    let (mut bench, folder) = scripts(&[], cx);
     for name in ["a.glb", "b.glb"] {
         fs::copy(demo().join("chair_simple.glb"), folder.join(name)).unwrap();
     }
@@ -63,7 +65,12 @@ fn the_panel_is_there_with_the_first_model(cx: &mut TestAppContext) {
     bench.wait("why not", |bench| bench.told().is_some());
     bench.settle();
     assert!(!bench.sees("parts-panel"));
-    bench.press("down");
+    let script = folder.join("z.luau");
+    fs::write(&script, a_box("3")).unwrap();
+    bench.changed(&came(&script));
+    bench.settle();
+    bench.click("column-all");
+    bench.click(&model(&script));
     bench.wait("the question", Bench::is_asked_to_run);
     bench.settle();
     assert!(!bench.sees("parts-panel"));

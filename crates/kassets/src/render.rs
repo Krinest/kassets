@@ -10,6 +10,7 @@ use kassets_core::changes::{Looks, MOST_LAYERS, Places, TextureFile};
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
 use kassets_core::model::{Bounds, TextureSource};
+use kassets_core::project;
 use kassets_core::scripts::is_script;
 use kassets_core::views::{Views, taken};
 use kassets_core::{Finding, FindingKind, Folder, Limits};
@@ -22,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::against::{Against, Way};
 use crate::asked::{Asked, Making, Opened};
 use crate::inspect::counted;
-use crate::named::{ENDING, Named};
+use crate::named::Named;
 use crate::output::{self, Code, Failure, shown};
 use crate::references::Referred;
 use crate::script::SettingFacts;
@@ -77,7 +78,7 @@ pub struct Options {
     /// [default: studio]
     #[arg(long)]
     background: Option<BackgroundName>,
-    /// How textures look from close [default: smooth]
+    /// How textures look from close [default: what the project says, or else smooth]
     #[arg(long)]
     textures: Option<TexturesName>,
     /// Draw lines on the ground every 10 cm
@@ -121,6 +122,15 @@ enum BackgroundName {
 enum TexturesName {
     Smooth,
     Sharp,
+}
+
+impl From<TexturesName> for Filter {
+    fn from(name: TexturesName) -> Self {
+        match name {
+            TexturesName::Smooth => Self::Smooth,
+            TexturesName::Sharp => Self::Sharp,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -190,6 +200,7 @@ struct Report {
     width: u32,
     height: u32,
     camera: CameraValues,
+    textures: Textures,
     /// The one of the project that was asked for.
     view: Option<Named>,
     /// The one whose camera was asked for.
@@ -221,6 +232,15 @@ struct OtherReport {
     settings: Option<Vec<SettingFacts>>,
     findings: Vec<Finding>,
     drawing_findings: Vec<Finding>,
+}
+
+/// How the textures look from close, and who said so.
+#[derive(Serialize)]
+struct Textures {
+    /// `smooth` or `sharp`.
+    filter: &'static str,
+    /// `option`, `project` or `default`.
+    from: &'static str,
 }
 
 #[derive(Serialize)]
@@ -320,10 +340,7 @@ impl<'a> Laid<'a> {
     }
 
     fn variant(&self) -> Option<Named> {
-        self.opened.variant.as_ref().map(|variant| Named {
-            file: format!("{}{ENDING}", variant.file),
-            name: variant.name.clone(),
-        })
+        self.opened.variant.clone().map(Named::from)
     }
 
     fn settings(&self) -> Option<Vec<SettingFacts>> {
@@ -393,14 +410,14 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     if let Some(BackgroundName::Transparent) = options.background {
         request.background = Background::Transparent;
     }
-    if let Some(TexturesName::Sharp) = options.textures {
-        request.textures = Filter::Sharp;
-    }
+    let (filter, from, not_said) = textures(options, &laid.opened.folder);
+    request.textures = filter;
     request.grid = options.grid;
 
     let (gpu, driver) = device(options.driver)?;
     let mut renderer = Renderer::new(&gpu.device, &gpu.queue, COLOR_FORMAT).map_err(not_drawn)?;
-    let (scene, drawing_findings) = laid.send(&renderer, &limits)?;
+    let (scene, mut drawing_findings) = laid.send(&renderer, &limits)?;
+    drawing_findings.extend(not_said);
     let theirs = match &other {
         Some((other, _)) => Some(other.send(&renderer, &limits)?),
         None => None,
@@ -440,6 +457,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         width: picture.width,
         height: picture.height,
         camera: camera.into(),
+        textures: Textures {
+            filter: filter.name(),
+            from,
+        },
         view,
         reference: reference.map(|it| it.named()),
         model: laid.name(),
@@ -458,7 +479,13 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         output::print_document(&report, Code::Done)
     } else {
         let (width, height) = (report.width, report.height);
-        let line = format!("{}: {width} x {height}\n", shown(&report.file));
+        // Smooth is what is expected.
+        let sharp = match (filter, from) {
+            (Filter::Smooth, _) => "",
+            (Filter::Sharp, "project") => ", sharp textures, as the project says",
+            (Filter::Sharp, _) => ", sharp textures",
+        };
+        let line = format!("{}: {width} x {height}{sharp}\n", shown(&report.file));
         output::print(&line, Code::Done)
     })
 }
@@ -473,6 +500,23 @@ impl OtherReport {
             settings: other.settings(),
             findings: other.findings,
             drawing_findings,
+        }
+    }
+}
+
+/// How the textures look: the option first, then what the project says. When that is not understood,
+/// the picture is made all the same, and it is said.
+fn textures(options: &Options, folder: &Folder) -> (Filter, &'static str, Option<Finding>) {
+    if let Some(name) = options.textures {
+        return (name.into(), "option", None);
+    }
+    match project::textures(folder) {
+        Ok(Some(filter)) => (filter, "project", None),
+        Ok(None) => (Filter::default(), "default", None),
+        Err(error) => {
+            let what = format!("they are drawn smooth: {}: {error}", project::FILE);
+            let finding = Finding::new(FindingKind::NotRead, "textures", what);
+            (Filter::default(), "default", Some(finding))
         }
     }
 }
