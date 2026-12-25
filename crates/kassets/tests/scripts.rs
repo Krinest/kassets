@@ -997,3 +997,97 @@ fn the_assemblies_of_the_document_that_run_today_do() {
         assert_eq!(found["findings"], json!([]), "{name}");
     }
 }
+
+/// Three boxes, each made for itself: they are drawn from one mesh of 12 triangles.
+const BOXES: &str = "\
+local oak = ka.material('oak', { tint = '#cdb48a' })
+local box = ka.model({ version = 1, make = function()
+	return ka.part('box', { ka.box(1, 1, 1):paint(oak) })
+end })
+return ka.model({ version = 1, make = function()
+	local things = {}
+	for i = 1, 3 do
+		things[i] = box:make():move(2 * i, 0, 0):named('box_' .. i)
+	end
+	return ka.part('boxes', things)
+end })
+";
+
+/// The triangles that are drawn, those that are held, and the meshes these are in.
+fn counts(found: &Value) -> [Value; 3] {
+    ["triangles", "unique_triangles", "meshes"].map(|key| found[key].clone())
+}
+
+#[test]
+fn a_shared_mesh_counts_once_in_unique() {
+    let triangle = json!({"primitives": [{"attributes": {"POSITION": 0}}]});
+    let nodes = |second: usize| {
+        json!([
+            {"name": "seat", "mesh": 0, "children": [1]},
+            {"name": "back", "mesh": second, "translation": [0.0, 0.0, 0.5]},
+        ])
+    };
+    // No part shows the second mesh of the first file.
+    let meshes = json!({"meshes": [triangle, triangle]});
+    let project = project(&[
+        ("shared.gltf", &gltf(nodes(0), meshes.clone())),
+        ("apart.gltf", &gltf(nodes(1), meshes)),
+        ("boxes.luau", BOXES),
+    ]);
+    let from = project.path();
+    for (file, expected, said) in [
+        ("shared.gltf", [2, 1, 1], "2 drawn, 1 unique, in 1 mesh"),
+        // Nothing is shared: one number says both.
+        ("apart.gltf", [2, 2, 2], "2, in 2 meshes"),
+        ("boxes.luau", [36, 12, 1], "36 drawn, 12 unique, in 1 mesh"),
+    ] {
+        let expected = expected.map(|count| json!(count));
+        let found = document(&run(from, &["inspect", file, "--json"]));
+        assert_eq!(counts(&found), expected, "{file}");
+        let found = document(&run(from, &["validate", file, "--json"]));
+        assert_eq!(counts(&found["models"][0]), expected, "{file}");
+        let line = format!("\ntriangles  {said}\n");
+        for command in ["inspect", "validate"] {
+            let report = text(&run(from, &[command, file]).stdout);
+            let report = format!("\n{report}");
+            assert!(report.contains(&line), "{command}: {report}");
+        }
+    }
+
+    // One that cannot be read has none.
+    fs::write(from.join("bad.glb"), "no").unwrap();
+    let found = document(&run(from, &["validate", "bad.glb", "--json"]));
+    assert!(found["models"][0].get("unique_triangles").is_some());
+    let none = [Value::Null, Value::Null, Value::Null];
+    assert_eq!(counts(&found["models"][0]), none);
+}
+
+#[test]
+fn triangles_are_still_those_drawn() {
+    let project = project(&[("boxes.luau", BOXES)]);
+    let found = document(&run(project.path(), &["inspect", "boxes.luau", "--json"]));
+    assert_eq!(found["triangles"], 36);
+    // Each part has its own, whatever it shares.
+    let parts = found["parts"].as_array().unwrap().iter();
+    let parts: Vec<_> = parts.map(|part| part["triangles"].clone()).collect();
+    assert_eq!(parts, [0, 12, 12, 12]);
+}
+
+#[test]
+fn a_tinted_occurrence_counts_in_a_variant() {
+    let project = project(&[("boxes.luau", BOXES), ("kassets.toml", "")]);
+    let from = project.path();
+    let tinted = changes(&[], &["boxes/box_2"]);
+    keep(from, "boxes.luau", "Blue", &tinted);
+    let asked = ["boxes.luau", "--variant", "Blue"];
+    let output = run(from, &[&["inspect", "--json"][..], &asked].concat());
+    ended(&output, 0);
+    // In a file the material is on the mesh: the tinted box has its own.
+    let found = counts(&document(&output));
+    assert_eq!(found, [json!(36), json!(24), json!(2)]);
+
+    let export = ["export", "--to", "blue.glb"];
+    ended(&run(from, &[&export[..], &asked].concat()), 0);
+    let written = document(&run(from, &["inspect", "blue.glb", "--json"]));
+    assert_eq!(counts(&written), found);
+}
