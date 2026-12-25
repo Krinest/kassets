@@ -310,6 +310,8 @@ Next
   ka api <name>                             one function: what it takes, what goes wrong, a whole script
   ka inspect stool.luau                     run it, and say its size, its settings and its parts
   ka render stool.luau --output stool.png   see it. --set width=0.4 gives a setting
+  ka render stool.luau --set width=0.4 --beside stool.luau --output both.png
+                                            the same beside the stool as it is written
   ka validate stool.luau                    try every setting at its limits
   ka export stool.luau                      write stool.glb beside it
 An error says the line, and what may be right."));

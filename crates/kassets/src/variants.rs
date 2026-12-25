@@ -352,8 +352,14 @@ fn from_root(variants: &Variants, path: &Path) -> String {
 
 /// The variant of a model that was asked for, by its name or by its file, with or without
 /// `.toml`. A file that ends so is one that is meant; otherwise a name and a file both count, and
-/// two variants are refused.
-pub fn named(folder: &Folder, model: &Path, real: &Path, given: &str) -> Result<Variant, Failure> {
+/// two variants are refused. `option` is the one that asks for it.
+pub fn named(
+    folder: &Folder,
+    model: &Path,
+    real: &Path,
+    given: &str,
+    option: &str,
+) -> Result<Variant, Failure> {
     let refused = |why: VariantError| not_understood(model, why.to_string());
     let variants = Variants::of(folder).map_err(refused)?;
     let listed = variants.of_model(real).map_err(refused)?;
@@ -367,7 +373,7 @@ pub fn named(folder: &Folder, model: &Path, real: &Path, given: &str) -> Result<
         _ => {
             let each = found.iter();
             let each: Vec<_> = each
-                .map(|it| format!("--variant {}", word(&it.file)))
+                .map(|it| format!("{option} {}", word(&it.file)))
                 .collect();
             let what = format!(
                 "{} variants of this model are `{given}`: give one by its file, {}",
