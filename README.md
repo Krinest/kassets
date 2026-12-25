@@ -14,22 +14,25 @@ nothing is saved unless you say so, and the files are never modified.
 Two models, two variants, or one before and after a change, are compared under the same light at their
 real sizes. The look of a part is kept, and given to another. Where a model is looked at from is kept too.
 
+A model is checked: what is wrong with it is said on it, a project has its own limits, and all of its
+models are gone through at once, in the window or by `ka validate`. A reference picture is put beside the
+view, or over it.
+
 `kassets` and `ka` are the same command.
 
 **State:** being built. The plan is in the milestones.
 
 ## Install or update
 
-Each change of the product merged into `main` publishes a beta, for Linux x86_64. This installs the
-latest one in `~/.local/bin`, and updates it when it is there already. It needs `curl`, and no
-account.
+For Linux x86_64. This installs the latest stable version in `~/.local/bin`, and updates what is there
+already. It needs `curl`, and no account.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Krinest/kassets/main/tools/install.sh | sh
 ```
 
-`… | sh -s -- 0.1.0-beta.11` installs that version, `… | sh -s -- --channel next` the latest of
-another channel. `ka --version` says which one is there.
+`… | sh -s -- 0.5.0` installs that version, and `… | sh -s -- --channel beta` what was merged last into
+`main`, then follows it. `ka --version` says which one is there.
 
 Once installed, `ka update` does the same: see [the command line](docs/cli.md#update). Kassets is then in the
 menu of the desktop, and a folder can be dropped on it.

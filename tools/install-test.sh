@@ -22,14 +22,28 @@ ln -s "$(dirname "$script")/../crates/kassets/tests/common/false-curl.sh" "$root
 # Nothing asks `gh`, whether it is there or not.
 printf '#!/bin/sh\necho "$*" >>"%s"\n' "$root/asked-gh" >"$root/bin/gh"
 chmod +x "$root/bin/gh"
-run() { HOME=$root/user PATH=$root/bin:$PATH sh "$script" "$@" >"$root/out" 2>&1; }
+run() { env -u XDG_CONFIG_HOME HOME="$root/user" PATH="$root/bin:$PATH" sh "$script" "$@" >"$root/out" 2>&1; }
 installed() { "$root/user/.local/bin/ka" --version 2>/dev/null; }
 nothing_left() { [ -z "$(find "$root/user/.local/bin" -name '.kassets.*')" ]; }
 
 release 0.1.0-beta.1; release 0.1.0-beta.2; release 0.2.0-next.1
 published v0.1.0-beta.1
+ok "without a stable version, a first installation says so" eval '! run && grep -q "in the stable channel" "$root/out"'
+release 0.0.9
+published v0.0.9 v0.1.0-beta.1 v0.2.0-next.1
 run
-ok "the latest beta is installed" [ "$(installed)" = "kassets 0.1.0-beta.1" ]
+ok "the first installation takes the stable version" [ "$(installed)" = "kassets 0.0.9" ]
+run
+ok "and follows it" [ "$(installed)" = "kassets 0.0.9" ]
+settings=$root/user/.config/kassets/settings.toml
+mkdir -p "$(dirname "$settings")"
+printf 'theme = "dark"\nchannel = "next"\n' >"$settings"
+run
+ok "a channel that is kept does not change" [ "$(installed)" = "kassets 0.2.0-next.1" ]
+rm "$settings"
+rm "$root/asked"
+run 0.1.0-beta.1
+ok "a beta is installed when it is asked for" [ "$(installed)" = "kassets 0.1.0-beta.1" ]
 ok "ka is a link" [ -L "$root/user/.local/bin/ka" ]
 ok "a folder out of PATH is said" grep -q "is not in PATH" "$root/out"
 published v0.1.0-beta.1 v0.1.0-beta.2 v0.2.0-next.1
