@@ -16,7 +16,7 @@ use crate::lighting::{self, Lighting};
 use crate::near::{self, Slot};
 use crate::offscreen::extent;
 use crate::packed::{Packed, at_once, pixels_of};
-use crate::pipelines::Layouts;
+use crate::pipelines::{COLOURS_FORMAT, Layouts};
 use crate::pixels::{Kind, Pixels};
 use crate::prepared::{
     FIRST_FACE, LENGTH, Look, LookKind, LookValues, PLACE_FLOATS, Prepared, ROLES, told,
@@ -294,6 +294,33 @@ impl Scene {
                 count: shape.triangles.len() as u32 * 3,
             }));
         }
+        let colours = match colours(prepared, limits.max_texture_dimension_2d) {
+            Ok(None) => None,
+            Ok(Some((width, words))) => {
+                let size = (width, words.len() as u32 / width);
+                let texture = with_memory(device, || {
+                    device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some("colours of the corners"),
+                        size: extent(size.0, size.1),
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: COLOURS_FORMAT,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                        view_formats: &[],
+                        texture_binding_view_dimension: None,
+                    })
+                })?;
+                let bytes: &[u8] = bytemuck::cast_slice(&words);
+                steps.level(&texture, (0, 0), size, bytes)?;
+                memory += bytes.len() as u64;
+                Some(texture.create_view(&Default::default()))
+            }
+            Err(what) => {
+                findings.push(reduced(what));
+                None
+            }
+        };
         memory += places.len() as u64 + changes_size;
         let vertex = wgpu::BufferUsages::VERTEX;
         let places = filled(device, &mut steps, "places", places, vertex)?;
@@ -303,7 +330,10 @@ impl Scene {
         steps.go()?;
         // Not before: another scene would be drawn without them.
         common.sent().keep(new);
-        let lighting = with_memory(device, || Lighting::new(common, map_side, few, &buffer))?;
+        let colours = colours.as_ref().unwrap_or(&common.no_colours);
+        let lighting = with_memory(device, || {
+            Lighting::new(common, map_side, few, &buffer, colours)
+        })?;
         let pieces = (0..).zip(&prepared.pieces).map(|(index, piece)| Piece {
             index,
             key: piece.key,
@@ -396,6 +426,40 @@ impl Scene {
         // After all that was asked with it.
         wait(&self.device, self.queue.submit([]));
     }
+}
+
+/// The colours of the corners of a model, as `lacking` in `material.wgsl` reads them, and the width of
+/// the picture that holds them, which is no wider nor higher than `side`: where those of each piece start, or 0
+/// when it has none, then two words for each vertex. None when no piece has any.
+fn colours(prepared: &Prepared, side: u32) -> Result<Option<(u32, Vec<u32>)>, String> {
+    let shapes = prepared.shapes.iter();
+    let count: usize = shapes.map(|shape| shape.colours.len()).sum();
+    if count == 0 {
+        return Ok(None);
+    }
+    let all = prepared.pieces.len() + count * 2;
+    let width = all.min(side as usize);
+    let height = all.div_ceil(width);
+    if height > side as usize {
+        return Err(format!(
+            "the colours of {count} corners are too many for this graphics card: they are not shown"
+        ));
+    }
+    let mut words = vec![0; prepared.pieces.len()];
+    words.reserve_exact(width * height - words.len());
+    let mut starts = Vec::with_capacity(prepared.shapes.len());
+    for shape in prepared.shapes.iter() {
+        let is_there = !shape.colours.is_empty();
+        starts.push(if is_there { words.len() as u32 } else { 0 });
+        let two = |low: u16, high: u16| u32::from(low) | (u32::from(high) << 16);
+        let colours = shape.colours.iter();
+        words.extend(colours.flat_map(|&[r, g, b, a]| [two(r, g), two(b, a)]));
+    }
+    for (word, piece) in words.iter_mut().zip(&prepared.pieces) {
+        *word = starts[piece.shape];
+    }
+    words.resize(width * height, 0);
+    Ok(Some((width as u32, words)))
 }
 
 /// A buffer with those bytes in it.

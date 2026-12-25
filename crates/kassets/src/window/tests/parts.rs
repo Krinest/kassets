@@ -65,6 +65,7 @@ pub fn shown_as(name: &'static str, reading: &Reading) -> Model {
         file: format!("{name}.glb").into(),
         parts: Arc::new(Tree::of(&name, &facts)),
         opened: opened(reading, &folder),
+        facts: Arc::new(facts),
         name,
         ..named(prepared)
     }

@@ -40,6 +40,8 @@ const UV_SETS: usize = 2;
 pub(crate) const WHITE: usize = 0;
 pub(crate) const FLAT_NORMAL: usize = 1;
 const CHECKER: usize = 2;
+/// How many they are.
+pub(crate) const USUAL: usize = 3;
 
 /// A model ready to be sent to a graphics card, with [`Renderer::upload`](crate::Renderer::upload).
 /// It can be sent again when the device was lost.
@@ -85,6 +87,8 @@ impl AsRef<Prepared> for Prepared {
 /// The triangles of a surface.
 pub(crate) struct Shape {
     pub vertices: Vec<[f32; VERTEX_FLOATS]>,
+    /// Of the vertices, linear, and their opacity. Empty when the surface has none.
+    pub colours: Vec<[u16; 4]>,
     pub triangles: Vec<[u32; 3]>,
 }
 
@@ -175,7 +179,8 @@ pub(crate) struct LookValues {
     /// One of the maps of the texture that is worn, from 1: they all have the same coordinates. 0
     /// without one.
     worn: u32,
-    unused: f32,
+    /// Whether the opacity is looked at: that of the corners counts then too.
+    has_opacity: u32,
     /// Then how a texture is laid with the coordinates of the model.
     maps: [MapValues; ROLES + 1],
 }
@@ -336,6 +341,11 @@ impl Prepared {
         let mut materials = model.materials.clone();
         // The one of the surfaces that have none.
         materials.push(Material::default());
+        // Then the one of those that have colours in its place.
+        let mut surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
+        if surfaces.any(is_bare) {
+            materials.push(Material::under_colours());
+        }
 
         let from = (folder, decoded);
         let (pictures, known) = pictures(from, model, &materials, limits, detail, &mut findings);
@@ -351,7 +361,8 @@ impl Prepared {
                 if surface.triangles.is_empty() {
                     continue;
                 }
-                let material = surface.material.unwrap_or(model.materials.len());
+                let bare = model.materials.len() + usize::from(is_bare(surface));
+                let material = surface.material.unwrap_or(bare);
                 let shape = Shape::new(surface, materials[material].normal_map.as_ref());
                 shape_of.insert((mesh_index, index), (shapes.len(), material));
                 shapes.push(shape);
@@ -443,6 +454,14 @@ impl Prepared {
         }
     }
 
+    /// The box around some pieces. None when the model has none of them.
+    pub fn bounds_of(&self, pieces: &HashSet<PieceKey>) -> Option<Bounds> {
+        let there = self.pieces.iter().filter(|it| pieces.contains(&it.key));
+        let corners = there.flat_map(|it| it.corners);
+        let points = corners.map(|at| Bounds { min: at, max: at });
+        points.reduce(Bounds::and)
+    }
+
     /// Which parts are the same, by their indices. The first call may take seconds on a large model:
     /// away from the window. The next ones have its answer.
     pub fn same(&self) -> Arc<Same> {
@@ -472,6 +491,11 @@ impl Prepared {
     }
 }
 
+/// Whether it has only the colours of its corners.
+fn is_bare(surface: &Surface) -> bool {
+    surface.material.is_none() && !surface.colours.is_empty()
+}
+
 fn next() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     NEXT.fetch_add(1, Ordering::Relaxed)
@@ -479,7 +503,7 @@ fn next() -> u64 {
 
 /// What a material has in place of the pictures it does not name.
 fn usual_pictures() -> Vec<Arc<Packed>> {
-    static USUAL: LazyLock<[Arc<Packed>; 3]> = LazyLock::new(|| {
+    static PICTURES: LazyLock<[Arc<Packed>; USUAL]> = LazyLock::new(|| {
         let usual = [
             Pixels::flat([255; 4]),
             Pixels::flat([128, 128, 255, 255]),
@@ -487,7 +511,7 @@ fn usual_pictures() -> Vec<Arc<Packed>> {
         ];
         usual.map(|pixels| Arc::new(Packed::made(pixels)))
     });
-    USUAL.to_vec()
+    PICTURES.to_vec()
 }
 
 fn place(part: &Part) -> [f32; PLACE_FLOATS] {
@@ -532,12 +556,19 @@ impl same::Shape for Shape {
     fn normal(&self, vertex: u32) -> Vec3 {
         Vec3::from_slice(&self.vertices[vertex as usize][3..])
     }
+
+    fn colour(&self, vertex: u32) -> [u8; 4] {
+        let colour = self.colours.get(vertex as usize);
+        colour.map_or([255; 4], |colour| colour.map(|value| (value >> 8) as u8))
+    }
 }
 
 impl Shape {
-    /// The bytes of its two lists, on the card too.
+    /// The bytes of its lists, on the card too.
     pub fn bytes(&self) -> u64 {
-        size_of_val(&*self.vertices) as u64 + size_of_val(&*self.triangles) as u64
+        size_of_val(&*self.vertices) as u64
+            + size_of_val(&*self.colours) as u64
+            + size_of_val(&*self.triangles) as u64
     }
 
     /// Only the vertices the triangles use are kept. Tangents are computed when a normal map needs
@@ -548,6 +579,7 @@ impl Shape {
             .and_then(|map| tangents::of_corners(surface, uv_set(map), map.uv_transform));
         let mut shape = Self {
             vertices: Vec::new(),
+            colours: Vec::new(),
             triangles: Vec::with_capacity(surface.triangles.len()),
         };
         let mut known: HashMap<(u32, [u32; 4]), u32> = HashMap::new();
@@ -571,6 +603,12 @@ impl Shape {
                             vertex[10 + set * 2..][..2].copy_from_slice(&uvs[at].to_array());
                         }
                         shape.vertices.push(vertex);
+                        // They are linear: eight bits would show steps in the dark.
+                        let colour = surface.colours.get(at);
+                        shape.colours.extend(colour.map(|colour| {
+                            let whole = |value: f32| (value * f32::from(u16::MAX)).round() as u16;
+                            colour.to_array().map(whole)
+                        }));
                         (shape.vertices.len() - 1) as u32
                     })
             }));
@@ -688,7 +726,7 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
                 None => 0.0,
             },
             worn: 0,
-            unused: 0.0,
+            has_opacity: u32::from(material.transparency != Transparency::Opaque),
             maps,
         },
         pictures,
@@ -954,6 +992,7 @@ mod tests {
             normals: vec![Vec3::Z; 4],
             tangents: Vec::new(),
             uv_sets: vec![vec![Vec2::Y, Vec2::ONE, Vec2::X, Vec2::ZERO]],
+            colours: Vec::new(),
             triangles: vec![[0, 1, 2], [0, 2, 3]],
         }
     }

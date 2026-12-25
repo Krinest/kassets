@@ -11,7 +11,7 @@ use gpui_kit::{RenderImage, SharedString, Window};
 use image::{Frame, RgbaImage};
 use kassets_core::Folder;
 use kassets_render::thumbnails::{Hold, Reason};
-use kassets_render::{Picture, Thumbnail, Thumbnails};
+use kassets_render::{Filter, Picture, Thumbnail, Thumbnails};
 
 use super::view::Current;
 
@@ -92,11 +92,18 @@ impl Pictures {
         self.asked = None;
     }
 
+    /// How textures look on them: what the project says. Those that are there stay until the others
+    /// are.
+    pub fn draw_textures(&self, textures: Filter) {
+        self.thumbnails.draw_textures(textures);
+    }
+
     /// Another folder is being opened: nothing more is made for the one before.
     pub fn leave(&mut self) {
         self.go_on();
         self.in_folder(&[]);
         self.in_sight(Vec::new());
+        self.draw_textures(Filter::default());
     }
 
     /// Every model of the folder.

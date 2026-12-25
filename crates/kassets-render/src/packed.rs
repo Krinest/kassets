@@ -21,6 +21,8 @@ pub(crate) struct Packed {
     pub kind: Kind,
     /// See [`Pixels::lightness`].
     pub lightness: f32,
+    /// The bytes of its levels on a card, whether its pixels are here or not.
+    pub on_card: u64,
     /// None for one that Kassets makes, which is small and stays.
     file: Option<InFile>,
     pixels: Mutex<Option<Arc<Pixels>>>,
@@ -62,6 +64,7 @@ impl Packed {
             height: pixels.height,
             kind: pixels.kind,
             lightness: pixels.lightness(),
+            on_card: bytes(&pixels),
             file,
             pixels: Mutex::new(Some(Arc::new(pixels))),
         }
@@ -92,9 +95,7 @@ impl Packed {
 
     /// The bytes of its pixels that are held here.
     pub fn decoded(&self) -> u64 {
-        let there = self.there();
-        let levels = there.iter().flat_map(|pixels| &pixels.levels);
-        levels.map(|level| level.len() as u64).sum()
+        self.there().map_or(0, |pixels| bytes(&pixels))
     }
 
     /// The bytes of its file.
@@ -112,6 +113,10 @@ impl Packed {
         made.map(Arc::new)
             .ok_or_else(|| "it is not wanted any more".to_owned())
     }
+}
+
+fn bytes(pixels: &Pixels) -> u64 {
+    pixels.levels.iter().map(|level| level.len() as u64).sum()
 }
 
 /// How many pictures are decoded at once. Each may take all the memory of a large one.

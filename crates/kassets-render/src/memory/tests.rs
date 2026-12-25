@@ -7,19 +7,7 @@ use kassets_core::model::{Channel, Map, Material, Mesh, Surface, Texture, Wrap};
 use kassets_core::read_model;
 
 use super::*;
-use crate::prepared::Prepared;
 use crate::{COLOR_FORMAT, Driver, Gpu, Renderer};
-
-/// The pictures that every scene has, first in its list.
-const USUAL: usize = 3;
-
-fn held(prepared: &Prepared) -> Memory {
-    let pictures = prepared.pictures[USUAL..].iter();
-    Memory {
-        shapes: prepared.shapes.iter().map(Shape::bytes).sum(),
-        textures: pictures.map(|picture| picture.decoded()).sum(),
-    }
-}
 
 #[test]
 fn the_memory_of_a_model_is_known_without_a_card() {
@@ -42,7 +30,7 @@ fn the_memory_of_a_model_is_known_without_a_card() {
         println!("{file}: {said:?}");
         assert!(said.shapes > 0 && said.textures > 0);
         let prepared = Prepared::new(&folder, &model, &limits);
-        assert_eq!(said, held(&prepared), "{file}");
+        assert_eq!(said, prepared.on_card(), "{file}");
 
         let scene = renderer.upload(&prepared).unwrap();
         let shapes = scene.shapes.iter().flatten();
@@ -53,6 +41,9 @@ fn the_memory_of_a_model_is_known_without_a_card() {
             textures: pictures.map(|picture| picture.memory).sum(),
         };
         assert_eq!(said, on_card, "{file}");
+        // It is said the same once its pixels are only there.
+        prepared.let_go();
+        assert_eq!(said, prepared.on_card(), "{file}");
     }
 }
 
@@ -87,7 +78,7 @@ fn what_is_not_shown_takes_no_memory() {
     let limits = Limits::default();
     let said = memory(&folder, &model, &limits);
     assert_eq!(said, Memory::default());
-    assert_eq!(said, held(&Prepared::new(&folder, &model, &limits)));
+    assert_eq!(said, Prepared::new(&folder, &model, &limits).on_card());
 }
 
 fn map(texture: usize) -> Map {

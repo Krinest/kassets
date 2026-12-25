@@ -525,6 +525,46 @@ fn a_part_turned_inside_out_is_said() {
     }
 }
 
+#[test]
+fn two_boxes_that_touch_are_counted_and_no_fault() {
+    let folder = TempDir::new().unwrap();
+    let words = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let with = "part triangles same corners materials";
+    let without = "part triangles materials";
+    for (name, up, count, titles, row) in [
+        ("one_on_the_other", 1.0_f32, 2, with, "crate 24 2 wood"),
+        ("in_the_same_place", 0.0, 12, with, "crate 24 12 wood"),
+        ("apart", 2.0, 0, without, "crate 24 wood"),
+    ] {
+        let mut model = a_box(false);
+        let mut other = model.meshes[0].surfaces[0].clone();
+        other.positions.iter_mut().for_each(|at| at.y += up);
+        model.meshes[0].surfaces.push(other);
+        let files = [format!("{name}.glb"), format!("{name}.fbx")];
+        let at = |file: &str| folder.path().join(file);
+        glb::write(&model, &at(&files[0]), &glb::Options::default()).unwrap();
+        fbx::write(&model, &at(&files[1]), false).unwrap();
+
+        for file in files.iter().map(String::as_str) {
+            let output = run(folder.path(), &["inspect", file, "--json"]);
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+            let found = document(&output);
+            assert_eq!(found["parts"][0]["triangles"], 24, "{file}");
+            assert_eq!(found["parts"][0]["same_corners"], count, "{file}");
+            assert_eq!(found["findings"], json!([]), "{file}");
+
+            let report = text(&run(folder.path(), &["inspect", file]).stdout);
+            let lines: Vec<String> = report.lines().map(words).collect();
+            assert!(lines.iter().any(|line| line == titles), "{report}");
+            assert!(lines.iter().any(|line| line == row), "{report}");
+
+            let output = run(folder.path(), &["validate", file, "--json"]);
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+            assert_eq!(document(&output)["models"][0]["findings"], json!([]));
+        }
+    }
+}
+
 /// What the library counts is held to the renderer by its own test.
 #[test]
 fn the_memory_of_a_model_is_said() {

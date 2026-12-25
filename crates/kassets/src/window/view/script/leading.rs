@@ -159,6 +159,13 @@ impl ModelView {
         true
     }
 
+    /// Whether a script says where a row of the list was made.
+    pub(in crate::window::view) fn has_lines(&self, row: usize) -> bool {
+        let shown = self.shown.as_ref().filter(|_| self.scripting.has_script());
+        let made = shown.map(|shown| self.parts.tree().lines_of(row, &shown.lines));
+        made.is_some_and(|made| !made.is_empty())
+    }
+
     /// From a part to its lines, in the text. The whole model has none of its own.
     pub(in crate::window::view) fn lines_button(&self, cx: &mut Context<Self>) -> Option<Button> {
         let has_lines = !self.shown.as_ref()?.lines.scripts().is_empty();

@@ -1,8 +1,8 @@
-//! The column at the left of the list: every model, the favourites, the variants, the categories with their counts,
-//! and what has no shape. One of them is chosen, and the list is about it. The categories are changed
-//! here: they take the models that are dropped on them, go one into another, and are renamed in
-//! place. What they are is said by [`Shelf`](super::shelf::Shelf), and every change goes through
-//! `filing`.
+//! The column at the left of the list: every model, the favourites, the variants, the checks, the
+//! categories with their counts, then the files that are no models and those that have no shape. One
+//! of them is chosen, and the list is about it. The categories are changed here: they take the models
+//! that are dropped on them, go one into another, and are renamed in place. What they are is said by
+//! [`Shelf`](super::shelf::Shelf), and every change goes through `filing`.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -17,8 +17,9 @@ use gpui_design_system::{
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, ElementId, Entity, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, ParentElement, Pixels, Point, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div, point, px,
+    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement,
+    Pixels, Point, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
+    WeakEntity, Window, canvas, div, point, px,
 };
 use kassets_core::Folder;
 
@@ -37,8 +38,10 @@ const PLACE: f32 = 36.0;
 
 const NEW: &str = "New category";
 const FAVOURITES: &str = "Favourites";
+const FILES: &str = "Files";
 const ANIMATIONS: &str = "Animations";
 const VARIANTS: &str = "Variants";
+const CHECKS: &str = "Checks";
 
 /// What can be chosen in the column. Those that are no categories have their own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -48,9 +51,13 @@ pub enum Entry {
     Favourites,
     /// Those of every model, together by model.
     Variants,
+    /// What is wrong with the models of the project: its list is not one of models.
+    Checks,
     /// By its id, which it keeps under another name.
     Category(usize),
-    /// The files without a shape. Nothing is dropped there.
+    /// The files that no script made, in a folder that has scripts. Nothing is dropped there.
+    Files,
+    /// The files without a shape. The same.
     Animations,
 }
 
@@ -138,9 +145,12 @@ impl Library {
     pub fn chosen_category(&self) -> Option<&str> {
         match self.column.chosen {
             Entry::Category(id) => self.filing.shelf.get(id).map(|kind| kind.name.as_str()),
-            Entry::All | Entry::Favourites | Entry::Variants | Entry::Animations => {
-                self.column.awaited.as_deref()
-            }
+            Entry::All
+            | Entry::Favourites
+            | Entry::Variants
+            | Entry::Checks
+            | Entry::Files
+            | Entry::Animations => self.column.awaited.as_deref(),
         }
     }
 
@@ -160,6 +170,8 @@ impl Library {
         match self.column.chosen {
             Entry::Favourites => Some(FAVOURITES),
             Entry::Variants => Some(VARIANTS),
+            Entry::Checks => Some(CHECKS),
+            Entry::Files => Some(FILES),
             Entry::Animations => Some(ANIMATIONS),
             _ => self.chosen_category(),
         }
@@ -173,6 +185,7 @@ impl Library {
         }
         // The list does not go back to where it was.
         self.back.first = None;
+        self.back.is_brought = false;
         let was = self.column.chosen;
         self.column.chosen = entry;
         let is_searched = self.rows.query().is_some();
@@ -188,6 +201,7 @@ impl Library {
         if let Some(left) = self.column.left.get(&entry).filter(|_| !is_searched) {
             self.list.scroll_to(*left);
         }
+        self.count_changed(cx);
     }
 
     pub(super) fn column_entry(&self) -> Entry {
@@ -196,9 +210,10 @@ impl Library {
 
     fn part(&self) -> Part {
         match self.column.chosen {
-            Entry::All => Part::Models,
+            Entry::All | Entry::Checks => Part::Models,
             Entry::Favourites => Part::Favourites,
             Entry::Variants => Part::Variants,
+            Entry::Files => Part::Files,
             Entry::Animations => Part::Shapeless,
             Entry::Category(id) => match self.filing.shelf.index_of(id) {
                 Some(at) => Part::Category(at),
@@ -215,8 +230,52 @@ impl Library {
         if self.tabs.is_library() && self.rows.chosen() != before.as_ref() {
             self.show_chosen(cx);
         }
+        self.follow_files(cx);
         self.say_count(cx);
         cx.notify();
+    }
+
+    /// The files may have gone apart from the models, or come back among them: the column says where
+    /// the list is now, and is not about what has nothing any more. To call when the rows are others.
+    pub(super) fn follow_files(&mut self, cx: &mut Context<Self>) {
+        let is_in_files = self.rows.part() == Part::Files;
+        if is_in_files != (self.column.chosen == Entry::Files) {
+            self.column.chosen = if is_in_files {
+                Entry::Files
+            } else {
+                Entry::All
+            };
+            self.column.awaited = None;
+            // They were of other lists.
+            self.column.left.clear();
+            self.list.bring_chosen_back();
+        }
+        let is_on_a_file = self.rows.is_on_a_file();
+        let shelf = &self.filing.shelf;
+        let is_empty = match self.column.chosen {
+            Entry::Files => self.rows.files().next().is_none(),
+            Entry::Favourites => !self.rows.has_favourite(),
+            // A script that is started there is on its way.
+            Entry::Category(id) if self.rows.are_apart() && self.starting.fresh.is_none() => shelf
+                .index_of(id)
+                .is_some_and(|at| !self.rows.has_model_in(at)),
+            // A file was the last one that was looked at, before the folder was opened again.
+            Entry::All => {
+                let is_free = self.column.awaited.is_none() && !self.is_used;
+                is_free && self.back.is_brought && is_on_a_file
+            }
+            Entry::Category(_) | Entry::Variants | Entry::Checks | Entry::Animations => false,
+        };
+        if is_empty {
+            let first = self.back.first.take();
+            let to = if is_on_a_file {
+                Entry::Files
+            } else {
+                Entry::All
+            };
+            self.look_in(to, cx);
+            self.back.first = first;
+        }
     }
 
     /// The categories are others, or have other models.
@@ -236,16 +295,18 @@ impl Library {
             self.column.chosen = Entry::All;
         }
         let (of, kinds, part) = (shelf.of().to_vec(), shelf.list().len(), self.part());
+        let entry = self.column.chosen;
         let (order, is_first) = (self.rows.order(), self.rows.counts().categories.is_empty());
         self.relist(cx, |rows| rows.file(&of, kinds, part));
         if is_gone {
             self.list.back_to_the_top();
-        } else if !is_first && !is_kept(&order, &self.rows.order()) {
+        } else if self.column.chosen == entry && !is_first && !is_kept(&order, &self.rows.order()) {
             // A model that goes elsewhere does not take the list with it. When others only come
             // between, what is looked at stays in its place.
             self.list.stay();
         }
         self.bring_fresh(cx);
+        self.categories_for_limits(cx);
     }
 
     /// Some files are seen to have no shape: they are not with the models.
@@ -385,32 +446,54 @@ impl Library {
 
     /// Under the row of the chosen category.
     fn open_menu_of_chosen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Entry::Category(id) = self.column.chosen else {
-            return;
-        };
-        let is_it = |entry| entry == Some(self.column.chosen);
+        let chosen = self.column.chosen;
+        let is_it = |entry| entry == Some(chosen);
         let lines = &self.column.lines;
         let at = lines.rows().position(|line| is_it(line.value.entry));
         let scroll = &self.column.scroll;
         if let Some(row) = at.and_then(|at| scroll.bounds_for_item(at)) {
             let under = row.bottom() + scroll.offset().y;
-            self.open_menu(id, point(row.left(), under), window, cx);
+            self.open_menu(chosen, point(row.left(), under), window, cx);
         }
     }
 
+    /// Only that of `All` and of a category has something.
     fn open_menu(
         &mut self,
-        id: usize,
+        entry: Entry,
         at: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(name) = self.filing.shelf.get(id).map(|kind| kind.name.clone()) else {
-            return;
+        let menu = match entry {
+            Entry::All => {
+                let library = cx.weak_entity();
+                cx.new(|cx| {
+                    let menu = Menu::new("column-more", "All", cx).context();
+                    limits_entry(menu, "Limits of the project…", None, library)
+                })
+            }
+            Entry::Category(id) => match self.category_menu(id, cx) {
+                Some(menu) => menu,
+                None => return,
+            },
+            Entry::Favourites
+            | Entry::Variants
+            | Entry::Checks
+            | Entry::Files
+            | Entry::Animations => return,
         };
+        menu.update(cx, |menu, cx| menu.open_at(Some(at), window, cx));
+        self.column.menu = Some(menu);
+        cx.notify();
+    }
+
+    fn category_menu(&self, id: usize, cx: &mut Context<Self>) -> Option<Entity<Menu>> {
+        let name = self.filing.shelf.get(id).map(|kind| kind.name.clone())?;
         let is_changed = self.filing.is_changed(&name);
         let (naming, resetting) = (cx.weak_entity(), cx.weak_entity());
-        let menu = cx.new(|cx| {
+        let library = cx.weak_entity();
+        Some(cx.new(|cx| {
             let menu = Menu::new("column-more", "Category", cx).context();
             let menu = menu.entry(
                 "column-rename",
@@ -425,6 +508,7 @@ impl Library {
                     });
                 },
             );
+            let menu = limits_entry(menu, "Limits…", Some(name.clone()), library);
             if !is_changed {
                 return menu;
             }
@@ -433,10 +517,7 @@ impl Library {
                 let _ = resetting.update(cx, |this, cx| this.ask_for(what, cx));
             };
             menu.entry("column-reset", "As the folders", Some(Icon::Folder), reset)
-        });
-        menu.update(cx, |menu, cx| menu.open_at(Some(at), window, cx));
-        self.column.menu = Some(menu);
-        cx.notify();
+        }))
     }
 
     /// What is in the column now. While something is looked for, what finds nothing is not.
@@ -465,6 +546,8 @@ impl Library {
             let variants = line(Entry::Variants, VARIANTS, counts.variants);
             lines.push(("variants".to_owned(), variants));
         }
+        let checks = self.checks.count().unwrap_or_default();
+        lines.push(("checks".to_owned(), line(Entry::Checks, CHECKS, checks)));
         let kinds = self.filing.shelf.list().iter().enumerate();
         let kinds = kinds.filter_map(|(at, kind)| {
             let entry = Entry::Category(kind.id);
@@ -480,8 +563,16 @@ impl Library {
             lines.push(gap("before-categories"));
             lines.extend(kinds);
         }
-        if counts.shapeless > 0 || self.column.chosen == Entry::Animations {
-            lines.push(gap("before-animations"));
+        let has_files = counts.files > 0 || self.column.chosen == Entry::Files;
+        let has_animations = counts.shapeless > 0 || self.column.chosen == Entry::Animations;
+        if has_files || has_animations {
+            lines.push(gap("before-files"));
+        }
+        if has_files {
+            let files = line(Entry::Files, FILES, counts.files);
+            lines.push(("files".to_owned(), files));
+        }
+        if has_animations {
             let animations = line(Entry::Animations, ANIMATIONS, counts.shapeless);
             lines.push(("animations".to_owned(), animations));
         }
@@ -607,10 +698,16 @@ impl Library {
             Entry::All => ("column-all".to_owned(), Some("layout-grid")),
             Entry::Favourites => ("column-favourites".to_owned(), Some("star")),
             Entry::Variants => ("column-variants".to_owned(), Some("bookmark")),
+            Entry::Checks => ("column-checks".to_owned(), Some("list-checks")),
             Entry::Category(id) => (format!("column-{id}"), None),
+            Entry::Files => ("column-files".to_owned(), Some("box")),
             Entry::Animations => ("column-animations".to_owned(), Some("clapperboard")),
         };
-        let count = SharedString::from(line.count.to_string());
+        let count = match entry {
+            // Nothing is known before the first check.
+            Entry::Checks if self.checks.count().is_none() => SharedString::default(),
+            _ => line.count.to_string().into(),
+        };
         let counted = changed(&ElementId::from(format!("{id}-count")), &count, window, cx);
         let row = TreeRow::new(id.clone(), line.name.clone())
             .selected(self.column.chosen == entry)
@@ -621,7 +718,17 @@ impl Library {
             None => row,
         };
         let kind = match entry {
-            Entry::All | Entry::Variants | Entry::Animations => return row.into_any_element(),
+            Entry::All => {
+                let open = cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_menu(Entry::All, event.position, window, cx);
+                });
+                let around = div().on_mouse_down(MouseButton::Right, open);
+                return around.child(row).into_any_element();
+            }
+            Entry::Variants | Entry::Checks | Entry::Files | Entry::Animations => {
+                return row.into_any_element();
+            }
             Entry::Favourites => {
                 let [asked, dropped] = [(); 2].map(|()| cx.weak_entity());
                 let place = CarryPlace::new(format!("{id}-place")).takes(
@@ -689,9 +796,9 @@ impl Library {
             .opacity(1.0 - 0.55 * away)
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, event: &gpui_kit::MouseDownEvent, window, cx| {
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_menu(kind, event.position, window, cx);
+                    this.open_menu(entry, event.position, window, cx);
                 }),
             )
             .child(place)
@@ -807,6 +914,24 @@ impl Library {
         let around = div().id("folder-around").min_w_0().child(element);
         tipped(around, "Open another folder (Ctrl O)", 30.0, window, cx)
     }
+}
+
+/// What opens the page of the limits, of the project or of a category.
+fn limits_entry(
+    menu: Menu,
+    words: &'static str,
+    category: Option<String>,
+    library: WeakEntity<Library>,
+) -> Menu {
+    let open = move |window: &mut Window, cx: &mut App| {
+        let (library, category) = (library.clone(), category.clone());
+        // Once the menu has given the keyboard back.
+        window.defer(cx, move |window, cx| {
+            // The window may be closed.
+            let _ = library.update(cx, |this, cx| this.open_limits(category, window, cx));
+        });
+    };
+    menu.entry("column-limits", words, Some(Icon::Lucide("ruler")), open)
 }
 
 /// Before the name of a row that is no category.

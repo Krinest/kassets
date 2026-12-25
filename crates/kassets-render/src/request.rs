@@ -1,5 +1,7 @@
 //! What a picture is made of, besides the model.
 
+use kassets_core::pixels::Filter;
+
 use crate::{Beside, Camera};
 
 /// Describes a picture. The same request on the same model gives the same picture, in the window
@@ -70,13 +72,4 @@ pub enum Background {
     Studio,
     /// Nothing: only the model, and its shadow, are in the picture.
     Transparent,
-}
-
-/// How a texture is seen from close.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Filter {
-    Smooth,
-    /// The pixels of the texture have sharp edges. From afar both are the same: a pixel of the
-    /// picture then covers many of the texture.
-    Sharp,
 }

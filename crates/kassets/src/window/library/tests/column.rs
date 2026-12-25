@@ -314,6 +314,9 @@ fn categories_are_changed_by_the_keyboard(cx: &mut TestAppContext) {
         !is_there
     });
     assert!(stops.count() < 8);
+    // `Checks` is between `All` and them.
+    bench.press("down");
+    assert!(bench.sees("check-project"));
     bench.press("down");
     assert_eq!(bench.chosen_category().as_deref(), Some("Chairs"));
     bench.press("down");

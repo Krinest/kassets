@@ -28,10 +28,11 @@ use std::{fs, io, mem, thread};
 
 use kassets_core::changes::Places;
 use kassets_core::facts::Facts;
-use kassets_core::project;
+use kassets_core::limits::Measures;
+use kassets_core::project::{self, LeftOut};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::SaidSize;
-use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_pictures};
+use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_names, same_pictures};
 
 use crate::decoded::Decoded;
 use crate::freed;
@@ -63,7 +64,9 @@ pub struct Loader {
 /// What a reading gives.
 pub struct Ready {
     pub prepared: Prepared,
-    pub facts: Facts,
+    pub facts: Arc<Facts>,
+    /// What the limits of the project ask of it beside its facts.
+    pub measures: Arc<Measures>,
     /// What can be changed on it.
     pub places: Arc<Places>,
     pub script: Scripted,
@@ -181,6 +184,9 @@ struct Key {
     /// What the project says of its size, asked again each time: a model whose correction changes is
     /// another one.
     size: SaidSize,
+    /// The materials that the project leaves out of the checks, in the same way: the findings follow
+    /// from them.
+    left_out: Result<LeftOut, String>,
     with: With,
 }
 
@@ -458,11 +464,20 @@ fn read(
         return None;
     }
     let facts = Facts::of(path, &reading, folder).map_err(Unread::File);
-    Some(facts.map(|facts| Ready {
-        prepared: Prepared::after(&textures, &reading.model, limits, decoded),
-        facts,
-        places: Arc::new(Places::of(&reading.model)),
-        script,
+    Some(facts.map(|mut facts| {
+        if is_script(path) {
+            let same = same_names(&facts.parts);
+            facts.findings.extend(same);
+        }
+        let prepared = Prepared::after(&textures, &reading.model, limits, decoded);
+        let measures = Measures::of(&reading.model, &textures, prepared.on_card());
+        Ready {
+            prepared,
+            facts: Arc::new(facts),
+            measures: Arc::new(measures),
+            places: Arc::new(Places::of(&reading.model)),
+            script,
+        }
     }))
 }
 
@@ -697,7 +712,9 @@ impl State {
         }
         // What the file was before it changed is of no use, and neither is this one of before.
         let is_other = |seen: &Key| seen.with != key.with;
-        let is_as_now = |seen: &Key| seen.version == key.version && seen.size == key.size;
+        let is_as_now = |seen: &Key| {
+            seen.version == key.version && seen.size == key.size && seen.left_out == key.left_out
+        };
         (self.seen).retain(|(seen, _)| !seen.is_of(key) || is_other(seen) && is_as_now(seen));
         while self.seen.iter().filter(|(seen, _)| seen.is_of(key)).count() >= OF_ONE_FILE {
             let oldest = self.seen.iter().position(|(seen, _)| seen.is_of(key));
@@ -764,6 +781,7 @@ impl Key {
         Self {
             folder: ask.folder.root().to_owned(),
             size: project::size_of(&ask.folder, &file),
+            left_out: project::left_out(&ask.folder).map_err(|error| error.to_string()),
             file,
             version,
             with: ask.with.clone(),
@@ -772,7 +790,7 @@ impl Key {
 }
 
 /// A reader that panics is a mistake of Kassets, told as an error of the file it was reading.
-pub(crate) fn panicked(file: &Path, cause: &(dyn Any + Send)) -> ReadError {
+pub fn panicked(file: &Path, cause: &(dyn Any + Send)) -> ReadError {
     let text = cause.downcast_ref::<String>().map(String::as_str);
     let text = text.or_else(|| cause.downcast_ref::<&str>().copied());
     // It may hold text of the file.
@@ -835,7 +853,8 @@ impl Prepared {
             list.capacity() * size_of::<T>()
         }
         let shapes = self.shapes.iter();
-        let shapes = shapes.map(|shape| of(&shape.vertices) + of(&shape.triangles));
+        let shapes =
+            shapes.map(|shape| of(&shape.vertices) + of(&shape.colours) + of(&shape.triangles));
         let files = self.pictures.iter().map(|picture| picture.packed());
         let lists = of(&self.shapes) + of(&self.places) + of(&self.pieces) + of(&self.materials);
         (lists + shapes.sum::<usize>()) as u64 + files.sum::<u64>()

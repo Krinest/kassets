@@ -4,10 +4,12 @@
 mod bar;
 mod beat;
 mod card;
+mod checks;
 mod choice;
 mod controls;
 mod exporting;
 mod item;
+mod known;
 mod library;
 mod parts;
 mod pictures;
@@ -21,6 +23,7 @@ mod tabs;
 #[cfg(test)]
 mod tests;
 mod trials;
+mod unit_field;
 mod variants;
 mod view;
 mod widths;
