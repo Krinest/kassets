@@ -107,10 +107,13 @@ fn add(
     model.parts.len() - 1
 }
 
+/// A material, and the corners of its triangles.
+type Painted<'a> = (Option<usize>, Vec<(&'a Surface, usize)>);
+
 /// The corners of the triangles of each material, in the order they come in. Two surfaces of the same
 /// one are one in an FBX.
-fn by_material(mesh: &Mesh) -> Vec<(Option<usize>, Vec<(&Surface, usize)>)> {
-    let mut all: Vec<(Option<usize>, Vec<_>)> = Vec::new();
+fn by_material(mesh: &Mesh) -> Vec<Painted<'_>> {
+    let mut all: Vec<Painted> = Vec::new();
     for surface in mesh.surfaces.iter().filter(|s| !s.triangles.is_empty()) {
         let corners = surface.triangles.iter().flatten();
         let corners = corners.map(|&at| (surface, at as usize));
@@ -128,7 +131,7 @@ fn same_mesh((a_model, one): (&Model, &Mesh), (b_model, other): (&Model, &Mesh))
     let sets = |mesh: &Mesh| mesh.surfaces.iter().map(|s| s.uv_sets.len()).max();
     assert_eq!(sets(one), sets(other), "{}", one.name);
     let (here, there) = (by_material(one), by_material(other));
-    let sizes = |list: &[(Option<usize>, Vec<_>)]| -> Vec<(Option<usize>, usize)> {
+    let sizes = |list: &[Painted]| -> Vec<(Option<usize>, usize)> {
         list.iter()
             .map(|(at, corners)| (*at, corners.len()))
             .collect()
