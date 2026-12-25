@@ -20,6 +20,10 @@ ka views [--folder <path>] [--json]
 ka views keep <name> [--eye-height <m>] [--distance <m>] [--fov <degrees>] [--direction <side or degrees>] [--replace]
 ka views rename <name or file> <new name>
 ka views delete <name or file>
+ka variants [--folder <path>] [--json]
+ka variants rename <name or file> <new name>
+ka variants duplicate <name or file> [<new name>]
+ka variants delete <name or file>
 ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>] [--variant <name or file>] [--trial]
 ka export <script> [--to <file.glb>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka export --all [--check | --trust] [--folder <path>] [--json]
@@ -285,6 +289,25 @@ A name that `--view` always has, such as `front`, is a wrong command, and so is 
 A file that is not understood is a warning, with its line, and does not stop the rest. It is never written
 over.
 
+## `variants`
+
+Lists the [variants](variants.md) of the project, by model and then by name: the model, the name and the file
+of each. `ka variant` is the same command.
+
+| Command | |
+|---|---|
+| `rename <name or file> <new name>` | The file keeps its own name |
+| `duplicate <name or file> [<new name>]` | Another file with the same changes. Without a name, it is the one of the variant with the next number that is free: `Blue 2` |
+| `delete <name or file>` | Removes the file. The command line does not bring it back, Git may. When something was [tried](changes.md#where-a-trial-is-kept) on it and not kept, it is said, and stays for the day the file is back |
+
+A variant is given by its name, or by its file, with or without `.toml`. When several have the name, of one model
+or not, the command is wrong, and the message gives their files with their models. The project is the one of the
+current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read, and a
+variant whose model is gone can be changed too.
+
+A name that another variant of the same model has, whatever the case and the accents, is a wrong command. A file
+that is not understood is a warning, and does not stop the rest. It is never written over.
+
 ## `render`
 
 Makes a PNG of a model, without a window. `ka render chair.fbx` alone writes `chair.png` in the
@@ -500,7 +523,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views`: the same two, about the file of a view (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -659,6 +682,23 @@ After a change, they are what they became, with:
 | `action` | `written`, `removed` or `unchanged` |
 | `file` | The file of the view, said as `folder` is |
 | `view` | The view, as in `views`. After `delete`, what it was |
+
+### `variants`
+
+| Field | |
+|---|---|
+| `folder` | `kassets/variants`, by the folder given, or its whole path when it is not in that folder. It may not be there |
+| `variants` | By model, then by name: `model` (said as `folder` is), `name`, `file` (as `--variant` takes it) and `is_there` (whether the model is) |
+| `unread` | The files that are not understood: `file` (said as `folder` is) and `message` |
+| `complete` | `false` when there are too many files: some were not looked at |
+
+After a change, they are what they became, with:
+
+| Field | |
+|---|---|
+| `action` | `written`, `removed` or `unchanged` |
+| `file` | The file of the variant, said as `folder` is |
+| `variant` | The variant, as in `variants`: the copy after `duplicate`. After `delete`, what it was |
 
 ### `render`
 

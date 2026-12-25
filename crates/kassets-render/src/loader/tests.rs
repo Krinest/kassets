@@ -275,6 +275,25 @@ fn a_slow_model_does_not_hold_the_next_one() {
 }
 
 #[test]
+fn a_model_beside_another_takes_nothing_of_it() {
+    let bench = Bench::new(LARGE);
+    let beside = bench.loader.beside().unwrap();
+    bench.begin("shown.glb");
+    let guest = bench.path("guest.glb");
+    fs::write(&guest, "guest").unwrap();
+    beside.ask(&bench.folder, &guest, &With::default());
+    assert_eq!(bench.next_begun(), "guest.glb");
+    bench.gates.open("guest.glb", End::Give(1));
+    bench.woken.recv_timeout(TOO_LONG).unwrap();
+    // The one that is looked at is still awaited, and is not given up.
+    assert!(bench.loader.take().is_none() && bench.loader.is_awaited());
+    assert!(matches!(beside.take(), Some(Ok(_))));
+    bench.gates.open("shown.glb", End::Give(1));
+    assert_eq!(bench.given(), "shown.glb");
+    assert!(beside.take().is_none());
+}
+
+#[test]
 fn a_model_that_fails_or_panics_gives_an_error() {
     let bench = Bench::new(LARGE);
     bench.gates.open("cut", End::Fail);
