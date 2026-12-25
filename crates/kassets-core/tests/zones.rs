@@ -3,10 +3,12 @@
 mod shapes;
 
 use std::fmt::Write as _;
+use std::path::Path;
 
 use kassets_core::glam::{Mat4, Vec2, Vec3};
 use kassets_core::model::Surface;
 use kassets_core::zones::{Shape, Spot, Weights};
+use kassets_core::{Folder, Limits, read_model};
 
 use shapes::Made;
 
@@ -86,6 +88,47 @@ fn a_click_on_the_seat_takes_the_seat() {
     for &at in &chair.clicks {
         let found = found(&made, &first(&shape, at), chair.wanted);
         assert!(found > 0.88, "{found:.2} from {at:?}");
+    }
+}
+
+/// The simplified chair of the demo is one mesh with one material, of about five thousand triangles. Its seat
+/// was modelled as a pad that closes on itself, held by a shell: a click on it takes that pad, all of it and
+/// nothing else, and no hollow stops it before.
+#[test]
+fn a_click_on_the_seat_of_the_demo_chair_takes_its_pad() {
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/demo");
+    let folder = Folder::open(&demo).unwrap();
+    let read = |name: &str| {
+        let read = read_model(&folder, &demo.join(name), &Limits::default());
+        read.unwrap().model
+    };
+    let detailed = read("chair.glb");
+    let seat = detailed.part_at("chair/frame/seat").unwrap();
+    let seat = detailed.part_bounds(seat).unwrap();
+    let simple = read("chair_simple.glb");
+    let surface = &simple.meshes[0].surfaces[0];
+    let shape = Shape::new([surface], Mat4::IDENTITY);
+    for (x, z) in [
+        (0.0, 0.05),
+        (0.1, 0.1),
+        (-0.12, 0.0),
+        (0.1, -0.1),
+        (0.0, 0.18),
+    ] {
+        let weights = first(&shape, (Vec3::new(x, 2.0, z), DOWN));
+        let faces = weights.corners().iter().enumerate();
+        let taken: Vec<usize> = faces
+            .filter(|it| share(*it.1) > 0.5)
+            .map(|it| it.0)
+            .collect();
+        assert_eq!(taken.len(), 220, "from {x} {z}");
+        for face in taken {
+            for corner in surface.triangles[face] {
+                let at = surface.positions[corner as usize];
+                let is_in = at.cmpge(seat.min - 0.005).all() && at.cmple(seat.max + 0.005).all();
+                assert!(is_in, "{at} is not of the seat");
+            }
+        }
     }
 }
 

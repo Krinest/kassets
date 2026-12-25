@@ -651,6 +651,17 @@ impl Renderer {
                 put_lit(&mut pass, common, scene, piece, |lit| &lit.added, faces);
             }
         }
+        if let Some(draft) = &scene.draft
+            && let Some((corners, count)) = &draft.corners
+            // Any of them says where the part is.
+            && let Some(piece) = scene.pieces.iter().find(|it| it.key.part == draft.part)
+        {
+            pass.set_pipeline(&common.pipelines.draft);
+            pass.set_bind_group(1, scene.values(piece), &[]);
+            pass.set_vertex_buffer(0, corners.slice(..));
+            pass.set_vertex_buffer(1, scene.places.slice(..));
+            pass.draw(0..*count, piece.index..piece.index + 1);
+        }
         drop(pass);
 
         if let Some((marks, outlined)) = &outlined {

@@ -690,7 +690,12 @@ fn share_row(
 }
 
 /// The name of a setting, then what changes it.
-fn control_line(label: &'static str, is_changed: bool, control: impl IntoElement, cx: &App) -> Div {
+pub fn control_line(
+    label: &'static str,
+    is_changed: bool,
+    control: impl IntoElement,
+    cx: &App,
+) -> Div {
     div()
         .flex()
         .items_center()
