@@ -442,7 +442,8 @@ fn inspect_lists_the_variants() {
 fn a_box(is_inside_out: bool) -> Model {
     let budget = &mut Budget::default();
     let solid = cuboid([1.0; 3], 0.0, Detail::Fine, budget).unwrap();
-    let mut surface = solid.surface(Some(0), budget).unwrap();
+    let mut surface = solid.surface(None, budget).unwrap();
+    surface.material = Some(0);
     if is_inside_out {
         surface.triangles.iter_mut().for_each(|it| it.swap(1, 2));
         surface.normals.iter_mut().for_each(|it| *it = -*it);
