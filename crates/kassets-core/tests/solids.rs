@@ -1067,7 +1067,7 @@ fn no_shape_that_is_right_today_changes() {
     for solid in &shapes {
         add(&mut hash, &seen(solid));
     }
-    assert_eq!(hash, 0, "it is now {hash:#018x}");
+    assert_eq!(hash, 0x1e7b_3d88_0b3c_4202, "it is now {hash:#018x}");
 }
 
 /// Every bit of what is drawn, put into the hash.
@@ -1114,7 +1114,7 @@ fn the_same_numbers_give_the_same_bits() {
     // When this fails, the scripts give other models than before: raise `MADE_BY`, for the exports to be
     // out of date, and write both here.
     assert!(
-        (MADE_BY, hash) == (2, 0x5d8f_80c5_7062_2668),
+        (MADE_BY, hash) == (3, 0x5d8f_80c5_7062_2668),
         "it is now ({MADE_BY}, {hash:#018x})"
     );
 }
