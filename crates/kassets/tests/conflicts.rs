@@ -1,6 +1,8 @@
 //! Which faces that share a plane are said, and which are not, through the real binary, on scripts
 //! written here.
 
+// The models written by hand are of no use here: a script makes them.
+#[allow(dead_code)]
 mod common;
 
 use std::fs;
