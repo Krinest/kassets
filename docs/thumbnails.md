@@ -91,6 +91,9 @@ On CI, in a build of development, with a driver that draws with the processor:
 The files had just been written: a disk that has to look for them takes longer. The time on a graphics
 card, and that no image of the window is late, were not measured: there is no card on CI.
 
+In a folder of five thousand models, a test holds that without a cache only those in sight are made, each of
+them once: see [the large models](window.md#large-models).
+
 ## A model without a picture
 
 One that has no shape, only an animation, or that cannot be read is kept too, with why in a sentence. It

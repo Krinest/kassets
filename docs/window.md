@@ -1111,3 +1111,31 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
 - `interface: stopped for 6.3 ms at most while chair came, in 840 ms`: from the choice of a model to its
   first picture, the longest time during which the window could not have answered. What is only spent
   to measure is left out.
+
+### Large models
+
+The tests make them, so none is a file of the repository: five million triangles in one surface, ten
+thousand parts, a folder of five thousand models, and a script that shows all the triangles it may.
+
+What does not depend on the machine is held to the byte, or to the unit:
+
+- five million triangles ask for 200,112,032 bytes while they are read, and are refused with one less.
+  Their shapes take 200,196,056 on the card, and with the light all of it stays under the 512 MB that the
+  models seen may take. They go there in steps of 8 MB at most;
+- beyond the limit in memory the models seen the longest ago are given back, and only they are read again;
+- of five thousand models, only the rows in sight are built. A file is read once for the picture of the
+  window, and its small picture is made once, whatever goes by.
+
+A time is held loosely, five times what CI is expected to take: to list the five thousand models, to read the five
+million triangles, and between two images of the window while each of the large models is read. The
+bounds are together in `crates/kassets-core/tests/large/mod.rs`, and the tests write in the log what they
+found.
+
+The times of a real card are for `tools/measure.sh`, with the same models. It opens four windows on the
+screen, after it asked, and writes a table to put beside the last one. Both programs it takes are built by
+CI, in one archive:
+
+```
+gh workflow run try --ref <branch> -f action=build -f package=kassets
+tools/measure.sh ./kassets ./large-models
+```
