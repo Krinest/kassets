@@ -44,6 +44,6 @@ A file may be made for this to last. So the looks are counted, for a comparison 
 an object of more than 1.5 million triangles is only the same as those that show the same mesh. Past
 that an object may be missed. It is never said to be the same without having been compared.
 
-Measured on the machine of the CI, without the optimizations of a release: ten thousand objects, a
-thousand of them the same wheel with its place in its points, in 1.0 s; two copies of a mesh of a
-million triangles in 4.4 s.
+Measured on the machine of the CI, without the optimizations of a release: the demo chair in 10 ms;
+ten thousand objects, a thousand of them the same wheel with its place in its points, in 1.1 s; two
+copies of a mesh of a million triangles in 4.8 s.
