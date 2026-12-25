@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use gpui_kit::SharedString;
 use kassets_core::exports::Filed;
+use kassets_core::scripts::is_script;
 use kassets_core::search::{Entry, Index, Query};
 
 use super::choice::{Choice, How};
@@ -60,6 +61,11 @@ impl Row {
             Some(file) => format!("model-{path}#{file}"),
             None => format!("model-{path}"),
         }
+    }
+
+    /// Whether it is a model of the project. A file is one only in a folder that has no script.
+    pub fn is_script(&self) -> bool {
+        is_script(&self.place.path)
     }
 
     /// Its name, and what tells it from another model of the same name.
@@ -212,7 +218,16 @@ pub enum Part {
     Variants,
     /// By its place among the categories.
     Category(usize),
+    /// Those that no script made, in a folder that has scripts.
+    Files,
     Shapeless,
+}
+
+impl Part {
+    /// Whether it is of the models: the files are among them as long as there is no script.
+    fn has_models(self) -> bool {
+        matches!(self, Self::Models | Self::Favourites | Self::Category(_))
+    }
 }
 
 /// How many there are of each part, of those that are found.
@@ -222,6 +237,7 @@ pub struct Counts {
     pub favourites: usize,
     pub variants: usize,
     pub categories: Vec<usize>,
+    pub files: usize,
     pub shapeless: usize,
 }
 
@@ -268,6 +284,11 @@ pub struct Rows {
     exports: Filed,
     /// Every model came: a script that is not there is not on its way.
     is_whole: bool,
+    /// Whether the folder has a script, as it was told before the models came.
+    expected: Option<bool>,
+    /// Whether the files are apart from the models, which are then the scripts. None as long as it is
+    /// not known: the files are nowhere meanwhile, for the list not to change under the eyes.
+    are_apart: Option<bool>,
     /// The numbers of the exports that are about to go under their script, and of the files that came
     /// out from under it.
     going: Vec<usize>,
@@ -308,6 +329,7 @@ impl Rows {
             if is_back {
                 self.follow_exports();
                 self.follow_models();
+                self.look_at(self.part);
             }
             return is_back;
         }
@@ -335,10 +357,17 @@ impl Rows {
         true
     }
 
+    /// Whether the folder has a script is known before its models are.
+    pub fn expect_scripts(&mut self, are_there: bool) {
+        self.expected = Some(are_there);
+        self.look_at(self.part);
+    }
+
     /// Every model of the folder is there.
     pub fn end(&mut self) {
         self.is_whole = true;
         self.follow_exports();
+        self.look_at(self.part);
         // They came with the others.
         self.out.clear();
     }
@@ -452,19 +481,29 @@ impl Rows {
     }
 
     /// Those of the same name are one after the other. It is about the whole folder: what a model
-    /// says does not change with what is looked for.
+    /// says does not change with what is looked for. A script is only told from other scripts: no file
+    /// is beside it in the list.
     fn tell_apart(&mut self) {
         let is_same = |one: &Row, other: &Row| one.place.name == other.place.name;
         for models in self.list.chunk_by_mut(is_same) {
             // An export is not beside its script.
             let there: Vec<&Row> = models.iter().filter(|row| !row.is_export).collect();
-            let said = match there.len() {
-                0 | 1 => Vec::new(),
-                _ => apart(&there),
+            let scripts = there.iter().copied().filter(|row| row.is_script());
+            let scripts: Vec<&Row> = scripts.collect();
+            let of = |models: &[&Row]| match models.len() {
+                0 | 1 => vec![None; models.len()],
+                _ => apart(models).into_iter().map(Some).collect(),
             };
-            let mut said = said.into_iter();
+            let (mut said, mut of_scripts) = (of(&there).into_iter(), of(&scripts).into_iter());
             for row in models {
-                row.apart = if row.is_export { None } else { said.next() };
+                row.apart = None;
+                if !row.is_export {
+                    let among_all = said.next().flatten();
+                    row.apart = match row.is_script() {
+                        true => of_scripts.next().flatten(),
+                        false => among_all,
+                    };
+                }
             }
         }
     }
@@ -618,9 +657,10 @@ impl Rows {
             row.leaving = None;
         }
         if out.is_empty() {
-            // The exports of a script that is lost are files.
+            // The exports of a script that is lost are files, and so is the list without a script.
             self.follow_exports();
-            return self.follow_models();
+            self.follow_models();
+            return self.look_at(self.part);
         }
         for number in &out {
             let path = &self.list[self.places[*number]].place.path;
@@ -729,10 +769,71 @@ impl Rows {
         models.iter().all(is_one)
     }
 
-    /// Whether there is a favourite, found or not.
+    /// Whether there is a favourite, found or not. A file that is apart is not with them.
     pub fn has_favourite(&self) -> bool {
         let mut favourites = self.list.iter().filter(|row| row.is_favourite);
-        favourites.any(|row| !row.is_export)
+        favourites.any(|row| !row.is_export && !self.is_aside(row))
+    }
+
+    /// Whether the files are apart from the models, in a place of their own.
+    pub fn are_apart(&self) -> bool {
+        self.are_apart == Some(true)
+    }
+
+    /// Whether this one is not with the models, or not yet.
+    fn is_aside(&self, row: &Row) -> bool {
+        self.are_apart != Some(false) && !row.is_script()
+    }
+
+    fn is_a_file(&self, row: &Row) -> bool {
+        self.are_apart() && !row.is_script() && !self.shapeless.contains(&row.number)
+    }
+
+    /// The files that are apart, by name, found or not.
+    pub fn files(&self) -> impl Iterator<Item = &Row> {
+        let there = self.list.iter().filter(|row| !row.is_export);
+        there.filter(move |row| self.is_a_file(row))
+    }
+
+    /// The scripts, by name, found or not.
+    pub fn scripts(&self) -> impl Iterator<Item = &Row> {
+        self.list.iter().filter(|row| row.is_script())
+    }
+
+    /// Whether the model the keys are on is a file that is apart.
+    pub fn is_on_a_file(&self) -> bool {
+        self.chosen_row()
+            .is_some_and(|row| !row.is_export && self.is_a_file(row))
+    }
+
+    /// Whether a category, by its place, has a model, found or not: the files that are apart are none.
+    pub fn has_model_in(&self, category: usize) -> bool {
+        let is_in = |row: &Row| self.categories.get(row.number) == Some(&Some(category));
+        let mut models = self.list.iter().filter(|row| !row.is_export);
+        models.any(|row| is_in(row) && !self.is_aside(row))
+    }
+
+    /// The first script that is in the list puts the files apart, and the last one that leaves the
+    /// folder brings them back. What is looked at stays so: the list goes where it is.
+    fn part_files(&mut self) {
+        let is_there = |row: &Row| {
+            let category = || self.categories.get(row.number).copied().flatten();
+            // One that has just come is in the list with its category.
+            row.is_script() && !row.is_lost && (self.kinds == 0 || category().is_some())
+        };
+        let before = self.are_apart;
+        self.are_apart = match self.list.iter().any(is_there) {
+            true => Some(true),
+            false if self.is_whole => Some(false),
+            false => self.expected,
+        };
+        match (before, self.are_apart) {
+            (Some(false), Some(true)) if self.part.has_models() && self.is_on_a_file() => {
+                self.part = Part::Files;
+            }
+            (Some(true), Some(false)) if self.part == Part::Files => self.part = Part::Models,
+            _ => {}
+        }
     }
 
     /// What is out of sight is not chosen any more: nothing is changed there.
@@ -773,6 +874,7 @@ impl Rows {
 
     /// Puts in the list what it is about, and counts the rest.
     fn fill(&mut self) {
+        self.part_files();
         let is_filed = self.kinds > 0;
         let mut counts = Counts {
             categories: vec![0; self.kinds],
@@ -788,11 +890,14 @@ impl Rows {
             if is_filed && category.is_none() {
                 continue;
             }
-            let is_favourite = self.are_favourites(&[number]);
+            let is_aside = self.of_number(number).is_some_and(|row| self.is_aside(row));
+            let is_favourite = !is_aside && self.are_favourites(&[number]);
             counts.favourites += usize::from(is_favourite);
             let is_shapeless = self.shapeless.contains(&number);
             if is_shapeless {
                 counts.shapeless += 1;
+            } else if is_aside {
+                counts.files += usize::from(self.are_apart());
             } else {
                 counts.models += 1;
                 if let Some(category) = category {
@@ -800,10 +905,11 @@ impl Rows {
                 }
             }
             let is_in = match self.part {
-                Part::Models => !is_shapeless,
+                Part::Models => !is_shapeless && !is_aside,
                 Part::Favourites => is_favourite,
                 Part::Variants => false,
-                Part::Category(at) => !is_shapeless && category == Some(at),
+                Part::Category(at) => !is_shapeless && !is_aside && category == Some(at),
+                Part::Files => !is_shapeless && is_aside && self.are_apart(),
                 Part::Shapeless => is_shapeless,
             };
             if is_in {
@@ -821,12 +927,15 @@ impl Rows {
             if !is_searched && self.part != Part::Variants {
                 continue;
             }
-            let is_favourite = self.are_favourites(&[model]);
+            let is_aside = self.of_number(model).is_some_and(|row| self.is_aside(row));
+            let is_favourite = !is_aside && self.are_favourites(&[model]);
             let is_shapeless = self.shapeless.contains(&model);
             // Those that are found are with the models, after them.
             if is_searched {
                 counts.favourites += usize::from(is_favourite);
-                if !is_shapeless {
+                if is_aside {
+                    counts.files += usize::from(!is_shapeless && self.are_apart());
+                } else if !is_shapeless {
                     counts.models += 1;
                     if let Some(category) = category {
                         counts.categories[category] += 1;
@@ -835,9 +944,10 @@ impl Rows {
             }
             let is_in = match self.part {
                 Part::Variants => true,
-                Part::Models => !is_shapeless,
+                Part::Models => !is_shapeless && !is_aside,
                 Part::Favourites => is_favourite,
-                Part::Category(at) => !is_shapeless && category == Some(at),
+                Part::Category(at) => !is_shapeless && !is_aside && category == Some(at),
+                Part::Files => !is_shapeless && is_aside && self.are_apart(),
                 Part::Shapeless => false,
             };
             if is_in {

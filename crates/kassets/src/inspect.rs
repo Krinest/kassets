@@ -1,21 +1,41 @@
 //! `ka inspect`: what a model contains.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::facts::{self, Facts, MaterialFacts, PartFacts, TextureFacts};
 use kassets_core::folder::FolderError;
 use kassets_core::project;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
+use kassets_core::solids::Detail;
 use kassets_core::{Finding, Folder, Limits, Reading, read_model};
-use kassets_script::{Asked, Chosen, Sleeping};
+use kassets_script::{Chosen, Sleeping};
 use serde::{Serialize, Serializer};
 
+use crate::asked::{Asked, Making};
+use crate::export;
+use crate::named::Named;
 use crate::output::{self, Code, Failure, length, shown};
 use crate::script::{self, Row, Script, SettingFacts};
 use crate::variants::{self, Entry, Unread};
+
+#[derive(Args)]
+pub struct Options {
+    /// The model: FBX, GLB or glTF, or the script that makes it, which is run
+    model: PathBuf,
+    /// The folder files may be read from, when the textures are not beside the model
+    /// [default: the folder of the model]
+    #[arg(long)]
+    folder: Option<PathBuf>,
+    #[command(flatten)]
+    making: Making,
+    /// With a variant of the model, by its name or by its file
+    #[arg(long, value_name = "NAME OR FILE", allow_hyphen_values = true)]
+    variant: Option<String>,
+}
 
 #[derive(Serialize)]
 struct Inspection {
@@ -23,9 +43,13 @@ struct Inspection {
     model: String,
     /// What corrected its size.
     correction: Option<Correction>,
-    /// Those of a script, as it is written. None for a file.
+    /// Those of a script, with the values it was run with. None for a file.
     #[serde(serialize_with = "as_facts")]
     settings: Option<Vec<Chosen>>,
+    /// `fine` or `light`. None for a file.
+    detail: Option<&'static str>,
+    /// The one that was asked for.
+    variant: Option<Named>,
     #[serde(flatten)]
     facts: Facts,
     /// By name.
@@ -39,8 +63,15 @@ fn as_facts<S: Serializer>(all: &Option<Vec<Chosen>>, serializer: S) -> Result<S
     facts.serialize(serializer)
 }
 
-pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> {
-    let inspection = inspect(model, folder)?;
+pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
+    let model = &options.model;
+    let inspection = inspect(&Asked {
+        model,
+        folder: options.folder.as_deref(),
+        making: &options.making,
+        variant: options.variant.as_deref(),
+        trial: false,
+    })?;
     let findings = &inspection.facts.findings;
     let code = if findings.iter().any(|finding| finding.kind.is_error()) {
         Code::ModelErrors
@@ -62,39 +93,40 @@ pub fn run(model: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Fail
     Ok(output::print_document(&inspection, code))
 }
 
-fn inspect(model: &Path, folder: Option<&Path>) -> Result<Inspection, Failure> {
-    if is_script(model) {
-        return of_script(&Script::named(model, folder)?);
+fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
+    let model = asked.model;
+    let script = is_script(model).then(|| Script::named(model, asked.folder));
+    let script = script.transpose()?;
+    let opened = match &script {
+        Some(script) => asked.open_script(script)?,
+        None => asked.open(&Limits::default())?,
+    };
+    // Those of the model before its changes: what a variant hides is not gone.
+    let places = Places::of(&opened.reading.model);
+    let is_changed = opened.variant.is_some();
+    let seen = is_changed.then(|| export::seen(asked, &opened, &places));
+    let seen = seen.transpose()?;
+    let mut reading = opened.reading;
+    if let Some(seen) = seen {
+        export::say(model, &[], &seen.lost);
+        reading.model = seen.model;
     }
-    let (folder, real) = open(model, folder)?;
-    let (reading, correction) = read(&folder, model, &real, &Limits::default())?;
-    let facts = Facts::of(model, &reading, &folder)?;
-    let places = Places::of(&reading.model);
-    let of_model = variants::of_model(&folder, &real, &places, |_| Known::default());
-    Ok(Inspection {
-        model: facts::relative(&folder, &real),
-        correction,
-        settings: None,
-        facts,
-        variants: of_model.variants,
-        unread_variants: of_model.unread,
-    })
-}
-
-/// A script is in metres: no size is corrected.
-fn of_script(script: &Script) -> Result<Inspection, Failure> {
-    let made = script.run(&Asked::default());
-    let (made, _) = made.map_err(|error| script.failure(error))?;
-    let folder = script.folder();
-    let facts = Facts::of(script.given(), &made.reading, folder)?;
-    let places = Places::of(&made.reading.model);
+    let facts = Facts::of(model, &reading, &opened.folder)?;
     let mut sleeping = Sleeping::default();
-    let known = |changes: &Changes| script.known(&mut sleeping, &places, changes);
-    let of_model = variants::of_model(folder, script.path(), &places, known);
+    let known = |changes: &Changes| match &script {
+        Some(script) => script.known(&mut sleeping, &places, changes),
+        None => Known::default(),
+    };
+    let of_model = variants::of_model(&opened.folder, &opened.real, &places, known);
     Ok(Inspection {
-        model: facts::relative(folder, script.path()),
-        correction: None,
-        settings: Some(made.settings),
+        model: facts::relative(&opened.folder, &opened.real),
+        correction: opened.correction,
+        settings: script.is_some().then_some(opened.settings),
+        detail: script.is_some().then(|| match asked.making.detail() {
+            Detail::Fine => "fine",
+            Detail::Light => "light",
+        }),
+        variant: opened.variant.map(Named::from),
         facts,
         variants: of_model.variants,
         unread_variants: of_model.unread,
@@ -115,7 +147,14 @@ pub(crate) fn read(
 /// What the command says.
 #[cfg(test)]
 pub(crate) fn said(model: &Path) -> String {
-    text(&inspect(model, None).unwrap())
+    let asked = Asked {
+        model,
+        folder: None,
+        making: &Making::default(),
+        variant: None,
+        trial: false,
+    };
+    text(&inspect(&asked).unwrap())
 }
 
 /// The folder to open for a model, and the real path of the model in it.
@@ -153,6 +192,12 @@ pub(crate) fn counted(finding: &Finding) -> String {
 fn text(inspection: &Inspection) -> String {
     let facts = &inspection.facts;
     let mut lines = vec![shown(&inspection.model)];
+    if let Some(Named { name, file }) = &inspection.variant {
+        lines.push(format!("variant    {} ({})", shown(name), shown(file)));
+    }
+    if inspection.detail == Some("light") {
+        lines.push("detail     light".to_owned());
+    }
     let size = match facts.size_m {
         Some(size) => format!(
             "{} × {} × {} (width × depth × height)",

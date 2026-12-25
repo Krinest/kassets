@@ -531,6 +531,7 @@ fn two_models_of_the_same_name_are_told_apart_in_the_grid(cx: &mut TestAppContex
                 .map(|file| Row::of(root, root.join(file)))
                 .collect(),
         );
+        rows.end();
         let rows = (0..rows.len()).filter_map(|index| rows.get(index)?.apart.clone());
         rows.map(|apart| apart.to_string()).collect::<Vec<_>>()
     };

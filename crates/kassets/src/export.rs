@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use kassets_core::export::{self, Seen};
 use kassets_core::exports::{
     self, Checked, Export, ExportError, Exports, Inputs, KeptError, Listed, Origin, Place, Written,
 };
@@ -11,9 +12,7 @@ use kassets_core::facts::{self, Facts};
 use kassets_core::glb::{self, WriteError};
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
-use kassets_core::{
-    Finding, Folder, Limits, Model, changes::Places, export, fbx, is_fbx, is_model,
-};
+use kassets_core::{Finding, Folder, Limits, Model, changes::Places, fbx, is_fbx, is_model};
 use serde::Serialize;
 
 use crate::asked::{Asked, Making, Opened};
@@ -161,10 +160,7 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
         file,
         record,
         project: exports.root().display().to_string(),
-        variant: opened.variant.map(|variant| Named {
-            file: format!("{}{ENDING}", variant.file),
-            name: variant.name,
-        }),
+        variant: opened.variant.map(Named::from),
         written: !is_unchanged,
         findings: made.findings,
         lost,
@@ -208,13 +204,7 @@ impl Made {
 
         let model = &opened.reading.model;
         let findings = Facts::of(asked.model, &opened.reading, &opened.folder)?.findings;
-        let places = Places::of(model);
-        for gone in variants::gone(&places, &opened.known, &opened.changes) {
-            asked.warn(&variants::line(&gone));
-        }
-        let looks = places.looks(&opened.changes);
-        let seen = export::as_seen(model, &looks, &opened.folder, &Limits::default());
-        let seen = seen.map_err(|error| refused(asked.model, &ExportError::Model(error)))?;
+        let seen = seen(asked, opened, &Places::of(model))?;
         Ok(Self {
             origin,
             seen: seen.model,
@@ -224,8 +214,20 @@ impl Made {
     }
 }
 
+/// The model with its changes, as a file holds it. The parts that they say and that are gone are said
+/// on the error output.
+pub(crate) fn seen(asked: &Asked, opened: &Opened, places: &Places) -> Result<Seen, Failure> {
+    for gone in variants::gone(places, &opened.known, &opened.changes) {
+        asked.warn(&variants::line(&gone));
+    }
+    let looks = places.looks(&opened.changes);
+    let model = &opened.reading.model;
+    let seen = export::as_seen(model, &looks, &opened.folder, &Limits::default());
+    seen.map_err(|error| refused(asked.model, &ExportError::Model(error)))
+}
+
 /// What is not right in a model, and what its file does not hold.
-fn say(model: &Path, findings: &[Finding], lost: &[String]) {
+pub(crate) fn say(model: &Path, findings: &[Finding], lost: &[String]) {
     let model = model.to_string_lossy();
     for finding in findings {
         let what = counted(finding);
