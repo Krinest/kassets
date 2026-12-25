@@ -755,11 +755,11 @@ making of the shapes: in the tests of the CI, which are little optimised, the se
 triangles, made then warped), and the star 4 ms. The whole chair takes 80 ms there: 32 in its two scripts, and
 48 in the shapes, with the functions that `:warp` calls.
 
-**Most of the time is after the shapes.** One width of the chair, in the same tests: 580 ms until the model can be
-sent to the card, of which 39 in the scripts, 55 in the shapes, and 490 to prepare the model, textures included.
-In `Light`: 330 ms, of which 16, 12 and 300. From the move of the hand to the picture there are 2.3 s, as the CI draws
-with its processor: 1.8 of them are for the sending and the drawing. A memory of shapes would then save little, and
-what is prepared again without having changed is the first thing to look at.
+**Most of the time is after the shapes.** One width of the chair, in the same tests, from the second value on: 290 ms
+until the model can be sent to the card, of which 31 in the scripts, 46 in the shapes, and 215 to prepare its
+geometry. In `Light`: 89 ms, of which 13, 10 and 66. From the move of the hand to the picture there is 1 s, as the CI
+draws with its processor. When the pictures were decoded and sent for each value, and all the light looked for, these
+were 580 ms, 330 ms and 3 s. A memory of shapes would save little.
 
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,
