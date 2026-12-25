@@ -21,6 +21,7 @@ use kassets_core::sizes::{Correction, Sizes};
 
 use super::Library;
 use super::filing::{DONE, file_of, of_file};
+use super::scaling::{Of, size_entry};
 use super::variants::Done;
 use crate::output::{message_line, shown};
 use crate::window::rows::Row;
@@ -29,6 +30,7 @@ use crate::window::view::Resize;
 
 /// The toast of what could not be written.
 const REFUSED: &str = "size-not-kept";
+const BUSY: &str = "Something else is being written.";
 
 /// What gives a model back as its file, over the picture.
 pub struct Sizing {
@@ -46,39 +48,45 @@ impl Sizing {
     }
 }
 
-/// What was written of the size of a model, and can be taken back.
+/// What was written of the size of a model, or of several at once, and can be taken back.
 pub struct SizeKept {
-    said: Resized,
-    model: PathBuf,
+    said: Vec<Resized>,
+    /// The one it is of. None for several.
+    model: Option<PathBuf>,
     /// How many times something was tried before: what was done last is taken back first.
     pub after: u64,
 }
 
-/// What came of a writing: how the line was and is, what corrects the model then, whether the file
-/// changed, and how it is said.
+/// What came of a writing: how the lines were and are, what corrects the model it is of then, whether
+/// the file changed, and how it is said.
 struct Wrote {
-    said: Resized,
+    said: Vec<Resized>,
     now: Option<Correction>,
+    /// The factor of the model that is shown. None when it is not known.
+    shown: Option<f64>,
     done: Written,
     file: String,
 }
 
-/// For the background.
+type Writing = Result<(Vec<Resized>, Sizes, Written), ProjectError>;
+
+/// For the background. `of` is the one it is about, when there is one, and `seen` the one that is shown.
 fn write(
     folder: &Folder,
-    model: &Path,
-    change: impl FnOnce(&Folder, &Path) -> Result<(Resized, Sizes, Written), ProjectError>,
+    (of, seen): (Option<&Path>, Option<&Path>),
+    change: impl FnOnce(&Folder) -> Writing,
 ) -> Result<Wrote, String> {
+    let (said, sizes, done) = change(folder).map_err(|error| of_file(folder, &error))?;
     // A link is said by the place where it leads.
-    let real = folder.locate(model).map_err(ProjectError::Unreadable);
-    let wrote = real.and_then(|real| {
-        let (said, sizes, done) = change(folder, &real)?;
-        Ok((said, sizes.of(&real), done))
-    });
-    let (said, now, done) = wrote.map_err(|error| of_file(folder, &error))?;
+    let real = |path: &Path| folder.locate(path).ok();
+    let factor = |real: PathBuf| sizes.of(&real).map_or(1.0, |by| by.factor);
     Ok(Wrote {
         said,
-        now,
+        now: of.and_then(real).and_then(|real| sizes.of(&real)),
+        // A script says its own.
+        shown: (seen.filter(|path| !is_script(path)))
+            .and_then(real)
+            .map(factor),
         done,
         file: file_of(folder),
     })
@@ -126,37 +134,30 @@ impl Library {
             // It says its own size.
             return;
         }
-        let resize = move |folder: &Folder, real: &Path| project::resize(folder, real, factor);
-        let has_begun = self.begin_size(&path, resize, cx, move |library, model, wrote, cx| {
-            let wrote = match wrote {
-                Ok(wrote) => wrote,
-                Err(why) => return size_not_kept(&why, cx),
+        let model = path.clone();
+        let resize = move |folder: &Folder| {
+            // A link is said by the place where it leads.
+            let path = folder.locate(&path).map_err(ProjectError::Unreadable)?;
+            let asked = project::Resize {
+                path,
+                is_folder: false,
+                factor,
             };
-            if wrote.done == Written::Unchanged {
-                // Something else has just written the same.
-                return;
+            project::resize(folder, &[asked])
+        };
+        let of = Some(model.clone());
+        let has_begun = self.begin_size(of, resize, cx, move |library, wrote, cx| match wrote {
+            Ok(wrote) => {
+                let title = match said {
+                    Some(said) => format!("{name} is {said}"),
+                    None => as_it_is(&name, wrote.now.as_ref()),
+                };
+                library.size_kept(wrote, Some(model), title, cx);
             }
-            let last = SizeKept {
-                said: wrote.said,
-                model,
-                after: library.varying.tries,
-            };
-            library.varying.steps.push(Done::Sized(Box::new(last)));
-            toast::withdraw(REFUSED, cx);
-            let this = cx.weak_entity();
-            let title = match said {
-                Some(said) => format!("{name} is {said}"),
-                None => as_it_is(&name, wrote.now.as_ref()),
-            };
-            let said = Toast::success(title).detail(format!("Written in {}", shown(&wrote.file)));
-            let said = said.action("Undo", move |_, cx: &mut App| {
-                // The window may be closed.
-                let _ = this.update(cx, Self::undo);
-            });
-            toast(said.keyed(DONE), cx);
+            Err(why) => size_not_kept(&why, cx),
         });
         if !has_begun {
-            return size_not_kept("Something else is being written.", cx);
+            return size_not_kept(BUSY, cx);
         }
         // It is seen at once, and goes back when it cannot be written.
         if let Some(file) = self.file_of(&row.place.path) {
@@ -165,22 +166,80 @@ impl Library {
         }
     }
 
+    /// Writes the size of several models at once, or of a folder, which is already seen. `said` is what
+    /// is said of it.
+    pub(super) fn write_sizes(
+        &mut self,
+        ask: impl FnOnce(&Folder) -> Result<Vec<project::Resize>, ProjectError> + Send + 'static,
+        said: String,
+        cx: &mut Context<Self>,
+    ) {
+        let resize = move |folder: &Folder| project::resize(folder, &ask(folder)?);
+        let has_begun = self.begin_size(None, resize, cx, move |library, wrote, cx| match wrote {
+            Ok(wrote) => library.size_kept(wrote, None, said, cx),
+            Err(why) => sizes_not_kept(&why, cx),
+        });
+        if !has_begun {
+            sizes_not_kept(BUSY, cx);
+            // The model goes back to the size it had.
+            if let Some(file) = self.wanted().and_then(|row| self.file_of(&row.place.path)) {
+                self.view
+                    .update(cx, |view, cx| view.size_is(&file, None, cx));
+            }
+        }
+    }
+
+    /// It is in the file: it is said, with what takes it back.
+    fn size_kept(
+        &mut self,
+        wrote: Wrote,
+        model: Option<PathBuf>,
+        title: String,
+        cx: &mut Context<Self>,
+    ) {
+        if wrote.done == Written::Unchanged {
+            // Something else has just written the same.
+            return;
+        }
+        let last = SizeKept {
+            said: wrote.said,
+            model,
+            after: self.varying.tries,
+        };
+        self.varying.steps.push(Done::Sized(Box::new(last)));
+        toast::withdraw(REFUSED, cx);
+        let this = cx.weak_entity();
+        let said = Toast::success(title).detail(format!("Written in {}", shown(&wrote.file)));
+        let said = said.action("Undo", move |_, cx: &mut App| {
+            // The window may be closed.
+            let _ = this.update(cx, Self::undo);
+        });
+        toast(said.keyed(DONE), cx);
+    }
+
     pub(super) fn take_size_back(&mut self, last: Box<SizeKept>, cx: &mut Context<Self>) {
-        let (path, kept) = (last.model.clone(), last.said.clone());
-        let name = Row::of(Path::new(""), path.clone()).name;
-        let back = move |folder: &Folder, _: &Path| project::take_size_back(folder, &kept);
-        let has_begun = self.begin_size(&path, back, cx, move |library, _, wrote, cx| {
+        let (of, kept) = (last.model.clone(), last.said.clone());
+        let name = of.clone().map(|path| Row::of(Path::new(""), path).name);
+        let back = move |folder: &Folder| project::take_sizes_back(folder, &kept);
+        let has_begun = self.begin_size(of, back, cx, move |library, wrote, cx| {
             let notice = match wrote {
                 Err(why) => {
                     // It may be possible later.
+                    let is_one = last.model.is_some();
                     library.varying.steps.push(Done::Sized(last));
-                    return size_not_kept(&why, cx);
+                    return match is_one {
+                        true => size_not_kept(&why, cx),
+                        false => sizes_not_kept(&why, cx),
+                    };
                 }
                 Ok(wrote) if wrote.done == Written::Unchanged => {
                     Toast::notice("Nothing was undone").detail("It was changed elsewhere since.")
                 }
                 Ok(wrote) => {
-                    let title = as_it_is(&shown(&name), wrote.now.as_ref());
+                    let title = match &name {
+                        Some(name) => as_it_is(&shown(name), wrote.now.as_ref()),
+                        None => "The sizes are as they were".to_owned(),
+                    };
                     let file = shown(&wrote.file);
                     Toast::notice(title)
                         .detail(format!("Written in {file}"))
@@ -194,15 +253,14 @@ impl Library {
         }
     }
 
-    /// Whether nothing else is being written. `then` says what was done, once the model has its size.
+    /// Whether nothing else is being written. `of` is the model it is about, None for several. `then`
+    /// says what was done, once the model that is shown has its size.
     fn begin_size(
         &mut self,
-        model: &Path,
-        change: impl FnOnce(&Folder, &Path) -> Result<(Resized, Sizes, Written), ProjectError>
-        + Send
-        + 'static,
+        of: Option<PathBuf>,
+        change: impl FnOnce(&Folder) -> Writing + Send + 'static,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self, PathBuf, Result<Wrote, String>, &mut Context<Self>) + 'static,
+        then: impl FnOnce(&mut Self, Result<Wrote, String>, &mut Context<Self>) + 'static,
     ) -> bool {
         let Some(folder) = self.folder().cloned() else {
             return false;
@@ -210,10 +268,15 @@ impl Library {
         if self.kept.is_saving || !self.varying.begin() {
             return false;
         }
-        let (round, model) = (self.varying.round(), model.to_owned());
+        // What the row of the bar tries was counted on what the project says before.
+        self.leave_sizes(cx);
+        let round = self.varying.round();
+        let seen = self.wanted().map(|row| row.place.path.clone());
         cx.spawn(async move |library, cx| {
-            let of = model.clone();
-            let wrote = cx.background_spawn(async move { write(&folder, &of, change) });
+            let of_whom = seen.clone();
+            let wrote = cx.background_spawn(async move {
+                write(&folder, (of.as_deref(), of_whom.as_deref()), change)
+            });
             let wrote = wrote.await;
             // The window may be closed.
             let _ = library.update(cx, |library, cx| {
@@ -221,21 +284,19 @@ impl Library {
                     return;
                 }
                 library.varying.end();
-                let factor = wrote.as_ref().ok().map(|wrote| {
-                    let now = wrote.now.as_ref();
-                    now.map_or(1.0, |correction| correction.factor)
-                });
-                if let Some(file) = library.file_of(&model) {
+                let factor = wrote.as_ref().ok().and_then(|wrote| wrote.shown);
+                if let Some(file) = seen.and_then(|seen| library.file_of(&seen)) {
                     library
                         .view
                         .update(cx, |view, cx| view.size_is(&file, factor, cx));
                 }
-                if factor.is_some() {
+                if wrote.is_ok() {
                     // The watch tells it too, but later.
                     library.look_again(cx);
                     library.look_at_guest(cx);
+                    library.corrected_again(cx);
                 }
-                then(library, model, wrote, cx);
+                then(library, wrote, cx);
                 library.say_last(cx);
             });
         })
@@ -321,9 +382,10 @@ impl Library {
             ),
         };
         let (library, row) = (cx.weak_entity(), row.clone());
+        let opening = library.clone();
         let menu = cx.new(|cx| {
-            Menu::new("size-more", "Size", cx)
-                .context()
+            let menu = Menu::new("size-more", "Size", cx).context();
+            size_entry(menu, "size-of", Of::Chosen, opening)
                 .entry(
                     "size-as-file",
                     label,
@@ -345,12 +407,21 @@ impl Library {
 
 /// The model is back to the size it had.
 fn size_not_kept(why: &str, cx: &mut App) {
+    not_kept("The size of the model was not changed", why, cx);
+}
+
+/// The same for several.
+pub(super) fn sizes_not_kept(why: &str, cx: &mut App) {
+    not_kept("The sizes were not changed", why, cx);
+}
+
+fn not_kept(title: &str, why: &str, cx: &mut App) {
     message_line(
         "warning",
         None,
         None,
         &format!("{FILE} is not changed: {why}"),
     );
-    let failure = Toast::failure("The size of the model was not changed");
+    let failure = Toast::failure(title.to_owned());
     toast(failure.detail(shown(why)).keyed(REFUSED), cx);
 }

@@ -298,6 +298,7 @@ impl Library {
             Entry::Category(id) => shelf.index_of(id),
             Entry::All
             | Entry::Favourites
+            | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
             | Entry::Files
@@ -460,6 +461,7 @@ impl Library {
             Entry::All => false,
             Entry::Category(_) => category.is_some() && self.rows.chosen_index().is_none(),
             Entry::Favourites
+            | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
             | Entry::Files

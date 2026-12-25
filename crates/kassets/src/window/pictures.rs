@@ -10,6 +10,7 @@ use std::time::Instant;
 use gpui_kit::{RenderImage, SharedString, Window};
 use image::{Frame, RgbaImage};
 use kassets_core::Folder;
+use kassets_core::facts::Size;
 use kassets_render::thumbnails::{Hold, Reason};
 use kassets_render::{Filter, Picture, Thumbnail, Thumbnails};
 
@@ -204,6 +205,17 @@ impl Pictures {
         Shown::Awaited {
             is_being_made: self.thumbnails.is_being_made(path),
         }
+    }
+
+    /// The size that the file of a model says, None when it has none. None outside as long as that is not
+    /// known. Nothing is asked for.
+    pub fn size(&self, path: &Path) -> Option<Option<Size>> {
+        let size = self.thumbnails.size(path);
+        let is_unshown = || {
+            let thumbnail = self.thumbnails.get(path);
+            matches!(thumbnail, Some(Thumbnail::Unshown { .. }))
+        };
+        (size.is_some() || is_unshown()).then_some(size)
     }
 
     /// The image of a model, if it is there already: nothing is asked for.
