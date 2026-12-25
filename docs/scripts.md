@@ -591,7 +591,9 @@ It is kept in `kassets/texts/`, in the state folder of the user (XDG), a file fo
 is TOML: the real path of the script, the model it was typed beside, the whole text, and the SHA-256 of the file it
 was typed over, which tells whether that file changed meanwhile.
 
-- It is written a moment after the last key, whole or not at all, and removed once the text is saved or given up.
+- It is written a moment after the last key, and twice a second at least under a hand that does not rest. It is
+  written whole or not at all, and removed once the text is saved or given up. What the disk refuses is [tried
+  again](window.md#what-is-tried-is-not-lost).
 - **None is ever removed for its age**, for a text is work. There are 200 at most: one more is not kept, which is
   said once, and stays in the window. A text has 1 MiB at most, as a script.
 - The file is read as one that anybody could have written: a damaged one is renamed beside and said, one of a

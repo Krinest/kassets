@@ -136,6 +136,11 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 
 Opening a folder writes nothing in it. The first file appears when something is kept.
 
+A file is written beside, then put in its place: when the disk is full, or the program is killed, the one
+that was there is whole. What the window keeps by itself is on the disk less than a second after the last
+gesture. What the disk refuses of it waits in the memory, and is [tried again](window.md#what-is-tried-is-not-lost).
+Nothing is ever made in the place of a project that is away.
+
 ## The description of a model
 
 Every reader fills the same one, in `kassets-core`; the renderer, the command line and the window

@@ -93,7 +93,7 @@ impl fmt::Display for NotKept {
             ),
             Self::TooMany => write!(f, "{MOST_TEXTS} texts wait to be saved already"),
             Self::NotOurs(what) => f.write_str(what),
-            Self::Io(error) => error.fmt(f),
+            Self::Io(error) => f.write_str(&own_file::refusal(error)),
         }
     }
 }

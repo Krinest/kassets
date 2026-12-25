@@ -97,7 +97,7 @@ impl fmt::Display for TrustError {
                  knows"
             ),
             Self::Full => f.write_str("the list of the trusted projects is full"),
-            Self::Io(error) => write!(f, "the disk refuses: {error}"),
+            Self::Io(error) => write!(f, "the disk refuses: {}", own_file::refusal(error)),
         }
     }
 }

@@ -139,7 +139,7 @@ impl fmt::Display for TrialError {
             }
             Self::Changed => f.write_str("another window has changed the trial of this model"),
             Self::NotSetAside(why, error) => write!(f, "{why}. It cannot be set aside: {error}"),
-            Self::Io(error) => write!(f, "the trial cannot be kept: {error}"),
+            Self::Io(error) => write!(f, "the trial cannot be kept: {}", own_file::refusal(error)),
         }
     }
 }

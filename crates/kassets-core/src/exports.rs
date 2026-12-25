@@ -23,6 +23,7 @@ use crate::folder::{FolderError, read_at_most};
 use crate::glb::disk::{Document, folder_of};
 use crate::glb::{self, WriteError};
 use crate::kept::{self, Files};
+use crate::own_file::refusal;
 use crate::rewrite::{self, Step, Stopped, Why};
 use crate::solids::Detail;
 use crate::variants::{Variant, VariantError, Variants};
@@ -301,7 +302,7 @@ impl fmt::Display for ExportError {
             Self::Stopped(stopping) => {
                 write!(f, "{}: ", stopping.path.display())?;
                 match &stopping.error {
-                    Some(error) => write!(f, "it cannot be written: {error}")?,
+                    Some(error) => write!(f, "it cannot be written: {}", refusal(error))?,
                     None => f.write_str("it was changed by something else")?,
                 }
                 for left in &stopping.left {

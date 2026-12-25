@@ -341,9 +341,9 @@ is marked nor outlined: a line may be another one by then.
 
 #### Writing it
 
-**What is typed is seen, and is not written.** A quarter of a second after the last key the script runs with the
-text of the window, and so does every script that uses it. The camera, the settings and what is tried do not
-change. A text that is wrong leaves the last good model, and one that never ends is stopped by the next. Only the
+**What is typed is seen, and is not written.** A quarter of a second after the last key, or twice a second for a
+hand that does not rest, the script runs with the text of the window, and so does every script that uses it.
+The camera, the settings and what is tried do not change. A text that is wrong leaves the last good model, and one that never ends is stopped by the next. Only the
 model that is looked at, its parts and the pictures of its variants are of that text: exports, the list and the
 command line read the disk.
 
@@ -483,8 +483,11 @@ or a texture it uses, that is saved again has a new small picture; the one befor
 - A folder that is not watched whole, for it has too many folders or is on the network, is said so
   under the list. It is compared with the disk when the window gets the focus back, every five
   seconds at most.
-- When the opened folder itself goes away, its models stay in the list and it is said under it. It is
-  looked for each time the window gets the focus back.
+- When the opened folder itself goes away, as with a disk that is unplugged, it is said once, under the
+  list. Nothing of it is taken for deleted: the list, the favourites, the tabs, what is tried and the
+  picture stay. It is looked for every two seconds, and read again once it is back: only what changed
+  meanwhile comes, leaves or has a new picture. A place that is there and holds nothing is one whose
+  disk is away.
 
 ## The tabs
 
@@ -528,6 +531,9 @@ A folder that is opened again is as it was left, at the next start of the window
   and the widths of the list and of the grid.
 
 A category that is not there any more is `All`.
+
+It is written less than a second after the last gesture, for a window that is killed to come back as it
+was too.
 
 The window has the size it had, and [its panel](#the-panel) is closed if it was closed by hand. Its place on
 the screen is for the desktop to say.
@@ -972,9 +978,12 @@ of a part that is not in the file any more are not lost. They are said over the 
 that unfolds on their places and what was changed there, and they come back with the part. A model
 that is renamed or moved does not find its trial again; the file of the trial stays.
 
-**What cannot be written is said once**, and stops nothing: the trial goes on in the window, and each
-change tries again, as the end of the window does, which waits two seconds for the disk at most. What
-is not understood in the file of a trial is said too.
+**What cannot be written is said once**, with why: the disk is full, or it is not allowed there. The
+file that was there is whole, and the trial goes on in the window. It is tried again by itself after two
+seconds, then after twice as long each time, a minute at most, and at each change. The end of the window
+tries too, and waits two seconds for the disk at most. So it is with [a text](scripts.md#a-text-that-is-not-saved),
+the tabs and the favourites. What a button writes, a variant or a view, is not tried again by itself: it
+says why it is not kept, and what is tried stays. What is not understood in the file of a trial is said too.
 
 **Two windows on one folder** do not cover each other. When the other one has changed the trial of the
 same model, this one says it and writes nothing of it until one of the two is chosen: `Keep this one`
@@ -1097,6 +1106,16 @@ A script gives the guest a model of its own, with the settings of its variant, m
 after what is looked at. It wears what it wore when it was chosen: what is tried since is seen on the
 first one only. Saved again, by this window or by another tool, it is read again; when it cannot be, it
 stays as it was and the line says why.
+
+## When the graphics card is lost
+
+After a sleep, or when its driver starts again, the picture comes back by itself: the model, its variant,
+what is tried on it, where it is looked at from and what it is compared with.
+
+When the card is lost three times within a minute, without ten seconds of pictures between two losses,
+the model may be what stops it. A page says so in the place of the picture, and nothing more is drawn there
+before `Try again`, or the next sleep. The list, the panel, the texts and the keys go on, and what is tried
+is kept.
 
 ## Keyboards
 

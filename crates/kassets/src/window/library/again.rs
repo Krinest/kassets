@@ -125,7 +125,11 @@ impl Library {
 
     /// All that the watch says comes here.
     pub(super) fn changed(&mut self, changes: &Changes, cx: &mut Context<Self>) {
-        self.again.is_blind |= changes.unwatched.is_some() || changes.gone;
+        if changes.gone {
+            // Its files did not leave it one by one.
+            return self.is_away(cx);
+        }
+        self.again.is_blind |= changes.unwatched.is_some();
         // This list is only of use to find pictures. A model that comes or goes may change whose they
         // are, which is seen the next time: listing all again for each one would be long.
         let mut moved = changes.added.iter().chain(&changes.removed);
@@ -177,6 +181,10 @@ impl Library {
 
     /// The window has the focus again.
     pub(super) fn came_back(&mut self, cx: &mut Context<Self>) {
+        // All that is read of a folder that is away is that it holds nothing.
+        if self.following.is_gone() {
+            return;
+        }
         if self.again.is_blind {
             self.compare_soon(cx);
             self.variants_again(cx);
