@@ -115,8 +115,10 @@ pub enum TrialError {
     Model(FolderError),
     /// The path of the model is not UTF-8, and cannot be written.
     NotUtf8,
-    /// The changes are too large to be written, or the file is of a later version.
+    /// The changes are too large to be written.
     Text(TextError),
+    /// The file is of a later version. It is left as it is.
+    Later(PathBuf, i64),
     /// The file is of another trial, for this model. It is left as it is.
     OfAnother(PathBuf),
     /// The file is not the one that was read: another window has written it, or removed it.
@@ -134,12 +136,17 @@ impl fmt::Display for TrialError {
             Self::Model(error) => write!(f, "the model: {error}"),
             Self::NotUtf8 => f.write_str("the path of the model is not UTF-8"),
             Self::Text(error) => error.fmt(f),
+            Self::Later(file, version) => {
+                let file = file.file_name().unwrap_or_default().to_string_lossy();
+                let later = text::later(*version);
+                write!(f, "its trial, kassets/{TRIALS}/{file}, is {later}")
+            }
             Self::OfAnother(model) => {
                 write!(f, "the file is of another trial, for {}", model.display())
             }
             Self::Changed => f.write_str("another window has changed the trial of this model"),
             Self::NotSetAside(why, error) => write!(f, "{why}. It cannot be set aside: {error}"),
-            Self::Io(error) => write!(f, "the trial cannot be kept: {error}"),
+            Self::Io(error) => write!(f, "the trial cannot be kept: {}", own_file::refusal(error)),
         }
     }
 }
@@ -348,6 +355,15 @@ impl Trials {
         listed.models.sort();
         listed.unread.sort();
         Ok(listed)
+    }
+
+    /// The model of each trial, wherever it is, by its real path, and the variant that the trial is
+    /// made on, by the name of its file. Nothing is written.
+    pub fn all(&self) -> io::Result<Vec<(String, Option<String>)>> {
+        let all = self.headings()?.into_iter();
+        let mut all: Vec<Heading> = all.filter_map(|(_, heading)| heading).collect();
+        all.sort();
+        Ok(all)
     }
 
     /// The files that may be trials, and the model and the variant of each. None for one that does
@@ -568,8 +584,8 @@ impl TrialFile {
                 if !over {
                     return Err(TrialError::Changed);
                 }
-                if let Some(Err(error @ TextError::Newer(_))) = found.as_deref().map(read) {
-                    return Err(error.into());
+                if let Some(Err(TextError::Newer(version))) = found.as_deref().map(read) {
+                    return Err(TrialError::Later(self.path.clone(), version));
                 }
             }
             match &new {
@@ -609,7 +625,10 @@ fn find(path: &Path, of: Of<'_>) -> Result<Option<Found>, TrialError> {
     let Some(bytes) = bytes_of(path)? else {
         return Ok(None);
     };
-    let read = read(&bytes)?;
+    let read = read(&bytes).map_err(|why| match why {
+        TextError::Newer(version) => TrialError::Later(path.to_owned(), version),
+        why => why.into(),
+    })?;
     let not_said = |what: &str| TextError::NotUnderstood(format!("`{what}` is not a whole path"));
     let whole = |key| {
         let path = read.unknown.own(key).filter(|path| {

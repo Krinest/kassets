@@ -16,7 +16,7 @@ use crate::window::tests::difference;
 
 impl Bench {
     /// The width of the guest that is in the picture.
-    fn guest_width(&self) -> Option<f32> {
+    pub(super) fn guest_width(&self) -> Option<f32> {
         self.library.read_with(&self.cx, |library, cx| {
             let model = library.view.read(cx).guesting.guest()?.model()?;
             Some((*model.ready).as_ref().bounds.unwrap().size().x)
@@ -42,7 +42,7 @@ impl Bench {
     }
 
     /// Opens the list by the key, and chooses in it. Of a model, `variant` is empty.
-    fn compares(&mut self, file: &str, variant: &str) {
+    pub(super) fn compares(&mut self, file: &str, variant: &str) {
         self.press("x");
         self.click(&format!("compare-with-{file}#{variant}#"));
     }

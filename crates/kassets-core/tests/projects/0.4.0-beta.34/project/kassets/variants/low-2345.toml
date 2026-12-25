@@ -1,0 +1,13 @@
+version = 1
+name = "Low"
+model = "furniture/stool.luau"
+content = "0a03a17a1c55e10c711b7bcbb69b05a7d7f9693ab9b73ae15c7b82ac5856f73d"
+size = 950
+
+[settings]
+height = 0.35
+legs = 4
+
+[[change]]
+on = { object = "stool/seat" }
+tint = "#7a2e2e"

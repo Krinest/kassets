@@ -40,7 +40,8 @@ reference beside a model, lays it over, moves it by the key that is held, keeps 
 finds that camera again, changes it and saves that, in both themes. Tries sharp textures on a model,
 keeps them for the project, takes that back and follows what another tool writes, in both themes.
 Reads the texts of three scripts that are gone, makes one again, gives another up and takes that back, in both
-themes.
+themes. Kills the window a second after a key and finds it as it was. Fills the disk under what is tried,
+then makes room on it.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -944,6 +945,103 @@ def gone(binary, folder, home, environment, mouse):
     mouse.move(WIDTH - 1, HEIGHT - 1)
     with Kassets(binary, folder, environment) as window:
         window.shot("gone")
+
+
+@scene
+def a_killed_window_comes_back_as_it_was(binary, folder, home, environment, mouse):
+    """Turns a model in its tab, and kills the window a second after the last key."""
+    opened = pathlib.Path(home, "killed")
+    opened.mkdir()
+    box(opened / "post.gltf", 0.3, 1.2, 0.3)
+    box(opened / "stool.gltf", 1.0, 0.5, 0.3)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model("killed-first")
+        window.key("Down")
+        window.key("Return")
+        window.key("Right")
+        turned = window.model("killed-turned")
+        # Half a second goes by after the key, for a slow machine to see it.
+        window.key("Right")
+        time.sleep(1)
+        window.crash()
+    with Kassets(binary, folder, environment, is_again=True) as window:
+        until("the model of the tab", 60, window.drawn)
+        again = window.shot("killed-again")
+        changed = difference(turned, again, 0)
+        print(f"the last key: {changed:.1%} of the picture changed")
+        if changed < 0.01:
+            fail("what was done a second before is lost")
+        window.key("Left")
+        changed = difference(turned, window.shot("killed-back"), 0)
+        print(f"taken back: {changed:.1%} of the picture changed")
+        if changed > 0.01:
+            fail("the window does not come back as it was")
+
+
+@contextmanager
+def small_disk(place):
+    """A disk of its own, of 256 KB, for who runs this."""
+    place.mkdir(exist_ok=True)
+    options = f"size=256k,mode=0700,uid={os.getuid()},gid={os.getgid()}"
+    mount = ["sudo", "mount", "-t", "tmpfs", "-o", options, "tmpfs", str(place)]
+    subprocess.check_call(mount)
+    try:
+        yield
+    finally:
+        subprocess.check_call(["sudo", "umount", "-l", str(place)])
+
+
+def fill(file):
+    """Writes until there is no room left."""
+    with open(file, "wb", buffering=0) as filler:
+        try:
+            while True:
+                filler.write(bytes(4096))
+        except OSError as error:
+            print(f"the disk is full: {error}")
+
+
+@scene
+def a_full_disk_keeps_the_trial_and_the_file(binary, folder, home, environment, mouse):
+    """Tries the metal of a part once more while the disk is full, then makes room."""
+    opened = models_with_parts(home)
+    metal = HEIGHT - BAR - FOOT - 27
+    # What is kept for the user is there, and nothing else.
+    disk = pathlib.Path(home, "kassets")
+
+    def trial():
+        files = {file.name: file.read_bytes() for file in (disk / "trials").glob("*.toml")}
+        return files or None
+
+    with small_disk(disk), Kassets(binary, folder, environment, opened) as window:
+        window.model("full-first")
+        # The chair, in the library.
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model("full-chair")
+        window.key("p")
+        window.shot("full-panel")
+        click(mouse, (COLUMN + WIDTH - PANEL) // 2, 440)
+        window.shot("full-part")
+        click(mouse, WIDTH - PANEL + 160, metal)
+        before = until("the trial on the disk", 20, trial)
+        # The rest of what is kept has a moment to be written too.
+        time.sleep(3)
+        fill(disk / "filler")
+        click(mouse, WIDTH - PANEL + 130, metal)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(3)
+        window.glance("full-said")
+        window.ticks()
+        if trial() != before:
+            fail("the file is not the one that was there")
+        beside = [file.name for file in (disk / "trials").iterdir() if file.name != ".lock"]
+        if len(beside) != 1:
+            fail(f"something is left beside: {beside}")
+        (disk / "filler").unlink()
+        # No hand does anything: it is tried again by itself, a minute later at most.
+        until("the trial, once there is room", 90, lambda: trial() != before)
+        window.shot("full-after")
 
 
 def long_folders(binary, folder, home, environment, theme=""):
@@ -4137,6 +4235,7 @@ GROUPS = {
         layers_light,
         scripts_dark,
         scripts_light,
+        a_killed_window_comes_back_as_it_was,
     ],
     "parts": [
         panel_dark,
@@ -4157,8 +4256,7 @@ GROUPS = {
         long_folders_dark,
         list_and_grid,
         same_name_dark,
-
-
+        a_full_disk_keeps_the_trial_and_the_file,
     ],
     "light": [
         library_light,
@@ -4184,8 +4282,6 @@ GROUPS = {
         library_of_variants_light,
         exports_light,
         long_folders_light,
-
-
     ],
     "scripts": [
         script_side_dark,

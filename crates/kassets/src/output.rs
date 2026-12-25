@@ -295,6 +295,16 @@ pub fn message_line(level: &str, file: Option<&str>, place: Option<&str>, messag
     let _ = writeln!(io::stderr(), "{line}");
 }
 
+/// Asks a question to whoever is at the terminal. Any other answer than yes is a no.
+pub fn ask(question: &str) -> bool {
+    eprint!("{question} [y/N] ");
+    let mut answer = String::new();
+    let read = io::stderr()
+        .flush()
+        .and_then(|()| io::stdin().read_line(&mut answer));
+    read.is_ok() && matches!(answer.trim(), "y" | "Y" | "yes")
+}
+
 /// A length as it is read: in centimetres under one metre, to the millimetre.
 pub fn length(metres: f64) -> String {
     let millimetres = (metres * 1e3).round();

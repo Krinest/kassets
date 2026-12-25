@@ -1,0 +1,5 @@
+version = 1
+script = "/tmp/kassets-old-project/project/furniture/stool.luau"
+model = "/tmp/kassets-old-project/project/furniture/stool.luau"
+base = "0a03a17a1c55e10c711b7bcbb69b05a7d7f9693ab9b73ae15c7b82ac5856f73d"
+text = "-- Typed, and not saved.\n"
