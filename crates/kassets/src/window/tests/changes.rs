@@ -41,7 +41,7 @@ fn of<const N: usize>(places: [(Target, Settings); N]) -> Changes {
     changes
 }
 
-fn changes(view: &Entity<ModelView>, cx: &VisualTestContext) -> Changes {
+pub fn changes(view: &Entity<ModelView>, cx: &VisualTestContext) -> Changes {
     view.read_with(cx, |view, _| view.trials.changes())
 }
 
@@ -65,7 +65,7 @@ fn moved(one: &Picture, other: &Picture) -> Vec<usize> {
 
 /// The list of a picture as low as these keeps few rows: one that is out of it is clicked in a
 /// higher window, which then takes its size back.
-fn click_row(row: usize, cx: &mut VisualTestContext) {
+pub fn click_row(row: usize, cx: &mut VisualTestContext) {
     let (is_seen, before) = cx.update(|window, _| {
         let found = window.try_find(("part", row));
         let is_seen = found.is_some_and(|row| row.visible());

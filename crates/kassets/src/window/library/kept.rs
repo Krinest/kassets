@@ -152,7 +152,7 @@ impl Kept {
         self.known.get(file).map(|known| known.row.clone())
     }
 
-    fn is_tried_on(&self, model: &Path, variant: Option<&str>) -> bool {
+    pub fn is_tried_on(&self, model: &Path, variant: Option<&str>) -> bool {
         let tried = self.tried.get(model);
         tried.is_some_and(|tried| tried.contains(&variant.map(str::to_owned)))
     }
@@ -405,6 +405,7 @@ impl Library {
         if changed.is_empty() {
             return;
         }
+        self.varying.tries += 1;
         for changed in &changed {
             let known = self.kept.known.get(&changed.of.file);
             let Some(row) = known.map(|known| known.row.clone()) else {
@@ -471,7 +472,7 @@ impl Library {
         .detach();
     }
 
-    fn trials_written(&mut self, written: Vec<Written>, cx: &mut Context<Self>) {
+    pub(super) fn trials_written(&mut self, written: Vec<Written>, cx: &mut Context<Self>) {
         let mut is_done = false;
         let mut refused = None;
         for written in written {

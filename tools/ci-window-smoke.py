@@ -14,7 +14,8 @@ as it was opened. Points at a texture of the folder, leaves it, then chooses it 
 pattern, in both themes. Puts layers over a part, names them, says where they are, carries one under
 the other and hides it, in both themes. Kills the window while something is tried on a model, finds
 it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
-one, points at a variant in the list, and takes one back, in both themes. Clicks on what shows a
+one, points at a variant in the list, and takes one back, in both themes. Looks at the variants of a
+folder, wears them, renames, copies and deletes one, and finds them, in both themes. Clicks on what shows a
 hidden part while the picture without it is drawn. Lets the scripts of a folder run, looks at the
 model of one, saves it wrong then right, stops one that has no end, and reads why another gives no
 model, in both themes. Reads a script that may not run, then looks at it beside its model, at one
@@ -27,8 +28,11 @@ wrong in a script, reads why, and goes to the line of another one, in both theme
 settings that are tried in the text of their script, but for one that is computed, and saves it, in
 both themes. Goes from a line of a script to the parts it makes, and from parts to their lines, in
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
-another one in a folder and takes it back, in both themes. Reads the texts of three scripts that are
-gone, makes one again, gives another up and takes that back, in both themes.
+another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
+one, hides them and takes that back, in both themes. Compares a model with another one beside it,
+then under a curtain that is dragged, and with one of its variants, in both themes. Reads the texts
+of three scripts that are gone, makes one again, gives another up and takes that back, in both
+themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -437,9 +441,15 @@ def variants_dark(binary, folder, home, environment, mouse):
 
 
 @scene
+def library_of_variants_dark(binary, folder, home, environment, mouse):
+    library_of_variants(binary, folder, home, environment, mouse)
+
+
+@scene
 def a_click_during_a_new_picture_is_not_lost(binary, folder, home, environment, mouse):
     """Hides a part, then clicks to show it while the picture without it is still drawn."""
-    eye = WIDTH - 24, 435
+    # Over the line that says how many are the same.
+    eye = WIDTH - 24, 402
     with Kassets(binary, folder, environment, models_with_parts(home)) as window:
 
         def is_hidden():
@@ -533,6 +543,17 @@ def inscribed_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def compared_dark(binary, folder, home, environment, mouse):
+    compared(binary, folder, home, environment, mouse)
+
+
+@scene
+def compared_light(binary, folder, home, environment, mouse):
+    with light(home):
+        compared(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def script_side_dark(binary, folder, home, environment, mouse):
     script_side(binary, folder, home, environment, mouse)
 
@@ -585,6 +606,17 @@ def new_script_dark(binary, folder, home, environment, mouse):
 def new_script_light(binary, folder, home, environment, mouse):
     with light(home):
         new_script(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def same_dark(binary, folder, home, environment, mouse):
+    same(binary, folder, home, environment, mouse)
+
+
+@scene
+def same_light(binary, folder, home, environment, mouse):
+    with light(home):
+        same(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -754,6 +786,12 @@ def kept_light(binary, folder, home, environment, mouse):
 def variants_light(binary, folder, home, environment, mouse):
     with light(home):
         variants(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def library_of_variants_light(binary, folder, home, environment, mouse):
+    with light(home):
+        library_of_variants(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1272,6 +1310,74 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         keyboard.wait()
         screen(environment, WIDTH, HEIGHT, 1)
         window.shot(f"variant-wide{theme}")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def library_of_variants(binary, folder, home, environment, mouse, theme=""):
+    """The variants of a folder in the library: their pictures, what is done to them, and the search."""
+    opened = models_with_parts(home)
+    files = opened / "kassets/variants"
+    files.mkdir(parents=True)
+    of = {
+        "Blue seat": ("chair.glb", "chair/frame/seat", 'tint = "#3f6a8c"'),
+        "Metal back": ("chair.glb", "chair/frame/back", "metallic = 1.0\nroughness = 0.2"),
+        "Without a seat": ("chair.glb", "chair/frame/seat", "hidden = true"),
+    }
+    for name, (model, part, is_now) in of.items():
+        text = f'version = 1\nname = "{name}"\nmodel = "{model}"\n\n'
+        text += f'[[change]]\non = {{ object = "{part}" }}\n{is_now}\n'
+        (files / f"{name.lower().replace(' ', '-')}.toml").write_text(text)
+    names = lambda: sorted(
+        re.search('^name = "(.*)"$', path.read_text(), re.M)[1] for path in files.glob("*.toml")
+    )
+    # The rows under the name of their model, and the entry over the categories.
+    rows = [TABS + 46 + 32 + 23 + 46 * row for row in range(3)]
+    entry = TABS + 46 + 28 + 14
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"library-counts{theme}")
+        click(mouse, 80, entry)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        # Their pictures are made one after the other.
+        time.sleep(15)
+        window.shot(f"library-variants{theme}")
+        click(mouse, CATEGORIES + 100, rows[0])
+        time.sleep(5)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        blue = window.shot(f"library-variant-worn{theme}")
+        window.key("Down")
+        metal = window.shot(f"library-variant-next{theme}")
+        if difference(blue, metal, COLUMN + 1) == 0:
+            fail("another variant is chosen and nothing changes in the picture")
+
+        window.key("Menu")
+        window.glance(f"library-variant-menu{theme}")
+        window.key("Escape")
+        window.type("F2", "Dark back", "Return")
+        until("the new name", 20, lambda: names() == ["Blue seat", "Dark back", "Without a seat"])
+        window.shot(f"library-variant-renamed{theme}")
+        window.key("d", "ctrl")
+        until("the copy", 20, lambda: "Dark back 2" in names())
+        window.glance(f"library-variant-copied{theme}")
+        window.key("Delete")
+        until("the end of the copy", 20, lambda: "Dark back 2" not in names())
+        time.sleep(1)
+        window.glance(f"library-variant-deleted{theme}")
+        window.key("z", "ctrl")
+        until("the copy again", 20, lambda: "Dark back 2" in names())
+        time.sleep(8)
+        window.is_idle()
+
+        window.key("g")
+        time.sleep(8)
+        window.shot(f"library-variants-grid{theme}")
+        click(mouse, 80, entry - 28)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"library-counts-grid{theme}")
+        window.key("g")
+        window.find("back")
+        time.sleep(5)
+        window.glance(f"library-variants-found{theme}")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -1804,6 +1910,102 @@ def shapes(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH // 2, 120)
         window.shot(f"shape-as-written{theme}")
         window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def compared(binary, folder, home, environment, mouse, theme=""):
+    """Compares a chair with a bookcase, beside it then under a curtain, then with its variant."""
+    opened = pathlib.Path(home, "compared")
+    shutil.copytree(ASSETS / "demo/textures", opened / "textures")
+    for name in ["chair.luau", "caster.luau"]:
+        shutil.copy(ASSETS / "demo" / name, opened / name)
+    bookcase(opened / "bookcase.gltf", 5, 8)
+    subprocess.check_call([binary, "trust", opened], env=environment, stdout=subprocess.DEVNULL)
+    before = {path: path.read_bytes() for path in opened.glob("*.*") if path.is_file()}
+    # The line of the comparison is over the bar.
+    ways, middle = HEIGHT - BAR - 23, COLUMN + (WIDTH - COLUMN) // 2
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        def chosen_by(key):
+            """Opens the list and chooses the line that a key goes to, in one go as in a field."""
+            command = ["wtype", "-s", "500", "-k", "x", "-s", "1500", "-k", key, "-s", "1000"]
+            subprocess.check_call([*command, "-k", "Return", "-s", "500"], env=environment)
+
+        window.model(f"compare-first{theme}")
+        for _ in range(2):
+            window.key("Down")
+        alone = window.model(f"compare-alone{theme}")
+        listed = ["wtype", "-s", "500", "-k", "x", "-s", "4000", "-k", "Escape", "-s", "500"]
+        keyboard = subprocess.Popen(listed, env=environment)
+        time.sleep(3)
+        window.glance(f"compare-list{theme}")
+        keyboard.wait()
+        drawn_by("the bookcase", lambda: chosen_by("End"))
+        beside = window.shot(f"compare-beside{theme}")
+        window.is_idle()
+        changed = difference(alone, beside, COLUMN + 1)
+        print(f"another model beside it: {changed:.1%} of the picture changed")
+        if changed < 0.05:
+            fail("the other model is not there")
+        window.key("s")
+        window.shot(f"compare-sizes{theme}")
+        window.key("s")
+        window.key("p")
+        window.shot(f"compare-panel{theme}")
+        window.key("p")
+
+        window.shot(f"compare-beside-again{theme}")
+        drawn_by("the curtain", lambda: click(mouse, COLUMN + 100, ways))
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        curtain = window.shot(f"compare-curtain{theme}")
+        carry(mouse, (middle, 200), (middle - 150, 200))
+        mouse.left(0)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        dragged = window.shot(f"compare-dragged{theme}")
+        changed = difference(curtain, dragged, COLUMN + 1)
+        print(f"a curtain that is dragged: {changed:.1%} of the picture changed")
+        if changed < 0.01:
+            fail("the line does not follow the hand")
+        window.is_idle()
+
+        # The list is walked: the bookcase stays.
+        click(mouse, COLUMN + 40, ways)
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"compare-walked{theme}")
+        screen(environment, 1100, 700, 1)
+        window.shot(f"compare-1100{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.key("Down")
+        window.shot(f"compare-walked-back{theme}")
+        window.key("x")
+        left = window.shot(f"compare-left{theme}")
+        changed = difference(alone, left, COLUMN + 1)
+        print(f"without the other model again: {changed:.2%} of the picture changed")
+        if changed > 0.01:
+            fail("the model does not come back to where it was")
+
+        # Without its arms, beside the chair as it is written.
+        window.key("Return")
+        window.key("p")
+        window.shot(f"compare-tab{theme}")
+        arms = 163 + 3 * 26 + 5 * 31 + 15
+        drawn_by("a chair without arms", lambda: click(mouse, WIDTH - PANEL + 115, arms))
+        mouse.move(WIDTH // 2, 120)
+        window.names(["ctrl"], "Without arms", "-s", "500", "-k", "Return", "-s", "500").wait()
+        # The message is over the panel, for four seconds.
+        time.sleep(6)
+        drawn_by("the chair as written", lambda: chosen_by("Home"))
+        window.shot(f"compare-variant{theme}")
+        window.is_idle()
+        if any(path.read_bytes() != bytes for path, bytes in before.items()):
+            fail("a comparison changes a file")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -2496,6 +2698,50 @@ def lines(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
 
 
+def same(binary, folder, home, environment, mouse, theme=""):
+    """Chooses the five casters of the chair from one of them, and hides them all at once."""
+    opened = pathlib.Path(home, "same")
+    opened.mkdir()
+    (opened / "chair.glb").write_bytes((MODELS / "demo/chair.glb").read_bytes())
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"same-closed{theme}")
+        window.key("Return")
+        window.shot(f"same-tab{theme}")
+        # A material of a caster, then the caster.
+        click(mouse, 575, 641)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"same-material{theme}")
+        window.key("u")
+        one = window.shot(f"same-one{theme}")
+        window.key("a")
+        everyone = window.shot(f"same-all{theme}")
+        changed = difference(one, everyone, 0)
+        print(f"all that are the same: {changed:.2%} of the window changed")
+        if changed < 0.002:
+            fail("the key does not choose the parts that are the same")
+        window.key("h")
+        hidden = window.shot(f"same-hidden{theme}")
+        if difference(everyone, hidden, 0) < 0.002:
+            fail("the parts that are the same are not hidden")
+        window.key("z", "ctrl")
+        back = window.shot(f"same-back{theme}")
+        left = difference(everyone, back, 0)
+        print(f"after one step back: {left:.2%} of the window is not as before")
+        if left > 0.002:
+            fail("one step does not bring them all back")
+        # An armrest, and what is said of the other one over the button.
+        window.key("Escape")
+        click(mouse, 540, 358)
+        window.shot(f"same-armrest{theme}")
+        window.key("u")
+        mouse.move(WIDTH - PANEL + 55, 453)
+        window.shot(f"same-mirrored{theme}")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"same-two{theme}")
+        window.is_idle()
+
+
 def blue():
     """A picture of one colour."""
 
@@ -2925,6 +3171,7 @@ GROUPS = {
         gone,
         kept_dark,
         variants_dark,
+        library_of_variants_dark,
         textures_dark,
         textures_light,
         layers_dark,
@@ -2942,6 +3189,7 @@ GROUPS = {
         settings_dark,
         shapes_dark,
         inscribed_dark,
+        compared_dark,
         thousands,
         long_folders_dark,
         list_and_grid,
@@ -2951,6 +3199,7 @@ GROUPS = {
         wrong_dark,
         lines_dark,
         new_script_dark,
+        same_dark,
         lost_text_dark,
     ],
     "light": [
@@ -2966,8 +3215,10 @@ GROUPS = {
         settings_light,
         shapes_light,
         inscribed_light,
+        compared_light,
         kept_light,
         variants_light,
+        library_of_variants_light,
         exports_light,
         long_folders_light,
         script_side_light,
@@ -2975,6 +3226,7 @@ GROUPS = {
         wrong_light,
         lines_light,
         new_script_light,
+        same_light,
         lost_text_light,
     ],
 }

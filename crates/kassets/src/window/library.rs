@@ -1,6 +1,7 @@
 //! The opened folder: its models in a column at the left, and the chosen one beside it. Then the
 //! models that were opened from it, each alone in its tab.
 
+mod acting;
 mod again;
 pub mod back;
 mod column;
@@ -8,6 +9,7 @@ mod exports;
 mod filing;
 mod finding;
 mod following;
+mod guests;
 mod inscribing;
 mod kept;
 mod line;
@@ -15,6 +17,7 @@ mod listing;
 mod scripts;
 mod setting;
 mod shelf;
+mod shots;
 mod starting;
 #[cfg(test)]
 mod tests;
@@ -58,6 +61,7 @@ use self::exports::Exporting;
 use self::filing::Filing;
 use self::finding::{Find, Finding};
 use self::following::Following;
+use self::guests::Guests;
 use self::kept::Kept;
 use self::listing::List;
 use self::setting::Making;
@@ -72,7 +76,7 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, Save, StopRun, TakeBack, Trouble,
+    Ask, Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, Save, StopRun, TakeBack, Trouble,
     WriteSettings,
 };
 use super::widths::{self, Widths};
@@ -129,6 +133,8 @@ pub struct Library {
     making: Making,
     /// The variants of the models, and what can be taken back.
     varying: Varying,
+    /// What the model is compared with.
+    guests: Guests,
     /// The files made from the script that is looked at.
     exporting: Exporting,
     /// The script that is about to be started.
@@ -159,6 +165,7 @@ pub struct Library {
     _run: Subscription,
     _stop: Subscription,
     _room: Subscription,
+    _guests: Subscription,
     _active: Subscription,
     _changed: Subscription,
     _sized: Subscription,
@@ -268,7 +275,10 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
                 // A change of a model that is in reach comes before the rest.
-                if !library.is_writing(window, cx) && !library.travel(Way::Undo, cx) {
+                // Unless a variant was renamed, copied or deleted since.
+                if !library.is_writing(window, cx)
+                    && (library.varying.is_last() || !library.travel(Way::Undo, cx))
+                {
                     library.undo(cx);
                 }
             },
@@ -366,6 +376,9 @@ impl Library {
         let room = cx.subscribe_in(&view, window, |this, _, _: &NeedsRoom, window, cx| {
             this.open_chosen(window, cx);
         });
+        let guests = cx.subscribe(&view, |this, _, asked: &Ask, cx| {
+            this.guest_asked(asked, cx);
+        });
         let active = cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.came_back(cx);
@@ -374,6 +387,7 @@ impl Library {
         let changed = cx.observe(&view, |this, _, cx| {
             this.stir(cx);
             this.keep_trials(cx);
+            this.follow_worn(cx);
             this.keep_texts(cx);
             this.follow_settings(cx);
         });
@@ -402,6 +416,7 @@ impl Library {
             kept: Kept::default(),
             making: Making::default(),
             varying: Varying::default(),
+            guests: Guests::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
             waiting: Waiting::new(cx),
@@ -424,6 +439,7 @@ impl Library {
             _run: run,
             _stop: stop,
             _room: room,
+            _guests: guests,
             _active: active,
             _changed: changed,
             _sized: sized,
@@ -533,6 +549,7 @@ impl Library {
         self.kept.leave();
         self.making.leave();
         self.varying.leave();
+        self.guests.leave();
         self.exporting.leave();
         self.starting.leave();
         self.leave_waiting(cx);
@@ -678,6 +695,10 @@ impl Library {
         if !self.tabs.is_library() {
             return;
         }
+        if self.wear_chosen(cx) {
+            // Its model is there already.
+            return cx.notify();
+        }
         self.view.update(cx, |view, _| view.expect_another());
         self.let_go(cx);
         self.ask(cx);
@@ -693,6 +714,10 @@ impl Library {
         let Some(row) = self.wanted().filter(|_| self.folder().is_some()) else {
             return;
         };
+        let row = row.clone();
+        // A variant of the list is one of its model.
+        let model = self.rows.find(&row.place.path).cloned();
+        self.guests.look_at(model.as_ref().unwrap_or(&row));
         let (path, name) = (row.place.path.clone(), row.name.clone());
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
@@ -768,7 +793,12 @@ impl Library {
         self.view.update(cx, |view, _| view.turn_to(id, pose));
         if self.tabs.is_library() {
             self.list.come_back();
+            self.follow_worn(cx);
+            if self.rows.chosen() != self.varying.on.as_ref() {
+                self.wear_chosen(cx);
+            }
         }
+        self.varying.naming = None;
         self.ask(cx);
         self.give_keys(window, cx);
         cx.notify();
@@ -1059,6 +1089,7 @@ impl Library {
                     .children(nothing),
             )
             .child(presence("foot-shown", is_said, foot))
+            .child(div().absolute().children(self.varying.menu.clone()))
     }
 
     /// The categories, the list and the picture, and the line between these two that is dragged.
@@ -1074,6 +1105,7 @@ impl Library {
         let left = if is_library { room - width } else { whole };
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
+        self.offer_guests(cx);
         let column = (is_library || share > 0.0).then(|| self.models_pane(width, cx));
         if column.is_none()
             && let Some(pictures) = &mut self.pictures

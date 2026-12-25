@@ -59,8 +59,9 @@ until the hand rests. Its textures are those of the model before, on the card to
 did not change.
 The card keeps the model that is shown and, within 512 MB, the last ones before it, whatever tabs
 they are in: there is one view for all the tabs, and one that is not shown holds neither a model nor
-anything of the card. When it has no memory left, those leave first, then the one that is shown; a
-model that does not fit alone is said not to.
+anything of the card. The model it is compared with is kept beside them as long as it is, and counts in
+the 512 MB. When the card has no memory left, the last ones leave first, then the one that is compared,
+then the one that is shown; a model that does not fit alone is said not to.
 
 What is under the pointer is asked of the card too, which draws that one pixel, with the same faces
 and the same holes as the picture, and answers some images later: nothing more is kept for a model.
@@ -91,6 +92,8 @@ What a model was read from is kept with it: its file, those it uses, and what wa
 found. After any change in the opened folder, or when a tab is shown, a thread asks the disk whether
 all of it is as it was, and only then is a model given again without being read. So no change is
 matched with a model by its path, and one that nobody told of is seen the next time too.
+
+Which objects of a model are the same piece: see [`same.md`](same.md).
 
 How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.md).
 

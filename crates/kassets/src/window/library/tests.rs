@@ -10,6 +10,7 @@ mod filed;
 mod folder;
 mod following;
 mod grid;
+mod guests;
 mod history;
 mod inscribing;
 mod keeping;
@@ -23,6 +24,7 @@ mod settings;
 mod settings_kept;
 mod starting;
 mod typing;
+mod variants;
 mod waiting;
 mod wrong;
 

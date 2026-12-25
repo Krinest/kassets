@@ -84,6 +84,27 @@ what the other did, but each only sees it once it opens the folder again. A favo
 not in the folder, or is now the export of a script, is neither shown nor counted, and is one again when
 the model is back.
 
+## The variants in the library
+
+| | Mouse | Keys |
+|---|---|---|
+| All the variants | `Variants`, over the categories | In the column: ↑ ↓ |
+| Wear one | Click on it | ↑ ↓ |
+| Open its model in a tab, with it | Two clicks | Enter |
+| Those of a model | The count on it, which opens the list over the picture | |
+| Rename, duplicate or delete one | Right click | F2, Ctrl D, Delete; the Menu key |
+
+`Variants` is only there when there is one. They are together by model, in a list or in a grid, each
+with its picture: the one of its model with what the variant keeps, and with its own settings when a
+script makes it. What is tried on it is not in that picture, and gives it the dot. The one that is
+chosen is worn by its model, in the picture beside; when another one is worn from the list over the
+picture, that one is chosen.
+
+Among the models they are not unfolded. A model that has some says how many. The star and the category
+of a variant are those of its model.
+
+What is done to them is told in [Renaming, duplicating and deleting](#renaming-duplicating-and-deleting).
+
 ## The list and the grid
 
 Each model has a small picture, in a row while the list is narrow, in a tile once it is 400 px wide.
@@ -124,6 +145,9 @@ Only what is in sight is built, and 64 pictures more at most stay on the card.
 The list follows what is typed, as `ka search` does and in the same order: the best first, and the
 letters found stand out in the names. The search goes on while the folder is read, and only another
 folder empties it.
+
+A variant is found by its name, after the models: one word at least is in its own, the others may be in
+the one of its model, which is then said under it.
 
 What is typed chooses nothing: the picture stays, even of a model that is no longer in the list. When
 nothing is found, each word is offered alone, with how many models it finds.
@@ -535,6 +559,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Three quarters, front, right, back, left, top | The bar | 1 to 6 |
 | Eye level, or back to where the camera was | The bar | E |
 | Sizes, with something of a known size beside the model | The bar | S |
+| [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 
 A named view is the one of `ka render --view`, for the shape the picture has: it is framed again when
 the window changes size. Once the model is turned, moved or brought closer by hand, no view is chosen
@@ -585,6 +610,7 @@ command line names the object as before.
 | One more, or one less | Ctrl and click | |
 | All those on the way, in the list | Shift and click | Shift and the same keys |
 | Fold or unfold an object | The arrow of its row | ← → |
+| All those that are [the same](same.md) | `×5 the same`, under its name | A |
 | Nothing chosen | Click beside the model | Escape |
 
 What is chosen has an outline, fainter where something hides it, and its row is in sight in the list.
@@ -600,6 +626,13 @@ it](#changing-a-part).
 Of a model of more than 24 parts, the objects come folded and the list has a search, which looks in
 the names of the objects and of the materials. Escape goes from it to the list. When nothing is
 found, it says `“velvet” is not in chair`.
+
+An object that is there several times says so under its name: `×5 the same`. The five are then chosen
+as if each was by hand: what is done is done to all in one step, and each keeps its own changes. The
+words over the button say how many of them are mirrored. A material of such an object goes to the same
+material of the others. The objects are compared the first time that a part of a model is chosen, away
+from the window, and the line comes once that is done. What is the same, and what is missed:
+[`same.md`](same.md).
 
 Two parts of the same name are told apart as in [`changes.md`](changes.md): `leg` and `leg#2`. One
 without a name is `#1`.
@@ -834,6 +867,32 @@ is, it is said, and the name is not to be typed again.
 they wrote it, unless something is tried on it: the trial then stays, and `Keep` refuses to write over
 theirs; `As new` keeps it beside.
 
+## Renaming, duplicating and deleting
+
+| | Mouse | Keys |
+|---|---|---|
+| Rename | Right click, `Rename` | F2 |
+| Duplicate | Right click, `Duplicate` | Ctrl D |
+| Delete | Right click, `Delete` | Delete |
+| Undo any of them | `Undo`, in the message | Ctrl Z, as long as the folder is open |
+
+They are for a variant [of the library](#the-variants-in-the-library), and for a line of the list over the
+picture: the one that is pointed at, or else the one that is worn. Nothing is asked: all can be undone.
+
+**Its name is typed in its place**, in the row of the library or over the picture. Enter and a click
+elsewhere keep it, Escape gives up. A name that another variant of the model has is refused under the field,
+whatever its case and its accents. The file keeps its own name.
+
+**A copy** is of what is kept, under the next name that is free: `Blue 2` for `Blue`. It is worn, and what was
+tried stays on the first one. Once something is tried on the copy, taking the copy back is refused.
+
+**A variant that is deleted** leaves its model as it was opened. Undone, its file is there again to the byte,
+and it is worn with what was tried on it. The pictures that were copied for it stay in the project.
+
+What something else has changed since is neither renamed nor deleted, and it is said. So it is with undoing,
+and a deletion can then be undone later. The last thing that was done is undone first: a step of a trial made
+since comes before.
+
 ## What is tried is not lost
 
 A trial belongs to its model, or to one of its variants, not to a tab nor to the window. It is written
@@ -905,6 +964,38 @@ for both to be seen, but not at eye level, where the numbers hold it.
 The figure is made in the background like the model, and comes with it when another one is chosen.
 
 The lines and the figure are of the window: `ka render` makes the picture of the model alone.
+
+## Comparing two models
+
+Another model beside the one that is worked on, in real sizes: a variant of it, the model as its script
+is written, or any other of the folder.
+
+| | Mouse | Keys |
+|---|---|---|
+| Choose what to compare with | `Compare` in the bar, then a line of its list | X, then type or ↑ ↓, and Enter |
+| Compare two models of the library | | X, once both are [chosen](#the-models) |
+| Compare with another one | The name in the line over the bar | |
+| One beside the other, or one over the other | `Beside`, `Curtain` | |
+| Move the line of the curtain | Drag it, two clicks for the middle | On the line: ← →, Shift ← →, Home, End |
+| Stop | The cross at the end of the line, or `Compare` again | X or Escape |
+
+The other one is a guest. It is looked at, and nothing here changes it: the panel, the keys, the clicks
+and what is undone are those of the first one, and only the view moves both. It stays while the list is
+walked and from a tab to another, until it is sent away or another folder is opened.
+
+One camera sees both, in one light and on one ground, and each has its real size, with the
+[scale](kassets-toml.md) that the project gives it. A named view is framed for the two of them. `Sizes`
+measures both when they are beside each other, the first one alone under the curtain, and shows nobody
+beside them. The curtain cuts the picture and moves nothing.
+
+The list has the variants of the model first, then the last models that were looked at, then those of
+the list, sixty lines in all: two models, or two variants, chosen in the library reach the others. A
+model that is not as it was kept can be compared with itself as it is kept.
+
+A script gives the guest a model of its own, with the settings of its variant, made in the background
+after what is looked at. It wears what it wore when it was chosen: what is tried since is seen on the
+first one only. Saved again, by this window or by another tool, it is read again; when it cannot be, it
+stays as it was and the line says why.
 
 ## Keyboards
 

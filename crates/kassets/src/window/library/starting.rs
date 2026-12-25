@@ -296,7 +296,7 @@ impl Library {
         let shelf = &self.filing.shelf;
         let at = match self.column_entry() {
             Entry::Category(id) => shelf.index_of(id),
-            Entry::All | Entry::Favourites | Entry::Animations => None,
+            Entry::All | Entry::Favourites | Entry::Variants | Entry::Animations => None,
         };
         let is_in = |number: &usize| {
             let its = shelf.of().get(*number).copied().flatten();
@@ -451,7 +451,7 @@ impl Library {
         let is_elsewhere = match self.column_entry() {
             Entry::All => false,
             Entry::Category(_) => category.is_some() && self.rows.chosen_index().is_none(),
-            Entry::Favourites | Entry::Animations => true,
+            Entry::Favourites | Entry::Variants | Entry::Animations => true,
         };
         if is_elsewhere {
             self.look_in(Entry::All, cx);
