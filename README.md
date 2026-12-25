@@ -14,6 +14,10 @@ nothing is saved unless you say so, and the files are never modified.
 Two models, two variants, or one before and after a change, are compared under the same light at their
 real sizes. The look of a part is kept, and given to another. Where a model is looked at from is kept too.
 
+A model is checked: what is wrong with it is said on it, a project has its own limits, and all of its
+models are gone through at once, in the window or by `ka validate`. A reference picture is put beside the
+view, or over it.
+
 `kassets` and `ka` are the same command.
 
 **State:** being built. The plan is in the milestones.
