@@ -476,8 +476,8 @@ impl Report {
 }
 
 /// The findings that are said one by one, and how many of those of parts are left out: the variants of a
-/// model may have lost thousands, a script may give thousands of one name, and a tool may have turned
-/// all of them over.
+/// model may have lost thousands, a script may give thousands of one name, a tool may have turned
+/// all of them over, and each may share a plane with the next.
 fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize) {
     let mut parts = 0;
     let said = findings.iter().filter(|finding| {
@@ -485,6 +485,7 @@ fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize) {
             FindingKind::PartGone,
             FindingKind::SameName,
             FindingKind::InsideOut,
+            FindingKind::FacesInConflict,
         ];
         if !of_part.contains(&finding.kind) {
             return true;

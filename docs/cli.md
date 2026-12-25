@@ -190,6 +190,40 @@ A false alarm is worse than nothing said. So this is not judged:
 
 A shell that is made to be seen from the inside, such as a room or a sky, is said: it does look inward.
 
+### What shares a plane
+
+`inspect` and `validate` say, as the warning `faces_in_conflict`, the faces that are in one plane, turned the same
+way, one over a part of the other. Both are as near to the eye, so the one that is seen changes from a pixel to the
+next and when the view moves. There is one warning for each two materials, in one part or in two, with the area that
+both cover, counted once, and a place in it:
+
+```text
+warning: post.luau
+  faces of the part "post" (material "red") and of the same part (material "blue") share a plane on 2.34 m², around (-0.188, -0.508, 0.047): they flicker
+```
+
+Shapes that go into each other are no fault, whatever they share: most models are made so. Parts are compared where
+they are in the model, turned and scaled.
+
+- **Two planes are one** when they are less than 0.05 mm apart over all that both cover. A depth of 24 bits tells
+  0.06 mm at 10 m, with a near plane at 0.1 m. A picture laid 0.1 mm over a wall is left alone. Past 105 m from the
+  origin, the distance grows as the numbers of a file get less exact: 0.5 mm at 1 km.
+- **What is too small is not said**: under 1 cm², or under a thousandth of the smaller of the two, all the faces of
+  its material in its part together.
+- **A material over itself** is said only when it has a picture: without one, nothing shows.
+- **A material that is cut out** counts whole: its holes are in its picture, which is not read here. **One that lets
+  light through** is said over one that does not, and not over another one: neither hides the other.
+
+This is not judged:
+
+- faces that look at opposite ways, also when their material is drawn on both sides;
+- whether a third shape hides the place;
+- a part that is made flat;
+- a model that shows more than 4 million triangles.
+
+The work is bounded, by the triangles of the model. Past it, a conflict may be missed, and the area that is said is
+`at least` what there is.
+
 ## `validate`
 
 Says whether a model, or every model of a folder, can be used: the errors (it cannot be shown) and
@@ -695,13 +729,16 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
-| `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`, `ambiguous`, `search_stopped`), `place` (in the words of the file, or `null`), `message`, `count` (how many places), `object` (the `path` of the part it is about, or `null`), `material` (the `key` of the material it is about, or `null`) |
+| `findings` | `kind` (`not_read`, `outside`, `not_found`, `damaged`, `no_normals`, `ambiguous`, `search_stopped`), `place` (in the words of the file, or `null`), `message`, `count` (how many places), `object` (the `path` of the part it is about, or `null`), `material` (the `key` of the material it is about, or `null`), `conflict` (of `faces_in_conflict`, or `null`) |
+| `findings[].conflict` | The other faces and what both cover: `object` (the `path` of their part, which may be the same one), `material` (its `key`, or `null` without any), `area_m2`, `at_m` (a place that both cover, `[x, y, z]` in the model) and `lines` |
+| `findings[].conflict.lines` | Of a script, two lists, for the finding and for the other faces: the lines that led to the shapes of that material in that part, the innermost first, each with its `file` and its `line`. `null` for a file, and from `render` and `export` |
 
 A finding in several places names the first. `object` and `material` are both `null` when it is about something
 else, such as a picture, or when two things of the file have the name that is in `place`.
 
 `inspect` and `validate` also say, as findings: `inside_out` (triangles of a part show their back:
-[see above](#what-is-inside-out)), `no_uvs` (a material has a picture, and a surface no
+[see above](#what-is-inside-out)), `faces_in_conflict` (two faces share a plane:
+[see above](#what-shares-a-plane)), `no_uvs` (a material has a picture, and a surface no
 texture coordinates to put it with), `too_small` (the longest side is under 1 cm), `too_big` (over
 1 km), `not_corrected` (the size is the one the file says: `kassets.toml` is not understood, or its factor
 is too large for the model), `animation_only` (the file holds an animation and no mesh) and

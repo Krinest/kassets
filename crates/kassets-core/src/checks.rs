@@ -1,10 +1,11 @@
 //! What is worth knowing about a model that was read, whatever file it comes from. Each check is a
 //! warning: the model is shown all the same.
 
+use crate::conflicts;
 use crate::faces::{self, Turned};
 use crate::facts::{PartFacts, Size};
 use crate::model::{Map, Material, Model};
-use crate::report::{Finding, FindingKind, Findings, quoted};
+use crate::report::{Conflict, Finding, FindingKind, Findings, MOST_NAMES, quoted};
 
 /// A model whose longest side is under this, in metres, was most likely exported in a wrong unit.
 const SMALLEST: f64 = 0.01;
@@ -34,6 +35,7 @@ pub(crate) fn of(model: &Model, size: Option<Size>, parts: &[PartFacts]) -> Vec<
     }
     without_uvs(model, &mut findings);
     inside_out(model, parts, &mut findings);
+    in_conflict(model, parts, &mut findings);
     findings.into_vec()
 }
 
@@ -64,6 +66,61 @@ fn inside_out(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
     }
 }
 
+/// The materials, and the parts, that have faces in one plane: which one is seen changes with the view.
+fn in_conflict(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
+    let mut left = MOST_NAMES;
+    for found in conflicts::of(model) {
+        let [(part, material), (other_part, other_material)] = found.sides;
+        let key = |material: Option<usize>| material.map(|it| model.material_key(it));
+        let (material, other_material) = (key(material), key(other_material));
+        let (object, other_object) = (&parts[part].path, &parts[other_part].path);
+        let keys = [&material, &other_material].into_iter().flatten();
+        let names = object.len() + other_object.len() + keys.map(String::len).sum::<usize>();
+        // Two long names may be in as many findings as there are parts.
+        let Some(after) = left.checked_sub(names) else {
+            return;
+        };
+        left = after;
+
+        let of = |key: &Option<String>| match key {
+            Some(key) => format!("(material {})", quoted(key)),
+            None => "(no material)".to_owned(),
+        };
+        let one = format!("the part {} {}", quoted(object), of(&material));
+        let other = match other_part == part {
+            true => format!("the same part {}", of(&other_material)),
+            false => format!("the part {} {}", quoted(other_object), of(&other_material)),
+        };
+        let least = if found.is_cut { "at least " } else { "" };
+        let area = square_metres(found.area);
+        // To the millimetre. Adding 0 makes -0 a 0.
+        let [x, y, z] = found.at.to_array().map(|v| (v * 1e3).round() / 1e3 + 0.0);
+        let what = format!(
+            "faces of {one} and of {other} share a plane on {least}{area} m², around ({x}, {y}, {z}): \
+             they flicker"
+        );
+        let conflict = Conflict {
+            sides: found.sides,
+            object: other_object.clone(),
+            material: other_material,
+            area_m2: (found.area * 1e6).round() / 1e6,
+            at_m: [x, y, z],
+            lines: None,
+        };
+        let finding = Finding::new(FindingKind::FacesInConflict, "", what);
+        findings.push(Finding {
+            conflict: Some(Box::new(conflict)),
+            ..finding.about(Some(object.clone()), material)
+        });
+    }
+}
+
+/// An area with the three digits that tell something.
+fn square_metres(area: f64) -> String {
+    let decimals = (2.0 - area.log10().floor()).clamp(0.0, 6.0) as usize;
+    format!("{area:.decimals$}")
+}
+
 /// The surfaces that are shown and lack the coordinates a picture of their material is put with.
 fn without_uvs(model: &Model, findings: &mut Findings) {
     let mut shown = vec![false; model.meshes.len()];
@@ -87,7 +144,8 @@ fn without_uvs(model: &Model, findings: &mut Findings) {
     }
 }
 
-fn maps(material: &Material) -> impl Iterator<Item = &Map> {
+/// The pictures of a material.
+pub(crate) fn maps(material: &Material) -> impl Iterator<Item = &Map> {
     [
         &material.base_color_map,
         &material.opacity_map,

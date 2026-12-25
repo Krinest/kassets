@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
-use kassets_core::facts::{Facts, Memory};
+use kassets_core::facts::Memory;
 use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::memory;
 use kassets_script::{
@@ -199,22 +199,26 @@ impl Tries<'_> {
             Err(failure) => return Some(Err(failure.into_error())),
         };
         for mut finding in found {
-            let is_it = |it: &Finding| {
-                (it.kind, &it.place, &it.object, &it.material)
-                    == (
-                        finding.kind,
-                        &finding.place,
-                        &finding.object,
-                        &finding.material,
-                    )
-            };
-            if !self.tried.findings.iter().any(is_it) {
+            if !self.tried.findings.iter().any(|it| is_same(it, &finding)) {
                 finding.what = format!("{with}, {}", finding.what);
                 self.tried.findings.push(finding);
             }
         }
         Some(Ok(made))
     }
+}
+
+/// Whether two findings say the same thing of the same place, whatever the numbers.
+fn is_same(one: &Finding, other: &Finding) -> bool {
+    let is_with_same = match (&one.conflict, &other.conflict) {
+        (Some(one), Some(other)) => one.object == other.object && one.material == other.material,
+        _ => true,
+    };
+    one.kind == other.kind
+        && one.place == other.place
+        && one.object == other.object
+        && one.material == other.material
+        && is_with_same
 }
 
 /// A part that a variant says and that the model does not have.
@@ -227,7 +231,7 @@ pub fn gone_in(variant: &str, gone: variants::Gone) -> Finding {
 }
 
 fn findings(script: &Script, made: &Made) -> Result<Vec<Finding>, Failure> {
-    let mut findings = Facts::of(script.given(), &made.reading, script.folder())?.findings;
+    let mut findings = script.facts(made)?.findings;
     findings.extend(same_names(&made.reading.model));
     Ok(findings)
 }

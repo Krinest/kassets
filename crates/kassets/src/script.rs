@@ -1,12 +1,15 @@
 //! A script, as the commands run it: the one that was named, or one of a project whose scripts may
 //! run. What is wrong with it is said by its line.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::slice;
 
 use kassets_core::Folder;
 use kassets_core::changes::{Changes, Known, Places};
+use kassets_core::facts::Facts;
+use kassets_core::report::{ScriptLine, Side};
 use kassets_core::trust::Runnable;
 use kassets_script::{
     Asked, Chosen, Files, Given, Limits, Made, ScriptError, ScriptErrorKind, SettingKind, Sleeping,
@@ -74,6 +77,33 @@ impl Script {
         sleeping.known_for(&self.runnable, shown, changes, &limits, &stop)
     }
 
+    /// The facts of a model it made, with the lines that led to the faces that are in one plane.
+    pub fn facts(&self, made: &Made) -> Result<Facts, Failure> {
+        let mut facts = Facts::of(&self.given, &made.reading, self.folder())?;
+        let conflicts = facts.findings.iter_mut();
+        for conflict in conflicts.filter_map(|finding| finding.conflict.as_mut()) {
+            conflict.lines = Some(conflict.sides.map(|side| self.lines_of(made, side)));
+        }
+        Ok(facts)
+    }
+
+    /// The lines that led to the shapes of a material in a part, each once.
+    fn lines_of(&self, made: &Made, (part, material): Side) -> Vec<ScriptLine> {
+        let mut seen = HashSet::new();
+        let calls = made.lines.of_shapes(part, material);
+        let lines = calls.flat_map(|calls| calls.iter());
+        let lines = lines.filter(|line| seen.insert(**line));
+        let lines = lines.filter_map(|line| {
+            let script = made.lines.scripts().get(line.script as usize)?;
+            let file = self.named_from_here(&script.path);
+            Some(ScriptLine {
+                file: file.to_string_lossy().into_owned(),
+                line: line.line,
+            })
+        });
+        lines.collect()
+    }
+
     pub fn failure(&self, error: ScriptError) -> Failure {
         let (code, kind) = match error.kind {
             // Only the script itself is a file that cannot be read. One that it asks for is on a line
@@ -91,8 +121,8 @@ impl Script {
         Failure::of_kind(code, kind, Some(&file), error.what).on_line(error.line)
     }
 
-    /// A script of the project, given by its path from the root, as it is found from the current
-    /// folder.
+    /// A script of the project, given by its real path or by the one from the root, as it is found
+    /// from the current folder.
     fn named_from_here(&self, file: &Path) -> PathBuf {
         let real = self.folder().root().join(file);
         if real == self.path() {

@@ -90,7 +90,7 @@ fn of_script(script: &Script) -> Result<Inspection, Failure> {
     let made = script.run(&Asked::default());
     let (made, _) = made.map_err(|error| script.failure(error))?;
     let folder = script.folder();
-    let facts = Facts::of(script.given(), &made.reading, folder)?;
+    let facts = script.facts(&made)?;
     let places = Places::of(&made.reading.model);
     let mut sleeping = Sleeping::default();
     let known = |changes: &Changes| script.known(&mut sleeping, &places, changes);

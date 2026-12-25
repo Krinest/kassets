@@ -3,6 +3,7 @@
 pub mod categories;
 pub mod changes;
 mod checks;
+mod conflicts;
 mod content;
 pub mod coordinates;
 pub mod export;
