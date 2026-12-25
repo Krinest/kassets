@@ -31,7 +31,9 @@ both themes. Goes from a line of a script to the parts it makes, and from parts 
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
 another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
 one, hides them and takes that back, in both themes. Reads what there is to know about a model, goes to
-several parts from one line and to the line of a script, in both themes. Compares a model with another one beside it,
+several parts from one line and to the line of a script, in both themes. Types a limit of the project,
+saves it, reads which model goes over it, and looks at the page of a category and at a file that is not
+understood, in both themes. Compares a model with another one beside it,
 then under a curtain that is dragged, and with one of its variants, in both themes. Reads the texts
 of three scripts that are gone, makes one again, gives another up and takes that back, in both
 themes.
@@ -656,6 +658,17 @@ def findings_dark(binary, folder, home, environment, mouse):
 def findings_light(binary, folder, home, environment, mouse):
     with light(home):
         findings(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def limits_dark(binary, folder, home, environment, mouse):
+    limits(binary, folder, home, environment, mouse)
+
+
+@scene
+def limits_light(binary, folder, home, environment, mouse):
+    with light(home):
+        limits(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -3150,6 +3163,104 @@ def findings(binary, folder, home, environment, mouse, theme=""):
     away()
 
 
+def limits(binary, folder, home, environment, mouse, theme=""):
+    """The limits of a project: none, one that is typed, then saved with a chair over it, those of a
+    category, and a file that is not understood."""
+    opened = pathlib.Path(home, "limits")
+    for name in ["boxes", "seats"]:
+        (opened / name).mkdir(parents=True)
+    box(opened / "boxes/low.gltf", 0.8, 0.3, 0.4)
+    box(opened / "boxes/tall.gltf", 0.3, 0.9, 0.3)
+    (opened / "seats/chair.glb").write_bytes((MODELS / "demo/chair.glb").read_bytes())
+    said = opened / "kassets.toml"
+    place = WIDTH - PANEL + 1
+    # In the column: `All`, then after a gap the two categories.
+    every, seats = TABS + HEAD + 14, TABS + HEAD + 28 + 12 + 28 + 14
+    # On the page: the field of the triangles, and the line that counts the models, after three groups.
+    field, triangles = WIDTH - PANEL + 110, TABS + LINE + HEAD + 4 + 29 + 16
+    count = TABS + LINE + HEAD + 4 + 2 * 29 + 10 * 33 + 20 + 15
+
+    def away():
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+
+    def page_changed(what, before, after, least):
+        changed = difference(before, after, place)
+        print(f"{what}: {changed:.1%} of the panel changed")
+        if changed < least:
+            fail(f"{what}: nothing is seen of it")
+
+    def asks(row, entry):
+        """An entry of the menu of a row of the column."""
+        mouse.move(60, row)
+        mouse.right()
+        time.sleep(1)
+        window.glance(f"limits-menu{theme}")
+        click(mouse, 100, row + 22 + 30 * entry)
+        away()
+
+    away()
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"limits-model{theme}")
+        for _ in range(2):
+            window.key("Down")
+            chair = window.model(f"limits-model{theme}")
+        asks(every, 0)
+        none = window.shot(f"limits-none{theme}")
+        page_changed("the page of the limits", chair, none, 0.3)
+        window.is_idle()
+
+        click(mouse, field, triangles)
+        away()
+        subprocess.check_call(["wtype", "-s", "500", "1000", "-s", "500"], env=environment)
+        time.sleep(2)
+        window.glance(f"limits-typed{theme}")
+        if said.exists():
+            fail("a limit is written before it is saved")
+        window.key("s", "ctrl")
+        until("the limit in the file", 20, lambda: said.exists() and "triangles = 1000" in said.read_text())
+        # The caret of a field never lets the window be still.
+        click(mouse, WIDTH - PANEL + 70, TABS + LINE + HEAD // 2)
+        away()
+        saved = window.shot(f"limits-saved{theme}")
+        page_changed("the limit that is saved", none, saved, 0.003)
+        click(mouse, field, count)
+        away()
+        page_changed("the models over it", saved, window.shot(f"limits-over{theme}"), 0.003)
+        window.is_idle()
+
+        # What is said of the chair, then its numbers.
+        window.key("Escape")
+        click(mouse, WIDTH - TURNS, TABS + LINE // 2)
+        click(mouse, *KNOW)
+        away()
+        listed = window.shot(f"limits-finding{theme}")
+        click(mouse, KNOW[0], KNOW[1] + 18 + KNOWN // 2)
+        away()
+        page_changed("the limit in the list", listed, window.shot(f"limits-its{theme}"), 0.01)
+        window.key("Escape")
+        click(mouse, *KNOW)
+        # The first row of the parts, under the line that is folded again.
+        click(mouse, KNOW[0], KNOW[1] + 18 + 6 + 14)
+        away()
+        window.shot(f"limits-numbers{theme}")
+
+        asks(seats, 1)
+        category = window.shot(f"limits-category{theme}")
+        said.write_text("[limits]\ntriangles = -1\n")
+        time.sleep(3)
+        refused = window.shot(f"limits-refused{theme}")
+        page_changed("the file that is not understood", category, refused, 0.03)
+        said.write_text("[limits]\ntriangles = 1000\n")
+        time.sleep(3)
+        for name, wide, high in [("low", WIDTH, 520), ("narrow", 900, 700)]:
+            screen(environment, wide, high, 1)
+            window.shot(f"limits-{name}{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"limits-again{theme}")
+        window.is_idle()
+    away()
+
+
 def inside_out(path):
     """Writes six crates in a frame, four of which show the back of their sides."""
     box(path, 0.5, 0.5, 0.5)
@@ -3645,6 +3756,7 @@ GROUPS = {
         new_script_dark,
         same_dark,
         findings_dark,
+        limits_dark,
         lost_text_dark,
     ],
     "light": [
@@ -3675,6 +3787,7 @@ GROUPS = {
         new_script_light,
         same_light,
         findings_light,
+        limits_light,
         lost_text_light,
     ],
 }

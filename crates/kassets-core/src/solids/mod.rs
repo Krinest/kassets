@@ -250,7 +250,7 @@ impl fmt::Display for Said {
 }
 
 /// `10,000,000`.
-pub(crate) fn grouped(count: u64) -> String {
+pub fn grouped(count: u64) -> String {
     let digits = count.to_string();
     let mut text = String::new();
     for (index, digit) in digits.chars().enumerate() {

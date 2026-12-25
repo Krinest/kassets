@@ -150,6 +150,7 @@ impl Library {
         }
         if changes.rules || changes.list_again || has_begun {
             self.models_changed();
+            self.limits_again(cx);
         }
         if changes.variants || changes.list_again || has_begun {
             self.variants_again(cx);
@@ -182,6 +183,7 @@ impl Library {
             self.variants_again(cx);
             self.looks_again(cx);
             self.views_again(cx);
+            self.limits_again(cx);
             self.count_exports(cx);
             self.view.update(cx, |view, cx| view.scripts_changed(cx));
         }

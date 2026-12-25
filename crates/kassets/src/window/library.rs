@@ -13,6 +13,7 @@ mod following;
 mod guests;
 mod inscribing;
 mod kept;
+mod limiting;
 mod line;
 mod listing;
 mod looks;
@@ -67,6 +68,7 @@ use self::finding::{Find, Finding};
 use self::following::Following;
 use self::guests::Guests;
 use self::kept::Kept;
+use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
 use self::setting::Making;
@@ -82,8 +84,8 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    AboutLook, Ask, Keep, Left, ModelView, NeedsRoom, OnView, Retry, RunScripts, Save, StopRun,
-    TakeBack, Trouble, WriteSettings,
+    AboutLook, Ask, Keep, Left, ModelView, NeedsRoom, OnLimits, OnView, Retry, RunScripts, Save,
+    StopRun, TakeBack, Trouble, WriteSettings,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -145,6 +147,8 @@ pub struct Library {
     styling: Styling,
     /// The views of the project.
     viewing: Viewing,
+    /// The limits of the project, and what is known of the models to judge.
+    limiting: Limiting,
     /// What the model is compared with.
     guests: Guests,
     /// The files made from the script that is looked at.
@@ -173,6 +177,7 @@ pub struct Library {
     _keep: Subscription,
     _looks: Subscription,
     _views: Subscription,
+    _limits: Subscription,
     _save: Subscription,
     _write: Subscription,
     _take_back: Subscription,
@@ -379,6 +384,9 @@ impl Library {
         let views = cx.subscribe(&view, |this, _, asked: &OnView, cx| {
             this.view_asked(asked, cx);
         });
+        let limits = cx.subscribe_in(&view, window, |this, _, asked: &OnLimits, window, cx| {
+            this.limits_asked(asked, window, cx);
+        });
         let save = cx.subscribe(&view, |this, _, asked: &Save, cx| {
             this.save_script(asked, cx);
         });
@@ -410,6 +418,7 @@ impl Library {
             this.follow_worn(cx);
             this.keep_texts(cx);
             this.follow_settings(cx);
+            this.follow_limited(cx);
         });
         let sized = cx.observe_window_bounds(window, |this, window, cx| this.resized(window, cx));
         let closed = cx.on_release(|this, cx| {
@@ -439,6 +448,7 @@ impl Library {
             varying: Varying::default(),
             styling: Styling::default(),
             viewing: Viewing::default(),
+            limiting: Limiting::default(),
             guests: Guests::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
@@ -458,6 +468,7 @@ impl Library {
             _keep: keep,
             _looks: looks,
             _views: views,
+            _limits: limits,
             _save: save,
             _write: write,
             _take_back: take_back,
@@ -579,6 +590,7 @@ impl Library {
         self.varying.leave();
         self.styling = Styling::default();
         self.viewing = Viewing::default();
+        self.limiting = Limiting::default();
         self.guests.leave();
         self.exporting.leave();
         self.starting.leave();
@@ -663,6 +675,7 @@ impl Library {
         if is_opened {
             self.looks_again(cx);
             self.views_again(cx);
+            self.limits_again(cx);
         }
         self.texts_listed(typed, cx);
         self.trials_listed(tried);
@@ -897,6 +910,8 @@ impl Library {
             Ok(loaded) => {
                 self.again.read();
                 let is_whole = said::missing(&loaded.facts).next().is_none();
+                self.knows_model(&path, name.clone(), &loaded);
+                self.count_over(cx);
                 let model = Model::of(name, file, loaded);
                 // It is as written, for what was tried on it gives nothing.
                 let refused = self.making.take_refused();

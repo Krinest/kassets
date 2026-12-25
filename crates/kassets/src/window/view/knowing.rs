@@ -2,7 +2,8 @@
 //! opens on a list. A line of it leads to its part, and to the line of the script that made it.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -18,10 +19,11 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, Task, TestSupportExt, Transformation, Window, canvas, div,
     px, radians,
 };
+use kassets_core::limits::{Kind, Line as Limit};
 use kassets_render::PieceKey;
 
 use super::{Model, ModelView, moment};
-use crate::window::known::{Known, Line, Spot, Words};
+use crate::window::known::{Known, LimitOf, Line, Spot, Words};
 
 /// The height of the line that says how many there are.
 const LINE: f32 = 36.0;
@@ -55,6 +57,8 @@ pub struct Knowing {
     holding: Rc<HashSet<usize>>,
     /// How many there are, said while the line goes away.
     count: usize,
+    /// The limits that the model goes over, each with what it may have.
+    over: Rc<BTreeMap<Kind, SharedString>>,
     focus: FocusHandle,
     scroll: ScrollHandle,
     tall: Rc<Cell<f32>>,
@@ -75,6 +79,7 @@ impl Knowing {
             signs: Rc::default(),
             holding: Rc::default(),
             count: 0,
+            over: Rc::default(),
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             tall: Rc::default(),
@@ -90,6 +95,7 @@ impl Knowing {
         self.chosen = None;
         self.signs = Rc::default();
         self.holding = Rc::default();
+        self.over = Rc::default();
         self.arrange();
     }
 
@@ -105,6 +111,11 @@ impl Knowing {
     /// The parts that have the sign, and those that hold one.
     pub fn signs(&self) -> (Rc<HashMap<usize, bool>>, Rc<HashSet<usize>>) {
         (self.signs.clone(), self.holding.clone())
+    }
+
+    /// The limits that the model goes over, each with what it may have.
+    pub fn over(&self) -> Rc<BTreeMap<Kind, SharedString>> {
+        self.over.clone()
     }
 
     /// Nothing is gone to any more.
@@ -133,25 +144,43 @@ impl Knowing {
 
 impl ModelView {
     /// Looks for what there is to know about the model that was just shown, away from the window. For
-    /// one that takes the place of the same one, what was said stays until then: nothing blinks.
+    /// one that takes the place of the same one, what was said stays until then: nothing blinks. So it is
+    /// when the limits of the project change, or the category of the model.
     pub(super) fn know(&mut self, is_same: bool, cx: &mut Context<Self>) {
         if !is_same {
             self.knowing.leave();
         }
+        self.judge_tried(cx);
         let Some(shown) = &self.shown else { return };
         let (id, facts, parts) = (shown.id(), shown.facts.clone(), shown.parts.clone());
         let ready = shown.ready.clone();
+        let (file, measures) = (shown.file.clone(), shown.measures.clone());
+        let rules = self.limiting.saved();
         let found = cx.background_spawn(async move {
-            let drawn = &(*ready).as_ref().findings;
-            Arc::new(Known::of(&facts, drawn, &parts))
+            let mut found = (*ready).as_ref().findings.clone();
+            let mut most = BTreeMap::new();
+            if let Some((limits, category)) = rules {
+                let own = limits.of(category.as_deref());
+                let over = own.judge_measured(Path::new(&*file), &facts, &measures);
+                for over in over.iter().filter_map(|finding| finding.limit.as_deref()) {
+                    let kind = Kind::named(over.name);
+                    let line = kind.and_then(|kind| limits.get(kind, over.category.as_deref()));
+                    most.extend(kind.zip(line.map(Limit::words)));
+                }
+                found.extend(over);
+            }
+            (Arc::new(Known::of(&facts, &found, &parts)), most)
         });
         self.knowing._finding = Some(cx.spawn(async move |view, cx| {
-            let known = found.await;
+            let (known, most) = found.await;
+            let most = most.into_iter();
+            let most = most.map(|(kind, words): (Kind, String)| (kind, words.into()));
             // The view may be closed.
             let _ = view.update(cx, |view, cx| {
                 if view.shown.as_ref().map(Model::id) == Some(id) {
                     view.knowing.mended = view.mended_in(&known);
                     view.knowing.known = Some(known);
+                    view.knowing.over = Rc::new(most.collect());
                     view.sign_parts();
                     cx.notify();
                 }
@@ -352,6 +381,13 @@ impl ModelView {
             }));
             div().flex().child(button)
         });
+        let limit = words.limit.clone().map(|LimitOf { kind, category }| {
+            let button = Button::secondary("finding-limit", "Its limit");
+            let button = button.on_click(cx.listener(move |view, _, window, cx| {
+                view.open_limits(category.clone(), Some(kind), window, cx);
+            }));
+            div().flex().child(button)
+        });
         let whole = div()
             .id("finding-words")
             .role(Role::Label)
@@ -371,7 +407,8 @@ impl ModelView {
             .pt(px(2.0))
             .pb(px(10.0))
             .child(whole)
-            .children(texture);
+            .children(texture)
+            .children(limit);
         presence("finding-said", self.knowing.on.is_some(), block)
     }
 

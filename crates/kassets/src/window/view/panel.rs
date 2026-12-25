@@ -174,6 +174,10 @@ impl ModelView {
 
     /// Whether the panel is there. Without a model there is only its script to show.
     pub fn has_panel(&self) -> bool {
+        // Its page of the limits is about the project: it needs no model.
+        if self.limiting.is_open() {
+            return true;
+        }
         let is_script = self.is_script_side();
         let has_room = is_script || self.panel.has_room || self.panel.is_forced;
         // For itself, and gone with it.
@@ -214,6 +218,7 @@ impl ModelView {
     /// From the parts to the script, or back.
     pub fn turn_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.scripting.has_script() {
+            self.close_limits(cx);
             let is_there = self.has_panel() && self.is_script_side();
             self.turn_side(!is_there, true, window, cx);
         }
@@ -292,6 +297,7 @@ impl ModelView {
             // What would bring it back.
             self.parts.clear();
             self.keeping.give_up();
+            self.close_limits(cx);
         }
         cx.notify();
     }
@@ -465,6 +471,10 @@ impl ModelView {
             self.shut_textures(cx);
         }
         let share = fade("parts-there", is_there, PANEL, window, cx);
+        // Over all of it, which is not drawn once the page is whole. Without a model nothing is under it.
+        let (covered, limits) = self.limits_page(window, cx);
+        let has_side = self.shown.is_some() || self.is_script_side();
+        let is_seen = covered <= 0.0 || covered < 1.0 && has_side;
         self.begin_pictures();
         if !is_there && share <= 0.0 {
             self.end_pictures(window);
@@ -482,7 +492,7 @@ impl ModelView {
         let wide = Self::script_width(window);
         let width = WIDTH + (wide - WIDTH) * script;
         let colors = palette(cx);
-        let parts = (script < 1.0).then(|| {
+        let parts = (is_seen && script < 1.0).then(|| {
             let parts = self.parts_side(window, cx);
             let place = div().absolute().top_0().bottom_0().right_0().w(px(WIDTH));
             place.opacity(1.0 - script).child(parts)
@@ -490,14 +500,15 @@ impl ModelView {
         if parts.is_none() {
             self.end_pictures(window);
         }
-        let text = (script > 0.0).then(|| {
+        let text = (is_seen && script > 0.0).then(|| {
             let place = div().absolute().top_0().bottom_0().left_0().w(px(wide));
             // The other one is under it, and goes away.
             let place = place.when(is_script, InteractiveElement::occlude);
             place.opacity(script).child(self.script_side(window, cx))
         });
         // Over both sides: it is still there on the way from a part to its line.
-        let to_know = self.things_to_know(window, cx);
+        let to_know = is_seen.then(|| self.things_to_know(window, cx));
+        let head = is_seen.then(|| self.panel_head(script, cx));
         let panel = div()
             .id("parts-panel")
             .absolute()
@@ -512,8 +523,8 @@ impl ModelView {
             .bg(colors.side)
             .border_l_1()
             .border_color(colors.line)
-            .child(self.panel_head(script, cx))
-            .child(to_know)
+            .children(head)
+            .children(to_know)
             .child(
                 div()
                     .relative()
@@ -523,6 +534,7 @@ impl ModelView {
                     .children(parts)
                     .children(text),
             )
+            .children(limits)
             .test_support();
         (Some(panel.into_any_element()), share * width)
     }

@@ -16,6 +16,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt, div, px,
 };
 use kassets_core::facts::Facts;
+use kassets_core::limits::Measures;
 use kassets_core::{ReadError, ReadErrorKind};
 use kassets_render::{Error, Loaded, Unread, Untrusted};
 use kassets_script::{Lines, ScriptError, ScriptErrorKind};
@@ -60,6 +61,7 @@ pub struct Model {
     /// The lines of its script that led to each part.
     pub lines: Arc<Lines>,
     pub facts: Arc<Facts>,
+    pub measures: Arc<Measures>,
 }
 
 /// What there is to know of what is done to a model, over its picture.
@@ -98,6 +100,7 @@ impl Model {
             name,
             file,
             facts: loaded.facts.clone(),
+            measures: loaded.measures.clone(),
             settings: Arc::new(Settings::of(&loaded.script)),
             lines: loaded.script.lines.clone(),
             ready: Arc::new(loaded),

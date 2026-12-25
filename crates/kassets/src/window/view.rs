@@ -7,6 +7,7 @@ mod history;
 mod keeping;
 mod kept;
 mod knowing;
+mod limiting;
 mod looking;
 mod luau;
 mod numbers;
@@ -58,6 +59,8 @@ use keeping::Keeping;
 pub use keeping::{Keep, TakeBack};
 use kept::{Waits, end_gestures};
 use knowing::Knowing;
+use limiting::Limiting;
+pub use limiting::{Goes, NoLimits, OnLimits, Set, Would};
 use looking::Looking;
 pub use looking::{AboutLook, Onto, Seen};
 use panel::Panel;
@@ -155,6 +158,8 @@ pub struct ModelView {
     keeping: Keeping,
     /// What there is to know about the model that is shown.
     knowing: Knowing,
+    /// What the project says its models may be, and the page where it is changed.
+    limiting: Limiting,
     /// The views of the project, and the name that is asked for a new one.
     eyeing: Eyeing,
     /// The model is seen as it was opened, as long as something holds it.
@@ -249,6 +254,7 @@ impl ModelView {
             looking: Looking::default(),
             keeping: Keeping::default(),
             knowing: Knowing::new(cx),
+            limiting: Limiting::new(cx),
             eyeing: Eyeing::new(window, cx),
             comparing: Comparing::new(cx),
             guesting: Guesting::default(),
@@ -459,6 +465,7 @@ impl ModelView {
         self.trials.forget();
         self.scripting.leave();
         self.eyeing.leave();
+        self.limiting.leave(cx);
         self.leave_folder();
         self.beat = None;
     }
@@ -715,12 +722,16 @@ impl ModelView {
             || self.scripting.has_keys(window, cx)
             || self.changing.is_typed(window, cx)
             || self.texturing.is_typed(window, cx)
+            || self.limiting.is_typed(window, cx)
     }
 
     /// A key that is not one of the picture goes on to who wants it.
     pub fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if keys_held(cx) {
             return;
+        }
+        if self.limits_key(&event.keystroke, window, cx) {
+            return cx.stop_propagation();
         }
         if self.shown.is_none() {
             // There may be its script, with nothing behind.

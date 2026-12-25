@@ -192,7 +192,7 @@ impl Known {
 
 /// How the file is said: by its whole path when the project is around the opened folder. It asks the
 /// disk.
-fn file_of(folder: &Folder) -> String {
+pub(super) fn file_of(folder: &Folder) -> String {
     let file = project::file_of(folder);
     let name = file.strip_prefix(folder.root()).unwrap_or(&file);
     name.display().to_string()

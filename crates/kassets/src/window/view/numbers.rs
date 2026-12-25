@@ -1,11 +1,12 @@
 //! The numbers of the model that is shown, under its controls when it is chosen whole. They are
-//! those of `ka inspect`.
+//! those of `ka inspect`, and those over a limit of the project have what they may be beside them.
 
 use gpui_design_system::{Type, palette};
 use gpui_kit::{
     Context, Div, InteractiveElement, ParentElement, Role, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, div, px,
 };
+use kassets_core::limits::Kind;
 
 use super::ModelView;
 use crate::output::bytes;
@@ -30,14 +31,25 @@ impl ModelView {
         let memory_said = bytes(memory.shapes + memory.textures);
         let of_textures = format!("{} of them for the textures", bytes(memory.textures));
         let rows = [
-            ("Triangles", facts.triangles.to_string()),
-            ("Parts", shown.parts.count().to_string()),
-            ("Materials", facts.materials.len().to_string()),
-            ("Textures", textures),
-            ("Memory", memory_said),
+            (Kind::Triangles, "Triangles", facts.triangles.to_string()),
+            (Kind::Parts, "Parts", facts.parts.len().to_string()),
+            (
+                Kind::Materials,
+                "Materials",
+                facts.materials.len().to_string(),
+            ),
+            (Kind::Textures, "Textures", textures),
+            (Kind::MemoryMb, "Memory", memory_said),
         ];
         let colors = palette(cx);
-        let rows = rows.map(|(name, number)| {
+        let over = self.knowing.over();
+        let rows = rows.map(|(kind, name, number)| {
+            let most = over.get(&kind);
+            let ink = most.map_or(colors.text, |_| colors.fail);
+            let number = match most {
+                Some(most) => format!("{number}, {most}"),
+                None => number,
+            };
             let id = format!("model-{}", name.to_lowercase());
             div()
                 .id(SharedString::from(id))
@@ -54,7 +66,7 @@ impl ModelView {
                         .text_color(colors.mute)
                         .child(name),
                 )
-                .child(div().mono(11.5).text_color(colors.text).child(number))
+                .child(div().mono(11.5).text_color(ink).child(number))
                 .test_support()
         });
         let of_textures = div()

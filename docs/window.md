@@ -43,7 +43,7 @@ is chosen in the column is what the list is about.
 | Put models in a new category | Drag them on `New category`, then type its name | C, then its name |
 | Rename a category | Two clicks | F2 |
 | Merge a category into another | Drag it on the other, or give it the name of the other | F2, then that name |
-| `Rename`, `As the folders` | The right button | The menu key, or Shift F10 |
+| `Rename`, `As the folders`, [`Limits…`](#the-limits-of-the-project) | The right button, on `All` too | The menu key, or Shift F10 |
 | Undo | `Undo`, for four seconds | Ctrl Z, as long as the folder is open |
 
 The models that are chosen are carried together, with how many they are. Another one is carried
@@ -616,7 +616,8 @@ words. There is no line when there is nothing to know. While the panel is away, 
 - **The same thing on several parts is one line.** It chooses them all and opens on each. The number counts each of
   them.
 - What is said is on one line, cut when it is long. All of it is under the list for the one that is chosen, with
-  `Choose a texture` when one is missing.
+  `Choose a texture` when one is missing and `Its limit` for what is over [a limit](#the-limits-of-the-project).
+- **A limit that the model goes over is red, and first**: what it has, then what it may have. All the rest is amber.
 - A part that is hidden stays hidden. It is chosen, and its outline is drawn where it was until the pointer is in the
   picture.
 - **A part has the sign in the list of the parts.** A folded object has it fainter for a part that it holds.
@@ -631,7 +632,42 @@ Three things of `ka validate` are not there. The settings of a script are not tr
 variant that are gone, and the settings that the script does not take, are said over the picture once it is worn.
 
 **The numbers of the model** are under its controls when it is chosen whole, and scroll with them: its triangles, its
-parts, its materials, its textures, and what it takes in the memory of a graphics card, as `ka inspect` counts it.
+parts, its materials, its textures, and what it takes in the memory of a graphics card, as `ka inspect` counts it. One
+that is over a limit is red, with the limit beside it.
+
+### The limits of the project
+
+What the project says its models [may be](kassets-toml.md#limits), in a page over the panel, beside a model that says
+what it has. The file and the rules are those of [`ka limits`](cli.md#limits).
+
+| | Mouse | Keys |
+|---|---|---|
+| Open the page | `Limits of the project…` in the menu of `All`, `Limits…` in that of a category, or `Its limit` on [what is said](#what-there-is-to-know) of a model | The menu key |
+| Those of the project, or of a category | The list at the top of the page | |
+| Set one | Type in its field; `names` is a list | |
+| No limit there | The cross in the field, or empty it | |
+| Save what is typed | `Save` | Ctrl S |
+| Give it up | `Leave` | |
+| Back | The arrow | Escape |
+
+- **What is typed is a trial.** Its line has a dot, the foot of the page says `Not saved` and how many, and nothing
+  else judges with it. It is kept from a page to another, and one `Save` writes all of it. A line that is given back
+  what is saved is no trial any more.
+- **What the model has is on the same line**, red when it is too much for what is typed. On the page of a category, it is
+  there for a model of that category.
+- **How many models would go over** is said under the lines, before anything is saved, of the models known so far: those
+  that were read since the folder was opened, as they were last read. No other is read to answer it. It opens on their
+  names, and a click shows one.
+- **In a category, the limit of the project is in grey** where it has none of its own.
+- Going back with something typed gives it up, and the message has `Undo`. What was saved has it too, as Ctrl Z does as
+  long as the folder is open: nothing is taken back once something else has changed those limits.
+- **What another tool writes is taken at once**, and the lines that changed are lit a moment. What is typed stays.
+- **When `kassets.toml` is not understood**, the page says why, with the line. The fields are closed and no limit counts
+  until it is put right; what was typed waits.
+
+With no limit nothing is judged, and nothing is said. The limits, and the category of the model, are followed without
+reading the model again. A script is judged as it is seen, with the settings that are tried: what goes over only with
+other settings is for `ka validate`.
 
 ## The parts
 

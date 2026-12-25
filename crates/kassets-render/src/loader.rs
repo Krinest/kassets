@@ -25,6 +25,7 @@ use std::{fs, io, mem, thread};
 
 use kassets_core::changes::Places;
 use kassets_core::facts::Facts;
+use kassets_core::limits::Measures;
 use kassets_core::project;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::SaidSize;
@@ -55,6 +56,8 @@ pub struct Loader {
 pub struct Ready {
     pub prepared: Prepared,
     pub facts: Arc<Facts>,
+    /// What the limits of the project ask of it beside its facts.
+    pub measures: Arc<Measures>,
     /// What can be changed on it.
     pub places: Arc<Places>,
     pub script: Scripted,
@@ -442,9 +445,12 @@ fn read(
             let same = same_names(&facts.parts);
             facts.findings.extend(same);
         }
+        let prepared = Prepared::after(&textures, &reading.model, limits, decoded);
+        let measures = Measures::of(&reading.model, &textures, prepared.on_card());
         Ready {
-            prepared: Prepared::after(&textures, &reading.model, limits, decoded),
+            prepared,
             facts: Arc::new(facts),
+            measures: Arc::new(measures),
             places: Arc::new(Places::of(&reading.model)),
             script,
         }
