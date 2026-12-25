@@ -2531,6 +2531,11 @@ def sizing(binary, folder, home, environment, mouse, theme=""):
     def height(picture):
         return height_over(picture, bool(theme), TABS + LINE + 4)
 
+    def moved(one, other):
+        """The share of the model's picture that changed."""
+        inside = (without_edge(it, TABS + LINE + 4, HEIGHT - FOOT - 4) for it in (one, other))
+        return difference(*inside, 0)
+
     with Kassets(binary, folder, environment, opened) as window:
         window.model(f"size-library{theme}")
         # In its tab, which is as wide as the window.
@@ -2562,14 +2567,14 @@ def sizing(binary, folder, home, environment, mouse, theme=""):
         time.sleep(6)
         corrected = window.shot(f"size-corrected-rest{theme}")
         window.is_idle()
-        if difference(before, corrected, 1) < 0.005:
+        if moved(before, corrected) < 0.005:
             fail("the model has the size it had")
 
         window.key("z", "ctrl")
         until("the project as it was", 20, lambda: not said.exists())
         time.sleep(8)
         undone = window.shot(f"size-undone{theme}")
-        if difference(before, undone, 1) > 0.002:
+        if moved(before, undone) > 0.002:
             fail("the model is not as it was")
 
         click(mouse, *height(undone))
@@ -4215,6 +4220,13 @@ def reds(picture, left):
     for at in range(0, len(pixels) // 3, 5):
         if at % wide >= left:
             yield at, pixels[at * 3]
+
+
+def without_edge(picture, top, bottom):
+    """A picture between two lines, without what is at its sides: the mark of the keyboard is there."""
+    wide, pixels = picture
+    rows = (pixels[(y * wide + 4) * 3 : ((y + 1) * wide - 4) * 3] for y in range(top, bottom))
+    return wide - 8, b"".join(rows)
 
 
 def difference(one, other, left):
