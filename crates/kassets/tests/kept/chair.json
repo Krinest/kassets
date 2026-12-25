@@ -10,6 +10,10 @@
     "height": 1.05724
   },
   "triangles": 29096,
+  "memory_bytes": {
+    "shapes": 1028768,
+    "textures": 7340016
+  },
   "parts": [
     {
       "path": "chair",

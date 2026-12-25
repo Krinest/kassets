@@ -205,12 +205,7 @@ fn ready(folder: &Folder, name: &str, bytes: usize) -> Ready {
         levels: vec![vec![0; bytes]],
         ..Pixels::flat([0; 4])
     })];
-    let finding = Finding {
-        kind: FindingKind::NothingShown,
-        place: name.to_owned(),
-        what: String::new(),
-        count: 1,
-    };
+    let finding = Finding::new(FindingKind::NothingShown, name, "");
     let facts = Facts {
         size_m: None,
         triangles: 0,

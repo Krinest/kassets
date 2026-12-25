@@ -279,18 +279,17 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             Failure::of_kind(Code::NoPicture, "graphics", None, what)
         })?;
         let dressed = wardrobe.dress_whole(&mut scene, folder, looks);
-        drawing_findings.extend(dressed.wrong.into_iter().map(|wrong| Finding {
-            kind: FindingKind::Damaged,
-            place: format!("texture {:?}", wrong.file.path()),
-            what: format!("it cannot be worn: {}", wrong.why),
-            count: 1,
+        drawing_findings.extend(dressed.wrong.into_iter().map(|wrong| {
+            let place = format!("texture {:?}", wrong.file.path());
+            let what = format!("it cannot be worn: {}", wrong.why);
+            Finding::new(FindingKind::Damaged, place, what)
         }));
-        drawing_findings.extend(dressed.missing.into_iter().map(|what| Finding {
-            kind: FindingKind::NotRead,
-            place: "layers".to_owned(),
-            what,
-            count: 1,
-        }));
+        drawing_findings.extend(
+            dressed
+                .missing
+                .into_iter()
+                .map(|what| Finding::new(FindingKind::NotRead, "layers", what)),
+        );
     }
     let mut picture = renderer.picture(&scene, &request).map_err(not_drawn)?;
     if let Some((photo, placed)) = &photo {
@@ -390,12 +389,9 @@ pub(crate) fn part_gone(gone: variants::Gone) -> Finding {
     if let Some(likely) = &gone.likely {
         what.push_str(&format!(". It may be {}", likely.words()));
     }
-    Finding {
-        kind: FindingKind::PartGone,
-        place: gone.part.words(),
-        what,
-        count: 1,
-    }
+    let place = gone.part.words();
+    let variants::Part { object, material } = gone.part;
+    Finding::new(FindingKind::PartGone, place, what).about(object, material)
 }
 
 /// Where the command says to look from.

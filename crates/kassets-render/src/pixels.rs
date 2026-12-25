@@ -1,6 +1,6 @@
 //! The pictures of a model: from the pixels of a file to their smaller levels.
 
-pub use kassets_core::pictures::{Header, decode, decode_while, header, memory};
+pub use kassets_core::pictures::{Header, decode, decode_while, header, header_in, memory};
 
 /// What the pixels of a picture stand for, which decides how several of them become one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

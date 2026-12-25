@@ -8,6 +8,7 @@ pub mod coordinates;
 pub mod export;
 pub mod exports;
 pub mod eyes;
+mod faces;
 pub mod facts;
 pub mod fbx;
 pub mod folder;

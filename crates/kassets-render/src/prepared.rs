@@ -519,9 +519,14 @@ impl same::Shape for Shape {
 }
 
 impl Shape {
+    /// The bytes of its two lists, on the card too.
+    pub fn bytes(&self) -> u64 {
+        size_of_val(&*self.vertices) as u64 + size_of_val(&*self.triangles) as u64
+    }
+
     /// Only the vertices the triangles use are kept. Tangents are computed when a normal map needs
     /// them and the file has none.
-    fn new(surface: &Surface, normal_map: Option<&Map>) -> Self {
+    pub fn new(surface: &Surface, normal_map: Option<&Map>) -> Self {
         let made = normal_map
             .filter(|_| surface.tangents.is_empty())
             .and_then(|map| tangents::of_corners(surface, uv_set(map), map.uv_transform));
@@ -610,7 +615,8 @@ fn look(material: &Material, known: &Known, findings: &mut Vec<Finding>) -> Look
         if map.uv_set >= UV_SETS {
             let what = "a texture uses a third set of coordinates or a further one: the first set \
                         is used instead";
-            add(findings, FindingKind::NotRead, &named(material), what);
+            let finding = Finding::new(FindingKind::NotRead, named(material), what);
+            add(findings, finding.about(None, Some(material.key())));
         }
         match known.pictures.get(&(map.texture, kind_of(map, color))) {
             Some(&picture) => pictures[role] = (picture, map.wrap),
@@ -689,30 +695,19 @@ fn named(material: &Material) -> String {
     format!("material {}", quoted(&material.name))
 }
 
-fn add(findings: &mut Vec<Finding>, kind: FindingKind, place: &str, what: &str) {
+fn add(findings: &mut Vec<Finding>, finding: Finding) {
     let same = findings
         .iter_mut()
-        .find(|known| known.kind == kind && known.what == what);
+        .find(|known| known.kind == finding.kind && known.what == finding.what);
     match same {
         Some(known) => known.count += 1,
-        None => findings.push(Finding {
-            kind,
-            place: place.to_owned(),
-            what: what.to_owned(),
-            count: 1,
-        }),
+        None => findings.push(finding),
     }
 }
 
-/// Decodes what the materials use, unless it was already for a model that is still there.
-fn pictures(
-    (folder, decoded): (&Folder, &Decoded),
-    model: &Model,
-    materials: &[Material],
-    limits: &Limits,
-    detail: Detail,
-    findings: &mut Vec<Finding>,
-) -> (Vec<Arc<Pixels>>, Known) {
+/// The textures that the materials use, each with the kinds its pixels are read as, and those whose
+/// colour goes with their opacity.
+pub(crate) fn wanted(materials: &[Material]) -> (Vec<(usize, Vec<Kind>)>, HashSet<usize>) {
     let with_opacity: HashSet<usize> = materials
         .iter()
         .filter(|material| material.transparency != Transparency::Opaque)
@@ -735,6 +730,19 @@ fn pictures(
             kinds.push(kind);
         }
     }
+    (wanted, with_opacity)
+}
+
+/// Decodes what the materials use, unless it was already for a model that is still there.
+fn pictures(
+    (folder, decoded): (&Folder, &Decoded),
+    model: &Model,
+    materials: &[Material],
+    limits: &Limits,
+    detail: Detail,
+    findings: &mut Vec<Finding>,
+) -> (Vec<Arc<Pixels>>, Known) {
+    let (wanted, with_opacity) = wanted(materials);
 
     // One after the other, so that the same pictures are refused each time when the memory allowed
     // is not enough. No pixel is read before.
@@ -787,7 +795,7 @@ fn pictures(
         };
         let place = format!("texture {}", quoted(&model.textures[*texture].name));
         let what = format!("a picture cannot be shown: {reason}");
-        add(findings, FindingKind::Damaged, &place, &what);
+        add(findings, Finding::new(FindingKind::Damaged, place, what));
     }
     let known = Known {
         pictures: known,
@@ -795,6 +803,18 @@ fn pictures(
         lightness: pictures.iter().map(|it| it.lightness()).collect(),
     };
     (pictures, known)
+}
+
+pub(crate) fn is_tga(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".tga")
+}
+
+/// Takes what a picture needs, for so many kinds, from the memory that is left. `size` is the one of
+/// its file. None, and nothing is taken, when there is not enough.
+pub(crate) fn take(left: &mut u64, header: &Header, size: u64, kinds: usize) -> Option<()> {
+    let memory = header.memory().saturating_mul(kinds as u64);
+    *left = left.checked_sub(memory.saturating_add(size))?;
+    Some(())
 }
 
 enum Refused {
@@ -820,17 +840,15 @@ impl<'a> File<'a> {
         largest: u64,
         left: &mut u64,
     ) -> Result<Self, Refused> {
-        let is_tga = |name: &str| name.to_ascii_lowercase().ends_with(".tga");
         // The same ones are refused whether they were decoded before or not.
-        let mut takes = |header: &Header, size: u64| -> Result<(), Refused> {
-            let memory = header.memory().saturating_mul(kinds.len() as u64) + size;
-            *left = left.checked_sub(memory).ok_or_else(|| {
+        let mut takes = |header: &Header, size: u64| {
+            let taken = take(left, header, size, kinds.len());
+            taken.ok_or_else(|| {
                 let (width, height) = (header.width, header.height);
                 Refused::Because(format!(
                     "its {width} x {height} pixels are more than the memory allowed"
                 ))
-            })?;
-            Ok(())
+            })
         };
         let (bytes, tga, source) = match &texture.source {
             TextureSource::Missing(_) => return Err(Refused::Missing),
