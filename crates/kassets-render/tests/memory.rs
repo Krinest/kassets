@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use kassets_core::{Folder, Limits, Sources, read_with_sources};
 use kassets_render::thumbnails::{Cache, HEIGHT, Made, Maker, WIDTH};
-use kassets_render::{Picture, Prepared, Thumbnail, Thumbnails};
+use kassets_render::{Filter, Picture, Prepared, Thumbnail, Thumbnails};
 
 /// Their pictures alone are more than what is allowed in memory.
 const MODELS: usize = 240;
@@ -54,7 +54,7 @@ const POST: &str = r#"{
 struct Making(Arc<AtomicUsize>);
 
 impl Maker for Making {
-    fn make(&mut self, folder: &Folder, path: &Path, _: &dyn Fn() -> bool) -> Made {
+    fn make(&mut self, folder: &Folder, path: &Path, _: Filter, _: &dyn Fn() -> bool) -> Made {
         let (limits, mut sources) = (Limits::default(), Sources::default());
         let reading = read_with_sources(folder, path, &limits, &mut sources).unwrap();
         let prepared = Prepared::new(folder, &reading.model, &limits);
@@ -115,7 +115,7 @@ fn the_memory_goes_down_after_the_pictures_of_a_folder() {
 
     let made = Arc::new(AtomicUsize::new(0));
     // What the first one brings with it stays, whatever comes next.
-    Making(Arc::default()).make(&folder, &models[0], &|| true);
+    Making(Arc::default()).make(&folder, &models[0], Filter::Smooth, &|| true);
     let before = held();
     let cache = Cache::new(home.path().join("cache"), 512 << 20, SystemTime::now);
     let maker = Making(made.clone());
