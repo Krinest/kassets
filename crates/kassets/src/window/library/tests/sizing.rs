@@ -322,16 +322,21 @@ fn a_tab_follows_a_correction(cx: &mut TestAppContext) {
     assert_eq!(bench.named(), None);
     let before = bench.looks().0;
     bench.press("ctrl-pageup");
+    let library = bench.looks().0.distance;
     bench.project_says(&folder, "[scale]\n\"stool.gltf\" = 100\n");
+    // Before that, the tab would be shown at its size of before, and grow under the eyes.
+    bench.wait("the size", |bench| {
+        bench.looks().0.distance > library * 50.0
+    });
     bench.settle();
     // As it was left, for a model of another size: the lengths of a camera are in metres.
     bench.press("ctrl-pagedown");
-    bench.wait("the tab", |bench| {
-        bench.looks().0.distance > before.distance * 50.0
-    });
+    // The camera of the library is still on a view that was chosen.
+    bench.wait("the tab", |bench| bench.named().is_none());
     bench.settle();
     let after = bench.looks().0;
-    assert!((after.distance / before.distance - 100.0).abs() < 1e-2);
+    let larger = after.distance / before.distance;
+    assert!((larger - 100.0).abs() < 1e-2, "{larger}");
     assert!(after.target.distance(before.target * 100.0) < 1e-2);
     assert_eq!((after.yaw, after.pitch), (before.yaw, before.pitch));
 }
