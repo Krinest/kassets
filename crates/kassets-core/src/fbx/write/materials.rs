@@ -1,19 +1,20 @@
 //! The materials: a Phong, whose values are those that Blender writes and reads, and beside them
 //! what a Phong has no place for, in properties of Kassets.
 
+use super::pictures::Dressed;
 use super::records::{Record, record};
 use super::{WriteError, named, properties};
-use crate::fbx::material::{CUTOFF, DOUBLE_SIDED, TRANSMISSION, TRANSPARENCY};
-use crate::glb::materials::{called, in_range};
-use crate::model::{Material, Transparency};
+use crate::fbx::material::{CUTOFF, DOUBLE_SIDED, OCCLUSION, TRANSMISSION, TRANSPARENCY};
+use crate::glb::materials::called;
+use crate::model::Transparency;
 
 /// What a `Material` holds. What another tool does not see is said in `lost`.
 pub(super) fn object(
-    material: &Material,
+    dressed: &Dressed,
     number: i64,
     lost: &mut Vec<String>,
 ) -> Result<Record, WriteError> {
-    let material = &in_range(material, lost)?;
+    let material = &dressed.material;
     let called = called(material);
     let mut only_ours = |what: &str| {
         lost.push(format!("only Kassets reads in an FBX that {called} {what}"));
@@ -58,6 +59,15 @@ pub(super) fn object(
         }
         Transparency::Blend => "blend",
     };
+    let wears = |property: &str| dressed.worn.iter().any(|it| it.property == property);
+    if wears("NormalMap") {
+        let strength = f64::from(material.normal_scale);
+        held.push(head("BumpFactor", "double", "Number", "").value(strength));
+    }
+    if wears(OCCLUSION) {
+        let strength = f64::from(material.occlusion_strength);
+        held.push(ours(OCCLUSION, "double", "Number").value(strength));
+    }
     held.push(ours(TRANSPARENCY, "KString", "").value(transparency));
     if material.transmission > 0.0 {
         only_ours("lets light through");

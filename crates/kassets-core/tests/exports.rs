@@ -416,15 +416,15 @@ fn a_file_that_cannot_be_written_leaves_nothing() {
         &long,
         "furniture/a\0b.glb",
         "chair.gltf",
-        "chair.fbx",
+        "chair.obj",
     ] {
         let refused = project.export(&origin, file, 1.0).unwrap_err();
         println!("{refused}");
         assert_eq!(project.files(), before, "{file:?}");
         assert!(!project.at("kassets").exists(), "{file:?}");
     }
-    let said = project.export(&origin, "chair.fbx", 1.0).unwrap_err();
-    assert!(said.to_string().contains("0.5"), "{said}");
+    let said = project.export(&origin, "chair.obj", 1.0).unwrap_err();
+    assert!(said.to_string().contains("GLB and FBX"), "{said}");
 
     // A folder without the right to write, for the file, then for the record alone.
     let set = |name: &str, mode| {
@@ -888,13 +888,171 @@ fn another_writing_has_another_version() {
     let path = home.path().join("model.glb");
     glb::write(&seen.model, &path, &glb::Options::default()).unwrap();
     let bytes = fs::read(path).unwrap();
-    let hash = bytes
-        .iter()
-        .fold(0xcbf2_9ce4_8422_2325, |hash: u64, &byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
+    let hash_of = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .fold(0xcbf2_9ce4_8422_2325, |hash: u64, &byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            })
+    };
+    let hash = hash_of(&bytes);
     assert!(
         (MADE_BY, hash) == (3, 0x6b08_8252_a3e9_1233),
         "it is now ({MADE_BY}, {hash:#018x})"
     );
+
+    // An FBX is two files.
+    let path = home.path().join("model.fbx");
+    kassets_core::fbx::write(&seen.model, &path, false).unwrap();
+    let folder = fs::read_dir(home.path().join("model_textures")).unwrap();
+    let pictures: Vec<PathBuf> = folder.map(|it| it.unwrap().path()).collect();
+    assert_eq!(pictures.len(), 1);
+    let hash = hash_of(&[fs::read(path).unwrap(), fs::read(&pictures[0]).unwrap()].concat());
+    assert!(
+        (MADE_BY, hash) == (3, 0x4896_dbdc_e121_26a7),
+        "of an FBX, it is now ({MADE_BY}, {hash:#018x})"
+    );
+}
+
+const FBX: &str = "furniture/chair.fbx";
+
+/// The triangle, with a picture of this grey.
+fn painted(grey: u8) -> Model {
+    let mut picture = std::io::Cursor::new(Vec::new());
+    let plain = image::RgbImage::from_pixel(2, 2, image::Rgb([grey; 3]));
+    plain
+        .write_to(&mut picture, image::ImageFormat::Png)
+        .unwrap();
+    let mut model = model(1.0);
+    model.textures.push(Texture {
+        name: "fabric".into(),
+        source: TextureSource::Embedded(picture.into_inner()),
+        found: None,
+    });
+    model.materials.push(Material {
+        name: "fabric".into(),
+        base_color: Vec3::ONE,
+        base_color_map: Some(Map {
+            texture: 0,
+            channel: Channel::Rgb,
+            uv_set: 0,
+            uv_transform: kassets_core::glam::Affine2::IDENTITY,
+            wrap: [Wrap::Repeat; 2],
+        }),
+        ..Material::default()
+    });
+    model.meshes[0].surfaces[0].material = Some(0);
+    model
+}
+
+impl Project {
+    /// Exports the painted triangle as an FBX, as the command does it.
+    fn export_fbx(&self, grey: u8) -> Result<Written, ExportError> {
+        let (exports, origin) = (self.exports(), self.plain());
+        let (file, before) = exports.target(&origin, FBX, true)?;
+        exports.write(&origin, &file, before.as_ref(), &painted(grey))
+    }
+
+    /// The pictures beside the FBX.
+    fn pictures(&self, folder: &str) -> Vec<PathBuf> {
+        let there = fs::read_dir(self.at(folder)).unwrap();
+        there.map(|entry| entry.unwrap().path()).collect()
+    }
+}
+
+#[test]
+fn an_fbx_is_exported_with_its_pictures() {
+    let project = Project::new();
+    let empty = project.files();
+    let first = project.export_fbx(90).unwrap();
+    assert_eq!(first.export.file, FBX);
+    assert_eq!(project.one(), CURRENT);
+    let pictures = project.pictures("furniture/chair_textures");
+    assert_eq!(pictures.len(), 1);
+    let name = pictures[0].file_name().unwrap().to_str().unwrap();
+    let record = fs::read_to_string(project.at(&first.export.record_path())).unwrap();
+    let says = format!("pictures = [\n  \"chair_textures/{name}\",\n]\n");
+    assert!(record.contains(&says), "{record}");
+
+    // The same again changes nothing.
+    let one = project.files();
+    assert!(project.export_fbx(90).unwrap().is_unchanged);
+    assert_eq!(project.files(), one);
+
+    // Another picture has another name, and all of it is taken back to the byte.
+    let second = project.export_fbx(120).unwrap();
+    assert_eq!(project.one(), CURRENT);
+    assert_eq!(project.pictures("furniture/chair_textures").len(), 2);
+    project.exports().take_back(&second.undo).unwrap();
+    assert_eq!(project.files(), one);
+    project.exports().take_back(&first.undo).unwrap();
+    assert_eq!(project.files(), empty);
+    assert!(!project.at("furniture/chair_textures").exists());
+}
+
+#[test]
+fn an_fbx_without_its_pictures_is_out_of_date() {
+    let project = Project::new();
+    project.export_fbx(90).unwrap();
+    let whole = project.files();
+    fs::remove_file(&project.pictures("furniture/chair_textures")[0]).unwrap();
+    let late = Checked {
+        is_current: Ok(false),
+        place: Place::There,
+    };
+    assert_eq!(project.one(), late);
+    let exports = project.exports();
+    let of_it = exports.check_of(&exports.list().unwrap(), SCRIPT);
+    assert_eq!(of_it[0].1, late);
+    // To export it again is enough.
+    assert!(!project.export_fbx(90).unwrap().is_unchanged);
+    assert_eq!(project.files(), whole);
+    assert_eq!(project.one(), CURRENT);
+
+    // Moved alone it lacks them, moved with them it is whole.
+    fs::create_dir(project.at("shop")).unwrap();
+    fs::rename(project.at(FBX), project.at("shop/seat.fbx")).unwrap();
+    let moved = Place::Moved("shop/seat.fbx".into());
+    let found = project.one();
+    assert_eq!((found.is_current, &found.place), (Ok(false), &moved));
+    let (from, to) = ("furniture/chair_textures", "shop/chair_textures");
+    fs::rename(project.at(from), project.at(to)).unwrap();
+    let found = project.one();
+    assert_eq!((found.is_current, &found.place), (Ok(true), &moved));
+}
+
+#[test]
+fn an_fbx_that_cannot_be_whole_is_not_written() {
+    let project = Project::new();
+    project.export_fbx(90).unwrap();
+    let picture = project.pictures("furniture/chair_textures").remove(0);
+
+    // A picture that somebody changed is theirs.
+    fs::write(&picture, "theirs").unwrap();
+    let before = project.files();
+    let refused = project.export_fbx(90).unwrap_err().to_string();
+    let name = picture.file_name().unwrap().to_str().unwrap();
+    assert!(refused.contains(name), "{refused}");
+    assert_eq!(project.files(), before);
+
+    // A link leads nobody knows where.
+    let outside = TempDir::new().unwrap();
+    fs::remove_dir_all(project.at("furniture/chair_textures")).unwrap();
+    symlink(outside.path(), project.at("furniture/chair_textures")).unwrap();
+    let refused = project.export_fbx(120).unwrap_err();
+    assert!(
+        matches!(refused, ExportError::Kept(KeptError::Link(_))),
+        "{refused:?}"
+    );
+    assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+    fs::remove_file(project.at("furniture/chair_textures")).unwrap();
+
+    // A file that is no export is left, and no folder is made for it.
+    let project = Project::new();
+    project.put(FBX, "theirs");
+    let before = project.files();
+    let refused = project.export_fbx(90).unwrap_err();
+    assert!(matches!(refused, ExportError::Foreign(_)), "{refused:?}");
+    assert_eq!(project.files(), before);
+    assert!(!project.at("furniture/chair_textures").exists());
 }

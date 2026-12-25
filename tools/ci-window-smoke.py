@@ -1859,7 +1859,7 @@ def exports(binary, folder, home, environment, mouse, theme=""):
     stool.write_text(top.format(0.4))
     said = lambda *words: subprocess.check_call([binary, *words], env=environment, stdout=subprocess.DEVNULL)
     said("trust", opened)
-    for more in [[], ["--detail", "light"], ["--to", opened / "textures/chair_for_the_shop.glb"]]:
+    for more in [[], ["--detail", "light"], ["--to", opened / "textures/chair_for_the_shop.fbx"]]:
         said("export", chair, *more)
     names = [f"stand_{number:02}" for number in range(39)] + ["a_stand_" + "of_the_long_table_" * 5 + "end"]
     for name in names:

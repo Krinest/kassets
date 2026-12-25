@@ -1,23 +1,29 @@
 //! Writes a model as an FBX, for the tools that read nothing else: binary, version 7400, without
 //! compression, in centimetres, Y up and the front towards +Z.
 //!
-//! The tree of the parts, their shapes and their materials, for now, without the pictures. What the
-//! records are is in `records`.
+//! The pictures go in a folder beside, `<name>_textures`, as those of a GLB can. What the records are
+//! is in `records`.
 
 mod geometry;
 mod materials;
+mod pictures;
 mod place;
 mod records;
 
-use std::collections::HashSet;
-use std::fs::{self, File};
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 
+use glam::Affine2;
+
+use self::pictures::Known;
 use self::records::{CREATION_TIME, FILE_ID, Record, VERSION, record};
 use super::BINARY;
 use crate::Model;
-use crate::glb::disk::{self, GENERATOR};
+use crate::glb::disk::{self, Document, GENERATOR};
+use crate::glb::materials::in_range;
+use crate::glb::pictures::Images;
 use crate::glb::{WriteError, Written};
 use crate::model::{DEEPEST, Material, Mesh, Part, too_deep};
 
@@ -37,18 +43,13 @@ fn model(what: impl Into<String>) -> WriteError {
 
 /// Writes a model as an FBX. The same model gives the same bytes.
 ///
-/// The file is written beside, then renamed: it is the one of before or the new one. One that
-/// Kassets did not write is left, unless `replace`.
+/// The pictures are written first, in a folder beside, `<name>_textures`, under names that hold a
+/// number of their content, so that the file of before keeps its own. The file is then written beside
+/// and renamed: it is the one of before or the new one. A file that Kassets did not write is left,
+/// unless `replace`.
 pub fn write(model: &Model, path: &Path, replace: bool) -> Result<Written, WriteError> {
-    // A link stays a link.
-    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let was_there = path.exists();
-    if was_there && !replace && !is_ours(&path) {
-        return Err(WriteError::Foreign(path));
-    }
-    let (bytes, lost) = bytes(model)?;
-    disk::place(&path, &bytes, !was_there && !replace, &mut |_| Ok(()))?;
-    Ok(Written { lost })
+    let make = |folder: &str| document(model, folder);
+    disk::write(path, replace, is_ours, make, |_| Ok(()))
 }
 
 /// Whether the FBX there says that Kassets wrote it. It is said in the first records.
@@ -62,13 +63,11 @@ fn is_ours(path: &Path) -> bool {
     read.is_ok() && start.starts_with(BINARY) && start.windows(creator.len()).any(says)
 }
 
-/// The bytes of the file, and what it does not hold as the model does.
-fn bytes(model: &Model) -> Result<(Vec<u8>, Vec<String>), WriteError> {
-    let tree = Tree::of(model)?;
-    let mut lost = tree.lost;
-    if model.materials.iter().any(has_picture) {
-        lost.push("the pictures of the materials are not written".to_owned());
-    }
+/// The file and its pictures, which it looks for in `folder`, beside it.
+pub(crate) fn document(model: &Model, folder: &str) -> Result<Document, WriteError> {
+    let mut tree = Tree::of(model, folder)?;
+    let beside = tree.beside();
+    let mut lost = tree.images.lost;
     let mut surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
     if surfaces.any(|surface| !surface.tangents.is_empty()) {
         lost.push("the tangents are not written".to_owned());
@@ -81,6 +80,8 @@ fn bytes(model: &Model) -> Result<(Vec<u8>, Vec<String>), WriteError> {
         ("Geometry", &tree.shapes),
         ("Model", &tree.parts),
         ("Material", &tree.materials),
+        ("Texture", &tree.textures),
+        ("Video", &tree.videos),
     ];
     // A file that fits its 4 GiB has fewer objects than this number can say.
     let kinds = kinds.map(|(kind, objects)| (kind, objects.len() as i32));
@@ -97,10 +98,16 @@ fn bytes(model: &Model) -> Result<(Vec<u8>, Vec<String>), WriteError> {
             .holds(tree.points)
             .holds(tree.shapes)
             .holds(tree.parts)
-            .holds(tree.materials),
+            .holds(tree.materials)
+            .holds(tree.textures)
+            .holds(tree.videos),
         record("Connections").holds(tree.links),
     ])?;
-    Ok((bytes, lost))
+    Ok(Document {
+        bytes,
+        beside,
+        lost,
+    })
 }
 
 /// A mesh in the file.
@@ -112,7 +119,7 @@ struct Shape {
 }
 
 /// The objects of the parts, and what holds what.
-struct Tree {
+struct Tree<'a> {
     /// What a part without a mesh has in its place.
     points: Vec<Record>,
     shapes: Vec<Record>,
@@ -120,22 +127,39 @@ struct Tree {
     parts: Vec<Record>,
     /// Those of the model, in its order, then the one of the surfaces that have none.
     materials: Vec<Record>,
+    /// What corners do to their coordinates, by set, for each material of the model.
+    laid: Vec<Vec<(usize, Affine2)>>,
+    textures: Vec<Record>,
+    videos: Vec<Record>,
     links: Vec<Record>,
-    lost: Vec<String>,
+    /// The folder of the pictures.
+    folder: &'a str,
+    /// The pictures, and all that the files do not hold.
+    images: Images<'a>,
+    /// The textures that are written.
+    known: Vec<Known>,
+    /// By picture: its number, and its path from the file.
+    files: HashMap<usize, (i64, String)>,
     /// The number of the last object. They are counted, and not drawn: the same model has the same
     /// ones.
     last: i64,
 }
 
-impl Tree {
-    fn of(model: &Model) -> Result<Self, WriteError> {
+impl<'a> Tree<'a> {
+    fn of(model: &'a Model, folder: &'a str) -> Result<Self, WriteError> {
         let mut tree = Self {
             points: Vec::new(),
             shapes: Vec::new(),
             parts: Vec::with_capacity(model.parts.len()),
             materials: Vec::with_capacity(model.materials.len()),
+            laid: Vec::with_capacity(model.materials.len()),
+            textures: Vec::new(),
+            videos: Vec::new(),
             links: Vec::new(),
-            lost: Vec::new(),
+            folder,
+            images: Images::new(model),
+            known: Vec::new(),
+            files: HashMap::new(),
             last: DOCUMENT,
         };
         // One that nothing uses is written too, as in a GLB.
@@ -202,8 +226,12 @@ impl Tree {
 
     fn material(&mut self, material: &Material) -> Result<i64, WriteError> {
         let number = self.next();
-        let object = materials::object(material, number, &mut self.lost)?;
+        let material = in_range(material, &mut self.images.lost)?;
+        let dressed = pictures::dressed(&mut self.images, material)?;
+        let object = materials::object(&dressed, number, &mut self.images.lost)?;
         self.materials.push(object);
+        self.laid.push(dressed.laid);
+        self.wear(&dressed.worn, number)?;
         Ok(number)
     }
 
@@ -219,7 +247,7 @@ impl Tree {
         let slots = geometry::slots(mesh);
         let shape = named("Geometry", number, &mesh.name, "Mesh")?;
         // This is where a material that does not exist is refused.
-        let records = geometry::records(mesh, materials.len(), &slots)?;
+        let records = geometry::records(mesh, materials.len(), &slots, &self.laid)?;
         self.shapes.push(shape.holds(records));
         let mut painted = Vec::with_capacity(slots.len());
         // A polygon chooses from the materials of its object: beside others, one without a material
@@ -242,26 +270,12 @@ impl Tree {
     fn neutral(&mut self) -> Result<i64, WriteError> {
         let what =
             "a surface without a material, beside others that have one, is given a neutral one";
-        self.lost.push(format!("{what}, {NEUTRAL:?}"));
+        self.images.lost.push(format!("{what}, {NEUTRAL:?}"));
         self.material(&Material {
             name: NEUTRAL.into(),
             ..Material::default()
         })
     }
-}
-
-fn has_picture(material: &Material) -> bool {
-    [
-        &material.base_color_map,
-        &material.opacity_map,
-        &material.metallic_map,
-        &material.roughness_map,
-        &material.normal_map,
-        &material.occlusion_map,
-        &material.emissive_map,
-    ]
-    .into_iter()
-    .any(Option::is_some)
 }
 
 fn has_triangles(mesh: &Mesh) -> bool {
