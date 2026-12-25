@@ -89,6 +89,17 @@ impl Bench {
         assert!(!self.sees(NAME), "a name is still asked");
     }
 
+    /// Opens the list, once no message is over the button.
+    fn lists_views(&mut self) {
+        for _ in 0..20 {
+            if self.toasts().is_empty() {
+                break;
+            }
+            self.settle();
+        }
+        self.click("eye-level-arrow");
+    }
+
     /// The watch says that something was written among the views.
     fn views_changed(&mut self) {
         self.changed(&watch::Changes {
@@ -131,7 +142,7 @@ fn a_view_is_kept_and_used_on_another_model(cx: &mut TestAppContext) {
     bench.press("down");
     bench.wait("the other model", |bench| bench.shown() != first);
     bench.settle();
-    bench.click("eye-level-arrow");
+    bench.lists_views();
     bench.click(&row(&kept));
     assert_eq!(bench.eyes(), Some(TABLE));
     assert_eq!(bench.button(), "Across the table");
@@ -219,7 +230,10 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     let kept = the_only(&folder);
     // In its tab, the view is as wide as the window.
     bench.press("enter");
-    bench.click("eye-level-arrow");
+    // `Before` is there too.
+    bench.tries("Seat", 1.0);
+    bench.settle();
+    bench.lists_views();
     bench.click(&row(&kept));
     for width in [330.0, 500.0, 520.0, 600.0, 640.0, 760.0, 1000.0] {
         bench.cx.simulate_resize(size(px(width), px(600.0)));
@@ -227,12 +241,13 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
         let bounds = |bench: &mut Bench, id: &'static str| {
             bench.cx.update(|window, _| window.find(id).bounds())
         };
-        let [views, eyes, compare, centre] =
-            ["views", "eye-level-split", "compare", "centre"].map(|id| bounds(&mut bench, id));
+        let [views, eyes, before, compare, centre] =
+            ["views", "eye-level-split", "before", "compare", "centre"]
+                .map(|id| bounds(&mut bench, id));
         assert!(views.right() <= eyes.left(), "{width}: {views:?} {eyes:?}");
         assert!(
-            eyes.right() <= compare.left(),
-            "{width}: {eyes:?} {compare:?}"
+            eyes.right() <= before.left() && before.right() <= compare.left(),
+            "{width}: {eyes:?} {before:?} {compare:?}"
         );
         assert!(centre.right() <= px(width), "{width}: {centre:?}");
     }
@@ -245,7 +260,7 @@ fn a_view_is_renamed_and_deleted(cx: &mut TestAppContext) {
     let seated = views(&folder).remove(1);
     let (text, row) = (text_of(&folder, &seated), row(&seated));
     let field = format!("{row}-rename");
-    bench.click("eye-level-arrow");
+    bench.lists_views();
     bench.click(&row);
     assert_eq!(bench.button(), "Seated");
 
@@ -284,7 +299,7 @@ fn a_view_is_renamed_and_deleted(cx: &mut TestAppContext) {
     assert_eq!(bench.button(), "Seated");
 
     // By its menu.
-    bench.click("eye-level-arrow");
+    bench.lists_views();
     bench.click(&format!("{row}-more"));
     bench.click("of-view-rename");
     bench.write("At the table");
@@ -318,7 +333,7 @@ fn a_view_is_renamed_and_deleted(cx: &mut TestAppContext) {
 fn keeping_over_a_view_asks(cx: &mut TestAppContext) {
     let (mut bench, folder) = two(&[("Seated", TABLE, 35.0)], cx);
     let text = text_of(&folder, &the_only(&folder));
-    bench.click("eye-level-arrow");
+    bench.lists_views();
     bench.click(&row(&the_only(&folder)));
     bench.does(Act::Eyes(COUNTER));
     // The name of the one it comes from is there: it is not to be typed again.

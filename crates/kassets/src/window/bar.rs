@@ -50,7 +50,8 @@ gpui_kit::assets::icon_assets!(
         Upload,
         RefreshCw,
         PanelRight,
-        Columns2
+        Columns2,
+        Ruler
     ]
 );
 
@@ -294,10 +295,15 @@ pub fn bar(
             .disabled(!has_model || !works)
             .on_click(move |_, _, cx| act(cx))
     };
+    let sizes = choice("sizes", &SIZES_CONTROL, pose.has_sizes());
+    let sizes = match folded.views {
+        true => sizes.icon_only(true).leading(Icon::Lucide("ruler")),
+        false => sizes,
+    };
     let line = div()
         .flex()
         .items_center()
-        .gap(px(if folded.views { 4.0 } else { 8.0 }))
+        .gap(px(if folded.views { 2.0 } else { 8.0 }))
         // The border of the bar is the last pixel.
         .h(px(HEIGHT - 1.0))
         .px(px(if folded.views { 8.0 } else { 10.0 }))
@@ -306,7 +312,7 @@ pub fn bar(
         .child(div().flex_1())
         .children(extras.before)
         .child(extras.compare)
-        .child(choice("sizes", &SIZES_CONTROL, pose.has_sizes()))
+        .child(sizes)
         .child(button("turn-light", "sun", &LIGHT_CONTROL, true))
         // The eyes always look at the middle.
         .child(button("centre", "focus", &CENTRE_CONTROL, !is_at_eye_level));
