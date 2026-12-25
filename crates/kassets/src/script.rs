@@ -1,13 +1,16 @@
 //! A script, as the commands run it: the one that was named, or one of a project whose scripts may
 //! run. What is wrong with it is said by its line.
 
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::slice;
+use std::time::{Duration, Instant};
 
 use kassets_core::Folder;
 use kassets_core::changes::{Changes, Known, Places};
 use kassets_core::trust::Runnable;
+use kassets_render::Scripts;
 use kassets_script::{
     Asked, Chosen, Files, Given, Limits, Made, ScriptError, ScriptErrorKind, SettingKind, Sleeping,
     Stop, model, plain,
@@ -25,6 +28,13 @@ pub struct Script {
     runnable: Runnable,
     /// As it was given to the command.
     given: PathBuf,
+    /// Beside a window: the turns that its scripts take, and what stops this one. None for a command,
+    /// where it is alone.
+    beside: Option<(Scripts, Stop)>,
+    /// What it used, over all its runs.
+    used: RefCell<Files>,
+    /// How long it waited for its turns.
+    waited: Cell<Duration>,
 }
 
 impl Script {
@@ -41,7 +51,50 @@ impl Script {
         Self {
             runnable,
             given: given.to_owned(),
+            beside: None,
+            used: RefCell::default(),
+            waited: Cell::default(),
         }
+    }
+
+    /// It runs while a window is open, whose own scripts go first, until `stop` is asked.
+    pub fn beside(self, scripts: Scripts, stop: Stop) -> Self {
+        Self {
+            beside: Some((scripts, stop)),
+            ..self
+        }
+    }
+
+    /// Whether it is not to run any more.
+    pub fn is_stopped(&self) -> bool {
+        self.beside
+            .as_ref()
+            .is_some_and(|(_, stop)| stop.is_asked())
+    }
+
+    /// What it used, over all its runs, those that failed too.
+    pub fn used(&self) -> Files {
+        self.used.borrow().clone()
+    }
+
+    /// How long it waited for the scripts of the window, and what it had to begin again for them.
+    pub fn waited(&self) -> Duration {
+        self.waited.get()
+    }
+
+    fn in_turn<T>(&self, mut work: impl FnMut(&Stop) -> T) -> T {
+        let Some((scripts, stop)) = &self.beside else {
+            return work(&Stop::default());
+        };
+        let start = Instant::now();
+        let mut began = start;
+        let done = scripts.aside(stop, |stop| {
+            began = Instant::now();
+            work(stop)
+        });
+        self.waited.set(self.waited.get() + (began - start));
+        // With a stop that is asked already, it ends at once and says so.
+        done.unwrap_or_else(|| work(stop))
     }
 
     /// The root of its project: what it may read, and where the paths go from.
@@ -60,18 +113,22 @@ impl Script {
 
     /// Runs it, and gives its model with the files it used.
     pub fn run(&self, asked: &Asked) -> Result<(Made, Files), ScriptError> {
-        let mut files = Files::default();
-        let (limits, stop) = (Limits::default(), Stop::default());
-        let made = model(&self.runnable, asked, &limits, &stop, &mut files)?;
-        Ok((made, files))
+        let limits = Limits::default();
+        let (made, files) = self.in_turn(|stop| {
+            let mut files = Files::default();
+            let made = model(&self.runnable, asked, &limits, stop, &mut files);
+            (made, files)
+        });
+        self.used.borrow_mut().also(&files);
+        Ok((made?, files))
     }
 
     /// The parts that some changes say, that the shown model does not have, and that come back with
     /// other settings. It is run to know it, when one is missing.
     pub fn known(&self, sleeping: &mut Sleeping, shown: &Places, changes: &Changes) -> Known {
-        let (limits, stop) = (Limits::default(), Stop::default());
+        let limits = Limits::default();
         let changes = slice::from_ref(changes);
-        sleeping.known_for(&self.runnable, shown, changes, &limits, &stop)
+        self.in_turn(|stop| sleeping.known_for(&self.runnable, shown, changes, &limits, stop))
     }
 
     pub fn failure(&self, error: ScriptError) -> Failure {

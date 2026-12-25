@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -58,6 +59,20 @@ pub struct Knowing {
     focus: FocusHandle,
     scroll: ScrollHandle,
     tall: Rc<Cell<f32>>,
+    /// What is still to be gone to, once its model is there.
+    sought: Option<Sought>,
+}
+
+/// Something of a model that may not be there yet.
+pub enum Sought {
+    /// One of the things to know about a model, by its file and by its key.
+    Finding(SharedString, SharedString),
+    /// The line of a script, for the model of the first one.
+    Line {
+        of: PathBuf,
+        script: PathBuf,
+        line: usize,
+    },
 }
 
 impl Knowing {
@@ -78,7 +93,13 @@ impl Knowing {
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             tall: Rc::default(),
+            sought: None,
         }
+    }
+
+    /// Another model is asked for: what was sought was of the one before.
+    pub fn seek_nothing(&mut self) {
+        self.sought = None;
     }
 
     /// Another model is there, or none.
@@ -157,6 +178,45 @@ impl ModelView {
                 }
             });
         }));
+    }
+
+    /// Goes to something of a model as soon as that is there. Nothing moves when it is not found.
+    pub fn seek(&mut self, sought: Sought, cx: &mut Context<Self>) {
+        self.knowing.sought = Some(sought);
+        cx.notify();
+    }
+
+    /// Goes to what is sought, if it is there.
+    pub(super) fn settle_sought(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_there = match &self.knowing.sought {
+            None => return,
+            Some(Sought::Finding(file, _)) => {
+                let shown = self.shown.as_ref();
+                shown.is_some_and(|shown| shown.file == *file) && self.knowing.known.is_some()
+            }
+            Some(Sought::Line { of, .. }) => self.scripting.is_of(of),
+        };
+        if !is_there {
+            return;
+        }
+        match self.knowing.sought.take() {
+            Some(Sought::Finding(_, key)) => {
+                let knowing = &self.knowing;
+                let Some(known) = &knowing.known else { return };
+                let mut lines = knowing.lines.iter();
+                if let Some(at) = lines.position(|line| *known.key(*line) == key) {
+                    // Whoever asked for it keeps its place beside the model.
+                    self.show_finding(at, self.scripting.has_room(), window, cx);
+                }
+            }
+            Some(Sought::Line { script, line, .. }) => {
+                self.scripting.seek_line(script, line);
+                if !(self.has_panel() && self.is_script_side()) {
+                    self.turn_side(true, false, window, cx);
+                }
+            }
+            None => {}
+        }
     }
 
     fn mended_in(&self, known: &Known) -> HashSet<Spot> {
@@ -393,13 +453,24 @@ impl ModelView {
     /// Chooses the parts of a line and goes near them, to their line in the script when one made them.
     /// One that is hidden stays so, with an outline where it was.
     fn go_to_finding(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // The next one is an arrow away.
+        window.focus(&self.knowing.focus, cx);
+        self.show_finding(at, true, window, cx);
+    }
+
+    /// The same, and the keyboard stays. The script is shown only when it `may_turn` to it.
+    fn show_finding(
+        &mut self,
+        at: usize,
+        may_turn: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let knowing = &self.knowing;
         let line = knowing.lines.get(at).copied();
         let (Some(known), Some(line)) = (knowing.known.clone(), line) else {
             return;
         };
-        // The next one is an arrow away.
-        window.focus(&knowing.focus, cx);
         let rows = known.rows(line, &knowing.mended);
         if !rows.is_empty() {
             self.parts.choose_all(&rows);
@@ -416,7 +487,7 @@ impl ModelView {
         let Some(first) = rows.first().copied() else {
             return;
         };
-        if self.has_lines(first) {
+        if may_turn && self.has_lines(first) {
             if !self.is_script_side() {
                 self.turn_side(true, false, window, cx);
             }

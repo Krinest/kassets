@@ -31,7 +31,8 @@ both themes. Goes from a line of a script to the parts it makes, and from parts 
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
 another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
 one, hides them and takes that back, in both themes. Reads what there is to know about a model, goes to
-several parts from one line and to the line of a script, in both themes. Compares a model with another one beside it,
+several parts from one line and to the line of a script, in both themes. Checks a project, stops it, goes
+on, and goes to what it found, with scripts that are not run and with nothing wrong, in both themes. Compares a model with another one beside it,
 then under a curtain that is dragged, and with one of its variants, in both themes. Reads the texts
 of three scripts that are gone, makes one again, gives another up and takes that back, in both
 themes.
@@ -659,6 +660,17 @@ def findings_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def checks_dark(binary, folder, home, environment, mouse):
+    checks(binary, folder, home, environment, mouse)
+
+
+@scene
+def checks_light(binary, folder, home, environment, mouse):
+    with light(home):
+        checks(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def lost_text_dark(binary, folder, home, environment, mouse):
     lost_text(binary, folder, home, environment, mouse)
 
@@ -707,7 +719,7 @@ def list_and_grid(binary, folder, home, environment, mouse):
     with Kassets(binary, folder, environment, many) as window:
         listed = window.shot("list-pictures")
         # The first model, held over the second category, then let go where nothing takes it.
-        carry(mouse, (CATEGORIES + 100, 141), (80, 167))
+        carry(mouse, (CATEGORIES + 100, 141), (80, 195))
         window.shot("carried")
         mouse.move(900, 500)
         mouse.left(0)
@@ -922,7 +934,7 @@ def named(window, mouse, folder):
     words = ["wtype", "-s", "4000", "Boxes", "-s", "4000", "-k", "Return", "-s", "3000"]
     keyboard = subprocess.Popen(words, env=window.environment)
     time.sleep(1)
-    carry(mouse, (CATEGORIES + 80, 170), (80, 243), 1100, 700)
+    carry(mouse, (CATEGORIES + 80, 170), (80, 271), 1100, 700)
     mouse.left(0)
     time.sleep(3.5)
     window.glance("naming-light-1100")
@@ -3150,6 +3162,103 @@ def findings(binary, folder, home, environment, mouse, theme=""):
     away()
 
 
+def checks(binary, folder, home, environment, mouse, theme=""):
+    """The check of a project: stopped while a script has no end, then to its end, and what it leads to.
+    Then of scripts that nobody allowed, and of a project where nothing is wrong."""
+    mixed = pathlib.Path(home, "mixed")
+    mixed.mkdir()
+    inside_out(mixed / "a_crates.gltf")
+    (mixed / "b_chair.glb").write_bytes((MODELS / "demo/chair.glb").read_bytes())
+    (mixed / "c_stool.luau").write_text(TWO_LEGS)
+    (mixed / "d_table.luau").write_text("local top = nil\nlocal high = top.high\nreturn ka.model({})\n")
+    (mixed / "kassets.toml").write_text("[limits]\ntriangles = 60\n")
+    endless = [mixed / f"z_endless_{at}.luau" for at in range(4)]
+    for script in endless:
+        script.write_text("while true do end\nreturn ka.model({})\n")
+    subprocess.check_call([binary, "trust", mixed], env=environment, stdout=subprocess.DEVNULL)
+    locked = pathlib.Path(home, "locked")
+    locked.mkdir()
+    (locked / "a_crates.gltf").write_bytes((mixed / "a_crates.gltf").read_bytes())
+    (locked / "b_stool.luau").write_text(TWO_LEGS)
+    (locked / "c_stool.luau").write_text(TWO_LEGS)
+    right = pathlib.Path(home, "right")
+    right.mkdir()
+    (right / "chair.glb").write_bytes((MODELS / "demo/chair.glb").read_bytes())
+    # The row under `All`, the button at the end of the first line of the list, and where the list starts
+    # under it, with the height of its lines.
+    entry = TABS + 46 + 28 + 14
+    act = (COLUMN - 38, TABS + 46 + 26)
+    top, line = TABS + 46 + 53, 46
+
+    def away():
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+
+    def begin(window):
+        click(mouse, 80, entry)
+        away()
+        # From the column to the search, then to the only button.
+        steps = ["-k", "Tab", "-s", "200"] * 2
+        command = ["wtype", "-s", "500", *steps, "-k", "Return", "-s", "500"]
+        subprocess.check_call(command, env=window.environment)
+
+    away()
+    with Kassets(binary, folder, environment, mixed, has_panel=True) as window:
+        window.model(f"checks-opened{theme}")
+        click(mouse, 80, entry)
+        away()
+        never = window.shot(f"checks-never{theme}")
+        window.is_idle()
+        begin(window)
+        time.sleep(3)
+        window.glance(f"checks-running{theme}")
+        click(mouse, *act)
+        away()
+        stopped = window.shot(f"checks-stopped{theme}")
+        if difference(never, stopped, CATEGORIES + 1) < 0.01:
+            fail("the check says nothing")
+        window.is_idle()
+        for script in endless:
+            script.unlink()
+        time.sleep(2)
+        click(mouse, *act)
+        away()
+        time.sleep(3)
+        over = window.shot(f"checks-over{theme}")
+        window.is_idle()
+        # What is worst is one model with its reason. Then come the crates, over the limit and inside out.
+        click(mouse, CATEGORIES + 150, top + 6 * line + line // 2)
+        away()
+        time.sleep(3)
+        crates = window.shot(f"checks-finding{theme}")
+        changed = difference(over, crates, COLUMN + 1)
+        print(f"near the crates: {changed:.1%} of the picture changed")
+        if changed < 0.02:
+            fail("a finding does not lead to its part")
+        click(mouse, CATEGORIES + 150, top + 2 * line + line // 2)
+        away()
+        time.sleep(3)
+        window.shot(f"checks-line{theme}")
+        window.is_idle()
+    with Kassets(binary, folder, environment, locked, has_panel=True) as window:
+        window.model(f"checks-locked-opened{theme}")
+        begin(window)
+        time.sleep(3)
+        window.shot(f"checks-not-run{theme}")
+        window.is_idle()
+    with Kassets(binary, folder, environment, right, has_panel=True) as window:
+        window.model(f"checks-right-opened{theme}")
+        begin(window)
+        time.sleep(3)
+        window.shot(f"checks-nothing{theme}")
+        # The lowest and narrowest one that the list is made for.
+        screen(environment, 900, 420, 1)
+        time.sleep(1)
+        window.shot(f"checks-low{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.is_idle()
+    away()
+
+
 def inside_out(path):
     """Writes six crates in a frame, four of which show the back of their sides."""
     box(path, 0.5, 0.5, 0.5)
@@ -3645,6 +3754,7 @@ GROUPS = {
         new_script_dark,
         same_dark,
         findings_dark,
+        checks_dark,
         lost_text_dark,
     ],
     "light": [
@@ -3675,6 +3785,7 @@ GROUPS = {
         new_script_light,
         same_light,
         findings_light,
+        checks_light,
         lost_text_light,
     ],
 }

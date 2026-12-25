@@ -58,6 +58,7 @@ use keeping::Keeping;
 pub use keeping::{Keep, TakeBack};
 use kept::{Waits, end_gestures};
 use knowing::Knowing;
+pub use knowing::Sought;
 use looking::Looking;
 pub use looking::{AboutLook, Onto, Seen};
 use panel::Panel;
@@ -282,6 +283,7 @@ impl ModelView {
     /// What is asked for from now on is another model of the same tab.
     pub fn expect_another(&mut self) {
         self.is_new = true;
+        self.knowing.seek_nothing();
     }
 
     /// A folder is opened again on this tab. Its model, asked for from now on, is looked at as it
@@ -457,6 +459,7 @@ impl ModelView {
             card.forget_guest(cx);
         }
         self.trials.forget();
+        self.knowing.seek_nothing();
         self.scripting.leave();
         self.eyeing.leave();
         self.leave_folder();
@@ -1028,6 +1031,7 @@ impl Render for ModelView {
         let is_held = self.hand.is_holding();
         self.trials.settle();
         self.settle_known();
+        self.settle_sought(window, cx);
         if !self.trials.is_choosing() && !self.comparing.is_on() {
             self.pose.step_back(moment(cx));
         }

@@ -4,6 +4,7 @@
 mod acting;
 mod again;
 pub mod back;
+mod checking;
 mod closing;
 mod column;
 mod exports;
@@ -59,6 +60,7 @@ use kassets_render::{Loaded, Loader, Unread};
 
 use self::again::Again;
 use self::back::{Back, Keeper};
+use self::checking::Checks;
 use self::closing::Closing;
 use self::column::{Column, HEAD};
 use self::exports::Exporting;
@@ -155,6 +157,8 @@ pub struct Library {
     waiting: Waiting,
     /// The categories, at the left of the list.
     column: Column,
+    /// What is wrong with the models of the folder.
+    checks: Checks,
     toasts: Entity<ToastStack>,
     /// How many models there are in the list.
     count: Entity<PulsingLabel>,
@@ -444,6 +448,7 @@ impl Library {
             starting: Starting::new(window, cx),
             waiting: Waiting::new(cx),
             column: Column::new(cx),
+            checks: Checks::new(cx),
             toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
             is_used: false,
@@ -584,6 +589,7 @@ impl Library {
         self.starting.leave();
         self.leave_waiting(cx);
         self.column.leave();
+        self.checks.leave();
         self.back.leave();
         self.list.back_to_the_top();
         self.is_used = false;
@@ -1142,7 +1148,10 @@ impl Library {
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
         self.offer_guests(cx);
-        let column = (is_library || share > 0.0).then(|| self.models_pane(width, cx));
+        let column = (is_library || share > 0.0).then(|| match self.is_checking() {
+            true => self.checks_pane(width, window, cx),
+            false => self.models_pane(width, cx).into_any_element(),
+        });
         if column.is_none()
             && let Some(pictures) = &mut self.pictures
         {

@@ -1,6 +1,7 @@
 //! `ka validate`: whether a model, or every model of a folder, can be used.
 
 use std::fs;
+use std::mem;
 use std::path::{Path, PathBuf};
 use std::slice;
 
@@ -12,7 +13,7 @@ use kassets_core::limits::{ModelLimits, ProjectLimits};
 use kassets_core::project::{self, ProjectError};
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Sizes;
-use kassets_core::{Finding, FindingKind, Folder, Limits, read_model};
+use kassets_core::{Finding, FindingKind, Folder, Limits, Sources, read_with_sources};
 use kassets_render::memory;
 use serde::Serialize;
 
@@ -26,57 +27,87 @@ use crate::variants::{self, OfFolder, Unread, WithoutModel};
 /// The most lines of a list that may hold thousands: beyond, only their number is said.
 const MOST_LINES: usize = 40;
 
+/// The document of the command, which the window copies too.
 #[derive(Serialize)]
-struct Validation {
+pub struct Validation<M> {
     /// By path.
-    models: Vec<Checked>,
-    counts: Counts,
+    pub models: Vec<M>,
+    pub counts: Counts,
     /// Whether every folder was looked into.
-    complete: bool,
+    pub complete: bool,
     /// Why the sizes corrected in `kassets.toml` are not known.
-    not_corrected: Option<String>,
+    pub not_corrected: Option<String>,
     /// Why the limits in `kassets.toml` are not known.
-    not_judged: Option<String>,
+    pub not_judged: Option<String>,
     /// The files of variants that are not understood.
-    unread_variants: Vec<Unread>,
-    variants_without_model: Vec<WithoutModel>,
+    pub unread_variants: Vec<Unread>,
+    pub variants_without_model: Vec<WithoutModel>,
     /// None when every script could run, or when there is none.
-    scripts_not_run: Option<NotRun>,
+    pub scripts_not_run: Option<NotRun>,
 }
 
 /// The scripts of a project that is not trusted.
 #[derive(Serialize)]
-struct NotRun {
+pub struct NotRun {
     /// From the opened folder, by path.
-    scripts: Vec<String>,
+    pub scripts: Vec<String>,
     /// The root of the project, a whole path.
-    project: String,
+    pub project: String,
     /// Beyond that nobody said that it is trusted.
-    why: Option<String>,
+    pub why: Option<String>,
 }
 
 #[derive(Serialize)]
-struct Checked {
+pub struct Checked {
     /// From the opened folder.
-    model: String,
-    error: Option<output::Error>,
-    findings: Vec<Finding>,
+    pub model: String,
+    pub error: Option<output::Error>,
+    pub findings: Vec<Finding>,
     /// As for `inspect`. None with an error.
-    memory_bytes: Option<Memory>,
+    pub memory_bytes: Option<Memory>,
     /// How many times a script was run with other settings. None for a file.
-    tried: Option<usize>,
+    pub tried: Option<usize>,
     /// The settings, and the variants, that give no model.
-    broken: Vec<Broken>,
+    pub broken: Vec<Broken>,
+}
+
+impl Checked {
+    pub fn of(model: String, checked: Result<Found, Failure>) -> Self {
+        let (error, found) = match checked {
+            Ok(found) => (None, found),
+            Err(failure) => (Some(failure.into_error()), Found::default()),
+        };
+        let mut findings = found.findings;
+        // What makes the model wrong is read first.
+        findings.sort_by_key(|finding| !finding.kind.is_error());
+        Self {
+            model,
+            error,
+            findings,
+            memory_bytes: found.memory,
+            tried: found.tried,
+            broken: found.broken,
+        }
+    }
+
+    fn has_errors(&self) -> bool {
+        let mut findings = self.findings.iter();
+        self.error.is_some()
+            || !self.broken.is_empty()
+            || findings.any(|finding| finding.kind.is_error())
+    }
 }
 
 /// What was found in a model that gives something to see.
 #[derive(Default)]
-struct Found {
+pub struct Found {
     findings: Vec<Finding>,
     memory: Option<Memory>,
     /// For a script.
     tried: Option<usize>,
     broken: Vec<Broken>,
+    /// What the findings are about. They are not in it.
+    pub facts: Facts,
 }
 
 impl From<Tried> for Found {
@@ -86,17 +117,31 @@ impl From<Tried> for Found {
             memory: Some(tried.memory),
             tried: Some(tried.count),
             broken: tried.broken,
+            facts: tried.facts,
         }
     }
 }
 
 /// Each model counts once, under the worst it has.
 #[derive(Default, Serialize)]
-struct Counts {
+pub struct Counts {
     models: usize,
     errors: usize,
     warnings: usize,
     right: usize,
+}
+
+impl Counts {
+    pub fn add(&mut self, checked: &Checked) {
+        self.models += 1;
+        *if checked.has_errors() {
+            &mut self.errors
+        } else if checked.findings.is_empty() {
+            &mut self.right
+        } else {
+            &mut self.warnings
+        } += 1;
+    }
 }
 
 /// `is_trusted` is `--trust`: the scripts of a folder run this time.
@@ -114,7 +159,8 @@ pub fn run(
         }
         // What cannot be listed would pass for an empty folder.
         fs::read_dir(path).map_err(unreadable)?;
-        all(path, is_trusted, json)
+        let (report, rest) = all(path, is_trusted, json)?;
+        Ok(report.end(rest))
     } else {
         one(path, folder, json)
     }
@@ -129,15 +175,19 @@ fn one(path: &Path, folder: Option<&Path>, json: bool) -> Result<Code, Failure> 
     let sizes = report.sizes(&folder);
     let allowed = report.limits(&folder, slice::from_ref(&real)).of(0);
     let mut of_folder = OfFolder::list(&folder);
-    let findings = match check(&folder, path, sizes.as_ref(), &allowed, &mut of_folder) {
+    let said = (sizes.as_ref(), &allowed);
+    let sources = &mut Sources::default();
+    let findings = match check(&folder, path, said, &mut of_folder, sources) {
         // The path given itself: there is nothing to report on.
         Err(failure) if failure.is_unreadable() => return Err(failure),
         checked => checked,
     };
     report.add(facts::relative(&folder, &real), path, findings);
     // The model that is checked is there: none of its variants is without it.
-    let unread = of_folder.unread();
-    Ok(report.end(Vec::new(), unread, Vec::new(), None))
+    Ok(report.end(Rest {
+        unread: of_folder.unread(),
+        ..Rest::default()
+    }))
 }
 
 fn one_script(script: &Script, json: bool) -> Result<Code, Failure> {
@@ -152,12 +202,25 @@ fn one_script(script: &Script, json: bool) -> Result<Code, Failure> {
     };
     let name = facts::relative(folder, script.path());
     report.add(name, script.given(), found);
-    let unread = of_folder.unread();
-    Ok(report.end(Vec::new(), unread, Vec::new(), None))
+    Ok(report.end(Rest {
+        unread: of_folder.unread(),
+        ..Rest::default()
+    }))
+}
+
+/// What there is to say beside the models.
+#[derive(Default)]
+struct Rest {
+    /// What was not looked into.
+    unseen: Vec<String>,
+    unread: Vec<Unread>,
+    without_model: Vec<WithoutModel>,
+    /// The scripts that were not run.
+    not_run: Option<(Vec<String>, NotTrusted)>,
 }
 
 /// Every model of a folder, one in memory at a time.
-fn all(path: &Path, is_trusted: bool, json: bool) -> Result<Code, Failure> {
+fn all(path: &Path, is_trusted: bool, json: bool) -> Result<(Report, Rest), Failure> {
     let folder = Folder::open(path).map_err(|e| Failure::unreadable(path, e.to_string()))?;
     let found = folder.models_and_scripts();
     // It is not asked for a folder without a script.
@@ -172,14 +235,10 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<Code, Failure> {
         let name = facts::relative(&folder, file);
         let given = path.join(&name);
         let checked = if !is_script(file) {
-            check(
-                &folder,
-                file,
-                sizes.as_ref(),
-                &limits.of(at),
-                &mut of_folder,
-            )
-            .map_err(|failure| failure.of(&given))
+            let said = (sizes.as_ref(), &limits.of(at));
+            let sources = &mut Sources::default();
+            let checked = check(&folder, file, said, &mut of_folder, sources);
+            checked.map_err(|failure| failure.of(&given))
         } else if let Some(Ok(trusted)) = &trusted {
             let script = trusted.script(file);
             let script = script.map_err(|error| Failure::unreadable(&given, error.to_string()));
@@ -195,9 +254,22 @@ fn all(path: &Path, is_trusted: bool, json: bool) -> Result<Code, Failure> {
         report.add(name, &given, checked);
     }
     let not_run = trusted.and_then(Result::err).map(|why| (not_run, why));
-    let unseen = unseen(&folder, &found);
-    let unread = of_folder.unread();
-    Ok(report.end(unseen, unread, of_folder.without_model, not_run))
+    let rest = Rest {
+        unseen: unseen(&folder, &found),
+        unread: of_folder.unread(),
+        without_model: of_folder.without_model,
+        not_run,
+    };
+    Ok((report, rest))
+}
+
+/// The document of the command on a folder.
+#[cfg(test)]
+pub(crate) fn said(path: &Path, is_trusted: bool) -> serde_json::Value {
+    let all = all(path, is_trusted, true);
+    let (report, rest) = all.unwrap_or_else(|failure| panic!("{failure:?}"));
+    let text = output::document(&report.validation(rest)).unwrap();
+    serde_json::from_str(&text).unwrap()
 }
 
 /// The folder of the commands that only list it: the one of `--folder`, or the current one.
@@ -229,23 +301,24 @@ pub fn unseen(folder: &Folder, found: &Models) -> Vec<String> {
     unseen
 }
 
-/// The findings of a model, with the parts its variants say and that it does not have.
-fn check(
+/// The findings of a model, with the parts its variants say and that it does not have. `sources` is
+/// filled with what the model is made of.
+pub fn check(
     folder: &Folder,
     file: &Path,
-    sizes: Option<&Sizes>,
-    allowed: &ModelLimits,
+    (sizes, allowed): (Option<&Sizes>, &ModelLimits),
     of_folder: &mut OfFolder,
+    sources: &mut Sources,
 ) -> Result<Found, Failure> {
     // Before the model is read: a variant that is not understood is said all the same.
     let of_model = of_folder.open(file);
-    let reading = read_model(folder, file, &Limits::default())?;
+    let reading = read_with_sources(folder, file, &Limits::default(), sources)?;
     let size = sizes.and_then(|sizes| sizes.of(&folder.locate(file).ok()?));
     let (reading, _) = reading.corrected(Ok(size));
-    let facts = Facts::of(file, &reading, folder)?;
+    let mut facts = Facts::of(file, &reading, folder)?;
     let memory = memory(folder, &reading.model, &Limits::default());
     let over = allowed.judge(file, &facts, &reading.model, folder, || memory);
-    let mut findings = facts.findings;
+    let mut findings = mem::take(&mut facts.findings);
     findings.extend(over);
     if !of_model.is_empty() {
         let places = Places::of(&reading.model);
@@ -258,13 +331,14 @@ fn check(
     Ok(Found {
         findings,
         memory: Some(memory),
+        facts,
         ..Found::default()
     })
 }
 
 /// What the project says that the models that are checked may be.
 #[derive(Default)]
-struct Judges {
+pub struct Judges {
     limits: ProjectLimits,
     /// None when no limit is for a category.
     categories: Option<Categories>,
@@ -272,7 +346,7 @@ struct Judges {
 
 impl Judges {
     /// `files` are the models, of the opened folder and by path.
-    fn read(folder: &Folder, files: &[PathBuf]) -> Result<Self, ProjectError> {
+    pub fn read(folder: &Folder, files: &[PathBuf]) -> Result<Self, ProjectError> {
         let limits = project::limits(folder)?;
         let categories = if limits.has_categories() {
             let below = files.iter().map(|file| {
@@ -288,7 +362,7 @@ impl Judges {
     }
 
     /// What a model may be, by its rank among the files.
-    fn of(&self, model: usize) -> ModelLimits {
+    pub fn of(&self, model: usize) -> ModelLimits {
         let categories = self.categories.as_ref();
         self.limits.of(categories.map(|all| all.of(model).key()))
     }
@@ -350,33 +424,21 @@ impl Report {
 
     /// `given` names the model in the messages.
     fn add(&mut self, model: String, given: &Path, checked: Result<Found, Failure>) {
-        let (error, found) = match checked {
-            Ok(found) => (None, found),
-            Err(failure) => (Some(failure.into_error()), Found::default()),
-        };
-        let Found {
-            mut findings,
-            memory,
-            tried,
+        let checked = Checked::of(model, checked);
+        self.counts.add(&checked);
+        let has_errors = checked.has_errors();
+        let Checked {
+            model,
+            error,
+            findings,
             broken,
-        } = found;
-        // What makes the model wrong is read first.
-        findings.sort_by_key(|finding| !finding.kind.is_error());
-        let has_errors =
-            error.is_some() || !broken.is_empty() || findings.iter().any(|f| f.kind.is_error());
+            ..
+        } = &checked;
         let more_broken = broken.len().saturating_sub(MOST_LINES);
-        self.counts.models += 1;
-        *if has_errors {
-            &mut self.counts.errors
-        } else if findings.is_empty() {
-            &mut self.counts.right
-        } else {
-            &mut self.counts.warnings
-        } += 1;
 
         if self.json {
             let file = given.to_string_lossy();
-            if let Some(error) = &error {
+            if let Some(error) = error {
                 error.say();
             }
             for broken in broken.iter().take(MOST_LINES) {
@@ -388,7 +450,7 @@ impl Report {
                 let message = format!("{more_broken} more settings give no model, all in the JSON");
                 output::message_line("error", Some(&file), None, &message);
             }
-            let (said, left) = listed(&findings);
+            let (said, left) = listed(findings);
             for finding in said {
                 let level = if finding.kind.is_error() {
                     "error"
@@ -402,29 +464,22 @@ impl Report {
                 let message = format!("{left} more warnings of parts, all in the JSON");
                 output::message_line("warning", Some(&file), None, &message);
             }
-            self.models.push(Checked {
-                model,
-                error,
-                findings,
-                memory_bytes: memory,
-                tried,
-                broken,
-            });
+            self.models.push(checked);
             return;
         }
         if error.is_none() && broken.is_empty() && findings.is_empty() {
             return;
         }
-        if only_an_animation(&findings) {
+        if only_an_animation(findings) {
             self.animations += 1;
             return;
         }
         let level = if has_errors { "error" } else { "warning" };
-        let mut block = format!("{level}: {}\n", shown(&model));
+        let mut block = format!("{level}: {}\n", shown(model));
         let errors = error.iter().map(|e| line(&e.place(), e.message()));
         let of_settings = broken.iter().take(MOST_LINES);
         let of_settings = of_settings.map(|it| line(&it.error.place(), &it.message()));
-        let (said, left) = listed(&findings);
+        let (said, left) = listed(findings);
         let findings = said.into_iter().map(|f| line(&f.place, &counted(f)));
         block.extend(errors.chain(of_settings));
         if more_broken > 0 {
@@ -445,14 +500,30 @@ impl Report {
         }
     }
 
-    /// `unseen` says what was not looked into, and `not_run` the scripts that were not run.
-    fn end(
-        mut self,
-        unseen: Vec<String>,
-        unread: Vec<Unread>,
-        without_model: Vec<WithoutModel>,
-        not_run: Option<(Vec<String>, NotTrusted)>,
-    ) -> Code {
+    fn validation(self, rest: Rest) -> Validation<Checked> {
+        Validation {
+            models: self.models,
+            counts: self.counts,
+            complete: rest.unseen.is_empty(),
+            not_corrected: self.not_corrected,
+            not_judged: self.not_judged,
+            unread_variants: rest.unread,
+            variants_without_model: rest.without_model,
+            scripts_not_run: rest.not_run.map(|(scripts, not_trusted)| NotRun {
+                scripts,
+                project: not_trusted.root.display().to_string(),
+                why: not_trusted.why,
+            }),
+        }
+    }
+
+    fn end(mut self, rest: Rest) -> Code {
+        let Rest {
+            unseen,
+            unread,
+            without_model,
+            not_run,
+        } = &rest;
         let code = if self.counts.errors > 0 {
             Code::ModelErrors
         } else if self.not_judged.is_some() {
@@ -480,7 +551,7 @@ impl Report {
             if let Some(words) = &not_run_words {
                 output::message_line("warning", None, None, &format!("not run: {words}"));
             }
-            for what in &unseen {
+            for what in unseen {
                 output::message_line("warning", None, None, what);
             }
             for (file, what) in &of_variants {
@@ -490,21 +561,7 @@ impl Report {
                 let what = format!("{left} more files of variants, all in the JSON");
                 output::message_line("warning", None, None, &what);
             }
-            let validation = Validation {
-                models: self.models,
-                counts: self.counts,
-                complete: unseen.is_empty(),
-                not_corrected: self.not_corrected,
-                not_judged: self.not_judged,
-                unread_variants: unread,
-                variants_without_model: without_model,
-                scripts_not_run: not_run.map(|(scripts, not_trusted)| NotRun {
-                    scripts,
-                    project: not_trusted.root.display().to_string(),
-                    why: not_trusted.why,
-                }),
-            };
-            return output::print_document(&validation, code);
+            return output::print_document(&self.validation(rest), code);
         }
         let Counts {
             models,
@@ -528,7 +585,7 @@ impl Report {
                 "  … {left} more files of variants, all listed with --json\n"
             ));
         }
-        for what in &unseen {
+        for what in unseen {
             end.push_str(&format!("not seen: {}\n", shown(what)));
         }
         if let Some(words) = &not_run_words {
@@ -575,7 +632,7 @@ fn listed(findings: &[Finding]) -> (Vec<&Finding>, usize) {
 }
 
 /// Whether all there is to say is that the file is an animation.
-fn only_an_animation(findings: &[Finding]) -> bool {
+pub fn only_an_animation(findings: &[Finding]) -> bool {
     // What a reader says of the animation itself adds nothing.
     let of_it = |f: &Finding| f.kind == FindingKind::NotRead && f.place == "animations";
     findings

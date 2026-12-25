@@ -1,6 +1,7 @@
 //! What `ka validate` does of a script: it is run as it is written, with the settings of each of its
 //! variants, then with each setting at its limits, each choice and each switch, one at a time.
 
+use std::mem;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
@@ -54,6 +55,8 @@ pub struct Tried {
     pub memory: Memory,
     /// The runs that ended, without the first.
     pub count: usize,
+    /// As the script is written.
+    pub facts: Facts,
 }
 
 struct Tries<'a> {
@@ -77,14 +80,16 @@ pub fn check(
     let made = script.run(&Asked::default());
     let (made, _) = made.map_err(|error| script.failure(error))?;
     let on_card = on_card(script, &made);
+    let (found, facts) = findings(script, &made, allowed, || on_card)?;
     let mut tries = Tries {
         script,
         allowed,
         start: Instant::now(),
         longest,
         tried: Tried {
-            findings: findings(script, &made, allowed, || on_card)?,
+            findings: found,
             memory: on_card,
+            facts,
             ..Tried::default()
         },
         over: None,
@@ -167,7 +172,10 @@ pub fn check(
 impl Tries<'_> {
     fn is_over(&mut self) -> bool {
         if self.over.is_none() {
-            if self.start.elapsed() >= self.longest {
+            let took = self.start.elapsed().saturating_sub(self.script.waited());
+            if self.script.is_stopped() {
+                self.over = Some("they were stopped".to_owned());
+            } else if took >= self.longest {
                 self.over = Some(format!("they took {} s already", self.longest.as_secs()));
             } else if self.tried.count == MOST_TRIES {
                 self.over = Some(format!("no more than {MOST_TRIES} are"));
@@ -200,7 +208,7 @@ impl Tries<'_> {
         self.tried.count += 1;
         let on_card = || on_card(self.script, &made);
         let found = match findings(self.script, &made, self.allowed, on_card) {
-            Ok(found) => found,
+            Ok((found, _)) => found,
             Err(failure) => return Some(Err(failure.into_error())),
         };
         for mut finding in found {
@@ -240,20 +248,21 @@ fn on_card(script: &Script, made: &Made) -> Memory {
     memory(script.folder(), &made.reading.model, &Limits::default())
 }
 
-/// `on_card` is only asked when it is limited: it takes as long as preparing the shapes.
+/// With the facts they are about. `on_card` is only asked when it is limited: it takes as long as
+/// preparing the shapes.
 fn findings(
     script: &Script,
     made: &Made,
     allowed: &ModelLimits,
     on_card: impl Fn() -> Memory,
-) -> Result<Vec<Finding>, Failure> {
+) -> Result<(Vec<Finding>, Facts), Failure> {
     let (file, folder, model) = (script.given(), script.folder(), &made.reading.model);
-    let facts = Facts::of(file, &made.reading, folder)?;
+    let mut facts = Facts::of(file, &made.reading, folder)?;
     let over = allowed.judge(file, &facts, model, folder, on_card);
-    let mut findings = facts.findings;
+    let mut findings = mem::take(&mut facts.findings);
     findings.extend(same_names(&facts.parts));
     findings.extend(over);
-    Ok(findings)
+    Ok((findings, facts))
 }
 
 /// The values to try beside those that are written: the limits, the other words, the other side of a

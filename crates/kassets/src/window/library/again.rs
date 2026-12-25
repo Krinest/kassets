@@ -28,7 +28,7 @@ pub const PATIENCE: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub struct Again {
     /// Tells the window that there is something to take. None when folders are not watched.
-    wake: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub(super) wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Dropped with the folder, which ends it.
     watcher: Option<Watcher>,
     /// Some changes are not told: the folder is looked at when the window comes back.
@@ -112,6 +112,7 @@ impl Library {
     pub fn woken(&mut self, cx: &mut Context<Self>) {
         self.answered(cx);
         self.guest_answered(cx);
+        self.hear_checks(cx);
         self.sort_shapes(cx);
         let changes = self.again.watcher.as_ref().and_then(Watcher::take);
         if let Some(changes) = changes {
@@ -163,6 +164,7 @@ impl Library {
         self.follow_changes(changes, cx);
         // Any file may be one that went in an export, or one that was made.
         self.count_exports(cx);
+        self.count_changed(cx);
         // What a script that is running gives is of before.
         let has_script = moved_or_saved(changes).any(|path| is_script(path));
         if has_script {
@@ -183,6 +185,7 @@ impl Library {
             self.looks_again(cx);
             self.views_again(cx);
             self.count_exports(cx);
+            self.count_changed(cx);
             self.view.update(cx, |view, cx| view.scripts_changed(cx));
         }
         // Also when it is watched: a texture in a hidden folder is not.

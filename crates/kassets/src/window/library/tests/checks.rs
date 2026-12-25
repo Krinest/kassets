@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::column::model;
 use super::scripts::{a_box, scripts, trusted};
 use super::*;
+use crate::validate;
 
 /// A stool whose two legs have one name: only their order tells them apart.
 const STOOL: &str = "\
@@ -73,6 +74,54 @@ impl Bench {
         let text = item.and_then(|item| item.text()).expect("a text");
         serde_json::from_str(&text).unwrap()
     }
+}
+
+/// Whose highest value breaks it.
+const NARROW: &str = "\
+return ka.model({ version = 1, settings = { ka.length('width', 1, { min = 0.5, max = 2 }) },
+make = function(s)
+assert(s.width < 2, 'too wide')
+return ka.part('stool', { ka.box(s.width, 1, 1) })
+end })
+";
+
+/// A variant of a model that tints a part which is nowhere.
+fn variant(name: &str, model: &str) -> String {
+    format!(
+        "version = 1\nname = \"{name}\"\nmodel = \"{model}\"\n\n\
+         [[change]]\non = {{ object = \"stool/gone\" }}\ntint = \"#3f6a8c\"\n"
+    )
+}
+
+#[gpui_kit::test]
+fn the_window_and_the_command_find_the_same(cx: &mut TestAppContext) {
+    let (blue, old) = (variant("Blue", "a.luau"), variant("Old", "left.glb"));
+    let files = [
+        ("a.luau", NARROW),
+        ("b.luau", STOOL),
+        ("c.luau", WRONG),
+        ("d/box.glb", "no model"),
+        ("kassets.toml", "[limits]\ntriangles = 24\n"),
+        ("kassets/variants/blue.toml", &*blue),
+        ("kassets/variants/old.toml", &*old),
+        ("kassets/variants/wrong.toml", "nothing"),
+    ];
+    let (mut bench, folder) = trusted(&files, cx);
+    bench.check();
+    bench.until_said("Each of them was read");
+    let copied = bench.copied();
+    let counts = json!({"models": 4, "errors": 4, "warnings": 0, "right": 0});
+    assert_eq!(copied["counts"], counts, "{copied}");
+    assert_eq!(copied["models"][0]["broken"][0]["setting"], "width");
+    assert_eq!(copied["models"][0]["findings"][0]["kind"], "part_gone");
+    assert_eq!(copied["variants_without_model"][0]["name"], "Old");
+    assert_eq!(copied["models"][3]["error"]["file"], "d/box.glb");
+
+    // But for the paths, which do not say where the folder is.
+    let command = validate::said(&folder, true).to_string();
+    let command = command.replace(&format!("{}/", folder.display()), "");
+    assert_eq!(copied.to_string(), command);
+    assert!(!command.contains(&*folder.to_string_lossy()));
 }
 
 #[gpui_kit::test]

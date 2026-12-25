@@ -156,6 +156,9 @@ impl Library {
 
     /// Opens the chosen one in its tab, or else the first that is found.
     fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_checking() {
+            return self.open_check(window, cx);
+        }
         let first = (self.rows.len() > 0).then_some(0);
         if let Some(index) = self.rows.chosen_index().or(first) {
             // Several stay chosen: the one the keys are on is opened.
@@ -223,7 +226,8 @@ impl Library {
         if is_in_list && self.chosen_variant_key(event, window, cx) {
             return cx.stop_propagation();
         }
-        if is_in_list && pressed.key == "a" && held == Modifiers::control() {
+        let is_in_models = is_in_list && !self.is_checking();
+        if is_in_models && pressed.key == "a" && held == Modifiers::control() {
             cx.stop_propagation();
             if self.rows.choose_all() {
                 self.show_chosen(cx);

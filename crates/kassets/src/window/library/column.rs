@@ -1,8 +1,8 @@
-//! The column at the left of the list: every model, the favourites, the variants, the categories with their counts,
-//! and what has no shape. One of them is chosen, and the list is about it. The categories are changed
-//! here: they take the models that are dropped on them, go one into another, and are renamed in
-//! place. What they are is said by [`Shelf`](super::shelf::Shelf), and every change goes through
-//! `filing`.
+//! The column at the left of the list: every model, the favourites, the variants, the checks, the
+//! categories with their counts, and what has no shape. One of them is chosen, and the list is about
+//! it. The categories are changed here: they take the models that are dropped on them, go one into
+//! another, and are renamed in place. What they are is said by [`Shelf`](super::shelf::Shelf), and
+//! every change goes through `filing`.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -39,6 +39,7 @@ const NEW: &str = "New category";
 const FAVOURITES: &str = "Favourites";
 const ANIMATIONS: &str = "Animations";
 const VARIANTS: &str = "Variants";
+const CHECKS: &str = "Checks";
 
 /// What can be chosen in the column. Those that are no categories have their own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -48,6 +49,8 @@ pub enum Entry {
     Favourites,
     /// Those of every model, together by model.
     Variants,
+    /// What is wrong with the models of the project: its list is not one of models.
+    Checks,
     /// By its id, which it keeps under another name.
     Category(usize),
     /// The files without a shape. Nothing is dropped there.
@@ -138,9 +141,11 @@ impl Library {
     pub fn chosen_category(&self) -> Option<&str> {
         match self.column.chosen {
             Entry::Category(id) => self.filing.shelf.get(id).map(|kind| kind.name.as_str()),
-            Entry::All | Entry::Favourites | Entry::Variants | Entry::Animations => {
-                self.column.awaited.as_deref()
-            }
+            Entry::All
+            | Entry::Favourites
+            | Entry::Variants
+            | Entry::Checks
+            | Entry::Animations => self.column.awaited.as_deref(),
         }
     }
 
@@ -160,6 +165,7 @@ impl Library {
         match self.column.chosen {
             Entry::Favourites => Some(FAVOURITES),
             Entry::Variants => Some(VARIANTS),
+            Entry::Checks => Some(CHECKS),
             Entry::Animations => Some(ANIMATIONS),
             _ => self.chosen_category(),
         }
@@ -188,6 +194,7 @@ impl Library {
         if let Some(left) = self.column.left.get(&entry).filter(|_| !is_searched) {
             self.list.scroll_to(*left);
         }
+        self.count_changed(cx);
     }
 
     pub(super) fn column_entry(&self) -> Entry {
@@ -196,7 +203,7 @@ impl Library {
 
     fn part(&self) -> Part {
         match self.column.chosen {
-            Entry::All => Part::Models,
+            Entry::All | Entry::Checks => Part::Models,
             Entry::Favourites => Part::Favourites,
             Entry::Variants => Part::Variants,
             Entry::Animations => Part::Shapeless,
@@ -465,6 +472,8 @@ impl Library {
             let variants = line(Entry::Variants, VARIANTS, counts.variants);
             lines.push(("variants".to_owned(), variants));
         }
+        let checks = self.checks.count().unwrap_or_default();
+        lines.push(("checks".to_owned(), line(Entry::Checks, CHECKS, checks)));
         let kinds = self.filing.shelf.list().iter().enumerate();
         let kinds = kinds.filter_map(|(at, kind)| {
             let entry = Entry::Category(kind.id);
@@ -607,10 +616,15 @@ impl Library {
             Entry::All => ("column-all".to_owned(), Some("layout-grid")),
             Entry::Favourites => ("column-favourites".to_owned(), Some("star")),
             Entry::Variants => ("column-variants".to_owned(), Some("bookmark")),
+            Entry::Checks => ("column-checks".to_owned(), Some("list-checks")),
             Entry::Category(id) => (format!("column-{id}"), None),
             Entry::Animations => ("column-animations".to_owned(), Some("clapperboard")),
         };
-        let count = SharedString::from(line.count.to_string());
+        let count = match entry {
+            // Nothing is known before the first check.
+            Entry::Checks if self.checks.count().is_none() => SharedString::default(),
+            _ => line.count.to_string().into(),
+        };
         let counted = changed(&ElementId::from(format!("{id}-count")), &count, window, cx);
         let row = TreeRow::new(id.clone(), line.name.clone())
             .selected(self.column.chosen == entry)
@@ -621,7 +635,9 @@ impl Library {
             None => row,
         };
         let kind = match entry {
-            Entry::All | Entry::Variants | Entry::Animations => return row.into_any_element(),
+            Entry::All | Entry::Variants | Entry::Checks | Entry::Animations => {
+                return row.into_any_element();
+            }
             Entry::Favourites => {
                 let [asked, dropped] = [(); 2].map(|()| cx.weak_entity());
                 let place = CarryPlace::new(format!("{id}-place")).takes(

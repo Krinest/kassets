@@ -33,7 +33,8 @@ its script](#exporting-a-script).
 
 They are a column at the left of the list, each with how many models it has. `All` is over them, then
 the [favourites](#the-favourites) when there are some, and the lists of both are cut by category. What
-is chosen in the column is what the list is about.
+is chosen in the column is what the list is about. [`Checks`](#checking-the-project) is just over them: its list
+is of what is wrong.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -104,6 +105,43 @@ Among the models they are not unfolded. A model that has some says how many. The
 of a variant are those of its model.
 
 What is done to them is told in [Renaming, duplicating and deleting](#renaming-duplicating-and-deleting).
+
+## Checking the project
+
+`Checks`, over the categories, lists what is wrong with every model of the folder, as [`ka
+validate`](cli.md#validate) finds it: the scripts as they are written, with their variants and with each setting at
+its limits, the files, and the [limits of the project](kassets-toml.md#limits). The picture and the panel stay
+beside it.
+
+| | Mouse | Keys |
+|---|---|---|
+| Check the project, stop, go on, check again | The button | Tab to it, then Enter |
+| Go to what is said | Click on it | ↑ ↓, Page Up, Page Down, Home, End in the list |
+| Open its model in a tab | Two clicks | Enter |
+| Look for a model, or for a word of what is said | The field over the list | / or Ctrl F |
+| Let the scripts of the project run | `Run them` | Tab to it, then Enter |
+| Copy all of it | `Copy as JSON` | Tab to it, then Enter |
+
+- **Nothing is checked before it is asked**, and the window goes on meanwhile. One model is read at a time, and only
+  what was found is kept. A script that is looked at goes before those of the check.
+- **`Stop` is at once**, in the middle of a script too. What was found by then stays, and `Go on` starts from there.
+  Another folder, or the end of the window, stops it as well.
+- **By model, the worst first**: what cannot be read or whose script fails, the scripts that fail with some settings,
+  what goes over a limit, then what is to look at. In each, those with the most come first. What is about the
+  project itself, as limits that are not understood, is over them all.
+- **A click opens the model there**: on its part, with the camera near it, or on the line of the script that is
+  wrong. A text that has no room beside the list is in the tab of its model. What is only true with other settings,
+  and what is not there any more, shows the model and nothing else.
+- **`Check again` reads only what changed**: the model, a file or a script it uses, its variants, its size or its
+  limits. How many did is said before, while the list is looked at. All is kept in memory, as long as the folder is
+  open.
+- **The scripts of a project that nobody allowed are not run**: one line says how many, and `Run them` is the yes
+  for the [whole project](scripts.md#when-it-runs), after which they are checked.
+- A file that only holds an animation is not listed. It is in `Animations`.
+
+`Copy as JSON` gives the [document](cli.md#validate-1) of `ka validate --json`, with the paths from the opened folder.
+`complete` is `false` as long as the check is not over. It holds no path that says where the folder is: the `project`
+of the scripts that are not run is `.`, or the way up to it.
 
 ## The list and the grid
 
@@ -629,6 +667,7 @@ replaced, and is still said. All of this is found away from the window.
 
 Three things of `ka validate` are not there. The settings of a script are not tried at their limits. The parts of a
 variant that are gone, and the settings that the script does not take, are said over the picture once it is worn.
+[`Checks`](#checking-the-project) has all of them.
 
 **The numbers of the model** are under its controls when it is chosen whole, and scroll with them: its triangles, its
 parts, its materials, its textures, and what it takes in the memory of a graphics card, as `ka inspect` counts it.

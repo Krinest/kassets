@@ -737,7 +737,7 @@ impl Key {
 }
 
 /// A reader that panics is a mistake of Kassets, told as an error of the file it was reading.
-pub(crate) fn panicked(file: &Path, cause: &(dyn Any + Send)) -> ReadError {
+pub fn panicked(file: &Path, cause: &(dyn Any + Send)) -> ReadError {
     let text = cause.downcast_ref::<String>().map(String::as_str);
     let text = text.or_else(|| cause.downcast_ref::<&str>().copied());
     // It may hold text of the file.

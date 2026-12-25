@@ -226,7 +226,7 @@ impl ProjectLimits {
 }
 
 /// What one model may be: a line at most for each limit.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelLimits(Vec<Line>);
 
 /// The limit a model goes over, in the words of the file.

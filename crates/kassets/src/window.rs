@@ -4,6 +4,7 @@
 mod bar;
 mod beat;
 mod card;
+mod checks;
 mod choice;
 mod controls;
 mod exporting;
