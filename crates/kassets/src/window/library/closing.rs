@@ -728,14 +728,14 @@ impl Library {
     }
 
     /// The variant that a trial is made on, by the name of its file, when it is not there any more.
-    fn gone_variant(&self, of: &Of, cx: &App) -> Option<SharedString> {
+    pub(super) fn gone_variant(&self, of: &Of, cx: &App) -> Option<SharedString> {
         let trials = &self.view.read(cx).trials;
         let variant = of.variant.clone();
         variant.filter(|_| trials.variants.get(of).is_none())
     }
 
     /// What waits on a model for a variant that is not there any more is this.
-    fn waits_as(
+    pub(super) fn waits_as(
         &mut self,
         model: &Path,
         gone: &SharedString,
@@ -1001,7 +1001,9 @@ impl Library {
         };
         for (step, done) in answer.kept.into_iter().rev().zip(done) {
             match done {
-                Ok(()) => self.not_kept_any_more(&model, step, cx),
+                Ok(()) => {
+                    self.give_back(&model, step, cx);
+                }
                 Err(why) => self.stays_kept(&model, step, &why, cx),
             }
         }
@@ -1029,18 +1031,6 @@ impl Library {
             self.go(tab, window, cx);
         }
         cx.notify();
-    }
-
-    /// What was kept is only tried again.
-    fn not_kept_any_more(&mut self, model: &Path, step: Step, cx: &mut Context<Self>) {
-        let (from, changes) = (step.from.clone(), step.changes().clone());
-        self.give_back(model, step, cx);
-        if let Some(gone) = self.gone_variant(&from, cx) {
-            // It waits in its file, as it did.
-            self.view
-                .update(cx, |view, _| view.trials.forget_all_of(&from));
-            self.waits_as(model, &gone, changes, cx);
-        }
     }
 
     fn stays_kept(&mut self, model: &Path, step: Step, why: &VariantError, cx: &mut App) {

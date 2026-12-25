@@ -965,6 +965,7 @@ impl Library {
     pub(super) fn give_back(&mut self, model: &Path, step: Step, cx: &mut Context<Self>) -> bool {
         self.varying.writes += 1;
         let (kept, to) = (step.kept.clone(), step.to());
+        let (from, changes) = (step.from.clone(), step.changes().clone());
         if step.before.is_none() {
             self.varying.has_no_more(&kept);
             // Nothing is tried on it any more.
@@ -978,6 +979,12 @@ impl Library {
             view.trials.take_back(step);
             view.trials.worn().is_some_and(|worn| worn.file == to.file)
         });
+        if let Some(gone) = self.gone_variant(&from, cx) {
+            // What it was tried on is not there any more: it waits in its file, as it did.
+            self.view
+                .update(cx, |view, _| view.trials.forget_all_of(&from));
+            self.waits_as(model, &gone, changes, cx);
+        }
         self.write_trials_soon(cx);
         is_shown
     }
