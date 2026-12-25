@@ -67,7 +67,7 @@ impl Picture {
             let size = photo.width as usize * 4;
             for (row, share) in of_row.shares() {
                 let row = &photo.rgba[row * size..][..size];
-                for (sum, pixel) in sums.iter_mut().zip(row.chunks_exact(4)) {
+                for (sum, pixel) in sums.iter_mut().zip(row.as_chunks::<4>().0) {
                     let alpha = f32::from(pixel[3]) / 255.0 * share;
                     for (sum, value) in sum.iter_mut().zip(&pixel[..3]) {
                         *sum += light[usize::from(*value)] * alpha;
@@ -76,8 +76,8 @@ impl Picture {
                 }
             }
             let start = (y as usize * self.width as usize + columns.start as usize) * 4;
-            let under = self.rgba[start..].chunks_exact_mut(4);
-            for (under, span) in under.zip(&spans) {
+            let under = self.rgba[start..].as_chunks_mut::<4>().0;
+            for (under, span) in under.iter_mut().zip(&spans) {
                 let mut sum = [0.0; 4];
                 for (column, share) in span.shares() {
                     for (sum, value) in sum.iter_mut().zip(sums[column]) {
