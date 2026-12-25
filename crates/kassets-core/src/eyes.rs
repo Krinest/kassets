@@ -7,6 +7,18 @@ const FARTHEST: f32 = 1e6;
 /// The yaw of the view at three quarters, in degrees: the side the eyes are on when nothing is said.
 pub const THREE_QUARTERS: f32 = 35.0;
 
+/// The sides of a model and their yaw, by the names that a view and the command line take.
+const SIDES: [(&str, f32); 5] = [
+    ("three-quarters", THREE_QUARTERS),
+    ("front", 0.0),
+    ("right", 90.0),
+    ("back", 180.0),
+    ("left", -90.0),
+];
+
+/// This near a side, in degrees, it is still that side.
+const NEAR_A_SIDE: f32 = 5.0;
+
 /// The eyes of someone who looks at the model, in metres and degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EyeLevel {
@@ -65,9 +77,15 @@ pub fn yaw(value: f32) -> Result<(), &'static str> {
     }
 }
 
-/// The side of a model that is seen from this yaw, by its name.
-pub fn side(_yaw: f32) -> Option<&'static str> {
-    None
+/// The name of the side that the eyes are on at this yaw, any number of turns around. None when they
+/// are near none.
+pub fn side(yaw: f32) -> Option<&'static str> {
+    let is_near = |side: f32| {
+        let apart = (yaw - side).rem_euclid(360.0);
+        apart.min(360.0 - apart) <= NEAR_A_SIDE
+    };
+    let mut sides = SIDES.into_iter();
+    sides.find(|(_, side)| is_near(*side)).map(|(name, _)| name)
 }
 
 #[cfg(test)]

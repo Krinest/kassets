@@ -106,14 +106,9 @@ fn direction(text: &str) -> Result<f32, &'static str> {
         .ok_or("a direction is three-quarters, front, right, back, left or a number of degrees")
 }
 
-/// A direction as [`direction`] takes it.
+/// The side that a direction is on, or its degrees.
 fn direction_words(yaw: f32) -> String {
-    let mut names = TAKEN.into_iter();
-    let name = names.find(|name| {
-        let side = side(name).filter(|side| *side != Side::Top);
-        side.is_some_and(|side| side.yaw() == yaw)
-    });
-    name.map_or_else(|| format!("{yaw}°"), str::to_owned)
+    eyes::side(yaw).map_or_else(|| format!("{yaw}°"), str::to_owned)
 }
 
 /// A view as it is listed, with the words of its file.
