@@ -75,7 +75,7 @@ impl Bench {
     fn metal(&self) -> Option<f32> {
         let tried = self.tried();
         let mut all = tried.iter();
-        all.find_map(|(_, settings)| settings.metallic.clone()?.value().map(Share::get))
+        all.find_map(|(_, settings)| settings.metallic?.value().map(Share::get))
     }
 }
 
@@ -267,6 +267,14 @@ fn the_library_shows_the_variants_by_model(cx: &mut TestAppContext) {
     assert_eq!(bench.names(), all);
     assert!(bench.sees(&tile(&files[0], &red)));
     bench.press("g");
+
+    // Back among the models, the one that wears it is chosen, and wears it still.
+    bench.click("column-all");
+    let on = bench.read(|library| library.rows.chosen().cloned());
+    assert_eq!(on.map(|it| it.variant), Some(None));
+    assert!(bench.read(|library| library.rows.chosen_index()).is_some());
+    assert_eq!(bench.worn(), "Variant: Red");
+    bench.click("column-variants");
 
     // The entry goes with the last of them.
     for _ in 0..4 {

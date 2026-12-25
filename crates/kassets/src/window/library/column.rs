@@ -180,6 +180,9 @@ impl Library {
             self.column.left.insert(was, self.list.scrolled());
         }
         let part = self.part();
+        if !is_searched && part != Part::Variants {
+            self.leave_the_variant();
+        }
         self.relist(cx, |rows| rows.look_at(part));
         self.list.back_to_the_top();
         if let Some(left) = self.column.left.get(&entry).filter(|_| !is_searched) {

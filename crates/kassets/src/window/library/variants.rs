@@ -849,14 +849,13 @@ impl Library {
             _ => None,
         };
         for of in variants {
-            if !self.varying.menus.contains_key(&of) {
+            self.varying.menus.entry(of).or_insert_with_key(|of| {
                 let on = On {
                     model: model.to_owned(),
                     of: of.clone(),
                 };
-                let menu = Self::variant_menu(&on, false, cx);
-                self.varying.menus.insert(of, menu);
-            }
+                Self::variant_menu(&on, false, cx)
+            });
         }
         let trials = &self.view.read(cx).trials;
         let variants = trials.variants.list(&file);

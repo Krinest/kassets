@@ -655,6 +655,18 @@ impl Library {
         }
     }
 
+    /// The library is on the model of the variant it was on: the variants are not in the list that comes.
+    /// The model wears it still.
+    pub(super) fn leave_the_variant(&mut self) {
+        if self.rows.chosen().is_none_or(|it| it.variant.is_none()) {
+            return;
+        }
+        let model = self.rows.chosen_row().map(|row| row.place.clone());
+        if model.is_some_and(|model| self.rows.choose_place(&model)) {
+            self.varying.on = self.rows.chosen().cloned();
+        }
+    }
+
     /// What is chosen in the library is worn. Whether that is all there is to do: its model is the one
     /// that is shown.
     pub(super) fn wear_chosen(&mut self, cx: &mut Context<Self>) -> bool {
