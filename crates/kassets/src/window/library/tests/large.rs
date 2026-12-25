@@ -56,7 +56,8 @@ fn a_folder_of_five_thousand_models_builds_what_is_in_sight(cx: &mut TestAppCont
             let reading = read_with_sources(folder, path, &limits, sources);
             Some(reading.map(|reading| Ready {
                 prepared: Prepared::new(folder, &reading.model, &limits),
-                facts: Facts::of(path, &reading, folder).unwrap(),
+                facts: Arc::new(Facts::of(path, &reading, folder).unwrap()),
+                measures: Arc::default(),
                 places: Arc::new(Places::of(&reading.model)),
                 script: Scripted::default(),
             }))
