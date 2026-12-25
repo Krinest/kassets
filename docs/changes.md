@@ -272,7 +272,8 @@ so only the names and the materials are looked at. The likeliest is first:
 
 A material is looked for in the same way, by its name, then as the only one left. More than four parts
 that nothing tells from each other are none, and often nothing is like it: nothing is then said. When
-two parts that are gone may be the same one, it is said too.
+two parts that are gone may be the same one, it is said too. The window [proposes
+one](window.md#a-part-that-is-gone) only when no other is there for as good a reason.
 
 **A part that is given** has another name in the changes, and nothing else is different:
 

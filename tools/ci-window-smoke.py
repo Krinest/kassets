@@ -16,7 +16,9 @@ part, by the keys, from the page of the textures and by the menus, in both theme
 the other and hides it, in both themes. Kills the window while something is tried on a model, finds
 it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
 one, points at a variant in the list, and takes one back, in both themes. Looks at the variants of a
-folder, wears them, renames, copies and deletes one, and finds them, in both themes. Clicks on what shows a
+folder, wears them, renames, copies and deletes one, and finds them, in both themes. Gives what a part
+that is gone had to the one that has its place, and the variants of a model that is gone to the same one
+where it was moved, and takes both back, in both themes. Clicks on what shows a
 hidden part while the picture without it is drawn. Lets the scripts of a folder run, looks at the
 model of one, saves it wrong then right, stops one that has no end, and reads why another gives no
 model, in both themes. Reads a script that may not run, then looks at it beside its model, at one
@@ -52,6 +54,7 @@ each group in a job of its own: a new scene goes in one of GROUPS, at the end of
 """
 
 import base64
+import hashlib
 import json
 import os
 import pathlib
@@ -466,6 +469,11 @@ def both_sides_dark(binary, folder, home, environment, mouse):
 @scene
 def library_of_variants_dark(binary, folder, home, environment, mouse):
     library_of_variants(binary, folder, home, environment, mouse)
+
+
+@scene
+def given_dark(binary, folder, home, environment, mouse):
+    given(binary, folder, home, environment, mouse)
 
 
 @scene
@@ -898,6 +906,12 @@ def both_sides_light(binary, folder, home, environment, mouse):
 def library_of_variants_light(binary, folder, home, environment, mouse):
     with light(home):
         library_of_variants(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def given_light(binary, folder, home, environment, mouse):
+    with light(home):
+        given(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1591,6 +1605,107 @@ def library_of_variants(binary, folder, home, environment, mouse, theme=""):
         window.find("back")
         time.sleep(5)
         window.glance(f"library-variants-found{theme}")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def given(binary, folder, home, environment, mouse, theme=""):
+    """A chair is exported again with another name for its seat, then is moved: what its variants say is
+    given to the new part, then to the model where it is now, and both are taken back."""
+    opened = models_with_parts(home)
+    chair, moved = opened / "chair.glb", opened / "kitchen/chair_02.glb"
+    whole = chair.read_bytes()
+    # The same length, so that the file is still one.
+    again = whole.replace(b'"seat"', b'"Seat"')
+    files = opened / "kassets/variants"
+    files.mkdir(parents=True)
+    # They were kept on the chair as it is exported again: it is by its content that it is found.
+    for name, tint in [("Blue seat", "#3f6a8c"), ("Tan seat", "#b08a5a")]:
+        text = f'version = 1\nname = "{name}"\nmodel = "chair.glb"\n'
+        text += f'content = "{hashlib.sha256(again).hexdigest()}"\nsize = {len(again)}\n\n'
+        text += f'[[change]]\non = {{ object = "chair/frame/seat" }}\ntint = "{tint}"\n'
+        (files / f"{name.lower().replace(' ', '-')}.toml").write_text(text)
+    now = lambda: {path.name: path.read_text() for path in files.glob("*.toml")}
+    before = now()
+    row, entry = TABS + 46 + 32 + 23, TABS + 46 + 28 + 14
+    # What is said over the picture: its title, then the first part and its two buttons.
+    left, title = COLUMN + 12, TABS + LINE + 30
+    line, give, aim = title + 38, left + 290, left + 352
+
+    def gives(what, x, heights):
+        """Clicks on the button that gives, a little lower each time."""
+        for y in heights:
+            click(mouse, x, y)
+            time.sleep(1.5)
+            if now() != before:
+                return mouse.move(WIDTH - 1, HEIGHT - 1)
+        fail(f"no button gives {what}")
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"given-first{theme}")
+        click(mouse, 80, entry)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        time.sleep(10)
+        click(mouse, CATEGORIES + 100, row)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"given-worn{theme}")
+
+        drawn = len(window.drawn())
+        chair.write_bytes(again)
+        until("the chair that is exported again", 60, lambda: len(window.drawn()) > drawn)
+        window.shot(f"given-folded{theme}")
+        click(mouse, left + 100, title)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        lost = window.shot(f"given-lost{theme}")
+        screen(environment, 1000, 460, 1)
+        window.shot(f"given-lost-low{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"given-lost-again{theme}")
+        click(mouse, aim, line)
+        # Over the picture, for the shape of the pointer to be seen.
+        mouse.move(COLUMN + 600, 420)
+        taking = window.shot(f"given-target{theme}")
+        if difference(lost, taking, COLUMN + 1) == 0:
+            fail("nothing says that a part is waited for")
+        window.key("Escape")
+        window.shot(f"given-target-left{theme}")
+        if now() != before:
+            fail("something is given before it is asked for")
+
+        gives("the part", give, range(line - 8, line + 17, 8))
+        window.glance(f"given-part-said{theme}")
+        if not all('"chair/frame/Seat"' in text for text in now().values()):
+            fail("a variant has not the part that is given")
+        time.sleep(8)
+        window.shot(f"given-part{theme}")
+        window.key("z", "ctrl")
+        until("the variants as they were", 20, lambda: now() == before)
+        time.sleep(8)
+        window.shot(f"given-part-undone{theme}")
+        window.is_idle()
+
+        # Out of the project, then somewhere else in it. It is said to be gone after five seconds.
+        away = pathlib.Path(home, "away.glb")
+        chair.rename(away)
+        time.sleep(15)
+        window.shot(f"given-gone{theme}")
+        moved.parent.mkdir()
+        away.rename(moved)
+        time.sleep(10)
+        window.shot(f"given-found{theme}")
+        if now() != before:
+            fail("the variants are given to the model that is found before it is asked for")
+        low = HEIGHT - BAR - 45
+        gives("the model", (COLUMN + WIDTH) // 2 - 140, range(low + 8, low - 17, -8))
+        window.glance(f"given-model-said{theme}")
+        if not all('model = "kitchen/chair_02.glb"' in text for text in now().values()):
+            fail("a variant is not of the model that was moved")
+        time.sleep(10)
+        window.shot(f"given-model{theme}")
+        window.key("z", "ctrl")
+        until("the variants of the model that is gone", 20, lambda: now() == before)
+        time.sleep(8)
+        window.shot(f"given-model-undone{theme}")
+        window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -4120,6 +4235,7 @@ GROUPS = {
         variants_dark,
         both_sides_dark,
         library_of_variants_dark,
+        given_dark,
         textures_dark,
         textures_light,
         looks_dark,
@@ -4173,6 +4289,7 @@ GROUPS = {
         variants_light,
         both_sides_light,
         library_of_variants_light,
+        given_light,
         exports_light,
         long_folders_light,
 

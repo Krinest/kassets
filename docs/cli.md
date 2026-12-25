@@ -30,6 +30,8 @@ ka variants [--folder <path>] [--json]
 ka variants rename <name or file> <new name>
 ka variants duplicate <name or file> [<new name>]
 ka variants delete <name or file>
+ka variants give <model> [<other model>]
+ka variants give <model> [--object <gone> <new>] [--material <gone> <new>]
 ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
@@ -526,11 +528,18 @@ of each. `ka variant` is the same command.
 | `rename <name or file> <new name>` | The file keeps its own name |
 | `duplicate <name or file> [<new name>]` | Another file with the same changes. Without a name, it is the one of the variant with the next number that is free: `Blue 2` |
 | `delete <name or file>` | Removes the file. The command line does not bring it back, Git may. When something was [tried](changes.md#where-a-trial-is-kept) on it and not kept, it is said, and stays for the day the file is back |
+| `give <model> [<other model>]` | The variants of a model that is [not there any more](variants.md#a-model-that-is-not-there-any-more) go to another one, all together. Without the other one, they go to the model of the project that has the same content, when there is only one: several are named, and nothing is given |
+| `give <model> --object <gone> <new>` | What was set on an object that the model [does not have any more](changes.md#a-part-that-is-gone) goes to one that it has, in every variant. `--material` does so for a material, and with both, for the material of that object alone |
+
+`give` writes the trials of the model too, and all the files or none. The parts are named as
+[`inspect`](#inspect) gives them, which also says those that are gone and what may be them. A script is run as it is
+written: the new part is one that it then has, and one that other settings bring back is not gone. The command line
+does not take it back, Git may.
 
 A variant is given by its name, or by its file, with or without `.toml`. When several have the name, of one model
 or not, the command is wrong, and the message gives their files with their models. The project is the one of the
-current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read, and a
-variant whose model is gone can be changed too.
+current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project). No model is read
+but by `give`, and a variant whose model is gone can be changed too.
 
 A name that another variant of the same model has, whatever the case and the accents, is a wrong command. A file
 that is not understood is a warning, and does not stop the rest. It is never written over.
@@ -1092,6 +1101,16 @@ After a change, they are what they became, with:
 | `action` | `written`, `removed` or `unchanged` |
 | `file` | The file of the variant, said as `folder` is |
 | `variant` | The variant, as in `variants`: the copy after `duplicate`. After `delete`, what it was |
+
+After `give`, `variant` and `file` are not there, and these are:
+
+| Field | |
+|---|---|
+| `model` | The model whose variants say it now, said as `folder` is |
+| `files` | The files of the variants that were written, said as `folder` is |
+| `trials` | How many trials were written |
+| `has_stayed` | Whether what was tried on the model as opened stays with the one that is gone, as the other has its own |
+| `left` | The files that are not understood, and were left: `file` and `message` |
 
 ### `render`
 

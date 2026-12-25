@@ -151,6 +151,11 @@ impl Kept {
         known.map(|(file, known)| (file, known.row.place.path.as_path()))
     }
 
+    /// What is tried on a model is asked of the disk again.
+    pub fn unmark(&mut self, model: &Path) {
+        self.tried.remove(model);
+    }
+
     pub fn mark(&mut self, model: &Path, variant: Option<&str>, is_tried: bool) {
         let variant = variant.map(str::to_owned);
         if is_tried {

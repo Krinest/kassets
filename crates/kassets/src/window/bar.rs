@@ -56,7 +56,8 @@ gpui_kit::assets::icon_assets!(
         Blend,
         Grid2x2,
         Save,
-        ListChecks
+        ListChecks,
+        Target
     ]
 );
 

@@ -1105,6 +1105,47 @@ What something else has changed since is neither renamed nor deleted, and it is 
 and a deletion can then be undone later. The last thing that was done is undone first: a step of a trial made
 since comes before.
 
+## A part that is gone
+
+A script that does not make a part any more, or a file that was exported again without it, leaves what was set on
+that part without a place. A line over the picture says how many there are, for what is worn, and unfolds on each:
+its name, struck, what was set on it, and the part that [may be it](changes.md#a-part-that-is-gone).
+
+| | What it does |
+|---|---|
+| `Give to seat_01` | That part takes it. It has its outline in the picture while the button is pointed at |
+| The target, then a click on a part, in the picture or in the list | The one that is clicked takes it. Escape gives up |
+| `Undo`, in the message, or Ctrl Z | All the files are as they were, to the byte |
+
+- **It is given in every variant of the model that lost the same part, and in what is tried on them**, in one step.
+  The message says in how many. When one of their files cannot be written, none is.
+- **Nothing is given before a click.** When several parts are as likely, or when two that are gone may be the same
+  one, they are only named, and the target chooses.
+- What the new part has of its own stays, and what both say otherwise still waits on the one that is gone.
+- With the keys: the target, then the arrows in the list of the parts, then Enter.
+- A part that another setting of the script [brings back](scripts.md#a-part-that-sleeps) is not said.
+- What was tried comes back without its steps: Ctrl Z goes over what was given as a whole.
+
+## A model that is gone
+
+**Its variants stay**, at the end of those of the [library](#the-variants-in-the-library), under its name, struck. They
+keep the picture they had as long as the window is open. The one that is chosen says what became of its model, over
+its last picture or in its place:
+
+- **It is looked for in the project by its [content](variants.md#content-the-number-of-the-model)**, away from the
+  window, again each time a model comes or goes. When one model is the same, `Give to` proposes it. When several are,
+  they are named, and none is proposed. The pictures of its variants are then those of the model that was found.
+- **`Another model`** lists others: those that are the same, those that the search of the library finds, then
+  those whose name is the most like it. There are 60 at most: any other one is reached by typing its name in the
+  search first.
+
+All its variants go to that model together, with what is tried on them, in one step that `Undo` and Ctrl Z take back.
+Nothing goes anywhere before a click. What was tried on the model itself goes with them, unless something else is
+tried on the other one: it then waits, and it is said.
+
+A script whose text was edited is still at its path: it is no other model. `ka variants give` does
+[the same](cli.md#variants).
+
 ## What is tried is not lost
 
 A trial belongs to its model, or to one of its variants, not to a tab nor to the window. It is written
@@ -1120,9 +1161,10 @@ says that something is not kept, and the cross is there again under the pointer 
 same dot is on the model in the list and in the grid.
 
 **A file saved by another tool** takes its trial back: each change finds its part by its names. Those
-of a part that is not in the file any more are not lost. They are said over the picture, in a line
-that unfolds on their places and what was changed there, and they come back with the part. A model
-that is renamed or moved does not find its trial again; the file of the trial stays.
+of a part that is not in the file any more are not lost. They are said over the picture, where they
+can be [given to another part](#a-part-that-is-gone), and they come back with the part. A model
+that is renamed or moved does not find its trial again; the file of the trial stays, and goes with its
+[variants](#a-model-that-is-gone) when they are given.
 
 **What cannot be written is said once**, and stops nothing: the trial goes on in the window, and each
 change tries again, as the end of the window does, which waits two seconds for the disk at most. What
