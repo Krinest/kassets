@@ -30,6 +30,9 @@ const ROW_PICTURE: (f32, f32) = (48.0, 36.0);
 
 /// Between two tiles.
 pub const GAP: f32 = 2.0;
+/// Between what stands at the end of a row, and the side of the star there.
+const END: f32 = 8.0;
+const STAR: f32 = 14.0;
 /// Around the picture of a tile.
 const PAD: f32 = 5.0;
 /// Of a tile under its picture: two lines of a name, or one and what tells it from the same name.
@@ -299,13 +302,24 @@ impl Item<'_> {
                 .child(star)
         });
         let format = div().opacity(1.0 - starred);
-        let format = match self.is_variant() {
-            true => {
-                let glyph = icon(Icon::Lucide("bookmark")).size(px(12.0));
-                format.child(glyph.text_color(colors.faint))
-            }
-            false => format.child(meta(self.row.format, cx)),
+        let format = if self.is_variant() {
+            let glyph = icon(Icon::Lucide("bookmark")).size(px(12.0));
+            Some(format.child(glyph.text_color(colors.faint)))
+        } else if self.row.is_script() {
+            // A model has only one. The star makes its own place.
+            (starred > 0.0).then(|| div().w(px(STAR * starred)).h(px(STAR)))
+        } else {
+            Some(format.child(meta(self.row.format, cx)))
         };
+        let gap = if self.row.is_script() && !self.is_variant() {
+            END * (1.0 - starred)
+        } else {
+            0.0
+        };
+        let format = format.map(|format| {
+            let end = div().relative().ml(px(-gap));
+            end.child(format).children(star)
+        });
         let words = match naming {
             Some(field) => field,
             None => {
@@ -336,11 +350,11 @@ impl Item<'_> {
                     .flex_none()
                     .flex()
                     .items_center()
-                    .gap(px(8.0))
+                    .gap(px(END))
                     .children(count)
                     .children(mark)
                     .children(dot)
-                    .child(div().relative().child(format).children(star)),
+                    .children(format),
             )
             .into_any_element()
     }

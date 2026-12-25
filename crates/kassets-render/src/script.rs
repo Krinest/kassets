@@ -16,7 +16,7 @@ use kassets_core::folder::FolderError;
 use kassets_core::project::root_of;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
-use kassets_core::trust::{Answer, Question, Runnable, Trust, TrustError};
+use kassets_core::trust::{Answer, Question, Runnable, Trust, TrustError, Trusted};
 use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Model, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::{
@@ -246,6 +246,38 @@ impl Scripts {
         matches!(answer, Some(Answer::Trusted(_)))
     }
 
+    /// The project of a folder when its scripts may run, or what has to be asked first. It asks the
+    /// disk, each time: a project may be taken from the list meanwhile.
+    pub fn ask(&self, folder: &Folder) -> Result<Trusted, Untrusted> {
+        let Some(trust) = &self.0.trust else {
+            return Err(Untrusted {
+                root: root_of(folder).to_owned(),
+                why: Some("there is no folder to keep the list of the trusted projects in".into()),
+                question: None,
+            });
+        };
+        match trust.ask(folder) {
+            Answer::Trusted(trusted) => Ok(trusted),
+            Answer::Not(question) => Err(Untrusted::new(question)),
+        }
+    }
+
+    /// Does with a script what can wait. It lets the models that are looked at go first, and begins
+    /// again when one of them comes meanwhile. None once `stop` is asked. The work ends as soon as the
+    /// stop it is given is asked.
+    pub fn aside<T>(&self, stop: &Stop, mut work: impl FnMut(&Stop) -> T) -> Option<T> {
+        while !stop.is_asked() {
+            let own = stop.under();
+            if let Some(_turn) = self.0.turn(Who::Small, &own, &|| !stop.is_asked()) {
+                let done = work(&own);
+                if !own.is_asked() {
+                    return Some(done);
+                }
+            }
+        }
+        None
+    }
+
     /// Reads a model, from a file or from a script, in the size it says. None when `go_on` said no
     /// on the way, or when a small picture has to wait.
     pub(crate) fn read(
@@ -384,17 +416,8 @@ impl Scripts {
         let unread = |error: FolderError| Unread::File(ReadError::of_file(path, error));
         // One that is gone is said to be, whether it could run or not.
         folder.locate(path).map_err(unread)?;
-        let Some(trust) = &self.0.trust else {
-            return Err(Unread::Untrusted(Untrusted {
-                root: root_of(folder).to_owned(),
-                why: Some("there is no folder to keep the list of the trusted projects in".into()),
-                question: None,
-            }));
-        };
-        match trust.ask(folder) {
-            Answer::Trusted(trusted) => trusted.script(path).map_err(unread),
-            Answer::Not(question) => Err(Unread::Untrusted(Untrusted::new(question))),
-        }
+        let trusted = self.ask(folder).map_err(Unread::Untrusted)?;
+        trusted.script(path).map_err(unread)
     }
 
     /// Runs a script in its turn. None when it is not wanted any more, or has to wait.
@@ -506,7 +529,7 @@ impl Inner {
 }
 
 /// What a run used, as a reader says it.
-fn sources_of(files: Files, script: &Path) -> Sources {
+pub fn sources_of(files: Files, script: &Path) -> Sources {
     let from = script.parent().unwrap_or(script);
     let scripts = files.scripts.into_iter().filter(|it| it != script);
     Sources {

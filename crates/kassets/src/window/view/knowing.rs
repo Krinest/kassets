@@ -1,0 +1,590 @@
+//! What there is to know about the model that is shown: one line over both sides of the panel, that
+//! opens on a list. A line of it leads to its part, and to the line of the script that made it.
+
+use std::cell::Cell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui_design_system::motion::HOVER;
+use gpui_design_system::rows::TWO_LINES;
+use gpui_design_system::{
+    Button, Icon, KeyList, Tooltip, TreeNode, TreeRow, Type, fade, hoverable, icon, palette,
+    presence, turning,
+};
+use gpui_kit::{
+    AnyElement, App, AppContext, Bounds, Context, FocusHandle, FontWeight, Hsla,
+    InteractiveElement, IntoElement, ParentElement, Pixels, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Task, TestSupportExt, Transformation, Window, canvas, div,
+    px, radians,
+};
+use kassets_core::limits::{Kind, Line as Limit};
+use kassets_render::PieceKey;
+
+use super::{Model, ModelView, moment};
+use crate::window::known::{Known, LimitOf, Line, Spot, Words};
+
+/// The height of the line that says how many there are.
+const LINE: f32 = 36.0;
+/// The least and the most that the list takes of the panel. What is under it is still worked with.
+const LEAST: f32 = 120.0;
+const SHARE: f32 = 0.4;
+/// The most of the words of the one that is chosen: past that, they scroll.
+const WORDS: f32 = 90.0;
+
+pub struct Knowing {
+    /// It stays as it was left, from a model to the next.
+    is_open: bool,
+    /// None until it is found.
+    known: Option<Arc<Known>>,
+    /// A model that comes takes the place of this one.
+    _finding: Option<Task<()>>,
+    /// What is put right by what is tried or worn.
+    mended: HashSet<Spot>,
+    lines: Rc<[Line]>,
+    /// The things that are open on their parts, by their keys.
+    unfolded: HashSet<SharedString>,
+    /// The line that was gone to.
+    chosen: Option<SharedString>,
+    /// Its rank in the list.
+    on: Option<usize>,
+    /// Its words. They stay while they fold away.
+    words: Words,
+    /// The rows of the parts that have something, each with whether it is an error.
+    signs: Rc<HashMap<usize, bool>>,
+    /// Those that hold one of these.
+    holding: Rc<HashSet<usize>>,
+    /// How many there are, said while the line goes away.
+    count: usize,
+    /// The limits that the model goes over, each with what it may have.
+    over: Rc<BTreeMap<Kind, SharedString>>,
+    focus: FocusHandle,
+    scroll: ScrollHandle,
+    tall: Rc<Cell<f32>>,
+    /// What is still to be gone to, once its model is there.
+    sought: Option<Sought>,
+}
+
+/// Something of a model that may not be there yet.
+pub enum Sought {
+    /// One of the things to know about a model, by its file and by its key.
+    Finding(SharedString, SharedString),
+    /// The line of a script, for the model of the first one.
+    Line {
+        of: PathBuf,
+        script: PathBuf,
+        line: usize,
+    },
+}
+
+impl Knowing {
+    pub fn new(cx: &mut Context<ModelView>) -> Self {
+        Self {
+            is_open: false,
+            known: None,
+            _finding: None,
+            mended: HashSet::new(),
+            lines: Rc::default(),
+            unfolded: HashSet::new(),
+            chosen: None,
+            on: None,
+            words: Words::default(),
+            signs: Rc::default(),
+            holding: Rc::default(),
+            count: 0,
+            over: Rc::default(),
+            focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            tall: Rc::default(),
+            sought: None,
+        }
+    }
+
+    /// Another model is asked for: what was sought was of the one before.
+    pub fn seek_nothing(&mut self) {
+        self.sought = None;
+    }
+
+    /// Another model is there, or none.
+    pub fn leave(&mut self) {
+        self.known = None;
+        self._finding = None;
+        self.mended.clear();
+        self.unfolded.clear();
+        self.chosen = None;
+        self.signs = Rc::default();
+        self.holding = Rc::default();
+        self.over = Rc::default();
+        self.arrange();
+    }
+
+    pub fn has_keys(&self, window: &Window, cx: &App) -> bool {
+        self.focus.contains_focused(window, cx)
+    }
+
+    /// What it takes of the height of the panel.
+    pub fn height(&self) -> f32 {
+        self.tall.get()
+    }
+
+    /// The parts that have the sign, and those that hold one.
+    pub fn signs(&self) -> (Rc<HashMap<usize, bool>>, Rc<HashSet<usize>>) {
+        (self.signs.clone(), self.holding.clone())
+    }
+
+    /// The limits that the model goes over, each with what it may have.
+    pub fn over(&self) -> Rc<BTreeMap<Kind, SharedString>> {
+        self.over.clone()
+    }
+
+    /// Nothing is gone to any more.
+    pub fn let_go(&mut self) {
+        self.chosen = None;
+        self.on = None;
+    }
+
+    /// Lays out the lines again.
+    fn arrange(&mut self) {
+        let lines = self.known.as_ref().map(|known| {
+            let lines = known.lines(&self.mended, &self.unfolded);
+            let is_it = |line: &Line| Some(known.key(*line)) == self.chosen.as_ref();
+            self.on = lines.iter().position(is_it);
+            if let Some(on) = self.on {
+                self.words = known.words(lines[on]);
+            }
+            lines
+        });
+        if lines.is_none() {
+            self.on = None;
+        }
+        self.lines = lines.unwrap_or_default().into();
+    }
+}
+
+impl ModelView {
+    /// Looks for what there is to know about the model that was just shown, away from the window. For
+    /// one that takes the place of the same one, what was said stays until then: nothing blinks. So it is
+    /// when the limits of the project change, or the category of the model.
+    pub(super) fn know(&mut self, is_same: bool, cx: &mut Context<Self>) {
+        if !is_same {
+            self.knowing.leave();
+        }
+        self.judge_tried(cx);
+        let Some(shown) = &self.shown else { return };
+        let (id, facts, parts) = (shown.id(), shown.facts.clone(), shown.parts.clone());
+        let ready = shown.ready.clone();
+        let (file, measures) = (shown.file.clone(), shown.measures.clone());
+        let rules = self.limiting.saved();
+        let found = cx.background_spawn(async move {
+            let mut found = (*ready).as_ref().findings.clone();
+            let mut most = BTreeMap::new();
+            if let Some((limits, category)) = rules {
+                let own = limits.of(category.as_deref());
+                let over = own.judge_measured(Path::new(&*file), &facts, &measures);
+                for over in over.iter().filter_map(|finding| finding.limit.as_deref()) {
+                    let kind = Kind::named(over.name);
+                    let line = kind.and_then(|kind| limits.get(kind, over.category.as_deref()));
+                    most.extend(kind.zip(line.map(Limit::words)));
+                }
+                found.extend(over);
+            }
+            (Arc::new(Known::of(&facts, &found, &parts)), most)
+        });
+        self.knowing._finding = Some(cx.spawn(async move |view, cx| {
+            let (known, most) = found.await;
+            let most = most.into_iter();
+            let most = most.map(|(kind, words): (Kind, String)| (kind, words.into()));
+            // The view may be closed.
+            let _ = view.update(cx, |view, cx| {
+                if view.shown.as_ref().map(Model::id) == Some(id) {
+                    view.knowing.mended = view.mended_in(&known);
+                    view.knowing.known = Some(known);
+                    view.knowing.over = Rc::new(most.collect());
+                    view.sign_parts();
+                    cx.notify();
+                }
+            });
+        }));
+    }
+
+    /// Goes to something of a model as soon as that is there. Nothing moves when it is not found.
+    pub fn seek(&mut self, sought: Sought, cx: &mut Context<Self>) {
+        self.knowing.sought = Some(sought);
+        cx.notify();
+    }
+
+    /// Goes to what is sought, if it is there.
+    pub(super) fn settle_sought(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_there = match &self.knowing.sought {
+            None => return,
+            Some(Sought::Finding(file, _)) => {
+                let shown = self.shown.as_ref();
+                shown.is_some_and(|shown| shown.file == *file) && self.knowing.known.is_some()
+            }
+            Some(Sought::Line { of, .. }) => self.scripting.is_of(of),
+        };
+        if !is_there {
+            return;
+        }
+        match self.knowing.sought.take() {
+            Some(Sought::Finding(_, key)) => {
+                let knowing = &self.knowing;
+                let Some(known) = &knowing.known else { return };
+                let mut lines = knowing.lines.iter();
+                if let Some(at) = lines.position(|line| *known.key(*line) == key) {
+                    // Whoever asked for it keeps its place beside the model.
+                    self.show_finding(at, self.scripting.has_room(), window, cx);
+                }
+            }
+            Some(Sought::Line { script, line, .. }) => {
+                self.scripting.seek_line(script, line);
+                if !(self.has_panel() && self.is_script_side()) {
+                    self.turn_side(true, false, window, cx);
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn mended_in(&self, known: &Known) -> HashSet<Spot> {
+        let looks = self.trials.looks();
+        known.mended(|piece| looks.is_some_and(|looks| looks.of(piece).texture.is_some()))
+    }
+
+    /// What is given to a part puts right what it missed, and takes it back with it.
+    pub(super) fn settle_known(&mut self) {
+        let Some(known) = self.knowing.known.clone() else {
+            return;
+        };
+        let mended = self.mended_in(&known);
+        if mended != self.knowing.mended {
+            self.knowing.mended = mended;
+            self.sign_parts();
+        }
+    }
+
+    fn sign_parts(&mut self) {
+        let knowing = &mut self.knowing;
+        if let Some(known) = &knowing.known {
+            let signs = known.signs(&knowing.mended);
+            let rows: HashSet<usize> = signs.keys().copied().collect();
+            knowing.holding = Rc::new(self.parts.tree().holding(&rows));
+            knowing.signs = Rc::new(signs);
+        }
+        knowing.arrange();
+    }
+
+    /// How many things there are to know about the model that is shown.
+    pub fn to_know(&self) -> usize {
+        let known = self.knowing.known.as_ref();
+        known.map_or(0, |known| known.count(&self.mended_in(known)))
+    }
+
+    /// The line, and the list under it once it is open.
+    pub(super) fn things_to_know(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let count = self.to_know();
+        if count > 0 {
+            self.knowing.count = count;
+        }
+        let is_open = self.knowing.is_open;
+        let list = div().child(self.known_list(cx)).child(self.known_words(cx));
+        let block = div()
+            .border_b_1()
+            .border_color(palette(cx).line)
+            .ui_text()
+            .child(self.known_line(window, cx))
+            .child(presence("findings-open", is_open, list));
+        let tall = self.knowing.tall.clone();
+        let measure = move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
+            let height = f32::from(bounds.size.height);
+            // The next image shares what is left of the panel.
+            if tall.replace(height) != height {
+                window.request_animation_frame();
+            }
+        };
+        div()
+            .relative()
+            .flex_none()
+            .child(presence("findings-there", count > 0, block))
+            .child(canvas(measure, |_, (), _, _| {}).absolute().size_full())
+    }
+
+    fn known_line(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let colors = palette(cx);
+        let is_open = self.knowing.is_open;
+        let words = match self.knowing.count {
+            1 => "1 thing to know".to_owned(),
+            many => format!("{many} things to know"),
+        };
+        let words = SharedString::from(words);
+        let turned = turning("findings", is_open, window, cx);
+        let turn = Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2 * turned));
+        let chevron = icon(Icon::Chevron).flex_none().size(px(12.0));
+        // The errors come first.
+        let first = self.knowing.lines.first();
+        let first = first.zip(self.knowing.known.as_ref());
+        let has_errors = first.is_some_and(|(line, known)| known.words(*line).is_error);
+        let line = div()
+            .id("findings")
+            .role(Role::Button)
+            .aria_label(words.clone())
+            .aria_expanded(is_open)
+            .tab_index(0)
+            .flex()
+            .items_center()
+            .gap(px(7.0))
+            .h(px(LINE))
+            .pl(px(11.0))
+            .pr(px(14.0))
+            .text_size(px(12.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(colors.text)
+            .cursor_pointer()
+            .focus_visible(|line| line.bg(colors.hover))
+            .on_click(cx.listener(|view, _, _, cx| {
+                view.knowing.is_open = !view.knowing.is_open;
+                cx.notify();
+            }))
+            .child(chevron.text_color(colors.faint).with_transformation(turn))
+            .child(warning(ink(has_errors, cx)))
+            .child(words);
+        hoverable(line, move |line, hover| {
+            line.bg(colors.hover.opacity(hover))
+        })
+    }
+
+    fn known_list(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let knowing = &self.knowing;
+        let height = f32::from(self.hand.picture.size.height);
+        let most = px((height * SHARE).max(LEAST));
+        let known = knowing.known.clone().unwrap_or_default();
+        let (lines, on) = (knowing.lines.clone(), knowing.on);
+        let view = cx.weak_entity();
+        let row = {
+            let (known, lines, view) = (known.clone(), lines.clone(), view.clone());
+            move |at: usize, _: &mut Window, cx: &mut App| {
+                let line = lines[at];
+                let words = known.words(line);
+                let is_chosen = on == Some(at);
+                let colors = palette(cx);
+                let more = div()
+                    .text_size(px(11.5))
+                    .line_height(px(16.0))
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_color(if is_chosen { colors.mute } else { colors.faint })
+                    .child(words.more);
+                let view = view.clone();
+                let row = TreeRow::new(id_of(&known, line), words.title)
+                    .selected(is_chosen)
+                    .second(more)
+                    .on_click(move |_, window, cx| {
+                        // It is what is drawn: it is there.
+                        let _ = view.update(cx, |view, cx| view.go_to_finding(at, window, cx));
+                    });
+                match line {
+                    // Its own line has it already.
+                    Line::Each(_) => row,
+                    Line::One(_) | Line::Several(..) => {
+                        row.leading(warning(ink(words.is_error, cx)))
+                    }
+                }
+            }
+        };
+        let node = {
+            let lines = lines.clone();
+            move |at: usize| match lines[at] {
+                Line::One(_) => TreeNode::leaf(1),
+                Line::Each(_) => TreeNode::leaf(2),
+                Line::Several(..) => {
+                    let next = lines.get(at + 1);
+                    TreeNode::branch(1, matches!(next, Some(Line::Each(_))))
+                }
+            }
+        };
+        let key = {
+            let lines = lines.clone();
+            move |at: usize| id_of(&known, lines[at]).into()
+        };
+        let chooses = view.clone();
+        let list = KeyList::new("findings-list", "Things to know", &knowing.scroll, most)
+            .track_focus(&knowing.focus)
+            .chosen(on)
+            .on_choose(move |at, window, cx| {
+                let _ = chooses.update(cx, |view, cx| view.go_to_finding(at, window, cx));
+            })
+            .uniform_rows(lines.len(), px(TWO_LINES), key, row)
+            .tree(node, move |at, unfolds, _, cx| {
+                let _ = view.update(cx, |view, cx| view.unfold_finding(at, unfolds, cx));
+            });
+        div().px(px(6.0)).pb(px(6.0)).child(list)
+    }
+
+    /// The whole of what is said of the line that is chosen, which may be cut in the list, and what can
+    /// be done there.
+    fn known_words(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let words = &self.knowing.words;
+        let texture = words.wants_texture.then(|| {
+            let button = Button::secondary("finding-texture", "Choose a texture");
+            let button = button.on_click(cx.listener(|view, _, window, cx| {
+                if view.is_script_side() {
+                    view.turn_side(false, false, window, cx);
+                }
+                view.open_textures(window, cx);
+            }));
+            div().flex().child(button)
+        });
+        let limit = words.limit.clone().map(|LimitOf { kind, category }| {
+            let button = Button::secondary("finding-limit", "Its limit");
+            let button = button.on_click(cx.listener(move |view, _, window, cx| {
+                view.open_limits(category.clone(), Some(kind), window, cx);
+            }));
+            div().flex().child(button)
+        });
+        let whole = div()
+            .id("finding-words")
+            .role(Role::Label)
+            .aria_label(words.whole.clone())
+            .max_h(px(WORDS))
+            .overflow_y_scroll()
+            .text_size(px(12.0))
+            .line_height(px(17.0))
+            .text_color(palette(cx).mute)
+            .child(words.whole.clone())
+            .test_support();
+        let block = div()
+            .flex()
+            .flex_col()
+            .gap(px(7.0))
+            .px(px(14.0))
+            .pt(px(2.0))
+            .pb(px(10.0))
+            .child(whole)
+            .children(texture)
+            .children(limit);
+        presence("finding-said", self.knowing.on.is_some(), block)
+    }
+
+    fn unfold_finding(&mut self, at: usize, unfolds: bool, cx: &mut Context<Self>) {
+        let knowing = &mut self.knowing;
+        // The list may have been drawn for the model before.
+        let (Some(known), Some(line)) = (&knowing.known, knowing.lines.get(at)) else {
+            return;
+        };
+        let key = known.key(*line).clone();
+        match unfolds {
+            true => knowing.unfolded.insert(key),
+            false => knowing.unfolded.remove(&key),
+        };
+        knowing.arrange();
+        cx.notify();
+    }
+
+    /// Chooses the parts of a line and goes near them, to their line in the script when one made them.
+    /// One that is hidden stays so, with an outline where it was.
+    fn go_to_finding(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // The next one is an arrow away.
+        window.focus(&self.knowing.focus, cx);
+        self.show_finding(at, true, window, cx);
+    }
+
+    /// The same, and the keyboard stays. The script is shown only when it `may_turn` to it.
+    fn show_finding(
+        &mut self,
+        at: usize,
+        may_turn: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let knowing = &self.knowing;
+        let line = knowing.lines.get(at).copied();
+        let (Some(known), Some(line)) = (knowing.known.clone(), line) else {
+            return;
+        };
+        let rows = known.rows(line, &knowing.mended);
+        if !rows.is_empty() {
+            self.parts.choose_all(&rows);
+            self.chose_by_hand(cx);
+        }
+        let key = known.key(line).clone();
+        let knowing = &mut self.knowing;
+        if matches!(line, Line::Several(..)) {
+            knowing.unfolded.insert(key.clone());
+        }
+        knowing.chosen = Some(key);
+        knowing.arrange();
+        cx.notify();
+        let Some(first) = rows.first().copied() else {
+            return;
+        };
+        if may_turn && self.has_lines(first) {
+            if !self.is_script_side() {
+                self.turn_side(true, false, window, cx);
+            }
+            self.goes_to_part();
+        }
+        if self.trials.hidden().contains(&first) {
+            self.changing.pointed = Some(first);
+        }
+        let pieces: HashSet<PieceKey> = self.parts.pieces().into_iter().collect();
+        let shown = self.shown.as_ref();
+        let around = shown.and_then(|shown| (*shown.ready).as_ref().bounds_of(&pieces));
+        if let Some(around) = around {
+            self.pose.come_near(&around, moment(cx));
+        }
+    }
+}
+
+fn id_of(known: &Known, line: Line) -> SharedString {
+    format!("finding-{}", known.key(line)).into()
+}
+
+fn warning(ink: Hsla) -> impl IntoElement {
+    icon(Icon::Warning)
+        .flex_none()
+        .size(px(13.0))
+        .text_color(ink)
+}
+
+fn ink(is_error: bool, cx: &App) -> Hsla {
+    match is_error {
+        true => palette(cx).fail,
+        false => palette(cx).wait,
+    }
+}
+
+/// The sign of a part in the tree, or a fainter one for a row that only holds such a part. Each comes
+/// and goes by itself.
+pub fn sign(
+    part: usize,
+    is_error: Option<bool>,
+    is_holding: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let is_there = is_error.is_some() || is_holding;
+    let shown = fade(("part-finding-there", part), is_there, HOVER, window, cx);
+    if shown <= 0.0 {
+        return None;
+    }
+    let (ink, what) = match is_error {
+        Some(is_error) => (ink(is_error, cx), "There is something to know about it"),
+        None => (palette(cx).faint, "Holds a part to know something about"),
+    };
+    let sign = div()
+        .id(("part-finding", part))
+        .role(Role::Image)
+        .aria_label(what)
+        .tooltip(move |_, cx| Tooltip::view(what.into(), cx))
+        .flex_none()
+        .opacity(shown)
+        .child(warning(ink))
+        .test_support();
+    Some(sign.into_any_element())
+}

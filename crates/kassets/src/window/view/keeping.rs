@@ -69,6 +69,13 @@ impl ModelView {
     /// `Keep`, or `As new`: writes over what the model wears, or asks for a name. Of no effect when
     /// nothing is to be kept.
     pub fn ask_to_keep(&mut self, is_new: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // So does the page of the limits, which has a foot of its own.
+        if self.limiting.is_open() {
+            if !is_new {
+                self.save_limits(cx);
+            }
+            return;
+        }
         // On its side, it is the script that is to be saved, as the foot says.
         if self.has_panel() && self.is_script_side() {
             if !is_new {
