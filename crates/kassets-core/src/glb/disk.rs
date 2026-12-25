@@ -37,7 +37,7 @@ pub(super) fn is_ours(path: &Path) -> bool {
 
 /// Writes beside, then renames. `noclobber` is for a file that was not there: one that came
 /// meanwhile is not replaced.
-pub(super) fn place(
+pub(crate) fn place(
     path: &Path,
     bytes: &[u8],
     noclobber: bool,

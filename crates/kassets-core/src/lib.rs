@@ -9,7 +9,7 @@ pub mod export;
 pub mod exports;
 pub mod eyes;
 pub mod facts;
-mod fbx;
+pub mod fbx;
 pub mod folder;
 pub mod glb;
 mod gltf;

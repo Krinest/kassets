@@ -1,4 +1,5 @@
 //! Reads FBX, binary or text, recent or old, through the C library `ufbx`.
+//! [`write`](write()) makes one.
 //!
 //! The library is given bytes and opens no file. It calls nothing of Kassets back, so that no panic
 //! can cross it, and what it gives is checked again here: an index that leads nowhere is an error
@@ -18,6 +19,7 @@
 mod geometry;
 mod material;
 mod text;
+mod write;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -31,6 +33,7 @@ use ufbx::{
     SpaceConversion, WarningType,
 };
 
+pub use self::write::write;
 use crate::Limits;
 use crate::folder::Folder;
 use crate::memory::Memory;
