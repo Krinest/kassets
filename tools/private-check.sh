@@ -57,7 +57,8 @@ diff_check() { # <where> <git diff arguments>...
 case "${1:-}" in
   --staged) diff_check "staged" diff --cached ;;
   --range)
-    for sha in $(git rev-list "$2"); do
+    commits=$(git rev-list "$2")
+    for sha in $commits; do
       git log -1 --format='%ae%n%ce' "$sha" | grep -qvE '@users\.noreply\.github\.com$|^noreply@github\.com$' \
         && fail "${sha:0:8}: the author's address is not a noreply one"
       scan "${sha:0:8}, message" < <(git log -1 --format=%B "$sha")
