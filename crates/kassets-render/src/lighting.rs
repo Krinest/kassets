@@ -395,14 +395,7 @@ impl Scene {
         light: Light,
         go_on: &mut dyn FnMut(Option<wgpu::SubmissionIndex>) -> bool,
     ) -> bool {
-        self.light_with(
-            common,
-            Main {
-                step: 1,
-                ..Main::coarse(light)
-            },
-            go_on,
-        )
+        self.light_with(common, Main::coarse(light), go_on)
     }
 
     /// Whether the model is drawn with all the directions of its light.

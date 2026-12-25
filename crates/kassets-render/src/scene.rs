@@ -351,7 +351,7 @@ impl Scene {
     /// lacks, and the masks that nobody has looked for. Whether it is not as it was: the scene has
     /// to be dressed and drawn again.
     pub fn hold(&mut self, is_held: bool) -> bool {
-        let is_new = self.is_held != is_held && !is_held;
+        let is_new = self.is_held != is_held;
         if is_new {
             self.is_held = is_held;
             self.dressed = None;

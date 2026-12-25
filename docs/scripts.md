@@ -764,14 +764,18 @@ what is prepared again without having changed is the first thing to look at.
 1. **At first, everything is made again.** In the background, one run at a time. While a setting is dragged,
    the last value wins, and each model that is finished is shown: the hand sees whole models, a little late,
    never a frozen window.
-2. **What is known to change is not computed during the gesture**: the small pictures wait for the hand to rest.
-   The light in the hollows and the masks of the layers do not yet: they will.
-3. **Then a memory of shapes, if it is needed.** The same function with the same numbers gives the same
+2. **What did not change is not made again**: a picture whose file is the same, by its real path, its date and its
+   size, is neither read, nor decoded, nor sent to the card again, as long as a model that has it is there. It
+   leaves with the last of them.
+3. **What is known to change is not computed during the gesture**: the small pictures and the masks of the layers
+   wait for the hand to rest. So does the exact light: under the hand, one direction of four lights the model,
+   and the others come over the images that follow.
+4. **Then a memory of shapes, if it is needed.** The same function with the same numbers gives the same
    shape: a wheel does not change when the back leans. `:warp` is left out, as its function cannot be
    compared. To be decided on figures, not before.
-4. The camera does not move while a setting is dragged. It steps back at the end, if the model left the
+5. The camera does not move while a setting is dragged. It steps back at the end, if the model left the
    picture.
-5. Small pictures of the library are made from the light one, once the project is trusted.
+6. Small pictures of the library are made from the light one, once the project is trusted.
 
 A script that takes too long is said after half a second, with `Stop`.
 

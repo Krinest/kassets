@@ -51,7 +51,7 @@ impl Decoded {
         let file = folder.locate(path).ok()?;
         let stamp = Stamp::of(&file);
         let all = self.lock();
-        let known = all.get(&file).filter(|_| false)?;
+        let known = all.get(&file)?;
         if known.source.stamp != stamp || known.source.size > most {
             return None;
         }

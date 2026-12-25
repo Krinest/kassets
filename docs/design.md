@@ -54,6 +54,9 @@ The light of a model is found there too, a few directions at a time: its first p
 than the next ones. While the light of a very large model moves, an image asks the card for 8
 million triangles at most to light it: the main light then has 8 to 16 directions instead of 64, and
 the exact ones are drawn over the images that follow the end of the move. Only the window does so.
+A model whose settings are under a hand is lit from one direction of four, the exact ones among them,
+until the hand rests. Its textures are those of the model before, on the card too, when their files
+did not change.
 The card keeps the model that is shown and, within 512 MB, the last ones before it, whatever tabs
 they are in: there is one view for all the tabs, and one that is not shown holds neither a model nor
 anything of the card. When it has no memory left, those leave first, then the one that is shown; a
