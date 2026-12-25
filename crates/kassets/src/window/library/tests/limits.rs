@@ -2,7 +2,6 @@
 //! read and written for real, and what the watch says of it is said by the test.
 
 use kassets_core::project::FILE;
-use kassets_core::watch::Changes;
 
 use super::line::kept;
 use super::scripts::{a_box, trusted};
@@ -48,13 +47,9 @@ impl Bench {
     }
 
     /// Another tool writes the file, and the watch says it.
-    fn rules_change(&mut self, folder: &Path, text: &str) {
+    fn limits_file_is(&mut self, folder: &Path, text: &str) {
         fs::write(folder.join(FILE), text).unwrap();
-        self.changed(&Changes {
-            rules: true,
-            ..Changes::default()
-        });
-        self.settle();
+        self.rules_change();
     }
 }
 
@@ -163,7 +158,7 @@ fn a_model_over_a_limit_says_so(cx: &mut TestAppContext) {
         .update(|window, cx| window.click(("part", 0_usize), cx));
     bench.settle();
     assert_eq!(bench.label("model-parts"), "Parts: 3, 2 at most");
-    bench.rules_change(&folder, "");
+    bench.limits_file_is(&folder, "");
     assert!(!bench.sees("findings"));
     assert_eq!(bench.label("model-parts"), "Parts: 3");
 }
@@ -179,14 +174,14 @@ fn limits_changed_by_another_tool_are_followed(cx: &mut TestAppContext) {
 
     // What is typed stays, and the rest is taken.
     let theirs = "# theirs\n[limits]\nparts = 2 # few\n";
-    bench.rules_change(&folder, theirs);
+    bench.limits_file_is(&folder, theirs);
     assert_eq!(bench.label(PARTS), "Parts: 2, it has 3, over");
     assert!(bench.label("limit-triangles").starts_with(typed));
     assert_eq!(bench.things(), 1);
     assert_eq!(kept(&folder).as_deref(), Some(theirs));
 
     // A file that is not understood is said with its line, and no limit counts.
-    bench.rules_change(&folder, "[limits]\nparts = -1\n");
+    bench.limits_file_is(&folder, "[limits]\nparts = -1\n");
     let refused = bench.label("limits-refused");
     assert!(refused.contains("not understood") && refused.contains("Line 2: "));
     assert_eq!(bench.things(), 0);
@@ -194,7 +189,7 @@ fn limits_changed_by_another_tool_are_followed(cx: &mut TestAppContext) {
     assert_eq!(kept(&folder).as_deref(), Some("[limits]\nparts = -1\n"));
 
     // Put right, what was typed is still there to be saved, in what they wrote.
-    bench.rules_change(&folder, theirs);
+    bench.limits_file_is(&folder, theirs);
     assert!(!bench.sees("limits-refused"));
     bench.click("limits-save");
     assert_eq!(kept(&folder), Some(format!("{theirs}triangles = 10\n")));
