@@ -88,9 +88,6 @@ impl Same {
     /// Compares the objects of a model. It may take seconds on a large one: away from the window.
     pub fn of<S: Shape>(objects: &[Object], shapes: &[S]) -> Self {
         let objects = Objects::of(objects, shapes);
-        if objects.steps.all.get() > 0 {
-            return Self::default();
-        }
         let mut groups = Vec::new();
         for alike in objects.by_key() {
             for class in objects.compare(alike) {

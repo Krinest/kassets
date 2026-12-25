@@ -9,6 +9,7 @@ use std::sync::Arc;
 use gpui_kit::SharedString;
 use kassets_core::changes::Target;
 use kassets_core::facts::Facts;
+use kassets_core::same::Same;
 use kassets_core::search::{Index, Query};
 use kassets_render::PieceKey;
 use kassets_script::{Calls, Line, Lines};
@@ -462,6 +463,20 @@ pub struct Said {
     pub holder: Option<SharedString>,
     /// How many objects have its material, when others do.
     pub everywhere: Option<usize>,
+    /// The objects that are the same as it, when there are.
+    pub same: Option<Twins>,
+}
+
+/// How many times an object is there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Twins {
+    /// With itself.
+    pub count: usize,
+    /// Those that are as in a mirror from it.
+    pub mirrored: usize,
+    /// They are those of the model that is shown. Before, they are what was said of the same part
+    /// when its file was read the last time, for nothing to blink.
+    pub are_known: bool,
 }
 
 /// Those of the model that is shown: which are chosen, folded or found.
@@ -482,6 +497,10 @@ pub struct Parts {
     found: Option<Vec<usize>>,
     /// Made by the first search.
     index: Option<Index>,
+    /// The objects of the model that are the same. None until they were compared.
+    same: Option<Arc<Same>>,
+    /// What was said of the part that was chosen when its file was read again.
+    same_before: Option<(Target, Twins)>,
 }
 
 impl Parts {
@@ -491,6 +510,10 @@ impl Parts {
         let before = mem::take(self);
         self.tree = tree;
         if is_same {
+            self.same_before = before.on().and_then(|on| {
+                let target = before.tree.get(on)?.target.clone();
+                Some((target, before.twins()?))
+            });
             let places = self.tree.places();
             let now = |old: &usize| places.get(&before.tree.get(*old)?.target).copied();
             let mut seen = HashSet::new();
@@ -683,6 +706,82 @@ impl Parts {
         }
     }
 
+    /// Whether the objects have to be compared for what is chosen to be said.
+    pub fn wants_same(&self) -> bool {
+        self.same.is_none() && matches!(self.chosen[..], [one] if one > 0)
+    }
+
+    /// The objects of the model that is shown were compared.
+    pub fn knows_same(&mut self, same: Arc<Same>) {
+        self.same = Some(same);
+        self.same_before = None;
+    }
+
+    /// The other rows that are the same as the one that is chosen, or have the same material on such
+    /// an object, each with whether it is as in a mirror.
+    fn others_same(&self) -> Vec<(usize, bool)> {
+        let row = match self.chosen[..] {
+            [one] if one > 0 && self.material.is_none() => self.tree.get(one),
+            _ => None,
+        };
+        let Some((row, same)) = row.zip(self.same.as_ref()) else {
+            return Vec::new();
+        };
+        let Some(object) = row.object.or(row.piece.map(|piece| piece.part)) else {
+            return Vec::new();
+        };
+        let others = same.others(object).map(|twin| (twin.part, twin.mirrored));
+        let others: HashMap<usize, bool> = others.collect();
+        if others.is_empty() {
+            return Vec::new();
+        }
+        let as_this_one = |other: &Part| match (row.object, row.piece) {
+            (None, Some(own)) => {
+                let piece = other.piece.filter(|piece| piece.material == own.material);
+                piece.map(|piece| piece.part)
+            }
+            _ => other.object,
+        };
+        let rows = self.tree.parts.iter().enumerate().skip(1);
+        rows.filter_map(|(at, other)| Some((at, *others.get(&as_this_one(other)?)?)))
+            .collect()
+    }
+
+    fn twins(&self) -> Option<Twins> {
+        if self.same.is_none() {
+            let row = self.tree.get(self.on()?)?;
+            let is_alone = self.chosen.len() == 1;
+            let before = self.same_before.as_ref().filter(|_| is_alone);
+            return before
+                .filter(|(target, _)| *target == row.target)
+                .map(|(_, twins)| Twins {
+                    are_known: false,
+                    ..*twins
+                });
+        }
+        let others = self.others_same();
+        (!others.is_empty()).then(|| Twins {
+            count: others.len() + 1,
+            mirrored: others.iter().filter(|(_, mirrored)| *mirrored).count(),
+            are_known: true,
+        })
+    }
+
+    /// Chooses all that are the same as the one that is chosen.
+    pub fn choose_same(&mut self) {
+        let others = self.others_same();
+        let Some(on) = self.on().filter(|_| !others.is_empty()) else {
+            return;
+        };
+        self.chosen = others.into_iter().map(|(at, _)| at).collect();
+        // The keys of the list stay where they are.
+        self.chosen.push(on);
+        self.from = Some(on);
+        self.clicked = None;
+        self.unfold_chosen();
+        self.reveal();
+    }
+
     fn take_material(&mut self, key: String) {
         let rows = self.tree.parts.iter().enumerate();
         let rows = rows.filter(|(_, part)| part.material() == Some(&key));
@@ -730,12 +829,17 @@ impl Parts {
                 }
             }
         }
+        self.unfold_chosen();
+        self.reveal();
+    }
+
+    /// The rows of all that is chosen are in the list.
+    fn unfold_chosen(&mut self) {
         for part in &self.chosen {
             for up in self.tree.above(*part) {
                 self.folded.remove(&up);
             }
         }
-        self.reveal();
     }
 
     /// What a change of what is chosen is said of. What is inside another one is not there.
@@ -837,6 +941,7 @@ impl Parts {
             what: what.into(),
             holder,
             everywhere,
+            same: self.twins(),
         })
     }
 }

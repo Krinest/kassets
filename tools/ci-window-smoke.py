@@ -26,7 +26,8 @@ for it, takes that back, and looks at forty exports of one script, in both theme
 wrong in a script, reads why, and goes to the line of another one, in both themes. Writes the
 settings that are tried in the text of their script, but for one that is computed, and saves it, in
 both themes. Goes from a line of a script to the parts it makes, and from parts to their lines, in
-both themes.
+both themes. Chooses the parts that are the same as one, hides them and takes that back, in both
+themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -572,6 +573,17 @@ def lines_dark(binary, folder, home, environment, mouse):
 def lines_light(binary, folder, home, environment, mouse):
     with light(home):
         lines(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def same_dark(binary, folder, home, environment, mouse):
+    same(binary, folder, home, environment, mouse)
+
+
+@scene
+def same_light(binary, folder, home, environment, mouse):
+    with light(home):
+        same(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -2352,6 +2364,45 @@ def lines(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
 
 
+def same(binary, folder, home, environment, mouse, theme=""):
+    """Chooses the five casters of the chair from one of them, and hides them all at once."""
+    opened = pathlib.Path(home, "same")
+    opened.mkdir()
+    (opened / "chair.glb").write_bytes((MODELS / "demo/chair.glb").read_bytes())
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"same-closed{theme}")
+        window.key("Return")
+        window.shot(f"same-tab{theme}")
+        # Found by its name, then the list has the keys. One keyboard for all: a window whose keyboard
+        # goes away leaves the field.
+        typed = ["wtype", "-s", "3000", "caster", "-s", "4000", "-k", "Down", "-s", "1000"]
+        typed += ["-k", "Escape", "-s", "1000"]
+        keyboard = subprocess.Popen(typed, env=environment)
+        time.sleep(1)
+        click(mouse, WIDTH - PANEL + 200, TABS + LINE + HEAD // 2)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        keyboard.wait()
+        one = window.shot(f"same-one{theme}")
+        window.key("a")
+        everyone = window.shot(f"same-all{theme}")
+        changed = difference(one, everyone, 0)
+        print(f"all that are the same: {changed:.2%} of the window changed")
+        if changed < 0.002:
+            fail("the key does not choose the parts that are the same")
+        window.key("h")
+        hidden = window.shot(f"same-hidden{theme}")
+        if difference(everyone, hidden, 0) < 0.002:
+            fail("the parts that are the same are not hidden")
+        window.key("z", "ctrl")
+        back = window.shot(f"same-back{theme}")
+        left = difference(everyone, back, 0)
+        print(f"after one step back: {left:.2%} of the window is not as before")
+        if left > 0.002:
+            fail("one step does not bring them all back")
+        window.is_idle()
+
+
 def blue():
     """A picture of one colour."""
 
@@ -2806,6 +2857,7 @@ GROUPS = {
         typing_dark,
         wrong_dark,
         lines_dark,
+        same_dark,
     ],
     "light": [
         library_light,
@@ -2828,6 +2880,7 @@ GROUPS = {
         typing_light,
         wrong_light,
         lines_light,
+        same_light,
     ],
 }
 

@@ -3,6 +3,8 @@
 use kassets_core::changes::{Changes, Target};
 use kassets_core::model::{Material, Model as Geometry, Part};
 
+use super::super::choice::How;
+use super::super::parts::Twins;
 use super::super::trials::Way;
 use super::changes::{changes, click_row};
 use super::parts::*;
@@ -115,4 +117,42 @@ fn a_change_on_all_of_them_is_one_step(cx: &mut TestAppContext) {
     assert!(undo(&view, &mut cx));
     assert_eq!(changes(&view, &cx), Changes::default());
     assert!(!undo(&view, &mut cx));
+}
+
+#[gpui_kit::test]
+fn a_mirrored_one_is_counted_and_said_to_be_so(cx: &mut TestAppContext) {
+    cx.update(|cx| gpui_design_system::init(Identity::new("Kassets"), cx));
+    let folder = Folder::open(demo()).unwrap();
+    let chair = demo().join("chair.glb");
+    let reading = read_model(&folder, &chair, &Limits::default()).unwrap();
+    let (_, view, mut cx) = open_these(shown_as("chair", &reading), cx);
+    open_the_panel(&view, &mut cx);
+    let twins = |view: &Entity<ModelView>, cx: &VisualTestContext| {
+        view.read_with(cx, |view, _| view.parts.said().and_then(|said| said.same))
+    };
+    let mut both = Twins {
+        count: 2,
+        mirrored: 1,
+        are_known: true,
+    };
+    view.update(&mut cx, |view, cx| {
+        let armrest = Target::Object("chair/frame/armrest_left".into());
+        let row = view.parts.tree().places()[&armrest];
+        view.parts.choose(row, How::Alone);
+        cx.notify();
+    });
+    settle(&mut cx);
+    assert_eq!(twins(&view, &cx), Some(both));
+
+    // The same file, read again: what was said stays until the objects are compared.
+    view.update(&mut cx, |view, cx| {
+        let tree = view.parts.tree().clone();
+        view.parts.show(tree, true);
+        cx.notify();
+        both.are_known = false;
+        assert_eq!(view.parts.said().unwrap().same, Some(both));
+        both.are_known = true;
+    });
+    settle(&mut cx);
+    assert_eq!(twins(&view, &cx), Some(both));
 }

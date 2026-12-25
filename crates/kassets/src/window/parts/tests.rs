@@ -210,6 +210,7 @@ fn what_is_chosen_is_said() {
         what: what.into(),
         holder: holder.map(SharedString::from),
         everywhere: None,
+        same: None,
     };
     let leg = Said {
         everywhere: Some(2),
