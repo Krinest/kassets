@@ -200,6 +200,34 @@ two. The column is there only when a part has some.
 - A triangle that has two corners at one place has no surface, and is not counted here.
 - Nothing is counted in a mesh of more than 4 million triangles, and it is said.
 
+### The objects that are the same
+
+Five casters are one piece, there five times. `inspect` says it, wherever they are and however they are turned:
+[`same.md`](same.md) says what counts.
+
+```text
+parts (12)
+  part              triangles  materials                              the same
+  chair             0
+    frame           7016       plastic, painted_metal, brushed_metal
+      armrest_left  1620       plastic, painted_metal, rubber         ×2: armrest_right (mirrored)
+      back          4608       fabric, plastic
+      caster_1      1680       plastic, brushed_metal, rubber         ×5: caster_2, caster_3, caster_4, caster_5
+```
+
+The first of them says how many they are, itself included, and names the others: by their path when they are under
+another part. One that is as in a mirror from the first is `(mirrored)`.
+
+- One that is beside the first has no row of its own when it would only say the same: as many triangles, the same
+  materials, and the same names in what it holds. What it holds is counted with it, and not named again. The number
+  of `parts` is still the one of the model.
+- More than 40 names are cut, as a list is.
+- The column is there only when some are the same.
+- With `--variant`, they are those of the model without its changes, less what is hidden: one that is painted
+  otherwise is still the same piece, and has its row.
+- The work is bounded. When the bound left something out, `not all of them were compared` is under the list, and
+  `complete` is `false` in the JSON. It is no warning.
+
 ### What is inside out
 
 `inspect` and `validate` say, as the warning `inside_out`, the part that shows the back of its triangles where
@@ -899,6 +927,7 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
 | `triangles` | Those that are shown |
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
+| `same` | [The parts that are the same](#the-objects-that-are-the-same): `groups`, each a list of two parts or more, with their `path` and `mirrored` (from the first of the group, which never is), and `complete` (`false` when a limit was reached: others may be the same). A part that is alone is in no group |
 | `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys) |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |

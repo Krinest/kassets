@@ -16,6 +16,43 @@
     "shapes": 1028768,
     "textures": 7340016
   },
+  "same": {
+    "groups": [
+      [
+        {
+          "path": "chair/frame/armrest_left",
+          "mirrored": false
+        },
+        {
+          "path": "chair/frame/armrest_right",
+          "mirrored": true
+        }
+      ],
+      [
+        {
+          "path": "chair/frame/caster_1",
+          "mirrored": false
+        },
+        {
+          "path": "chair/frame/caster_2",
+          "mirrored": false
+        },
+        {
+          "path": "chair/frame/caster_3",
+          "mirrored": false
+        },
+        {
+          "path": "chair/frame/caster_4",
+          "mirrored": false
+        },
+        {
+          "path": "chair/frame/caster_5",
+          "mirrored": false
+        }
+      ]
+    ],
+    "complete": true
+  },
   "parts": [
     {
       "path": "chair",

@@ -42,6 +42,8 @@ const UV_SETS: usize = 2;
 pub struct Seen {
     /// Without what is hidden, nor what nothing wears.
     pub model: Model,
+    /// The part that each one of the model became. None for one that is not there any more.
+    pub became: Vec<Option<usize>>,
     /// What it does not hold as it is seen, one sentence each. What
     /// [`glb::write`](crate::glb::write) cannot hold comes after.
     pub lost: Vec<String>,
@@ -62,7 +64,7 @@ pub fn as_seen(
     let meshes: Vec<Option<usize>> = (0..model.parts.len())
         .map(|part| making.mesh(part))
         .collect::<Result<_, _>>()?;
-    let parts = parts(model, looks, &meshes);
+    let (parts, became) = parts(model, looks, &meshes);
     making.say_layers();
     let (materials, ranks) = making.named();
     let mut seen = Model {
@@ -87,6 +89,7 @@ pub fn as_seen(
     }
     Ok(Seen {
         model: seen,
+        became,
         lost: making.lost,
     })
 }
@@ -104,8 +107,13 @@ fn maps_mut(material: &mut Material) -> [&mut Option<Map>; 7] {
 }
 
 /// The tree, without what shows nothing any more. A part that showed nothing before and held nothing
-/// is a point to put something at: it goes away only with what holds it.
-fn parts(model: &Model, looks: &Looks, meshes: &[Option<usize>]) -> Vec<Part> {
+/// is a point to put something at: it goes away only with what holds it. With it, what each part
+/// became.
+fn parts(
+    model: &Model,
+    looks: &Looks,
+    meshes: &[Option<usize>],
+) -> (Vec<Part>, Vec<Option<usize>>) {
     let mut is_there: Vec<bool> = meshes.iter().map(Option::is_some).collect();
     let mut holds = vec![false; model.parts.len()];
     for (index, part) in model.parts.iter().enumerate().rev() {
@@ -135,7 +143,7 @@ fn parts(model: &Model, looks: &Looks, meshes: &[Option<usize>]) -> Vec<Part> {
             ..part.clone()
         });
     }
-    parts
+    (parts, places)
 }
 
 /// Where the pictures of a material are read on a surface.

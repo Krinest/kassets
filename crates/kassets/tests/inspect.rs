@@ -76,7 +76,10 @@ fn double_sided_is_said_when_the_materials_differ() {
 fn a_long_list_is_cut_with_its_count_in_the_text() {
     let folder = TempDir::new().unwrap();
     let mut nodes = vec![json!({"children": (1..100).collect::<Vec<_>>()})];
-    nodes.resize(100, json!({"name": "leg", "mesh": 0}));
+    // Each of another size: those that are the same are in one row.
+    nodes.extend(
+        (1..100).map(|size| json!({"name": "leg", "mesh": 0, "scale": [size, size, size]})),
+    );
     let model = gltf(Value::from(nodes), json!({}));
     fs::write(folder.path().join("many.gltf"), model).unwrap();
 
