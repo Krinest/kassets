@@ -3,6 +3,7 @@
 
 mod again;
 mod back;
+mod both_sides;
 mod column;
 mod exports;
 mod favourites;
@@ -26,6 +27,7 @@ mod settings_kept;
 mod starting;
 mod typing;
 mod variants;
+mod views;
 mod waiting;
 mod wrong;
 

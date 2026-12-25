@@ -11,8 +11,8 @@ use std::rc::Rc;
 
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
-    Button, CutText, Icon, KeyList, ListKeys, Presence, SearchField, Segmented, Tooltip, TreeNode,
-    TreeRow, Type, enter, fade, follow_theme, palette, presence, quoted_title,
+    Button, CutText, Icon, KeyList, ListKeys, SearchField, Segmented, Tooltip, TreeNode, TreeRow,
+    Type, enter, fade, follow_theme, palette, presence, quoted_title,
 };
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
@@ -35,6 +35,8 @@ pub const WIDTH: f32 = 300.0;
 pub const HEAD: f32 = 46.0;
 /// The height of a row, which is the one of the kit.
 pub const ROW: f32 = 28.0;
+/// The least height of the line that names what is chosen.
+const NAME: f32 = 26.0;
 /// What is left of the dot of a row that only holds a changed part.
 const HELD_DOT: f32 = 0.45;
 
@@ -56,8 +58,6 @@ pub struct Panel {
     _typed: Subscription,
     /// Stays while the block that says it folds away.
     said: Said,
-    /// How many are the same, for the line that says it to fold away with its words.
-    same: Option<Twins>,
     /// The objects of a model are being compared.
     is_comparing: bool,
     /// The side that the last image had: that of the script.
@@ -95,7 +95,6 @@ impl Panel {
             input,
             _typed: typed,
             said: Said::default(),
-            same: None,
             is_comparing: false,
             was_script: false,
         }
@@ -795,25 +794,28 @@ impl ModelView {
         )
     }
 
-    /// How many times it is there, which chooses them all.
-    fn same_line(&mut self, same: Option<Twins>, cx: &mut Context<Self>) -> Presence {
-        self.panel.same = same.or(self.panel.same);
-        let button = self.panel.same.map(
-            |Twins {
-                 count, mirrored, ..
-             }| {
-                let what = match mirrored {
-                    0 => format!("All {count} that are the same (A)"),
-                    some => format!("All {count} that are the same, {some} mirrored (A)"),
-                };
-                Button::quiet("part-same", format!("×{count} the same"))
-                    .tooltip(what)
-                    .on_click(cx.listener(|view, _, _, cx| view.choose_same(cx)))
-            },
-        );
-        // The words of the button are under the name.
-        let line = div().flex().ml(px(-12.0)).children(button);
-        presence("part-same-there", same.is_some(), line)
+    /// How many times it is there, which chooses them all. It is counted in the background: it fades
+    /// in on the line of the name, without making it taller, for nothing to move under a hand. It
+    /// goes at once, as the name does.
+    fn same_count(
+        &self,
+        same: Option<Twins>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let shown = fade("part-same-there", same.is_some(), HOVER, window, cx);
+        let Twins {
+            count, mirrored, ..
+        } = same?;
+        let what = match mirrored {
+            0 => format!("All {count} that are the same (A)"),
+            some => format!("All {count} that are the same, {some} mirrored (A)"),
+        };
+        let button = Button::quiet("part-same", format!("×{count} the same"))
+            .tooltip(what)
+            .on_click(cx.listener(|view, _, _, cx| view.choose_same(cx)));
+        let line = div().flex_none().flex().items_center().h(px(NAME));
+        Some(line.opacity(shown).child(button))
     }
 
     /// What is chosen: its name and where it is, then what it is made of and what changes it.
@@ -852,6 +854,7 @@ impl ModelView {
                 .ml(px(4.0))
                 .child(CutText::new("part-model", of))
         });
+        let same = self.same_count(said.same, window, cx);
         let head = div()
             .relative()
             .flex()
@@ -865,9 +868,10 @@ impl ModelView {
                     .flex()
                     .items_center()
                     .gap(px(2.0))
-                    .min_h(px(26.0))
+                    .min_h(px(NAME))
                     .child(name)
                     .children(of)
+                    .children(same)
                     .children(holder)
                     .children(lines)
                     .children(self.hide_button(cx)),
@@ -876,7 +880,6 @@ impl ModelView {
                 said.place
                     .map(|place| line(div()).child(CutText::new("part-place", place))),
             )
-            .child(self.same_line(said.same, cx))
             .child(self.measure_part(true));
         div()
             .flex()

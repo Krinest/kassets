@@ -448,6 +448,11 @@ def variants_dark(binary, folder, home, environment, mouse):
 
 
 @scene
+def both_sides_dark(binary, folder, home, environment, mouse):
+    both_sides(binary, folder, home, environment, mouse)
+
+
+@scene
 def library_of_variants_dark(binary, folder, home, environment, mouse):
     library_of_variants(binary, folder, home, environment, mouse)
 
@@ -455,8 +460,8 @@ def library_of_variants_dark(binary, folder, home, environment, mouse):
 @scene
 def a_click_during_a_new_picture_is_not_lost(binary, folder, home, environment, mouse):
     """Hides a part, then clicks to show it while the picture without it is still drawn."""
-    # Over the line that says how many are the same.
-    eye = WIDTH - 24, 402
+    # On the line of the name.
+    eye = WIDTH - 24, 434
     with Kassets(binary, folder, environment, models_with_parts(home)) as window:
 
         def is_hidden():
@@ -558,6 +563,17 @@ def compared_dark(binary, folder, home, environment, mouse):
 def compared_light(binary, folder, home, environment, mouse):
     with light(home):
         compared(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def eyes_dark(binary, folder, home, environment, mouse):
+    eyes(binary, folder, home, environment, mouse)
+
+
+@scene
+def eyes_light(binary, folder, home, environment, mouse):
+    with light(home):
+        eyes(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -793,6 +809,12 @@ def kept_light(binary, folder, home, environment, mouse):
 def variants_light(binary, folder, home, environment, mouse):
     with light(home):
         variants(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def both_sides_light(binary, folder, home, environment, mouse):
+    with light(home):
+        both_sides(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1317,6 +1339,77 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         keyboard.wait()
         screen(environment, WIDTH, HEIGHT, 1)
         window.shot(f"variant-wide{theme}")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def both_sides(binary, folder, home, environment, mouse, theme=""):
+    """Something else writes a variant on which something is tried, then takes it away."""
+    opened = models_with_parts(home)
+    files = opened / "kassets/variants"
+    metal, tint = (HEIGHT - BAR - FOOT - 27 - 34 * row for row in (0, 2))
+    line = WIDTH - PANEL + 160
+    all_of_them = lambda: list(files.glob("*.toml"))
+
+    def another_paints(file, colour):
+        text = re.sub(r'tint = "#\w+"', f'tint = "{colour}"', file.read_text())
+        file.write_text(text)
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        window.model(f"both-first{theme}")
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model(f"both-closed{theme}")
+        window.key("Return")
+        drawn_by("the outline", lambda: click(mouse, WIDTH // 2, 420))
+        window.shot(f"both-part{theme}")
+        click(mouse, line, tint)
+        window.shot(f"both-colour{theme}")
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 114))
+        window.key("Escape")
+        mouse.move(WIDTH // 2, 120)
+        window.names(["ctrl"], "Blue seat", "-s", "500", "-k", "Return", "-s", "500").wait()
+        until("a variant", 20, all_of_them)
+        # The message is over the sliders, for four seconds.
+        time.sleep(5)
+        [file] = all_of_them()
+
+        # Nothing is tried on it: it is worn at once.
+        drawn_by("the colour of another", lambda: another_paints(file, "#2f7a4c"))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"both-worn{theme}")
+
+        drawn_by("the metal", lambda: click(mouse, line, metal))
+        mouse.move(WIDTH // 2, 120)
+        tried = window.shot(f"both-tried{theme}")
+        another_paints(file, "#a03030")
+        time.sleep(3)
+        asked = window.shot(f"both-asked{theme}")
+        if difference(tried, asked, 0) == 0:
+            fail("nothing is asked")
+        window.is_idle()
+        screen(environment, 1100, 700, 1)
+        window.shot(f"both-asked-1100{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"both-wide{theme}")
+
+        drawn_by("theirs", lambda: click(mouse, 310, TABS + LINE + 38))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"both-taken{theme}")
+        drawn_by("mine", lambda: window.key("z", "ctrl"))
+        window.shot(f"both-back{theme}")
+
+        file.unlink()
+        time.sleep(2)
+        window.glance(f"both-gone{theme}")
+        # The model wears what was tried: nothing of the picture changes but what is said.
+        time.sleep(4)
+        window.shot(f"both-left{theme}")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -2101,6 +2194,93 @@ def compared(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+def eyes(binary, folder, home, environment, mouse, theme=""):
+    """Keeps an eye level under a name, looks from it at another model, renames it and deletes it."""
+    opened = pathlib.Path(home, "eyes")
+    opened.mkdir()
+    shutil.copy(ASSETS / "demo/chair.glb", opened / "a.glb")
+    shutil.copy(ASSETS / "demo/chair_simple.glb", opened / "b.glb")
+    # The numbers are over the bar, and `Keep` is at their end.
+    row, keep = HEIGHT - BAR - 23, COLUMN + 690
+
+    def files():
+        return {path: path.read_text() for path in opened.glob("kassets/views/*.toml")}
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def typed(*words):
+            """In one go: a list and a field are done with once the keyboard is gone."""
+            return subprocess.Popen(["wtype", "-s", "500", *words], env=environment)
+
+        def named(name, glance):
+            """What is typed once `Keep` is clicked."""
+            keyboard = typed("-s", "2000", name, "-s", "4000", "-k", "Return", "-s", "1500")
+            time.sleep(1.5)
+            click(mouse, keep, row)
+            mouse.move(WIDTH - 1, HEIGHT - 1)
+            time.sleep(3)
+            window.glance(glance)
+            keyboard.wait()
+
+        def listed(glance, *then):
+            """The list, then what is done in it."""
+            keys = ["-M", "shift", "-k", "e", "-m", "shift", "-s", "4000"]
+            keyboard = typed(*keys, *then)
+            time.sleep(3)
+            window.glance(glance)
+            return keyboard
+
+        window.model(f"eyes-first{theme}")
+        window.key("e")
+        window.key("4")
+        window.shot(f"eyes-tried{theme}")
+        window.is_idle()
+        if files():
+            fail("a view is kept before it is asked for")
+        named("Across the table", f"eyes-name{theme}")
+        # The message is over the bar, for four seconds.
+        time.sleep(6)
+        window.shot(f"eyes-kept{theme}")
+        window.is_idle()
+        if [text.count('name = "Across the table"') for text in files().values()] != [1]:
+            fail(f"the view is not kept: {files()}")
+        window.key("5")
+        named("From the counter", f"eyes-name-again{theme}")
+        if len(files()) != 2:
+            fail(f"the second view is not kept: {files()}")
+
+        # Another model, from the view of the first one.
+        window.key("Down")
+        window.shot(f"eyes-other{theme}")
+        listed(f"eyes-list{theme}", "-k", "Home", "-k", "Down", "-k", "Return", "-s", "500").wait()
+        window.shot(f"eyes-worn{theme}")
+        # The name has no room, then the numbers have none.
+        for wide in [1100, 900]:
+            screen(environment, wide, 700, 1)
+            window.shot(f"eyes-{wide}{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"eyes-1280{theme}")
+
+        ends = ["-k", "F2", "-s", "3000", "On a chair", "-k", "Return", "-s", "1500"]
+        keyboard = listed(f"eyes-list-worn{theme}", *ends)
+        time.sleep(3)
+        window.glance(f"eyes-rename{theme}")
+        keyboard.wait()
+        if not any('name = "On a chair"' in text for text in files().values()):
+            fail(f"the view is not renamed: {files()}")
+        window.key("Escape")
+        listed(f"eyes-renamed{theme}", "-k", "Delete", "-s", "1500", "-k", "Escape", "-s", "500").wait()
+        window.shot(f"eyes-deleted{theme}")
+        if len(files()) != 1:
+            fail(f"the view is not deleted: {files()}")
+        window.key("z", "ctrl")
+        time.sleep(10)
+        window.shot(f"eyes-back{theme}")
+        window.is_idle()
+        if len(files()) != 2:
+            fail(f"the view does not come back: {files()}")
+
+
 def scripts(binary, folder, home, environment, mouse, theme=""):
     """The first model that a script makes, then what is wrong with some."""
     opened = pathlib.Path(home, "workshop")
@@ -2829,7 +3009,7 @@ def same(binary, folder, home, environment, mouse, theme=""):
         click(mouse, 540, 358)
         window.shot(f"same-armrest{theme}")
         window.key("u")
-        mouse.move(WIDTH - PANEL + 55, 453)
+        mouse.move(WIDTH - 115, 434)
         window.shot(f"same-mirrored{theme}")
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.shot(f"same-two{theme}")
@@ -3052,9 +3232,10 @@ def stays(environment):
     def count():
         return ask(environment, "-t", "get_inputs").count('"type": "keyboard"')
 
-    before = count()
+    # The one of the window before may still be on the seat, a moment after its end.
+    until("no keyboard", 20, lambda: count() == 0)
     keyboard = subprocess.Popen(["wtype", "-s", "3600000", "-k", "Shift_L"], env=environment)
-    until("the keyboard", 20, lambda: count() > before)
+    until("the keyboard", 20, count)
     return keyboard
 
 
@@ -3265,6 +3446,7 @@ GROUPS = {
         gone,
         kept_dark,
         variants_dark,
+        both_sides_dark,
         library_of_variants_dark,
         textures_dark,
         textures_light,
@@ -3286,6 +3468,7 @@ GROUPS = {
         shapes_dark,
         inscribed_dark,
         compared_dark,
+        eyes_dark,
         thousands,
         long_folders_dark,
         list_and_grid,
@@ -3312,8 +3495,10 @@ GROUPS = {
         shapes_light,
         inscribed_light,
         compared_light,
+        eyes_light,
         kept_light,
         variants_light,
+        both_sides_light,
         library_of_variants_light,
         exports_light,
         long_folders_light,

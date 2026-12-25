@@ -76,8 +76,8 @@ pub struct Variant {
     pub copied: Vec<Copied>,
     /// The folders that were made then.
     made: Vec<PathBuf>,
-    /// Of its changes, as the file says them.
-    pub(crate) number: String,
+    /// Of its changes, as the file says them: another name, or a comment, does not change it.
+    pub number: String,
     unknown: Unknown,
     bytes: Vec<u8>,
 }

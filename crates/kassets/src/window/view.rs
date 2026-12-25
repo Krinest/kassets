@@ -1,6 +1,7 @@
 //! The view of a model: its picture, the panel of its parts and the bar under it.
 
 mod changing;
+mod eyes;
 mod guest;
 mod history;
 mod keeping;
@@ -46,6 +47,8 @@ use super::tabs::{Id, LIBRARY};
 use super::trials::Trials;
 use crate::output::message_line;
 use changing::Changing;
+use eyes::Eyeing;
+pub use eyes::{OnView, SAME};
 use guest::Guesting;
 pub use guest::{Ask, Guest, Offer, Who};
 use history::Comparing;
@@ -151,6 +154,8 @@ pub struct ModelView {
     looking: Looking,
     /// The name that is asked for what is tried.
     keeping: Keeping,
+    /// The views of the project, and the name that is asked for a new one.
+    eyeing: Eyeing,
     /// The model is seen as it was opened, as long as something holds it.
     comparing: Comparing,
     /// The other model it is compared with.
@@ -244,6 +249,7 @@ impl ModelView {
             texturing: Texturing::new(window, cx),
             looking: Looking::default(),
             keeping: Keeping::default(),
+            eyeing: Eyeing::new(window, cx),
             comparing: Comparing::new(cx),
             guesting: Guesting::default(),
             click: None,
@@ -452,6 +458,7 @@ impl ModelView {
         }
         self.trials.forget();
         self.scripting.leave();
+        self.eyeing.leave();
         self.leave_folder();
         self.beat = None;
     }
@@ -750,6 +757,9 @@ impl ModelView {
         if self.before_key(event, window, cx) {
             return cx.stop_propagation();
         }
+        if self.eyes_key(&event.keystroke, window, cx) {
+            return cx.stop_propagation();
+        }
         if !event.keystroke.modifiers.modified() && self.guest_key(&event.keystroke.key, cx) {
             return cx.stop_propagation();
         }
@@ -1045,11 +1055,15 @@ impl Render for ModelView {
         let hidden = self.all_hidden(window, cx);
         let waits = self.waits(window, cx);
         let unmet = self.unmet(cx);
+        let moved = self.moved_card(window, cx);
         let (panel, covered) = self.panel(window, cx);
         let before = self.before_button(window, cx);
         let guest_over = self.guest_over(window, cx);
         let compare = self.compare_button(cx);
         let extras = Extras {
+            eyes: self.eyes_in_bar(),
+            keep: self.eye_keep(window, cx),
+            asked: self.eye_name(cx),
             before,
             compare,
             is_comparing: self.guesting.is_on(),
@@ -1113,6 +1127,7 @@ impl Render for ModelView {
             enter(("notice-of", self.over), 0, card)
         });
         let is_said = notice.is_some() || waits.is_some() || unmet.is_some() || wrong.is_some();
+        let is_said = is_said || moved.is_some();
         let notices = is_said.then(|| {
             // No wider than what the panel leaves.
             let cards = div()
@@ -1120,6 +1135,7 @@ impl Render for ModelView {
                 .flex()
                 .flex_col()
                 .gap(space::SM)
+                .children(moved)
                 .children(wrong)
                 .children(notice)
                 .children(waits)

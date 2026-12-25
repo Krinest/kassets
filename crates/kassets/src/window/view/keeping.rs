@@ -1,11 +1,14 @@
 //! What is tried is kept when it is asked for, at the foot of the panel: over the variant it was
 //! tried on, or under a name that is asked there. The view asks; the window writes.
+//!
+//! When something else has changed that variant meanwhile, a line over the picture asks which of the two
+//! stays, and nothing is kept over it.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_design_system::motion::HOVER;
-use gpui_design_system::{AskedName, Button, Type, fade, palette};
+use gpui_design_system::{AskedName, Button, Type, fade, palette, space};
 use gpui_kit::{
     AnyElement, App, Context, Div, EventEmitter, InteractiveElement, IntoElement, ParentElement,
     Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
@@ -17,7 +20,7 @@ use super::history::FOOT;
 use crate::output::shown;
 use crate::window::parts::Unkept;
 use crate::window::said::floating;
-use crate::window::variants::NOT_KEPT;
+use crate::window::variants::{NOT_KEPT, Of};
 
 /// What is seen of the model has to be written in the project.
 pub struct Keep {
@@ -47,6 +50,9 @@ pub struct Keeping {
     is_listed: bool,
     /// What that says. It stays while it goes away.
     said: Arc<Unkept>,
+    /// The name and the file of the variant that something else has changed, still said while that goes
+    /// away.
+    moved: (SharedString, SharedString),
 }
 
 impl Keeping {
@@ -91,7 +97,8 @@ impl ModelView {
         if self.shown.is_none() || !(is_unkept || is_new && is_on_one) {
             return;
         }
-        if is_on_one && !is_new {
+        let has_moved = self.trials.has_moved(&worn);
+        if is_on_one && !is_new && !has_moved {
             let then_export = self.keeping.then_export;
             cx.emit(Keep {
                 name: None,
@@ -105,6 +112,68 @@ impl ModelView {
             // It is there as long as this is asked.
             self.keeping.is_asked = true;
         }
+        cx.notify();
+    }
+
+    /// The variant that is worn was changed on the disk by something else, and something is tried on it:
+    /// a line in the corner of the picture, which waits. Nothing else stops meanwhile.
+    pub(super) fn moved_card(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let asked = self.trials.asked();
+        let is_asked = asked.is_some();
+        if let Some(variant) = asked {
+            self.keeping.moved = (shown(&variant.name).into(), shown(&variant.path()).into());
+        }
+        let there = fade("variant-moved-there", is_asked, HOVER, window, cx);
+        if there <= 0.0 {
+            return None;
+        }
+        let (name, file) = self.keeping.moved.clone();
+        let title = SharedString::from(format!("{name} changed on the disk"));
+        let line = || div().whitespace_nowrap().overflow_hidden().text_ellipsis();
+        let words = div()
+            .min_w_0()
+            .mr(space::SM)
+            .child(line().line_height(px(18.0)).child(title.clone()))
+            .child(line().mono(11.0).text_color(palette(cx).mute).child(file));
+        let take = Button::secondary("variant-take", "Take it")
+            .tooltip("What is tried here comes back with Ctrl Z")
+            .disabled(!is_asked)
+            .on_click(cx.listener(|view, _, window, cx| view.take_theirs(window, cx)));
+        let mine = Button::secondary("variant-mine", "Keep mine as new")
+            .tooltip("Under another name (Ctrl Shift S)")
+            .disabled(!is_asked)
+            .on_click(cx.listener(|view, _, window, cx| {
+                view.keeping.then_export = false;
+                view.keep_or_name(true, window, cx);
+            }));
+        let card = floating(cx)
+            .id("variant-moved")
+            .role(Role::Status)
+            .aria_label(title)
+            .items_center()
+            .flex_wrap()
+            .max_w_full()
+            .py(px(8.0))
+            .pl(px(13.0))
+            .pr(px(9.0))
+            // What is done on it is not done on the picture.
+            .occlude()
+            .child(words)
+            .child(take)
+            .child(mine)
+            .test_support();
+        Some(div().opacity(there).child(card).into_any_element())
+    }
+
+    fn take_theirs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.keeping.give_up();
+        self.trials.take_the_disk();
+        // The button goes away: the keys are for the picture again.
+        window.focus(&self.focus, cx);
         cx.notify();
     }
 
@@ -123,7 +192,9 @@ impl ModelView {
         let worn = self.trials.worn();
         let variant = worn.and_then(|worn| self.trials.variants.get(&worn).cloned());
         let is_unkept = self.trials.history().is_unkept;
-        let there = fade("keep-there", is_unkept, HOVER, window, cx);
+        // Nothing is kept over what something else wrote.
+        let can_keep = is_unkept && self.trials.asked().is_none();
+        let there = fade("keep-there", can_keep, HOVER, window, cx);
         let new = fade(
             "as-new-there",
             is_unkept && variant.is_some(),
@@ -145,7 +216,7 @@ impl ModelView {
         let keep = (there > 0.0).then(|| {
             let button = Button::primary("part-keep", "Keep")
                 .tooltip(what)
-                .disabled(!is_unkept)
+                .disabled(!can_keep)
                 .on_click(cx.listener(|view, _, window, cx| view.ask_to_keep(false, window, cx)));
             div().opacity(there).child(button)
         });
@@ -252,7 +323,14 @@ impl ModelView {
         let taken = worn
             .iter()
             .flat_map(|worn| self.trials.variants.list(&worn.file));
-        let taken: HashSet<String> = taken.map(|variant| folded(&variant.name)).collect();
+        // Those that something else has changed are not written over: it is asked first.
+        let taken = taken.filter_map(|variant| {
+            let has_moved = self
+                .trials
+                .has_moved(&Of::on(&worn.as_ref()?.file, variant));
+            Some((folded(&variant.name), has_moved))
+        });
+        let taken: HashMap<String, bool> = taken.collect();
         let (done, named) = (cx.weak_entity(), cx.weak_entity());
         AskedName::new(
             "part-name",
@@ -265,10 +343,15 @@ impl ModelView {
                 });
             },
             move |name, _: &App| {
-                let word = match taken.contains(&folded(name)) {
-                    true => "Replace",
-                    false => "Keep",
+                let there = taken.get(&folded(name));
+                let word = match there {
+                    Some(_) => "Replace",
+                    None => "Keep",
                 };
+                if there == Some(&true) {
+                    let why = "It changed on the disk. Give this another name.";
+                    return (word.into(), Some(why.into()));
+                }
                 let why = name_of(name).is_none().then(|| {
                     let most = format!("A name is one line of {LONGEST_NAME} characters at most.");
                     most.into()

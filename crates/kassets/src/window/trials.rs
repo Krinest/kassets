@@ -254,6 +254,20 @@ pub struct Changed {
     /// All that is seen.
     pub changes: Changes,
     pub is_unkept: bool,
+    pub moved: Option<Moved>,
+}
+
+/// The variant does not say any more what it did when something was tried on it: another one has changed
+/// it on the disk. The number of what it said then, when it is known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Moved(pub Option<String>);
+
+/// What was tried on a variant that is not there any more.
+pub struct Left {
+    pub variant: Arc<Variant>,
+    pub changes: Changes,
+    /// It is on the model from now on. Otherwise something else is tried there, and it waits.
+    pub is_brought: bool,
 }
 
 /// What it takes to go back to before a variant was kept.
@@ -266,11 +280,14 @@ pub struct Step {
     pub before: Option<Arc<Variant>>,
     /// What was tried on it, when it was not what was kept.
     covered: Option<Trial>,
+    /// What the variant it was tried on said then.
+    moved: Option<Moved>,
 }
 
 /// What a variant that is deleted takes with it.
 pub struct TakenOut {
     trial: Option<Trial>,
+    moved: Option<Moved>,
     pub is_worn: bool,
 }
 
@@ -579,6 +596,9 @@ pub struct Trials {
     /// None is as it was kept.
     by_worn: HashMap<Of, Trial>,
     pub variants: Variants,
+    /// The variants that another one has changed on the disk since something is tried on them. It is
+    /// asked which of the two stays, and nothing is kept over them meanwhile.
+    moved: HashMap<Of, Moved>,
     /// What is shown for as long as it is pointed at, in place of what the model wears.
     pointed: Option<Of>,
     now: Option<Now>,
@@ -636,6 +656,10 @@ impl Trials {
     pub fn take_changed(&mut self) -> Vec<Changed> {
         let is_going = self.gesture.is_some() || self.choosing.is_some();
         let on = self.worn().filter(|_| is_going);
+        // What is tried came to be what the variant says: there is nothing to ask.
+        let mut moved = mem::take(&mut self.moved);
+        moved.retain(|of, _| Some(of) == on.as_ref() || self.is_other(of));
+        self.moved = moved;
         let all = self.changed.iter().filter(|of| Some(*of) != on.as_ref());
         let all: Vec<Of> = all.cloned().collect();
         let taken = all.into_iter().filter_map(|of| {
@@ -645,6 +669,7 @@ impl Trials {
             (variant.is_some() || of.variant.is_none()).then(|| Changed {
                 changes: self.of(&of).cloned().unwrap_or_default(),
                 is_unkept: self.is_unkept(&of),
+                moved: self.moved.get(&of).cloned(),
                 variant,
                 of,
             })
@@ -698,6 +723,36 @@ impl Trials {
         }
     }
 
+    /// Whether a variant is not the one that was tried on any more: it is not to be kept over.
+    pub fn has_moved(&self, of: &Of) -> bool {
+        self.moved.contains_key(of)
+    }
+
+    /// The variant that is worn, when it is asked whether it is taken as the disk has it.
+    pub fn asked(&self) -> Option<&Arc<Variant>> {
+        let worn = self.worn()?;
+        let is_asked = self.has_moved(&worn) && self.is_unkept(&worn);
+        self.variants.get(&worn).filter(|_| is_asked)
+    }
+
+    /// What is worn is as the disk has it, in one step: undoing it gives back what was tried, which can
+    /// then be kept over what was seen.
+    pub fn take_the_disk(&mut self) {
+        self.all_as_kept();
+        if let Some(worn) = self.worn() {
+            self.moved.remove(&worn);
+        }
+    }
+
+    /// Something is tried on a variant that said something else then, unless it says it again.
+    fn ask(&mut self, of: &Of, moved: Moved) {
+        let number = self.variants.get(of).map(|variant| &variant.number);
+        match number.is_some() && moved.0.as_ref() != number {
+            true => self.moved.insert(of.clone(), moved),
+            false => self.moved.remove(of),
+        };
+    }
+
     /// Whether something was done here on a model or on a variant: what the disk says of it does not
     /// replace that.
     pub fn is_used(&self, of: &Of) -> bool {
@@ -729,15 +784,18 @@ impl Trials {
     }
 
     /// What was tried is this, in place of all that was done here. Without a history.
-    pub fn put(&mut self, of: &Of, changes: Changes) {
+    pub fn put(&mut self, of: &Of, changes: Changes, moved: Option<Moved>) {
         if self.worn().as_ref() == Some(of) {
             self.gesture = None;
             self.choosing = None;
         }
         self.changed.remove(of);
         self.by_worn.insert(of.clone(), Trial::new(changes));
+        self.moved.remove(of);
         if !self.is_other(of) {
             self.by_worn.remove(of);
+        } else if let Some(moved) = moved {
+            self.ask(of, moved);
         }
         self.see();
     }
@@ -763,26 +821,80 @@ impl Trials {
         }
     }
 
-    /// These are the variants of a model now. One on which something is tried stays as it was read:
-    /// what is tried is on that. Of the others, what they were is forgotten.
-    pub fn read_again(&mut self, file: &SharedString, mut all: Vec<Arc<Variant>>) {
+    /// These are the variants of a model now. What was done on those that did not change stays, and what
+    /// they were is forgotten of the others, unless something is tried on them: it stays, and it is
+    /// asked which of the two does. `stays` says which of those that are not among them are not gone.
+    ///
+    /// What was tried on those that are gone.
+    pub fn read_again(
+        &mut self,
+        file: &SharedString,
+        mut all: Vec<Arc<Variant>>,
+        stays: impl Fn(&str) -> bool,
+    ) -> Vec<Left> {
+        let (mut moved, mut left) = (Vec::new(), Vec::new());
         for before in self.variants.list(file).to_vec() {
             let of = Of::on(file, &before);
             let now = all.iter().position(|it| it.file == before.file);
-            let is_same = now.is_some_and(|now| all[now].is_as(&before));
             let is_held = self.is_held() && self.worn().as_ref() == Some(&of);
-            if is_same || is_held || self.is_other(&of) {
-                match now {
-                    Some(now) => all[now] = before,
-                    None => all.push(before),
+            let is_tried = is_held || self.is_unkept(&of);
+            match now {
+                Some(now) if all[now].is_as(&before) => all[now] = before,
+                Some(now) if is_tried && !is_held && self.of(&of) == Some(&all[now].changes) => {
+                    // The same on both sides: nothing is left to keep, nor to ask.
+                    self.moved.remove(&of);
+                    self.changed.insert(of);
                 }
-            } else {
-                self.by_worn.remove(&of);
-                self.changed.remove(&of);
+                Some(_) if is_tried => {
+                    let from = self.moved.get(&of).cloned();
+                    moved.push((of, from.unwrap_or(Moved(Some(before.number.clone())))));
+                }
+                None if is_tried && stays(&before.file) => all.push(before),
+                None if is_tried => left.extend(self.leave_to_the_model(&of, before)),
+                _ => self.forget_all_of(&of),
             }
         }
         self.variants.set(file, all);
+        for (of, from) in moved {
+            self.ask(&of, from);
+        }
         self.see();
+        left
+    }
+
+    /// What was done on a variant is of no use any more.
+    fn forget_all_of(&mut self, of: &Of) {
+        if self.worn().as_ref() == Some(of) {
+            // What is only looked at is given up.
+            self.finish();
+        }
+        self.by_worn.remove(of);
+        self.changed.remove(of);
+        self.moved.remove(of);
+    }
+
+    /// The variant is gone. What was tried on it is tried on its model, with its steps, unless something
+    /// else is already.
+    fn leave_to_the_model(&mut self, of: &Of, variant: Arc<Variant>) -> Option<Left> {
+        if self.worn().as_ref() == Some(of) {
+            // The hand that was on it has done what it did.
+            self.finish();
+        }
+        let trial = self.by_worn.remove(of);
+        self.forget_all_of(of);
+        let trial = trial.filter(|trial| *trial.changes() != variant.changes)?;
+        let changes = trial.changes().clone();
+        let opened = Of::opened(&of.file);
+        let is_brought = !self.is_other(&opened);
+        if is_brought {
+            self.by_worn.insert(opened.clone(), trial);
+            self.changed.insert(opened);
+        }
+        Some(Left {
+            variant,
+            changes,
+            is_brought,
+        })
     }
 
     /// What is seen on `from` was written in a variant, which is worn from now on. What was tried
@@ -802,6 +914,11 @@ impl Trials {
         let trial = self.by_worn.remove(from);
         let trial = trial.unwrap_or_else(|| Trial::new(changes.clone()));
         let covered = self.by_worn.remove(&to);
+        // Another one may change it before this is taken back.
+        let number = self.variants.get(from).map(|it| it.number.clone());
+        let moved = self.moved.remove(from);
+        let moved = moved.or_else(|| Some(Moved(Some(number?))));
+        self.moved.remove(&to);
         if trial.changes() != changes {
             self.by_worn.insert(to.clone(), trial.clone());
         }
@@ -819,6 +936,7 @@ impl Trials {
             kept,
             before,
             covered,
+            moved,
         }
     }
 
@@ -838,10 +956,15 @@ impl Trials {
         }
         let is_worn = self.variants.worn(&of.file) == *of;
         let trial = self.by_worn.remove(of);
+        let moved = self.moved.remove(of);
         self.changed.remove(of);
         self.variants.remove(of);
         self.see();
-        TakenOut { trial, is_worn }
+        TakenOut {
+            trial,
+            moved,
+            is_worn,
+        }
     }
 
     /// The same one again. It is worn if it was, unless another one is since.
@@ -850,6 +973,9 @@ impl Trials {
         self.variants.put(file, variant);
         if let Some(trial) = out.trial {
             self.by_worn.insert(of.clone(), trial);
+        }
+        if let Some(moved) = out.moved {
+            self.ask(&of, moved);
         }
         match out.is_worn && self.variants.worn(file).variant.is_none() {
             true => self.wear(&of),
@@ -880,6 +1006,10 @@ impl Trials {
         }
         let trial = since.unwrap_or(step.trial);
         self.by_worn.insert(step.from.clone(), trial);
+        self.moved.remove(&to);
+        if let Some(moved) = step.moved {
+            self.ask(&step.from, moved);
+        }
         if is_worn {
             self.pointed = None;
             self.variants.wear(&step.from);

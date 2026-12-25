@@ -24,6 +24,7 @@ mod starting;
 mod tests;
 mod unsaved;
 mod variants;
+mod views;
 mod waiting;
 mod written;
 
@@ -69,6 +70,7 @@ use self::looks::Styling;
 use self::setting::Making;
 use self::starting::Starting;
 use self::variants::{Listing, Varying};
+use self::views::Viewing;
 use self::waiting::Waiting;
 use super::choice::How;
 use super::item::ROW;
@@ -78,8 +80,8 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    AboutLook, Ask, Keep, Left, ModelView, NeedsRoom, Retry, RunScripts, Save, StopRun, TakeBack,
-    Trouble, WriteSettings,
+    AboutLook, Ask, Keep, Left, ModelView, NeedsRoom, OnView, Retry, RunScripts, Save, StopRun,
+    TakeBack, Trouble, WriteSettings,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -137,6 +139,8 @@ pub struct Library {
     varying: Varying,
     /// The looks of the parts.
     styling: Styling,
+    /// The views of the project.
+    viewing: Viewing,
     /// What the model is compared with.
     guests: Guests,
     /// The files made from the script that is looked at.
@@ -164,6 +168,7 @@ pub struct Library {
     _left: Subscription,
     _keep: Subscription,
     _looks: Subscription,
+    _views: Subscription,
     _save: Subscription,
     _write: Subscription,
     _take_back: Subscription,
@@ -280,7 +285,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
                 // A change of a model that is in reach comes before the rest.
-                // Unless something was done to a variant or to a look since.
+                // Unless a variant, a view or a look was changed since.
                 if !library.is_writing(window, cx)
                     && (library.varying.is_last() || !library.travel(Way::Undo, cx))
                 {
@@ -367,6 +372,9 @@ impl Library {
         let looks = cx.subscribe(&view, |this, _, asked: &AboutLook, cx| {
             this.look_asked(asked, cx);
         });
+        let views = cx.subscribe(&view, |this, _, asked: &OnView, cx| {
+            this.view_asked(asked, cx);
+        });
         let save = cx.subscribe(&view, |this, _, asked: &Save, cx| {
             this.save_script(asked, cx);
         });
@@ -425,6 +433,7 @@ impl Library {
             making: Making::default(),
             varying: Varying::default(),
             styling: Styling::default(),
+            viewing: Viewing::default(),
             guests: Guests::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
@@ -443,6 +452,7 @@ impl Library {
             _left: left,
             _keep: keep,
             _looks: looks,
+            _views: views,
             _save: save,
             _write: write,
             _take_back: take_back,
@@ -560,6 +570,7 @@ impl Library {
         self.making.leave();
         self.varying.leave();
         self.styling = Styling::default();
+        self.viewing = Viewing::default();
         self.guests.leave();
         self.exporting.leave();
         self.starting.leave();
@@ -643,6 +654,7 @@ impl Library {
         }
         if is_opened {
             self.looks_again(cx);
+            self.views_again(cx);
         }
         self.texts_listed(typed, cx);
         self.trials_listed(tried);
