@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui_design_system::{
-    Button, CodeEditor, CutText, KeyList, ListRow, Listing, Modal, Placement, Toast, Type, changed,
-    palette, toast,
+    Button, CodeEditor, CutText, Icon, KeyList, ListRow, Listing, Modal, Placement, Toast, Type,
+    changed, icon, palette, toast,
 };
 use gpui_kit::{
     App, AppContext, Context, ElementId, Entity, FocusHandle, IntoElement, ParentElement,
@@ -376,6 +376,7 @@ impl Library {
         let rows: Vec<(PathBuf, Placement)> =
             rows.map(|row| (row.value.clone(), row.placement)).collect();
         let library = cx.weak_entity();
+        let faint = palette(cx).faint;
         let list = KeyList::new(
             "waiting-list",
             "Texts without their script",
@@ -396,6 +397,7 @@ impl Library {
             let is_chosen = chosen.as_ref() == Some(&script);
             let asked = script.clone();
             let row = ListRow::new(id.clone(), name_of(&script))
+                .leading(icon(Icon::Lucide("code")).text_color(faint))
                 .line(self.folder_of(&script))
                 .mono_line()
                 .selected(is_chosen)

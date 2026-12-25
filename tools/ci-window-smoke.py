@@ -2433,6 +2433,8 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
         until("the script made again", 20, chair.exists)
         if chair.read_text() != typed:
             fail("the script is not made again as it was typed")
+        # The next text takes its place.
+        time.sleep(1)
         window.glance(f"lost-saved{theme}")
         click(mouse, *give_up)
         time.sleep(1)
