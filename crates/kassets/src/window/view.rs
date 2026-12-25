@@ -1,6 +1,7 @@
 //! The view of a model: its picture, the panel of its parts and the bar under it.
 
 mod changing;
+mod eyes;
 mod guest;
 mod history;
 mod keeping;
@@ -45,6 +46,8 @@ use super::tabs::{Id, LIBRARY};
 use super::trials::Trials;
 use crate::output::message_line;
 use changing::Changing;
+use eyes::Eyeing;
+pub use eyes::{OnView, SAME};
 use guest::Guesting;
 pub use guest::{Ask, Guest, Offer, Who};
 use history::Comparing;
@@ -145,6 +148,8 @@ pub struct ModelView {
     texturing: Texturing,
     /// The name that is asked for what is tried.
     keeping: Keeping,
+    /// The views of the project, and the name that is asked for a new one.
+    eyeing: Eyeing,
     /// The model is seen as it was opened, as long as something holds it.
     comparing: Comparing,
     /// The other model it is compared with.
@@ -237,6 +242,7 @@ impl ModelView {
             waits: Waits::default(),
             texturing: Texturing::new(window, cx),
             keeping: Keeping::default(),
+            eyeing: Eyeing::new(window, cx),
             comparing: Comparing::new(cx),
             guesting: Guesting::default(),
             click: None,
@@ -445,6 +451,7 @@ impl ModelView {
         }
         self.trials.forget();
         self.scripting.leave();
+        self.eyeing.leave();
         self.leave_folder();
         self.beat = None;
     }
@@ -741,6 +748,9 @@ impl ModelView {
             return;
         }
         if self.before_key(event, window, cx) {
+            return cx.stop_propagation();
+        }
+        if self.eyes_key(&event.keystroke, window, cx) {
             return cx.stop_propagation();
         }
         if !event.keystroke.modifiers.modified() && self.guest_key(&event.keystroke.key, cx) {
@@ -1043,6 +1053,9 @@ impl Render for ModelView {
         let guest_over = self.guest_over(window, cx);
         let compare = self.compare_button(cx);
         let extras = Extras {
+            eyes: self.eyes_in_bar(),
+            keep: self.eye_keep(window, cx),
+            asked: self.eye_name(cx),
             before,
             compare,
             is_comparing: self.guesting.is_on(),
