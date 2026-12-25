@@ -21,11 +21,11 @@ use kassets_core::solids::Detail;
 use kassets_render::With;
 use kassets_script::{Given, Setting};
 
-use super::ModelView;
 use super::changing::{self, ink};
 use super::history::FOOT;
 use super::panel::{HEAD, ROW};
 use super::script::WriteSettings;
+use super::{Model, ModelView};
 use crate::output::shown;
 use crate::window::parts::Unkept;
 use crate::window::said::{self, MOST_LINES, Notice};
@@ -73,6 +73,25 @@ pub struct Deciding {
     changed: usize,
     /// The notice of what the script does not take is unfolded.
     is_unmet_open: bool,
+    /// The script was just made to say what was tried.
+    held: Option<Held>,
+}
+
+/// The settings as they are drawn.
+#[derive(Clone)]
+struct Drawn {
+    settings: Arc<Settings>,
+    choices: Choices,
+    unkept: Arc<Unkept>,
+}
+
+/// What was drawn before the script said it: the model that is there still has the values of before.
+struct Held {
+    drawn: Drawn,
+    /// That model.
+    of: u64,
+    /// What was tried from then on. Anything else is of the hand, and is drawn.
+    after: Choices,
 }
 
 impl Deciding {
@@ -113,6 +132,7 @@ impl Deciding {
             lines: HashMap::new(),
             changed: 0,
             is_unmet_open: false,
+            held: None,
         }
     }
 
@@ -130,6 +150,7 @@ impl Deciding {
     /// Another model is there: nothing was folded by hand in it.
     pub fn let_go(&mut self) {
         self.by_hand = None;
+        self.held = None;
     }
 
     /// Another model is asked for: the detail is never kept.
@@ -159,6 +180,37 @@ impl ModelView {
         if let Some(settings) = self.shown.as_ref().map(|shown| shown.settings.clone()) {
             self.trials.all_as_written(&settings.chosen);
         }
+    }
+
+    /// Until the model that `say` asks for is there, and as long as the panel turns to the script, the
+    /// settings are drawn as they are now.
+    pub(super) fn hold_settings(&mut self, say: impl FnOnce(&mut Self)) {
+        let drawn = self.drawn_settings();
+        say(self);
+        let of = self.shown.as_ref().map(Model::id);
+        self.deciding.held = drawn.zip(of).map(|(drawn, of)| Held {
+            drawn,
+            of,
+            after: self.trials.choices(),
+        });
+    }
+
+    fn drawn_settings(&mut self) -> Option<Drawn> {
+        let is_leaving = self.is_script_side();
+        let shown = self.shown.as_ref()?;
+        let held = &mut self.deciding.held;
+        if !is_leaving && held.as_ref().is_some_and(|held| held.of != shown.id()) {
+            *held = None;
+        }
+        let choices = self.trials.choices();
+        Some(match held {
+            Some(held) if held.after == choices => held.drawn.clone(),
+            _ => Drawn {
+                settings: shown.settings.clone(),
+                choices,
+                unkept: self.trials.unkept(),
+            },
+        })
     }
 
     fn are_settings_open(&self) -> bool {
@@ -256,7 +308,8 @@ impl ModelView {
 
     /// Over the list of the parts. None for a model that has none.
     pub(super) fn settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Div> {
-        let settings = self.shown.as_ref()?.settings.clone();
+        let drawn = self.drawn_settings()?;
+        let settings = drawn.settings.clone();
         if settings.chosen.is_empty() {
             return None;
         }
@@ -273,7 +326,7 @@ impl ModelView {
         let list = self.parts.rows().len() as f32 * ROW + 12.0;
         let needed = settings.height + DETAIL;
         let height = settings::height(self.under_title(), needed, list, part);
-        let body = self.setting_lines(&settings, height, window, cx);
+        let body = self.setting_lines(&drawn, height, window, cx);
         let block = div()
             .flex_none()
             .flex()
@@ -282,22 +335,22 @@ impl ModelView {
             .border_color(colors.line)
             .ui_text()
             .text_color(colors.text)
-            .child(self.settings_title(&settings, is_open, window, cx))
+            .child(self.settings_title(&drawn, is_open, window, cx))
             .child(presence("settings-body", is_open, body));
         Some(block)
     }
 
     fn settings_title(
         &mut self,
-        settings: &Settings,
+        drawn: &Drawn,
         is_open: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let colors = palette(cx);
-        let choices = self.trials.choices();
+        let choices = &drawn.choices;
         // What the script does not have is said over the picture, and has no line here.
-        let names = settings.chosen.iter().map(|it| &it.setting.name);
+        let names = drawn.settings.chosen.iter().map(|it| &it.setting.name);
         let count = names.filter(|name| choices.get(name).is_some()).count();
         if count > 0 {
             self.deciding.changed = count;
@@ -308,7 +361,7 @@ impl ModelView {
             menu.set_disabled(&WRITE.into(), why, cx);
         });
         let there = fade("settings-changed-there", count > 0, HOVER, window, cx);
-        let is_unkept = !self.trials.unkept().settings.is_empty();
+        let is_unkept = !drawn.unkept.settings.is_empty();
         let dotted = fade("settings-dot-there", is_unkept, HOVER, window, cx);
         let turned = fade("settings-turned", is_open, PANEL, window, cx);
         let changed = SharedString::from(format!("{} changed", self.deciding.changed));
@@ -380,11 +433,12 @@ impl ModelView {
     /// Only the lines in sight are there, and the one that has the keyboard or is under a hand.
     fn setting_lines(
         &mut self,
-        settings: &Arc<Settings>,
+        drawn: &Drawn,
         height: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let settings = &drawn.settings;
         let scrolled = -f32::from(self.deciding.scroll.offset().y);
         let seen = settings.between(scrolled - AROUND, scrolled + height + AROUND);
         let mut lines = seen.to_vec();
@@ -398,7 +452,6 @@ impl ModelView {
             let at = lines.partition_point(|(other, _)| *other < top);
             lines.insert(at, (top, Line::Setting(rank)));
         }
-        let (choices, unkept) = (self.trials.choices(), self.trials.unkept());
         let mut before = std::mem::take(&mut self.deciding.lines);
         let mut rows = Vec::new();
         for (top, line) in lines {
@@ -412,7 +465,7 @@ impl ModelView {
                     let is_read = chosen.is_read;
                     let row = self.setting_row(
                         (&chosen.setting, is_read),
-                        (&choices, &unkept),
+                        (&drawn.choices, &drawn.unkept),
                         &handles.1,
                         window,
                         cx,
