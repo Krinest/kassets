@@ -25,6 +25,7 @@ use super::ModelView;
 use super::changing::{self, ink};
 use super::history::FOOT;
 use super::panel::{HEAD, ROW};
+use super::script::WriteSettings;
 use crate::output::shown;
 use crate::window::parts::Unkept;
 use crate::window::said::{self, MOST_LINES, Notice};
@@ -46,8 +47,12 @@ const IDLE: f32 = 0.42;
 /// Past so many words, a choice is searched.
 const SEARCHED: usize = 8;
 
-/// The key of the menu, and of its entry.
+/// The key of the menu, and of the entry that writes them in the script.
 const MENU: &str = "settings-menu";
+const WRITE: &str = "settings-write";
+
+/// Why they are not written there.
+const OF_A_VARIANT: &str = "Those of a variant stay in it";
 
 pub struct Deciding {
     /// Of their title.
@@ -73,8 +78,9 @@ pub struct Deciding {
 impl Deciding {
     pub fn new(cx: &mut Context<ModelView>) -> Self {
         let view = cx.weak_entity();
+        let writes = view.clone();
         let menu = cx.new(|cx| {
-            Menu::new(MENU, "More for the settings", cx).entry(
+            let menu = Menu::new(MENU, "More for the settings", cx).entry(
                 "settings-as-written",
                 "As written",
                 Some(Icon::Lucide("rotate-ccw")),
@@ -84,6 +90,15 @@ impl Deciding {
                         view.all_as_written();
                         cx.notify();
                     });
+                },
+            );
+            menu.entry(
+                WRITE,
+                "Write them in the script",
+                Some(Icon::Edit),
+                move |_, cx| {
+                    // The view may be closed.
+                    let _ = writes.update(cx, |_, cx| cx.emit(WriteSettings));
                 },
             )
         });
@@ -287,6 +302,11 @@ impl ModelView {
         if count > 0 {
             self.deciding.changed = count;
         }
+        let is_variant = self.trials.worn().is_some_and(|it| it.variant.is_some());
+        let why = is_variant.then(|| OF_A_VARIANT.into());
+        self.deciding.menu.update(cx, |menu, cx| {
+            menu.set_disabled(&WRITE.into(), why, cx);
+        });
         let there = fade("settings-changed-there", count > 0, HOVER, window, cx);
         let is_unkept = !self.trials.unkept().settings.is_empty();
         let dotted = fade("settings-dot-there", is_unkept, HOVER, window, cx);

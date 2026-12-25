@@ -16,6 +16,7 @@ mod sleeping;
 mod things;
 mod value;
 mod words;
+mod writing;
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
@@ -40,6 +41,7 @@ pub use settings::{Chosen, Given, Setting, SettingKind, Unmet, choose};
 pub use sleeping::Sleeping;
 pub use value::Value;
 pub use words::plain;
+pub use writing::{Inscribed, inscribe};
 
 use check::Bench;
 use error::Said;

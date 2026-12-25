@@ -57,7 +57,7 @@ pub use running::RUN_LATE;
 pub use running::{RunScripts, StopRun};
 use running::{Running, Stale};
 use script::Scripting;
-pub use script::{Answer, Base, Draft, NeedsRoom, Save};
+pub use script::{Answer, Base, Draft, Inscription, NeedsRoom, Save, WriteSettings};
 use setting::Deciding;
 use stacking::Stacking;
 use texturing::Texturing;

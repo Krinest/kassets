@@ -34,6 +34,8 @@ pub struct Making {
     is_due: bool,
     /// Why it gives nothing with what was tried on it, while it runs as it is written.
     refused: Option<Unread>,
+    /// What is tried is being written in the text of the script.
+    pub(super) is_inscribing: bool,
     /// The small pictures wait for the hand.
     is_held: bool,
     /// Goes up when a script is saved, or typed in: what was made before is of another text.
