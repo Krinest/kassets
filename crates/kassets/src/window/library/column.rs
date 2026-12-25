@@ -714,7 +714,7 @@ impl Library {
         let (id, glyph) = match entry {
             Entry::All => ("column-all".to_owned(), Some("layout-grid")),
             Entry::Favourites => ("column-favourites".to_owned(), Some("star")),
-            Entry::Corrected => ("column-corrected".to_owned(), Some("ruler")),
+            Entry::Corrected => ("column-corrected".to_owned(), Some("scaling")),
             Entry::Variants => ("column-variants".to_owned(), Some("bookmark")),
             Entry::Checks => ("column-checks".to_owned(), Some("list-checks")),
             Entry::Category(id) => (format!("column-{id}"), None),
