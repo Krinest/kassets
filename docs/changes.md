@@ -327,16 +327,16 @@ base = "0f3a…"
   written before the variants are.
 - **`base` is a number made from the changes of the variant when the trial began** (SHA-256 of their
   text, without what is not known, the settings of a script by their names). When the variant says something else, somebody has changed it: it
-  is said, and it stays said until the trial is taken away. Another name, or a comment, is no change.
+  is said, and it stays said until the trial is taken away, or the variant says the first thing again. Another name, or a comment, is no change.
 - **The changes are all that is seen**, those of the variant with them, and not the difference from
   it. So the trial is still what was judged when the variant is changed by somebody else, or is not
   there any more.
 - **A trial that is the same as what it was made on has no file**, unless there is something not known
   in it: a model without a change, a variant as it was kept. A variant with all put back as opened is
   a trial, and is kept without a change in it.
-- **The trial of a variant that is not there any more is not lost**: it is given as one of the model,
-  beside the one the model may have, and it is said. Its file stays where it is, so a variant that
-  comes back finds its trial. A variant is there when the project of the opened folder has its file
+- **The trial of a variant that is not there any more is not lost**: it becomes the one of the model, and it is
+  said. When the model has one already, it stays in its file until the model has none, and a variant that comes back
+  meanwhile finds it. `Delete`, in the window, takes the trial away with the variant. A variant is there when the project of the opened folder has its file
   for this model, even one that is not understood.
 - **It is written in one step**: after a crash or on a full disk, the file is the one of before or the
   new one.

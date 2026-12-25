@@ -441,6 +441,11 @@ def variants_dark(binary, folder, home, environment, mouse):
 
 
 @scene
+def both_sides_dark(binary, folder, home, environment, mouse):
+    both_sides(binary, folder, home, environment, mouse)
+
+
+@scene
 def library_of_variants_dark(binary, folder, home, environment, mouse):
     library_of_variants(binary, folder, home, environment, mouse)
 
@@ -797,6 +802,12 @@ def kept_light(binary, folder, home, environment, mouse):
 def variants_light(binary, folder, home, environment, mouse):
     with light(home):
         variants(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def both_sides_light(binary, folder, home, environment, mouse):
+    with light(home):
+        both_sides(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1321,6 +1332,77 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         keyboard.wait()
         screen(environment, WIDTH, HEIGHT, 1)
         window.shot(f"variant-wide{theme}")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def both_sides(binary, folder, home, environment, mouse, theme=""):
+    """Something else writes a variant on which something is tried, then takes it away."""
+    opened = models_with_parts(home)
+    files = opened / "kassets/variants"
+    metal, tint = (HEIGHT - BAR - FOOT - 27 - 34 * row for row in (0, 2))
+    line = WIDTH - PANEL + 160
+    all_of_them = lambda: list(files.glob("*.toml"))
+
+    def another_paints(file, colour):
+        text = re.sub(r'tint = "#\w+"', f'tint = "{colour}"', file.read_text())
+        file.write_text(text)
+
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        window.model(f"both-first{theme}")
+        click(mouse, COLUMN - 150, 182)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.model(f"both-closed{theme}")
+        window.key("Return")
+        drawn_by("the outline", lambda: click(mouse, WIDTH // 2, 420))
+        window.shot(f"both-part{theme}")
+        click(mouse, line, tint)
+        window.shot(f"both-colour{theme}")
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 90, tint - 114))
+        window.key("Escape")
+        mouse.move(WIDTH // 2, 120)
+        window.names(["ctrl"], "Blue seat", "-s", "500", "-k", "Return", "-s", "500").wait()
+        until("a variant", 20, all_of_them)
+        # The message is over the sliders, for four seconds.
+        time.sleep(5)
+        [file] = all_of_them()
+
+        # Nothing is tried on it: it is worn at once.
+        drawn_by("the colour of another", lambda: another_paints(file, "#2f7a4c"))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"both-worn{theme}")
+
+        drawn_by("the metal", lambda: click(mouse, line, metal))
+        mouse.move(WIDTH // 2, 120)
+        tried = window.shot(f"both-tried{theme}")
+        another_paints(file, "#a03030")
+        time.sleep(3)
+        asked = window.shot(f"both-asked{theme}")
+        if difference(tried, asked, 0) == 0:
+            fail("nothing is asked")
+        window.is_idle()
+        screen(environment, 1100, 700, 1)
+        window.shot(f"both-asked-1100{theme}")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"both-wide{theme}")
+
+        drawn_by("theirs", lambda: click(mouse, 310, TABS + LINE + 38))
+        mouse.move(WIDTH // 2, 120)
+        window.shot(f"both-taken{theme}")
+        drawn_by("mine", lambda: window.key("z", "ctrl"))
+        window.shot(f"both-back{theme}")
+
+        file.unlink()
+        time.sleep(2)
+        window.glance(f"both-gone{theme}")
+        # The model wears what was tried: nothing of the picture changes but what is said.
+        time.sleep(4)
+        window.shot(f"both-left{theme}")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -3271,6 +3353,7 @@ GROUPS = {
         gone,
         kept_dark,
         variants_dark,
+        both_sides_dark,
         library_of_variants_dark,
         textures_dark,
         textures_light,
@@ -3320,6 +3403,7 @@ GROUPS = {
         eyes_light,
         kept_light,
         variants_light,
+        both_sides_light,
         library_of_variants_light,
         exports_light,
         long_folders_light,

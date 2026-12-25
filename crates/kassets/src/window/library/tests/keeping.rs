@@ -450,12 +450,12 @@ fn what_somebody_else_writes_is_told_from_what_is_kept_here(cx: &mut TestAppCont
     let green = project.keep_over(&all[1], &changes).unwrap();
     bench.variants_changed();
     assert_eq!(bench.tried(), tried);
+    // Another name is asked.
     bench.press("ctrl-s");
+    assert!(bench.sees("part-name-field"));
+    bench.press("escape");
     assert_eq!(said(&variants(&file)[1]), said(&green));
     assert_eq!(bench.tried(), tried);
-    let refused = "Green was not kept | Something else has changed it since. As new keeps this \
-                   under another name.";
-    assert!(bench.toasts().contains(&refused.to_owned()));
 }
 
 #[gpui_kit::test]
