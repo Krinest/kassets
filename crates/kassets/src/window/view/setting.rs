@@ -81,7 +81,7 @@ impl Deciding {
                 move |_, cx| {
                     // The view may be closed.
                     let _ = view.update(cx, |view, cx| {
-                        view.trials.all_as_written();
+                        view.all_as_written();
                         cx.notify();
                     });
                 },
@@ -129,6 +129,13 @@ impl ModelView {
         With {
             kept,
             detail: self.deciding.detail,
+        }
+    }
+
+    /// All of those of the script, in one step. What it does not have is not among them, and stays.
+    fn all_as_written(&mut self) {
+        if let Some(settings) = self.shown.as_ref().map(|shown| shown.settings.clone()) {
+            self.trials.all_as_written(&settings.chosen);
         }
     }
 
@@ -210,7 +217,7 @@ impl ModelView {
             .border_color(colors.line)
             .ui_text()
             .text_color(colors.text)
-            .child(self.settings_title(is_open, window, cx))
+            .child(self.settings_title(&settings, is_open, window, cx))
             .child(presence("settings-body", is_open, body));
         Some(block)
     }
@@ -225,13 +232,16 @@ impl ModelView {
 
     fn settings_title(
         &mut self,
+        settings: &Settings,
         is_open: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let colors = palette(cx);
         let choices = self.trials.choices();
-        let count = choices.len();
+        // What the script does not have is said over the picture, and has no line here.
+        let names = settings.chosen.iter().map(|it| &it.setting.name);
+        let count = names.filter(|name| choices.get(name).is_some()).count();
         if count > 0 {
             self.deciding.changed = count;
         }

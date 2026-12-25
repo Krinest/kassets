@@ -21,7 +21,7 @@ use kassets_render::PieceKey;
 use kassets_script::Chosen;
 
 use super::parts::{Tree, Unkept};
-use super::variants::{Of, Variants};
+use super::variants::{Of, Variants, as_was_within};
 use crate::output::shown;
 
 /// What several pieces that are not alike say of a setting.
@@ -31,9 +31,6 @@ const PICTURE: &str = "texture";
 /// What a layer says of a setting that it leaves to what is under it. No longer than `100 %`: the
 /// line of a slider gets longer when its word goes, under the pointer that took it.
 const BELOW: &str = "below";
-/// What a texture says of its pattern as long as nobody gave it a length: it is laid as the picture
-/// of the model was.
-const AS_OPENED: &str = "as opened";
 
 /// What a texture gives to a material and is drawn, in the words that say it.
 const GIVEN: [(Role, &str); 5] = [
@@ -427,10 +424,14 @@ fn over<T: Copy + PartialEq>(
     })
 }
 
-/// The lengths of the patterns of several textures.
-fn patterns(mut lengths: impl Iterator<Item = Option<Length>>) -> Option<Shown<Length>> {
+/// The lengths of the patterns of several textures. `as_was` is said of one that nobody gave a
+/// length: it is laid as the picture of the model was.
+fn patterns(
+    mut lengths: impl Iterator<Item = Option<Length>>,
+    as_was: &'static str,
+) -> Option<Shown<Length>> {
     let first = lengths.next()?;
-    let mut word = first.is_none().then_some(AS_OPENED);
+    let mut word = first.is_none().then_some(as_was);
     let mut is_changed = first.is_some();
     for length in lengths {
         is_changed |= length.is_some();
@@ -539,13 +540,7 @@ impl Now {
                 kept.get(place) != tried.get(place) || kept.layers(place) != tried.layers(place)
             },
         );
-        let (before, now) = (kept.choices(), tried.choices());
-        let changed = now
-            .iter()
-            .filter(|(name, it)| before.get(name) != Some(*it));
-        let gone = before.iter().filter(|(name, _)| now.get(name).is_none());
-        let settings = changed.chain(gone).map(|(name, _)| name.to_owned().into());
-        unkept.settings = settings.collect();
+        unkept.settings = other_settings(kept.choices(), tried.choices());
         self.unkept = Arc::new(unkept);
     }
 
@@ -864,12 +859,11 @@ impl Trials {
         }
     }
 
-    /// Every setting is as the script says, in one step.
-    pub fn all_as_written(&mut self) {
+    /// Every setting that the script has is as it says, in one step.
+    pub fn all_as_written(&mut self, settings: &[Chosen]) {
         self.in_one_step(|trial, _| {
-            let choices = trial.changes().choices().clone();
-            for (name, _) in choices.iter() {
-                trial.choose(name, None, &[]);
+            for chosen in settings {
+                trial.choose(&chosen.setting.name, None, &[]);
             }
         });
     }
@@ -912,6 +906,25 @@ impl Trials {
     pub fn unkept(&self) -> Arc<Unkept> {
         let now = self.now.as_ref();
         now.map(|now| now.unkept.clone()).unwrap_or_default()
+    }
+
+    /// How much of `tried` is not kept there, as the foot of the panel says it. The parts of a model
+    /// that is not shown are not known: they are said without their number. None when there is
+    /// nothing to count.
+    pub fn counted(&self, of: &Of, tried: &Changes) -> Option<String> {
+        if self.worn().as_ref() == Some(of) {
+            return self.unkept().counted();
+        }
+        let none = Changes::default();
+        let kept = self.variants.kept(of).unwrap_or(&none);
+        let is_same = kept.iter().eq(tried.iter()) && kept.layered().eq(tried.layered());
+        let settings = Unkept {
+            settings: other_settings(kept.choices(), tried.choices()),
+            ..Unkept::default()
+        };
+        let parts = (!is_same).then(|| "some parts".to_owned());
+        let all: Vec<String> = parts.into_iter().chain(settings.counted()).collect();
+        (!all.is_empty()).then(|| all.join(", "))
     }
 
     /// The changes of what the model that is shown wears.
@@ -1056,7 +1069,7 @@ impl Trials {
             })
         };
         Some(Values {
-            pattern: patterns(worn.map(|it| it.look.pattern)),
+            pattern: patterns(worn.map(|it| it.look.pattern), as_was_within(&now.file)),
             tint: over(all().map(|Held { own, look }| {
                 // The colour of a texture is a picture too.
                 (under(own.tint, look, Role::Colour), look.tint)
@@ -1297,6 +1310,16 @@ impl Trials {
             now.compare(tried, self.variants.kept(&worn));
         }
     }
+}
+
+/// The names of the settings of a script that do not say the same, or that only one of them says.
+fn other_settings(before: &Choices, now: &Choices) -> Vec<SharedString> {
+    let changed = now
+        .iter()
+        .filter(|(name, it)| before.get(name) != Some(*it));
+    let gone = before.iter().filter(|(name, _)| now.get(name).is_none());
+    let all = changed.chain(gone).map(|(name, _)| name.to_owned().into());
+    all.collect()
 }
 
 /// What the model says of a setting, under the texture that is worn over it: the picture it has for

@@ -12,6 +12,7 @@ use kassets_render::PieceKey;
 use super::{ModelView, TakeBack};
 use crate::window::tabs::LIBRARY;
 use crate::window::trials::Way;
+use crate::window::variants::{as_was, as_was_within};
 
 /// The height of the foot of the panel.
 pub const FOOT: f32 = 47.0;
@@ -143,7 +144,9 @@ impl ModelView {
         if shown <= 0.0 {
             return None;
         }
-        let what = "As opened, while held (B)";
+        let file = self.shown.as_ref().map(|shown| shown.file.clone());
+        let was = as_was(&file.unwrap_or_default());
+        let what = format!("{was}, while held (B)");
         // The kit draws a button on while it is held itself: the key has to say so.
         let button = match (self.folded().has_no_room(), self.comparing.by_key.is_some()) {
             (true, _) => Button::icon("before", Icon::Lucide("rotate-ccw-clock"), what),
@@ -191,13 +194,12 @@ impl ModelView {
             .on_click(cx.listener(|view, _, _, cx| {
                 view.travel(Way::Redo, cx);
             }));
-        let is_on_one = self
-            .trials
-            .worn()
-            .is_some_and(|worn| worn.variant.is_some());
+        let worn = self.trials.worn();
+        let is_on_one = worn.as_ref().is_some_and(|worn| worn.variant.is_some());
+        let file = worn.map(|worn| worn.file).unwrap_or_default();
         let what = match is_on_one {
-            true => "All as kept",
-            false => "All as opened",
+            true => "All as kept".to_owned(),
+            false => format!("All {}", as_was_within(&file)),
         };
         let all = Button::icon("part-all", Icon::Lucide("rotate-ccw"), what)
             .disabled(!history.is_unkept)

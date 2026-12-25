@@ -97,7 +97,10 @@ fn keep_writes_a_variant_and_not_the_script(cx: &mut TestAppContext) {
     assert!(text.ends_with(&settings), "{text}");
     // The scripts are what they were, to the byte and to the date.
     let after = content(&folder);
-    assert!(before.iter().all(|(path, is)| after.get(path) == Some(is)));
+    for script in ["a.luau", "b.luau"].map(|name| folder.join(name)) {
+        assert_eq!(after.get(&script), before.get(&script));
+        assert!(after.contains_key(&script));
+    }
     // Nothing is left to keep, and the shape is still there.
     assert_eq!(bench.worn(), "Variant: Wide");
     assert!(!bench.sees("part-unkept") && !bench.sees("part-keep"));

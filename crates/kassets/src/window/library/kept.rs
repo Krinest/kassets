@@ -28,7 +28,7 @@ use crate::window::rows::Row;
 use crate::window::said::sentence;
 use crate::window::tabs::{Id, LIBRARY};
 use crate::window::trials::Changed;
-use crate::window::variants::Of;
+use crate::window::variants::{self, Of};
 
 /// Changes that come closer than this are written together.
 const GATHERED: Duration = Duration::from_millis(200);
@@ -89,6 +89,8 @@ struct Leaving {
     tab: Id,
     row: Row,
     file: SharedString,
+    /// How much is not kept, when it can be counted.
+    counted: Option<String>,
     /// The place of the picture until it is there. None when there will not be one.
     picture: Option<Arc<RenderImage>>,
 }
@@ -128,9 +130,14 @@ impl Kept {
         self.is_asked
     }
 
-    /// What the question says.
+    /// What the question says: how much is not kept, and what becomes of it.
     pub fn sentence(&self) -> String {
-        "What is tried on it can stay with it, and be there the next time.".to_owned()
+        let after = "What is tried on it can stay with it, and be there the next time.";
+        let counted = self.leaving.as_ref().and_then(|it| it.counted.as_ref());
+        match counted {
+            Some(counted) => format!("{}: {counted}. {after}", variants::NOT_KEPT),
+            None => after.to_owned(),
+        }
     }
 
     #[cfg(test)]
@@ -615,6 +622,8 @@ impl Library {
         let view = self.view.read(cx);
         let worn = view.trials.variants.worn(&file);
         let changes = view.trials.of(&worn).cloned();
+        let counted = changes.as_ref();
+        let counted = counted.and_then(|changes| view.trials.counted(&worn, changes));
         let sitter = view.sitter(&file);
         let model = row.place.path.clone();
         let place = self.place_of(&model, &worn, cx);
@@ -624,6 +633,7 @@ impl Library {
             tab,
             row,
             file,
+            counted,
             picture: sitter.is_some().then(pictures::nothing),
         });
         cx.notify();
@@ -644,6 +654,22 @@ impl Library {
                 changes.or_else(read).unwrap_or_default()
             });
             let changes = changes.await;
+            let is_asked = |library: &Library| {
+                let leaving = library.kept.leaving.as_ref();
+                library.kept.round == round && leaving.is_some_and(|it| it.number == number)
+            };
+            let _ = library.update(cx, |library, cx| {
+                if !is_asked(library) {
+                    return;
+                }
+                let counted = library.view.read(cx).trials.counted(&worn, &changes);
+                let leaving = library.kept.leaving.as_mut();
+                // One that was answered goes away as it was read.
+                if let Some(leaving) = leaving.filter(|it| it.counted.is_none()) {
+                    leaving.counted = counted;
+                    cx.notify();
+                }
+            });
             let drawn = match sitter.seen {
                 Some(seen) if seen.choices == *changes.choices() => {
                     artist.draw(seen.ready, seen.looks, 1, cx).await
@@ -656,9 +682,10 @@ impl Library {
                 None
             });
             let _ = library.update(cx, |library, cx| {
-                let is_same = library.kept.round == round;
-                let leaving = library.kept.leaving.as_mut();
-                if let Some(leaving) = leaving.filter(|it| is_same && it.number == number) {
+                if !is_asked(library) {
+                    return;
+                }
+                if let Some(leaving) = &mut library.kept.leaving {
                     leaving.picture = drawn;
                     cx.notify();
                 }
