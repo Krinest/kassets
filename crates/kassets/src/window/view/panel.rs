@@ -11,8 +11,8 @@ use std::rc::Rc;
 
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
-    Button, CutText, Icon, KeyList, ListKeys, SearchField, Segmented, Tooltip, TreeNode, TreeRow,
-    Type, enter, fade, follow_theme, palette, presence, quoted_title,
+    Button, CutText, Icon, KeyList, ListKeys, Presence, SearchField, Segmented, Tooltip, TreeNode,
+    TreeRow, Type, enter, fade, follow_theme, palette, presence, quoted_title,
 };
 use gpui_kit::base::input::{InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
@@ -27,7 +27,7 @@ use super::changing::eye;
 use super::script::{NOT_SAVED, NeedsRoom};
 use super::{ModelView, moment};
 use crate::window::choice::How;
-use crate::window::parts::{Said, WHOLE};
+use crate::window::parts::{Said, Twins, WHOLE};
 use crate::window::variants::NOT_KEPT;
 
 /// With the parts. The script takes more.
@@ -56,6 +56,10 @@ pub struct Panel {
     _typed: Subscription,
     /// Stays while the block that says it folds away.
     said: Said,
+    /// How many are the same, for the line that says it to fold away with its words.
+    same: Option<Twins>,
+    /// The objects of a model are being compared.
+    is_comparing: bool,
     /// The side that the last image had: that of the script.
     was_script: bool,
 }
@@ -91,6 +95,8 @@ impl Panel {
             input,
             _typed: typed,
             said: Said::default(),
+            same: None,
+            is_comparing: false,
             was_script: false,
         }
     }
@@ -352,6 +358,7 @@ impl ModelView {
             {
                 self.choose_material(cx);
             }
+            "a" if self.has_same() => self.choose_same(cx),
             _ => return false,
         }
         true
@@ -360,6 +367,45 @@ impl ModelView {
     fn widen(&mut self, cx: &mut Context<Self>) {
         self.parts.widen();
         self.chose_by_hand(cx);
+    }
+
+    /// Whether others are known to be the same as what is chosen.
+    fn has_same(&self) -> bool {
+        let same = self.parts.said().and_then(|said| said.same);
+        same.is_some_and(|same| same.are_known)
+    }
+
+    fn choose_same(&mut self, cx: &mut Context<Self>) {
+        self.parts.choose_same();
+        self.chose_by_hand(cx);
+    }
+
+    /// Compares the objects of the model that is shown, once for each model and when one of them is
+    /// first chosen: a model that is only looked at costs nothing.
+    fn look_for_same(&mut self, cx: &mut Context<Self>) {
+        let Some(model) = self.shown.as_ref().filter(|_| self.parts.wants_same()) else {
+            return;
+        };
+        let ready = model.ready.clone();
+        if let Some(same) = (*ready).as_ref().known_same() {
+            return self.parts.knows_same(same);
+        }
+        // One at a time, and none for the models that come and go under a hand.
+        if self.panel.is_comparing || self.trials.is_choosing() {
+            return;
+        }
+        self.panel.is_comparing = true;
+        let compared = cx.background_spawn(async move {
+            (*ready).as_ref().same();
+        });
+        cx.spawn(async move |view, cx| {
+            compared.await;
+            let _ = view.update(cx, |view, cx| {
+                view.panel.is_comparing = false;
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn choose_material(&mut self, cx: &mut Context<Self>) {
@@ -449,6 +495,7 @@ impl ModelView {
 
     /// The parts, what is chosen of them, and what can be done of it all.
     fn parts_side(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.look_for_same(cx);
         let said = self.parts.said();
         let is_chosen = said.is_some();
         if let Some(said) = said {
@@ -715,6 +762,27 @@ impl ModelView {
         )
     }
 
+    /// How many times it is there, which chooses them all.
+    fn same_line(&mut self, same: Option<Twins>, cx: &mut Context<Self>) -> Presence {
+        self.panel.same = same.or(self.panel.same);
+        let button = self.panel.same.map(
+            |Twins {
+                 count, mirrored, ..
+             }| {
+                let what = match mirrored {
+                    0 => format!("All {count} that are the same (A)"),
+                    some => format!("All {count} that are the same, {some} mirrored (A)"),
+                };
+                Button::quiet("part-same", format!("×{count} the same"))
+                    .tooltip(what)
+                    .on_click(cx.listener(|view, _, _, cx| view.choose_same(cx)))
+            },
+        );
+        // The words of the button are under the name.
+        let line = div().flex().ml(px(-12.0)).children(button);
+        presence("part-same-there", same.is_some(), line)
+    }
+
     /// What is chosen: its name and where it is, then what it is made of and what changes it.
     fn chosen_part(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
@@ -775,6 +843,7 @@ impl ModelView {
                 said.place
                     .map(|place| line(div()).child(CutText::new("part-place", place))),
             )
+            .child(self.same_line(said.same, cx))
             .child(self.measure_part(true));
         div()
             .flex()

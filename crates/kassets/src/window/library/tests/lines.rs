@@ -230,3 +230,16 @@ fn a_part_of_another_script_opens_its_tab(cx: &mut TestAppContext) {
     bench.click("script-tabs-leg.luau");
     assert_eq!((bench.script_tabs().1, bench.led()), (1, vec![2]));
 }
+
+#[gpui_kit::test]
+fn the_same_parts_go_to_their_lines(cx: &mut TestAppContext) {
+    let mut bench = stool(cx);
+    bench.press("2");
+    bench.click_row(LEG_ONE);
+    bench.click("part-same");
+    assert_eq!(bench.chosen_parts(), [OTHER, LEG_ONE]);
+    // The lines of them all, from the one that was chosen first.
+    bench.click("part-lines");
+    assert_eq!(bench.led(), [line(9), line(10)]);
+    assert_eq!(bench.place().0, line(9));
+}

@@ -199,6 +199,10 @@ impl Library {
         {
             let changed: Vec<PathBuf> = changes.changed.iter().cloned().collect();
             pictures.look_again(&changed);
+            // A texture, or a script that others use, may be of any of them.
+            let is_any = !changed.iter().all(|path| is_model(path));
+            let shots = &mut self.varying.shots;
+            shots.draw_again(|model| is_any || changes.changed.contains(model));
         }
         let due = &mut self.following.due;
         let moved = changes.added.iter().chain(&changes.removed);

@@ -93,6 +93,8 @@ found. After any change in the opened folder, or when a tab is shown, a thread a
 all of it is as it was, and only then is a model given again without being read. So no change is
 matched with a model by its path, and one that nobody told of is seen the next time too.
 
+Which objects of a model are the same piece: see [`same.md`](same.md).
+
 How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.md).
 
 ## Words

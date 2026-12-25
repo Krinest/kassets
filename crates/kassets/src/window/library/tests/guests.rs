@@ -10,6 +10,7 @@ use super::keeping::variants;
 use super::kept::SEAT;
 use super::scripts::{a_box, trusted};
 use super::settings::{STOOL, stool};
+use super::variants::{seats, those_of, tile};
 use super::*;
 use crate::window::tests::difference;
 
@@ -220,6 +221,32 @@ fn two_models_that_are_chosen_are_compared_by_the_key(cx: &mut TestAppContext) {
     // As they are in the list, whichever was chosen first.
     bench.wait_for_guest(3.0);
     bench.wait_for_width(2.0);
+}
+
+#[gpui_kit::test]
+fn two_variants_of_the_library_are_compared(cx: &mut TestAppContext) {
+    let (mut bench, files) = seats(cx);
+    let mut reds = those_of(&files[0]).into_iter();
+    let red = reds.find(|it| it.name == "Red").unwrap();
+    let blue = those_of(&files[1]).remove(0);
+    bench.click("column-variants");
+    // The model of the second one was never looked at: its variant is read for it.
+    bench.click(&tile(&files[0], &red));
+    let second = SharedString::from(tile(&files[1], &blue));
+    let held = Modifiers::control();
+    let click = |window: &mut Window, cx: &mut App| window.click_with_modifiers(second, held, cx);
+    bench.cx.update(click);
+    bench.settle();
+    bench.press("x");
+    bench.wait("the guest", |bench| bench.guest_width().is_some());
+    bench.settle();
+    assert_eq!(bench.guest_changes(), blue.changes);
+    assert_eq!(bench.label("guest-pill"), "Compared with bench · Blue");
+    bench.wait("the first one", |bench| {
+        bench.shown().as_deref() == Some("armchair")
+    });
+    bench.settle();
+    assert_eq!(bench.tried(), red.changes);
 }
 
 #[gpui_kit::test]

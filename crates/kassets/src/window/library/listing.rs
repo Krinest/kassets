@@ -9,9 +9,11 @@ use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
     Button, Carry, GroupHeading, Icon, KeyList, ListKeys, SplitChange, palette,
 };
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Context, ElementId, FocusHandle, IntoElement, Modifiers,
-    ParentElement, ScrollHandle, SharedString, Styled, Window, canvas, div, point, px,
+    AnyElement, App, Bounds, ClickEvent, Context, ElementId, FocusHandle, InteractiveElement,
+    IntoElement, Modifiers, MouseButton, MouseDownEvent, ParentElement, Pixels, ScrollHandle,
+    SharedString, Styled, Window, canvas, div, point, px,
 };
 
 use super::column::{Entry, Models};
@@ -19,7 +21,7 @@ use super::{Library, Page};
 use crate::output::shown;
 use crate::window::choice::How;
 use crate::window::item::{GAP, Item, ROW, Tiles, picture_width, since};
-use crate::window::rows::Row;
+use crate::window::rows::{Part, Place, Row};
 use crate::window::widths;
 
 /// Of the name of a category in the list, which stays over its models.
@@ -39,6 +41,8 @@ pub struct List {
     is_aside: bool,
     /// Whether the chosen model was whole in the last image.
     has_chosen: bool,
+    /// Where it was then.
+    pub(super) chosen_at: Option<Bounds<Pixels>>,
     /// Those that are carried together: the chosen ones.
     together: Rc<[usize]>,
     /// How many models a line had in the last image, and the height of one.
@@ -49,6 +53,7 @@ pub struct List {
 
 struct Seen {
     index: usize,
+    bounds: Bounds<Pixels>,
     /// Not only near what is in sight.
     is_visible: bool,
     is_whole: bool,
@@ -63,6 +68,7 @@ impl List {
             epoch: 0,
             is_aside: false,
             has_chosen: false,
+            chosen_at: None,
             together: Rc::default(),
             lines: (1, ROW),
             seen: Rc::default(),
@@ -174,7 +180,12 @@ impl Library {
             true => list,
             false => {
                 let kinds = self.filing.shelf.list();
-                let names = groups.iter().map(|(at, _)| shown(&kinds[*at].name).into());
+                let is_of_models = self.rows.part() == Part::Variants;
+                let name = |at: usize| match is_of_models {
+                    true => self.rows.of_number(at).map(Row::said).unwrap_or_default(),
+                    false => shown(&kinds[at].name).into(),
+                };
+                let names = groups.iter().map(|(at, _)| name(*at));
                 let names: Vec<SharedString> = names.collect();
                 let heading = move |at: usize, _: &mut Window, _: &mut App| {
                     GroupHeading::new(names[at].clone())
@@ -187,7 +198,7 @@ impl Library {
         // After the list, which has then laid out its models.
         let sighted = canvas(
             move |_, window, cx| {
-                let _ = library.update(cx, |this, _| this.sighted(window));
+                let _ = library.update(cx, |this, cx| this.sighted(window, cx));
             },
             |_, (), _, _| {},
         );
@@ -213,8 +224,21 @@ impl Library {
         let row = self.rows.get(index)?;
         let now = cx.background_executor().now();
         let width = picture_width(tiles) * window.scale_factor();
-        let picture =
-            (self.pictures.as_mut()).map(|pictures| pictures.look(&row.place.path, width, now));
+        let path = &row.place.path;
+        let variant = row.place.variant.clone();
+        let picture = self.pictures.as_mut().map(|pictures| match &variant {
+            Some(file) => self.varying.shots.look(&(path.clone(), file.clone())),
+            None => pictures.look(path, width, now),
+        });
+        let naming = self.varying.naming.as_ref().filter(|it| it.is_row);
+        let is_named = naming.is_some_and(|it| it.on.model == *path && it.on.of.variant == variant);
+        let naming = is_named
+            .then(|| self.naming_field(format!("{}-naming", row.id()), cx))
+            .flatten();
+        let place = row.place.clone();
+        let on_count = cx.listener(move |this, _: &ClickEvent, _, cx| {
+            this.list_variants_of(&place, cx);
+        });
         // Those that are found come from everywhere.
         let is_mixed = self.rows.query().is_some()
             && matches!(self.column_entry(), Entry::All | Entry::Favourites);
@@ -228,9 +252,14 @@ impl Library {
             query: self.rows.query(),
             mark: self.rows.mark(&row.place),
             picture,
-            is_tried: self.kept.unkept(&row.place.path).is_some(),
+            is_tried: match &variant {
+                Some(file) => self.kept.is_tried_on(path, Some(file)),
+                None => self.kept.unkept(path).is_some(),
+            },
             is_chosen: self.rows.is_chosen(row),
             is_current: self.rows.chosen() == Some(&row.place),
+            naming,
+            on_count: Box::new(on_count),
         };
         let place = row.place.clone();
         let carried = match self.rows.count_chosen() > 1 && self.rows.is_chosen(row) {
@@ -248,8 +277,9 @@ impl Library {
             }
         });
         let element = item.draw(tiles, on_click, window, cx);
-        let element = match row.is_lost {
-            // Nothing is changed of one that is not in the folder.
+        let element = match row.is_lost || variant.is_some() {
+            // Nothing is changed of one that is not in the folder, and a variant goes nowhere without
+            // its model.
             true => element,
             false => {
                 let (models, label) = carried;
@@ -273,6 +303,7 @@ impl Library {
                 let clear = mask.top() + heading;
                 seen.borrow_mut().push(Seen {
                     index,
+                    bounds,
                     is_visible: shown > px(0.0),
                     is_whole: shown > bounds.size.height - px(1.0)
                         && bounds.top() > clear - px(1.0),
@@ -287,6 +318,19 @@ impl Library {
             window.request_animation_frame();
         }
         let around = div().relative().w_full().opacity(share * (1.0 - left.0));
+        let place = row.place.clone();
+        let around = around.when(variant.is_some(), |around| {
+            around.on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    if let Some(index) = this.rows.index_of(&place) {
+                        this.choose(index, How::Alone, cx);
+                        this.menu_of_chosen(event.position, window, cx);
+                    }
+                }),
+            )
+        });
         // Said in full: after the item, its own place would be one line lower.
         let look = look.absolute().top_0().left_0().size_full();
         Some(around.child(element).child(look).into_any_element())
@@ -374,12 +418,18 @@ impl Library {
     }
 
     /// The list is laid out: what is in sight is known.
-    fn sighted(&mut self, window: &mut Window) {
+    fn sighted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut seen = self.list.seen.take();
         let chosen = self.rows.chosen_index();
         self.list.has_chosen = seen
             .iter()
             .any(|it| it.is_whole && Some(it.index) == chosen);
+        let at = seen.iter().find(|it| Some(it.index) == chosen);
+        self.list.chosen_at = at.map(|it| it.bounds);
+        if self.varying.naming.as_ref().is_some_and(|it| it.is_row) && at.is_none() {
+            // Its row is out of sight, and the field with it.
+            self.varying.naming = None;
+        }
         if self.list.is_aside && self.list.has_chosen {
             self.list.is_aside = false;
             window.request_animation_frame();
@@ -391,13 +441,29 @@ impl Library {
         seen.sort_by_key(|it| (!it.is_visible, it.index));
         let rows = seen.iter().filter_map(|it| self.rows.get(it.index));
         let rows = rows.filter(|row| !self.is_absent(row));
-        let paths: Vec<PathBuf> = rows.map(|row| row.place.path.clone()).collect();
+        let places = rows.map(|row| (row.place.path.clone(), row.place.variant.clone()));
+        let (variants, models): (Vec<_>, Vec<_>) = places.partition(|(_, file)| file.is_some());
+        let paths: Vec<PathBuf> = models.into_iter().map(|(path, _)| path).collect();
+        let variants = variants.into_iter();
+        let variants = variants.filter_map(|(path, file)| Some((path, file?)));
+        let is_grid = self.widths.is_grid();
+        self.varying.shots.in_sight(variants.collect(), is_grid);
         let Some(pictures) = &mut self.pictures else {
             return;
         };
         pictures.in_sight(paths);
         if pictures.end(window) {
             window.request_animation_frame();
+        }
+        self.shots_go_on(cx);
+    }
+
+    /// The count of a model leads to its variants: the list over the view, once it is shown.
+    fn list_variants_of(&mut self, place: &Place, cx: &mut Context<Self>) {
+        if let Some(index) = self.rows.index_of(place) {
+            self.choose(index, How::Alone, cx);
+            self.varying.opens = Some(place.path.clone());
+            cx.notify();
         }
     }
 

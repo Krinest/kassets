@@ -6,16 +6,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui_design_system::{Toast, toast};
-use gpui_kit::{App, Context, SharedString};
+use gpui_kit::{App, AppContext, Context, SharedString};
 use kassets_core::changes::Changes;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
-use kassets_core::variants::Variant;
+use kassets_core::variants::{Variant, VariantError, Variants};
 use kassets_render::{Loader, Unread, With};
 
 use super::Library;
 use crate::output::shown;
 use crate::window::choice::How;
+use crate::window::pictures::Shown;
 use crate::window::rows::Row;
 use crate::window::said::{Model, sentence};
 use crate::window::variants::{NOT_KEPT, Of, as_was};
@@ -31,6 +32,8 @@ pub struct Guests {
     /// Made with the first comparison.
     loader: Option<Loader>,
     asked: Option<Asked>,
+    /// How many were chosen: the last one is the guest, whatever the time a variant takes to be read.
+    turn: u64,
     /// The models that were looked at, the last one first.
     last: Vec<Row>,
 }
@@ -49,6 +52,7 @@ impl Guests {
     /// Another folder is opened.
     pub fn leave(&mut self) {
         self.asked = None;
+        self.turn += 1;
         self.last.clear();
         if let Some(loader) = &self.loader {
             loader.leave();
@@ -75,6 +79,7 @@ impl Library {
             Ask::With(who) => self.compare_with(who, cx),
             Ask::End => {
                 self.guests.asked = None;
+                self.guests.turn += 1;
                 if let Some(loader) = &self.guests.loader {
                     loader.leave();
                 }
@@ -87,8 +92,7 @@ impl Library {
     fn compare_by_key(&mut self, cx: &mut Context<Self>) {
         if let Some((first, second)) = self.two_chosen() {
             self.choose(first, How::Alone, cx);
-            if let Some(file) = self.file_of(&second.place.path) {
-                let of = self.view.read(cx).trials.variants.worn(&file);
+            if let Some(of) = self.of_row(&second, cx) {
                 let who = Who {
                     of,
                     is_as_kept: false,
@@ -116,8 +120,24 @@ impl Library {
         Some((first, second.clone()))
     }
 
-    /// What it wears, and its changes: as it was kept, or with what is tried on it.
-    fn worn_by(&self, who: &Who, cx: &App) -> (SharedString, Changes) {
+    /// A variant of the list, or a model with the one it wears.
+    fn of_row(&self, row: &Row, cx: &App) -> Option<Of> {
+        let file = self.file_of(&row.place.path)?;
+        Some(match &row.place.variant {
+            Some(_) => Of {
+                file,
+                variant: row.place.variant.clone(),
+            },
+            None => self.view.read(cx).trials.variants.worn(&file),
+        })
+    }
+
+    /// What it wears, and its changes: as it was kept, or with what is tried on it. `read` is its
+    /// variant, when only the disk has it.
+    fn worn_by(&self, who: &Who, read: Option<&Variant>, cx: &App) -> (SharedString, Changes) {
+        if let Some(variant) = read {
+            return (shown(&variant.name).into(), variant.changes.clone());
+        }
         let trials = &self.view.read(cx).trials;
         let changes = match who.is_as_kept {
             true => trials.variants.kept(&who.of),
@@ -133,11 +153,60 @@ impl Library {
         (wears, changes.cloned().unwrap_or_default())
     }
 
+    /// Reads the variant of a model that was not looked at here, away from the window. Whether there
+    /// is one to read: `then` is told of it, unless another guest was chosen meanwhile.
+    fn read_variant(
+        &self,
+        of: &Of,
+        then: impl FnOnce(&mut Self, Result<Variant, VariantError>, &mut Context<Self>) + 'static,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let is_known = self.view.read(cx).trials.variants.get(of).is_some();
+        let (Some(folder), Some(file)) = (self.folder().cloned(), of.variant.clone()) else {
+            return false;
+        };
+        if is_known {
+            return false;
+        }
+        let turn = self.guests.turn;
+        let read = cx.background_spawn(async move { Variants::of(&folder)?.open(&file) });
+        cx.spawn(async move |library, cx| {
+            let read = read.await;
+            // The window may be closed.
+            let _ = library.update(cx, |library, cx| {
+                if library.guests.turn == turn {
+                    then(library, read, cx);
+                }
+            });
+        })
+        .detach();
+        true
+    }
+
     pub(super) fn compare_with(&mut self, who: &Who, cx: &mut Context<Self>) {
+        self.guests.turn += 1;
+        let asked = who.clone();
+        let then = move |library: &mut Self, read: Result<Variant, _>, cx: &mut Context<Self>| {
+            match read {
+                Ok(variant) => library.compare_as(&asked, Some(variant), cx),
+                Err(error) => {
+                    let failure = Toast::failure("The variant is not compared");
+                    toast(failure.detail(sentence(&shown(&error.to_string()))), cx);
+                }
+            }
+        };
+        if !self.read_variant(&who.of, then, cx) {
+            self.compare_as(who, None, cx);
+        }
+    }
+
+    fn compare_as(&mut self, who: &Who, read: Option<Variant>, cx: &mut Context<Self>) {
         let Some(folder) = self.folder() else { return };
         let root = folder.root();
-        let made = || Row::of(root, root.join(who.of.file.as_ref()));
-        let row = self.row_of(&who.of.file).unwrap_or_else(made);
+        let path = root.join(who.of.file.as_ref());
+        // Not the one of a variant, which has another name.
+        let row = self.rows.find(&path).cloned();
+        let row = row.unwrap_or_else(|| Row::of(root, path));
         if self.guests.loader.is_none() {
             match self.loader.beside() {
                 Ok(loader) => self.guests.loader = Some(loader),
@@ -147,31 +216,20 @@ impl Library {
                 }
             }
         }
-        let (wears, changes) = self.worn_by(who, cx);
+        let (wears, changes) = self.worn_by(who, read.as_ref(), cx);
         let trials = &self.view.read(cx).trials;
         let asked = Asked {
             path: row.place.path.clone(),
             who: who.clone(),
             name: row.name.clone(),
             changes: Arc::new(changes.clone()),
-            kept: trials.variants.get(&who.of).cloned(),
+            kept: (read.map(Arc::new)).or_else(|| trials.variants.get(&who.of).cloned()),
         };
         self.guests.asked = Some(asked);
         let guest = Guest::new(who, row.name, wears, changes);
         self.view
             .update(cx, |view, cx| view.expect_guest(guest, cx));
         self.ask_guest(cx);
-    }
-
-    /// The model of a file, as the window writes it.
-    fn row_of(&self, file: &SharedString) -> Option<Row> {
-        let is_it = |row: &&Row| self.file_of(&row.place.path).as_ref() == Some(file);
-        let last = self.guests.last.iter().find(is_it);
-        let listed = || {
-            let mut all = (0..self.rows.len()).filter_map(|index| self.rows.get(index));
-            all.find(is_it)
-        };
-        last.or_else(listed).cloned()
     }
 
     /// Asks for the guest, with its own settings when it is a script.
@@ -198,14 +256,28 @@ impl Library {
         let Some(asked) = &self.guests.asked else {
             return;
         };
+        let then = |library: &mut Self, read: Result<Variant, _>, cx: &mut Context<Self>| {
+            // One that went, or that is not understood any more, stays as it was.
+            library.guest_kept_again(read.ok(), cx);
+        };
+        if !self.read_variant(&asked.who.of, then, cx) {
+            self.guest_kept_again(None, cx);
+        }
+    }
+
+    fn guest_kept_again(&mut self, read: Option<Variant>, cx: &mut Context<Self>) {
+        let Some(asked) = &self.guests.asked else {
+            return;
+        };
         let who = asked.who.clone();
-        let now = self.view.read(cx).trials.variants.get(&who.of).cloned();
+        let known = || self.view.read(cx).trials.variants.get(&who.of).cloned();
+        let now = read.clone().map(Arc::new).or_else(known);
         let is_other = |now: &Arc<Variant>| {
             let before = asked.kept.as_ref();
             before.is_none_or(|before| before.changes != now.changes)
         };
         if let Some(now) = now.filter(is_other) {
-            let (_, changes) = self.worn_by(&who, cx);
+            let (_, changes) = self.worn_by(&who, read.as_ref(), cx);
             if let Some(asked) = &mut self.guests.asked {
                 asked.changes = Arc::new(changes);
                 asked.kept = Some(now);
@@ -290,7 +362,7 @@ impl Library {
                 of,
                 is_as_kept: is_worn,
             };
-            let (name, changes) = self.worn_by(&who, cx);
+            let (name, changes) = self.worn_by(&who, None, cx);
             let picture = self.varying.picture(&who.of, &changes);
             Some(Offer {
                 who,
@@ -301,32 +373,52 @@ impl Library {
         });
         let mut offers: Vec<Offer> = own.collect();
         let listed = (0..self.rows.len()).filter_map(|index| self.rows.get(index));
-        let mut given = vec![file];
+        let mut given: Vec<Of> = Vec::new();
         for row in self.guests.last.iter().chain(listed) {
             if offers.len() >= MOST {
                 break;
             }
-            let Some(file) = self.file_of(&row.place.path) else {
+            let Some(of) = self.of_row(row, cx) else {
                 continue;
             };
-            if row.is_lost || given.contains(&file) {
+            if row.is_lost || of.file == file || given.contains(&of) {
                 continue;
             }
-            let of = trials.variants.worn(&file);
-            let variant = trials.variants.get(&of);
-            let variant = variant.map(|variant| shown(&variant.name).into());
-            let pictures = self.pictures.as_ref();
-            offers.push(Offer {
-                who: Who {
-                    of,
-                    is_as_kept: false,
-                },
-                name: row.name.clone(),
-                line: variant.or_else(|| row.folder.clone()),
-                picture: pictures.and_then(|it| it.there(&row.place.path)),
-            });
-            given.push(file);
+            offers.push(self.offer_of(row, &of, cx));
+            given.push(of);
         }
         offers
+    }
+
+    /// A model of the list, under its name, or one of its variants, under both.
+    fn offer_of(&self, row: &Row, of: &Of, cx: &App) -> Offer {
+        let path = &row.place.path;
+        let trials = &self.view.read(cx).trials;
+        let (name, line, picture) = match &row.place.variant {
+            Some(file) => {
+                let model = self.rows.find(path).map(|model| model.name.clone());
+                let picture = match self.varying.shots.look(&(path.clone(), file.clone())) {
+                    Shown::Picture(picture, _) => Some(picture),
+                    _ => None,
+                };
+                (model, Some(row.name.clone()), picture)
+            }
+            None => {
+                let variant = trials.variants.get(of);
+                let variant = variant.map(|variant| shown(&variant.name).into());
+                let line = variant.or_else(|| row.folder.clone());
+                let picture = self.pictures.as_ref().and_then(|it| it.there(path));
+                (Some(row.name.clone()), line, picture)
+            }
+        };
+        Offer {
+            who: Who {
+                of: of.clone(),
+                is_as_kept: false,
+            },
+            name: name.unwrap_or_else(|| row.name.clone()),
+            line,
+            picture,
+        }
     }
 }

@@ -62,7 +62,7 @@ impl Bench {
         self.settle();
     }
 
-    fn right_click(&mut self, id: &str) {
+    pub(super) fn right_click(&mut self, id: &str) {
         let at = self.bounds(id).center();
         let (button, none) = (MouseButton::Right, Modifiers::none());
         self.cx.simulate_mouse_down(at, button, none);
