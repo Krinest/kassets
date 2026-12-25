@@ -642,6 +642,17 @@ def sizing_light(binary, folder, home, environment, mouse):
 
 
 @scene
+def sizes_at_once_dark(binary, folder, home, environment, mouse):
+    sizes_at_once(binary, folder, home, environment, mouse)
+
+
+@scene
+def sizes_at_once_light(binary, folder, home, environment, mouse):
+    with light(home):
+        sizes_at_once(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
 def eyes_dark(binary, folder, home, environment, mouse):
     eyes(binary, folder, home, environment, mouse)
 
@@ -3947,6 +3958,82 @@ def checks(binary, folder, home, environment, mouse, theme=""):
     away()
 
 
+def sizes_at_once(binary, folder, home, environment, mouse, theme=""):
+    """Corrects a folder from the row of the bar, is refused a length for it, gives two models one, and
+    lists what is corrected."""
+    opened = pathlib.Path(home, "made-at-once")
+    (opened / "kit/seats").mkdir(parents=True)
+    box(opened / "kit/box.gltf", 0.008, 0.006, 0.007)
+    box(opened / "kit/seats/chair.gltf", 0.0045, 0.009, 0.005)
+    box(opened / "kit/seats/stool.gltf", 0.0045, 0.0075, 0.004)
+    box(opened / "table.gltf", 1.6, 0.74, 0.8)
+    said = opened / "kassets.toml"
+    first = '[scale]\n"kit/" = 100\n'
+    away = WIDTH - 1, HEIGHT - 1
+
+    def types(*words):
+        """In the row, whose field has the keyboard with what it holds selected."""
+        subprocess.check_call(["wtype", "-s", "500", *words, "-s", "500"], env=environment)
+
+    mouse.move(*away)
+    with Kassets(binary, folder, environment, opened) as window:
+        # A notice over the picture says that the unit may be wrong.
+        window.model(f"scale-library{theme}")
+        window.is_idle()
+        window.key("s", "shift")
+        time.sleep(2)
+        window.glance(f"scale-folder{theme}")
+        if said.exists():
+            fail("a size is written before Enter")
+        types("-k", "Return")
+        until("the line of the folder", 20, said.exists)
+        if said.read_text() != first:
+            fail(f"the project does not say it: {said.read_text()}")
+        # The message goes.
+        time.sleep(8)
+        window.shot(f"scale-folder-corrected{theme}")
+        window.is_idle()
+
+        window.key("s", "shift")
+        types("-M", "ctrl", "-k", "a", "-m", "ctrl", "-s", "200", "90 cm", "-k", "Return")
+        time.sleep(1)
+        window.glance(f"scale-refused{theme}")
+        window.key("Escape")
+        if said.read_text() != first:
+            fail("a folder has a length")
+
+        # The two of the last category.
+        window.key("End")
+        window.key("Up", "shift")
+        window.model(f"scale-two{theme}")
+        window.key("s", "shift")
+        # The folder comes first, for it is what corrects them.
+        types("-k", "Up", "-s", "200", "-k", "Up", "-s", "200", "-M", "ctrl", "-k", "a", "-m", "ctrl")
+        types("90 cm")
+        time.sleep(1)
+        window.glance(f"scale-several{theme}")
+        types("-k", "Return")
+        until("a line for each", 20, lambda: said.read_text().count("kit/seats/") == 1)
+        time.sleep(8)
+
+        # In the column, under `All`.
+        click(mouse, 60, TABS + HEAD + 28 + 14)
+        mouse.move(*away)
+        window.shot(f"scale-list{theme}")
+        window.is_idle()
+
+        # Little room: the row takes several lines.
+        screen(environment, 900, 700, 1)
+        window.shot(f"scale-narrow-list{theme}")
+        window.key("s", "shift")
+        time.sleep(2)
+        window.glance(f"scale-narrow{theme}")
+        window.key("Escape")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"scale-again{theme}")
+        window.is_idle()
+
+
 def limits(binary, folder, home, environment, mouse, theme=""):
     """The limits of a project: none, one that is typed, then saved with a chair over it, those of a
     category, and a file that is not understood."""
@@ -4569,6 +4656,8 @@ GROUPS = {
         pixels_dark,
         sizing_dark,
         sizing_light,
+        sizes_at_once_dark,
+        sizes_at_once_light,
         files_dark,
         eyes_dark,
         thousands,

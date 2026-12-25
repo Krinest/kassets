@@ -29,6 +29,7 @@ text "in /ho""me/bob/file";              expect refused  'a path of a home' "$tm
 text "write to bob""@corp.fr";           expect refused  'an e-mail address' "$tmp/text"
 stage notes.md 'nothing\n';              expect accepted 'a clean staged file' --staged
 stage notes.md 'about zebra10\n';        expect refused  'a private word in a staged file' --staged
+stage notes.md '++ zebra10\n';           expect refused  'a private word in a line that looks like a header' --staged
 stage zebra10/notes.md 'nothing\n';      expect refused  'a private word in a file name' --staged
 stage model.fbx '; FBX as text\n';       expect refused  'a model written as text, not listed' --staged
 stage data.dat 'a\0b';                   expect refused  'a binary file, not listed' --staged
@@ -82,6 +83,15 @@ git switch -q -c elsewhere main
 printf 'about zebra10\n' >notes.md; commit bad
 git update-ref refs/remotes/backup/elsewhere HEAD
                                          push refused  'a private word that only another remote has' elsewhere
+git update-ref refs/remotes/origin/elsewhere HEAD
+                                         push refused  'a private word that the remote has no more' elsewhere
+git switch -q main
+git tag -a v1 -m 'nothing';              push accepted 'a clean tag' v1
+git tag -a v2 -m 'zebra10';              push refused  'a private word in the message of a tag' v2
+git -c user.email="bob""@corp.fr" tag -a v3 -m 'nothing'
+                                         push refused  'a tag of a real address' v3
+git tag v4 "$(git hash-object -w "$tmp/words")"
+                                         push refused  'a tag on a file' v4
 git config --unset kassets.privateWords
 text 'a clean text';                     expect refused  'no word list outside CI' "$tmp/text"
 exit $failed

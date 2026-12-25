@@ -1,8 +1,8 @@
-//! The column at the left of the list: every model, the favourites, the variants, the checks, the
-//! categories with their counts, then the files that are no models and those that have no shape. One
-//! of them is chosen, and the list is about it. The categories are changed here: they take the models
-//! that are dropped on them, go one into another, and are renamed in place. What they are is said by
-//! [`Shelf`](super::shelf::Shelf), and every change goes through `filing`.
+//! The column at the left of the list: every model, the favourites, those whose size is corrected, the
+//! variants, the checks, the categories with their counts, then the files that are no models and those
+//! that have no shape. One of them is chosen, and the list is about it. The categories are changed here:
+//! they take the models that are dropped on them, go one into another, and are renamed in place. What they
+//! are is said by [`Shelf`](super::shelf::Shelf), and every change goes through `filing`.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -24,6 +24,7 @@ use gpui_kit::{
 use kassets_core::Folder;
 
 use super::filing::What;
+use super::scaling::{Of, size_entry};
 use super::{Library, Page, text};
 use crate::output::shown;
 use crate::window::rows::{Part, Rows};
@@ -42,6 +43,7 @@ const FILES: &str = "Files";
 const ANIMATIONS: &str = "Animations";
 const VARIANTS: &str = "Variants";
 const CHECKS: &str = "Checks";
+const CORRECTED: &str = "Corrected";
 
 /// What can be chosen in the column. Those that are no categories have their own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -49,6 +51,8 @@ pub enum Entry {
     #[default]
     All,
     Favourites,
+    /// Those whose size the project corrects, by what corrects them.
+    Corrected,
     /// Those of every model, together by model.
     Variants,
     /// What is wrong with the models of the project: its list is not one of models.
@@ -147,6 +151,7 @@ impl Library {
             Entry::Category(id) => self.filing.shelf.get(id).map(|kind| kind.name.as_str()),
             Entry::All
             | Entry::Favourites
+            | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
             | Entry::Files
@@ -169,6 +174,7 @@ impl Library {
     pub(super) fn chosen_name(&self) -> Option<&str> {
         match self.column.chosen {
             Entry::Favourites => Some(FAVOURITES),
+            Entry::Corrected => Some(CORRECTED),
             Entry::Variants => Some(VARIANTS),
             Entry::Checks => Some(CHECKS),
             Entry::Files => Some(FILES),
@@ -212,6 +218,7 @@ impl Library {
         match self.column.chosen {
             Entry::All | Entry::Checks => Part::Models,
             Entry::Favourites => Part::Favourites,
+            Entry::Corrected => Part::Corrected,
             Entry::Variants => Part::Variants,
             Entry::Files => Part::Files,
             Entry::Animations => Part::Shapeless,
@@ -264,7 +271,11 @@ impl Library {
                 let is_free = self.column.awaited.is_none() && !self.is_used;
                 is_free && self.back.is_brought && is_on_a_file
             }
-            Entry::Category(_) | Entry::Variants | Entry::Checks | Entry::Animations => false,
+            Entry::Category(_)
+            | Entry::Corrected
+            | Entry::Variants
+            | Entry::Checks
+            | Entry::Animations => false,
         };
         if is_empty {
             let first = self.back.first.take();
@@ -478,6 +489,7 @@ impl Library {
                 None => return,
             },
             Entry::Favourites
+            | Entry::Corrected
             | Entry::Variants
             | Entry::Checks
             | Entry::Files
@@ -492,7 +504,7 @@ impl Library {
         let name = self.filing.shelf.get(id).map(|kind| kind.name.clone())?;
         let is_changed = self.filing.is_changed(&name);
         let (naming, resetting) = (cx.weak_entity(), cx.weak_entity());
-        let library = cx.weak_entity();
+        let [library, sizing] = [(); 2].map(|()| cx.weak_entity());
         Some(cx.new(|cx| {
             let menu = Menu::new("column-more", "Category", cx).context();
             let menu = menu.entry(
@@ -509,6 +521,7 @@ impl Library {
                 },
             );
             let menu = limits_entry(menu, "Limits…", Some(name.clone()), library);
+            let menu = size_entry(menu, "column-size", Of::Category(id), sizing);
             if !is_changed {
                 return menu;
             }
@@ -541,6 +554,10 @@ impl Library {
         if counts.favourites > 0 || self.column.chosen == Entry::Favourites {
             let favourites = line(Entry::Favourites, FAVOURITES, counts.favourites);
             lines.push(("favourites".to_owned(), favourites));
+        }
+        if counts.corrected > 0 || self.column.chosen == Entry::Corrected {
+            let corrected = line(Entry::Corrected, CORRECTED, counts.corrected);
+            lines.push(("corrected".to_owned(), corrected));
         }
         if counts.variants > 0 || self.column.chosen == Entry::Variants {
             let variants = line(Entry::Variants, VARIANTS, counts.variants);
@@ -697,6 +714,7 @@ impl Library {
         let (id, glyph) = match entry {
             Entry::All => ("column-all".to_owned(), Some("layout-grid")),
             Entry::Favourites => ("column-favourites".to_owned(), Some("star")),
+            Entry::Corrected => ("column-corrected".to_owned(), Some("ruler")),
             Entry::Variants => ("column-variants".to_owned(), Some("bookmark")),
             Entry::Checks => ("column-checks".to_owned(), Some("list-checks")),
             Entry::Category(id) => (format!("column-{id}"), None),
@@ -726,7 +744,11 @@ impl Library {
                 let around = div().on_mouse_down(MouseButton::Right, open);
                 return around.child(row).into_any_element();
             }
-            Entry::Variants | Entry::Checks | Entry::Files | Entry::Animations => {
+            Entry::Corrected
+            | Entry::Variants
+            | Entry::Checks
+            | Entry::Files
+            | Entry::Animations => {
                 return row.into_any_element();
             }
             Entry::Favourites => {
