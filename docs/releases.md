@@ -74,5 +74,29 @@ ones are deleted with their tags.
 A stable version is never deleted: only betas are.
 
 The job that builds runs the code of the repository with a token that can only read. The job that
-publishes can write releases and runs nothing of the repository. The binary goes from one to the
-other through the cache of the runs.
+publishes can write releases and attestations, and runs nothing of the repository. The binary goes
+from one to the other through the cache of the runs.
+
+## Where an archive was built
+
+Every version, stable included, carries an [attestation of GitHub][attest] on its `.tar.gz`,
+written before the release is created. With `gh`, logged in to any account:
+
+```
+gh attestation verify kassets-<version>-x86_64-linux.tar.gz --repo Krinest/kassets
+```
+
+It says that these very bytes were signed by a run of a workflow of this repository. Add
+`--signer-workflow Krinest/kassets/.github/workflows/beta.yml` for a beta, or
+`.../release.yml` for a stable version, and `--source-ref refs/heads/main` (`refs/heads/next/X.Y`
+for a next version) to say which workflow and which branch.
+
+It does not say that the program is safe, that the code was reviewed, or that the version is still
+offered: the archive of a beta deleted since is still accepted. The commit it names is the one the
+run was started on. For a stable version that is the head of `main` then, not the commit of the beta
+that was built: `ka --version` gives that one. `ka update` and `tools/install.sh` do not check the
+attestation.
+
+A run whose attestation failed published nothing: run its failed jobs again.
+
+[attest]: https://docs.github.com/en/actions/concepts/security/artifact-attestations

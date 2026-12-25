@@ -37,6 +37,7 @@ use crate::output::{message_line, shown};
 use crate::window::item::since;
 use crate::window::pictures::{Pictures, Shown};
 use crate::window::trials::{Change, Texture, Wearing, first};
+use crate::window::variants::as_was;
 
 /// How long the pointer, or the keys, stay on a texture before it is read: those that are only gone
 /// over cost nothing.
@@ -1013,7 +1014,11 @@ impl ModelView {
             Tile::AsOpened => {
                 let wearing = self.texturing.wearing.as_ref();
                 let own = wearing.and_then(|it| it.opened.clone());
-                let name = if is_layer { "No texture" } else { "As opened" };
+                let file = self.shown.as_ref().map(|shown| shown.file.clone());
+                let name = match is_layer {
+                    true => "No texture",
+                    false => as_was(&file.unwrap_or_default()),
+                };
                 (SharedString::from(name), self.file_of(own.as_ref()), None)
             }
             Tile::Elsewhere(at) => {
