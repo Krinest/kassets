@@ -9,7 +9,7 @@ use clap::{Args, ValueEnum};
 use kassets_core::changes::{Looks, MOST_LAYERS, Places, TextureFile};
 use kassets_core::facts::Facts;
 use kassets_core::glam::Vec3;
-use kassets_core::model::TextureSource;
+use kassets_core::model::{Bounds, TextureSource};
 use kassets_core::views::{Views, taken};
 use kassets_core::{Finding, FindingKind, Folder, Limits};
 use kassets_render::{
@@ -22,6 +22,7 @@ use crate::asked::{Asked, Making, Opened};
 use crate::inspect::counted;
 use crate::named::{ENDING, Named};
 use crate::output::{self, Code, Failure, shown};
+use crate::references::Referred;
 use crate::variants;
 use crate::views::{self, Eyes};
 
@@ -46,20 +47,20 @@ pub struct Options {
     /// The size in pixels, as 1920x1080 [default: 1024x1024]
     #[arg(long, value_name = "WxH", value_parser = size)]
     size: Option<(u32, u32)>,
-    /// The side the model is seen from: three-quarters, front, back, left, right or top. Or eye-level,
-    /// or a view of the project, by its name or by its file [default: three-quarters]
+    #[command(flatten)]
+    look: Look,
+    /// From the camera of a reference of the model, by its name or by its file
     #[arg(
         long,
         value_name = "NAME OR FILE",
-        conflicts_with = "camera",
+        conflicts_with_all = ["view", "camera"],
         allow_hyphen_values = true
     )]
-    view: Option<String>,
-    #[command(flatten)]
-    eyes: Eyes,
-    /// The exact camera: the `camera` that `--json` gives, or a file that holds it
-    #[arg(long, value_name = "JSON OR FILE")]
-    camera: Option<String>,
+    reference: Option<String>,
+    /// With the picture of the reference, beside the model or over it, as the reference has it.
+    /// Beside, the picture that is written is wider than its size
+    #[arg(long, requires = "reference")]
+    with_reference: bool,
     #[command(flatten)]
     making: Making,
     /// With a variant of the model, by its name or by its file
@@ -83,6 +84,26 @@ pub struct Options {
     /// What draws [default: a graphics card, or else the processor]
     #[arg(long)]
     driver: Option<DriverName>,
+}
+
+// Where the camera is, the same for a reference that is added. Not for the help, where it would be the
+// one of the command.
+#[derive(Args)]
+pub struct Look {
+    /// The side the model is seen from: three-quarters, front, back, left, right or top. Or eye-level,
+    /// or a view of the project, by its name or by its file [default: three-quarters]
+    #[arg(
+        long,
+        value_name = "NAME OR FILE",
+        conflicts_with = "camera",
+        allow_hyphen_values = true
+    )]
+    view: Option<String>,
+    #[command(flatten)]
+    eyes: Eyes,
+    /// The exact camera: the `camera` that `--json` gives, or a file that holds it
+    #[arg(long, value_name = "JSON OR FILE")]
+    camera: Option<String>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -125,7 +146,7 @@ fn light(text: &str) -> Result<Light, String> {
 
 /// A camera as `--json` writes it and as `--camera` takes it.
 #[derive(Serialize, Deserialize)]
-struct CameraValues {
+pub struct CameraValues {
     target: [f32; 3],
     yaw: f32,
     pitch: f32,
@@ -166,6 +187,8 @@ struct Report {
     camera: CameraValues,
     /// The one of the project that was asked for.
     view: Option<Named>,
+    /// The one whose camera was asked for.
+    reference: Option<Named>,
     /// The one that was drawn.
     variant: Option<Named>,
     adapter: Adapter,
@@ -192,7 +215,7 @@ enum Destination {
 
 pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     // All that is wrong in the command is said before any work.
-    let sight = sight(options)?;
+    let sight = options.look.sight()?;
     let destination = destination(options, json)?;
 
     let model = &options.model;
@@ -208,21 +231,25 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let Opened {
         folder, reading, ..
     } = &opened;
-    let (viewpoint, view) = sight.viewpoint(folder)?;
+    let reference = options.reference.as_deref();
+    let reference = reference.map(|given| Referred::of(&opened, model, given));
+    let reference = reference.transpose()?;
+    let (viewpoint, view) = match &reference {
+        Some(reference) => (reference.viewpoint(), None),
+        None => sight.viewpoint(folder)?,
+    };
     let findings = Facts::of(model, reading, folder)?.findings;
     if let Destination::File(path) = &destination {
         never_a_source(path, &opened)?;
+        if let Some(reference) = &reference {
+            reference.never_its_picture(path)?;
+        }
     }
+    // Before all that is long.
+    let photo = reference.as_ref().filter(|_| options.with_reference);
+    let photo = photo.map(|it| it.photo(&limits)).transpose()?;
     let prepared = Prepared::new(folder, &reading.model, &limits);
-    let Some(bounds) = prepared.bounds else {
-        let what = "the model shows nothing: there is no picture to make";
-        return Err(Failure::of_kind(
-            Code::ModelErrors,
-            "nothing_shown",
-            Some(model),
-            what,
-        ));
-    };
+    let bounds = bounds(&prepared, model)?;
 
     let (width, height) = options.size.unwrap_or((SIDE, SIDE));
     let camera = viewpoint.camera(&bounds, width as f32 / height as f32);
@@ -264,7 +291,10 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
                 .map(|what| Finding::new(FindingKind::NotRead, "layers", what)),
         );
     }
-    let picture = renderer.picture(&scene, &request).map_err(not_drawn)?;
+    let mut picture = renderer.picture(&scene, &request).map_err(not_drawn)?;
+    if let Some((photo, placed)) = &photo {
+        picture = picture.with_reference(photo, placed);
+    }
     let png = picture.png().map_err(not_drawn)?;
 
     let file = model.to_string_lossy();
@@ -280,10 +310,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     write(&path, &png, options.force)?;
     let report = Report {
         file: path.to_string_lossy().into_owned(),
-        width,
-        height,
+        width: picture.width,
+        height: picture.height,
         camera: camera.into(),
         view,
+        reference: reference.map(|it| it.named()),
         variant: opened.variant.map(|variant| Named {
             file: format!("{}{ENDING}", variant.file),
             name: variant.name,
@@ -299,8 +330,17 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     Ok(if json {
         output::print_document(&report, Code::Done)
     } else {
+        let (width, height) = (report.width, report.height);
         let line = format!("{}: {width} x {height}\n", shown(&report.file));
         output::print(&line, Code::Done)
+    })
+}
+
+/// The size of what a model shows, which every camera but an exact one depends on.
+pub fn bounds(prepared: &Prepared, model: &Path) -> Result<Bounds, Failure> {
+    prepared.bounds.ok_or_else(|| {
+        let what = "the model shows nothing: there is no picture to make";
+        Failure::of_kind(Code::ModelErrors, "nothing_shown", Some(model), what)
     })
 }
 
@@ -355,40 +395,42 @@ pub(crate) fn part_gone(gone: variants::Gone) -> Finding {
 }
 
 /// Where the command says to look from.
-enum Sight<'a> {
+pub enum Sight<'a> {
     Here(Viewpoint),
     /// A view of the project.
     Kept(&'a str),
 }
 
-fn sight(options: &Options) -> Result<Sight<'_>, Failure> {
-    let given = options.view.as_deref();
-    // Those that are always there win over a view of the project.
-    let name = given.map_or(Some("three-quarters"), taken);
-    let is_at_eye_level = name == Some("eye-level");
-    if options.eyes.is_given() && !is_at_eye_level {
-        let what = "--eye-height, --distance, --fov and --direction go with --view eye-level: a view \
-                    of the project has its own";
-        return Err(Failure::usage(what));
-    }
-    let viewpoint = if let Some(given) = &options.camera {
-        Viewpoint::Exact(camera(given)?)
-    } else if is_at_eye_level {
-        let (eyes, direction) = options.eyes.values();
-        Viewpoint::EyeLevel(eyes, direction)
-    } else {
-        match (name.and_then(views::side), given) {
-            (None, Some(given)) => return Ok(Sight::Kept(given)),
-            (side, _) => Viewpoint::Side(side.unwrap_or(View::ThreeQuarters)),
+impl Look {
+    pub fn sight(&self) -> Result<Sight<'_>, Failure> {
+        let given = self.view.as_deref();
+        // Those that are always there win over a view of the project.
+        let name = given.map_or(Some("three-quarters"), taken);
+        let is_at_eye_level = name == Some("eye-level");
+        if self.eyes.is_given() && !is_at_eye_level {
+            let what = "--eye-height, --distance, --fov and --direction go with --view eye-level: a view \
+                    or a reference of the project has its own";
+            return Err(Failure::usage(what));
         }
-    };
-    viewpoint.check().map_err(Failure::usage)?;
-    Ok(Sight::Here(viewpoint))
+        let viewpoint = if let Some(given) = &self.camera {
+            Viewpoint::Exact(camera(given)?)
+        } else if is_at_eye_level {
+            let (eyes, direction) = self.eyes.values();
+            Viewpoint::EyeLevel(eyes, direction)
+        } else {
+            match (name.and_then(views::side), given) {
+                (None, Some(given)) => return Ok(Sight::Kept(given)),
+                (side, _) => Viewpoint::Side(side.unwrap_or(View::ThreeQuarters)),
+            }
+        };
+        viewpoint.check().map_err(Failure::usage)?;
+        Ok(Sight::Here(viewpoint))
+    }
 }
 
 impl Sight<'_> {
     /// With what the project of the opened folder keeps, and which view it was.
-    fn viewpoint(self, folder: &Folder) -> Result<(Viewpoint, Option<Named>), Failure> {
+    pub fn viewpoint(self, folder: &Folder) -> Result<(Viewpoint, Option<Named>), Failure> {
         let given = match self {
             Self::Here(viewpoint) => return Ok((viewpoint, None)),
             Self::Kept(given) => given,

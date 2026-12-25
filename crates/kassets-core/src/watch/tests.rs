@@ -342,6 +342,29 @@ fn a_view_written_by_another_is_told() {
 }
 
 #[test]
+fn a_reference_written_by_another_is_told() {
+    let references = || Changes {
+        references: true,
+        ..Changes::default()
+    };
+    let mut it = watching(&["kassets/references/photo.toml", "wool.png"]);
+    save(&it.path("kassets/references/photo.toml"), "second");
+    assert_eq!(it.settle(), references());
+    // Its picture is no texture.
+    write(&it.path("kassets/references/photo.png"), "picture");
+    assert_eq!(it.settle(), references());
+    save(&it.path("kassets/references/photo.png"), "another");
+    assert_eq!(it.settle(), references());
+    fs::remove_dir_all(it.path("kassets/references")).unwrap();
+    assert_eq!(it.settle(), references());
+
+    // From a folder of the project too.
+    let (mut it, root) = below(&["kassets.toml", "seats/chair.fbx"], "seats");
+    write(&root.join("kassets/references/photo.toml"), "first");
+    assert_eq!(it.settle(), references());
+}
+
+#[test]
 fn the_first_variant_of_a_project_is_told() {
     // At the root, which has nothing of Kassets yet.
     let mut it = watching(&["chair.glb"]);
@@ -372,13 +395,14 @@ fn those_of_a_root_above_are_told_alone() {
         "kassets.toml",
         "kassets/variants/blue.toml",
         "kassets/views/front.toml",
+        "kassets/references/photo.toml",
         "kassets/textures/wool/wool.png",
         "lamps/lamp.fbx",
         "seats/chair.fbx",
     ];
     let (mut it, root) = below(&files, "seats");
-    // The opened folder, the root, and four folders of Kassets.
-    assert_eq!((it.tree.watched.len(), it.tree.kept.len()), (1, 4));
+    // The opened folder, the root, and five folders of Kassets.
+    assert_eq!((it.tree.watched.len(), it.tree.kept.len()), (1, 5));
     save(&root.join("kassets/variants/blue.toml"), "second");
     assert_eq!(it.settle(), variants());
     save(&root.join("kassets/views/front.toml"), "second");

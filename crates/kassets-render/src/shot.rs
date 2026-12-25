@@ -1,7 +1,7 @@
 //! What a person asks for, before it is a [`Request`](crate::Request): where to look from, and
 //! the numbers that are accepted. The command line and the window say it the same way.
 
-use kassets_core::eyes::{self, EyeLevel};
+use kassets_core::eyes::{self, EyeLevel, Sight};
 use kassets_core::model::Bounds;
 
 use crate::{Camera, Light, View};
@@ -43,17 +43,7 @@ impl Viewpoint {
                 eyes::field_of_view(eyes.field_of_view)?;
                 eyes::yaw(yaw)
             }
-            Self::Exact(camera) => {
-                for value in camera.target.to_array() {
-                    eyes::near(value, "the target is a place in metres")?;
-                }
-                eyes::yaw(camera.yaw)?;
-                if !(-90.0..=90.0).contains(&camera.pitch) {
-                    return Err("the pitch goes from -90 to 90 degrees");
-                }
-                eyes::distance(camera.distance)?;
-                eyes::field_of_view(camera.field_of_view)
-            }
+            Self::Exact(camera) => Sight::from(camera).check(),
         }
     }
 }

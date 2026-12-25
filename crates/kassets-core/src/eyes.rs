@@ -39,6 +39,37 @@ impl Default for EyeLevel {
     }
 }
 
+/// Where a picture is seen from, to the last bit: around the point that is looked at. The eyes are told
+/// by their angles and not by their place, which does not say what is up right above that point.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sight {
+    /// The point looked at, in metres.
+    pub target: [f32; 3],
+    /// Around the vertical axis, in degrees: 0 in front of the model, 90 on the side of its +X.
+    pub yaw: f32,
+    /// Above the target when positive, from -90 to 90.
+    pub pitch: f32,
+    /// From the target to the eyes.
+    pub distance: f32,
+    /// From the bottom of the picture to its top.
+    pub field_of_view: f32,
+}
+
+impl Sight {
+    /// Why a number cannot be used.
+    pub fn check(&self) -> Result<(), &'static str> {
+        for value in self.target {
+            near(value, "the target is a place in metres")?;
+        }
+        yaw(self.yaw)?;
+        if !(-90.0..=90.0).contains(&self.pitch) {
+            return Err("the pitch goes from -90 to 90 degrees");
+        }
+        distance(self.distance)?;
+        field_of_view(self.field_of_view)
+    }
+}
+
 /// The height of the eyes above the ground. Why it cannot be used, as for the numbers below.
 pub fn height(value: f32) -> Result<(), &'static str> {
     near(value, "the height of the eyes is a length in metres")

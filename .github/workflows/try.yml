@@ -21,7 +21,7 @@ on:
       format:
         description: What the fuzzing reads
         type: choice
-        options: [all, changes, fbx, glb, gltf, script]
+        options: [all, changes, fbx, glb, gltf, references, script]
         default: all
       minutes:
         description: How long the fuzzing lasts for each format

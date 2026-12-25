@@ -6,6 +6,7 @@ mod inspect;
 mod named;
 mod new;
 mod output;
+mod references;
 mod render;
 mod script;
 mod search;
@@ -93,6 +94,9 @@ enum Command {
     /// List the variants of the models of the project, or rename, duplicate and delete one
     #[command(visible_alias = "variant")]
     Variants(variants::Options),
+    /// List the reference pictures of a model, each with where the model is looked at from, or change
+    /// them
+    References(references::Options),
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
     /// Write the model of a script in a GLB, and say which exports of a project are out of date
@@ -153,6 +157,7 @@ fn main() -> ExitCode {
         Some(Command::Size(options)) => size::run(&options, cli.json),
         Some(Command::Views(options)) => views::run(&options, cli.json),
         Some(Command::Variants(options)) => variants::run(&options, cli.json),
+        Some(Command::References(options)) => references::run(&options, cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),
         Some(Command::Export(options)) => export::run(&options, cli.json),
         Some(Command::Trust(options)) => trust::run(&options, cli.json),

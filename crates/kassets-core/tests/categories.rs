@@ -10,6 +10,7 @@ use kassets_core::Folder;
 use kassets_core::categories::{Categories, Change, Refusal, Rules};
 use kassets_core::folder::FolderError;
 use kassets_core::project::{self, Done, FILE, ProjectError};
+use kassets_core::references::REFERENCES;
 use kassets_core::variants::VARIANTS;
 use kassets_core::views::VIEWS;
 use tempfile::TempDir;
@@ -571,7 +572,7 @@ fn a_category_changed_from_below_is_written_at_the_root() {
 
     // The variants say it too, and so do the views and the repository: the file comes and goes, as
     // from the root.
-    for kept in [VARIANTS, VIEWS, ".git"] {
+    for kept in [VARIANTS, VIEWS, REFERENCES, ".git"] {
         let kept = opened.root().join(kept);
         fs::create_dir_all(&kept).unwrap();
         assert_eq!(opened.keep(&last), Done::Removed);

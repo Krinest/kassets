@@ -6,8 +6,8 @@
 //! beside and renamed is a change, and one made and removed meanwhile is nothing.
 //!
 //! The `kassets.toml` of the project counts too, and what it keeps under `kassets/`: variants, views,
-//! exports and textures. When its root is a folder above, only that file and `kassets/`, with its four
-//! folders, are watched there, and nothing else in it is told.
+//! references, exports and textures. When its root is a folder above, only that file and `kassets/`,
+//! with its five folders, are watched there, and nothing else in it is told.
 //!
 //! One thread does all of it, and nothing but names, sizes and dates is read.
 
@@ -32,6 +32,7 @@ use crate::folder::{Folder, is_hidden, listing_of};
 use crate::is_model;
 use crate::kept::FOLDER;
 use crate::project::{self, FILE};
+use crate::references::{self, REFERENCES};
 use crate::roles::PICTURES;
 use crate::scripts::is_script;
 use crate::variants::{TEXTURES, VARIANTS};
@@ -55,6 +56,8 @@ pub struct Changes {
     pub variants: bool,
     /// The same for its views.
     pub views: bool,
+    /// The same for its references, their pictures included.
+    pub references: bool,
     /// The same for the records of its exports.
     pub exports: bool,
     /// The pictures kept in the project for its variants came, changed or went away.
@@ -104,6 +107,7 @@ impl Changes {
         self.rules |= later.rules;
         self.variants |= later.variants;
         self.views |= later.views;
+        self.references |= later.references;
         self.exports |= later.exports;
         self.textures |= later.textures;
         self.began |= later.began;
@@ -272,6 +276,7 @@ struct Stamp {
 enum Kind {
     Variant,
     View,
+    Reference,
     Export,
     Texture,
 }
@@ -279,7 +284,10 @@ enum Kind {
 impl Kind {
     /// Whether it is a file of Kassets, which is told as one and not by its path.
     fn is_kept(self) -> bool {
-        matches!(self, Self::Variant | Self::View | Self::Export)
+        matches!(
+            self,
+            Self::Variant | Self::View | Self::Reference | Self::Export
+        )
     }
 }
 
@@ -505,7 +513,7 @@ impl Tree {
     /// Whether it is one of the folders that make a root, or the one that holds them.
     fn is_of_kassets(&self, path: &Path) -> bool {
         let is_one = |root: &Path| {
-            [FOLDER, VARIANTS, VIEWS, EXPORTS]
+            [FOLDER, VARIANTS, VIEWS, REFERENCES, EXPORTS]
                 .iter()
                 .any(|it| path == root.join(it))
         };
@@ -521,6 +529,8 @@ impl Tree {
                 Some(Kind::Variant)
             } else if is_file && parent == root.join(VIEWS) {
                 Some(Kind::View)
+            } else if !is_hidden(name) && parent == root.join(REFERENCES) {
+                Some(Kind::Reference)
             } else if is_file && parent == root.join(EXPORTS) {
                 Some(Kind::Export)
             } else {
@@ -543,7 +553,7 @@ impl Tree {
         };
         let root = root.clone();
         // The one that holds the others first: nothing is reached through a link.
-        for name in [FOLDER, VARIANTS, VIEWS, EXPORTS, TEXTURES] {
+        for name in [FOLDER, VARIANTS, VIEWS, REFERENCES, EXPORTS, TEXTURES] {
             let path = root.join(name);
             let is_watched =
                 self.descriptors.contains_key(&path) || self.kept.values().any(|it| *it == path);
@@ -821,6 +831,7 @@ impl Tree {
                 match self.kind(&path) {
                     Some(Kind::Variant) => changes.variants = true,
                     Some(Kind::View) => changes.views = true,
+                    Some(Kind::Reference) => changes.references = true,
                     Some(Kind::Export) => changes.exports = true,
                     Some(Kind::Texture) => changes.textures = true,
                     None => {}
@@ -852,6 +863,7 @@ impl Tree {
         for root in [&before, &self.root] {
             changes.variants |= root.join(VARIANTS).is_dir();
             changes.views |= root.join(VIEWS).is_dir();
+            changes.references |= root.join(REFERENCES).is_dir();
             changes.exports |= root.join(EXPORTS).is_dir();
             changes.textures |= root.join(TEXTURES).is_dir();
         }
@@ -888,13 +900,14 @@ fn mask() -> WatchMask {
         | WatchMask::DONT_FOLLOW
 }
 
-/// A model, a script, or a file a model may use.
+/// A model, a script, or a file a model may use: the picture of a reference is none.
 fn is_told(path: &Path) -> bool {
     let kind = |extension: &str| {
         let is = |wanted: &&str| extension.eq_ignore_ascii_case(wanted);
         is(&"bin") || PICTURES.iter().any(is)
     };
-    is_model(path) || is_script(path) || path.extension().and_then(|e| e.to_str()).is_some_and(kind)
+    let is_used = path.extension().and_then(|e| e.to_str()).is_some_and(kind);
+    is_model(path) || is_script(path) || (is_used && !references::is_kept(path))
 }
 
 /// Why a folder is not watched. None when the listing cannot read it either, or it is no longer

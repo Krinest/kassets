@@ -280,7 +280,7 @@ fn numbers(eyes: &EyeLevel, direction: f32) -> [(&'static str, f32); 4] {
 }
 
 /// With the digits it takes to read the same number again, and no more: `1.6`, `45`.
-fn written(value: f32) -> Value {
+pub(crate) fn written(value: f32) -> Value {
     let short = value.to_string().parse();
     short.unwrap_or_else(|_| f64::from(value).into())
 }
@@ -294,7 +294,7 @@ fn free_name(name: &str) -> Result<String, ViewError> {
     }
 }
 
-fn utf8(bytes: &[u8]) -> Result<&str, TextError> {
+pub(crate) fn utf8(bytes: &[u8]) -> Result<&str, TextError> {
     str::from_utf8(bytes).map_err(|_| TextError::NotUnderstood("it is not UTF-8".to_owned()))
 }
 
@@ -321,24 +321,29 @@ fn read(text: &str) -> Result<(String, EyeLevel, f32), TextError> {
         let name = item.as_str().and_then(name_of);
         name.ok_or("it is not a name on one line")
     })?;
-    let number = |key: &str| {
+    let of_key = |key: &str| {
         said(text, &document, key, |item| {
-            let whole = || Some(item.as_integer()? as f64);
-            let value = item.as_float().or_else(whole).ok_or("it is not a number")? as f32;
+            let value = number(item).ok_or("it is not a number")?;
             check_one(key, value).map(|()| value)
         })
     };
     let eyes = EyeLevel {
-        height: number(HEIGHT)?,
-        distance: number(DISTANCE)?,
-        field_of_view: number(FIELD_OF_VIEW)?,
+        height: of_key(HEIGHT)?,
+        distance: of_key(DISTANCE)?,
+        field_of_view: of_key(FIELD_OF_VIEW)?,
     };
-    Ok((name, eyes, number(DIRECTION)?))
+    Ok((name, eyes, of_key(DIRECTION)?))
+}
+
+/// With a point or without.
+pub(crate) fn number(item: &Item) -> Option<f32> {
+    let whole = || Some(item.as_integer()? as f64);
+    Some(item.as_float().or_else(whole)? as f32)
 }
 
 /// What `read` makes of the value of a key. All of them have to be there: what is not said would
 /// change with what Kassets takes by default.
-fn said<T>(
+pub(crate) fn said<T>(
     text: &str,
     document: &Document<&str>,
     key: &str,

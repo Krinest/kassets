@@ -1,6 +1,6 @@
 //! Where a picture is seen from. Lengths are in metres and angles in degrees.
 
-use kassets_core::eyes::THREE_QUARTERS;
+use kassets_core::eyes::{Sight, THREE_QUARTERS};
 use kassets_core::glam::{Mat4, Vec3, Vec4, camera::rh};
 use kassets_core::model::Bounds;
 
@@ -22,6 +22,31 @@ pub struct Camera {
     pub distance: f32,
     /// From the bottom of the picture to its top.
     pub field_of_view: f32,
+}
+
+/// As a project keeps it: the same picture comes back.
+impl From<Camera> for Sight {
+    fn from(camera: Camera) -> Self {
+        Self {
+            target: camera.target.to_array(),
+            yaw: camera.yaw,
+            pitch: camera.pitch,
+            distance: camera.distance,
+            field_of_view: camera.field_of_view,
+        }
+    }
+}
+
+impl From<Sight> for Camera {
+    fn from(sight: Sight) -> Self {
+        Self {
+            target: Vec3::from_array(sight.target),
+            yaw: sight.yaw,
+            pitch: sight.pitch,
+            distance: sight.distance,
+            field_of_view: sight.field_of_view,
+        }
+    }
 }
 
 /// A side of the model.

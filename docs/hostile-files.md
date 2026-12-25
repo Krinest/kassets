@@ -36,6 +36,8 @@ means a file that is broken, or made to do harm.
 | Files of the [variants](variants.md) that are listed | 100,000 entries of their folder, 64 KiB of each | The search for textures sees as many. The name and the model are in the first lines |
 | The [records of the exports](scripts.md#an-export-and-what-it-was-made-from) | 1 MiB each, 64 MiB in all, 100,000 entries of their folder | Some ten thousand sources in one. Past the others, nothing is exported in the project: which file is whose would not be known. No path of a record leads out of the project |
 | Files of the [views](views.md) | 100,000 entries of their folder, and less than 64 KiB for each | A view takes some hundred bytes |
+| Files of the [references](references.md) | 100,000 entries of their folder, and less than 64 KiB for each | A reference takes some hundred bytes |
+| The picture of a reference | 1 GiB for its file, the memory of a model for its pixels, 65,536 on a side | Those of a texture, known before it is decoded. A WebP that says a piece is larger than its file is refused before that memory is asked for |
 | A [variant](variants.md) that is opened | 8 MiB | The one of the changes |
 | Models read to find [one that moved](variants.md#a-model-that-is-not-there-any-more) | Those of the same size. 1 GiB in all for a variant that does not say it | A large project is not read whole for one model |
 | The names of [a part that is gone](changes.md#a-part-that-is-gone) | 1,000 steps of a path, 16 words of a name, 4 likely parts | They are found in sorted names, never by comparing each with each |
@@ -78,7 +80,8 @@ gh workflow run try --ref <branch> -f action=fuzz -f format=all -f minutes=5
 ```
 
 `-f format=script` runs made-up scripts, from those of the tests of `kassets-script`. `-f format=changes`
-reads made-up [changes](changes.md), writes them, and reads them back.
+reads made-up [changes](changes.md), writes them, and reads them back. `-f format=references` reads made-up PNG, JPEG and WebP, and the files of the
+[references](references.md).
 
 The Rust code, the C library and Luau are watched by AddressSanitizer. A file that fails is printed in
 the log in base64, when it is small. It becomes a test, under a name that says what is wrong, before
