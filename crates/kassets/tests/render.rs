@@ -581,7 +581,7 @@ fn a_render_says_which_filter_it_used() {
     assert_eq!(found["textures"], default);
     let finding = &found["drawing_findings"][0];
     assert_eq!(finding["kind"], "not_read");
-    assert!(finding["what"].as_str().unwrap().contains("line 2"));
+    assert!(finding["message"].as_str().unwrap().contains("line 2"));
     assert!(text(&output.stderr).contains("kassets.toml"));
     let (_, output) = plated(folder, &["--textures", "sharp"]);
     assert_eq!(text(&output.stderr), "");

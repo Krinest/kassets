@@ -3,7 +3,7 @@
 //! write in it: a change touches the lines of its own rules, and no other byte.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::ffi::OsString;
 use std::fmt;
@@ -480,8 +480,9 @@ impl Values for BTreeMap<String, f64> {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Render {
     textures: Option<Filter>,
-    /// What another version of Kassets may have written there: it is left as it is.
-    others: BTreeSet<String>,
+    /// What another version of Kassets may have written there: it is left as it is. With whether it is
+    /// a value, on lines that are known; a key with a dot, or a table below, has none.
+    others: BTreeMap<String, bool>,
 }
 
 const TEXTURES: &str = "textures";
@@ -496,20 +497,20 @@ impl Values for Render {
 
     fn places(&self) -> impl Iterator<Item = &str> {
         let textures = self.textures.map(|_| TEXTURES);
-        self.others.iter().map(String::as_str).chain(textures)
+        self.others.keys().map(String::as_str).chain(textures)
     }
 
     fn written(&self, place: &str) -> Option<String> {
         if place == TEXTURES {
             return self.textures.map(|filter| quoted(filter.name()));
         }
-        // Never written: it is only the same as before.
-        self.others.get(place).cloned()
+        // The same as before for its lines to be kept, and nothing to write where none is known.
+        self.others.get(place)?.then(|| place.to_owned())
     }
 
     fn take(&mut self, place: &str, value: Option<&Value>) -> Result<(), String> {
         if place != TEXTURES {
-            self.others.insert(place.to_owned());
+            self.others.insert(place.to_owned(), value.is_some());
             return Ok(());
         }
         let said = value.and_then(Value::as_str);
@@ -874,6 +875,8 @@ mod tests {
             "[render]\nlater = 1 # of another version\n\n[scale]\n\"a/\" = 2\n",
             "[render]\nwide.b = 1\nzoom = [\n  1,\n  2,\n]\n",
             "[render]\nlater = 1\n\n[render.below]\ntextures = 3\n",
+            // Nothing there is a line that Kassets knows: its header stays with it.
+            "[scale]\n\"a/\" = 2\n\n[render]\nwide.b = 1\n",
         ] {
             let changed = with(text, sharp);
             assert_eq!(said(&changed).unwrap().rules.textures, sharp, "{changed}");
