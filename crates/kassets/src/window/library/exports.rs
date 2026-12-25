@@ -35,14 +35,11 @@ use super::unsaved::name_of as name_of_script;
 use crate::output::{message_line, shown};
 use crate::window::exporting::{self, Exported, Known, Order, Row, State, Target, Wanted};
 use crate::window::said::sentence;
-use crate::window::variants::{NOT_KEPT, Of};
+use crate::window::variants::{NOT_KEPT, Of, as_was};
 use crate::window::view::Draft;
 
 /// The toast of what could not be exported.
 const REFUSED: &str = "not-exported";
-
-/// What is exported when no variant is worn.
-const AS_WRITTEN: &str = "As written";
 
 const NO_CHOOSER: &str =
     "No window to choose a folder opens on this desktop. The name may be a path from here.";
@@ -1025,7 +1022,8 @@ impl Library {
                         Detail::Fine => "Fine",
                         Detail::Light => "Light",
                     };
-                    let mut said = shown(variant.map_or(AS_WRITTEN, String::as_str));
+                    let mut said =
+                        shown(variant.map_or(as_was(&row.export.script), String::as_str));
                     said.push_str(&format!(" · {detail}"));
                     if let Some(when) = row.when {
                         said.push_str(&format!(" · {}", exporting::ago(when, now)));
@@ -1140,7 +1138,7 @@ impl Library {
         let what: SharedString = match trials.variants.get(&worn) {
             Some(variant) => shown(&variant.name).into(),
             None if is_unkept => NOT_KEPT.into(),
-            None => AS_WRITTEN.into(),
+            None => as_was(&worn.file).into(),
         };
         let is_nameless = is_unkept && worn.variant.is_none();
         let is_working = self.exporting.work.is_some();

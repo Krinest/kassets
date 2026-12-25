@@ -218,7 +218,11 @@ They are over the list of the parts, in the panel (`P`), each with the control t
 - **At a value that the script refuses**, the last good model stays, with what is wrong over it, and the control
   keeps the value, to go back from. A model that is opened with such a value is shown as written.
 - What a variant says of a setting and that the script does not take is said over the picture, and stays in its
-  file.
+  file: neither `Keep` nor `As written` takes away a setting that the script does not have any more.
+- **`Keep` writes only what differs from the script.** A setting that was given back has no line in the variant
+  any more, and the rest of the file is the same to the byte.
+- **The model without a variant is `As written`**, everywhere a file says `As opened`: in the list of the
+  variants, on the round arrow, on `Before` and among the textures.
 
 ### The script beside its model
 
@@ -675,7 +679,7 @@ case and its accents, makes the button say `Replace`: it writes over that one.
 
 **What is not kept has a dot**: on the tab, on the model in the list and in the grid, on the name over
 the picture and in the list of the variants. The model on which something is tried is called `Not
-kept` there, and `As opened` otherwise.
+kept` there, and `As opened` otherwise, or `As written` when a script makes it.
 
 **In the list of the parts**, a part that is not as the model was opened, or as its variant was
 kept, has the same dot: by what is seen, so one that the variant changes and that nobody touched since
@@ -724,8 +728,10 @@ variant, takes everything back.
 says that something is not kept, and the cross is there again under the pointer or the keyboard. The
 same dot is on the model in the list and in the grid.
 
-**Closing that tab asks**, whichever way it is closed, with a picture of the model as it is now. When a script is
-not saved either, the question is [about its text](#writing-it).
+**Closing that tab asks**, whichever way it is closed, with a picture of the model as it is now, in the
+shape that its settings give. It counts what is not kept as the foot of the panel does: `1 part, 2
+settings`. The parts of a model that is not the one shown are not counted: it is then `some parts`. When a
+script is not saved either, the question is [about its text](#writing-it).
 
 | | What it does |
 |---|---|
