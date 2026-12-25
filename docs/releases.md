@@ -48,6 +48,8 @@ Computed from the commits by `tools/version.sh`, never typed.
 - N counts the commits since the stable tag, or all those of the branch without one.
 - A `Release-As: X.Y.Z` footer in a commit since the stable tag sets the version by hand, on `main`.
   The most recent one wins. A version that is not above the last stable one is an error.
+  It is read on the commits of `main` itself, not on those a merge brings: before `next/X.Y` is merged
+  into `main`, a commit there says it.
 - On `next/X.Y` the version is `X.Y.0` and N counts all the commits of the branch, so that it never
   goes back when `main` is merged in.
 
