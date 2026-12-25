@@ -43,7 +43,8 @@ Git has nothing to join.
 
 The paths go from the root of the project, whatever folder of it is opened. It is the nearest folder,
 from the opened one up, that has a [`kassets.toml`](kassets-toml.md), a `kassets/variants/`, a
-[`kassets/views/`](views.md) or a [`kassets/exports/`](scripts.md#an-export-and-what-it-was-made-from). A folder that has a `.git` is the last one looked at: the project
+[`kassets/views/`](views.md), a [`kassets/looks/`](looks.md) or a
+[`kassets/exports/`](scripts.md#an-export-and-what-it-was-made-from). A folder that has a `.git` is the last one looked at: the project
 does not leave its repository.
 
 When none has, it is the root of the repository: the folder with the `.git`, which is a file in a worktree or a
@@ -62,11 +63,11 @@ Kassets. A project inside another one has its own variants, and the one around d
 
 ## What another writes
 
-A variant or a [view](views.md) that is written, renamed or removed by somebody else, by Git or by the
+A variant, a [view](views.md) or a [look](looks.md) that is written, renamed or removed by somebody else, by Git or by the
 command line is told to the window while the folder is open, once nothing changed for half a second.
 So are the pictures of `kassets/textures/`. A switch of branch is told once.
 
-When the root is above the opened folder, `kassets.toml`, `kassets/` and its three folders are watched
+When the root is above the opened folder, `kassets.toml`, `kassets/` and its five folders are watched
 there, and nothing else. Two things are then not told:
 
 - a picture painted again inside a folder of `kassets/textures/`: only the folders that come and go

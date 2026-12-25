@@ -152,9 +152,6 @@ impl Trial {
     /// where it comes from.
     pub fn dress(&mut self, places: &Places, targets: &[Target], look: &Appearance) {
         self.in_one_step(|trial| {
-            if look.layers().len() < usize::MAX {
-                return;
-            }
             for setting in look.to_set() {
                 trial.say(places, targets, &setting);
             }

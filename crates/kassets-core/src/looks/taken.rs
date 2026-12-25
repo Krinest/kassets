@@ -78,7 +78,6 @@ impl KeptLooks {
             made.insert(role, (file, picture.bytes.clone()));
         }
 
-        made.clear();
         let mut written = Vec::new();
         if !made.is_empty() {
             let new = kept::not_there(self.root(), &FOLDERS);
