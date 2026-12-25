@@ -42,7 +42,7 @@ pub const TEXTURE: u32 = 256;
 /// The version of the pictures: raised when a model is no longer drawn, or read, as it was, so that
 /// the pictures kept from before are made again. An image test fails when a kept picture changes and
 /// this does not.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The bytes that may be kept on the disk. The one of the demo chair takes 12 KB: this is some
 /// 20,000 pictures even at twice that.

@@ -53,7 +53,6 @@ use kassets_core::Folder;
 use kassets_core::exports::Filed;
 use kassets_core::folder::Models;
 use kassets_core::pixels::Filter;
-use kassets_core::scripts::is_script;
 use kassets_core::state::FolderState;
 use kassets_core::trials::Listed;
 use kassets_core::unsaved::Listed as Typed;
@@ -780,8 +779,7 @@ impl Library {
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
         }
-        let is_script = is_script(&path);
-        (self.view).update(cx, |view, cx| view.expect(name, is_script, cx));
+        (self.view).update(cx, |view, cx| view.expect(name, cx));
         self.tell_run(&path, cx);
         self.again.choose();
         self.ask_trial(cx);

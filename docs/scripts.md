@@ -293,8 +293,11 @@ strong bend can push a wide flat end through the skin, and the volume may then s
 
 **How the picture lies.** Where the skin goes along, the picture goes round it, up along the rings. Where it
 closes in by more than 50 degrees, and on the ends, it is laid flat, its right as near as it can be to +X. It
-is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its material is stretched a
-little so that it holds a whole number of times: no seam is seen there.
+is never seen in a mirror, `:mirror` included. Round a shape, the pattern of its material is stretched so
+that it holds a whole number of times, by a half at most: no seam is seen there. **When less than three
+quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the picture keeps its metres. It then
+has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
+together: a cone is laid in one way from end to end.
 
 ### In the code
 
