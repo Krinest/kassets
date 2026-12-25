@@ -292,6 +292,70 @@ fn a_deleted_reference_comes_back_to_the_byte() {
 }
 
 #[test]
+fn a_reference_is_kept_over_and_taken_back_to_the_byte() {
+    let home = Home::new();
+    let references = home.references();
+    let limits = Limits::default();
+    let made = references.not_there();
+    let first = home.add("Photo");
+    // What a person writes in it stays.
+    let path = home.path("project").join(first.path());
+    let text = fs::read_to_string(&path).unwrap() + "# by hand\nmine = 1\n";
+    fs::write(&path, &text).unwrap();
+    let kept = references.open(&first.file).unwrap();
+    let files = home.files();
+
+    // Nothing to change is nothing to write.
+    assert_eq!(references.keep_over(&kept, SIGHT, OVER).unwrap(), kept);
+    assert_eq!(home.files(), files);
+    let placed = Placed {
+        opacity: 0.7,
+        ..OVER
+    };
+    let over = references.keep_over(&kept, SIGHT, placed).unwrap();
+    assert_eq!((over.placed, over.sight), (placed, SIGHT));
+    let written = fs::read_to_string(&path).unwrap();
+    assert_eq!(written, text.replace("opacity = 0.4", "opacity = 0.7"));
+    let turned = Sight { yaw: 12.5, ..SIGHT };
+    let turned = references.keep_over(&over, turned, placed).unwrap();
+
+    // One that something else has written since is left.
+    let why = references.keep_over(&kept, SIGHT, OVER).unwrap_err();
+    assert!(matches!(why, ReferenceError::Kept(KeptError::Changed)));
+    let why = references.take_back(&over, Some(&kept), &[], &limits);
+    assert!(matches!(
+        why.unwrap_err(),
+        ReferenceError::Kept(KeptError::Changed)
+    ));
+
+    let back = references.take_back(&turned, Some(&kept), &[], &limits);
+    back.unwrap();
+    assert_eq!(home.files(), files);
+    // A new one goes with its picture and the folders that were made for it.
+    references.take_back(&kept, None, &made, &limits).unwrap();
+    assert!(!home.path("project/kassets").exists());
+}
+
+#[test]
+fn a_picture_is_placed_beside_a_view_or_over_it() {
+    let beside = Placed::default();
+    // As high as the view, in the middle of the room at its right.
+    let area = beside.area([400.0, 300.0], 400.0, 0.5);
+    assert_eq!((area.middle, area.size), ([600.0, 150.0], [150.0, 300.0]));
+    // Whole when it is too wide for it.
+    let area = beside.area([400.0, 300.0], 400.0, 4.0);
+    assert_eq!((area.middle, area.size), ([600.0, 150.0], [400.0, 100.0]));
+    let over = Placed {
+        way: Way::Over,
+        moved: [0.25, -0.5],
+        scale: 2.0,
+        ..beside
+    };
+    let area = over.area([400.0, 300.0], 0.0, 1.5);
+    assert_eq!((area.middle, area.size), ([275.0, 0.0], [900.0, 600.0]));
+}
+
+#[test]
 fn no_link_is_followed_in_the_folder_of_the_references() {
     let home = Home::new();
     let references = home.references();

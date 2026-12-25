@@ -26,6 +26,8 @@ use crate::window::view::{Ask, Guest, Offer, Who};
 const LAST: usize = 5;
 /// Every line of the list is laid out at each image while it is open: some dozens of them at most.
 const MOST: usize = 60;
+/// Of them, those that are kept for the files, which come after the models.
+const FILES: usize = 15;
 
 #[derive(Default)]
 pub struct Guests {
@@ -338,13 +340,16 @@ impl Library {
             return false;
         };
         let trials = &view.trials;
+        // Beside a file that is apart there is a script at least.
         self.rows.len() > 1
             || self.guests.last.len() > 1
+            || self.rows.files().next().is_some()
             || !trials.variants.list(&shown.file).is_empty()
             || trials.is_unkept(&trials.variants.worn(&shown.file))
     }
 
-    /// Itself and its variants, the last models that were looked at, then those of the list.
+    /// Itself and its variants, the last models that were looked at, then those of the list. The files
+    /// that are apart come after all the models.
     fn guests_offered(&self, cx: &App) -> Vec<Offer> {
         let view = self.view.read(cx);
         let Some(file) = view.shown().map(|shown| shown.file.clone()) else {
@@ -375,22 +380,46 @@ impl Library {
             })
         });
         let mut offers: Vec<Offer> = own.collect();
-        let listed = (0..self.rows.len()).filter_map(|index| self.rows.get(index));
-        let mut given: Vec<Of> = Vec::new();
-        for row in self.guests.last.iter().chain(listed) {
-            if offers.len() >= MOST {
+        let (rows, last) = (&self.rows, &self.guests.last);
+        let near = move || {
+            let listed = (0..rows.len()).filter_map(move |index| rows.get(index));
+            last.iter().chain(listed)
+        };
+        if !self.rows.are_apart() {
+            self.offer(&mut offers, near(), &file, MOST, cx);
+            return offers;
+        }
+        let kept = self.rows.files().take(FILES).count();
+        let models = near().filter(|row| row.is_script());
+        let models = models.chain(self.rows.scripts());
+        self.offer(&mut offers, models, &file, MOST - kept, cx);
+        let files = near().filter(|row| !row.is_script());
+        self.offer(&mut offers, files.chain(self.rows.files()), &file, MOST, cx);
+        offers
+    }
+
+    /// Adds these to what is offered, each once, until there are so many. Not what is of `file`, the
+    /// model that is shown.
+    fn offer<'a>(
+        &self,
+        offers: &mut Vec<Offer>,
+        rows: impl Iterator<Item = &'a Row>,
+        file: &str,
+        most: usize,
+        cx: &App,
+    ) {
+        for row in rows {
+            if offers.len() >= most {
                 break;
             }
             let Some(of) = self.of_row(row, cx) else {
                 continue;
             };
-            if row.is_lost || of.file == file || given.contains(&of) {
-                continue;
+            let is_given = offers.iter().any(|offer| offer.who.of == of);
+            if !row.is_lost && *of.file != *file && !is_given {
+                offers.push(self.offer_of(row, &of, cx));
             }
-            offers.push(self.offer_of(row, &of, cx));
-            given.push(of);
         }
-        offers
     }
 
     /// A model of the list, under its name, or one of its variants, under both.
@@ -413,6 +442,17 @@ impl Library {
                 let picture = self.pictures.as_ref().and_then(|it| it.there(path));
                 (Some(row.name.clone()), line, picture)
             }
+        };
+        // The list has no titles: each file says that it is one.
+        let line = match self.rows.are_apart() && !row.is_script() {
+            true => {
+                let file = format!("File · {}", row.format);
+                Some(
+                    line.map_or(file.clone(), |line| format!("{file} · {line}"))
+                        .into(),
+                )
+            }
+            false => line,
         };
         Offer {
             who: Who {

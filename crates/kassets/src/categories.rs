@@ -11,6 +11,7 @@ use kassets_core::categories::{self, Categories, Refusal};
 use kassets_core::project::{self, Done, ProjectError};
 use serde::Serialize;
 
+use crate::apart::{Apart, Exported, Kind};
 use crate::output::{self, Code, Failure, shown};
 use crate::validate::{listable, unseen};
 
@@ -54,6 +55,10 @@ enum Change {
 struct Listing {
     /// By name.
     categories: Vec<Listed>,
+    /// The files beside the scripts that none of them made, by path. None in a folder without a script.
+    files: Vec<String>,
+    /// Those that one of them made.
+    exports: Vec<Exported>,
     /// Whether every folder was looked into.
     complete: bool,
 }
@@ -85,7 +90,8 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         options.folder.as_deref(),
     );
 
-    let listed = folder.models();
+    let listed = folder.models_and_scripts();
+    let apart = Apart::of(&folder, &listed.files);
     let below = listed
         .files
         .iter()
@@ -95,6 +101,8 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let before = Categories::new(folder.root(), models.clone(), rules);
 
     let out = Out {
+        folder: &folder,
+        apart: &apart,
         models: &models,
         unseen: unseen(&folder, &listed),
         json,
@@ -141,12 +149,8 @@ impl Change {
         change.map_err(|refusal: Refusal| Failure::usage(refusal.to_string()))
     }
 
-    /// What was done, `count` being the models it concerns.
-    fn said(&self, before: &Categories, after: &Categories, count: usize) -> String {
-        let count = match count {
-            1 => "1 model".to_owned(),
-            count => format!("{count} models"),
-        };
+    /// What was done, `count` being what it concerns.
+    fn said(&self, before: &Categories, after: &Categories, count: &str) -> String {
         let name = |categories: &Categories, given: &str| {
             let there = categories.named(given).map(|c| c.name.clone());
             shown(&there.unwrap_or_else(|| given.to_owned()))
@@ -206,6 +210,10 @@ pub(crate) fn action(done: Done) -> &'static str {
 
 /// What the command says.
 struct Out<'a> {
+    folder: &'a Folder,
+    apart: &'a Apart,
+    /// All that is listed, by its path from the folder: the files and the exports have a category too,
+    /// which is not shown.
     models: &'a [PathBuf],
     /// What was not looked into.
     unseen: Vec<String>,
@@ -219,13 +227,74 @@ impl Out<'_> {
         steps.join("/")
     }
 
-    fn listing(&self, categories: &Categories) -> Listing {
-        let listed = categories.list().iter().map(|category| Listed {
-            name: category.name.clone(),
-            models: category.models.iter().map(|m| self.name(*m)).collect(),
+    fn kind(&self, model: usize) -> Kind {
+        self.apart
+            .kind(&self.folder.root().join(&self.models[model]))
+    }
+
+    /// Those of a kind, among all that is listed.
+    fn all(&self, kind: Kind) -> impl Iterator<Item = usize> {
+        (0..self.models.len()).filter(move |model| self.kind(*model) == kind)
+    }
+
+    /// The categories that have a model, with their models.
+    fn filled(&self, categories: &Categories) -> Vec<(String, Vec<usize>)> {
+        let filled = categories.list().iter().map(|category| {
+            let models = category.models.iter().copied();
+            let models = models.filter(|model| self.kind(*model) == Kind::Model);
+            (category.name.clone(), models.collect::<Vec<_>>())
         });
+        filled.filter(|(_, models)| !models.is_empty()).collect()
+    }
+
+    /// How many models there are among these, then how many files and exports, when there are some.
+    fn count(&self, all: &[usize]) -> String {
+        let kinds = [
+            (Kind::Model, "model"),
+            (Kind::File, "file"),
+            (Kind::Export, "export"),
+        ];
+        let counts = kinds.into_iter().filter_map(|(kind, word)| {
+            match all
+                .iter()
+                .filter(|model| self.kind(**model) == kind)
+                .count()
+            {
+                0 => None,
+                1 => Some(format!("1 {word}")),
+                count => Some(format!("{count} {word}s")),
+            }
+        });
+        let counts: Vec<String> = counts.collect();
+        match counts.is_empty() {
+            true => "0 models".to_owned(),
+            false => counts.join(", "),
+        }
+    }
+
+    fn listing(&self, categories: &Categories) -> Listing {
+        let listed = self.filled(categories).into_iter();
+        let listed = listed.map(|(name, models)| Listed {
+            name,
+            models: models.into_iter().map(|model| self.name(model)).collect(),
+        });
+        let exports = self.all(Kind::Export).map(|model| {
+            let whole = self.folder.root().join(&self.models[model]);
+            let script = self.apart.script_of(&whole).unwrap_or(&whole);
+            let script = script.strip_prefix(self.folder.root()).unwrap_or(script);
+            Exported {
+                file: self.name(model),
+                script: script.to_string_lossy().into(),
+            }
+        });
+        let mut files: Vec<String> = self.all(Kind::File).map(|model| self.name(model)).collect();
+        files.sort();
+        let mut exports: Vec<Exported> = exports.collect();
+        exports.sort_by(|one, other| one.file.cmp(&other.file));
         Listing {
             categories: listed.collect(),
+            files,
+            exports,
             complete: self.unseen.is_empty(),
         }
     }
@@ -241,16 +310,27 @@ impl Out<'_> {
         if self.json {
             return output::print_document(&self.listing(categories), Code::Done);
         }
-        let list = categories.list();
+        let list = self.filled(categories);
         if list.is_empty() {
             return output::print("no model in the folder\n", Code::Done);
         }
-        let most = list.iter().map(|c| c.models.len()).max().unwrap_or(0);
+        let most = list
+            .iter()
+            .map(|(_, models)| models.len())
+            .max()
+            .unwrap_or(0);
         let width = most.to_string().len();
         let rows = list
             .iter()
-            .map(|c| format!("{:>width$}  {}\n", c.models.len(), shown(&c.name)));
-        output::print(&rows.collect::<String>(), Code::Done)
+            .map(|(name, models)| format!("{:>width$}  {}\n", models.len(), shown(name)));
+        let mut text = rows.collect::<String>();
+        let every = 0..self.models.len();
+        let aside: Vec<usize> = every.filter(|at| self.kind(*at) != Kind::Model).collect();
+        if !aside.is_empty() {
+            // They are of no category.
+            text.push_str(&format!("beside the models: {}\n", self.count(&aside)));
+        }
+        output::print(&text, Code::Done)
     }
 
     fn changed(
@@ -278,11 +358,11 @@ impl Out<'_> {
         let text = match done {
             Done::Unchanged => "nothing to change\n".to_owned(),
             Done::Written => {
-                let said = change.said(before, after, changed.len());
+                let said = change.said(before, after, &self.count(&changed));
                 format!("{said}\nwritten: {file}\n")
             }
             Done::Removed => {
-                let said = change.said(before, after, changed.len());
+                let said = change.said(before, after, &self.count(&changed));
                 format!("{said}\nremoved: {file}, no change is left\n")
             }
         };

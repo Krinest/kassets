@@ -61,6 +61,9 @@ pub use gpu::{Driver, Error, Gpu};
 pub use kassets_core::changes::Piece as PieceKey;
 /// The numbers of someone who looks at a model, as a view of the project holds them.
 pub use kassets_core::eyes::EyeLevel;
+/// How a texture is seen from close.
+pub use kassets_core::pixels::Filter;
+pub use laid::Laid;
 pub use loader::{Loaded, Loader, Ready};
 pub use memory::memory;
 pub use offscreen::{COLOR_FORMAT, DEPTH_FORMAT, Offscreen, Picture, SAMPLES};
@@ -69,7 +72,7 @@ pub use portrait::Portrait;
 pub use prepared::Prepared;
 pub use reference::{Beside, Reference};
 pub use renderer::{Companion, Guest, Renderer, Uploader};
-pub use request::{Background, Filter, Light, Request};
+pub use request::{Background, Light, Request};
 pub use scene::Scene;
 pub use script::{Scripted, Scripts, ToWrite, Unread, Untrusted, With};
 pub use shot::{LONGEST_SIDE, SIDE, Viewpoint};

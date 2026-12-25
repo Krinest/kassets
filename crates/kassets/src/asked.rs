@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use clap::{Args, ValueEnum};
 use kassets_core::changes::{Changes, Choices, Given, Known, Places};
 use kassets_core::scripts::is_script;
+use kassets_core::sizes::Correction;
 use kassets_core::solids::Detail;
 use kassets_core::variants::Variant;
 use kassets_core::{Folder, Limits, Reading};
@@ -155,6 +156,8 @@ pub struct Opened {
     pub real: PathBuf,
     /// With the settings of the changes, and those that were typed over them.
     pub reading: Reading,
+    /// What corrected its size. A script is in metres: none is.
+    pub correction: Option<Correction>,
     pub variant: Option<Variant>,
     pub changes: Changes,
     /// The parts that the settings of a script take away: the changes on them are not lost.
@@ -175,12 +178,13 @@ impl Asked<'_> {
             return self.open_script(&Script::named(self.model, self.folder)?);
         }
         let (folder, real) = open(self.model, self.folder)?;
-        let (reading, _) = read(&folder, self.model, &real, limits)?;
+        let (reading, correction) = read(&folder, self.model, &real, limits)?;
         let (variant, changes) = self.changes(&folder, &real)?;
         Ok(Opened {
             folder,
             real,
             reading,
+            correction,
             variant,
             changes,
             known: Known::default(),
@@ -212,6 +216,7 @@ impl Asked<'_> {
             folder,
             real,
             reading: made.reading,
+            correction: None,
             variant,
             changes,
             known,

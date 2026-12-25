@@ -11,6 +11,9 @@ mod looking;
 mod luau;
 mod numbers;
 mod panel;
+mod pixels;
+mod reference;
+mod references;
 mod running;
 mod script;
 mod setting;
@@ -25,10 +28,10 @@ use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{fade, keys_held, palette, space};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    App, Bounds, Context, DispatchPhase, Entity, EventEmitter, FocusHandle, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Pixels, Render, ScrollEvent, SharedString, Styled, Subscription, Task, Window,
-    black, canvas, div, px, rgb,
+    App, Bounds, Context, DispatchPhase, DragMoveEvent, Entity, EventEmitter, ExternalPaths,
+    FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Render, ScrollEvent, SharedString, Styled,
+    Subscription, Task, Window, black, canvas, div, px, rgb,
 };
 use kassets_core::Folder;
 use kassets_core::model::Bounds as Bounds3;
@@ -61,6 +64,12 @@ use knowing::Knowing;
 use looking::Looking;
 pub use looking::{AboutLook, Onto, Seen};
 use panel::Panel;
+pub use pixels::KeepPixels;
+use pixels::Pixels as Seeing;
+use reference::Placing;
+pub use reference::{Laying, OnReference, Source, Writing};
+use references::Referring;
+pub use references::SAME as SAME_REFERENCE;
 #[cfg(test)]
 pub use running::RUN_LATE;
 pub use running::{RunScripts, StopRun};
@@ -157,10 +166,16 @@ pub struct ModelView {
     knowing: Knowing,
     /// The views of the project, and the name that is asked for a new one.
     eyeing: Eyeing,
+    /// How the textures look from close.
+    pixels: Seeing,
     /// The model is seen as it was opened, as long as something holds it.
     comparing: Comparing,
     /// The other model it is compared with.
     pub guesting: Guesting,
+    /// The pictures of reference of the models, and the one that is seen.
+    pub placing: Placing,
+    /// The references of the project, and the name that is asked for a new one.
+    referring: Referring,
     /// The last click, until the card is asked what is under it.
     click: Option<Click>,
     /// The one that was asked about: the camera of the user, then what the picture was drawn with.
@@ -196,8 +211,6 @@ struct Coming {
 }
 
 struct Waiting {
-    /// How long it may take before it is said to be coming.
-    late: Duration,
     /// It is said to be coming.
     is_late: bool,
     _timer: Task<()>,
@@ -214,6 +227,7 @@ impl ModelView {
         cx.observe_window_activation(window, |view, window, cx| {
             if !window.is_window_active() {
                 view.let_go_of_b(cx);
+                view.let_go_of_reference(window, cx);
             }
         })
         .detach();
@@ -250,8 +264,11 @@ impl ModelView {
             keeping: Keeping::default(),
             knowing: Knowing::new(cx),
             eyeing: Eyeing::new(window, cx),
+            pixels: Seeing::default(),
             comparing: Comparing::new(cx),
             guesting: Guesting::default(),
+            placing: Placing::default(),
+            referring: Referring::new(window, cx),
             click: None,
             asked: None,
             outlined: (Vec::new(), 0.0),
@@ -340,10 +357,7 @@ impl ModelView {
 
     /// A model was chosen and is being read. The one that is there stays, and so does the one that
     /// was read before and is about to be there: with a key held down, some are seen on the way.
-    ///
-    /// One of a script is said to run, and only once it may be stopped.
-    pub fn expect(&mut self, name: SharedString, is_script: bool, cx: &mut Context<Self>) {
-        let late = if is_script { running::RUN_LATE } else { LATE };
+    pub fn expect(&mut self, name: SharedString, cx: &mut Context<Self>) {
         if let Some(coming) = &mut self.coming {
             coming.is_last = false;
         }
@@ -353,18 +367,15 @@ impl ModelView {
         self.name = name;
         self.is_gone = false;
         match &self.waiting {
-            Some(waiting) if waiting.is_late => {
-                self.waiting.as_mut().expect("it is there").late = late;
-                cx.notify();
-            }
-            Some(waiting) if waiting.late == late => {}
-            _ => self.waiting = Some(Self::wait(late, cx)),
+            Some(waiting) if waiting.is_late => cx.notify(),
+            Some(_) => {}
+            None => self.waiting = Some(Self::wait(cx)),
         }
     }
 
-    fn wait(late: Duration, cx: &mut Context<Self>) -> Waiting {
+    fn wait(cx: &mut Context<Self>) -> Waiting {
         let timer = cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(late).await;
+            cx.background_executor().timer(LATE).await;
             // The view may be closed.
             let _ = view.update(cx, |view, cx| {
                 if let Some(waiting) = &mut view.waiting {
@@ -375,7 +386,6 @@ impl ModelView {
             });
         });
         Waiting {
-            late,
             is_late: false,
             _timer: timer,
         }
@@ -459,6 +469,9 @@ impl ModelView {
         self.trials.forget();
         self.scripting.leave();
         self.eyeing.leave();
+        self.placing.leave();
+        self.referring.leave();
+        self.pixels = Seeing::default();
         self.leave_folder();
         self.beat = None;
     }
@@ -554,7 +567,7 @@ impl ModelView {
             self.is_gone = false;
             // Another one was chosen since: it has its own time before it is late.
             let waiting = self.waiting.take().filter(|_| !is_last);
-            self.waiting = waiting.map(|waiting| Self::wait(waiting.late, cx));
+            self.waiting = waiting.map(|_| Self::wait(cx));
             // What was pointed at was given back with the model before.
             match is_same {
                 true => self.try_again(cx),
@@ -715,6 +728,7 @@ impl ModelView {
             || self.scripting.has_keys(window, cx)
             || self.changing.is_typed(window, cx)
             || self.texturing.is_typed(window, cx)
+            || self.referring.is_typed(window, cx)
     }
 
     /// A key that is not one of the picture goes on to who wants it.
@@ -735,6 +749,9 @@ impl ModelView {
             }
             return cx.stop_propagation();
         }
+        if !self.is_typed(window, cx) && self.paste_reference(&event.keystroke, cx) {
+            return cx.stop_propagation();
+        }
         if self.panel_key(&event.keystroke, window, cx) {
             return cx.stop_propagation();
         }
@@ -744,7 +761,13 @@ impl ModelView {
         if self.before_key(event, window, cx) {
             return cx.stop_propagation();
         }
+        if self.reference_key(event, window, cx) {
+            return cx.stop_propagation();
+        }
         if self.eyes_key(&event.keystroke, window, cx) {
+            return cx.stop_propagation();
+        }
+        if self.pixels_key(&event.keystroke, cx) {
             return cx.stop_propagation();
         }
         if !event.keystroke.modifiers.modified() && self.guest_key(&event.keystroke.key, cx) {
@@ -761,16 +784,23 @@ impl ModelView {
         if self.shown.is_none() {
             return;
         }
-        self.hand.press(event, &mut self.pose, moment(cx));
+        if !self.press_reference(event.button, event.position) {
+            self.hand.press(event, &mut self.pose, moment(cx));
+        }
         cx.notify();
     }
 
     fn follow(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        self.hand.follow(event, &mut self.pose, moment(cx));
+        if !self.drag_reference(event, cx) {
+            self.hand.follow(event, &mut self.pose, moment(cx));
+        }
         cx.notify();
     }
 
     fn release(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+        if self.drop_reference() {
+            return cx.notify();
+        }
         if let Some(click) = self.hand.release(event) {
             self.click = Some(click);
         }
@@ -804,7 +834,7 @@ impl ModelView {
     }
 
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.shown.is_none() {
+        if self.shown.is_none() || self.scroll_reference(event, cx) {
             return;
         }
         // From the middle of the model that is under the pointer.
@@ -842,12 +872,14 @@ impl ModelView {
             self.pose.shape(width as f32 / height as f32);
             let was_moving = self.pose.is_moving(self.now);
             let taken = self.taken(window) / f32::from(bounds.size.height);
+            let taken = self.leave_to_reference(taken, cx);
             self.seat_guest(taken, cx);
             match (mem::take(&mut self.comes_alone), self.has_turned()) {
                 (true, _) => self.pose.come_beside(taken),
                 (false, true) => self.pose.slide_room(taken, moment(cx)),
                 (false, false) => self.pose.leave_room(taken, moment(cx)),
             }
+            self.go_to_reference(cx);
             if !was_moving && self.pose.is_moving(self.now) {
                 window.request_animation_frame();
             }
@@ -936,6 +968,7 @@ impl ModelView {
         let mut request = Request::new(seen.0, width, height);
         request.aside = seen.1 + cut.map_or(0.0, |cut| cut.host);
         request.light = self.pose.light(self.now);
+        request.textures = self.pixels.seen();
         request.beside = self.pose.beside(self.now).filter(|it| card.has_beside(it));
         if let Some(cut) = cut {
             // The guest is what tells the size.
@@ -1021,11 +1054,12 @@ impl Render for ModelView {
         let colors = palette(cx);
         let view = cx.entity();
         self.settle_guest(cx);
+        self.settle_reference(window, cx);
         let now = moment(cx).now;
         if self.pose.is_moving(now) || self.guesting.is_moving(now) {
             window.request_animation_frame();
         }
-        let is_held = self.hand.is_holding();
+        let is_held = self.hand.is_holding() || self.is_dragging_reference();
         self.trials.settle();
         self.settle_known();
         if !self.trials.is_choosing() && !self.comparing.is_on() {
@@ -1046,14 +1080,21 @@ impl Render for ModelView {
         let moved = self.moved_card(window, cx);
         let (panel, covered) = self.panel(window, cx);
         let before = self.before_button(window, cx);
+        let reference_over = self.reference_over(window, cx);
         let guest_over = self.guest_over(window, cx);
+        let drop_place = self.drop_place(window, cx);
         let compare = self.compare_button(cx);
         let extras = Extras {
             eyes: self.eyes_in_bar(),
             keep: self.eye_keep(window, cx),
             asked: self.eye_name(cx),
             before,
+            keep_pixels: self.pixels_keep(window, cx),
+            pixels: self.pixels_button(cx),
             compare,
+            references: self.references_in_bar(),
+            is_referring: self.laying().is_some(),
+            reference: self.reference_line(window, cx),
             is_comparing: self.guesting.is_on(),
             guest: self.guest_row(window, cx).into_any_element(),
         };
@@ -1101,9 +1142,9 @@ impl Render for ModelView {
         let late = fade(("late", id.unwrap_or(u64::MAX)), is_late, PANEL, window, cx);
         // The same as long as something is in the picture: the words then go away by themselves.
         let place = ("coming", u64::from(id.is_some()));
-        // A script has its own words.
-        let is_opened = (self.waiting.as_ref()).is_some_and(|waiting| waiting.late == LATE);
-        let said = fade(place, is_late && is_opened, HOVER, window, cx);
+        // Over a picture they are where a run is said: that one can be stopped, and has the name too.
+        let is_covered = id.is_some() && self.is_run_said();
+        let said = fade(place, is_late && !is_covered, HOVER, window, cx);
         let gone = fade("gone-said", self.is_gone, HOVER, window, cx);
         let gone = shown.filter(|_| gone > 0.0).map(|model| {
             let gone_card = said::gone(&model.name, cx);
@@ -1145,8 +1186,17 @@ impl Render for ModelView {
             )
             .on_scroll(cx.listener(Self::scroll))
             .on_mouse_move(cx.listener(|view, _, _, cx| view.look_again(cx)))
+            .on_drag_move(
+                cx.listener(|view, event: &DragMoveEvent<ExternalPaths>, _, cx| {
+                    view.carry_reference(event, cx)
+                }),
+            )
+            .on_drop(cx.listener(|view, paths: &ExternalPaths, _, cx| {
+                view.receive_reference(paths, cx);
+            }))
             .map(|picture| match (id.is_some(), is_held) {
                 (false, _) => picture,
+                (true, _) if self.holds_reference() => picture.bg(rgb(STUDIO)).cursor_move(),
                 (true, true) => picture.bg(rgb(STUDIO)).cursor_grabbing(),
                 (true, false) => picture.bg(rgb(STUDIO)).cursor_grab(),
             })
@@ -1157,6 +1207,7 @@ impl Render for ModelView {
                     .opacity(1.0 - (1.0 - DIMMED) * late)
                     .child(picture.size_full()),
             )
+            .children(reference_over)
             .children(guest_over)
             .child(
                 div()
@@ -1183,7 +1234,8 @@ impl Render for ModelView {
                     // Not a colour of the theme: the background of the picture never changes.
                     .border_color(black().opacity(ring))
             }))
-            .children(panel);
+            .children(panel)
+            .children(drop_place);
         div()
             .size_full()
             .flex()

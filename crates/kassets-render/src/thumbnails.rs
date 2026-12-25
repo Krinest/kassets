@@ -19,7 +19,7 @@ use std::{io, mem};
 use kassets_core::{Folder, Limits, Sources};
 
 use crate::loader::{panicked, spawn};
-use crate::{Picture, Scripts};
+use crate::{Filter, Picture, Scripts};
 
 mod cache;
 mod drawing;
@@ -42,7 +42,7 @@ pub const TEXTURE: u32 = 256;
 /// The version of the pictures: raised when a model is no longer drawn, or read, as it was, so that
 /// the pictures kept from before are made again. An image test fails when a kept picture changes and
 /// this does not.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The bytes that may be kept on the disk. The one of the demo chair takes 12 KB: this is some
 /// 20,000 pictures even at twice that.
@@ -106,7 +106,13 @@ impl Thumbnail {
 pub trait Maker: Send + 'static {
     /// `go_on` is asked between two steps: it waits while the model that is looked at is being
     /// read, and says whether the thumbnail is still wanted.
-    fn make(&mut self, folder: &Folder, path: &Path, go_on: &dyn Fn() -> bool) -> Made;
+    fn make(
+        &mut self,
+        folder: &Folder,
+        path: &Path,
+        textures: Filter,
+        go_on: &dyn Fn() -> bool,
+    ) -> Made;
 
     /// There is nothing to make for now, or the device is no longer the same: what is held is let
     /// go.
@@ -149,6 +155,8 @@ type Model = Arc<Path>;
 
 struct State {
     folder: Option<Folder>,
+    /// How textures look on the pictures.
+    textures: Filter,
     /// How many times a folder was opened: what was right for one is looked at again for the next.
     round: u64,
     known: HashMap<Model, Known>,
@@ -217,6 +225,7 @@ enum Step {
 struct Job {
     folder: Folder,
     path: Model,
+    textures: Filter,
     round: u64,
     /// The device it is made with.
     device: u64,
@@ -296,6 +305,7 @@ impl Thumbnails {
     ) -> io::Result<Self> {
         let state = State {
             folder: None,
+            textures: Filter::default(),
             round: 0,
             known: HashMap::new(),
             sight: Wanted::default(),
@@ -365,22 +375,7 @@ impl Thumbnails {
         state.keeps = self.shared.cache.is_some();
         let mut forgotten = None;
         if is_same {
-            let State {
-                sight,
-                others,
-                known,
-                ..
-            } = &mut *state;
-            for wanted in [sight, others] {
-                // One that was to be made is looked at first: it may be right again.
-                wanted.to_look = wanted.all.iter().cloned().collect();
-                wanted.to_make.clear();
-            }
-            for known in known.values_mut() {
-                if known.step == Step::ToMake {
-                    known.step = Step::ToLook;
-                }
-            }
+            state.look_at_all();
         } else {
             state.held = 0;
             state.shapeless.clear();
@@ -394,6 +389,25 @@ impl Thumbnails {
         drop(state);
         self.shared.changed.notify_all();
         drop(forgotten);
+    }
+
+    /// How the textures of the models look from close, smooth until it is said. The pictures of the
+    /// other way stay on the disk, and in sight until the new ones are there. Never waits.
+    pub fn draw_textures(&self, textures: Filter) {
+        let mut state = self.shared.lock();
+        if state.textures == textures {
+            return;
+        }
+        state.textures = textures;
+        state.round += 1;
+        state.look_at_all();
+        for known in state.known.values_mut() {
+            known.version = None;
+            // It is being made the other way.
+            known.is_touched |= matches!(known.step, Step::Looking | Step::Making);
+        }
+        drop(state);
+        self.shared.changed.notify_all();
     }
 
     /// The models in sight, the first ones first, in place of those that were: they go before all
@@ -579,7 +593,7 @@ impl Shared {
             } else {
                 let cache = self.cache.as_ref();
                 cache
-                    .and_then(|cache| cache.find(folder, path, job.shown))
+                    .and_then(|cache| cache.find(folder, path, job.textures, job.shown))
                     .map(Some)
             };
 
@@ -592,16 +606,18 @@ impl Shared {
             }
             let is_found = found.is_some();
             let shapes = state.shapes;
+            let is_other = state.textures != job.textures;
             let known = state.known.entry(job.path.clone()).or_default();
             let is_touched = mem::take(&mut known.is_touched);
             known.step = match is_found {
                 true if is_touched => Step::ToLook,
                 true => Step::Done(job.round),
+                false if is_other => Step::ToLook,
                 false => Step::ToMake,
             };
             let mut old = None;
             if let Some(Some((version, thumbnail))) = found {
-                known.version = Some(Arc::new(version));
+                known.version = (!is_other).then(|| Arc::new(version));
                 // The one that is there may be of another version.
                 old = state.show(&job.path, thumbnail);
             }
@@ -678,7 +694,7 @@ impl Shared {
             let Job { folder, path, .. } = &job;
             let model = Stamp::of(path);
             let began = SystemTime::now();
-            let make = || maker.make(folder, path, &go_on);
+            let make = || maker.make(folder, path, job.textures, &go_on);
             let made = catch_unwind(AssertUnwindSafe(make))
                 .unwrap_or_else(|cause| Made::Failed(panicked(path, &*cause).what));
             let mut keeps = None;
@@ -686,7 +702,8 @@ impl Shared {
                 Made::Right(thumbnail, sources) => {
                     let version = Version::new(folder, path, model, sources, began);
                     let cache = self.cache.as_ref();
-                    keeps = cache.map(|cache| cache.keep(folder, path, &version, &thumbnail));
+                    keeps = cache
+                        .map(|cache| cache.keep(folder, path, job.textures, &version, &thumbnail));
                     (thumbnail, Some(Arc::new(version)))
                 }
                 Made::Failed(what) => (Thumbnail::unshown(Reason::Unreadable, &what), None),
@@ -706,12 +723,13 @@ impl Shared {
             if !state.is_for(&job) {
                 continue;
             }
+            let is_other = state.textures != job.textures;
             let known = state.known.entry(job.path.clone()).or_default();
             known.step = match mem::take(&mut known.is_touched) {
                 true => Step::ToLook,
                 false => Step::Done(job.round),
             };
-            known.version = version;
+            known.version = version.filter(|_| !is_other);
             known.lost = 0;
             let shapes = state.shapes;
             let old = state.show(&job.path, Some(thumbnail));
@@ -804,6 +822,20 @@ impl State {
         !self.closed && folder.is_some_and(|folder| folder.root() == job.folder.root())
     }
 
+    /// All that is wanted is looked at again.
+    fn look_at_all(&mut self) {
+        for wanted in [&mut self.sight, &mut self.others] {
+            // One that was to be made is looked at first: it may be right again.
+            wanted.to_look = wanted.all.iter().cloned().collect();
+            wanted.to_make.clear();
+        }
+        for known in self.known.values_mut() {
+            if known.step == Step::ToMake {
+                known.step = Step::ToLook;
+            }
+        }
+    }
+
     /// What is known of a model may no longer be right.
     fn look_at(&mut self, path: &Model) {
         // Another folder may have been opened meanwhile.
@@ -842,6 +874,7 @@ impl State {
                 self.looking = Some(path.clone());
                 return Some(Job {
                     folder: folder.clone(),
+                    textures: self.textures,
                     round: self.round,
                     device: self.device,
                     shown,
@@ -876,6 +909,7 @@ impl State {
                 known.step = Step::Making;
                 return Some(Job {
                     folder: folder.clone(),
+                    textures: self.textures,
                     round: self.round,
                     device: self.device,
                     shown,

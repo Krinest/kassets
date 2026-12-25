@@ -101,7 +101,8 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 
 | Word | Meaning |
 |---|---|
-| Model | What a script makes, or a file that holds geometry: FBX, GLB or glTF |
+| Model | What a script makes. Without a script in the folder, a file that holds geometry |
+| File | An FBX, a GLB or a glTF. Beside scripts it is no model of the project: it is an export of one, or something that [lies there](window.md#the-files) |
 | Script | A `.luau` file that [makes a model](scripts.md) |
 | Setting | What a script lets one choose: a width, with or without armrests |
 | Export | A GLB or an FBX written from a script |
@@ -119,7 +120,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 
 | What | Where |
 |---|---|
-| Categories, sizes that are corrected, limits | In the project: [`kassets.toml`](kassets-toml.md) |
+| Categories, sizes that are corrected, limits, how textures look from close | In the project: [`kassets.toml`](kassets-toml.md) |
 | Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
 | Scripts, and what they export | In the project, where one puts them. A file for each export says [what it was made from](scripts.md#an-export-and-what-it-was-made-from): `kassets/exports/` |
 | Views | In the project, a file for each: [`kassets/views/`](views.md) |
