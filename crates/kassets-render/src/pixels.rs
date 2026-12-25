@@ -1,13 +1,6 @@
-//! The pictures of a model: from the bytes of a file to pixels and their smaller levels.
+//! The pictures of a model: from the pixels of a file to their smaller levels.
 
-use std::io::{self, BufRead, Cursor, Read, Seek, SeekFrom};
-use std::panic::AssertUnwindSafe;
-
-use image::{DynamicImage, ImageDecoder, ImageError, ImageFormat, ImageReader};
-
-/// The longest side of a picture, twice what a graphics card takes. A picture of a pixel by a hundred
-/// million would need far more memory than its pixels to be made smaller.
-const LONGEST: u32 = 65_536;
+pub use kassets_core::pictures::{Header, decode, decode_while, header, memory};
 
 /// What the pixels of a picture stand for, which decides how several of them become one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -27,145 +20,6 @@ pub struct Pixels {
     pub height: u32,
     pub kind: Kind,
     pub levels: Vec<Vec<u8>>,
-}
-
-/// A picture whose size is known and not its pixels.
-#[derive(Clone, Copy)]
-pub struct Header {
-    format: ImageFormat,
-    pub width: u32,
-    pub height: u32,
-}
-
-impl Header {
-    /// The bytes of the picture once decoded, for one kind, its levels included.
-    pub fn memory(&self) -> u64 {
-        memory((self.width, self.height))
-    }
-}
-
-/// The same for a picture of this size.
-pub fn memory((width, height): (u32, u32)) -> u64 {
-    (u64::from(width) * u64::from(height)).saturating_mul(6)
-}
-
-/// Reads the size of a PNG, a JPEG or a TGA. A TGA is only known by its name.
-pub fn header(bytes: &[u8], named_tga: bool) -> Result<Header, String> {
-    let format = match image::guess_format(bytes) {
-        Ok(format) => format,
-        Err(_) if named_tga => ImageFormat::Tga,
-        Err(_) => return Err("it is not a PNG, a JPEG or a TGA".to_owned()),
-    };
-    if !matches!(
-        format,
-        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Tga
-    ) {
-        let name = format.extensions_str().first().unwrap_or(&"");
-        return Err(format!(
-            "this kind of picture is not read ({name}), only PNG, JPEG and TGA are"
-        ));
-    }
-    let size = || ImageReader::with_format(Cursor::new(bytes), format).into_dimensions();
-    let (width, height) = guarded(size)?;
-    if width == 0 || height == 0 {
-        return Err("it has no pixel".to_owned());
-    }
-    if width.max(height) > LONGEST {
-        return Err(format!(
-            "its {width} x {height} pixels are more than {LONGEST} on a side"
-        ));
-    }
-    Ok(Header {
-        format,
-        width,
-        height,
-    })
-}
-
-/// Decodes a picture, 4 bytes a pixel.
-pub fn decode(bytes: &[u8], header: &Header) -> Result<Vec<u8>, String> {
-    decode_while(bytes, header, &|| true)
-}
-
-/// The same, given up with an error once it is not wanted any more: half way for a PNG or a TGA, and
-/// not for a JPEG, whose decoder takes the whole file first.
-pub fn decode_while(
-    bytes: &[u8],
-    header: &Header,
-    still_wanted: &dyn Fn() -> bool,
-) -> Result<Vec<u8>, String> {
-    let decode = || -> Result<DynamicImage, ImageError> {
-        let bytes = Wanted {
-            bytes: Cursor::new(bytes),
-            still_wanted,
-        };
-        let mut decoder = ImageReader::with_format(bytes, header.format).into_decoder()?;
-        // The size was accepted: what the decoder needs besides stays in proportion.
-        let mut limits = image::Limits::no_limits();
-        limits.max_alloc = Some(decoder.total_bytes().saturating_mul(2) + (64 << 20));
-        decoder.set_limits(limits)?;
-        DynamicImage::from_decoder(decoder)
-    };
-    // What it holds is only read.
-    let decoded = guarded(AssertUnwindSafe(decode))?;
-    Ok(decoded.into_rgba8().into_raw())
-}
-
-/// The bytes of a file, given a few at a time for as long as they are wanted.
-struct Wanted<'a> {
-    bytes: Cursor<&'a [u8]>,
-    still_wanted: &'a dyn Fn() -> bool,
-}
-
-impl Wanted<'_> {
-    /// The most that is given at once.
-    const SOME: usize = 64 << 10;
-
-    fn check(&self) -> io::Result<()> {
-        let no_more = || io::Error::other("it is not wanted any more");
-        (self.still_wanted)().then_some(()).ok_or_else(no_more)
-    }
-}
-
-impl BufRead for Wanted<'_> {
-    fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        self.check()?;
-        let left = self.bytes.fill_buf()?;
-        Ok(&left[..left.len().min(Self::SOME)])
-    }
-
-    fn consume(&mut self, count: usize) {
-        self.bytes.consume(count);
-    }
-}
-
-impl Read for Wanted<'_> {
-    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
-        self.check()?;
-        let some = into.len().min(Self::SOME);
-        self.bytes.read(&mut into[..some])
-    }
-}
-
-impl Seek for Wanted<'_> {
-    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        self.bytes.seek(to)
-    }
-}
-
-/// A decoder that fails on a hostile file takes the picture with it, not the window.
-fn guarded<T>(
-    read: impl FnOnce() -> Result<T, ImageError> + std::panic::UnwindSafe,
-) -> Result<T, String> {
-    std::panic::catch_unwind(read)
-        .map_err(|_| "its decoder failed".to_owned())?
-        .map_err(|error| reason(&error))
-}
-
-fn reason(error: &ImageError) -> String {
-    // What the decoder says may hold text of the file.
-    let reason: String = error.to_string().chars().take(200).collect();
-    reason.replace(|c: char| c.is_control(), " ")
 }
 
 impl Pixels {
@@ -389,7 +243,7 @@ fn shares(length: usize) -> Vec<Vec<(usize, f32)>> {
     (0..next).map(share).collect()
 }
 
-fn to_light() -> [f32; 256] {
+pub fn to_light() -> [f32; 256] {
     std::array::from_fn(|byte| {
         let value = byte as f32 / 255.0;
         if value <= 0.04045 {
@@ -400,7 +254,7 @@ fn to_light() -> [f32; 256] {
     })
 }
 
-fn to_srgb(light: f32) -> f32 {
+pub fn to_srgb(light: f32) -> f32 {
     if light <= 0.003_130_8 {
         light * 12.92
     } else {

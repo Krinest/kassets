@@ -12,8 +12,8 @@ base64 = "=0.23.1"
 bevy_mikktspace = "=1.0.0"
 deunicode = "=1.6.2"
 glam = "=0.34.4"
-# A picture that glTF wants in another form is decoded, then written again.
-image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "tga"] }
+# The pictures of the models and of the references. One that glTF wants in another form is written again.
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "tga", "webp"] }
 # The same sines and powers on every machine: those of the system differ.
 libm = "=0.2.16"
 percent-encoding = "=2.3.2"

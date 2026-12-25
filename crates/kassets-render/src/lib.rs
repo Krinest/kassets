@@ -27,6 +27,7 @@
 mod camera;
 mod decoded;
 mod gpu;
+mod laid;
 mod layers;
 mod lighting;
 mod loader;

@@ -24,7 +24,11 @@ ka variants [--folder <path>] [--json]
 ka variants rename <name or file> <new name>
 ka variants duplicate <name or file> [<new name>]
 ka variants delete <name or file>
-ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file>] [--variant <name or file>] [--trial]
+ka references [<model>] [--folder <path>] [--json]
+ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
+ka references rename <name or file> <new name>
+ka references delete <name or file>
+ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial]
 ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka export --all [--check | --trust] [--folder <path>] [--json]
 ka trust [<folder>] [--remove] [--json]
@@ -308,6 +312,34 @@ variant whose model is gone can be changed too.
 A name that another variant of the same model has, whatever the case and the accents, is a wrong command. A file
 that is not understood is a warning, and does not stop the rest. It is never written over.
 
+## `references`
+
+Lists the [references](references.md) of a model, or of the project without one, by model and then by name: the
+model, the name and the file of each, and how its picture is placed. A reference is a picture kept with where the
+model was looked at from, and [`ka render --reference`](#a-reference-of-the-model) takes it.
+
+| Command | |
+|---|---|
+| `add <model> <picture>` | Copies the picture, a PNG, a JPEG or a WebP, in the project, and keeps it with a camera. The original is never written |
+| `rename <name or file> <new name>` | The two files keep their own names |
+| `delete <name or file>` | Removes the file and the copy of its picture. The command line does not bring them back, Git may |
+
+| Option of `add` | |
+|---|---|
+| `--name <name>` | Without it, the name of the picture. One that another reference of the model has, whatever the case and the accents, is a wrong command |
+| `--view`, `--camera`, `--eye-height`, `--distance`, `--fov`, `--direction` | Where the model is looked at from, as [`render`](#render) takes them, three quarters without any. A view is kept as the exact camera it is for that model, in a square picture. With `--camera`, the model is not read, and a script is not run |
+| `--over` | The picture goes over the view, and not beside it |
+| `--opacity <0 to 1>` | With `--over`. 0.5 without it |
+| `--move <right>,<down>` | With `--over`: how far its middle is from the one of the view, in shares of the height of the view. `0,0` without it |
+| `--scale <n>` | With `--over`: 1, as high as the view, without it |
+
+A reference is given by its name, or by its file, with or without `.toml`. When several have the name, of one
+model or not, the command is wrong, and the message gives their files. The project is the one of the model, or
+else of the current folder, or of `--folder`, [from it up](variants.md#the-root-of-the-project).
+
+One whose model or picture is not there is said, and kept. A file that is not understood is a warning, with its
+line, and does not stop the rest. It is never written over.
+
 ## `render`
 
 Makes a PNG of a model, without a window. `ka render chair.fbx` alone writes `chair.png` in the
@@ -323,6 +355,8 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--eye-height <m>`, `--distance <m>`, `--fov <degrees>` | With `--view eye-level`: the eyes above the ground (1.6), the model that far on the ground (3), the field of view from bottom to top (60) |
 | `--direction <side or degrees>` | With `--view eye-level`: the side the eyes are on, `three-quarters` (default), `front`, `right`, `back`, `left`, or degrees around the model: 0 in front, 90 on the side of its +X |
 | `--camera <json or file>` | The exact camera, instead of `--view`: the `camera` object that `--json` gives, or a file that holds it |
+| `--reference <name or file>` | From the camera of [a reference of the model](#a-reference-of-the-model), instead of `--view` |
+| `--with-reference` | With its picture, beside the model or over it |
 | `--set <name>=<value>` | With a script, the value of a setting: [see below](#the-settings-of-a-script) |
 | `--detail fine\|light` | With a script, how round is what is round. `fine` without it |
 | `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
@@ -357,6 +391,21 @@ says the names that are always there and some of those of the project.
 
 `--eye-height`, `--distance`, `--fov` and `--direction` do not go with a view of the project: a picture that
 says it is from a view is from that view.
+
+### A reference of the model
+
+`--reference` takes the camera of a [reference](references.md) of this model, by its name or by its file, with or
+without `.toml`. The picture is the one that `--camera` gives with its numbers.
+
+`--with-reference` puts the picture that is kept with the render, as the window does:
+
+- **beside** it, at its right and as high. The render has the size of `--size`, and the PNG is wider;
+- **over** it, at the opacity, the place and the scale of the reference. The PNG has the size of `--size`.
+
+A picture that is damaged, or not there, is an error that names it, before anything is drawn: the code is 3. It is
+never written over, even with `--force`.
+
+`--view`, `--camera` and the numbers of the eye level do not go with a reference.
 
 ### The settings of a script
 
@@ -525,7 +574,7 @@ are there. Otherwise the document only holds `version` and `error`.
 
 | Field | |
 |---|---|
-| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `render`: `not_understood`, about the file of a view or of a variant (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
+| `kind` | `usage`, `unreadable`, `damaged`, `not_read`, `outside` or `too_large`; of a script: `not_luau`, `script_failed`, `too_large` (memory or triangles), `too_long`, `not_run` (it could not be started), and `unreadable` with a `line` for a file it names (code 1); of `trust`: `not_trusted`; of `new`: `unwritable` (code 3); of `export`: `not_written` (the model cannot be a GLB or an FBX, code 1), `not_understood` (a record, or the file of a variant, code 3) and `unwritable` (code 3); of `update`: `local_build`, `gh`, `no_release`, `older`, `not_writable`, `damaged`, `tool` or `settings` (`gh`: GitHub cannot be asked, or refuses, or `curl` is missing); of `categories` and `size`: `not_understood` or `unwritable`, about `kassets.toml` (code 3); of `size`: `a_script`, which has no factor (code 2); of `views` and `variants`: the same two, about the file of a view or of a variant (code 3); of `references`: the same two, about the file of a reference, and `damaged`, about a picture (code 3); of `render`: `not_understood`, about the file of a view, of a reference or of a variant (code 3), `damaged` too, about the picture of a reference (code 3), `nothing_shown` (code 1), `unwritable` (code 3), `no_graphics` or `graphics` (code 4) |
 | `file` | The file, as it was given to the command, or `null` |
 | `place` | Where in the file, such as `meshes[2].primitives[0]`, or `null` |
 | `line` | The line of the script `file`, from 1. `null` for anything else, and when it is not known |
@@ -685,6 +734,23 @@ After a change, they are what they became, with:
 | `file` | The file of the view, said as `folder` is |
 | `view` | The view, as in `views`. After `delete`, what it was |
 
+### `references`
+
+| Field | |
+|---|---|
+| `folder` | `kassets/references`, by the folder given, or its whole path when it is not in that folder. It may not be there |
+| `references` | By model, then by name: `name`, `file` (as `--reference` takes it), `model` (said as `folder` is), `picture` (its name in `folder`), `camera` (as `--camera` takes it), `place` (`beside` or `over`), `opacity`, `move` and `scale`, as they are [in the file](references.md), `is_there` (whether the model is) and `has_picture` |
+| `unread` | The files that are not understood, of any model: `file` (said as `folder` is) and `message` |
+| `complete` | `false` when there are too many files: some were not looked at |
+
+After a change, they are what they became, for the whole project, with:
+
+| Field | |
+|---|---|
+| `action` | `written`, `removed` or `unchanged` |
+| `file` | The file of the reference, said as `folder` is |
+| `reference` | The reference, as in `references`. After `delete`, what it was |
+
 ### `variants`
 
 | Field | |
@@ -710,6 +776,7 @@ After a change, they are what they became, with:
 | `width`, `height` | In pixels |
 | `camera` | The camera used: `target` (x, y and z in metres), `yaw` and `pitch` (degrees; yaw 0 is in front, 90 on the side of +X), `distance` (metres), `field_of_view` (degrees, from bottom to top) |
 | `view` | The view of the project that was asked for: `name` and `file`. `null` for the names that are always there |
+| `reference` | The reference whose camera was asked for: `name` and `file`, or `null` |
 | `variant` | The one that was drawn: `name` and `file`. `null` without `--variant` |
 | `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
 | `findings` | Those of the model, as for `inspect` |

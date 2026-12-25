@@ -181,12 +181,8 @@ impl Files {
         let slug = slug(name, self.by_default);
         for _ in 0..TRIES {
             let file = format!("{slug}-{}", drawn());
-            let path = self.path_of(&file)?;
-            let beside = project::write_beside(&path, bytes)?;
-            match beside.persist_noclobber(&path) {
-                Ok(_) => return Ok(file),
-                Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error.error.into()),
+            if place(&self.path_of(&file)?, bytes, None)? {
+                return Ok(file);
             }
         }
         Err(io::Error::from(io::ErrorKind::AlreadyExists).into())
@@ -240,17 +236,24 @@ impl Files {
     pub fn put_back(&self, deleted: &Deleted) -> Result<(), KeptError> {
         make_folder(&self.root, self.folder)?;
         let path = self.path_of(&deleted.file)?;
-        let beside = project::write_beside(&path, &deleted.bytes)?;
-        if let Some(rights) = &deleted.rights {
-            beside.as_file().set_permissions(rights.clone())?;
+        if place(&path, &deleted.bytes, deleted.rights.clone())? {
+            Ok(())
+        } else {
+            self.is_as_read(&deleted.file, &deleted.bytes)
         }
-        match beside.persist_noclobber(&path) {
-            Ok(_) => Ok(()),
-            Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
-                self.is_as_read(&deleted.file, &deleted.bytes)
-            }
-            Err(error) => Err(error.error.into()),
-        }
+    }
+}
+
+/// Writes a file whole, over none. False when something has its name.
+pub(crate) fn place(
+    path: &Path,
+    bytes: &[u8],
+    rights: Option<Permissions>,
+) -> Result<bool, KeptError> {
+    match project::beside(path, bytes, rights)?.persist_noclobber(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
+        Err(error) => Err(error.error.into()),
     }
 }
 

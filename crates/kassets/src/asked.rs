@@ -18,7 +18,7 @@ use crate::script::Script;
 use crate::variants;
 
 /// What only a script takes.
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct Making {
     /// With a script, the value of one of its settings, as `ka inspect` lists them. It may be given
     /// several times
