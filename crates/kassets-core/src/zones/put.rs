@@ -125,6 +125,8 @@ pub struct Worked {
     grown: Vec<Grown>,
     /// What was not asked for the last time is let go.
     turn: u64,
+    /// The turn of the zones that were last put on the model, which a draft does not let go.
+    put: u64,
 }
 
 impl Worked {
@@ -269,10 +271,67 @@ impl Worked {
         Ok(Some(region))
     }
 
+    /// What some steps take of a part, by surface, for who draws a zone while it is being chosen. The model
+    /// is left as it is, and what was worked out for its zones is kept.
+    ///
+    /// As long as [`put()`] and in the same way: None once it is not wanted. Else, why there is nothing.
+    pub fn draft(
+        &mut self,
+        model: &Model,
+        on: usize,
+        steps: &[Step],
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<Result<Vec<Cover>, &'static str>> {
+        if steps.is_empty() {
+            return Some(Ok(Vec::new()));
+        }
+        self.turn += 1;
+        let mut work = Work::new(MOST_LOOKS, still_wanted);
+        let covers = match covers(model, on, steps, self, &mut work) {
+            Ok((covers, _)) => Ok(covers),
+            Err(Stop::Because(why)) => Err(why),
+            Err(Stop::NotWanted) => return None,
+        };
+        self.let_go();
+        Some(covers)
+    }
+
+    /// Where a line first meets the surface of a part, seen from either side: the place of a step. The line
+    /// is in the coordinates of the part at rest too. The first call for a part makes its skin.
+    pub fn hit(
+        &mut self,
+        model: &Model,
+        on: usize,
+        (from, towards): (Vec3, Vec3),
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<Vec3> {
+        let mesh = model.parts[on].mesh?;
+        let mut work = Work::new(MOST_LOOKS, still_wanted);
+        let skin = self.skin(model, (on, mesh), &mut work).ok()?;
+        let spot = skin.shape.hit(skin.seen * from, skin.seen * towards)?;
+        let at = skin.seen.inverse() * spot.point;
+        at.is_finite().then_some(at)
+    }
+
+    /// The [first reach](Region::first_reach) of a click at a place of a part.
+    pub fn first_reach(
+        &mut self,
+        model: &Model,
+        on: usize,
+        at: Vec3,
+        still_wanted: &dyn Fn() -> bool,
+    ) -> Option<f32> {
+        let mesh = model.parts[on].mesh?;
+        let mut work = Work::new(MOST_LOOKS, still_wanted);
+        let skin = self.skin(model, (on, mesh), &mut work).ok()?;
+        let region = self.region(&skin, (at, true), &mut work).ok()??;
+        Some(region.first_reach())
+    }
+
     fn let_go(&mut self) {
-        let turn = self.turn;
-        self.made.retain(|made| made.turn == turn);
-        self.grown.retain(|grown| grown.turn == turn);
+        let turns = [self.turn, self.put];
+        self.made.retain(|made| turns.contains(&made.turn));
+        self.grown.retain(|grown| turns.contains(&grown.turn));
         // One is held here, and by what was made on it.
         self.skins.retain(|skin| Arc::strong_count(skin) > 1);
     }
@@ -297,6 +356,7 @@ pub fn put(
         return Some(unfound);
     }
     worked.turn += 1;
+    worked.put = worked.turn;
     let mut work = Work::new(MOST_LOOKS, still_wanted);
     let mut found: Vec<(usize, &str, Vec<Cover>)> = Vec::new();
     for (target, steps) in changes.zones() {
@@ -554,6 +614,57 @@ mod tests {
             None
         );
         assert!(model.zones.is_none() && model.parts.len() == 1);
+    }
+
+    /// What is drawn while a zone is chosen is what the model is then given, and costs its other zones
+    /// nothing.
+    #[test]
+    fn a_draft_is_the_zone_that_is_then_put() {
+        let mut model = sheet();
+        let mut worked = Worked::default();
+        let near = Step::Region {
+            at: Vec3::new(0.5, 0.0, 0.2),
+            reach: None,
+        };
+        let changes = of(vec![near]);
+        put(&mut model, &changes, &mut worked, &|| true).unwrap();
+        let asked = std::cell::Cell::new(0);
+        let count = || {
+            asked.set(asked.get() + 1);
+            true
+        };
+
+        let down = (Vec3::new(0.3, 5.0, 0.8), Vec3::NEG_Y);
+        let at = worked.hit(&model, 0, down, &count).unwrap();
+        assert!(at.distance(Vec3::new(0.3, 0.2, 0.8)) < 1e-4, "{at}");
+        let aside = (Vec3::new(3.0, 5.0, 0.8), Vec3::NEG_Y);
+        assert_eq!(worked.hit(&model, 0, aside, &count), None);
+
+        let reach = worked.first_reach(&model, 0, at, &count).unwrap();
+        let far = Step::Region { at, reach: None };
+        let drafted = |worked: &mut Worked, reach| {
+            let steps = [Step::Region { at, reach }];
+            worked.draft(&model, 0, &steps, &count).unwrap().unwrap()
+        };
+        let first = drafted(&mut worked, None);
+        assert_eq!(drafted(&mut worked, Some(reach)), first);
+        assert!(
+            drafted(&mut worked, Some(reach / 2.0))[0].triangles.len() < first[0].triangles.len()
+        );
+        let nothing = worked.draft(&model, 0, &[], &count);
+        assert_eq!(nothing, Some(Ok(Vec::new())));
+        let elsewhere = Step::Region {
+            at: Vec3::new(0.1, 0.0, 0.1),
+            reach: None,
+        };
+        assert_eq!(worked.draft(&model, 0, &[elsewhere], &|| false), None);
+
+        // The zone that was there is still known.
+        asked.set(0);
+        put(&mut model, &changes, &mut worked, &count).unwrap();
+        assert_eq!(asked.get(), 0);
+        put(&mut model, &of(vec![far]), &mut worked, &count).unwrap();
+        assert_eq!(model.zones.as_ref().unwrap()[0].covers, first);
     }
 
     #[test]

@@ -296,6 +296,28 @@ fn what_is_done_to_a_zone_is_undone() {
     assert!(trial.changes().is_empty());
 }
 
+/// It stays under the ones that were over it, and one step takes the name back.
+#[test]
+fn a_zone_has_another_name() {
+    let [seat, side, pad] = ["Seat", "Side", "Pad"].map(|name| target("chair", name));
+    let mut kept = Changes::default();
+    kept.put_zone(seat.clone(), Some(click(Vec3::ZERO)));
+    kept.put(seat.clone(), rough(0.2));
+    kept.put_zone(side.clone(), Some(click(Vec3::X)));
+    let mut trial = Trial::new(kept.clone());
+    trial.rename_zone(&seat, "Pad");
+    let changes = trial.changes();
+    let zones: Vec<&Target> = changes.zones().map(|(zone, _)| zone).collect();
+    assert_eq!(zones, [&pad, &side]);
+    assert_eq!(changes.get(&pad), rough(0.2));
+    assert_eq!(changes.zone(&pad), kept.zone(&seat));
+    assert!(trial.undo() && !trial.can_undo());
+    assert_eq!(trial.changes(), &kept);
+    // What is not there has no name.
+    trial.rename_zone(&pad, "Cushion");
+    assert_eq!(trial.changes(), &kept);
+}
+
 #[test]
 fn a_zone_follows_its_object_and_is_never_dropped() {
     let chair = shapes::block_chair(0.1, false);

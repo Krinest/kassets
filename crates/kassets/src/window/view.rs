@@ -1,6 +1,7 @@
 //! The view of a model: its picture, the panel of its parts and the bar under it.
 
 mod changing;
+mod choosing;
 mod eyes;
 mod giving;
 mod guest;
@@ -24,6 +25,7 @@ mod setting;
 mod sizing;
 mod stacking;
 mod texturing;
+mod zoning;
 
 use std::mem;
 use std::sync::Arc;
@@ -57,6 +59,7 @@ use super::tabs::{Id, LIBRARY};
 use super::trials::Trials;
 use crate::output::message_line;
 use changing::Changing;
+use choosing::Choosing;
 use eyes::Eyeing;
 pub use eyes::{OnView, SAME};
 use giving::Giving;
@@ -97,6 +100,7 @@ use sizing::Sizing;
 use stacking::Stacking;
 use texturing::Texturing;
 pub use texturing::Trouble;
+use zoning::Zoning;
 
 /// A model that comes sooner is not said to be coming: nothing blinks.
 const LATE: Duration = Duration::from_millis(120);
@@ -176,6 +180,9 @@ pub struct ModelView {
     stacking: Stacking,
     giving: Giving,
     texturing: Texturing,
+    zoning: Zoning,
+    /// The page where a zone is chosen.
+    choosing: Choosing,
     looking: Looking,
     /// The name that is asked for what is tried.
     keeping: Keeping,
@@ -284,6 +291,8 @@ impl ModelView {
             stacking: Stacking::new(cx),
             giving: Giving::default(),
             texturing: Texturing::new(window, cx),
+            zoning: Zoning::default(),
+            choosing: Choosing::new(cx),
             looking: Looking::default(),
             keeping: Keeping::default(),
             knowing: Knowing::new(cx),
@@ -344,6 +353,8 @@ impl ModelView {
     /// Another tab is shown. Its model, asked for from now on, comes back as it was looked at.
     pub fn turn_to(&mut self, tab: Id, pose: Pose) {
         // What is on its way was for the tab before.
+        self.zoning.give_up();
+        self.choosing.leave();
         self.coming = None;
         self.after = None;
         self.is_new = false;
@@ -390,6 +401,8 @@ impl ModelView {
             coming.is_last = false;
         }
         self.after = None;
+        self.zoning.give_up();
+        self.choosing.leave();
         self.deciding.leave();
         self.measure(&name, cx);
         self.name = name;
@@ -427,10 +440,14 @@ impl ModelView {
         };
         let is_same = |coming: &Coming| coming.model.file == model.file;
         self.after = None;
+        let is_read_again = self.shown.as_ref().map(Model::read_id) != Some(model.read_id());
+        if is_read_again {
+            self.zoning.give_up();
+        }
         if self.trials.is_choosing() && self.coming.as_ref().is_some_and(is_same) {
             // Each shape of a hand that goes on is seen, or none would be.
             self.after = Some(model);
-        } else if self.shown.as_ref().map(Model::id) == Some(model.id()) {
+        } else if !is_read_again {
             // It was left, then chosen again, or it is in both tabs.
             self.coming = None;
             self.waiting = None;
@@ -440,6 +457,8 @@ impl ModelView {
             self.arrive(true, cx);
             self.frame(bounds, &model, (false, is_there), cx);
             cx.notify();
+        } else if self.has_zones_first(&model, cx) {
+            self.measure(&model.name, cx);
         } else {
             self.measure(&model.name, cx);
             self.coming = Some(Coming {
@@ -557,6 +576,8 @@ impl ModelView {
         self.sizing.leave();
         self.knowing.leave();
         self.trials.leave();
+        self.zoning.give_up();
+        self.choosing.leave();
         self.comparing.release();
         self.outlined.0.clear();
         self.pointed.0.clear();
@@ -661,6 +682,7 @@ impl ModelView {
         }
         self.outlined.0 = self.parts.pieces();
         self.pointed.0.clear();
+        self.zoning.is_worn_still = false;
         self.changing.pointed = None;
         self.click = None;
         // Another one was chosen since: it is framed too.
@@ -831,6 +853,8 @@ impl ModelView {
             || self.scripting.has_keys(window, cx)
             || self.changing.is_typed(window, cx)
             || self.texturing.is_typed(window, cx)
+            || self.choosing.is_typed(window, cx)
+            || self.zoning.is_naming()
             || self.limiting.is_typed(window, cx)
             || self.referring.is_typed(window, cx)
             || self.sizing.is_typed(window, cx)
@@ -901,6 +925,11 @@ impl ModelView {
         if self.shown.is_none() {
             return;
         }
+        let held = event.modifiers;
+        let is_brush = event.button == MouseButton::Left && !held.shift && !held.control;
+        if is_brush && self.press_brush(event.position, held.alt, cx) {
+            return cx.notify();
+        }
         if !self.press_reference(event.button, event.position) {
             self.hand.press(event, &mut self.pose, moment(cx));
         }
@@ -908,6 +937,10 @@ impl ModelView {
     }
 
     fn follow(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        let is_held = event.pressed_button == Some(MouseButton::Left);
+        if self.drag_brush(event.position, is_held, cx) {
+            return cx.notify();
+        }
         if !self.drag_reference(event, cx) {
             self.hand.follow(event, &mut self.pose, moment(cx));
         }
@@ -915,11 +948,14 @@ impl ModelView {
     }
 
     fn release(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
-        if self.drop_reference() {
+        if self.lift_brush() || self.drop_reference() {
             return cx.notify();
         }
         if let Some(click) = self.hand.release(event) {
-            self.click = Some(click);
+            match self.choosing.is_open() {
+                true => self.click_zone(&click, cx),
+                false => self.click = Some(click),
+            }
         }
         cx.notify();
     }
@@ -1071,9 +1107,9 @@ impl ModelView {
         card.hold(id, self.trials.is_choosing());
         let looks = match self.comparing.is_on() {
             true => self.trials.as_opened(),
-            false => self.trials.looks(),
+            false => self.choosing.looks().or_else(|| self.trials.looks()),
         };
-        if let Some(looks) = looks {
+        if let Some(looks) = looks.filter(|_| !self.zoning.is_worn_still) {
             let dressed = card.dress(id, self.folder.as_ref(), looks);
             let troubles = self.texturing.troubles(dressed.wrong);
             let missing = self.stacking.troubles(&model.file, dressed.missing);
@@ -1203,8 +1239,10 @@ impl Render for ModelView {
         if self.pose.is_moving(now) || self.guesting.is_moving(now) {
             window.request_animation_frame();
         }
-        let is_held = self.hand.is_holding() || self.is_dragging_reference();
+        let is_painting = self.choosing.is_painting();
+        let is_held = self.hand.is_holding() || self.is_dragging_reference() || is_painting;
         self.trials.settle();
+        self.settle_zones(cx);
         self.pose.end_growth(moment(cx));
         self.settle_known();
         self.settle_sought(window, cx);
@@ -1212,6 +1250,8 @@ impl Render for ModelView {
             self.pose.step_back(moment(cx));
         }
         let is_outlined = self.parts.on().is_some() && !self.changing.is_judged;
+        // What is taken is not judged with a line around it.
+        let is_outlined = is_outlined && !self.choosing.is_open();
         self.outlined.1 = fade("outlined", is_outlined, HOVER, window, cx);
         let is_pointed =
             self.point_taker() || self.point(window) || self.point_from_text(window, cx);
@@ -1230,6 +1270,7 @@ impl Render for ModelView {
         let before = self.before_button(window, cx);
         let reference_over = self.reference_over(window, cx);
         let guest_over = self.guest_over(window, cx);
+        let zone_over = self.zone_over(window, cx);
         let drop_place = self.drop_place(window, cx);
         let compare = self.compare_button(cx);
         let extras = Extras {
@@ -1348,7 +1389,10 @@ impl Render for ModelView {
                 cx.listener(|view, event, _, cx| view.release(event, cx)),
             )
             .on_scroll(cx.listener(Self::scroll))
-            .on_mouse_move(cx.listener(|view, _, _, cx| view.look_again(cx)))
+            .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
+                view.look_again(cx);
+                view.hover_zone(event.position, cx);
+            }))
             .on_drag_move(
                 cx.listener(|view, event: &DragMoveEvent<ExternalPaths>, _, cx| {
                     view.carry_reference(event, cx)
@@ -1360,11 +1404,11 @@ impl Render for ModelView {
             .map(|picture| match (id.is_some(), is_held) {
                 (false, _) => picture,
                 (true, _) if self.holds_reference() => picture.bg(rgb(STUDIO)).cursor_move(),
-                (true, true) => picture.bg(rgb(STUDIO)).cursor_grabbing(),
-                (true, false) if self.giving.is_taking() => {
+                (true, true) if !is_painting => picture.bg(rgb(STUDIO)).cursor_grabbing(),
+                (true, _) if self.giving.is_taking() || self.choosing.is_open() => {
                     picture.bg(rgb(STUDIO)).cursor_crosshair()
                 }
-                (true, false) => picture.bg(rgb(STUDIO)).cursor_grab(),
+                (true, _) => picture.bg(rgb(STUDIO)).cursor_grab(),
             })
             .child(
                 div()
@@ -1375,6 +1419,7 @@ impl Render for ModelView {
             )
             .children(reference_over)
             .children(guest_over)
+            .children(zone_over)
             .child(
                 div()
                     .absolute()
