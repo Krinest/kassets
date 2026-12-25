@@ -63,17 +63,18 @@ gpui_kit::assets::icon_assets!(
 const NUMBERS: f32 = 740.0;
 /// The same for what the bar has, at its fullest: a view that is worn, something tried on the model,
 /// and the way textures look that is not the one of the project. What gives way first is what keeps
-/// that way, then the length of the name of the view, the names of the buttons, the views, the word that
-/// says how textures look, and at last the light and the middle: their keys and the mouse are left.
-const WHOLE: f32 = 1010.0;
-const KEEP: f32 = 885.0;
+/// that way, then `Before` and the length of the name of the view, the names of the buttons, the views,
+/// the word that says how textures look, and at last the light and the middle: their keys and the mouse
+/// are left.
+const WHOLE: f32 = 1055.0;
+const KEEP: f32 = 930.0;
 const NAMES: f32 = 790.0;
-const VIEWS: f32 = 610.0;
+const VIEWS: f32 = 655.0;
 const WORD: f32 = 440.0;
 const LEAST: f32 = 405.0;
 /// The letters of the name of a view.
 const LETTERS: usize = 18;
-const FEW_LETTERS: usize = 14;
+const FEW_LETTERS: usize = 13;
 /// The width of the menu.
 const MENU: f32 = 76.0;
 
@@ -84,9 +85,9 @@ pub struct Folded {
     numbers: bool,
     /// What keeps the way textures look does not say whom it is for.
     whole: bool,
-    /// It is an icon, and the name of a view is shorter.
+    /// It is an icon, as `Before`, and the name of a view is shorter.
     keep: bool,
-    /// The eye level, `Before` and the sizes are icons.
+    /// The eye level and the sizes are icons.
     names: bool,
     /// The views are in a menu.
     views: bool,
@@ -97,9 +98,14 @@ pub struct Folded {
 }
 
 impl Folded {
-    /// Whether a button more has to be small.
-    pub fn has_only_icons(self) -> bool {
+    /// Whether the eye level has no room for its name.
+    pub fn has_no_name(self) -> bool {
         self.names
+    }
+
+    /// Whether a button that comes and goes has to be small.
+    pub fn has_only_icons(self) -> bool {
+        self.keep
     }
 
     /// The same for the one that says how textures look: its word is what is asked of it.
