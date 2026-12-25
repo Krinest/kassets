@@ -211,6 +211,10 @@ The two first are warnings. Common shapes are under the four times: the sphere o
 picture twice around its middle, and a thin bar of the demo chair 3.2 times. The poles of a sphere, the bevels and
 the rims are under the quarter.
 
+Of the 462 files of three public collections (the samples of Khronos, three.js and Assimp), 24 have one of the two:
+bars whose picture is 8.7 times longer one way, the handle of a door and the arrows of three axes whose sides are lines
+of their picture, the eyes of a character.
+
 The picture is the one of the colour, or else the first of opacity, metallic, roughness, normal, occlusion and
 emissive. The others may be laid otherwise: they are not measured.
 
