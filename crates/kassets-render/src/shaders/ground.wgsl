@@ -25,9 +25,17 @@ fn hidden(in: Corner) -> @location(0) vec4<f32> {
     let side = f32(textureDimensions(depth_maps).x);
     var sum = vec4(0.0);
     var open = 0.0;
-    for (var index = 0u; index < AROUND + lights.main_rays.y - lights.main_rays.x; index++) {
+    let every = max(lights.main_rays.z, 1u);
+    let every_around = max(lights.main_rays.w, 1u);
+    let around = AROUND / every_around;
+    let count = around + (lights.main_rays.y - lights.main_rays.x) / every;
+    for (var index = 0u; index < count; index++) {
         // Those of the main light are not always next to the others.
-        let ray = select(index - AROUND + lights.main_rays.x, index, index < AROUND);
+        let ray = select(
+            lights.main_rays.x + every / 2u + (index - around) * every,
+            every_around / 2u + index * every_around,
+            index < around,
+        );
         let to_light = lights.rays[ray].to_light.xyz;
         let light = lights.rays[ray].right.w * to_light.y;
         if light <= 0.0 {

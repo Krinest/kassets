@@ -87,7 +87,7 @@ impl Stamp {
     }
 
     /// The one of a file that was read after `began`.
-    fn of_read(path: &Path, began: SystemTime) -> Self {
+    pub fn of_read(path: &Path, began: SystemTime) -> Self {
         let Ok(about) = fs::metadata(path) else {
             return Self::GONE;
         };

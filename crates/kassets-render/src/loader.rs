@@ -30,6 +30,7 @@ use kassets_core::scripts::is_script;
 use kassets_core::sizes::SaidSize;
 use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_pictures};
 
+use crate::decoded::Decoded;
 use crate::script::{Given, How, Who};
 use crate::thumbnails::{Stamp, Version as Files};
 use crate::{Prepared, Scripted, Scripts, Unread, With};
@@ -199,13 +200,13 @@ impl Loader {
         scripts: Scripts,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> io::Result<Self> {
-        let theirs = scripts.clone();
+        let (theirs, decoded) = (scripts.clone(), Decoded::default());
         let read = move |folder: &Folder,
                          path: &Path,
                          as_asked: (&SaidSize, &With, &dyn Fn() -> bool),
                          sources: &mut Sources,
                          still_wanted: &dyn Fn() -> bool| {
-            let how = (&limits, &theirs);
+            let how = (&limits, &theirs, &decoded);
             read(folder, path, how, as_asked, sources, still_wanted)
         };
         Self::with(memory, scripts, Box::new(wake), Box::new(read))
@@ -390,7 +391,7 @@ pub(crate) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> io::Res
 fn read(
     folder: &Folder,
     path: &Path,
-    (limits, scripts): (&Limits, &Scripts),
+    (limits, scripts, decoded): (&Limits, &Scripts, &Decoded),
     (size, with, is_stopped): (&SaidSize, &With, &dyn Fn() -> bool),
     sources: &mut Sources,
     still_wanted: &dyn Fn() -> bool,
@@ -418,7 +419,7 @@ fn read(
     }
     let facts = Facts::of(path, &reading, folder).map_err(Unread::File);
     Some(facts.map(|facts| Ready {
-        prepared: Prepared::new(&textures, &reading.model, limits),
+        prepared: Prepared::after(&textures, &reading.model, limits, decoded),
         facts,
         places: Arc::new(Places::of(&reading.model)),
         script,
