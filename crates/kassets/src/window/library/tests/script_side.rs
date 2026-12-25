@@ -7,14 +7,14 @@ use super::*;
 
 impl Bench {
     /// Whether the panel is there, and shows the script.
-    fn is_on_script(&mut self) -> bool {
+    pub(super) fn is_on_script(&mut self) -> bool {
         self.library.read_with(&self.cx, |library, cx| {
             library.view.read(cx).is_script_side()
         }) && self.sees("parts-panel")
     }
 
     /// The names of the tabs of the scripts, and which one is shown.
-    fn script_tabs(&self) -> (Vec<String>, usize) {
+    pub(super) fn script_tabs(&self) -> (Vec<String>, usize) {
         self.library
             .read_with(&self.cx, |library, cx| library.view.read(cx).script_tabs())
     }
@@ -28,7 +28,7 @@ impl Bench {
     }
 
     /// The line of the caret, and the first one in sight.
-    fn place(&self) -> (usize, usize) {
+    pub(super) fn place(&self) -> (usize, usize) {
         self.library.read_with(&self.cx, |library, cx| {
             let editor = library.view.read(cx).script_editor().expect("a text");
             let editor = editor.read(cx);
@@ -36,7 +36,7 @@ impl Bench {
         })
     }
 
-    fn go_to_line(&mut self, line: usize) {
+    pub(super) fn go_to_line(&mut self, line: usize) {
         let view = self.read(|library| library.view.clone());
         self.cx.update(|_, cx| {
             let editor = view.read(cx).script_editor().expect("a text").clone();
@@ -46,7 +46,7 @@ impl Bench {
     }
 
     /// Whether the keyboard is on a text or a field of the view.
-    fn is_typed(&mut self) -> bool {
+    pub(super) fn is_typed(&mut self) -> bool {
         let view = self.read(|library| library.view.clone());
         self.cx
             .update(|window, cx| view.read(cx).is_typed(window, cx))

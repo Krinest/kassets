@@ -18,6 +18,7 @@ mod scripts;
 mod settings;
 mod settings_kept;
 mod typing;
+mod wrong;
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
