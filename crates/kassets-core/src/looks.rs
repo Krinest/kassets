@@ -10,8 +10,6 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::str;
 
-use toml_edit::Value;
-
 use crate::changes::text::{self, One, TextError, Wrong};
 use crate::changes::{Appearance, Changes};
 use crate::folder::FolderError;
@@ -20,7 +18,7 @@ use crate::variants::{Copied, CopyError, Shelf, TEXTURES};
 use crate::{Folder, project};
 
 pub use crate::kept::{Deleted, KeptError, LONGEST_NAME, folded, name_of};
-pub use taken::{KeptAs, Taken};
+pub use taken::{Pictures, Taken};
 
 /// From the root of the project.
 pub const LOOKS: &str = "kassets/looks";
@@ -95,6 +93,8 @@ pub enum LookError {
     Texture(PathBuf, FolderError),
     /// What the part wears in its model cannot be written.
     Model(String),
+    /// Nor can it be without a home: the pictures of a look that is not kept have no place.
+    NoHome,
     Kept(KeptError),
 }
 
@@ -104,6 +104,9 @@ impl fmt::Display for LookError {
             Self::Taken(name) => write!(f, "a look is called `{name}` already"),
             Self::Texture(file, error) => write!(f, "the texture {}: {error}", file.display()),
             Self::Model(what) => f.write_str(what),
+            Self::NoHome => f.write_str(
+                "its pictures are inside the model, and there is no home folder to write them in",
+            ),
             Self::Kept(error) => error.fmt(f),
         }
     }

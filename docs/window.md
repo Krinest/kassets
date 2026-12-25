@@ -808,8 +808,9 @@ changed on the part, and what is hidden stays so.
   pieces differ, that of the first one.
 - It goes through the clipboard of the desktop, so to another window too. Anything else that is there does
   nothing, and the two keys stay those of the text in a field and in the script.
-- The pictures that are inside a model are first written in the project, in `kassets/textures/`. The message says it,
-  with what the look does not hold.
+- To copy writes nothing in the project. The pictures that are inside a model are
+  [beside the trials](looks.md#the-pictures-that-are-inside-a-model) until the look, or a variant that wears it, is
+  kept. The message says what the look does not hold.
 - The name is asked at the top of the page. That of another look takes its place, which the button says: `Replace`.
 - What is kept, renamed or deleted has its `Undo` in the message, and Ctrl Z as long as nothing was tried since.
 - The looks that something else writes are on the page at once.

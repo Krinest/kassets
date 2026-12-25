@@ -56,7 +56,7 @@ impl Bench {
         })
     }
 
-    fn takes(&mut self, part: usize) {
+    fn chooses(&mut self, part: usize) {
         self.library.update(&mut self.cx, |library, cx| {
             library.view.update(cx, |view, cx| {
                 view.parts.choose(part, How::Alone);
@@ -118,12 +118,12 @@ fn the_look_of_a_part_is_put_on_another(cx: &mut TestAppContext) {
     let (seat, back) = (bench.part(SEAT), bench.part(BACK));
 
     // By the keys, on the same model and in one step.
-    bench.takes(seat);
+    bench.chooses(seat);
     bench.press("ctrl-c");
     assert!(bench.says("Look of seat copied"), "{:?}", bench.toasts());
     let copied = bench.clipboard().expect("it is copied");
     assert_eq!(bench.tried(), before);
-    bench.takes(back);
+    bench.chooses(back);
     bench.press("ctrl-v");
     dressed(&mut bench);
     let seen = bench.seen_on(back);
@@ -177,7 +177,7 @@ fn a_look_is_kept_and_used_again(cx: &mut TestAppContext) {
     bench.press("p");
     bench.tries(SEAT, 0.5);
     let (seat, back) = (bench.part(SEAT), bench.part(BACK));
-    bench.takes(seat);
+    bench.chooses(seat);
     bench.press("t");
     // Giving up the name writes nothing.
     bench.click("look-keep");
@@ -191,7 +191,7 @@ fn a_look_is_kept_and_used_again(cx: &mut TestAppContext) {
     assert!(bench.says("Silk kept"), "{:?}", bench.toasts());
 
     // It is the first tile, for another part, worn as long as it is pointed at.
-    bench.takes(back);
+    bench.chooses(back);
     let tiles = bench.library.read_with(&bench.cx, |library, cx| {
         library.view.read(cx).texture_tiles_there()
     });
@@ -238,7 +238,7 @@ fn a_look_is_kept_and_used_again(cx: &mut TestAppContext) {
     // Another window finds them.
     let home = bench.close();
     let mut bench = Bench::starts(home, file.parent().unwrap(), cx);
-    bench.takes(back);
+    bench.chooses(back);
     bench.press("t");
     assert!(bench.sees("look-of-red") && bench.sees(&tile(&silk)));
 }
@@ -249,11 +249,11 @@ fn a_changed_look_changes_no_part(cx: &mut TestAppContext) {
     bench.press("p");
     bench.tries(SEAT, 0.5);
     let (seat, back) = (bench.part(SEAT), bench.part(BACK));
-    bench.takes(seat);
+    bench.chooses(seat);
     bench.press("t");
     bench.keeps_the_look("Silk");
     let silk = the_look(&file);
-    bench.takes(back);
+    bench.chooses(back);
     bench.click(&tile(&silk));
     let worn = bench.seen_on(back);
     assert_eq!(metal(&worn[0]), Some(0.5));
@@ -261,7 +261,7 @@ fn a_changed_look_changes_no_part(cx: &mut TestAppContext) {
     // The same name takes the place of the one that is there.
     bench.press("escape");
     bench.tries(SEAT, 0.75);
-    bench.takes(seat);
+    bench.chooses(seat);
     bench.press("t");
     bench.keeps_the_look("silk");
     let changed = the_look(&file);
@@ -284,9 +284,34 @@ fn the_texture_inside_a_model_goes_with_its_look(cx: &mut TestAppContext) {
     let project = content(&folder);
     bench.press("p");
     let seat = bench.part(SEAT);
-    bench.takes(seat);
+    bench.chooses(seat);
+    // Copied and put on another model, it is only tried: nothing of the project has changed.
+    bench.press("ctrl-c");
+    bench.turns_to(&other);
+    let before = bench.screen.picture();
+    bench.chooses(1);
+    bench.press("ctrl-v");
+    dressed(&mut bench);
+    let tried = bench.seen_on(1)[0].texture.clone();
+    let tried = tried.expect("it has the pictures of the seat");
+    assert!(tried.files().values().all(|file| file.is_elsewhere()));
+    assert!(difference(&before, &bench.screen.picture()) > 0.01);
+    assert_eq!(content(&folder), project);
+    // They are in the project once the variant is kept.
+    bench.keeps("part-keep", "Dressed");
+    let kept = the_only(&other).file;
+    let kept = folder.join(format!("kassets/variants/{kept}.toml"));
+    let kept = fs::read_to_string(kept).unwrap();
+    assert!(kept.contains("kassets/textures/") && !kept.contains("pictures/"));
+    drop(bench.close());
+
+    // So they are once the look is kept. Taken back, nothing is left of it in the project.
+    let (mut bench, [file, other]) = two_chairs(cx);
+    let folder = file.parent().unwrap().to_owned();
+    let project = content(&folder);
+    bench.press("p");
+    bench.chooses(seat);
     bench.press("t");
-    // Taken back, nothing is left of it in the project.
     bench.keeps_the_look("Fabric");
     assert_ne!(content(&folder), project);
     bench.undoes();
@@ -306,7 +331,7 @@ fn the_texture_inside_a_model_goes_with_its_look(cx: &mut TestAppContext) {
     bench.press("escape");
     bench.turns_to(&other);
     let before = bench.screen.picture();
-    bench.takes(1);
+    bench.chooses(1);
     bench.press("t");
     bench.click(&tile(&look));
     dressed(&mut bench);

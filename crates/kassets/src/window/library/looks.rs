@@ -11,9 +11,8 @@ use gpui_kit::{App, AppContext, ClipboardItem, Context, SharedString};
 use kassets_core::Folder;
 use kassets_core::changes::{Appearance, Changes};
 use kassets_core::looks::{
-    Deleted, KeptAs, KeptError, KeptLook, KeptLooks, Listed, LookError, Taken,
+    Deleted, KeptError, KeptLook, KeptLooks, Listed, LookError, Pictures, Taken,
 };
-use kassets_core::model::Model;
 use kassets_render::Scripts;
 
 use super::Library;
@@ -83,27 +82,27 @@ struct Sitting {
     path: PathBuf,
     scripts: Scripts,
     seen: Seen,
+    /// Where they are written: nothing is in the project before it is kept.
+    pictures: Option<Pictures>,
 }
 
 impl Sitting {
     /// For the background.
-    fn read(&self) -> Result<Model, LookError> {
+    fn take(&self, looks: &KeptLooks) -> Result<Taken, LookError> {
+        let seen = &self.seen;
         let read = self
             .scripts
-            .read_again(&self.folder, &self.path, &self.seen.with);
-        read.map_err(|why| LookError::Model(why.to_string()))
+            .read_again(&self.folder, &self.path, &seen.with);
+        let model = read.map_err(|why| LookError::Model(why.to_string()))?;
+        looks.take(&model, &seen.looks, seen.piece, self.pictures.as_ref())
     }
 
-    fn take(&self) -> Result<(Taken, String), LookError> {
-        let (model, looks) = (self.read()?, KeptLooks::of(&self.folder)?);
-        let taken = looks.take(&model, &self.seen.looks, self.seen.piece)?;
+    /// The same, with the text that goes in the clipboard.
+    fn copy(&self) -> Result<(Taken, String), LookError> {
+        let looks = KeptLooks::of(&self.folder)?;
+        let taken = self.take(&looks)?;
         let text = looks.to_text(&taken.look)?;
         Ok((taken, text))
-    }
-
-    fn keep(&self, kept_as: KeptAs<'_>) -> Result<(KeptLook, Vec<String>), LookError> {
-        let (model, looks) = (self.read()?, KeptLooks::of(&self.folder)?);
-        looks.keep_taken(kept_as, &model, &self.seen.looks, self.seen.piece)
     }
 }
 
@@ -115,6 +114,9 @@ fn left(lost: &[String]) -> Vec<String> {
 impl Library {
     /// What the view asks of the looks.
     pub(super) fn look_asked(&mut self, asked: &AboutLook, cx: &mut Context<Self>) {
+        if true {
+            return;
+        }
         match asked {
             AboutLook::Copy(seen) => self.copy_look(seen, cx),
             AboutLook::Put(onto) => self.put_look(onto, cx),
@@ -190,6 +192,7 @@ impl Library {
             path: model?.1.to_owned(),
             scripts: self.loader.scripts().clone(),
             seen: seen.clone(),
+            pictures: self.back.pictures(),
         })
     }
 
@@ -200,7 +203,7 @@ impl Library {
         self.styling.is_copying = true;
         let (round, name) = (self.varying.round(), seen.name.clone());
         cx.spawn(async move |library, cx| {
-            let taken = cx.background_spawn(async move { sitting.take() });
+            let taken = cx.background_spawn(async move { sitting.copy() });
             let taken = taken.await;
             // The window may be closed.
             let _ = library.update(cx, |library, cx| {
@@ -225,14 +228,7 @@ impl Library {
             Err(why) => return self.look_refused(name, "copied", &why, cx),
         };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
-        let mut words = Vec::new();
-        let folders = taken.written.iter().map(|copied| copied.folder() + "/");
-        let folders: Vec<String> = folders.collect();
-        if !folders.is_empty() {
-            let folders = shown(&folders.join(", "));
-            words.push(format!("Its pictures are written in {folders}."));
-        }
-        words.extend(left(&taken.lost));
+        let words = left(&taken.lost);
         let said = Toast::success(format!("Look of {} copied", shown(name)));
         let said = match words.is_empty() {
             true => said,
@@ -287,12 +283,13 @@ impl Library {
         };
         let before = self.view.read(cx).looking().named(name).cloned();
         let asked = name.clone();
-        let write = move |_: &Folder| {
-            let kept_as = match &before {
-                Some(before) => KeptAs::Over(before),
-                None => KeptAs::New(&asked),
-            };
-            let (look, lost) = sitting.keep(kept_as)?;
+        let write = move |folder: &Folder| {
+            let looks = KeptLooks::of(folder)?;
+            let taken = sitting.take(&looks)?;
+            let look = match &before {
+                Some(before) => looks.keep_over(before, &taken.look),
+                None => looks.keep(&asked, &taken.look),
+            }?;
             let title = format!("{} kept", shown(&look.name));
             let folders = look.copied.iter().map(|copied| copied.folder() + "/");
             let folders: Vec<String> = folders.collect();
@@ -300,7 +297,7 @@ impl Library {
                 true => look.path(),
                 false => format!("Copied in {}", folders.join(", ")),
             }];
-            words.extend(left(&lost));
+            words.extend(left(&taken.lost));
             let what = What::Kept {
                 look: Box::new(look),
                 before: before.map(Box::new),
