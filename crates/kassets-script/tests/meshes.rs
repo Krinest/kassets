@@ -11,7 +11,7 @@ use kassets_core::glam::Mat4;
 use kassets_core::model::{Mesh, Model};
 use kassets_core::solids::Budget;
 use kassets_core::{Limits as ReadLimits, export, fbx, glb, read_model};
-use kassets_script::ScriptErrorKind;
+use kassets_script::{Limits, ScriptErrorKind};
 
 /// A script whose own `make` is written, beside a box that is as wide as its setting.
 fn with_box(make: &str) -> Model {
@@ -279,4 +279,21 @@ fn too_many_shown_is_still_refused() {
     assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
     let wanted = "the part \"fence\" shows 60000000 triangles: ";
     assert!(error.what.contains(wanted), "{error}");
+}
+
+#[test]
+fn the_most_that_is_shown_is_a_limit_of_its_own() {
+    let mut project = fence(10, 100);
+    project.limits.shown = 12_000;
+    assert_eq!(model(&project).triangle_count(), 12_000);
+    project.limits.shown = 11_999;
+    let error = project.model("main.luau").unwrap_err();
+    assert_eq!(error.kind, ScriptErrorKind::TooMuchMemory, "{error}");
+    let wanted = "the part \"fence\" shows 12000 triangles: 11999 at most";
+    assert!(error.what.contains(wanted), "{error}");
+
+    // A file that a script gives can be read again.
+    let most = Limits::default().shown;
+    assert!(most > Budget::default().triangles);
+    assert!(most < ReadLimits::default().triangles);
 }

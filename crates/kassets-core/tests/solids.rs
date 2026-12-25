@@ -1028,7 +1028,7 @@ fn too_many_triangles_are_refused_before_they_are_made() {
     let mut budget = Budget::default();
     let refusal = turned(&line, Some(10_000.0), Detail::Fine, &mut budget).unwrap_err();
     assert!(refusal.over_budget);
-    let wanted = "it would take 10,000,000 triangles, and 2,000,000 are left";
+    let wanted = "it would make 10,000,000 triangles, and 2,000,000 may still be made";
     assert_eq!(refusal.what, wanted);
     // Nothing was taken for what was not made.
     assert_eq!(budget, Budget::default());

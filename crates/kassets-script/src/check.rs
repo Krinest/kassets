@@ -27,8 +27,9 @@ const AT_ONCE: usize = 1024;
 pub struct Bench {
     /// What is left for the shapes, and for what the parts and the materials hold.
     budget: RefCell<Budget>,
-    /// The triangles that a model may show.
-    pub most_triangles: u64,
+    /// The triangles that a run may make, and those that a model may show.
+    pub most_made: u64,
+    pub most_shown: u64,
     /// Those that are made follow it.
     pub detail: Cell<Detail>,
     /// How many models are being made, one for the other.
@@ -43,9 +44,10 @@ pub struct Bench {
 }
 
 impl Bench {
-    pub fn new(budget: Budget, detail: Detail, is_over: Arc<AtomicBool>) -> Self {
+    pub fn new(budget: Budget, most_shown: u64, detail: Detail, is_over: Arc<AtomicBool>) -> Self {
         Self {
-            most_triangles: budget.triangles,
+            most_made: budget.triangles,
+            most_shown,
             budget: RefCell::new(budget),
             detail: Cell::new(detail),
             making: Cell::default(),
@@ -106,7 +108,8 @@ impl Bench {
     fn read_points(&self, count: usize, what: &str) -> Result<(), Said> {
         let left = self.budget.try_borrow().map_err(|_| in_a_warp())?.triangles;
         if count as u64 > left {
-            let what = format!("{what} holds {count} things, and {left} triangles are left");
+            let what =
+                format!("{what} holds {count} things, and {left} triangles may still be made");
             return Err(Said {
                 kind: ScriptErrorKind::TooMuchMemory,
                 ..Said::failed(what)

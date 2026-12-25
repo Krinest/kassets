@@ -321,7 +321,7 @@ This is not judged:
 - faces that look at opposite ways, also when their material is drawn on both sides;
 - whether a third shape hides the place;
 - a part that is made flat;
-- a model that shows more than 4 million triangles.
+- a model that shows more than 4 million triangles: it is said, as `not_read`.
 
 The work is bounded, by the triangles of the model. Past it, a conflict may be missed, and the area that is said is
 `at least` what there is.

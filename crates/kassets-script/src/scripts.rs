@@ -229,7 +229,7 @@ mod tests {
         let around = tempfile::tempdir().unwrap();
         let folder = Folder::open(around.path()).unwrap();
         let (lua, given) = crate::given::machine(0).unwrap();
-        let bench = Bench::new(Budget::default(), Detail::Fine, Arc::default());
+        let bench = Bench::new(Budget::default(), 0, Detail::Fine, Arc::default());
         let scripts = Scripts::new(
             &lua,
             (folder, Typed::default()),

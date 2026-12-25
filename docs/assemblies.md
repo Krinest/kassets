@@ -375,7 +375,8 @@ at 50.
 | What | Bound |
 |---|---|
 | Scripts, models inside each other, parts, parts inside each other | As [today](scripts.md#in-the-code): 100, 50, 100,000, 100 |
-| Triangles, and memory | As today: 2,000,000 made, counted before they are taken, and 2,000,000 drawn, which is 56 demo chairs |
+| Triangles, and memory | 2,000,000 made, counted before they are taken. Those that are shown have [a limit of their own](#made-and-shown) |
+| Triangles written again by an export | 2,000,000, for the occurrences that are changed: counted before they are copied |
 | Labels | 300 letters each. They count in the memory of a run, and in the 16 MiB of the paths, once for each part that has one |
 | Meshes compared | Each is read once for a number, a SHA-256, and those of one number are the same |
 | Entries of `sources` | One for a part, and 50 at most for one that models gave back to each other: those before are not noted. Their scripts and the texts of their settings count in the 16 MiB of the paths |
@@ -383,9 +384,25 @@ at 50.
 | A variant that is placed | 8 MiB, read once in a run, through the `Folder` of the project. 100 in a run |
 | A file that is placed | [Those of a file](hostile-files.md), in the time of the run. The parts and the triangles of the script hold for it too |
 
-**The 2,000,000 triangles that a model may show will be short** for a street. A file may show 50 million. What
-is made and what is shown are one number in `Limits` today: they are to be two, the second one raised once the
-time of `inspect`, of the light and of the masks was measured on 10,000 occurrences of one mesh.
+### Made and shown
+
+**A run makes 2,000,000 triangles at most, and its model shows 10,000,000 at most**, which is 280 demo chairs. The two are
+counted apart, and the error says which one it is: `it would make 4,608 triangles, and 1,200 may still be made`,
+`the part "street" shows 12000000 triangles: 10000000 at most`.
+
+- **A shape in another part is made again there**, as is a mirrored part, or one that is warped: each is a mesh of its
+  own. Only a part that is copied is shown again for nothing.
+- **What goes by the triangles that are shown** is the light, which draws each of them in 192 maps, the size of the
+  model, how its pictures lie, and the search for the same parts, which has its own bounds.
+- **Past 4 million shown**, there are no [masks](masks.md#time-and-memory), and the faces that [share a
+  plane](cli.md#what-shares-a-plane) are not looked for. Both are said.
+- **A file holds each mesh once.** A changed occurrence has [points of its own](#one-mesh-for-one-source): past 2,000,000
+  triangles written again, the export is refused.
+- A file may show 50 million: what a script gives can be read again.
+
+10,000,000 was chosen from what each step does, and is to be measured:
+`gh workflow run try --ref <branch> -f action=test -f package=kassets-render -f test=what_the_most_that_is_shown_costs`
+writes the time and the memory of each.
 
 ## In the window
 
@@ -413,14 +430,13 @@ over the picture, when it is asked.
 
 | | Issue | Tests |
 |---|---|---|
-| 8 | A model may show more than a run may make | `many_occurrences_show_more_than_is_made`, `too_many_shown_is_still_refused` |
 | 9 | A GLB writes once the points of an occurrence that is changed | `a_tinted_occurrence_shares_its_points` |
 | 10 | A variant is placed | `an_occurrence_wears_its_variant`, `the_assembly_changes_over_the_variant`, `an_export_is_late_when_its_variant_changes`, `an_unknown_variant_names_the_near_one` |
 | 11 | A file is placed | `a_file_is_an_occurrence`, `a_file_keeps_its_corrected_size`, `a_file_has_no_settings`, `an_export_of_a_script_is_refused` |
 | 12 | Points and pivots are seen in the window, then volumes | `a_point_is_shown_with_its_name`, `a_volume_is_carried_and_not_drawn`, `a_volume_is_read_again` |
 
-The first seven are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
-[limited](#two-budgets), [the sources](#what-it-is-made-of), [`ka.random`](#repeating-with-a-chance), [the
-window](#in-the-window), but for the two budgets under the whole model, and [the label](#the-label), but for the
-window. 9 waits for a file that is too large, 10 and 11 for somebody who needs them, and volumes for the first tool
-that reads one.
+The first eight are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
+[limited](#two-budgets), [more shown than made](#made-and-shown), [the sources](#what-it-is-made-of),
+[`ka.random`](#repeating-with-a-chance), [the window](#in-the-window), but for the two budgets under the whole model,
+and [the label](#the-label), but for the window. 9 waits for a file that is too large, 10 and 11 for somebody who needs
+them, and volumes for the first tool that reads one.

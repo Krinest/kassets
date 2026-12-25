@@ -17,6 +17,7 @@ use crate::check::Bench;
 use crate::error::Said;
 use crate::lines::{Lead, Shaped};
 use crate::things::{Content, Held, Look, Noted, Part};
+use crate::words::quoted;
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
 /// it. With what led to each part and what is noted of it, in the same order.
@@ -24,9 +25,10 @@ pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>
     let mut assembly = Assembly {
         bench,
         // Those of the shapes were counted as they were made, and what a model shows is counted with
-        // its parts: this is for the copies of them that the model holds.
+        // its parts: this is for the copies of them that the model holds. One shape in many parts is
+        // as many of them, so they are bounded as what is made, and not as what is shown.
         budget: Budget {
-            triangles: bench.most_triangles,
+            triangles: bench.most_made,
             ..Budget::default()
         },
         model: Model::default(),
@@ -137,7 +139,15 @@ impl Assembly<'_> {
             } else {
                 shape.solid.clone()
             };
-            let surface = solid.surface(pattern, &mut self.budget)?;
+            let surface = solid.surface(pattern, &mut self.budget);
+            let surface = surface.map_err(|refusal| {
+                let said = Said::from(refusal);
+                let name = quoted(&content.name);
+                Said {
+                    what: format!("the mesh of the part {name}: {}", said.what),
+                    ..said
+                }
+            })?;
             let material = look.map(|look| self.material(look));
             match by_material.get(&material) {
                 Some(&at) => join(&mut surfaces[at], surface),

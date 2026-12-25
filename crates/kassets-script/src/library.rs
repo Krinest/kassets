@@ -370,7 +370,7 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
         let what = format!("in the part {name_said}, more than {DEEPEST} are inside each other");
         return Err(Said::failed(what));
     }
-    let most = desk.bench.most_triangles;
+    let most = desk.bench.most_shown;
     let over = if parts > MOST_PARTS {
         format!("the part {name_said} holds {parts} parts: {MOST_PARTS} at most")
     } else if triangles > most {

@@ -183,8 +183,16 @@ pub(crate) fn percent(share: f64) -> f64 {
 
 /// The materials, and the parts, that have faces in one plane: which one is seen changes with the view.
 fn in_conflict(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
+    let Some(all) = conflicts::of(model) else {
+        let most = grouped(conflicts::MOST_TRIANGLES as u64);
+        let what = format!(
+            "faces that share a plane are not looked for: the model shows more than {most} triangles"
+        );
+        findings.add(FindingKind::NotRead, "", what);
+        return;
+    };
     let mut left = MOST_NAMES;
-    for found in conflicts::of(model) {
+    for found in all {
         let [(part, material), (other_part, other_material)] = found.sides;
         let key = |material: Option<usize>| material.map(|it| model.material_key(it));
         let (material, other_material) = (key(material), key(other_material));

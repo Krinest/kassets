@@ -1493,7 +1493,7 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
 ### Large models
 
 The tests make them, so none is a file of the repository: five million triangles in one surface, ten
-thousand parts, a folder of five thousand models, and a script that shows all the triangles it may.
+thousand parts, a folder of five thousand models, and a script that shows two million triangles.
 
 What does not depend on the machine is held to the byte, or to the unit:
 

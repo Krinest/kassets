@@ -295,7 +295,8 @@ A name with ? may be left out. What is between { } is given by name: { round = 0
         }
     }
     let limits = Limits::default();
-    let (seconds, triangles) = (limits.time.as_secs(), limits.shapes.triangles / 1_000_000);
+    let seconds = limits.time.as_secs();
+    let [made, shown] = [limits.shapes.triangles, limits.shown].map(|most| most / 1_000_000);
     let mut say = |text: &str| lines.extend(text.lines().map(str::to_owned));
     say(&format!("
 What there is beside
@@ -305,7 +306,8 @@ What there is beside
 
 What a script cannot do
   Read or write a file, use the network, know the time, print. error(\"…\") shows a text, and stops.
-  Last more than {seconds} s, or make more than {triangles} million triangles.
+  Last more than {seconds} s, make more than {made} million triangles, or show more than {shown} million. A
+  part that is kept in a name and put in ten places is made once, and shown ten times.
   math.random gives the same numbers each time.
 
 Next

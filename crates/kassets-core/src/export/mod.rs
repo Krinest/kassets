@@ -24,6 +24,7 @@ use crate::model::{
     Channel, Map, Material, Mesh, Part, Ranks, Surface, Texture, TextureSource, Transparency, Wrap,
 };
 use crate::report::quoted;
+use crate::solids::{Budget, grouped};
 use crate::{Folder, Limits, Model, Role, has_extension, zones};
 
 /// The pictures of a texture that are drawn.
@@ -54,7 +55,9 @@ pub struct Seen {
 /// textures go from `folder`. The same model and the same changes give the same result.
 ///
 /// `limits` holds for each file, and for the memory of all that is made. A picture that needs more is
-/// said, and so is one that cannot be read. A shape that does is an error: nothing is given.
+/// said, and so is one that cannot be read. A shape that does is an error: nothing is given. So are more
+/// triangles written again, for the parts that do not look as the others of their mesh, than a script
+/// may make: a few numbers can ask for them on each of ten thousand parts.
 pub fn as_seen(
     model: &Model,
     looks: &Looks,
@@ -300,6 +303,8 @@ struct Making<'a> {
     limits: &'a Limits,
     /// The memory that what is made may still take.
     left: u64,
+    /// The triangles that are written again.
+    again: u64,
     lost: Vec<String>,
     meshes: Vec<Mesh>,
     /// By the mesh of the model and what its surfaces become.
@@ -341,6 +346,7 @@ impl<'a> Making<'a> {
             folder,
             limits,
             left: limits.memory,
+            again: 0,
             lost: Vec::new(),
             meshes: Vec::new(),
             known_meshes: HashMap::new(),
@@ -430,9 +436,18 @@ impl<'a> Making<'a> {
         Ok(Some(self.meshes.len() - 1))
     }
 
-    /// Counts the memory of a surface at its largest: each triangle with its own corners, and one more
-    /// set of coordinates.
+    /// Counts the triangles of a surface, and its memory at its largest: each triangle with its own
+    /// corners, and one more set of coordinates.
     fn take(&mut self, surface: &Surface) -> Result<(), WriteError> {
+        self.again += surface.triangles.len() as u64;
+        let most = Budget::default().triangles;
+        if self.again > most {
+            let (again, most) = (grouped(self.again), grouped(most));
+            let what = format!(
+                "the parts that are changed would make {again} triangles again: {most} at most"
+            );
+            return Err(WriteError::Model(what));
+        }
         let sets = surface.uv_sets.len() + UV_SETS;
         let mut vertex = size_of::<Vec3>() * 2 + size_of::<[f32; 4]>() + size_of::<Vec2>() * sets;
         if !surface.colours.is_empty() {

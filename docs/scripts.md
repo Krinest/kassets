@@ -311,7 +311,7 @@ In Rust, `kassets_core::solids`. Every one of them is a skin over rings.
 | `extruded` | From the height of the outline up. It may turn in on itself, as an L does (1,000 points at most) |
 | `ring` | 64 points, 20 in light, closer to each other in the corners: rings of any size match. `soft` goes from 1 to 100. `taper` is the share by which it is wider in front |
 | Size | A side is 0.01 mm at least, a number 1,000 km at most. Points of a ring under 0.002 mm apart are one |
-| Budget | 2,000,000 triangles and 1 GiB for what a run makes, taken before each shape is made. A shape that is thrown away does not give them back |
+| Budget | 2,000,000 triangles and 1 GiB for what a run makes, taken before each shape is made. A shape that is thrown away does not give them back. What a model shows has [a limit of its own](closed-scripts.md#what-bounds-it) |
 
 #### The outside of an open skin
 

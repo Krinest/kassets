@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use glam::{DVec3, Mat4, Vec3};
 
 use crate::checks::maps;
-use crate::model::{Material, Mesh, Model, Transparency};
+use crate::model::{Material, Model, Transparency};
 use crate::report::Side;
 
 /// Two planes nearer than this, in metres, are one.
@@ -40,7 +40,7 @@ const FEW: f64 = 1e-3;
 
 /// A model that shows more triangles is not judged: it takes some hundred and fifty bytes
 /// for each.
-const MOST_TRIANGLES: usize = 4_000_000;
+pub(crate) const MOST_TRIANGLES: usize = 4_000_000;
 
 /// The places covered twice that are kept, some two hundred bytes for each.
 const MOST_PIECES: usize = 1_000_000;
@@ -70,11 +70,18 @@ pub(crate) struct Conflict {
     pub is_cut: bool,
 }
 
-/// By the order of the parts.
-pub(crate) fn of(model: &Model) -> Vec<Conflict> {
+/// By the order of the parts. None for a model that may have some and shows more than
+/// [`MOST_TRIANGLES`].
+pub(crate) fn of(model: &Model) -> Option<Vec<Conflict>> {
     let shown = shown(model);
     if !may_be(model, &shown) {
-        return Vec::new();
+        return Some(Vec::new());
+    }
+    let triangles = shown
+        .iter()
+        .map(|it| model.meshes[it.mesh].triangle_count());
+    if triangles.sum::<usize>() > MOST_TRIANGLES {
+        return None;
     }
     let (faces, groups) = faces(model, &shown);
     let faces = sorted(&faces);
@@ -119,7 +126,7 @@ pub(crate) fn of(model: &Model) -> Vec<Conflict> {
         }
     }
     found.sort_by_key(|conflict| conflict.sides);
-    found
+    Some(found)
 }
 
 /// A part that shows something.
@@ -160,16 +167,13 @@ fn stretch(world: &Mat4) -> [i32; 7] {
 
 /// Whether two different things may be seen in one place, before anything is looked at.
 fn may_be(model: &Model, shown: &[Shown]) -> bool {
-    let meshes = shown.iter().map(|it| &model.meshes[it.mesh]);
-    let meshes: Vec<&Mesh> = meshes.collect();
-    let triangles: usize = meshes.iter().map(|mesh| mesh.triangle_count()).sum();
-    let surfaces = meshes.iter().flat_map(|mesh| &mesh.surfaces);
+    let surfaces = shown.iter().flat_map(|it| &model.meshes[it.mesh].surfaces);
     let mut materials = surfaces.map(|surface| surface.material);
     let Some(first) = materials.next() else {
         return false;
     };
     let is_one = is_plain(model, first) && materials.all(|material| material == first);
-    triangles <= MOST_TRIANGLES && !is_one
+    !is_one
 }
 
 /// Whether a material is the same all over: over itself, it shows nothing.

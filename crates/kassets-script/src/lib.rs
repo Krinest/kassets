@@ -71,6 +71,16 @@ const MOST_LEFT: usize = 2;
 
 static LEFT: AtomicUsize = AtomicUsize::new(0);
 
+/// The triangles that a model may show, those of a mesh each time a part shows it. All that holds this
+/// number is made from here.
+///
+/// What a part that is there again costs is its place, and what goes by the triangles that are shown:
+/// the light, which draws each of them in 192 maps, the box of the model, how its pictures lie, and the
+/// search for the same parts. The masks and the faces that share a plane have a limit of their own, of
+/// four million, past which they are left out and said. A file may show fifty million: one that a script
+/// gives is always read.
+const MOST_SHOWN: u64 = 10_000_000;
+
 /// What a script may ask for before it is stopped.
 #[derive(Clone, Debug)]
 pub struct Limits {
@@ -79,8 +89,10 @@ pub struct Limits {
     /// How long it may run, the scripts it asks for included.
     pub time: Duration,
     /// What the shapes may take, and what the parts and the materials hold. Its triangles are also
-    /// the most that a model may show.
+    /// the most that the meshes of a model hold.
     pub shapes: Budget,
+    /// The triangles that a model may show: a mesh counts as many times as it is used.
+    pub shown: u64,
 }
 
 impl Default for Limits {
@@ -89,6 +101,7 @@ impl Default for Limits {
             memory: 256 << 20,
             time: Duration::from_secs(5),
             shapes: Budget::default(),
+            shown: MOST_SHOWN,
         }
     }
 }
@@ -318,6 +331,7 @@ struct Work {
     path: PathBuf,
     memory: usize,
     shapes: Budget,
+    shown: u64,
     detail: Detail,
     used: Used,
     is_over: Arc<AtomicBool>,
@@ -341,6 +355,7 @@ impl Work {
             path: script.path().to_owned(),
             memory: limits.memory,
             shapes: limits.shapes.clone(),
+            shown: limits.shown,
             detail,
             used,
             is_over: Arc::default(),
@@ -361,7 +376,7 @@ impl Work {
             what: format!("Luau does not start: {error}"),
         };
         let (lua, given) = given::machine(SEED).map_err(not_run)?;
-        let bench = Bench::new(self.shapes, self.detail, self.is_over);
+        let bench = Bench::new(self.shapes, self.shown, self.detail, self.is_over);
         let bench = Rc::new(bench);
         let scripts = Scripts::new(
             &lua,
