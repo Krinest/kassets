@@ -3,6 +3,7 @@
 //! that. Each script keeps its editor, with where it was read and what is in it apart from what is on
 //! the disk.
 
+mod inscribed;
 mod leading;
 mod typing;
 mod wrong;
@@ -33,6 +34,7 @@ use super::{ModelView, Trouble, luau};
 use crate::output::shown;
 use crate::window::said::{Wrong, sentence};
 use crate::window::tabs::end;
+pub use inscribed::{Inscription, WriteSettings};
 use leading::Leading;
 use typing::Typing;
 pub use typing::{Base, Draft, NOT_SAVED, Save};
@@ -501,10 +503,31 @@ impl ModelView {
         let Some(path) = self.scripting.path().cloned() else {
             return;
         };
-        let Some(sheet) = self.scripting.sheets.get_mut(&path) else {
+        self.open_editor(&path, window, cx);
+        // A text that is still to be read may be another one.
+        if self.scripting.is_reading {
+            return;
+        }
+        let goes = self.scripting.goes.take();
+        // Who types stays where they are: the line is marked.
+        let is_typed = self.scripting.is_by_hand && self.scripting.has_keys(window, cx);
+        let wrong = self.scripting.wrong();
+        let wrong = wrong.filter(|(tab, _)| **tab == path).map(|(_, line)| line);
+        if (goes == Some(Goes::Asked) || goes.is_some() && !is_typed)
+            && let (Some(line), Some(editor)) = (wrong, self.scripting.editor())
+        {
+            editor
+                .clone()
+                .update(cx, |editor, cx| editor.go_to_line(line, cx));
+        }
+    }
+
+    /// Makes the editor of a script that was read, unless it is there.
+    fn open_editor(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.scripting.sheets.get_mut(path) else {
             return;
         };
-        let draft = self.scripting.typing.draft(&path);
+        let draft = self.scripting.typing.draft(path);
         let is_locked = self.scripting.typing.is_locked;
         let typed = draft.map(|draft| &draft.text);
         if sheet.editor.is_none()
@@ -512,7 +535,7 @@ impl ModelView {
         {
             let id = SharedString::from(format!("script-{}", self.scripting.made));
             self.scripting.made += 1;
-            let label = format!("The text of {}", name_of(&path));
+            let label = format!("The text of {}", name_of(path));
             let text = SharedString::from(as_shown(text).into_owned());
             let disk = sheet.disk.as_ref().ok().map(|disk| as_shown(disk));
             let disk = disk.map(|disk| SharedString::from(disk.into_owned()));
@@ -525,7 +548,7 @@ impl ModelView {
                 }
                 editor
             });
-            let script = path.clone();
+            let script = path.to_owned();
             let told = cx.subscribe_in(
                 &editor,
                 window,
@@ -545,7 +568,7 @@ impl ModelView {
             sheet.editor = Some(editor);
             sheet._told = Some(told);
             sheet.is_locked = is_locked;
-            self.mark_lines(&path, cx);
+            self.mark_lines(path, cx);
         } else if let Some(editor) = &sheet.editor
             && sheet.is_locked != is_locked
         {
@@ -553,22 +576,6 @@ impl ModelView {
             sheet.is_locked = is_locked;
             sheet.is_touched &= !is_locked;
             editor.update(cx, |editor, cx| editor.set_read_only(is_locked, cx));
-        }
-        // A text that is still to be read may be another one.
-        if self.scripting.is_reading {
-            return;
-        }
-        let goes = self.scripting.goes.take();
-        // Who types stays where they are: the line is marked.
-        let is_typed = self.scripting.is_by_hand && self.scripting.has_keys(window, cx);
-        let wrong = self.scripting.wrong();
-        let wrong = wrong.filter(|(tab, _)| **tab == path).map(|(_, line)| line);
-        if (goes == Some(Goes::Asked) || goes.is_some() && !is_typed)
-            && let (Some(line), Some(editor)) = (wrong, self.scripting.editor())
-        {
-            editor
-                .clone()
-                .update(cx, |editor, cx| editor.go_to_line(line, cx));
         }
     }
 

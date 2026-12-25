@@ -11,6 +11,7 @@ mod folder;
 mod following;
 mod grid;
 mod history;
+mod inscribing;
 mod keeping;
 mod kept;
 mod line;
