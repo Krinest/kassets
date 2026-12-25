@@ -13,7 +13,8 @@ glide beside the panel of the parts, and come back. Takes back what was tried, a
 as it was opened. Points at a texture of the folder, leaves it, then chooses it and measures its
 pattern, in both themes. Copies the look of a part, keeps it under a name and puts it on another
 part, by the keys, from the page of the textures and by the menus, in both themes. Puts layers over a part, names them, says where they are, carries one under
-the other and hides it, in both themes. Kills the window while something is tried on a model, finds
+the other and hides it, in both themes. Chooses the seat of a chair that is one mesh, takes some of it
+away with the brush, gives it a colour and corrects it, in both themes. Kills the window while something is tried on a model, finds
 it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
 one, points at a variant in the list, and takes one back, in both themes. Looks at the variants of a
 folder, wears them, renames, copies and deletes one, and finds them, in both themes. Gives what a part
@@ -2156,6 +2157,91 @@ def layers(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+@scene
+def zone_dark(binary, folder, home, environment, mouse):
+    zone(binary, folder, home, environment, mouse)
+
+
+@scene
+def zone_light(binary, folder, home, environment, mouse):
+    with light(home):
+        zone(binary, folder, home, environment, mouse, "-light")
+
+
+def zone(binary, folder, home, environment, mouse, theme=""):
+    """Chooses the seat of a chair that is one mesh, from above, then gives it a colour."""
+    opened = pathlib.Path(home, "zone")
+    opened.mkdir()
+    name = "chair_simple.glb"
+    (opened / name).write_bytes((MODELS / "demo" / name).read_bytes())
+    side = WIDTH - PANEL + 1
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+
+        def drawn_by(what, act):
+            before = len(window.drawn())
+            act()
+            until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
+
+        window.model(f"zone-closed{theme}")
+        window.key("Return")
+        window.shot(f"zone-tab{theme}")
+        drawn_by("the view from above", lambda: window.key("6"))
+        before = window.shot(f"zone-above{theme}")
+        window.key("z")
+        page = window.shot(f"zone-page{theme}")
+        if difference(before, page, side) < 0.5:
+            fail("the key does not bring the page of the zone")
+        # The keyboard takes what is in the middle, which is the seat.
+        drawn_by("the region", lambda: window.key("space"))
+        region = window.shot(f"zone-region{theme}")
+        changed = difference(page, region, 1)
+        print(f"the region: {changed:.1%} of the window changed")
+        if changed < 0.02:
+            fail("nothing says what the region takes")
+        for _ in range(3):
+            window.key("bracketleft")
+        window.shot(f"zone-reach{theme}")
+        window.key("b")
+        window.key("minus")
+        # Where the seat is once the panel is there: its stripes are all that changed there.
+        wide = region[0]
+        there = (page[1][at : at + 3] != region[1][at : at + 3] for at in range(0, len(page[1]), 3))
+        marked = [at for at, is_other in enumerate(there) if is_other and at % wide < side - 1]
+        middle = marked[len(marked) // 2]
+        x, y = sorted(at % wide for at in marked)[len(marked) // 2], middle // wide
+        mouse.move(x - 40, y)
+        window.shot(f"zone-brush{theme}")
+        mouse.left(1)
+        for step in range(1, 9):
+            mouse.move(x - 40 + step * 10, y)
+        mouse.left(0)
+        painted = window.shot(f"zone-painted{theme}")
+        if painted == region:
+            fail("the brush takes nothing away")
+        window.is_idle()
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.key("Return")
+        window.shot(f"zone-taken{theme}")
+        # The square unfolds under the line, as for any part.
+        tint = HEIGHT - BAR - FOOT - 27 - 34 * 2
+        click(mouse, WIDTH - PANEL + 160, tint)
+        window.shot(f"zone-colour{theme}")
+        drawn_by("the tint", lambda: click(mouse, WIDTH - 60, tint + 10))
+        mouse.move(WIDTH // 2, 120)
+        window.key("Escape")
+        window.shot(f"zone-tint{theme}")
+        window.is_idle()
+        screen(environment, 1100, 700, 1)
+        window.shot(f"zone-1100{theme}")
+        window.key("z")
+        window.shot(f"zone-corrected-1100{theme}")
+        window.key("Escape")
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"zone-end{theme}")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 def comes_back(binary, folder, environment):
     """The window is closed on a tab and its camera, and is there again at the next start."""
     with Kassets(binary, folder, environment, MODELS) as window:
@@ -3803,10 +3889,16 @@ local lamp = ka.model({
 	end,
 })
 
+-- The first one is too long for the panel, and the last two have none.
+local labels = {
+	"The lamp that is seen first when the door opens, with the old shade that was mended twice",
+	"Lamp by the door",
+}
+
 local function row(name, z)
 	local all = {}
 	for i = 1, 4 do
-		table.insert(all, lamp:make():move(i - 2.5, 0, z):named("lamp_" .. i))
+		table.insert(all, lamp:make():move(i - 2.5, 0, z):named("lamp_" .. i, { label = labels[i] }))
 	end
 	return ka.part(name, all)
 end
@@ -4851,6 +4943,8 @@ GROUPS = {
         checks_light,
         limits_light,
         lost_text_light,
+        zone_dark,
+        zone_light,
     ],
 }
 

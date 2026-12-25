@@ -49,6 +49,20 @@ impl Request {
         }
     }
 
+    /// What is seen at a point of the picture, in its pixels from its upper left corner: where the eye is
+    /// and the way it looks there, in the space of the model. That way goes 1 metre further from the eye, as
+    /// the camera measures it.
+    pub fn ray(&self, at: [f32; 2]) -> (Vec3, Vec3) {
+        let camera = self.growth.camera(&self.camera);
+        let [right, up, back] = camera.axes();
+        let high = (camera.field_of_view.to_radians() / 2.0).tan();
+        let across = at[0] / self.width as f32 * 2.0 - 1.0;
+        // The other way than the picture, which is slid.
+        let across = across * self.aspect() - self.aside * 2.0;
+        let above = 1.0 - at[1] / self.height as f32 * 2.0;
+        (camera.eye(), (right * across + up * above) * high - back)
+    }
+
     pub(crate) fn aspect(&self) -> f32 {
         self.width as f32 / self.height as f32
     }
@@ -129,4 +143,31 @@ pub enum Background {
     Studio,
     /// Nothing: only the model, and its shadow, are in the picture.
     Transparent,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FIELD_OF_VIEW;
+
+    #[test]
+    fn a_ray_goes_through_what_is_drawn_there() {
+        let camera = Camera {
+            target: Vec3::new(0.3, 0.5, -0.2),
+            yaw: 30.0,
+            pitch: 20.0,
+            distance: 3.0,
+            field_of_view: FIELD_OF_VIEW,
+        };
+        let mut request = Request::new(camera, 640, 480);
+        request.aside = 0.1;
+        let point = Vec3::new(0.1, 0.8, 0.4);
+        let slid = Mat4::from_translation(Vec3::X * (request.aside * 2.0 / request.aspect()));
+        let seen = slid * camera.view_projection(request.aspect(), 0.1);
+        let seen = seen.project_point3(point);
+        let at = [(seen.x + 1.0) * 320.0, (1.0 - seen.y) * 240.0];
+        let (from, towards) = request.ray(at);
+        let far = -camera.axes()[2].dot(point - from);
+        assert!((from + towards * far).distance(point) < 1e-4);
+    }
 }

@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 use std::mem;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_design_system::motion::{HOVER, PANEL};
 use gpui_design_system::{
@@ -28,8 +29,9 @@ use super::knowing::sign;
 use super::made_of::sign_of_source;
 use super::script::{NOT_SAVED, NeedsRoom};
 use super::{ModelView, moment};
+use crate::window::card::Ready;
 use crate::window::choice::How;
-use crate::window::parts::{Said, Twins, WHOLE};
+use crate::window::parts::{Part, Said, Twins, WHOLE};
 use crate::window::variants::NOT_KEPT;
 
 /// With the parts. The script takes more.
@@ -255,6 +257,7 @@ impl ModelView {
         }
         let was_there = self.has_parts_keys(window, cx);
         self.shut_textures(cx);
+        self.choosing.leave();
         self.changing.pointed = None;
         self.panel.is_wanted = true;
         if was_there {
@@ -308,6 +311,7 @@ impl ModelView {
             self.panel.close();
             // What would bring it back.
             self.parts.clear();
+            self.choosing.leave();
             self.keeping.give_up();
             self.close_limits(cx);
         }
@@ -321,6 +325,9 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.is_choosing_a_zone() {
+            return self.zone_key(pressed, window, cx);
+        }
         if !self.is_typed(window, cx) && self.look_key(pressed, window, cx) {
             return true;
         }
@@ -400,7 +407,9 @@ impl ModelView {
             }
             "u" if self.parts.holder().is_some() => self.widen(cx),
             "n" if self.parts.on().is_some() => self.add_layer(window, cx),
-            "f2" if self.name_chosen(window, cx) => {}
+            "f2" if self.name_chosen(window, cx) || self.name_zone(window, cx) => {}
+            "delete" if self.panel.is_moved_in(window) && self.remove_zone(cx) => {}
+            "z" if self.choose_zone(window, cx) => {}
             "t" if self.parts.on().is_some() => self.open_textures(window, cx),
             "h" if self.can_hide() => self.turn_chosen(cx),
             "m" if self
@@ -438,7 +447,11 @@ impl ModelView {
         let Some(model) = self.shown.as_ref().filter(|_| self.parts.wants_same()) else {
             return;
         };
-        let ready = model.ready.clone();
+        // As it was read: an object is the same as another one whatever zones it has.
+        let ready: Ready = match &model.read {
+            Some(read) => Arc::new(read.clone()),
+            None => model.ready.clone(),
+        };
         if let Some(same) = (*ready).as_ref().known_same() {
             return self.parts.knows_same(same);
         }
@@ -485,6 +498,9 @@ impl ModelView {
                 self.panel.focus(window, cx);
             }
             self.shut_textures(cx);
+        }
+        if !is_there {
+            self.choosing.leave();
         }
         let share = fade("parts-there", is_there, PANEL, window, cx);
         // Over all of it, which is not drawn once the page is whole. Without a model nothing is under it.
@@ -570,7 +586,8 @@ impl ModelView {
         // It takes the place of all that is between the head and the foot, which goes on behind it
         // until it is whole.
         let (covered, page) = self.texture_page(window, cx);
-        let parts = (covered < 1.0).then(|| {
+        let (chosen, zone_page) = self.zone_page(window, cx);
+        let parts = (covered.max(chosen) < 1.0).then(|| {
             let settings = self.settings(window, cx);
             let chosen = self.chosen_part(window, cx);
             div()
@@ -599,7 +616,8 @@ impl ModelView {
                     .min_h_0()
                     .overflow_hidden()
                     .children(parts)
-                    .children(page),
+                    .children(page)
+                    .children(zone_page),
             )
             .child(self.panel_foot(window, cx))
             .child(self.pictures_end(cx))
@@ -756,14 +774,20 @@ impl ModelView {
         let (view, there) = (cx.weak_entity(), rows.clone());
         let row = move |at: usize, window: &mut Window, cx: &mut App| {
             let (part, _) = there[at];
-            let name = tree.get(part).map(|it| it.name.clone());
+            let shown = tree.get(part);
+            let name = shown.map(Part::read);
+            let has_label = shown.is_some_and(|it| it.label.is_some());
             let is_hidden = hidden.contains(&part);
             let name = name.unwrap_or_default();
             let source = tree.source_of(part);
             // The first one is seen as the whole model, with its name beside.
             let (name, of, most) = match part {
                 0 => (WHOLE.into(), Some(name), MODEL_NAME),
-                _ => (name, source.map(|it| it.short.clone()), SOURCE_NAME),
+                // The sign says the source too: its name leaves the room to a label and its key.
+                _ => {
+                    let source = source.filter(|_| !has_label);
+                    (name, source.map(|it| it.short.clone()), SOURCE_NAME)
+                }
             };
             let mut row = TreeRow::new(("part", part), name)
                 .cut_middle()
@@ -778,6 +802,10 @@ impl ModelView {
                 });
             if let Some(source) = source {
                 row = row.leading(sign_of_source(part, source, cx));
+            }
+            let field = view.update(cx, |view, cx| view.zone_field(part, cx));
+            if let Some(field) = field.ok().flatten() {
+                row = row.rename(field);
             }
             let is_changed = unkept.rows.contains(&part);
             let dot = dot(part, is_changed, holding.contains(&part), window, cx);
@@ -907,6 +935,16 @@ impl ModelView {
                 .ml(px(4.0))
                 .child(CutText::new("part-model", of))
         });
+        let key = said.key;
+        let place = said.place.map(|place| {
+            let place = CutText::new("part-place", place);
+            // The changes hold on to it: it is the last thing to be cut.
+            let place = match key {
+                Some(key) => place.keep(key.to_string()),
+                None => place,
+            };
+            line(div()).child(place)
+        });
         let same = self.same_count(said.same, window, cx);
         let occurrence = self.occurrence_lines(cx);
         let head = div()
@@ -928,12 +966,10 @@ impl ModelView {
                     .children(same)
                     .children(holder)
                     .children(lines)
+                    .children(self.zone_button(cx))
                     .children(self.hide_button(cx)),
             )
-            .children(
-                said.place
-                    .map(|place| line(div()).child(CutText::new("part-place", place))),
-            )
+            .children(place)
             .child(occurrence)
             .child(self.measure_part(true));
         div()
