@@ -47,7 +47,8 @@ pub struct Model {
     pub meshes: Vec<Mesh>,
     pub materials: Vec<Material>,
     pub textures: Vec<Texture>,
-    /// Whether the file holds an animation, which is not read.
+    /// Whether the file holds an animation, which is not read. False when all its meshes are hidden:
+    /// it is not a file that only moves.
     pub animated: bool,
 }
 
@@ -60,7 +61,8 @@ pub struct Model {
 pub struct Part {
     /// Empty when the file gives none. Not unique: see [`Model::part_path`].
     pub name: String,
-    /// From 1, among the parts of the same name under the same parent.
+    /// From 1, among the parts of the same name under the same parent. One that the file hides is
+    /// not a part, and still counts: the others keep their paths when it is shown again.
     pub rank: usize,
     pub parent: Option<usize>,
     /// From the space of this part to the one of its parent. The pivot is the origin of the space
@@ -433,29 +435,44 @@ pub(crate) struct RawPart {
     /// The index of one that comes before.
     pub parent: Option<usize>,
     pub local: Mat4,
+    /// For a hidden one it is never looked up: that there is one is enough.
     pub mesh: Option<usize>,
+    /// It is left out. What is under it has to be hidden too.
+    pub hidden: bool,
 }
 
 /// The tree of the parts, with the part that each object became, or the index of the first one whose
-/// place is not a number. `with_points` keeps those that show nothing.
+/// place is not a number. `with_points` keeps those that show nothing, unless they are hidden.
 pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<(Vec<Part>, PartOf), usize> {
-    let mut shows: Vec<bool> = raw
+    // Those that would be parts if nothing was hidden: they have a rank.
+    let mut counts: Vec<bool> = raw
         .iter()
         .map(|part| with_points || part.mesh.is_some())
         .collect();
+    let mut shows: Vec<bool> = raw
+        .iter()
+        .zip(&counts)
+        .map(|(part, &counts)| counts && !part.hidden)
+        .collect();
     for (index, part) in raw.iter().enumerate().rev() {
-        if let (true, Some(parent)) = (shows[index], part.parent) {
-            shows[parent] = true;
+        if let Some(parent) = part.parent {
+            counts[parent] |= counts[index];
+            shows[parent] |= shows[index];
         }
     }
     let mut parts: Vec<Part> = Vec::new();
     let mut ranks = Ranks::default();
     let mut new_index: Vec<Option<usize>> = vec![None; raw.len()];
     for (index, part) in raw.into_iter().enumerate() {
+        let parent = part.parent.and_then(|parent| new_index[parent]);
+        // Under one that is left out, nothing is shown: no rank is asked for.
+        if !counts[index] || parent.is_none() && part.parent.is_some() {
+            continue;
+        }
+        let rank = ranks.next(parent, &part.name);
         if !shows[index] {
             continue;
         }
-        let parent = part.parent.and_then(|parent| new_index[parent]);
         let world = match parent {
             Some(parent) => parts[parent].world * part.local,
             None => part.local,
@@ -465,7 +482,7 @@ pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<(Vec<Part>, P
         }
         new_index[index] = Some(parts.len());
         parts.push(Part {
-            rank: ranks.next(parent, &part.name),
+            rank,
             name: part.name,
             parent,
             local: part.local,

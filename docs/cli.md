@@ -130,6 +130,12 @@ than where the model says is it said; one held by the model goes by its name. `d
 when the materials of the model differ.
 A list stops after 40 rows and says how many more there are.
 
+The lights of a glTF are left out, even when it says it needs them: Kassets has its own. So is a node that it hides
+(`KHR_node_visibility`), with all that is under it: none of them is a part, and a warning says how many they
+are. The paths of the other parts are those they have when it is shown. Compressed shapes and
+pictures are left out and said too. A glTF that needs another extension that is not read is an error, unless it only
+changes the look of a material.
+
 `memory` is what the model takes on a graphics card: its shapes, and its textures with their smaller copies.
 It is counted as the renderer lays them out, without a card and without decoding a picture. It is a fact,
 never a warning.
