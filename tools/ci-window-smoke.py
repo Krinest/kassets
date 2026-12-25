@@ -25,6 +25,7 @@ their list, and closes its tab on a fourth, in both themes. Exports a script, ke
 for it, takes that back, and looks at forty exports of one script, in both themes. Types what is
 wrong in a script, reads why, and goes to the line of another one, in both themes. Writes the
 settings that are tried in the text of their script, but for one that is computed, and saves it, in
+both themes. Goes from a line of a script to the parts it makes, and from parts to their lines, in
 both themes. Compares a model with another one beside it, then under a curtain that is dragged, and
 with one of its variants, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
@@ -572,6 +573,17 @@ def wrong_dark(binary, folder, home, environment, mouse):
 def wrong_light(binary, folder, home, environment, mouse):
     with light(home):
         wrong(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def lines_dark(binary, folder, home, environment, mouse):
+    lines(binary, folder, home, environment, mouse)
+
+
+@scene
+def lines_light(binary, folder, home, environment, mouse):
+    with light(home):
+        lines(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1802,9 +1814,9 @@ def compared(binary, folder, home, environment, mouse, theme=""):
             act()
             until(f"{what} in the picture", 60, lambda: len(window.drawn()) > before)
 
-        def chosen_by(*words):
-            """Opens the list and chooses in it, in one go as in a field."""
-            command = ["wtype", "-s", "500", "-k", "x", "-s", "1500", *words, "-s", "1000"]
+        def chosen_by(key):
+            """Opens the list and chooses the line that a key goes to, in one go as in a field."""
+            command = ["wtype", "-s", "500", "-k", "x", "-s", "1500", "-k", key, "-s", "1000"]
             subprocess.check_call([*command, "-k", "Return", "-s", "500"], env=environment)
 
         window.model(f"compare-first{theme}")
@@ -1816,7 +1828,7 @@ def compared(binary, folder, home, environment, mouse, theme=""):
         time.sleep(3)
         window.glance(f"compare-list{theme}")
         keyboard.wait()
-        drawn_by("the bookcase", lambda: chosen_by("bookcase"))
+        drawn_by("the bookcase", lambda: chosen_by("End"))
         beside = window.shot(f"compare-beside{theme}")
         window.is_idle()
         changed = difference(alone, beside, COLUMN + 1)
@@ -1871,7 +1883,7 @@ def compared(binary, folder, home, environment, mouse, theme=""):
         window.names(["ctrl"], "Without arms", "-s", "500", "-k", "Return", "-s", "500").wait()
         # The message is over the panel, for four seconds.
         time.sleep(6)
-        drawn_by("the chair as written", lambda: chosen_by("As written"))
+        drawn_by("the chair as written", lambda: chosen_by("Home"))
         window.shot(f"compare-variant{theme}")
         window.is_idle()
         if any(path.read_bytes() != bytes for path, bytes in before.items()):
@@ -2350,6 +2362,104 @@ def wrong(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"wrong-long{theme}")
 
 
+# Three drawers of one line, as high together as the plinth under them, which another script makes: a
+# click over the middle of the picture is on a drawer, and one under it on the plinth.
+DRESSER = """\
+local plinth = require("./plinth")
+
+local wide = 0.6
+local high = 0.14
+local wood = ka.material("wood", { tint = "#b98a5a", roughness = 0.6 })
+local dark = ka.material("dark", { tint = "#4a4642", roughness = 0.7 })
+
+local function drawer(i)
+	return ka.box(wide, high - 0.01, 0.4, { round = 0.01 }):move(0, 0.4 + high * (i - 0.5), 0)
+end
+
+return ka.model({
+	version = 1,
+	make = function()
+		local things = { plinth(wide, dark) }
+		for i = 1, 3 do
+			table.insert(things, ka.part("drawer", { drawer(i):paint(wood) }))
+		end
+		return ka.part("dresser", things)
+	end,
+})
+"""
+PLINTH = """\
+return function(wide, paint)
+	return ka.part("plinth", { ka.box(wide, 0.4, 0.4, { round = 0.01 }):move(0, 0.2, 0):paint(paint) })
+end
+"""
+
+
+def lines(binary, folder, home, environment, mouse, theme=""):
+    """From a line of a script to the parts it makes, and from a part to its lines."""
+    opened = pathlib.Path(home, "lines")
+    opened.mkdir()
+    (opened / "dresser.luau").write_text(DRESSER)
+    (opened / "plinth.luau").write_text(PLINTH)
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    beside = WIDTH - SCRIPT
+
+    def away():
+        mouse.move(beside // 2, HEIGHT - 1)
+
+    def pictured(one, other):
+        """The share of the picture, without the panel, that is not the same."""
+        pairs = zip(reds(one, 0), reds(other, 0))
+        pairs = [(a[1], b[1]) for a, b in pairs if a[0] % WIDTH < beside]
+        return sum(abs(a - b) > 8 for a, b in pairs) / len(pairs)
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.key("Down")
+        window.key("e", "ctrl")
+        for y in range(420, 600, 12):
+            click(mouse, beside // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run beside the text")
+        away()
+        until("the dresser", 60, window.drawn)
+        # Out of the text and in it again, for the keyboard.
+        window.key("e", "ctrl")
+        window.key("e", "ctrl")
+        before = window.shot(f"lines-before{theme}")
+
+        # The caret, on the line of the three drawers.
+        down = DRESSER[: DRESSER.index("table.insert")].count("\n")
+        keys = ["-k", "Down", "-s", "60"] * down
+        subprocess.check_call(["wtype", "-s", "500", *keys, "-s", "500"], env=environment)
+        caret = window.shot(f"lines-caret{theme}")
+        changed = pictured(before, caret)
+        print(f"the parts of a line: {changed:.2%} of the picture changed")
+        if changed < 0.001:
+            fail("the line of the caret does not outline its parts")
+        window.is_idle()
+
+        # A drawer, then the plinth, whose lines are in the other script.
+        click(mouse, beside // 2, 340)
+        away()
+        drawer = window.shot(f"lines-part{theme}")
+        changed = difference(caret, drawer, beside)
+        print(f"the lines of a part: {changed:.2%} of the panel changed")
+        if changed < 0.005:
+            fail("the part that is chosen does not mark its lines")
+        click(mouse, beside // 2, 500)
+        away()
+        plinth = window.shot(f"lines-other{theme}")
+        changed = difference(drawer, plinth, beside)
+        print(f"the lines in the other script: {changed:.2%} of the panel changed")
+        if changed < 0.02:
+            fail("the part of another script does not open its tab")
+        window.key("e", "ctrl")
+        window.shot(f"lines-button{theme}")
+        window.is_idle()
+
+
 def blue():
     """A picture of one colour."""
 
@@ -2804,6 +2914,7 @@ GROUPS = {
         script_side_dark,
         typing_dark,
         wrong_dark,
+        lines_dark,
     ],
     "light": [
         library_light,
@@ -2826,6 +2937,7 @@ GROUPS = {
         script_side_light,
         typing_light,
         wrong_light,
+        lines_light,
     ],
 }
 

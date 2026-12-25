@@ -222,6 +222,7 @@ impl ModelView {
             });
         });
         self.scripting.is_by_hand = true;
+        self.scripting.leading.goes = false;
         self.scripting.typing.resting.insert(script, rest);
         // Its dot is there at once.
         cx.notify();
@@ -388,7 +389,7 @@ impl ModelView {
         if scripting.typing.has(script) {
             scripting.typing.put(script, None);
         }
-        if let Some(sheet) = scripting.sheets.get(script)
+        if let Some(sheet) = scripting.sheets.get_mut(script)
             && let (Ok(text), Some(editor)) = (&sheet.disk, &sheet.editor)
         {
             let text = SharedString::from(as_shown(text).into_owned());
@@ -396,6 +397,7 @@ impl ModelView {
                 editor.set_text(text.clone(), window, cx);
                 editor.set_saved(text, cx);
             });
+            sheet.number = None;
         }
         cx.notify();
     }

@@ -572,8 +572,8 @@ with what is still to come:
   each script it uses.
 - **What is typed is run at once.** On an error, the last good model stays, with a line over it that says so;
   the message is at the foot of the text, and [leads to its line](window.md#where-it-is-wrong).
-- **A part leads to its lines, and a line to the parts it makes.** Kassets notes the calls that led to each
-  shape.
+- **A part leads to its lines, and a line to the parts it makes.** Kassets [notes the calls that led to each
+  shape](#the-lines-of-a-part). It is built: see [`window.md`](window.md#from-a-part-to-its-lines-and-back).
 - **Saved by a button** or `Ctrl S`, with its `Undo`. What another editor saves is seen at once. When the
   text of the window is not saved either, it asks: `Take it`, or `Keep mine`.
 - **`Export`** is in the line over the picture, with the number of those that are out of date. It is built: see
@@ -596,6 +596,18 @@ was typed over, which tells whether that file changed meanwhile.
 
 In the code, `kassets_core::typed` compares and saves the texts, and `kassets_core::unsaved` keeps them. A
 `Runnable` carries those the window gives; the command line and the exports give none.
+
+### The lines of a part
+
+When a script makes a shape or a part, or names one, Kassets looks at the calls that run: the script and the line of
+each, from the innermost, 100 deep at most and each line once. What is made at the same place shares one list. The
+script [sees nothing of it](closed-scripts.md#the-doors), and the model is the same.
+
+`Made::lines` gives them, for a part as for its shapes of one material, with the SHA-256 of each text that ran: this is
+how the window knows that a text it shows is not that one any more.
+
+In the tests of the CI, which are little optimised, a model of ten thousand parts, each made ten calls deep, takes 0.82 s
+instead of 0.72: some 5 µs each time. On the demo chair, which takes 0.1 s there, it is not seen.
 
 ## The command line
 

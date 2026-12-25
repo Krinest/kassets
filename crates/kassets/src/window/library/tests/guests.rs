@@ -29,8 +29,11 @@ impl Bench {
     }
 
     fn wait_for_guest(&mut self, width: f32) {
+        let start = Instant::now();
         self.wait("the guest", |bench| {
             let guest = bench.guest_width();
+            let is_late = start.elapsed() > Duration::from_secs(50);
+            assert!(!is_late, "{guest:?} and not {width}: {:?}", bench.toasts());
             guest.is_some_and(|guest| (guest - width).abs() < 1e-4)
         });
         self.settle();
@@ -101,7 +104,9 @@ fn three(cx: &mut TestAppContext) -> (Bench, PathBuf) {
         .zip(texts.iter().map(String::as_str))
         .collect();
     let (mut bench, folder) = trusted(&files, cx);
-    bench.wait_for_width(1.0);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    assert_eq!(bench.width(), 1.0);
     (bench, folder)
 }
 

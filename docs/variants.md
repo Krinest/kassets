@@ -33,7 +33,8 @@ tint = "#3f6a8c"
 | `[[change]]` | [The changes](changes.md), to the letter. There may be none |
 
 [The window](window.md#keeping-it-as-a-variant) makes them with `Keep`, at the foot of the panel of the
-parts, and lists those of a model over its picture.
+parts, and lists those of a model over its picture. [`ka variants`](cli.md#variants) lists those of the
+project, and renames, copies or deletes one.
 
 **One file for each, and no list of them**: two people who each keep a variant write two files, and
 Git has nothing to join.
@@ -87,7 +88,8 @@ change there join by themselves in Git. The file may end up saying an old name: 
   made by hand can have any name.
 
 **Two variants of a model may have the same name**, kept on two branches. Both are there, it is said,
-and one is to be renamed. `ka render` [takes each by its file](cli.md#a-variant).
+and one is to be renamed. A rename and a copy never make two: a name that another variant of the model has,
+whatever the case and the accents, is refused. `ka render` [takes each by its file](cli.md#a-variant).
 
 ## `content`: the number of the model
 
@@ -170,7 +172,8 @@ as when another one is put in its place.
   or `model` is wrong or absent, it takes more than 8 MiB, or it is of a later version.
 - Nothing is written out of `kassets/`, whose folders are made with the first thing that is kept. No
   link is followed there, neither for a folder nor for a variant.
-- A variant that is deleted can be put back, to the byte, unless another file took its place.
+- A variant that is deleted can be put back, to the byte, unless another file took its place or
+  another variant of the model took its name.
 - One that was just kept can be taken back, to the byte too, unless its file was written since: it is
   as it was before, or is not there when it was new.
 - After a crash, a hidden file or folder may stay beside, `.blue-seat-8s6p.toml.…` or `.copy-…`. It
