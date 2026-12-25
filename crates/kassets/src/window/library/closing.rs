@@ -142,7 +142,7 @@ impl Closing {
         self.is_asked
     }
 
-    /// What the question says: how much is not kept, and what becomes of it.
+    #[cfg(test)]
     pub fn sentence(&self) -> String {
         let leaving = self.leaving.as_ref();
         leaving.map(Leaving::sentence).unwrap_or_default()
@@ -166,6 +166,7 @@ impl Leaving {
         self.trials.into_iter().map(|trial| trial.picture)
     }
 
+    /// What the question says: how much is not kept, and what becomes of it.
     fn sentence(&self) -> String {
         let mut said = Vec::new();
         if !self.lost.is_empty() {
@@ -385,6 +386,8 @@ impl Library {
             let _ = window.drop_image(picture);
         }
         self.closing.is_asked = true;
+        // In a small window the last message is over the buttons of the question.
+        toast::withdraw(DONE, cx);
         self.draw_leaving(cx);
         cx.notify();
     }
