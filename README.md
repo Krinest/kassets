@@ -18,9 +18,14 @@ A model is checked: what is wrong with it is said on it, a project has its own l
 models are gone through at once, in the window or by `ka validate`. A reference picture is put beside the
 view, or over it.
 
+What was tried is there again after a crash or a graphics card that is lost, and a full disk breaks no file.
+Large models hold the [limits](docs/hostile-files.md) that are written down. The files that an older version
+wrote are still read.
+
 `kassets` and `ka` are the same command.
 
-**State:** being built. The plan is in the milestones.
+**State:** in use, for Linux. What comes next is in the
+[milestones](https://github.com/Krinest/kassets/milestones).
 
 ## Install or update
 
