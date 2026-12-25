@@ -328,9 +328,12 @@ fn a_closed_tab_asks_and_shows_the_lines(cx: &mut TestAppContext) {
     bench.types_at(1, "2");
     bench.press("ctrl-w");
     assert!(bench.is_asked_to_leave());
+    assert_eq!(bench.label("leave-action"), "Save");
+    assert!(!bench.sees("leave-picture-as-opened"));
     bench.click("leave-action");
     bench.is_done();
-    assert!(bench.tabs().0.is_empty());
+    assert!(!bench.is_asked_to_leave());
+    assert!(bench.tabs().0.is_empty(), "{:?}", bench.toasts());
     assert_eq!(fs::read_to_string(&file).unwrap(), wide("2"));
 
     // What cannot be saved keeps its tab.

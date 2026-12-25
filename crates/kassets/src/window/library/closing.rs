@@ -12,7 +12,6 @@ use gpui_design_system::{Question, QuestionPicture, Toast, toast};
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, Context, IntoElement, RenderImage, SharedString, Window,
 };
-use kassets_core::Folder;
 use kassets_core::changes::{Changes, Looks};
 use kassets_core::variants::{
     LONGEST_NAME, VARIANTS, Variant, VariantError, Variants, folded, name_of, next_name,

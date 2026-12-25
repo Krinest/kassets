@@ -580,7 +580,8 @@ fn a_full_disk_is_said_and_stops_nothing(cx: &mut TestAppContext) {
     bench.pass(250);
     bench.settle();
     assert_eq!(on_disk(&bench.home, &file), bench.tried());
-    assert!(bench.titles().is_empty());
+    // What is left is about the tab.
+    assert_eq!(bench.titles(), ["chair closed"]);
 }
 
 #[gpui_kit::test]
