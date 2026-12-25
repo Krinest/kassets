@@ -30,6 +30,7 @@ use crate::window::rows::Row;
 use crate::window::said::sentence;
 use crate::window::tabs::LIBRARY;
 
+pub(super) const GLYPH: Icon = Icon::Lucide("file-plus");
 const NEW: &str = "New script";
 const TIP: &str = "New script (Ctrl N)";
 const NAME: &str = "Name of the new script";
@@ -196,7 +197,7 @@ impl Library {
         let is_bare = self.is_bare();
         let button = match is_bare {
             true => Button::primary("new-script", NEW).tooltip(TIP),
-            false => Button::icon("new-script", Icon::Lucide("file-plus"), TIP),
+            false => Button::icon("new-script", GLYPH, TIP),
         };
         let button = button
             .expanded(is_open)

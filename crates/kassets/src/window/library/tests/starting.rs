@@ -1,10 +1,13 @@
 //! A script that is started from the window: where it goes, what refuses it, and how it is taken
 //! back.
 
+use gpui_kit::AssetSource;
 use kassets_script::api::START;
 
+use super::super::starting::GLYPH;
 use super::scripts::{a_box, scripts, trusted};
 use super::*;
+use crate::window::bar::Assets;
 
 const TAKEN: &str = "It is there already: it is left as it is. Give another name.";
 
@@ -100,7 +103,9 @@ fn a_name_that_is_taken_is_said_and_writes_nothing(cx: &mut TestAppContext) {
     bench.click("new-script-go");
     assert!(bench.sees("new-script-text") && bench.toasts().is_empty());
 
-    // It goes as soon as the name is another one.
+    // It goes as soon as the name is another one. The click took the keyboard out of the field.
+    bench.click("new-script-text");
+    bench.press("end");
     bench.write("s");
     assert_eq!((bench.hint(), bench.why()), ("stools.luau".into(), None));
     bench.empties(6);
@@ -158,6 +163,13 @@ fn an_empty_folder_offers_a_first_script(cx: &mut TestAppContext) {
     bench.library.update(&mut bench.cx, Library::undo);
     bench.settle();
     assert!(bench.sees("no-model") && content(&folder).len() == 1);
+}
+
+/// A glyph that is not in the assets leaves its button empty, and nothing says it.
+#[test]
+fn the_button_of_a_new_script_has_its_glyph() {
+    let glyph = Assets.load(&GLYPH.path());
+    assert!(matches!(glyph, Ok(Some(_))));
 }
 
 #[gpui_kit::test]
