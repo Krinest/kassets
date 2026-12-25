@@ -95,7 +95,12 @@ impl Scene {
         let mut changed: Option<(usize, usize)> = None;
         let pieces = self.pieces.iter_mut().zip(&mut self.changed.values);
         for (index, (piece, value)) in pieces.enumerate() {
-            let look = look(piece.key);
+            let own = look(piece.key);
+            // Its triangles were taken from another piece, which would have a hole there.
+            let look = match piece.instead_of {
+                Some(under) if own.hidden => look(under),
+                _ => own,
+            };
             is_moved |= piece.is_hidden != look.hidden;
             piece.is_hidden = look.hidden;
             if piece.asked != look.texture || piece.asked_layers != look.layers {

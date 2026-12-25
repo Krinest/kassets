@@ -20,6 +20,7 @@ use crate::changes::{Look, Looks, Piece, Share, Target, TextureFile, Tint, Worn}
 use crate::coordinates::{Coordinates, Laid};
 use crate::folder::read_at_most;
 use crate::glb::WriteError;
+use crate::made_of::MadeOf;
 use crate::model::{
     Channel, Map, Material, Mesh, Part, Ranks, Surface, Texture, TextureSource, Transparency, Wrap,
 };
@@ -49,6 +50,18 @@ pub struct Seen {
     /// What it does not hold as it is seen, one sentence each. What
     /// [`glb::write`](crate::glb::write) cannot hold comes after.
     pub lost: Vec<String>,
+}
+
+impl Seen {
+    /// Says, once, that the labels are not written, when a part that is there has one. `made_of` is that
+    /// of the model before its changes.
+    pub fn say_labels(&mut self, made_of: &MadeOf) {
+        let mut labels = made_of.labels.iter().zip(&self.became);
+        if labels.any(|(label, became)| label.is_some() && became.is_some()) {
+            let what = "the labels are not written: the parts go by their names";
+            self.lost.push(what.to_owned());
+        }
+    }
 }
 
 /// Puts the changes on a model. The looks are those of this very model, and the paths of their

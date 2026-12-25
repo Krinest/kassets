@@ -7,6 +7,7 @@ use gpui_kit::{
     StatefulInteractiveElement, Styled, TestSupportExt, div, px,
 };
 use kassets_core::limits::Kind;
+use kassets_core::solids::grouped;
 
 use super::ModelView;
 use crate::output::bytes;
@@ -21,52 +22,74 @@ impl ModelView {
         self.panel.said().of?;
         let shown = self.shown.as_ref()?;
         let facts = &shown.facts;
-        let memory = (*shown.ready).as_ref().on_card();
+        // As `ka inspect` counts it: without the zones.
+        let memory = match &shown.read {
+            Some(read) => read.prepared.on_card(),
+            None => (*shown.ready).as_ref().on_card(),
+        };
+        let count = |count: usize| grouped(count as u64);
         let missing = facts.textures.iter().filter(|it| it.source == "missing");
         let textures = match (facts.textures.len(), missing.count()) {
             (0, _) => "None".to_owned(),
-            (all, 0) => all.to_string(),
-            (all, missing) => format!("{all}, {missing} missing"),
+            (all, 0) => count(all),
+            (all, missing) => format!("{}, {} missing", count(all), count(missing)),
         };
         let memory_said = bytes(memory.shapes + memory.textures);
         let of_textures = format!("{} of them for the textures", bytes(memory.textures));
+        let over = self.knowing.over();
+        // Each number with what it may be, when it is over it.
+        let judged = |kind: Kind, number: String| (number, over.get(&kind));
+        let drawn = count(facts.triangles);
+        let triangles = if facts.unique_triangles == facts.triangles {
+            // It is both numbers: the limit of either is its own.
+            let most = over.get(&Kind::Triangles);
+            vec![(drawn, most.or_else(|| over.get(&Kind::UniqueTriangles)))]
+        } else {
+            let unique = count(facts.unique_triangles);
+            vec![
+                judged(Kind::Triangles, format!("{drawn} drawn")),
+                judged(Kind::UniqueTriangles, format!("{unique} unique")),
+            ]
+        };
+        let (parts, materials) = (count(facts.parts.len()), count(facts.materials.len()));
         let rows = [
-            (Kind::Triangles, "Triangles", facts.triangles.to_string()),
-            (Kind::Parts, "Parts", facts.parts.len().to_string()),
-            (
-                Kind::Materials,
-                "Materials",
-                facts.materials.len().to_string(),
-            ),
-            (Kind::Textures, "Textures", textures),
-            (Kind::MemoryMb, "Memory", memory_said),
+            ("Triangles", triangles),
+            ("Parts", vec![judged(Kind::Parts, parts)]),
+            ("Materials", vec![judged(Kind::Materials, materials)]),
+            ("Textures", vec![judged(Kind::Textures, textures)]),
+            ("Memory", vec![judged(Kind::MemoryMb, memory_said)]),
         ];
         let colors = palette(cx);
-        let over = self.knowing.over();
-        let rows = rows.map(|(kind, name, number)| {
-            let most = over.get(&kind);
-            let ink = most.map_or(colors.text, |_| colors.fail);
-            let number = match most {
-                Some(most) => format!("{number}, {most}"),
-                None => number,
-            };
+        let rows = rows.map(|(name, numbers)| {
+            let numbers = numbers.into_iter().map(|(number, most)| match most {
+                Some(most) => (format!("{number}, {most}"), colors.fail),
+                None => (number, colors.text),
+            });
+            let (numbers, inks): (Vec<String>, Vec<_>) = numbers.unzip();
+            let said = numbers.join(", ");
+            // One under the other: side by side with their limits, they would not hold in the panel.
+            let lines = numbers.into_iter().zip(inks);
+            let lines = lines.map(|(number, ink)| {
+                let line = div().mono(11.5).line_height(px(LINE));
+                line.text_color(ink).child(number)
+            });
             let id = format!("model-{}", name.to_lowercase());
             div()
                 .id(SharedString::from(id))
                 .role(Role::Label)
-                .aria_label(format!("{name}: {number}"))
+                .aria_label(format!("{name}: {said}"))
                 .flex()
-                .h(px(LINE))
-                .items_center()
+                .items_start()
                 .child(
                     div()
                         .flex_none()
                         .w(px(LABEL))
                         .text_size(px(12.0))
+                        .line_height(px(LINE))
                         .text_color(colors.mute)
                         .child(name),
                 )
-                .child(div().mono(11.5).text_color(ink).child(number))
+                .child(div().flex_1().min_w_0().children(lines))
                 .test_support()
         });
         let of_textures = div()

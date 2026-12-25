@@ -42,9 +42,19 @@ const STOOLS: [usize; 3] = [8, 11, 14];
 const SHELF: usize = 17;
 const ROWS: usize = 20;
 
+/// The same room, whose first lamp has this label.
+fn labelled(label: &str) -> String {
+    let named = format!("named('lamp_1', {{ label = '{label}' }})");
+    ROOM.replace("named('lamp_1')", &named)
+}
+
 /// The room in its tab, in a window where all of its list is in sight.
 fn room(cx: &mut TestAppContext) -> (Bench, PathBuf) {
-    let (mut bench, folder) = trusted(&[("room.luau", ROOM), ("stool.luau", STOOL)], cx);
+    room_of(ROOM, cx)
+}
+
+fn room_of(text: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    let (mut bench, folder) = trusted(&[("room.luau", text), ("stool.luau", STOOL)], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.resize(1500.0, 1200.0);
     bench.press("enter");
@@ -67,6 +77,25 @@ impl Bench {
         })
     }
 
+    /// What a row of the list says to a screen reader.
+    fn row_says(&mut self, row: usize) -> String {
+        let label = |window: &mut Window| window.find(("part", row)).label().map(str::to_owned);
+        self.cx
+            .update(|window, _| label(window))
+            .unwrap_or_default()
+    }
+
+    /// Looks for these words among the parts.
+    fn searches(&mut self, words: &str) {
+        self.library.update(&mut self.cx, |library, cx| {
+            library.view.update(cx, |view, cx| {
+                view.parts.search(words);
+                cx.notify();
+            });
+        });
+        self.settle();
+    }
+
     fn hidden_pieces(&self) -> usize {
         self.library.read_with(&self.cx, |library, cx| {
             library.view.read(cx).trials.hidden_count()
@@ -78,7 +107,8 @@ impl Bench {
 fn made_of_lists_each_source(cx: &mut TestAppContext) {
     let (mut bench, _) = room(cx);
     bench.click_row(0);
-    assert_eq!(bench.label("model-triangles"), "Triangles: 144");
+    let triangles = "Triangles: 144 drawn, 96 unique";
+    assert_eq!(bench.label("model-triangles"), triangles);
     assert!(
         bench.sees("made-of"),
         "nothing says what the model is made of"
@@ -86,7 +116,7 @@ fn made_of_lists_each_source(cx: &mut TestAppContext) {
     let said: Vec<String> = (0..4)
         .map(|at| bench.label(&format!("made-of-{at}")))
         .collect();
-    // What is in all of each makes the triangles of the whole model.
+    // What is in all of each makes the triangles that the whole model draws.
     let expected = [
         "room.luau, once, 24 triangles",
         "room.luau:2, 2 times, 24 triangles, 48 in all",
@@ -249,4 +279,132 @@ fn a_script_alone_says_nothing_of_sources(cx: &mut TestAppContext) {
     assert!(bench.sees("model-triangles") && !bench.sees("made-of"));
     bench.click_row(1);
     assert!(!bench.sees("part-source-open") && !bench.sees("part-source-all"));
+}
+
+#[gpui_kit::test]
+fn a_part_is_read_by_its_label(cx: &mut TestAppContext) {
+    let (mut bench, folder) = room_of(&labelled("Lamp by the door"), cx);
+    // The key is beside the label. A part without one is as before.
+    assert_eq!(bench.row_says(LAMPS[0]), "Lamp by the door · lamp_1");
+    assert_eq!(bench.row_says(LAMPS[1]), "lamp_2");
+    bench.click_row(LAMPS[0]);
+    let said = [bench.label("part-name"), bench.label("part-place")];
+    assert_eq!(said, ["Lamp by the door", "row / lamp_1"]);
+    bench.click_row(LAMPS[1]);
+    let said = [bench.label("part-name"), bench.label("part-place")];
+    assert_eq!(said, ["lamp_2", "row"]);
+
+    // Another one takes its place, and one of 300 letters leaves the key on its own line.
+    bench.click_row(LAMPS[0]);
+    let long = "a".repeat(300);
+    for label in ["Lamp of the hall", long.as_str()] {
+        let before = bench.reading();
+        bench.save(&folder.join("room.luau"), &labelled(label));
+        bench.wait_for_another(before);
+        assert_eq!(bench.row_says(LAMPS[0]), format!("{label} · lamp_1"));
+        let said = [bench.label("part-name"), bench.label("part-place")];
+        assert_eq!(said, [label, "row / lamp_1"]);
+    }
+}
+
+/// It holds already: the choice, what is folded and the changes go by the key.
+#[gpui_kit::test]
+fn another_label_keeps_what_was_done(cx: &mut TestAppContext) {
+    let (mut bench, folder) = room_of(&labelled("Lamp by the door"), cx);
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.view.update(cx, |view, cx| {
+            view.parts.fold(LAMPS[1], true);
+            cx.notify();
+        });
+    });
+    bench.settle();
+    bench.click_row(LAMPS[0]);
+    bench.tries("room/row/lamp_1", 0.5);
+    let (listed, tried) = (bench.rows_with("part"), bench.tried());
+    assert!(listed.contains(&(LAMPS[1] + 1)) && !listed.contains(&(LAMPS[0] + 1)));
+
+    let before = bench.reading();
+    bench.save(&folder.join("room.luau"), &labelled("Lamp of the hall"));
+    bench.wait_for_another(before);
+    assert_eq!(bench.chosen_rows(), [LAMPS[0]]);
+    assert_eq!(bench.rows_with("part"), listed);
+    assert_eq!(bench.tried(), tried);
+    assert!(bench.waiting().is_empty());
+}
+
+/// Thirteen lamps of two parts, which are enough for the list to have a search. The third has a label.
+const LAMPS_IN_A_ROW: &str = "\
+local lamp = ka.model({ version = 1, make = function()
+return ka.part('lamp', {
+ka.part('foot', { ka.box(0.1, 1, 0.1) }),
+ka.part('head', { ka.box(0.3, 0.2, 0.3):move(0, 0.6, 0) }) })
+end })
+return ka.model({ version = 1, make = function()
+local all = {}
+for i = 1, 13 do
+local label = if i == 3 then 'Lamp by the door' else nil
+table.insert(all, lamp:make():move(i, 0, 0):named('lamp_' .. i, { label = label }))
+end
+return ka.part('lamps', all)
+end })
+";
+
+#[gpui_kit::test]
+fn the_search_finds_a_label(cx: &mut TestAppContext) {
+    let (mut bench, _) = trusted(&[("lamps.luau", LAMPS_IN_A_ROW)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.resize(1500.0, 1200.0);
+    bench.press("enter");
+    // By its key, with what it holds.
+    bench.searches("lamp_3");
+    assert_eq!(bench.rows_with("part"), [7, 8, 9]);
+    // By its label, by a word of it, and by a word of each.
+    for words in ["Lamp by the door", "door", "door lamp_3"] {
+        bench.searches(words);
+        assert_eq!(bench.rows_with("part"), [7], "{words}");
+    }
+    bench.searches("window");
+    assert!(bench.rows_with("part").is_empty());
+}
+
+#[gpui_kit::test]
+fn the_window_says_that_the_labels_are_lost(cx: &mut TestAppContext) {
+    // The sentence of the command line, and as a message writes it.
+    const NO_LABEL: &str = "the labels are not written: the parts go by their names";
+    const SAID: &str = "The labels are not written: the parts go by their names.";
+    let text = labelled("Lamp by the door");
+    let (mut bench, folder) = trusted(&[("room.luau", &text), ("stool.luau", STOOL)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.resize(1500.0, 1200.0);
+    bench.settle();
+
+    // Before, though nothing is changed.
+    bench.click("export-pill");
+    assert_eq!(bench.label("export-lost"), NO_LABEL);
+    // And after.
+    bench.click("export-do");
+    let last = bench.toasts().pop().unwrap();
+    assert_eq!(last, format!("room.glb exported | In opened. {SAID}"));
+
+    // Several files that lose the same say it once.
+    bench.click("export-pill");
+    bench.click("export-detail-light");
+    assert_eq!(bench.label("export-lost"), NO_LABEL);
+    bench.click("export-do");
+    let before = bench.reading();
+    let room = folder.join("room.luau");
+    bench.save(&room, &labelled("Lamp of the hall"));
+    bench.wait_for_another(before);
+    bench.click("export-pill");
+    bench.click("export-all");
+    let last = bench.toasts().pop().unwrap();
+    assert_eq!(last, format!("2 files exported | {SAID}"));
+    bench.press("escape");
+
+    // The only part that has one is not written.
+    bench.click_row(LAMPS[0]);
+    bench.press("h");
+    assert_eq!(bench.hidden_pieces(), 2);
+    bench.click("export-pill");
+    assert_eq!(bench.label("export-lost"), "");
 }

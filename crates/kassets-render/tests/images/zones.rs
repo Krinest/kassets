@@ -1,5 +1,7 @@
 //! The zones of a part, drawn over it with their soft edge.
 
+use std::sync::PoisonError;
+
 use glam::{Mat4, Vec3};
 use kassets_core::Model;
 use kassets_core::changes::{
@@ -9,7 +11,7 @@ use kassets_core::model::{Material, Surface, Transparency};
 use kassets_core::zones::{self, Step, Steps, Worked};
 use kassets_render::{Picture, Request};
 
-use crate::model::{draw, grey, in_front, largest_difference, pixel};
+use crate::model::{SHARED, draw, grey, in_front, largest_difference, pixel};
 use crate::shapes::{block, model, prepare};
 use crate::worn::{Closet, Pixel};
 
@@ -168,4 +170,68 @@ fn a_zone_on_what_is_seen_through_is_drawn_once() {
     assert!(blues[0] > 40 && *blues.last().unwrap() < 10, "{blues:?}");
     let beside = [&picture, &plain].map(|picture| pixel(picture, 120, 64));
     assert!((0..4).all(|at| beside[0][at].abs_diff(beside[1][at]) <= 1));
+}
+
+/// The zones of a model come without laying it out again: over it, and where something is seen through.
+#[test]
+fn a_model_takes_its_zones_as_if_it_had_them() {
+    let clear = Material {
+        transparency: Transparency::Blend,
+        opacity: 0.5,
+        ..grey(0.5)
+    };
+    for material in [grey(0.5), clear] {
+        let made = model([(sheet(), material)]);
+        let changes = zone("Middle", middle(), tint([0, 0, 220]));
+        let mut zoned = made.clone();
+        zones::put(&mut zoned, &changes, &mut Worked::default(), &|| true).unwrap();
+        let plain = prepare(&made);
+        let picture = |changes: &Changes| {
+            let none: [(&str, Pixel); 0] = [];
+            let prepared = plain.with_zones(&zoned);
+            Closet::new(none)
+                .draw((&zoned, &prepared), changes, &request())
+                .0
+        };
+        let drawn = drawn(&made, &changes, &request());
+        assert_eq!(largest_difference(&drawn, &picture(&changes)), 0);
+
+        // Hidden once it is there: what is under it is seen, without a hole.
+        let mut hidden = changes.clone();
+        let settings = Settings {
+            hidden: true,
+            ..tint([0, 0, 220])
+        };
+        hidden.put(target("Middle"), settings);
+        let under = draw(&plain, &request());
+        assert!(largest_difference(&under, &picture(&hidden)) <= 1);
+    }
+}
+
+#[test]
+fn a_draft_is_over_what_is_taken_and_nowhere_else() {
+    let made = model([(sheet(), grey(0.5))]);
+    let steps = middle();
+    let covers = Worked::default().draft(&made, 0, steps.list(), &|| true);
+    let covers = covers.unwrap().unwrap();
+    let mut renderer = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut scene = renderer.upload(&prepare(&made)).unwrap();
+    let plain = renderer.picture(&scene, &request()).unwrap();
+    let draft = renderer.uploader().draft(&made, 0, &covers).unwrap();
+    scene.put_draft(Some(draft));
+    let marked = renderer.picture(&scene, &request()).unwrap();
+    let moved = |x: u32| {
+        let [before, now] = [&plain, &marked].map(|picture| pixel(picture, x, 64)[0]);
+        before.abs_diff(now)
+    };
+    assert!(
+        (60..68).any(|x| moved(x) > 30),
+        "nothing says what is taken"
+    );
+    assert!((110..128).all(|x| moved(x) == 0));
+    let none = renderer.uploader().draft(&made, 0, &[]).unwrap();
+    scene.put_draft(Some(none));
+    assert!(scene.has_draft());
+    let again = renderer.picture(&scene, &request()).unwrap();
+    assert_eq!(largest_difference(&plain, &again), 0);
 }

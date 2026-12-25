@@ -484,7 +484,9 @@ closes.
   makes an FBX, its pictures beside it. The folder is one of the
   project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
   name may be a path from there.
-- **What the file will not hold** of what is seen is said beside the button, before.
+- **What the file will not hold** of what is seen is said beside the button, before, and in the message, after. So are [the
+  labels](assemblies.md#the-label), in the sentence of `ka export`, when a part that is written has one. What several files
+  lose alike is said once.
 
 The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
 when something tried is not kept, `Save and export` when a [text of the script](#writing-it), or of one it uses, is
@@ -734,6 +736,11 @@ parts, its materials, its textures, and what it takes in the memory of a graphic
 that is over a limit is red, with the limit beside it. Under them is [what it is made
 of](#the-occurrences-of-an-assembly).
 
+**The triangles are two numbers when parts share a mesh**: `2,140 drawn`, each mesh as many times as it is shown, and
+under it `214 unique`, each mesh once, as the file holds it. Each is red over its own limit, `triangles` or
+`unique_triangles`. When nothing is shared one number is both, and is red over either limit. A part that is hidden counts
+in the two.
+
 ### The limits of the project
 
 What the project says its models [may be](kassets-toml.md#limits), in a page over the panel, beside a model that says
@@ -801,8 +808,8 @@ it](#changing-a-part).
 
 Of a model of more than 24 parts, the objects come folded, but for those that hold [an
 occurrence](#the-occurrences-of-an-assembly), and the list has a search, which looks in
-the names of the objects and of the materials. Escape goes from it to the list. When nothing is
-found, it says `“velvet” is not in chair`.
+the names of the objects and of the materials, and in [the labels](#the-label-of-a-part). Escape goes from it
+to the list. When nothing is found, it says `“velvet” is not in chair`.
 
 An object that is there several times says so beside its name: `×5 the same`. The five are then chosen
 as if each was by hand: what is done is done to all in one step, and each keeps its own changes. The
@@ -820,11 +827,29 @@ parts that keep their names, and goes away with another model.
 The chosen row that is in sight stays so when the list gets lower, for the window does or the colour
 unfolds.
 
+### The label of a part
+
+[A label](assemblies.md#the-label) that a script gives is read in place of the key, with the key after it:
+`Lamp by the door · lamp_1`. A part without one is said by its name alone.
+
+- **In the list**, the label is cut in its middle when there is no room for both, and the key stays at the end. The name of
+  the source of an occurrence is left out first: the sign before the row says it, and so does the part once it is chosen.
+- **Of a part that is chosen**, the label is in place of the name, and the key is on the line under it, after the objects it
+  is in: `row / lamp_1`. The key is the last thing that is cut there, whatever the label.
+- **The search** finds it by its label, by its key, or by words of both. What it holds is found by the names alone.
+- A finding, the list of what is not kept, the message of a look that is copied and the button that chooses what contains
+  a part say both too, with 40 letters of the label at most.
+- The objects a part is in, one that is gone and one that takes what it had are said by their names, which are the path that
+  is written.
+- The label of the single object at the root is not shown, as that object has no row.
+- When the script gives another label, what is chosen, folded and changed stays.
+
 ### The occurrences of an assembly
 
 A script that makes its model of [others](assemblies.md) has their occurrences in the list: a sign, the key of each,
-and the name of its source in grey, `chair.luau`, or `street.luau:5` for a model that stays in its script. Pointing at the
-sign reads the source with its folder. A file, and a script that is made of itself alone, have nothing of what follows.
+and the name of its source in grey, `chair.luau`, or `street.luau:5` for a model that stays in its script. One that has [a
+label](#the-label-of-a-part) leaves that name out. Pointing at the sign reads the source with its folder.
+A file, and a script that is made of itself alone, have nothing of what follows.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -846,7 +871,8 @@ sign reads the source with its folder. A file, and a script that is made of itse
 
 **`Made of`** has a line for each source with its settings, in the order of the parts, the script itself first: how many times
 it is there, the triangles of one and those of all. **A triangle is counted once, for the nearest source around it**: a shelf
-is without its books, which have their own line, and what is in all of each line makes the triangles of the whole model.
+is without its books, which have their own line, and what is in all of each line makes the triangles that are drawn. No line
+says what is unique: parts of one source may share a mesh, and so may two sources.
 The triangles of one are those of the first: where a script draws by chance, the others may have more or less. One whose part
 another model gave back as it is has no occurrence of its own, and says which one. A part that is hidden is counted, as in the
 numbers over it. After twelve lines, the others are counted together with their triangles; `ka inspect --json` has them all.
@@ -915,6 +941,51 @@ hidden.
 **The outline goes away while the pointer is on a control**, or once one was used: a colour is not
 judged with a white line around it. It comes back with the pointer in the picture, or with another
 choice.
+
+## Choosing a zone
+
+A model is often one mesh with one material: its seat is neither an object nor a material. A
+[zone](zones.md) is chosen on the shape, and is then a part like the others.
+
+| | Mouse | Keys |
+|---|---|---|
+| Open the page | The lasso beside the name of the part, or `A zone of it` in the menu of its row | Z |
+| By a region, or with a brush | `Region`, `Brush` | R, B |
+| Take a region | Click on it | Space, on what is in the middle of the picture: a cross shows it |
+| How far it goes | `Reach` | [ and ] |
+| Paint | Drag | Space, for one touch of the brush in the middle |
+| Add, or take away | `Add`, `Take away`; Alt held is the other one | + and −; Alt held is the other one |
+| How large the brush is | `Size` | [ and ] |
+| Take back what was done last, do it again | The two arrows at the bottom of the panel | Ctrl Z; Ctrl Shift Z |
+| Done | `Done` | Enter |
+| Leave, and keep nothing | `Cancel`, or the arrow at the top | Escape |
+| Correct a zone | The lasso, once it is chosen; `Correct the zone` in its menu | Z |
+| Name it | Click twice on its row; `Rename` in its menu | F2 |
+| Remove it, with what is set on it | `Remove` in its menu | Delete, in the list |
+
+**Stripes over the picture say what is taken**, and the model is as it was under them. They are where the zone
+is, with its soft edge. Turning the model goes on: with the brush, by a drag that starts beside the object.
+
+**The region stops at the hollows.** `Reach` goes from nothing to the whole loose piece, and its first value is
+where going further takes the least more. It is the one of the last region, and a region is only added: the
+brush takes away.
+
+**Nothing is changed until it is `Done`**, and then all of it is one step to undo: the regions, the strokes and
+the reach. The zone is called `Zone 1`, or the next number, and is chosen in the list under what it is on.
+Corrected, it keeps its name, its place and all that is set on it.
+
+**It is drawn once the model has it.** That is found away from the window, and until then the stripes stay. A model
+whose changes have zones is shown with them from its first picture; a variant that is chosen, or only
+pointed at, is seen with its own as soon as they are found. While a hand changes the setting of a script, the
+model comes without its zones, and has them again once the hand rests.
+
+A zone that finds nothing any more, or one of whose steps does not, is said in the corner of the picture where
+[the parts that are gone](#a-part-that-is-gone) are, in the words of `ka render`. It is kept.
+
+A model has 64 zones at most, and a zone 1,000 steps and 20,000 places: past that, the page says so and takes no
+more. What makes a zone is about the model as it is, so the page closes, and keeps nothing, when the model is
+saved by another tool, when another variant or another model is chosen, and when a comparison begins. The
+model of a script has no such page: who writes it makes a part instead. The zones that it has are drawn.
 
 ## Putting layers over a part
 
@@ -1525,7 +1596,7 @@ What the window holds in the memory of the machine, beside what is on the card:
 | What | Until when |
 |---|---|
 | The decoded pixels of a model: four bytes each, and a third more for the smaller levels | The card has them, or another model is given before they were sent |
-| The files of its textures as they were read, and its shapes | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
+| The files of its textures as they were read, and its shapes: once to be drawn, once to be given [zones](#choosing-a-zone) | The model leaves the last ones seen: 1 GiB for all of them, and any one that is shown, compared or in a question |
 | The pixels of a texture that is tried, or of the layers | They are sent. Two are read at once at most |
 | The [pictures of the list](thumbnails.md#where-they-are-kept) and of the textures | 96 MiB of each, those in sight and those seen last |
 

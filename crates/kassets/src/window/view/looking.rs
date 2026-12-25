@@ -131,7 +131,7 @@ impl ModelView {
             with: shown.settings.with.clone(),
             looks: self.trials.looks()?.clone(),
             piece: tree.pieces(part).next()?,
-            name: tree.get(part)?.name.clone(),
+            name: tree.get(part)?.read_shortly(),
         })
     }
 
@@ -214,8 +214,11 @@ impl ModelView {
             self.choose_part(part, How::Alone, cx);
         }
         let (copied, put) = (cx.weak_entity(), cx.weak_entity());
+        let [chosen, named, removed] = [(); 3].map(|()| cx.weak_entity());
+        let is_zone = self.chosen_zone().is_some();
+        let can_choose = self.zone_button(cx).is_some();
         let menu = cx.new(|cx| {
-            Menu::new("part-more", "Part", cx)
+            let menu = Menu::new("part-more", "Part", cx)
                 .context()
                 .entry(
                     "part-look-copy",
@@ -236,7 +239,40 @@ impl ModelView {
                         let _ = put.update(cx, |view, cx| view.put_look(cx));
                     },
                 )
-                .detail("Ctrl V")
+                .detail("Ctrl V");
+            let menu = match can_choose {
+                true => {
+                    let what = if is_zone {
+                        "Correct the zone"
+                    } else {
+                        "A zone of it"
+                    };
+                    let glyph = Some(Icon::Lucide("lasso"));
+                    let choose = move |window: &mut Window, cx: &mut App| {
+                        let view = chosen.clone();
+                        // The menu gives the keyboard back first.
+                        window.defer(cx, move |window, cx| {
+                            let _ = view.update(cx, |view, cx| view.choose_zone(window, cx));
+                        });
+                    };
+                    menu.entry("part-zone", what, glyph, choose).detail("Z")
+                }
+                false => menu,
+            };
+            if !is_zone {
+                return menu;
+            }
+            let rename = move |window: &mut Window, cx: &mut App| {
+                let view = named.clone();
+                window.defer(cx, move |window, cx| {
+                    let _ = view.update(cx, |view, cx| view.name_zone(window, cx));
+                });
+            };
+            menu.entry("part-rename", "Rename", Some(Icon::Edit), rename)
+                .detail("F2")
+                .danger("part-remove", "Remove", move |_, cx| {
+                    let _ = removed.update(cx, |view, cx| view.remove_zone(cx));
+                })
         });
         self.open_look_menu(menu, at, window, cx);
     }

@@ -162,8 +162,8 @@ return ka.model({
 - **Another label makes an export out of date**, as [any change of the text of a script](scripts.md#an-export-and-what-it-was-made-from)
   does. The file that is written again is the same, to the byte.
 
-In the window (does not exist yet), it is shown in place of the key, with the key beside it, and found by the search
-of the parts.
+In the window, it is [shown in place of the key](window.md#the-label-of-a-part), with the key beside it, and found by the
+search of the parts.
 
 Left out: a hidden number for each occurrence, which the script would have to hold and nobody can read; and a
 label kept among the changes, which would differ from a variant to another.
@@ -294,7 +294,7 @@ repeat is a `for`.
 
 - **What is lost is said as today**, a sentence each. `ka export`, and `ka inspect --variant` before it, say
   `the labels are not written: the parts go by their names`: once for a model, and only when a part that is written has
-  one. The window does not say it yet. The source and the settings are not said.
+  one. The window says it too, before an export and after it. The source and the settings are not said.
 - **Names are not made unique.** `lamp_1` is there twice in the street. Writing the path as the name would
   lose the tree when it is read again. A tool may find one by its name alone, or rename the second.
 
@@ -333,7 +333,7 @@ number says both: `triangles  2,140, in 20 meshes`.
 - **A mesh that no part shows** is in neither: a file that Kassets writes does not hold it.
 - **`[limits]`** has [a line `unique_triangles`](kassets-toml.md#limits) beside `triangles`, which judges as before.
 - **The window** says for [each source](window.md#the-occurrences-of-an-assembly) what one occurrence is and what all of
-  them are. Later: the two numbers under the whole model, each red over its own limit.
+  them are, and [the two numbers](window.md#what-there-is-to-know) under the whole model, each red over its own limit.
 
 ## What it is made of
 
@@ -410,14 +410,14 @@ What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
 
 - **The list of the parts** has a sign on an occurrence, with its key, and the name of its source in grey. It comes
   folded.
+- **A part that has a label** is read by it, with its key beside: `Lamp by the door · lamp_1`.
 - **An occurrence that is chosen** says its source and its settings, with `Open` for the script, and `All 10 of them`,
   which chooses those of that source with those settings. [`×5 the same`](same.md) stays.
 - **Its settings are read there, not changed**: the script of the assembly says them. `<>` goes to the line.
 - **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
   all. Each triangle is of one source only, the nearest around it.
 
-Later: the label in place of the key, with the key beside it; the variant of an occurrence; points, pivots and volumes
-over the picture, when it is asked.
+Later: the variant of an occurrence; points, pivots and volumes over the picture, when it is asked.
 
 ## What stays as it is
 
@@ -437,6 +437,5 @@ over the picture, when it is asked.
 
 The first eight are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
 [limited](#two-budgets), [more shown than made](#made-and-shown), [the sources](#what-it-is-made-of),
-[`ka.random`](#repeating-with-a-chance), [the window](#in-the-window), but for the two budgets under the whole model,
-and [the label](#the-label), but for the window. 9 waits for a file that is too large, 10 and 11 for somebody who needs
-them, and volumes for the first tool that reads one.
+[`ka.random`](#repeating-with-a-chance), [the window](#in-the-window), and [the label](#the-label). 9 waits for a file
+that is too large, 10 and 11 for somebody who needs them, and volumes for the first tool that reads one.
