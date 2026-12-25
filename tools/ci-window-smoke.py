@@ -3535,7 +3535,9 @@ def checks(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"checks-line{theme}")
         window.is_idle()
     with Kassets(binary, folder, environment, locked, has_panel=True) as window:
-        window.model(f"checks-locked-opened{theme}")
+        # Nothing is drawn: a script is the first of the list, and asks.
+        time.sleep(3)
+        window.shot(f"checks-locked-opened{theme}")
         begin(window)
         time.sleep(3)
         window.shot(f"checks-not-run{theme}")
