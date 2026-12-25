@@ -585,6 +585,119 @@ fn the_picture_is_in_metres_on_every_shape() {
     assert!((whole - 10.0).abs() < 0.001, "{whole}: {us:?}");
 }
 
+/// Of what goes round a standing shape: how long its picture is, and the largest and the smallest
+/// share by which it is wider than in metres.
+fn laid_round(solid: &Solid, pattern: Option<f64>) -> (f32, [f32; 2]) {
+    let metres = seen(solid);
+    let laid = solid.surface(pattern, &mut Budget::default()).unwrap();
+    let mut us = Vec::new();
+    let mut shares = Vec::new();
+    for (index, normal) in metres.normals.iter().enumerate() {
+        let [u, true_u] = [&laid, &metres].map(|surface| surface.uv_sets[0][index].x);
+        // The ends look up and down.
+        if normal.y.abs() < 0.7 {
+            us.push(u);
+            if true_u.abs() > 0.01 {
+                shares.push(u / true_u);
+            }
+        }
+    }
+    for list in [&mut us, &mut shares] {
+        list.sort_by(f32::total_cmp);
+    }
+    let last = |list: &[f32]| list[list.len() - 1];
+    (last(&us) - us[0], [last(&shares), shares[0]])
+}
+
+#[test]
+fn a_thin_shape_keeps_the_metres_of_its_picture() {
+    let budget = &mut Budget::default();
+    let line = [[0.04, 0.0, 0.0], [0.04, 0.6, 0.0]];
+    let bar = Bar {
+        line: &[[0.0, 0.0, 0.0, 0.0], [0.0, 0.6, 0.0, 0.0]],
+        widths: &[0.05],
+        heights: &[0.05],
+        round: 0.0,
+        ends: 0.0,
+        ..BEND
+    };
+    let rounded = Bar {
+        round: 0.012,
+        ends: 0.01,
+        ..bar
+    };
+    for detail in DETAILS {
+        for (name, solid, is_unrolled) in [
+            ("cylinder", turned(&line, None, detail, budget), true),
+            ("bar", swept(&bar, detail, budget), true),
+            ("rounded bar", swept(&rounded, detail, budget), false),
+        ] {
+            let solid = solid.unwrap();
+            for solid in [&solid, &solid.mirrored(Axis::X)] {
+                let surface = solid.surface(Some(1.0), budget).unwrap();
+                let (worst, is_reversed) = picture(&surface);
+                println!("{name}, {detail:?}: {worst} from its metres");
+                // No side is stretched, the last one before the seam included.
+                assert!(!is_unrolled || worst < 0.01, "{name}, {detail:?}: {worst}");
+                assert!(worst < 0.5 && !is_reversed, "{name}, {detail:?}: {worst}");
+                assert_eq!(surface.uv_sets, seen(solid).uv_sets, "{name}, {detail:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_wide_shape_still_meets_itself() {
+    let budget = &mut Budget::default();
+    let line = [[0.1, 0.0, 0.0], [0.1, 0.2, 0.0]];
+    let pipe = turned(&line, None, Detail::Fine, budget).unwrap();
+    let around = laid_round(&pipe, None).0;
+    // From just over the limit, under which it keeps its metres.
+    for (patterns, times) in [
+        (0.74, None),
+        (0.76, Some(1.0)),
+        (1.0, Some(1.0)),
+        (1.4, Some(1.0)),
+        (1.6, Some(2.0)),
+        (10.3, Some(10.0)),
+    ] {
+        let pattern = around / patterns;
+        for solid in [&pipe, &pipe.mirrored(Axis::X)] {
+            let (whole, [most, least]) = laid_round(solid, Some(f64::from(pattern)));
+            let held = whole / pattern;
+            let wanted = times.unwrap_or(patterns);
+            assert!((held - wanted).abs() < 0.001, "{patterns}: {held}");
+            assert!(
+                most < 1.5 && least > 1.0 / 1.5,
+                "{patterns}: {least} to {most}"
+            );
+        }
+    }
+}
+
+/// Were each ring to choose for itself, the picture would lean between one that is stretched and one
+/// that is not.
+#[test]
+fn a_cone_is_laid_in_one_way_from_end_to_end() {
+    let budget = &mut Budget::default();
+    let line = [
+        [0.15, 0.0, 0.0],
+        [0.11, 0.1, 0.0],
+        [0.09, 0.2, 0.0],
+        [0.05, 0.3, 0.0],
+    ];
+    let cone = turned(&line, None, Detail::Fine, budget).unwrap();
+    // It is 0.63 m round in the mean, 0.94 at its foot and 0.31 at its top: with both patterns, one of
+    // its ends is over the limit and the other one under.
+    let around = laid_round(&cone, None).0;
+    assert!((around - 0.63).abs() < 0.02, "{around}");
+    for (pattern, whole) in [(0.95, around), (0.7, 0.7)] {
+        let (held, [most, least]) = laid_round(&cone, Some(pattern));
+        assert!((held - whole).abs() < 0.001, "{pattern}: {held}");
+        assert!(most - least < 0.001, "{pattern}: {least} to {most}");
+    }
+}
+
 #[test]
 fn a_shape_that_cannot_be_says_why() {
     const FINE: Detail = Detail::Fine;
