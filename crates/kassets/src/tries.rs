@@ -5,7 +5,7 @@ use std::mem;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
-use kassets_core::facts::Memory;
+use kassets_core::facts::{Facts, Memory};
 use kassets_core::limits::ModelLimits;
 use kassets_core::{Finding, FindingKind, Limits, same_names};
 use kassets_render::memory;

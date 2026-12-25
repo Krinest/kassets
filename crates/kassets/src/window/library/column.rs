@@ -264,7 +264,7 @@ impl Library {
                 let is_free = self.column.awaited.is_none() && !self.is_used;
                 is_free && self.back.is_brought && is_on_a_file
             }
-            Entry::Category(_) | Entry::Variants | Entry::Animations => false,
+            Entry::Category(_) | Entry::Variants | Entry::Checks | Entry::Animations => false,
         };
         if is_empty {
             let first = self.back.first.take();
@@ -477,7 +477,11 @@ impl Library {
                 Some(menu) => menu,
                 None => return,
             },
-            Entry::Favourites | Entry::Variants | Entry::Files | Entry::Animations => return,
+            Entry::Favourites
+            | Entry::Variants
+            | Entry::Checks
+            | Entry::Files
+            | Entry::Animations => return,
         };
         menu.update(cx, |menu, cx| menu.open_at(Some(at), window, cx));
         self.column.menu = Some(menu);
