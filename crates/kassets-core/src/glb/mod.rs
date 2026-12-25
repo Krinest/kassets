@@ -5,18 +5,17 @@
 pub(crate) mod disk;
 pub(crate) mod geometry;
 pub(crate) mod materials;
-mod pictures;
+pub(crate) mod pictures;
 
 use std::fmt;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use glam::{Mat4, Vec3, Vec4};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde_json::{Map as Object, Value, json};
-use sha2::{Digest, Sha256};
 
+use self::disk::Document;
 use self::geometry::{Buffer, check_size};
 use self::materials::Materials;
 use crate::Model;
@@ -87,17 +86,15 @@ pub fn write(model: &Model, path: &Path, options: &Options) -> Result<Written, W
     write_with(model, path, options, |_| Ok(()))
 }
 
-/// The bytes of the file with its pictures inside, and what it does not hold as the model does, for
-/// whoever writes it together with another file.
-pub(crate) fn bytes(model: &Model) -> Result<(Vec<u8>, Vec<String>), WriteError> {
-    let document = build(model, Pictures::Inside, "")?;
-    Ok((document.glb, document.lost))
+/// The file with its pictures inside, for whoever writes it together with another one.
+pub(crate) fn document(model: &Model) -> Result<Document, WriteError> {
+    build(model, Pictures::Inside, "")
 }
 
 /// What the file of a model would not hold as the model does, for whoever says it before. As long to
 /// know as the file is to make.
 pub fn lost(model: &Model) -> Result<Vec<String>, WriteError> {
-    Ok(bytes(model)?.1)
+    Ok(document(model)?.lost)
 }
 
 /// `meanwhile` is what happens just before a file takes its name: nothing, but for a test.
@@ -105,45 +102,10 @@ fn write_with(
     model: &Model,
     path: &Path,
     options: &Options,
-    mut meanwhile: impl FnMut(&Path) -> io::Result<()>,
+    meanwhile: impl FnMut(&Path) -> io::Result<()>,
 ) -> Result<Written, WriteError> {
-    // A link stays a link.
-    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let was_there = path.exists();
-    if was_there && !options.replace && !disk::is_ours(&path) {
-        return Err(WriteError::Foreign(path));
-    }
-    let stem = path.file_stem().map(|stem| stem.to_string_lossy());
-    let Some(stem) = stem else {
-        return Err(WriteError::Model("the path names no file".into()));
-    };
-    let folder = format!("{stem}_textures");
-    let document = build(model, options.pictures, &folder)?;
-
-    let mut made = disk::Made::default();
-    let written = (|| {
-        let beside = path.parent().unwrap_or(Path::new("")).join(&folder);
-        for (name, bytes) in &document.beside {
-            made.picture(&beside.join(name), bytes, options.replace, &mut meanwhile)?;
-        }
-        // The one rename that makes the new model the one that is there.
-        let noclobber = !was_there && !options.replace;
-        disk::place(&path, &document.glb, noclobber, &mut meanwhile)
-    })();
-    if let Err(error) = written {
-        made.undo();
-        return Err(error);
-    }
-    Ok(Written {
-        lost: document.lost,
-    })
-}
-
-struct Document {
-    glb: Vec<u8>,
-    /// The pictures beside, by their names.
-    beside: Vec<(String, Vec<u8>)>,
-    lost: Vec<String>,
+    let make = |folder: &str| build(model, options.pictures, folder);
+    disk::write(path, options.replace, disk::is_ours, make, meanwhile)
 }
 
 fn build(model: &Model, pictures: Pictures, folder: &str) -> Result<Document, WriteError> {
@@ -212,7 +174,7 @@ fn build(model: &Model, pictures: Pictures, folder: &str) -> Result<Document, Wr
                 written.insert("mimeType".into(), json!(image.format.mime()));
             }
             Pictures::Beside => {
-                let name = file_name(&image.name, &image.bytes, image.format.extension());
+                let name = image.file_name();
                 let address = format!("{folder}/{name}");
                 let address = utf8_percent_encode(&address, IN_ADDRESS).to_string();
                 written.insert("uri".into(), json!(address));
@@ -264,7 +226,7 @@ fn build(model: &Model, pictures: Pictures, folder: &str) -> Result<Document, Wr
 
     let glb = glb(&Value::from(root), buffer.bytes)?;
     Ok(Document {
-        glb,
+        bytes: glb,
         beside,
         lost: materials.images.lost,
     })
@@ -332,22 +294,6 @@ fn place(part: &Part) -> Result<Object<String, Value>, WriteError> {
     );
     node.insert("matrix".into(), json!(straight.to_cols_array().to_vec()));
     Ok(node)
-}
-
-/// A name a file may have anywhere, that of another content being another.
-fn file_name(name: &str, bytes: &[u8], extension: &str) -> String {
-    let kept = |c: char| {
-        if c.is_ascii_alphanumeric() || c == '-' {
-            c
-        } else {
-            '_'
-        }
-    };
-    let name: String = name.chars().take(48).map(kept).collect();
-    let name = if name.is_empty() { "picture" } else { &name };
-    let number = Sha256::digest(bytes);
-    let number: String = number.iter().take(6).map(|b| format!("{b:02x}")).collect();
-    format!("{name}-{number}.{extension}")
 }
 
 #[cfg(test)]

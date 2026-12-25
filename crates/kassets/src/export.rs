@@ -1,5 +1,5 @@
-//! `ka export`: the model of a script in a GLB, with a record of what it was made from, and the exports
-//! of a project that are out of date.
+//! `ka export`: the model of a script in a GLB or an FBX, with a record of what it was made from, and
+//! the exports of a project that are out of date.
 
 use std::path::{Path, PathBuf};
 
@@ -11,7 +11,9 @@ use kassets_core::facts::{self, Facts};
 use kassets_core::glb::{self, WriteError};
 use kassets_core::scripts::is_script;
 use kassets_core::trust::Trusted;
-use kassets_core::{Finding, Folder, Limits, Model, changes::Places, export};
+use kassets_core::{
+    Finding, Folder, Limits, Model, changes::Places, export, fbx, is_fbx, is_model,
+};
 use serde::Serialize;
 
 use crate::asked::{Asked, Making, Opened};
@@ -32,7 +34,8 @@ pub struct Options {
     /// of the project [default: the current one]
     #[arg(long)]
     folder: Option<PathBuf>,
-    /// The GLB to write [default: beside the script, with its name and the one of the variant]
+    /// The file to write, `.glb` or `.fbx`. The pictures of an FBX go beside it, in `<name>_textures`
+    /// [default: a GLB beside the script, with its name and the one of the variant]
     #[arg(long, value_name = "FILE")]
     to: Option<PathBuf>,
     #[command(flatten)]
@@ -105,7 +108,11 @@ fn one(options: &Options, model: &Path, json: bool) -> Result<Code, Failure> {
 
     let mut lost = made.lost;
     let (file, record, is_unchanged) = if let (Some(None), Some(to)) = (&to, &options.to) {
-        let written = glb::write(&made.seen, to, &glb::Options::default());
+        let written = if is_fbx(to) {
+            fbx::write(&made.seen, to, false)
+        } else {
+            glb::write(&made.seen, to, &glb::Options::default())
+        };
         let written = written.map_err(|error| refused(to, &ExportError::Model(error)))?;
         lost.extend(written.lost);
         let to = std::path::absolute(to).unwrap_or_else(|_| to.clone());
@@ -238,6 +245,7 @@ fn refused(file: &Path, error: &ExportError) -> Failure {
         | ExportError::Taken(_)
         | ExportError::Foreign(_)
         | ExportError::NotAsWritten(_)
+        | ExportError::Picture(_)
         | ExportError::Case(_)
         | ExportError::Twice(_)
         | ExportError::Model(WriteError::Foreign(_)) => (Code::Usage, "usage"),
@@ -247,7 +255,15 @@ fn refused(file: &Path, error: &ExportError) -> Failure {
         | ExportError::Stopped(_)
         | ExportError::Model(WriteError::Io(..)) => (Code::Unreadable, "unwritable"),
     };
+    // It is not the file that was named, which a link may give another name.
+    let is_picture = |path: &Path| !is_model(path);
     let what = match error {
+        ExportError::Model(WriteError::Foreign(path)) if is_picture(path) => {
+            ExportError::Picture(path.display().to_string()).to_string()
+        }
+        ExportError::Model(error @ WriteError::Io(path, _)) if is_picture(path) => {
+            error.to_string()
+        }
         // The file is named already.
         ExportError::Model(WriteError::Foreign(_)) => {
             "it is there already, and Kassets did not write it: it is left".to_owned()

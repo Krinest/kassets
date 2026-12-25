@@ -109,6 +109,12 @@ impl List {
         self.is_aside = false;
     }
 
+    /// The same, also when the list is not drawn before a tab is left.
+    pub fn bring_chosen_back(&mut self) {
+        self.is_aside = false;
+        self.has_chosen = true;
+    }
+
     /// The chosen model stays where it is, in sight or not.
     pub fn leave_chosen(&mut self) {
         self.is_aside = true;

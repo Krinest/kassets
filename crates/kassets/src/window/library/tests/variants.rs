@@ -60,11 +60,6 @@ fn seats(cx: &mut TestAppContext) -> (Bench, [PathBuf; 3]) {
 }
 
 impl Bench {
-    fn waits_for(&mut self, name: &str) {
-        self.wait(name, |bench| bench.shown().as_deref() == Some(name));
-        self.settle();
-    }
-
     /// The `Undo` of the last message that has one.
     fn undoes(&mut self) {
         let mut all = (1..64).rev().map(|number| format!("toast-{number}-action"));
@@ -342,4 +337,31 @@ fn a_model_says_how_many_variants_it_has(cx: &mut TestAppContext) {
     assert_eq!(those_of(&files[1]).len(), 2);
     let id = format!("{}-count", element(&files[1]));
     assert_eq!(bench.label(&id), "2 variants");
+}
+
+#[gpui_kit::test]
+fn a_script_started_among_the_variants_is_seen(cx: &mut TestAppContext) {
+    let (mut bench, files) = seats(cx);
+    bench.click("column-variants");
+    bench.click("new-script");
+    // As under `All`.
+    assert_eq!(bench.label("new-script-name-hint"), "In opened");
+    bench.write("box");
+    bench.press("enter");
+    let file = files[0].with_file_name("box.luau");
+    assert!(file.exists());
+    assert_eq!(bench.names(), ["armchair", "bench", "box", "stool"]);
+    assert_eq!(bench.chosen(), Some(file.clone()));
+    // What is done to a variant and what is started are undone in their order.
+    bench.click("column-variants");
+    let blue = those_of(&files[1]).remove(0);
+    bench.click(&tile(&files[1], &blue));
+    bench.waits_for("bench");
+    bench.press("delete");
+    assert!(those_of(&files[1]).is_empty());
+    bench.press("ctrl-z");
+    assert_eq!(those_of(&files[1]).len(), 1);
+    assert!(file.exists());
+    bench.press("ctrl-z");
+    assert!(!file.exists());
 }

@@ -17,6 +17,7 @@ mod scripts;
 mod setting;
 mod shelf;
 mod shots;
+mod starting;
 #[cfg(test)]
 mod tests;
 mod unsaved;
@@ -60,6 +61,7 @@ use self::following::Following;
 use self::kept::Kept;
 use self::listing::List;
 use self::setting::Making;
+use self::starting::Starting;
 use self::variants::{Listing, Varying};
 use super::choice::How;
 use super::item::ROW;
@@ -86,7 +88,8 @@ actions!(
         UndoChange,
         RedoChange,
         KeepChanges,
-        KeepAsNew
+        KeepAsNew,
+        NewScript
     ]
 );
 
@@ -127,6 +130,8 @@ pub struct Library {
     varying: Varying,
     /// The files made from the script that is looked at.
     exporting: Exporting,
+    /// The script that is about to be started.
+    starting: Starting,
     /// The categories, at the left of the list.
     column: Column,
     toasts: Entity<ToastStack>,
@@ -197,11 +202,12 @@ enum News {
     },
 }
 
-/// Ctrl O, Ctrl F, Ctrl E, Ctrl S, Ctrl Z, what does again and the keys of the tabs, wherever the
-/// keyboard is.
+/// Ctrl O, Ctrl N, Ctrl F, Ctrl E, Ctrl S, Ctrl Z, what does again and the keys of the tabs, wherever
+/// the keyboard is.
 pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-o", OpenFolder, None),
+        KeyBinding::new("ctrl-n", NewScript, None),
         KeyBinding::new("ctrl-f", Find, None),
         KeyBinding::new("ctrl-tab", NextTab, None),
         KeyBinding::new("ctrl-pagedown", NextTab, None),
@@ -238,9 +244,19 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
     let [open, find, undo] = [act.clone(), act.clone(), act.clone()];
     let [redo, turn] = [act.clone(), act.clone()];
     let [next, previous] = [act.clone(), act.clone()];
-    let [keep, keep_as_new] = [act.clone(), act.clone()];
+    let [keep, keep_as_new, start] = [act.clone(), act.clone(), act.clone()];
     cx.on_action(move |_: &OpenFolder, cx| {
         open(|library, _, cx| library.choose_folder(cx), cx);
+    });
+    cx.on_action(move |_: &NewScript, cx| {
+        start(
+            |library, window, cx| {
+                if !library.is_writing(window, cx) {
+                    library.ask_for_a_name(window, cx);
+                }
+            },
+            cx,
+        );
     });
     cx.on_action(move |_: &Find, cx| find(Library::find, cx));
     cx.on_action(move |_: &TurnSide, cx| turn(Library::turn_side, cx));
@@ -388,6 +404,7 @@ impl Library {
             making: Making::default(),
             varying: Varying::default(),
             exporting: Exporting::new(window, cx),
+            starting: Starting::new(window, cx),
             column: Column::new(cx),
             toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
@@ -516,6 +533,7 @@ impl Library {
         self.making.leave();
         self.varying.leave();
         self.exporting.leave();
+        self.starting.leave();
         self.column.leave();
         self.back.leave();
         self.list.back_to_the_top();
@@ -636,6 +654,8 @@ impl Library {
         self.sort_shapes(cx);
         self.read_categories(cx);
         self.catch_up(cx);
+        // The folder may be another one than when it was typed.
+        self.name_typed(cx);
         cx.notify();
     }
 
@@ -924,7 +944,7 @@ impl Library {
     }
 
     /// The page that takes the whole window when there is no list to show.
-    fn blank(&self, cx: &mut Context<Self>) -> Option<EmptyState> {
+    fn blank(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let open = |id: &'static str, label: &'static str, first: bool, cx: &mut Context<Self>| {
             let button = match first {
                 true => Button::primary(id, label),
@@ -937,23 +957,13 @@ impl Library {
             let said = self.notice.map(SharedString::from).or(or);
             page.when_some(said, EmptyState::line)
         };
-        Some(match &self.page {
+        let page = match &self.page {
             Page::NoFolder => {
                 let page = EmptyState::new("no-folder", Icon::Folder, "No folder opened");
-                notice(page, None).action(open("open-first", "Open folder", true, cx))
+                let page = notice(page, None);
+                page.action(open("open-first", "Open folder", true, cx))
             }
-            Page::Open(open_folder) if open_folder.is_whole && self.rows.total() == 0 => {
-                let page = EmptyState::new("no-model", Icon::Folder, "No model in this folder");
-                let expected = self.missing();
-                let expected = expected
-                    .unwrap_or("Kassets opens FBX, GLB and glTF files, and scripts.".into());
-                notice(page.line(text(&open_folder.path)), Some(expected)).action(open(
-                    "open-another",
-                    "Open another folder",
-                    false,
-                    cx,
-                ))
-            }
+            Page::Open(_) if self.is_bare() => return Some(self.first_script()),
             Page::Open(_) => return None,
             Page::Refused(path, error) => {
                 let (title, why, again) = match error.kind() {
@@ -976,7 +986,13 @@ impl Library {
                     })
                     .action(open("open-another", "Open another folder", false, cx))
             }
-        })
+        };
+        Some(page.into_any_element())
+    }
+
+    /// Whether every model of the folder is known, and there is none.
+    fn is_bare(&self) -> bool {
+        matches!(&self.page, Page::Open(open) if open.is_whole) && self.rows.total() == 0
     }
 
     /// The models, under the search. `width` is its own from the start, also while it comes or its
@@ -991,6 +1007,7 @@ impl Library {
             .h(px(HEAD))
             .px(px(8.0))
             .child(div().flex_1().min_w_0().child(self.find_line()))
+            .child(self.start_button())
             .children(self.turn_button(cx));
         let nothing = self.nothing_found(cx);
         let list = if self.rows.total() == 0 {

@@ -147,7 +147,7 @@ impl Library {
     }
 
     /// Looks for something else than what is typed.
-    fn look_for(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn look_for(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         let words = words.to_owned();
         let input = &self.finding.input;
         input.update(cx, |input, cx| input.set_value(words, window, cx));

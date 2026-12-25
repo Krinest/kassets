@@ -33,6 +33,7 @@ use ufbx::{
     SpaceConversion, WarningType,
 };
 
+pub(crate) use self::write::document;
 pub use self::write::write;
 use crate::Limits;
 use crate::folder::Folder;
