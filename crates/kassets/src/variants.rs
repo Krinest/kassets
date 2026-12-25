@@ -1,20 +1,57 @@
-//! What the commands say of the variants of a model: the list of `inspect`, and the one that
-//! `render` is asked for.
+//! `ka variants`, and what the other commands say of the variants of a model: the list of `inspect`,
+//! and the one that `render` is asked for.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use clap::{Args, Subcommand};
 use kassets_core::changes::{Changes, Known, Lost, Places, Target, lost_but};
 use kassets_core::folder::FolderError;
-use kassets_core::trials::Trials;
+use kassets_core::trials::{self, Trials};
 use kassets_core::variants::{Summary, VARIANTS, Variant, VariantError, Variants};
 use kassets_core::{Folder, facts, state};
 use serde::Serialize;
 
+use crate::categories::by_folder;
+use crate::inspect::table;
 use crate::named::{ENDING, is_file, matching, some_of, word};
 use crate::output::{self, Code, Failure, shown};
+use crate::validate::listable;
+
+#[derive(Args)]
+pub struct Options {
+    /// A folder of the project [default: the current one]
+    #[arg(long, global = true)]
+    folder: Option<PathBuf>,
+    #[command(subcommand)]
+    change: Option<Change>,
+}
+
+#[derive(Subcommand)]
+enum Change {
+    /// Rename a variant. Its file keeps its own name
+    Rename {
+        #[arg(value_name = "NAME OR FILE")]
+        variant: String,
+        #[arg(value_name = "NEW NAME")]
+        name: String,
+    },
+    /// Make another variant, the same under another name
+    Duplicate {
+        #[arg(value_name = "NAME OR FILE")]
+        variant: String,
+        /// [default: the same name with the next number, as `Blue 2`]
+        #[arg(value_name = "NEW NAME")]
+        name: Option<String>,
+    },
+    /// Delete a variant
+    Delete {
+        #[arg(value_name = "NAME OR FILE")]
+        variant: String,
+    },
+}
 
 /// Where the trials of the user are. None without a home.
 pub fn trials() -> Option<Trials> {
@@ -23,6 +60,24 @@ pub fn trials() -> Option<Trials> {
         env::var_os("HOME").as_deref(),
     );
     state.map(|state| Trials::beside(&state))
+}
+
+/// The trials of the models of a folder. When they cannot be read, it is said.
+fn tried(folder: &Folder) -> Option<trials::Listed> {
+    trials().and_then(|trials| match trials.list(folder) {
+        Ok(tried) => Some(tried),
+        Err(error) => {
+            let what = format!("the trials cannot be read: {error}");
+            output::message_line("warning", None, Some("trial"), &what);
+            None
+        }
+    })
+}
+
+/// Whether something is tried on a variant of a model, by the real path of the model.
+fn has_trial(tried: &trials::Listed, real: &Path, file: &str) -> bool {
+    let mut of_it = tried.of(real).iter();
+    of_it.any(|it| it.variant.as_ref().is_some_and(|it| it.file == file))
 }
 
 #[derive(Default)]
@@ -141,14 +196,7 @@ pub fn of_model(
         return of_model;
     }
     // The trials only say whether there is one: without them, the variants are listed all the same.
-    let tried = trials().and_then(|trials| match trials.list(folder) {
-        Ok(tried) => Some(tried),
-        Err(error) => {
-            let what = format!("the trials cannot be read: {error}");
-            output::message_line("warning", None, Some("trial"), &what);
-            None
-        }
-    });
+    let tried = tried(folder);
     for summary in listed.variants {
         let variant = match variants.open(&summary.file) {
             Ok(variant) => variant,
@@ -165,13 +213,9 @@ pub fn of_model(
         let changes = &variant.changes;
         let said = changes.iter().map(|(target, _)| target);
         let said: BTreeSet<&Target> = said.chain(changes.layered().map(|(it, _)| it)).collect();
-        let has_trial = tried.as_ref().is_some_and(|tried| {
-            let mut of_it = tried.of(real).iter();
-            of_it.any(|it| {
-                let tried = it.variant.as_ref();
-                tried.is_some_and(|tried| tried.file == variant.file)
-            })
-        });
+        let has_trial = tried
+            .as_ref()
+            .is_some_and(|it| has_trial(it, real, &variant.file));
         of_model.variants.push(Entry {
             file: format!("{}{ENDING}", variant.file),
             settings: changes.choices().len(),
@@ -402,4 +446,272 @@ pub fn line(gone: &Gone) -> String {
         line.push_str(&format!("; it may be {}", likely.words()));
     }
     shown(&line)
+}
+
+/// A variant as `ka variants` lists it.
+#[derive(Serialize)]
+struct Kept {
+    /// Its model, by the folder given, or the whole path when it is not in that folder.
+    model: String,
+    name: String,
+    /// The name of its file, as `--variant` takes it.
+    file: String,
+    /// Whether the model is there.
+    is_there: bool,
+}
+
+#[derive(Serialize)]
+struct Listing {
+    /// Where they are, said as the models are.
+    folder: String,
+    /// By model, then by name.
+    variants: Vec<Kept>,
+    unread: Vec<Unread>,
+    /// Whether every file was looked at.
+    complete: bool,
+}
+
+#[derive(Serialize)]
+struct Changed {
+    /// `written`, `removed` or `unchanged`.
+    action: &'static str,
+    /// The file of the variant, said as `folder` is.
+    file: String,
+    /// What it is now, or was before it was removed.
+    variant: Kept,
+    #[serde(flatten)]
+    listing: Listing,
+}
+
+const UNCHANGED: &str = "unchanged";
+
+pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
+    let folder = listable(options.folder.as_deref())?;
+    let variants = Variants::of(&folder);
+    let project = Project {
+        variants: variants.map_err(|why| failed(Path::new(VARIANTS), &why, "unreadable"))?,
+        folder,
+        given: options.folder.as_deref(),
+    };
+    let Some(change) = &options.change else {
+        let listing = project.list()?;
+        warn(&listing);
+        return Ok(if json {
+            output::print_document(&listing, Code::Done)
+        } else {
+            output::print(&text(&listing), Code::Done)
+        });
+    };
+    let (variant, action) = change.make(&project)?;
+    let listing = project.list()?;
+    warn(&listing);
+    let file = project.said(&variant.file);
+    if json {
+        let body = Changed {
+            action,
+            file,
+            variant: project.kept(&variant),
+            listing,
+        };
+        return Ok(output::print_document(&body, Code::Done));
+    }
+    if action == UNCHANGED {
+        return Ok(output::print("nothing to change\n", Code::Done));
+    }
+    let row = table(vec![row(&project.kept(&variant))]).concat();
+    let text = format!("{}\n{action}: {}\n", row.trim(), shown(&file));
+    Ok(output::print(&text, Code::Done))
+}
+
+/// The variants of the project a folder is in, and how that folder was given.
+struct Project<'a> {
+    variants: Variants,
+    folder: Folder,
+    given: Option<&'a Path>,
+}
+
+impl Project<'_> {
+    fn by_folder(&self, path: PathBuf) -> String {
+        let path = by_folder(path, &self.folder, self.given);
+        path.to_string_lossy().into_owned()
+    }
+
+    /// The file of a variant, as it is said.
+    fn said(&self, file: &str) -> String {
+        self.by_folder(self.variants.root().join(file_of(file)))
+    }
+
+    fn list(&self) -> Result<Listing, Failure> {
+        let folder = self.by_folder(self.variants.root().join(VARIANTS));
+        let listed = self.variants.list();
+        let listed = listed.map_err(|why| failed(Path::new(&folder), &why, "unreadable"))?;
+        let variants = listed.variants.into_iter().map(|it| Kept {
+            model: self.by_folder(it.model),
+            name: it.name,
+            file: format!("{}{ENDING}", it.file),
+            is_there: it.is_there,
+        });
+        let unread = listed.unread.into_iter().map(|(path, why)| Unread {
+            file: self.by_folder(path),
+            message: why.to_string(),
+        });
+        Ok(Listing {
+            folder,
+            variants: variants.collect(),
+            unread: unread.collect(),
+            complete: !listed.cut,
+        })
+    }
+
+    fn kept(&self, variant: &Variant) -> Kept {
+        Kept {
+            model: self.by_folder(variant.model.clone()),
+            name: variant.name.clone(),
+            file: format!("{}{ENDING}", variant.file),
+            is_there: variant.model.exists(),
+        }
+    }
+
+    /// The variant that was asked for, of whatever model: by its name or by its file, with or without
+    /// `.toml`. Two that have the name are refused.
+    fn find(&self, given: &str) -> Result<Variant, Failure> {
+        let listed = self.variants.list();
+        let mut listed = listed.map_err(|why| failed(Path::new(VARIANTS), &why, "unreadable"))?;
+        let found = matching(&listed.variants, given, |it| (&it.file, &it.name));
+        match found[..] {
+            [one] => {
+                let opened = self.variants.open(&one.file);
+                let file = self.said(&one.file);
+                return opened.map_err(|why| failed(Path::new(&file), &why, "unreadable"));
+            }
+            [] => {}
+            _ => {
+                let mut each = found.iter().map(|it| {
+                    let model = self.by_folder(it.model.clone());
+                    format!("{} (of {model})", word(&it.file))
+                });
+                let some: Vec<String> = each.by_ref().take(MOST_TOLD).collect();
+                let more = match each.len() {
+                    0 => String::new(),
+                    more => format!(" or {more} more"),
+                };
+                let what = format!(
+                    "{} variants are `{given}`: give one by its file, {}{more}",
+                    found.len(),
+                    some.join(" or ")
+                );
+                return Err(Failure::usage(what));
+            }
+        }
+        // A file that is asked for and is not understood is not one that is missing.
+        let is_it = |(path, _): &(PathBuf, VariantError)| is_file(path, given);
+        if let Some(at) = listed.unread.iter().position(is_it) {
+            let (path, why) = listed.unread.swap_remove(at);
+            return Err(failed(Path::new(&self.by_folder(path)), &why, "unreadable"));
+        }
+        let mut what = format!("no variant is `{given}`");
+        if listed.variants.is_empty() {
+            what.push_str(": the project keeps none");
+        } else {
+            let names = some_of(listed.variants.iter().map(|it| it.name.as_str()));
+            what.push_str(&format!(". The project keeps {names}"));
+        }
+        if !listed.unread.is_empty() {
+            let count = listed.unread.len();
+            what.push_str(&format!(
+                ". Files that are not understood: {count}, and `ka variants` says them"
+            ));
+        }
+        Err(Failure::usage(what))
+    }
+}
+
+/// How many files a message says.
+const MOST_TOLD: usize = 4;
+
+impl Change {
+    /// The variant that was changed, as it is now or was, and the word of what was done.
+    fn make(&self, project: &Project) -> Result<(Variant, &'static str), Failure> {
+        let variants = &project.variants;
+        let refused = |variant: &Variant, why: VariantError| {
+            failed(Path::new(&project.said(&variant.file)), &why, "unwritable")
+        };
+        match self {
+            Self::Rename { variant, name } => {
+                let variant = project.find(variant)?;
+                let renamed = variants.rename(&variant, name);
+                let renamed = renamed.map_err(|why| refused(&variant, why))?;
+                let is_same = renamed.name == variant.name;
+                Ok((renamed, if is_same { UNCHANGED } else { "written" }))
+            }
+            Self::Duplicate { variant, name } => {
+                let variant = project.find(variant)?;
+                let copy = match name {
+                    Some(name) => variants.duplicate(&variant, name),
+                    None => variants
+                        .free_name(&variant)
+                        .and_then(|name| variants.duplicate(&variant, &name)),
+                };
+                Ok((copy.map_err(|why| refused(&variant, why))?, "written"))
+            }
+            Self::Delete { variant } => {
+                let variant = project.find(variant)?;
+                let real = fs::canonicalize(&variant.model);
+                let real = real.unwrap_or_else(|_| variant.model.clone());
+                let tried = tried(&project.folder);
+                let deleted = variants.delete(&variant);
+                deleted.map_err(|why| refused(&variant, why))?;
+                if tried.is_some_and(|it| has_trial(&it, &real, &variant.file)) {
+                    let what =
+                        "what was tried on it and not kept is found again if the file comes back";
+                    let file = project.said(&variant.file);
+                    output::message_line("warning", Some(&file), None, what);
+                }
+                Ok((variant, "removed"))
+            }
+        }
+    }
+}
+
+/// `on_disk` is the word for what the disk refuses.
+fn failed(file: &Path, why: &VariantError, on_disk: &str) -> Failure {
+    let kind = match why {
+        VariantError::Taken(_) | VariantError::NotAName => {
+            return Failure::usage(why.to_string());
+        }
+        VariantError::Text(_) | VariantError::Model(_) | VariantError::NotUtf8 => "not_understood",
+        _ => on_disk,
+    };
+    Failure::of_kind(Code::Unreadable, kind, Some(file), why.to_string())
+}
+
+fn warn(listing: &Listing) {
+    for unread in &listing.unread {
+        output::message_line("warning", Some(&unread.file), None, &unread.message);
+    }
+    if !listing.complete {
+        let what = "there are too many files: some were not looked at";
+        output::message_line("warning", Some(&listing.folder), None, what);
+    }
+}
+
+fn row(variant: &Kept) -> Vec<String> {
+    let mut row = vec![
+        shown(&variant.model),
+        shown(&variant.name),
+        shown(&variant.file),
+    ];
+    if !variant.is_there {
+        row.push("the model is not there".to_owned());
+    }
+    row
+}
+
+fn text(listing: &Listing) -> String {
+    if listing.variants.is_empty() {
+        return "no variant is kept\n".to_owned();
+    }
+    let rows = table(listing.variants.iter().map(row).collect());
+    let rows = rows.iter().map(|row| format!("{}\n", row.trim()));
+    rows.collect()
 }

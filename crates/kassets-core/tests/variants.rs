@@ -646,6 +646,78 @@ fn a_renamed_variant_keeps_its_file() {
 }
 
 #[test]
+fn a_name_that_is_taken_is_refused() {
+    let home = Home::new();
+    let variants = home.variants();
+    let blue = home.keep("Blue", &rougher(0.1));
+    let red = home.keep("Été", &rougher(0.2));
+    let of_lamp = variants.keep(&home.path(LAMP), "Lamp", &rougher(0.3));
+    of_lamp.unwrap();
+    let before = home.all();
+    let is_taken = |done: Result<Variant, VariantError>, by: &str| {
+        let is_it = matches!(&done, Err(VariantError::Taken(name)) if name == by);
+        assert!(is_it, "{done:?}");
+        assert_eq!(home.all(), before);
+    };
+    // Nobody would choose the right one in a list.
+    is_taken(variants.rename(&blue, " ete"), "Été");
+    is_taken(variants.duplicate(&blue, "BLUE"), "Blue");
+
+    // Its own name is not another one, and neither is the one of another model.
+    let blue = variants.rename(&blue, "BLUE").unwrap();
+    let lamp = variants.rename(&blue, "Lamp").unwrap();
+    // What took a name since keeps it, whatever is undone.
+    let deleted = variants.delete(&red).unwrap();
+    let late = variants.rename(&lamp, "ETE").unwrap();
+    let back = variants.put_back(&deleted);
+    assert!(
+        matches!(&back, Err(VariantError::Taken(name)) if name == "ETE"),
+        "{back:?}"
+    );
+    variants.duplicate(&late, "Lamp").unwrap();
+    let back = variants.take_back_kept(&late, Some(&lamp), &[]);
+    assert!(matches!(back, Err(VariantError::Taken(_))), "{back:?}");
+    assert_eq!(variants.open(&late.file).unwrap().name, "ETE");
+}
+
+#[test]
+fn a_copy_has_the_next_name() {
+    let home = Home::new();
+    let variants = home.variants();
+    let blue = home.keep("Blue", &one(material("Seat"), home.wool()));
+    let mut last = blue.clone();
+    for name in ["Blue 2", "Blue 3"] {
+        assert_eq!(variants.free_name(&last).unwrap(), name);
+        last = variants.duplicate(&last, name).unwrap();
+        assert_ne!(last.file, blue.file);
+        let read = variants.open(&last.file).unwrap();
+        assert_eq!((read.name.as_str(), &read.changes), (name, &blue.changes));
+    }
+    // It is undone as what is kept is: the first one keeps its texture.
+    variants.take_back_kept(&last, None, &[]).unwrap();
+    assert_eq!(home.names(VARIANTS).len(), 2);
+    assert_eq!(home.names(WOOL).len(), 2);
+
+    let long = home.keep(&"é".repeat(LONGEST_NAME), &rougher(0.1));
+    let name = variants.free_name(&long).unwrap();
+    assert_eq!(name, "é".repeat(LONGEST_NAME - 2) + " 2");
+    variants.duplicate(&long, &name).unwrap();
+}
+
+#[test]
+fn a_renamed_variant_is_taken_back() {
+    let home = Home::new();
+    let variants = home.variants();
+    let kept = home.keep("Blue", &rougher(0.35));
+    let text = home.text(&kept).replace("\"Blue\"", "'Blue' # mine");
+    fs::write(home.file(&kept), &text).unwrap();
+    let read = variants.open(&kept.file).unwrap();
+    let named = variants.rename(&read, "Red").unwrap();
+    variants.take_back_kept(&named, Some(&read), &[]).unwrap();
+    assert_eq!(home.text(&kept), text);
+}
+
+#[test]
 fn a_deleted_variant_is_put_back() {
     let home = Home::new();
     let kept = home.keep("Wool", &one(material("Seat"), home.wool()));
