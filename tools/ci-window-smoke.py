@@ -18,8 +18,9 @@ one, points at a variant in the list, and takes one back, in both themes. Lets t
 folder run, looks at the model of one, saves it wrong then right, stops one that has no end, and
 reads why another gives no model, in both themes. Reads a script that may not run, then looks at it
 beside its model, at one that it uses, at a line that is wrong, and in a narrow window, in both
-themes. Exports a script, keeps what is tried for it, takes that back, and looks at forty exports of
-one script, in both themes.
+themes. Types in a script, kills the window and finds the text again, closes its tab, lets another
+tool write the file, keeps the text and saves it, in both themes. Exports a script, keeps what is
+tried for it, takes that back, and looks at forty exports of one script, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -336,7 +337,7 @@ def several(binary, folder, home, environment, mouse):
         # The window answers no click while the last of them comes.
         window.model("several")
         # Their category, with those there are.
-        mouse.move(WIDTH - 140, TABS + LINE // 2)
+        mouse.move(WIDTH - 150, TABS + LINE // 2)
         mouse.left(1)
         mouse.left(0)
         time.sleep(1)
@@ -469,6 +470,17 @@ def script_side_dark(binary, folder, home, environment, mouse):
 def script_side_light(binary, folder, home, environment, mouse):
     with light(home):
         script_side(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def typing_dark(binary, folder, home, environment, mouse):
+    typing(binary, folder, home, environment, mouse)
+
+
+@scene
+def typing_light(binary, folder, home, environment, mouse):
+    with light(home):
+        typing(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1051,7 +1063,7 @@ def variants(binary, folder, home, environment, mouse, theme=""):
     metal, roughness, tint = (HEIGHT - BAR - FOOT - 27 - 34 * row for row in range(3))
     line, foot = WIDTH - PANEL + 160, HEIGHT - BAR - FOOT // 2
     # The name over the view, at the left of the category, and the rows of its list.
-    pill, over = WIDTH - 290, TABS + LINE // 2
+    pill, over = WIDTH - 300, TABS + LINE // 2
     rows = [TABS + LINE + 22 + 46 * row for row in range(3)]
     until_kept = lambda count: until(
         f"{count} variants", 20, lambda: len(list(files.glob("*.toml"))) == count
@@ -1664,7 +1676,7 @@ def exports(binary, folder, home, environment, mouse, theme=""):
     names = [f"stand_{number:02}" for number in range(39)] + ["a_stand_" + "of_the_long_table_" * 5 + "end"]
     for name in names:
         said("export", stool, "--to", opened / f"{name}.glb")
-    pill, over = WIDTH - 90, TABS + LINE // 2
+    pill, over = WIDTH - 100, TABS + LINE // 2
     metal = HEIGHT - BAR - FOOT - 27
 
     with Kassets(binary, folder, environment, opened) as window:
@@ -1799,6 +1811,110 @@ def script_side(binary, folder, home, environment, mouse, theme=""):
         print(f"from the script to the parts: {changed:.1%} of the window changed")
         if changed < 0.05:
             fail("the parts do not take the place of the script")
+
+
+STOOL = """\
+local wide = 0.4
+local deep = 0.3
+local leg = require("./leg")
+
+local wood = ka.material("wood", { tint = "#b98a5a", roughness = 0.6 })
+
+return ka.model({
+	version = 1,
+	make = function()
+		local things = { ka.box(wide, 0.03, deep, { round = 0.008 }):move(0, 0.42, 0):paint(wood) }
+		for _, x in { -1, 1 } do
+			for _, z in { -1, 1 } do
+				table.insert(things, leg(0.41):move(x * (wide / 2 - 0.03), 0.205, z * (deep / 2 - 0.03)):paint(wood))
+			end
+		end
+		return ka.part("stool", things)
+	end,
+})
+"""
+LEG = """\
+return function(high)
+	return ka.box(0.028, high, 0.028, { round = 0.004 })
+end
+"""
+
+
+def typing(binary, folder, home, environment, mouse, theme=""):
+    """A script that is typed in, and what becomes of its text."""
+    opened = pathlib.Path(home, "typed")
+    opened.mkdir()
+    stool = opened / "stool.luau"
+    stool.write_text(STOOL)
+    (opened / "leg.luau").write_text(LEG)
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    beside = WIDTH - SCRIPT
+
+    def digit(figure):
+        """Another last figure on the line of the caret."""
+        keys = ["-k", "End", "-s", "100", "-k", "BackSpace", "-s", "100", figure, "-s", "500"]
+        subprocess.check_call(["wtype", "-s", "500", *keys], env=environment)
+        mouse.move(beside // 2, HEIGHT - 1)
+        time.sleep(2)
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.key("Down")
+        window.key("e", "ctrl")
+        for y in range(420, 600, 12):
+            click(mouse, beside // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run beside the text")
+        mouse.move(beside // 2, HEIGHT - 1)
+        until("the stool", 60, window.drawn)
+        first = window.shot(f"typing-first{theme}")
+        window.key("e", "ctrl")
+        window.key("e", "ctrl")
+        digit("7")
+        typed = window.shot(f"typing-unsaved{theme}")
+        window.is_idle()
+        if stool.read_text() != STOOL:
+            fail("what is typed is written")
+        changed = difference(first, typed, 0)
+        print(f"a line that is typed: {changed:.1%} of the window changed")
+        if changed < 0.01:
+            fail("what is typed is not seen")
+        window.crash()
+
+    with Kassets(binary, folder, environment, opened, is_again=True) as window:
+        until("the stool", 60, window.drawn)
+        window.key("e", "ctrl")
+        time.sleep(1)
+        window.shot(f"typing-again{theme}")
+        # The button of the exports, on the line over the picture.
+        click(mouse, WIDTH - 100, TABS + LINE // 2)
+        mouse.move(beside // 2, HEIGHT - 1)
+        window.shot(f"typing-export{theme}")
+        window.key("Escape")
+        window.key("w", "ctrl")
+        window.shot(f"typing-closed{theme}")
+        window.is_idle()
+        window.key("Escape")
+        # Another tool writes the same file.
+        stool.write_text(STOOL.replace("deep = 0.3", "deep = 0.5"))
+        time.sleep(3)
+        window.shot(f"typing-both{theme}")
+        if "0.7" in stool.read_text():
+            fail("the text is written over another one")
+        # The last of the two buttons, at the end of the line over the text.
+        click(mouse, WIDTH - 50, TABS + LINE + HEAD + TABS + 22)
+        window.key("s", "ctrl")
+        time.sleep(1)
+        window.glance(f"typing-saved{theme}")
+        mouse.move(beside // 2, HEIGHT - 1)
+        if stool.read_text() != STOOL.replace("wide = 0.4", "wide = 0.7"):
+            fail("the text is not saved")
+        window.shot(f"typing-after{theme}")
+        # The message goes away by itself.
+        time.sleep(10)
+        window.is_idle()
 
 
 def blue():
@@ -2209,6 +2325,7 @@ GROUPS = {
         list_and_grid,
         same_name_dark,
         script_side_dark,
+        typing_dark,
     ],
     "light": [
         library_light,
@@ -2225,6 +2342,7 @@ GROUPS = {
         exports_light,
         long_folders_light,
         script_side_light,
+        typing_light,
     ],
 }
 

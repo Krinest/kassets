@@ -3,6 +3,8 @@
 //! that. Each script keeps its editor, with where it was read and what is in it apart from what is on
 //! the disk.
 
+mod typing;
+
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -11,14 +13,16 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
+use gpui_design_system::motion::HOVER;
 use gpui_design_system::{
-    Button, CodeEditor, CodeEvent, EmptyState, Icon, LineMark, Tabs, Tone, palette,
+    Button, CodeEditor, CodeEvent, EmptyState, Icon, LineMark, Tabs, Tone, fade, palette,
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, Entity, EventEmitter, Focusable, InteractiveElement,
     IntoElement, ParentElement, SharedString, Styled, Subscription, Task, Window, div, px,
 };
 use kassets_core::scripts::{Text, texts};
+use kassets_core::typed::shown as as_shown;
 use kassets_core::{Folder, project};
 
 use super::history::FOOT;
@@ -27,6 +31,8 @@ use super::{ModelView, Trouble, luau};
 use crate::output::shown;
 use crate::window::said::sentence;
 use crate::window::tabs::end;
+use typing::Typing;
+pub use typing::{Base, Draft, NOT_SAVED, Save};
 
 /// What the script takes of the window, and the least and the most of it. Less holds no line of code.
 const SHARE: f32 = 0.42;
@@ -65,6 +71,8 @@ pub struct Answer {
     pub used: Option<Vec<PathBuf>>,
     /// The script that is wrong, from the root of the project, and its line.
     pub wrong: Option<(PathBuf, u32)>,
+    /// It was not run, for its project is not trusted.
+    pub is_locked: bool,
 }
 
 pub struct Scripting {
@@ -90,6 +98,8 @@ pub struct Scripting {
     /// The tab that each script was left on.
     left: HashMap<PathBuf, PathBuf>,
     sheets: HashMap<PathBuf, Sheet>,
+    /// What is typed in them.
+    typing: Typing,
     /// How many editors were made: each has its name.
     made: usize,
     /// The keyboard goes to the text once it is there.
@@ -99,10 +109,14 @@ pub struct Scripting {
 
 /// A script, by its real path.
 struct Sheet {
-    /// What is on the disk, or why it is not shown.
+    /// What is on the disk, or why it is not known.
     disk: Result<Arc<str>, SharedString>,
     /// None until it is looked at.
     editor: Option<Entity<CodeEditor>>,
+    /// Its text is only read.
+    is_locked: bool,
+    /// Something was done in its text, which can be taken back.
+    is_touched: bool,
     /// The lines that just changed.
     lit: Vec<usize>,
     _lighting: Option<Task<()>>,
@@ -125,6 +139,7 @@ impl Default for Scripting {
             tabs: Vec::new(),
             left: HashMap::new(),
             sheets: HashMap::new(),
+            typing: Typing::default(),
             made: 0,
             wants_keys: false,
             opener: Arc::new(open_outside),
@@ -184,6 +199,14 @@ impl Scripting {
         Some((tab, (*line).max(1) as usize))
     }
 
+    /// What is on the disk has to be read once more, whatever is being read.
+    fn read_again(&mut self) {
+        self.is_due = true;
+        self.is_reading = false;
+        self._reading = None;
+        self.arrived = None;
+    }
+
     /// Leaves those that no tab shows once there are many, but for what is not saved.
     fn forget_some(&mut self, cx: &App) {
         if self.sheets.len() <= MOST_SHEETS {
@@ -192,7 +215,7 @@ impl Scripting {
         let tabs = &self.tabs;
         self.sheets.retain(|path, sheet| {
             let is_unsaved = (sheet.editor.as_ref()).is_some_and(|it| it.read(cx).differs());
-            is_unsaved || tabs.contains(path)
+            is_unsaved || self.typing.has(path) || tabs.contains(path)
         });
     }
 }
@@ -220,6 +243,8 @@ impl ModelView {
     pub fn script_answers(&mut self, answer: Option<Answer>, cx: &mut Context<Self>) {
         let scripting = &mut self.scripting;
         let before = scripting.of.take();
+        scripting.typing.is_locked = answer.as_ref().is_some_and(|answer| answer.is_locked);
+        scripting.typing.is_told &= scripting.typing.is_locked;
         let Some(mut answer) = answer else {
             scripting.is_wrong_new = false;
             if before.is_some() {
@@ -282,7 +307,9 @@ impl ModelView {
             return;
         };
         let path = of.path.clone();
-        let used = of.used.clone().unwrap_or_default();
+        let mut used = of.used.clone().unwrap_or_default();
+        // What is not saved keeps its tab, whatever the model asks for now.
+        used.extend(self.scripting.typing.beside(&path).cloned());
         let is_named = self.scripting.is_named;
         let reading = cx.background_spawn(async move {
             // The project may be above the folder that is opened, as for a run.
@@ -317,11 +344,19 @@ impl ModelView {
         let had_keys = self.scripting.has_keys(window, cx);
         let before = self.scripting.path().cloned();
         self.scripting.tabs = texts.iter().map(|text| text.path.clone()).collect();
-        self.scripting.tabs_of = of;
         for Text { path, text } in texts {
             let disk = text.map_err(|why| SharedString::from(sentence(&why)));
             self.take_text(path, disk, window, cx);
         }
+        // The file of a text that is not saved may be gone.
+        let typed: Vec<PathBuf> = self.scripting.typing.beside(&of).cloned().collect();
+        for path in typed {
+            if !self.scripting.tabs.contains(&path) {
+                self.scripting.tabs.push(path.clone());
+                self.take_text(path, Err("The file is not found.".into()), window, cx);
+            }
+        }
+        self.scripting.tabs_of = of;
         self.scripting.forget_some(cx);
         if had_keys && self.scripting.path() != before.as_ref() {
             window.focus(&self.focus, cx);
@@ -340,29 +375,36 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.scripting.typing.is_resting(&path) {
+            // It was typed over what the disk held before.
+            self.take_draft(&path, cx);
+        }
         let Some(sheet) = self.scripting.sheets.get_mut(&path) else {
             let sheet = Sheet {
                 disk,
                 editor: None,
+                is_locked: false,
+                is_touched: false,
                 lit: Vec::new(),
                 _lighting: None,
                 _told: None,
             };
-            self.scripting.sheets.insert(path, sheet);
-            return;
+            self.scripting.sheets.insert(path.clone(), sheet);
+            return self.judge_draft(&path);
         };
         if sheet.disk == disk {
             return;
         }
         sheet.disk = disk;
         let (Ok(text), Some(editor)) = (&sheet.disk, &sheet.editor) else {
-            return;
+            return self.judge_draft(&path);
         };
-        if editor.read(cx).differs() {
-            return;
+        let text = SharedString::from(as_shown(text).into_owned());
+        if self.scripting.typing.has(&path) {
+            editor.update(cx, |editor, cx| editor.set_saved(text, cx));
+            return self.judge_draft(&path);
         }
-        let lit = changed(&editor.read(cx).text(cx), text);
-        let text = SharedString::from(text.clone());
+        let lit = changed(&editor.read(cx).text(cx), &text);
         editor.update(cx, |editor, cx| {
             editor.set_text(text.clone(), window, cx);
             editor.set_saved(text, cx);
@@ -388,34 +430,62 @@ impl ModelView {
         let Some(sheet) = self.scripting.sheets.get_mut(&path) else {
             return;
         };
+        let draft = self.scripting.typing.draft(&path);
+        let is_locked = self.scripting.typing.is_locked;
+        let typed = draft.map(|draft| &draft.text);
         if sheet.editor.is_none()
-            && let Ok(text) = &sheet.disk
+            && let Some(text) = typed.or(sheet.disk.as_ref().ok())
         {
             let id = SharedString::from(format!("script-{}", self.scripting.made));
             self.scripting.made += 1;
             let label = format!("The text of {}", name_of(&path));
-            let text = SharedString::from(text.clone());
+            let text = SharedString::from(as_shown(text).into_owned());
+            let disk = sheet.disk.as_ref().ok().map(|disk| as_shown(disk));
+            let disk = disk.map(|disk| SharedString::from(disk.into_owned()));
             let editor = cx.new(|cx| {
                 let mut editor = CodeEditor::new(id, label, text, window, cx);
                 editor.set_colouring(luau::colour, cx);
-                editor.set_read_only(true, cx);
+                editor.set_read_only(is_locked, cx);
+                if let Some(disk) = disk {
+                    editor.set_saved(disk, cx);
+                }
                 editor
             });
-            let told =
-                cx.subscribe_in(&editor, window, |view, _, event: &CodeEvent, window, cx| {
-                    if *event == CodeEvent::Left {
-                        window.focus(&view.focus, cx);
+            let script = path.clone();
+            let told = cx.subscribe_in(
+                &editor,
+                window,
+                move |view, _, event: &CodeEvent, window, cx| match event {
+                    CodeEvent::Changed => {
+                        if let Some(sheet) = view.scripting.sheets.get_mut(&script) {
+                            sheet.is_touched = true;
+                        }
+                        view.typed_in(script.clone(), cx);
                     }
-                });
+                    CodeEvent::Left => window.focus(&view.focus, cx),
+                    CodeEvent::CaretLine(_) => {}
+                },
+            );
             sheet.editor = Some(editor);
             sheet._told = Some(told);
+            sheet.is_locked = is_locked;
             self.mark_lines(&path, cx);
+        } else if let Some(editor) = &sheet.editor
+            && sheet.is_locked != is_locked
+        {
+            // To lock it forgets what was done in it.
+            sheet.is_locked = is_locked;
+            sheet.is_touched &= !is_locked;
+            editor.update(cx, |editor, cx| editor.set_read_only(is_locked, cx));
         }
+        let is_typed = self.scripting.has_keys(window, cx) && self.scripting.typing.has(&path);
         let wrong = self.scripting.wrong();
         let wrong = wrong.filter(|(tab, _)| **tab == path).map(|(_, line)| line);
         // A text that is still to be read may be another one.
         if !self.scripting.is_reading
             && std::mem::take(&mut self.scripting.is_wrong_new)
+            // Who types stays where they are: the line is marked.
+            && !is_typed
             && let (Some(line), Some(editor)) = (wrong, self.scripting.editor())
         {
             editor
@@ -476,13 +546,14 @@ impl ModelView {
     }
 
     /// The tabs, the text and the foot, as wide as the panel with the script.
-    pub(super) fn script_side(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn script_side(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let colors = palette(cx);
         let scripting = &self.scripting;
         let tabs = (scripting.tabs.len() > 1).then(|| {
             let mut tabs = Tabs::new("script-tabs", "Scripts of the model", scripting.at());
-            for name in names(&scripting.tabs) {
-                tabs = tabs.tab(name.clone(), name);
+            for (path, name) in scripting.tabs.iter().zip(names(&scripting.tabs)) {
+                let unsaved = self.is_unsaved(path, cx).then(|| NOT_SAVED.into());
+                tabs = tabs.tab(name.clone(), name).unkept(unsaved);
             }
             let view = cx.weak_entity();
             let tabs = tabs.on_choose(move |at, window, cx| {
@@ -499,14 +570,15 @@ impl ModelView {
         });
         let sheet = scripting.path().and_then(|path| {
             let sheet = scripting.sheets.get(path)?;
+            let is_draft = scripting.typing.has(path);
             Some(match (&sheet.disk, &sheet.editor) {
-                (Err(why), _) => {
+                (Err(why), _) if !is_draft => {
                     let title = format!("{} cannot be shown", name_of(path));
                     let said = EmptyState::new("script-unread", Icon::Warning, title);
                     said.line(why.clone()).selectable().into_any_element()
                 }
-                (Ok(_), Some(editor)) => editor.clone().into_any_element(),
-                (Ok(_), None) => return None,
+                (_, Some(editor)) => editor.clone().into_any_element(),
+                (_, None) => return None,
             })
         });
         div()
@@ -514,28 +586,61 @@ impl ModelView {
             .flex()
             .flex_col()
             .children(tabs)
-            .child(div().flex_1().min_h_0().p(px(6.0)).children(sheet))
-            .child(self.script_foot(cx))
+            .child(self.over_text(cx))
+            .child(self.around_text(sheet, cx))
+            .child(self.script_foot(window, cx))
     }
 
-    /// Where what saves the text goes too, once it can be written.
-    fn script_foot(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The history of the text that is shown, its file, and what saves it.
+    fn script_foot(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let colors = palette(cx);
-        let out = Button::secondary("script-out", "Open in your editor")
-            .leading(Icon::OpenInEditor)
-            .disabled(self.scripting.path().is_none())
+        let path = self.scripting.path();
+        let sheet = path.and_then(|path| self.scripting.sheets.get(path));
+        let is_touched = sheet.is_some_and(|sheet| sheet.is_touched);
+        let is_unsaved = path.is_some_and(|path| self.is_unsaved(path, cx));
+        let draft = path.and_then(|path| self.scripting.typing.draft(path));
+        let is_disputed = draft.is_some_and(Draft::is_disputed);
+        let is_there = sheet.is_some_and(|sheet| sheet.disk.is_ok());
+        let undo = Button::icon("script-undo", Icon::Lucide("undo-2"), "Undo (Ctrl Z)")
+            .disabled(!is_touched)
+            .on_click(cx.listener(|view, _, window, cx| view.step_text(true, window, cx)));
+        let redo = Button::icon("script-redo", Icon::Lucide("redo-2"), "Redo (Ctrl Shift Z)")
+            .disabled(!is_touched)
+            .on_click(cx.listener(|view, _, window, cx| view.step_text(false, window, cx)));
+        let back = Button::icon("script-back", Icon::Lucide("rotate-ccw"), "As saved")
+            .disabled(!(is_unsaved && is_there))
+            .on_click(cx.listener(|view, _, window, cx| view.take_the_disk(window, cx)));
+        let out = Button::icon("script-out", Icon::OpenInEditor, "Open in your editor")
+            .disabled(path.is_none())
             .on_click(cx.listener(|view, _, _, cx| view.open_script(cx)));
+        let there = fade("script-save-there", is_unsaved, HOVER, window, cx);
+        let save = (there > 0.0).then(|| {
+            let name = path.map(|path| name_of(path)).unwrap_or_default();
+            let what = match is_disputed {
+                true => "Choose first which text stays".to_owned(),
+                false => format!("Save {name} (Ctrl S)"),
+            };
+            let button = Button::primary("script-save", "Save")
+                .tooltip(what)
+                .disabled(!is_unsaved || is_disputed)
+                .on_click(cx.listener(|view, _, _, cx| view.save_script(cx)));
+            div().ml_auto().opacity(there).child(button)
+        });
         div()
             .flex_none()
             .flex()
             .items_center()
-            .justify_end()
+            .gap(px(2.0))
             .h(px(FOOT))
             .px(px(9.0))
             .bg(colors.rail)
             .border_t_1()
             .border_color(colors.line)
+            .child(undo)
+            .child(redo)
+            .child(back)
             .child(out)
+            .children(save)
             .into_any_element()
     }
 

@@ -119,6 +119,9 @@ fn the_script_is_shown_beside_the_same_view(cx: &mut TestAppContext) {
     let now = (bench.reading(), bench.looks(), bench.chosen_pieces());
     assert_eq!(now, first);
     assert!(bench.is_on_script() && bench.is_typed());
+    for _ in 0..8 {
+        bench.press("ctrl-z");
+    }
 
     // Each side is found as it was left.
     bench.go_to_line(150);
