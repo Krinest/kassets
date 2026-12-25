@@ -22,6 +22,9 @@ For the same `X.Y.Z`, the stable version is above its betas, and a beta above wh
 when the version being prepared reaches `main`, `next` gives its betas. A channel with no version
 says so and changes nothing. A draft is never given.
 
+The channel is the one that was chosen last, or else the one of the version that is installed. A first
+installation is `stable`.
+
 `ka update` ([command line](cli.md)) and `tools/install.sh` follow the same rule, tested on the
 cases of `tools/channel-cases.txt`. Both ask GitHub without an account, through `curl`, and read a
 hundred releases at a time, a thousand at most. The files of a release keep their names: the versions
