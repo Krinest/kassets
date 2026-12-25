@@ -27,7 +27,8 @@ wrong in a script, reads why, and goes to the line of another one, in both theme
 settings that are tried in the text of their script, but for one that is computed, and saves it, in
 both themes. Goes from a line of a script to the parts it makes, and from parts to their lines, in
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
-another one in a folder and takes it back, in both themes.
+another one in a folder and takes it back, in both themes. Chooses the parts that
+are the same as one, hides them and takes that back, in both themes.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
@@ -438,7 +439,8 @@ def variants_dark(binary, folder, home, environment, mouse):
 @scene
 def a_click_during_a_new_picture_is_not_lost(binary, folder, home, environment, mouse):
     """Hides a part, then clicks to show it while the picture without it is still drawn."""
-    eye = WIDTH - 24, 435
+    # Over the line that says how many are the same.
+    eye = WIDTH - 24, 402
     with Kassets(binary, folder, environment, models_with_parts(home)) as window:
 
         def is_hidden():
@@ -584,6 +586,17 @@ def new_script_dark(binary, folder, home, environment, mouse):
 def new_script_light(binary, folder, home, environment, mouse):
     with light(home):
         new_script(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def same_dark(binary, folder, home, environment, mouse):
+    same(binary, folder, home, environment, mouse)
+
+
+@scene
+def same_light(binary, folder, home, environment, mouse):
+    with light(home):
+        same(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -2423,6 +2436,50 @@ def lines(binary, folder, home, environment, mouse, theme=""):
         window.is_idle()
 
 
+def same(binary, folder, home, environment, mouse, theme=""):
+    """Chooses the five casters of the chair from one of them, and hides them all at once."""
+    opened = pathlib.Path(home, "same")
+    opened.mkdir()
+    (opened / "chair.glb").write_bytes((MODELS / "demo/chair.glb").read_bytes())
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"same-closed{theme}")
+        window.key("Return")
+        window.shot(f"same-tab{theme}")
+        # A material of a caster, then the caster.
+        click(mouse, 575, 641)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"same-material{theme}")
+        window.key("u")
+        one = window.shot(f"same-one{theme}")
+        window.key("a")
+        everyone = window.shot(f"same-all{theme}")
+        changed = difference(one, everyone, 0)
+        print(f"all that are the same: {changed:.2%} of the window changed")
+        if changed < 0.002:
+            fail("the key does not choose the parts that are the same")
+        window.key("h")
+        hidden = window.shot(f"same-hidden{theme}")
+        if difference(everyone, hidden, 0) < 0.002:
+            fail("the parts that are the same are not hidden")
+        window.key("z", "ctrl")
+        back = window.shot(f"same-back{theme}")
+        left = difference(everyone, back, 0)
+        print(f"after one step back: {left:.2%} of the window is not as before")
+        if left > 0.002:
+            fail("one step does not bring them all back")
+        # An armrest, and what is said of the other one over the button.
+        window.key("Escape")
+        click(mouse, 540, 358)
+        window.shot(f"same-armrest{theme}")
+        window.key("u")
+        mouse.move(WIDTH - PANEL + 55, 453)
+        window.shot(f"same-mirrored{theme}")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"same-two{theme}")
+        window.is_idle()
+
+
 def blue():
     """A picture of one colour."""
 
@@ -2878,6 +2935,7 @@ GROUPS = {
         wrong_dark,
         lines_dark,
         new_script_dark,
+        same_dark,
     ],
     "light": [
         library_light,
@@ -2901,6 +2959,7 @@ GROUPS = {
         wrong_light,
         lines_light,
         new_script_light,
+        same_light,
     ],
 }
 
