@@ -195,8 +195,6 @@ struct Coming {
 }
 
 struct Waiting {
-    /// How long it may take before it is said to be coming.
-    late: Duration,
     /// It is said to be coming.
     is_late: bool,
     _timer: Task<()>,
@@ -340,10 +338,7 @@ impl ModelView {
 
     /// A model was chosen and is being read. The one that is there stays, and so does the one that
     /// was read before and is about to be there: with a key held down, some are seen on the way.
-    ///
-    /// One of a script is said to run, and only once it may be stopped.
-    pub fn expect(&mut self, name: SharedString, is_script: bool, cx: &mut Context<Self>) {
-        let late = if is_script { running::RUN_LATE } else { LATE };
+    pub fn expect(&mut self, name: SharedString, cx: &mut Context<Self>) {
         if let Some(coming) = &mut self.coming {
             coming.is_last = false;
         }
@@ -353,18 +348,15 @@ impl ModelView {
         self.name = name;
         self.is_gone = false;
         match &self.waiting {
-            Some(waiting) if waiting.is_late => {
-                self.waiting.as_mut().expect("it is there").late = late;
-                cx.notify();
-            }
-            Some(waiting) if waiting.late == late => {}
-            _ => self.waiting = Some(Self::wait(late, cx)),
+            Some(waiting) if waiting.is_late => cx.notify(),
+            Some(_) => {}
+            None => self.waiting = Some(Self::wait(cx)),
         }
     }
 
-    fn wait(late: Duration, cx: &mut Context<Self>) -> Waiting {
+    fn wait(cx: &mut Context<Self>) -> Waiting {
         let timer = cx.spawn(async move |view, cx| {
-            cx.background_executor().timer(late).await;
+            cx.background_executor().timer(LATE).await;
             // The view may be closed.
             let _ = view.update(cx, |view, cx| {
                 if let Some(waiting) = &mut view.waiting {
@@ -375,7 +367,6 @@ impl ModelView {
             });
         });
         Waiting {
-            late,
             is_late: false,
             _timer: timer,
         }
@@ -557,7 +548,7 @@ impl ModelView {
             self.is_gone = false;
             // Another one was chosen since: it has its own time before it is late.
             let waiting = self.waiting.take().filter(|_| !is_last);
-            self.waiting = waiting.map(|waiting| Self::wait(waiting.late, cx));
+            self.waiting = waiting.map(|_| Self::wait(cx));
             // What was pointed at was given back with the model before.
             match is_same {
                 true => self.try_again(cx),
@@ -1113,9 +1104,9 @@ impl Render for ModelView {
         let late = fade(("late", id.unwrap_or(u64::MAX)), is_late, PANEL, window, cx);
         // The same as long as something is in the picture: the words then go away by themselves.
         let place = ("coming", u64::from(id.is_some()));
-        // A script has its own words.
-        let is_opened = (self.waiting.as_ref()).is_some_and(|waiting| waiting.late == LATE);
-        let said = fade(place, is_late && is_opened, HOVER, window, cx);
+        // Over a picture they are where a run is said: that one can be stopped, and has the name too.
+        let is_covered = id.is_some() && self.is_run_said();
+        let said = fade(place, is_late && !is_covered, HOVER, window, cx);
         let gone = fade("gone-said", self.is_gone, HOVER, window, cx);
         let gone = shown.filter(|_| gone > 0.0).map(|model| {
             let gone_card = said::gone(&model.name, cx);
