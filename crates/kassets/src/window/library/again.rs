@@ -118,6 +118,7 @@ impl Library {
         if let Some(changes) = changes {
             self.changed(&changes, cx);
         }
+        self.follow_sizes(cx);
         self.view.update(cx, |view, cx| view.woken(cx));
         if self.pictures.is_some() && self.tabs.is_library() {
             cx.notify();
@@ -155,6 +156,7 @@ impl Library {
         }
         if changes.rules || changes.list_again || has_begun {
             self.models_changed();
+            self.corrected_again(cx);
             self.limits_again(cx);
             self.pixels_again(cx);
         }
@@ -198,6 +200,7 @@ impl Library {
             self.looks_again(cx);
             self.views_again(cx);
             self.limits_again(cx);
+            self.corrected_again(cx);
             self.references_again(cx);
             self.pixels_again(cx);
             self.count_exports(cx);
