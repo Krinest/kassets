@@ -9,6 +9,7 @@ use gpui_design_system::{
     Badge, Button, CutText, Icon, Select, Toast, Type, changed, enter, palette, presence_of,
     pressable, toast,
 };
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, ClipboardItem, Context, ElementId, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
@@ -67,13 +68,16 @@ impl Library {
         let title = title.unwrap_or_default();
         let one = row.filter(|_| models.len() < 2);
         let shown = changed(&ElementId::from("line-name"), &title, window, cx);
+        let is_lost = one.is_some_and(|row| self.moving.has(&row.place.path) && self.is_lost(row));
         let name = div()
+            .when(is_lost, Styled::line_through)
             .opacity(shown)
             .text_size(px(13.5))
             .line_height(px(18.0))
             .font_weight(FontWeight::SEMIBOLD)
             .child(CutText::new("line-name", title));
         let variants = one.and_then(|row| self.variant_pill(&row.place.path, window, cx));
+        let size = one.and_then(|row| self.size_pill(row, window, cx));
         let category = match models.is_empty() {
             true => None,
             false => self.category(&models, cx),
@@ -141,6 +145,7 @@ impl Library {
                     .child(self.folder_line(one, cx)),
             )
             .children(variants)
+            .children(size)
             .children(category)
             .children(star)
             .children(export)

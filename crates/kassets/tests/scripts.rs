@@ -970,12 +970,13 @@ fn the_assemblies_of_the_document_that_run_today_do() {
     let blocks = written.split("```lua\n").skip(1);
     let blocks = blocks.map(|block| block.split("```").next().unwrap());
     let today: Vec<&str> = blocks.filter(|it| it.contains("It runs today")).collect();
-    let [table, street] = today[..] else {
+    let [table, street, library] = today[..] else {
         panic!("{} examples", today.len());
     };
     let project = workshop();
     fs::write(project.path().join("table.luau"), table).unwrap();
     fs::write(project.path().join("street.luau"), street).unwrap();
+    fs::write(project.path().join("library.luau"), library).unwrap();
     for (name, expected) in [
         (
             "table.luau",
@@ -985,6 +986,7 @@ fn the_assemblies_of_the_document_that_run_today_do() {
             "street.luau",
             ["street/north/lamp_1/head", "street/south/lamp_1/head"],
         ),
+        ("library.luau", ["library/shelf/board_1", "library/book_12"]),
     ] {
         let output = run(project.path(), &["inspect", name, "--json"]);
         ended(&output, 0);
@@ -1092,8 +1094,99 @@ fn a_tinted_occurrence_counts_in_a_variant() {
     assert_eq!(counts(&written), found);
 }
 
+/// A stool with three legs, and an armrest with its mirror.
+const STOOL: &str = "local wood = ka.material('wood', {})
+return ka.model({ version = 1, make = function()
+	local leg = ka.part('leg_1', { ka.box(0.05, 0.4, 0.05):paint(wood) })
+	local arm = ka.part('arm_left', {
+		ka.box(0.1, 0.5, 0.1):paint(wood),
+		ka.box(0.3, 0.1, 0.1):move(0.2, 0.2, 0):paint(wood),
+		ka.box(0.1, 0.1, 0.2):move(0, 0, 0.15):paint(wood),
+	}):move(1, 0, 0)
+	return ka.part('stool', {
+		ka.part('seat', { ka.box(0.5, 0.04, 0.4):paint(wood) }),
+		leg:move(-0.5, 0, 0.5),
+		leg:named('leg_2'):turn('y', 30):move(0, 0, 0.5),
+		leg:named('leg_3'):move(0.5, 0, 0.5),
+		arm,
+		arm:mirror('x'):named('arm_right'),
+	})
+end })
+";
+
+/// The rows of the parts in the text, with one space between their cells.
+fn rows_of_parts(report: &str) -> Vec<String> {
+    let parts = report.split("\n\n").find(|it| it.starts_with("parts ("));
+    let words = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    parts.unwrap().lines().map(words).collect()
+}
+
+#[test]
+fn a_model_made_by_a_script_says_its_copies() {
+    let project = project(&[("stool.luau", STOOL)]);
+    let output = run(project.path(), &["inspect", "stool.luau", "--json"]);
+    ended(&output, 0);
+    let expected = json!([
+        [
+            {"path": "stool/leg_1", "mirrored": false},
+            {"path": "stool/leg_2", "mirrored": false},
+            {"path": "stool/leg_3", "mirrored": false},
+        ],
+        [
+            {"path": "stool/arm_left", "mirrored": false},
+            {"path": "stool/arm_right", "mirrored": true},
+        ],
+    ]);
+    assert_eq!(document(&output)["same"]["groups"], expected);
+
+    let output = run(project.path(), &["inspect", "stool.luau"]);
+    ended(&output, 0);
+    let report = text(&output.stdout);
+    let expected = [
+        "stool 0",
+        "seat 12 wood",
+        "leg_1 12 wood ×3: leg_2, leg_3",
+        "arm_left 36 wood ×2: arm_right (mirrored)",
+    ];
+    assert_eq!(rows_of_parts(&report)[2..], expected, "{report}");
+}
+
+/// The material that counts is the one of the model, and what is hidden is not there any more.
+#[test]
+fn a_variant_has_the_same_objects_as_its_model() {
+    let project = project(&[("kassets.toml", ""), ("stool.luau", STOOL)]);
+    let mut blue = changes(&[], &["stool/leg_1"]);
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    blue.put(Target::Object("stool/leg_2".into()), hidden.clone());
+    blue.put(Target::Object("stool/arm_left".into()), hidden);
+    keep(project.path(), "stool.luau", "Blue", &blue);
+
+    let asked = ["inspect", "stool.luau", "--variant", "Blue"];
+    let output = run(project.path(), &[&asked[..], &["--json"]].concat());
+    ended(&output, 0);
+    let expected = json!([[
+        {"path": "stool/leg_1", "mirrored": false},
+        {"path": "stool/leg_3", "mirrored": false},
+    ]]);
+    assert_eq!(document(&output)["same"]["groups"], expected);
+
+    let output = run(project.path(), &asked);
+    ended(&output, 0);
+    let report = text(&output.stdout);
+    let rows = rows_of_parts(&report);
+    // The list has two things to say: they do not wear the same any more.
+    assert_eq!(rows.len(), 7, "{report}");
+    assert!(rows[4].starts_with("leg_1 12 "), "{report}");
+    assert!(rows[4].ends_with(" ×2: leg_3"), "{report}");
+    assert!(rows[5].starts_with("leg_3 12 "), "{report}");
+    assert!(rows[6].starts_with("arm_right 36 "), "{report}");
+}
+
 /// A stool on a cushion of its own, whose model stays in the script.
-const STOOL: &str = "\
+const CUSHIONED: &str = "\
 local cushion = ka.model({ version = 1, make = function()
 	return ka.part('cushion', { ka.box(0.4, 0.1, 0.4) })
 end })
@@ -1149,7 +1242,7 @@ end })
 ";
     let project = project(&[
         ("room.luau", room),
-        ("stool.luau", STOOL),
+        ("stool.luau", CUSHIONED),
         ("alone.luau", &right()),
         (
             "file.gltf",
@@ -1364,7 +1457,7 @@ return ka.model({ version = 1, make = function()
 	})
 end })
 ";
-    let project = project(&[("shop.luau", shop), ("stool.luau", STOOL)]);
+    let project = project(&[("shop.luau", shop), ("stool.luau", CUSHIONED)]);
     let from = project.path();
     let expected = [
         (

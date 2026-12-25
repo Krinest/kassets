@@ -22,6 +22,12 @@
 //! Its [`Choices`] are the settings that are not as the script says. They are changes like the
 //! others: compared, undone and kept with them.
 //!
+//! # A zone
+//!
+//! It is a place too, inside its object, and is kept with what was done to make it. It wins over all
+//! that is said of the object, the material included: it is over it. It is only found on a model that
+//! [`zones::put`](crate::zones::put()) has put the zones on.
+//!
 //! # A model exported again
 //!
 //! A change finds its place by names. [`lost()`] tells the parts that are not there any more and those
@@ -43,6 +49,8 @@ use std::fmt;
 
 use glam::Vec3;
 
+use crate::zones::Steps;
+
 pub use appearance::Appearance;
 pub use choices::{Choices, Given, MOST_CHOICES};
 pub use given::Giving;
@@ -50,6 +58,7 @@ pub use layers::{Layer, LayerChange, LayerId, LayerLook, Layers, MOST_LAYERS, Ma
 pub use looks::{Look, Looks, Piece, Places};
 pub use lost::{Known, Likely, Lost, MOST_LIKELY, Reason, lost, lost_but};
 pub use trial::Trial;
+use trial::highest_layer;
 pub use worn::{TextureFile, Worn};
 
 /// What a change is on, by the names `ka inspect` gives. They are ordered from the widest to the
@@ -67,6 +76,18 @@ pub enum Target {
         object: String,
         material: String,
     },
+    /// A zone of an object, by its name: no other part of that object has the same.
+    Zone {
+        object: String,
+        zone: String,
+    },
+}
+
+/// Whether a zone may have this name.
+pub fn is_zone_name(name: &str) -> bool {
+    /// The bytes of a name.
+    const LONGEST: usize = 200;
+    name.len() <= LONGEST && !name.trim().is_empty() && !name.contains(char::is_control)
 }
 
 impl Target {
@@ -77,6 +98,7 @@ impl Target {
             Self::Material(material) => (None, Some(material)),
             Self::Object(object) => (Some(object), None),
             Self::MaterialOf { object, material } => (Some(object), Some(material)),
+            Self::Zone { object, .. } => (Some(object), None),
         }
     }
 
@@ -301,17 +323,53 @@ impl Settings {
 struct Whole {
     settings: Settings,
     layers: Layers,
+    /// Of a zone, which has always one, and of nothing else.
+    zone: Option<Zone>,
+}
+
+impl Whole {
+    /// Whether it says the same, whatever the number of the zone: only the order of these counts.
+    fn says(&self, other: &Self) -> bool {
+        let steps = |whole: &Self| whole.zone.as_ref().map(|zone| zone.steps.clone());
+        (&self.settings, &self.layers) == (&other.settings, &other.layers)
+            && steps(self) == steps(other)
+    }
+}
+
+/// What makes a zone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Zone {
+    steps: Steps,
+    /// The zones of an object are over those of a lower number.
+    number: u32,
 }
 
 /// The changes of a model, by place. Those of a place the model does not have stay here, and wait
 /// for it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Changes {
     /// None says nothing.
     by_target: BTreeMap<Target, Whole>,
     /// For the model of a script.
     choices: Choices,
 }
+
+impl PartialEq for Changes {
+    fn eq(&self, other: &Self) -> bool {
+        let says = |((at, whole), (other_at, other)): ((&Target, &Whole), (&Target, &Whole))| {
+            at == other_at && whole.says(other)
+        };
+        self.choices == other.choices
+            && self.by_target.len() == other.by_target.len()
+            && self.by_target.iter().zip(&other.by_target).all(says)
+            && self
+                .zones()
+                .map(|zone| zone.0)
+                .eq(other.zones().map(|zone| zone.0))
+    }
+}
+
+impl Eq for Changes {}
 
 impl Changes {
     pub fn is_empty(&self) -> bool {
@@ -339,6 +397,57 @@ impl Changes {
         all.filter(|(_, layers)| !layers.is_empty())
     }
 
+    /// The zones with what makes them, by object, each after those it is over.
+    pub fn zones(&self) -> impl Iterator<Item = (&Target, &Steps)> {
+        let all = self.by_target.iter();
+        let zones = all.filter_map(|(it, is)| Some((it, is.zone.as_ref()?)));
+        let mut zones: Vec<(&Target, &Zone)> = zones.collect();
+        zones.sort_by_key(|(it, zone)| (it.names().0, zone.number));
+        zones.into_iter().map(|(it, zone)| (it, &zone.steps))
+    }
+
+    pub fn zone(&self, target: &Target) -> Option<&Steps> {
+        Some(&self.by_target.get(target)?.zone.as_ref()?.steps)
+    }
+
+    /// What makes a zone, as it is given. A new one goes over the others of its object, and one that is
+    /// there stays where it is, with all that is set on it. None takes it away with all of that.
+    pub fn put_zone(&mut self, target: Target, steps: Option<Steps>) {
+        let whole = self.with_steps(&target, steps);
+        self.put_whole(target, whole);
+    }
+
+    /// What is said of a zone, once it is made of these steps.
+    fn with_steps(&self, target: &Target, steps: Option<Steps>) -> Whole {
+        let mut whole = self.whole(target);
+        let numbers = self.by_target.values().filter_map(|is| is.zone.as_ref());
+        let next = || numbers.map(|zone| zone.number).max().map_or(1, |it| it + 1);
+        whole.zone = steps.map(|steps| Zone {
+            steps,
+            number: whole.zone.as_ref().map_or_else(next, |zone| zone.number),
+        });
+        whole
+    }
+
+    /// Puts the zones of other changes over those that are there, or in place of those of the same
+    /// name. Their layers are new ones.
+    pub fn take_zones(&mut self, from: &Self) {
+        for (target, steps) in from.zones() {
+            self.put_zone(target.clone(), None);
+            self.put_zone(target.clone(), Some(steps.clone()));
+            self.put(target.clone(), from.get(target));
+            let mut last = highest_layer(self);
+            let mut layers = from.layers(target);
+            layers.list.retain_mut(|layer| {
+                last += 1;
+                let id = LayerId::new(last);
+                layer.id = id.unwrap_or(layer.id);
+                id.is_some()
+            });
+            self.put_layers(target.clone(), layers);
+        }
+    }
+
     pub fn get(&self, target: &Target) -> Settings {
         self.whole(target).settings
     }
@@ -350,14 +459,16 @@ impl Changes {
     /// All the settings of a place, as they are given. The whole model is never hidden: there would
     /// be nothing left to choose.
     pub fn put(&mut self, target: Target, settings: Settings) {
-        let layers = self.layers(&target);
-        self.put_whole(target, Whole { settings, layers });
+        let mut whole = self.whole(&target);
+        whole.settings = settings;
+        self.put_whole(target, whole);
     }
 
     /// All that a place says of the layers, as it is given.
     pub fn put_layers(&mut self, target: Target, layers: Layers) {
-        let settings = self.get(&target);
-        self.put_whole(target, Whole { settings, layers });
+        let mut whole = self.whole(&target);
+        whole.layers = layers;
+        self.put_whole(target, whole);
     }
 
     fn whole(&self, target: &Target) -> Whole {
@@ -366,7 +477,10 @@ impl Changes {
 
     fn put_whole(&mut self, target: Target, mut whole: Whole) {
         whole.settings.hidden &= target != Target::Model;
-        if whole == Whole::default() {
+        // Nothing is said of a zone that is not made of anything.
+        let is_zone = matches!(target, Target::Zone { .. });
+        whole.zone = whole.zone.filter(|_| is_zone);
+        if whole == Whole::default() || (is_zone && whole.zone.is_none()) {
             self.by_target.remove(&target);
         } else {
             self.by_target.insert(target, whole);

@@ -113,6 +113,7 @@ impl From<&Function> for FunctionFacts {
                 Group::Parts => "parts",
                 Group::Materials => "materials",
                 Group::Shapes => "shapes",
+                Group::Numbers => "numbers",
                 Group::Things => "things",
             },
             says: function.says,
@@ -125,6 +126,7 @@ impl From<&Function> for FunctionFacts {
                 api::Gives::Material => "material",
                 api::Gives::Shape => "shape",
                 api::Gives::Points => "points",
+                api::Gives::Number => "number",
                 api::Gives::Same => "same",
             },
             errors: errors.collect(),
@@ -269,6 +271,7 @@ A name with ? may be left out. What is between { } is given by name: { round = 0
             Group::Parts => "Parts",
             Group::Materials => "Materials",
             Group::Shapes => "Shapes",
+            Group::Numbers => "Numbers",
             Group::Things => "On a shape or a part",
         };
         lines.extend([String::new(), title.to_owned()]);

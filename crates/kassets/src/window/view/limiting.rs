@@ -350,14 +350,24 @@ fn title(kind: Kind) -> String {
     first.chain(letters).collect()
 }
 
+/// An end of what a model has, in four letters or so.
+fn end(number: f64, round: fn(f64) -> f64) -> String {
+    match number {
+        ..100.0 => format!("{:.1}", round(number * 10.0) / 10.0),
+        ..10_000.0 => format!("{:.0}", round(number)),
+        _ => format!("{:.0}k", round(number / 1000.0)),
+    }
+}
+
 /// What a model has, for a narrow place.
 fn said(value: &Value) -> SharedString {
     if let Some([least, most]) = value.as_array().map(Vec::as_slice) {
-        let [least, most] = [least, most].map(said);
-        return match least == most {
-            true => least,
-            false => format!("{least} to {most}").into(),
-        };
+        if said(least) != said(most) {
+            let [least, most] = [least, most].map(|end| end.as_f64().unwrap_or_default());
+            // Away from each other: one that is just over a limit must not be read as the limit.
+            return format!("{}–{}", end(least, f64::floor), end(most, f64::ceil)).into();
+        }
+        return said(least);
     }
     if let Some(count) = value.as_u64() {
         return grouped(count).into();
@@ -1306,6 +1316,15 @@ mod tests {
             said(9, 2, true),
             "2 of the 9 models known so far would go over"
         );
+    }
+
+    #[test]
+    fn what_a_model_has_from_and_to_holds_in_its_place() {
+        let both = |least: f64, most: f64| said(&[least, most].into());
+        assert_eq!(both(2130.1, 5210.4), "2130–5211");
+        assert_eq!(both(399.9, 12_400.0), "399–13k");
+        assert_eq!(both(0.55, 12.31), "0.5–12.4");
+        assert_eq!(both(512.001, 512.002), "512.0");
     }
 
     #[test]

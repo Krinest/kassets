@@ -28,12 +28,12 @@ pub struct MadeOf {
 }
 
 impl MadeOf {
-    /// That of a model that has only some of the parts, by their places in the whole one.
-    pub fn left(mut self, parts: &[usize]) -> Self {
-        let left = parts
-            .iter()
-            .map(|&part| self.parts.get(part).cloned().flatten());
-        self.parts = left.collect();
+    /// That of the model once changes are put on it, from what each part became.
+    pub fn left(mut self, became: &[Option<usize>]) -> Self {
+        // They keep their order, and the zones come after all of them.
+        let parts = self.parts.into_iter().zip(became);
+        let left = parts.filter(|(_, became)| became.is_some());
+        self.parts = left.map(|(given_by, _)| given_by).collect();
         self
     }
 }

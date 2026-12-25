@@ -288,8 +288,12 @@ fn going_back_a_version_loses_nothing() {
         }
         let views = Views::of(&folder);
         for view in views.list().unwrap().views {
-            let over = views.keep_over(&view, EyeLevel::default(), -90.0).unwrap();
-            views.keep_over(&over, view.eyes, view.direction).unwrap();
+            let over = views
+                .keep_over(&view, EyeLevel::default(), -90.0, true)
+                .unwrap();
+            views
+                .keep_over(&over, view.eyes, view.direction, view.is_inside)
+                .unwrap();
         }
         let looks = KeptLooks::of(&folder).unwrap();
         for look in looks.list().unwrap().looks {
@@ -545,13 +549,15 @@ mod a_file_of_a_later_version_is_never_written_over {
     fn view() {
         let desk = Desk::new();
         let views = Views::of(&desk.folder());
-        let table = views.keep("Table", EyeLevel::default(), 0.0).unwrap();
+        let table = views
+            .keep("Table", EyeLevel::default(), 0.0, false)
+            .unwrap();
         let later = Later::over(views.path_of(&table).unwrap());
         let listed = views.list().unwrap();
         assert_eq!((listed.views.len(), listed.unread.len()), (0, 1));
         assert_eq!(listed.unread[0].0, later.path);
         says_to_update(&listed.unread[0].1.to_string());
-        assert!(views.keep_over(&table, table.eyes, 90.0).is_err());
+        assert!(views.keep_over(&table, table.eyes, 90.0, false).is_err());
         assert!(views.rename(&table, "Bar").is_err());
         assert!(views.delete(&table).is_err());
         later.is_left();

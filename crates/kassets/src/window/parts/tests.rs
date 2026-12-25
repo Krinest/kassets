@@ -18,6 +18,7 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
             same_corners: Some(0),
             materials: worn.iter().map(|key| (*key).to_owned()).collect(),
             source: None,
+            own_box: None,
             is_partly_bare: false,
         }
     });

@@ -28,7 +28,7 @@ impl How {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Choice {
     /// The one the keys are on. It is always one of those chosen.
     on: Option<usize>,

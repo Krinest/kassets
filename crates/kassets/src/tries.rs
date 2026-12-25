@@ -94,7 +94,8 @@ pub fn check(
         },
         over: None,
     };
-    let places = Places::of(&made.reading.model);
+    let model = &made.reading.model;
+    let places = Places::of(model);
     let mut sleeping = Sleeping::default();
     sleeping.saw(&Choices::default(), &places);
     let mut left = 0;
@@ -132,7 +133,7 @@ pub fn check(
             continue;
         }
         let known = script.known(&mut sleeping, &places, &variant.changes);
-        let gone = variants::gone(&places, &known, &variant.changes);
+        let gone = variants::gone(model, &places, &known, &variant.changes);
         let gone = gone.into_iter().map(|gone| gone_in(&name, gone));
         tries.tried.findings.extend(gone);
     }

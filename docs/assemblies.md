@@ -57,13 +57,12 @@ variant of the table, as [for any part](changes.md#on-the-place).
 [Both are counted](#two-budgets): what is drawn, and what is held once.
 
 `ka inspect` says [what it is made of](#what-it-is-made-of): each script with its settings, and how many times it is
-there.
+there. `ka.random` gives [a number that belongs to a name](#repeating-with-a-chance): a book taken away moves no other.
 
 **What is missing**, in the order it hurts:
 
-1. `math.random` gives another number to all that follows when one call is added before.
-2. A name is the only text: one that reads better loses the changes.
-3. A [variant](variants.md) of a source, or a GLB, cannot be placed.
+1. A name is the only text: one that reads better loses the changes.
+2. A [variant](variants.md) of a source, or a GLB, cannot be placed.
 
 ## One mesh for one source
 
@@ -211,13 +210,13 @@ Left out: `require("./bench.glb")`, which the types of an editor could not tell 
 ## Repeating with a chance
 
 `math.random` stays as it is: a line of numbers, the same at each run, where one call more moves all those
-that follow. What is missing is a number that belongs to a name. **`ka.random(seed, name, min, max)`** gives
-one from `min` up to `max`, which is never reached. The same four give the same number, on every machine,
-however many others are asked for.
+that follow. What it does not give is a number that belongs to a name. **`ka.random(seed, name, min, max)`**
+gives one from `min` up to `max`, which is never reached. The same four give the same number, on every
+machine, however many others are asked for.
 
 ```lua
 --!strict
--- A shelf with books. ka.random does not exist yet: all the rest does.
+-- library.luau: a shelf with books. It runs today, beside docs/scripts/shelf.luau.
 local shelf = require("./shelf")
 
 local red = ka.material("cover_red", { tint = "#8c2f2b" })
@@ -251,12 +250,13 @@ return ka.model({
 - **One more, or one less, changes no other**: neither its thickness nor its place, as each has its own room.
   If each were put against the one before, the places after it would follow, and nothing else.
 - **How it is found is part of `version = 1`**: the first 53 bits of the SHA-256 of `<seed>`, a line end and
-  the name, as a share of 1. The name has 300 letters at most. The seed is a whole number from 0 to 2^53 - 1.
+  the name, as a share of 1. [The whole rule](scripts.md#a-number-of-chance) has numbers to check it. The name
+  has 300 letters at most. The seed is a whole number from 0 to 2^53 - 1.
   Errors: `the seed of ka.random is 1.5: a whole number is asked for`,
   `ka.random goes from 5 to 2: "min" is the smallest`.
 
-It takes the place of the [`ka.random(seed)`](scripts.md#later-and-not-in-the-first-set) that was to come, a
-line of numbers too. Left out: `ka.scatter`, `ka.row` and the like. A repeat is a `for`.
+Left out: `ka.random(seed)`, which would be a line of numbers too, `ka.scatter`, `ka.row` and the like. A
+repeat is a `for`.
 
 ## Points, pivots, what comes off, volumes
 
@@ -398,7 +398,6 @@ time of `inspect`, of the light and of the masks was measured on 10,000 occurren
 
 | | Issue | Tests |
 |---|---|---|
-| 5 | `ka.random` | `a_number_does_not_move_when_another_is_asked`, `one_book_less_leaves_the_others`, `the_numbers_are_those_of_the_document`, `a_wrong_seed_is_an_error` |
 | 6 | The window: `Made of`, the two budgets, the occurrences | `made_of_lists_each_source`, `all_the_occurrences_are_chosen`, `an_occurrence_opens_its_source` |
 | 7 | The label | `a_new_label_keeps_the_changes`, `a_label_is_said_to_be_lost`, `two_labels_may_be_the_same` |
 | 8 | A model may show more than a run may make | `many_occurrences_show_more_than_is_made`, `too_many_shown_is_still_refused` |
@@ -407,6 +406,6 @@ time of `inspect`, of the light and of the masks was measured on 10,000 occurren
 | 11 | A file is placed | `a_file_is_an_occurrence`, `a_file_keeps_its_corrected_size`, `a_file_has_no_settings`, `an_export_of_a_script_is_refused` |
 | 12 | Points and pivots are seen in the window, then volumes | `a_point_is_shown_with_its_name`, `a_volume_is_carried_and_not_drawn`, `a_volume_is_read_again` |
 
-The first four are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
-[limited](#two-budgets), then [the sources](#what-it-is-made-of). 5 needs no screen. 9 waits for a file that is too
-large, 10 and 11 for somebody who needs them, and volumes for the first tool that reads one.
+The first five are done: [one mesh for one source](#one-mesh-for-one-source), what is unique, counted and
+[limited](#two-budgets), [the sources](#what-it-is-made-of), and [`ka.random`](#repeating-with-a-chance). 9 waits for a
+file that is too large, 10 and 11 for somebody who needs them, and volumes for the first tool that reads one.

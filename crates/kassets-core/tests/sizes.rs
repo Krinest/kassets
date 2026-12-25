@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use kassets_core::changes::{Changes, Length, Places, Said, Settings, Target};
 use kassets_core::facts::{Facts, Size};
 use kassets_core::glam::Vec3;
-use kassets_core::project::{self, Done, FILE, ProjectError};
+use kassets_core::project::{self, Done, FILE, ProjectError, Resize, Resized};
 use kassets_core::sizes::Correction;
 use kassets_core::trials::Trials;
 use kassets_core::variants::{VARIANTS, Variants};
@@ -313,4 +313,106 @@ fn a_variant_and_a_trial_hold_on_a_corrected_model() {
         project.correct("garden", &[("garden/", None)]),
         Done::Removed
     );
+}
+
+/// What the window does, with what takes it back.
+#[test]
+fn a_model_is_resized_and_that_is_taken_back() {
+    let project = Project::new();
+    let (folder, chair) = (project.folder(""), project.path(CHAIR));
+    let asked = |factor| Resize {
+        path: chair.clone(),
+        is_folder: false,
+        factor,
+    };
+    let resize = |factor| {
+        let (mut said, sizes, done) = project::resize(&folder, &[asked(factor)]).unwrap();
+        (said.remove(0), sizes, done)
+    };
+    let back = |kept: &Resized| {
+        let kept = std::slice::from_ref(kept);
+        project::take_sizes_back(&folder, kept).unwrap().2
+    };
+    let own = |after| after == project::sizes(&folder).unwrap().get(CHAIR);
+
+    let (first, sizes, done) = resize(Some(2.54));
+    assert_eq!(
+        (first.before, first.after, done),
+        (None, Some(2.54), Done::Written)
+    );
+    assert_eq!(first.place, CHAIR);
+    assert!(sizes.of(&chair).unwrap().is_own());
+    // The size its file says needs no line.
+    let (second, _, done) = resize(Some(1.0));
+    assert_eq!(
+        (second.before, second.after, done),
+        (Some(2.54), None, Done::Removed)
+    );
+    assert_eq!(back(&second), Done::Written);
+    assert!(own(Some(2.54)));
+    assert_eq!(back(&first), Done::Removed);
+
+    // Under a folder that is corrected, it does.
+    project.write("[scale]\n\"garden/\" = 200\n");
+    let (own_line, sizes, _) = resize(Some(1.0));
+    assert_eq!(own_line.after, Some(1.0));
+    assert_eq!(sizes.of(&chair).unwrap().factor, 1.0);
+    let (_, sizes, _) = resize(None);
+    let folders = sizes.of(&chair).unwrap();
+    assert!(folders.factor == 200.0 && !folders.is_own());
+    assert_eq!(resize(Some(200.0)).2, Done::Unchanged);
+
+    // What something else has written since stays, and so does a file that is not understood.
+    let (kept, _, _) = resize(Some(3.0));
+    project.correct("", &[(CHAIR, Some(4.0))]);
+    assert_eq!(back(&kept), Done::Unchanged);
+    assert!(own(Some(4.0)));
+    let wrong = "[scale]\n\"garden/\" = \"large\"\n";
+    project.write(wrong);
+    assert!(project::resize(&folder, &[asked(Some(2.0))]).is_err());
+    assert_eq!(project.text(), wrong);
+}
+
+#[test]
+fn several_are_resized_in_one_writing() {
+    let project = Project::new();
+    let folder = project.folder("");
+    let asked = |place: &str, factor| Resize {
+        path: match place {
+            "./" => folder.root().to_owned(),
+            place => project.path(place),
+        },
+        is_folder: place.ends_with('/'),
+        factor: Some(factor),
+    };
+    let first = "[scale]\n\"garden/\" = 200\n\"lamp.glb\" = 3 # inches\n";
+    project.write(first);
+
+    // The one that is already so by its folder needs no line. The folder above says nothing for it.
+    let all = [asked(CHAIR, 200.0), asked("./", 10.0)];
+    let (said, sizes, done) = project::resize(&folder, &all).unwrap();
+    let after: Vec<_> = said
+        .iter()
+        .map(|it| (&*it.place, it.before, it.after))
+        .collect();
+    assert_eq!(after, [(CHAIR, None, None), ("./", None, Some(10.0))]);
+    assert_eq!(done, Done::Written);
+    assert_eq!(sizes.of(&project.path(CHAIR)).unwrap().factor, 200.0);
+
+    // Of two lines, the one that something else has changed since stays.
+    let all = [asked("./", 20.0), asked("garden/", 5.0)];
+    let (said, ..) = project::resize(&folder, &all).unwrap();
+    project.correct("", &[("garden/", Some(7.0))]);
+    let (_, sizes, _) = project::take_sizes_back(&folder, &said).unwrap();
+    assert_eq!(
+        (sizes.get("./"), sizes.get("garden/")),
+        (Some(10.0), Some(7.0))
+    );
+
+    // One that cannot have a line stops them all.
+    let text = project.text();
+    let mut far = asked(CHAIR, 2.0);
+    far.path = "/nowhere/stool.glb".into();
+    assert!(project::resize(&folder, &[asked("garden/", 2.0), far]).is_err());
+    assert_eq!(project.text(), text);
 }

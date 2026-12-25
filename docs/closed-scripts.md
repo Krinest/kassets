@@ -106,7 +106,7 @@ would be a fault in Kassets: the [fuzzing](hostile-files.md#fuzzing) looks for o
 | | |
 |---|---|
 | Maths | `sin`, `^`, `log`… are those of the `libm` crate, in the compiler of Luau as in its machine: the last digit of the system's changes with its version and with the processor. `.cargo/config.toml` builds Luau so, and the crate does not build without it |
-| Random numbers | They always start from the same number. `math.randomseed` is not given |
+| Random numbers | Those of `math.random` always start from the same number. `math.randomseed` is not given. One of [`ka.random`](scripts.md#a-number-of-chance) is made from what it is given, and from nothing else |
 | The order of a table | The same for keys that are texts, numbers, booleans or vectors |
 | `tostring` of a table or a function | `table`, `function`: without its address |
 | Time | A slow machine may refuse what another one runs: that is an error, never another value |

@@ -292,6 +292,7 @@ impl Library {
 
     /// A model was read.
     pub(super) fn knows_model(&mut self, path: &Path, name: SharedString, loaded: &Loaded) {
+        self.scaling.knows(path, loaded);
         self.limiting.keep(Known {
             path: path.to_owned(),
             name,

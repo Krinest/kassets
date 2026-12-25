@@ -14,19 +14,23 @@ use gpui_kit::{
 };
 use kassets_render::{EyeLevel, View};
 
-use super::controls::{CENTRE_CONTROL, Control, LIGHT_CONTROL, SIZES_CONTROL, VIEWS_CONTROL};
+use super::controls::{
+    CENTRE_CONTROL, Control, INSIDE_CONTROL, LIGHT_CONTROL, SIZES_CONTROL, VIEWS_CONTROL,
+};
 use super::pose::{Act, DISTANCE, FIELD, HEIGHT as EYES, Pose, Scale};
 use super::tabs::Id;
 use super::view::ModelView;
 use super::widths::LEAST_VIEW;
 
-/// Of each of its lines. Those of the eye level, of the comparison and of a reference come and go.
+/// Of each of its lines. Those of the eye level, of a size, of the comparison and of a reference come
+/// and go.
 pub const HEIGHT: f32 = 46.0;
 
 gpui_kit::assets::icon_assets!(
     Lucide,
     [
         Sun,
+        LampCeiling,
         Focus,
         Box,
         Bookmark,
@@ -56,7 +60,8 @@ gpui_kit::assets::icon_assets!(
         Blend,
         Grid2x2,
         Save,
-        ListChecks
+        ListChecks,
+        Target
     ]
 );
 
@@ -68,12 +73,12 @@ const NUMBERS: f32 = 740.0;
 /// that way, then `Before` and the length of the name of the view, the names of the buttons, the views,
 /// the word that says how textures look, and at last the sizes, the light and the middle: their keys and
 /// the mouse are left.
-const WHOLE: f32 = 1095.0;
-const KEEP: f32 = 970.0;
-const NAMES: f32 = 828.0;
-const VIEWS: f32 = 690.0;
-const WORD: f32 = 475.0;
-const LEAST: f32 = 440.0;
+const WHOLE: f32 = 1175.0;
+const KEEP: f32 = 1050.0;
+const NAMES: f32 = 905.0;
+const VIEWS: f32 = 730.0;
+const WORD: f32 = 515.0;
+const LEAST: f32 = 480.0;
 /// The letters of the name of a view.
 const LETTERS: usize = 18;
 const FEW_LETTERS: usize = 13;
@@ -89,7 +94,7 @@ pub struct Folded {
     whole: bool,
     /// It is an icon, as `Before`, and the name of a view is shorter.
     keep: bool,
-    /// The eye level and the sizes are icons.
+    /// The eye level, the sizes and the light of the inside are icons.
     names: bool,
     /// The views are in a menu.
     views: bool,
@@ -175,6 +180,9 @@ pub struct Extras {
     /// The button that lists the references of the model.
     pub references: AnyElement,
     pub is_referring: bool,
+    /// The row where the size of several models is typed.
+    pub sizing: AnyElement,
+    pub is_sizing: bool,
     /// The line of the picture that is on the model.
     pub reference: AnyElement,
 }
@@ -370,6 +378,11 @@ pub fn bar(
         true => sizes.icon_only(true).leading(Icon::Lucide("ruler")),
         false => sizes,
     };
+    let inside = choice("inside", &INSIDE_CONTROL, pose.is_inside());
+    let inside = match folded.names {
+        true => inside.icon_only(true).leading(Icon::Lucide("lamp-ceiling")),
+        false => inside,
+    };
     let line = div()
         .flex()
         .items_center()
@@ -387,7 +400,14 @@ pub fn bar(
         .child(extras.references)
         .when(!folded.least, |line| {
             line.child(sizes)
-                .child(button("turn-light", "sun", &LIGHT_CONTROL, true))
+                .child(inside)
+                // The light of the inside has no direction.
+                .child(button(
+                    "turn-light",
+                    "sun",
+                    &LIGHT_CONTROL,
+                    !pose.is_inside(),
+                ))
                 // The eyes always look at the middle.
                 .child(button("centre", "focus", &CENTRE_CONTROL, !is_at_eye_level))
         });
@@ -398,6 +418,7 @@ pub fn bar(
         .bg(colors.rail)
         .border_t_1()
         .border_color(colors.line)
+        .child(presence("size-row-there", extras.is_sizing, extras.sizing))
         .child(presence("guest-row", extras.is_comparing, extras.guest))
         .child(presence(
             "reference-row",

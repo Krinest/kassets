@@ -50,8 +50,9 @@ struct Line {
 struct Mark {
     /// The line, then its two ends. None of them for what is beside the model.
     lines: Vec<[Vec2; 2]>,
-    label: String,
-    /// What the label is about, and on which side of it to be.
+    /// What the label says.
+    metres: f64,
+    /// What it is about, and on which side of it to be.
     at: Vec2,
     out: Vec2,
     shown: f32,
@@ -101,6 +102,36 @@ impl Framing {
     }
 }
 
+/// How a factor is said: with two decimals, and more when it has no two figures with them.
+pub fn times(factor: f64) -> String {
+    let least = (1.0 - factor.log10().floor()).clamp(2.0, 8.0) as usize;
+    let mut texts = (least..=8).map(|digits| {
+        let text = format!("{factor:.digits$}");
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    });
+    // One that is not 1 does not read as 1.
+    let text = texts.find(|text| factor == 1.0 || text.as_str() != "1");
+    format!("×{}", text.unwrap_or_else(|| factor.to_string()))
+}
+
+/// One of the three numbers of the model, as it has to be drawn.
+pub struct Number {
+    /// Its rank: the width, the depth, then the height.
+    pub side: usize,
+    pub text: String,
+    /// The one that what is said of all three is beside.
+    pub is_first: bool,
+}
+
+/// The numbers of the model, for who lets them be typed.
+pub struct Numbers {
+    pub element: Box<dyn Fn(Number, &mut Window, &mut App) -> AnyElement>,
+    /// The one that is typed: it stays in the picture whatever becomes of its line.
+    pub typed: Option<usize>,
+    /// The two others are so many times what they measure: they follow what is typed.
+    pub follow: f64,
+}
+
 /// Placed in the window, ready to be painted.
 #[derive(Default)]
 pub struct Overlay {
@@ -113,11 +144,12 @@ pub struct Overlay {
 }
 
 impl Overlay {
-    /// Lays out the sizes for this framing, over a picture that is there in the window.
+    /// Lays out the sizes for this framing, over a picture that is there in the window. Without
+    /// `numbers`, they are only read.
     pub fn new(
         framing: &Framing,
-        model: &model::Bounds,
-        beside: &Beside,
+        (model, beside): (&model::Bounds, &Beside),
+        numbers: Option<&Numbers>,
         picture: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut App,
@@ -133,31 +165,55 @@ impl Overlay {
             Vec2::new(last.min(framing.free), framing.picture.y),
         );
         let mask = overlay.mask(picture);
-        for (index, mark) in marks(framing, model, beside).into_iter().enumerate() {
-            let shown = mark.shown * beside.shown;
+        let typed = numbers.and_then(|numbers| numbers.typed);
+        let marks = marks(framing, model, beside);
+        let first = [2, 0, 1].into_iter().find(|side| marks[*side].shown > 0.0);
+        for (index, mut mark) in marks.into_iter().enumerate() {
+            let mut shown = mark.shown * beside.shown;
+            if typed == Some(index) {
+                if mark.shown <= 0.0 {
+                    // Its line is seen from its end, or is not in the picture.
+                    (mark.at, mark.out) = ((start + free) / 2.0, Vec2::ZERO);
+                }
+                shown = 1.0;
+            }
             if shown <= 0.0 {
                 continue;
             }
+            let follow = numbers.filter(|_| index < 3 && typed != Some(index));
+            let text = length(mark.metres * follow.map_or(1.0, |numbers| numbers.follow));
             overlay
                 .lines
                 .extend(mark.lines.into_iter().map(|line| (line, shown)));
             #[cfg(test)]
-            overlay.said.push(mark.label.clone());
-            // The last one is what is beside the model: it is less than its sizes.
-            let ink = if index == 3 { colors.mute } else { colors.text };
-            let mut label = div()
-                .px(px(7.0))
-                .py(px(1.0))
-                .rounded(radius::PILL)
-                .bg(colors.card)
-                .border_1()
-                .border_color(colors.line2)
-                .mono(11.5)
-                .whitespace_nowrap()
-                .text_color(ink)
-                .opacity(shown)
-                .child(mark.label)
-                .into_any_element();
+            overlay.said.push(text.clone());
+            let label = match numbers.filter(|_| index < 3) {
+                Some(numbers) => {
+                    let number = Number {
+                        side: index,
+                        text,
+                        is_first: first == Some(index),
+                    };
+                    (numbers.element)(number, window, cx)
+                }
+                None => {
+                    // The last one is what is beside the model: it is less than its sizes.
+                    let ink = if index == 3 { colors.mute } else { colors.text };
+                    div()
+                        .px(px(7.0))
+                        .py(px(1.0))
+                        .rounded(radius::PILL)
+                        .bg(colors.card)
+                        .border_1()
+                        .border_color(colors.line2)
+                        .mono(11.5)
+                        .whitespace_nowrap()
+                        .text_color(ink)
+                        .child(text)
+                        .into_any_element()
+                }
+            };
+            let mut label = div().opacity(shown).child(label).into_any_element();
             let any = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
             let taken = label.layout_as_root(any, window, cx);
             let half = Vec2::new(taken.width.into(), taken.height.into()) / 2.0;
@@ -222,7 +278,7 @@ fn marks(framing: &Framing, model: &model::Bounds, beside: &Beside) -> Vec<Mark>
         let [from, to] = line.ends;
         let mut mark = Mark {
             lines: Vec::new(),
-            label: length(line.metres),
+            metres: line.metres,
             at: Vec2::ZERO,
             out: Vec2::ZERO,
             shown: 0.0,
@@ -256,7 +312,7 @@ fn marks(framing: &Framing, model: &model::Bounds, beside: &Beside) -> Vec<Mark>
     let top = top.filter(is_seen);
     marks.push(Mark {
         lines: Vec::new(),
-        label: length(f64::from(height)),
+        metres: f64::from(height),
         at: top.unwrap_or_default(),
         out: Vec2::NEG_Y,
         shown: if top.is_some() {
@@ -527,11 +583,29 @@ mod tests {
     }
 
     #[test]
+    fn a_factor_is_said_shortly() {
+        for (factor, said) in [
+            (0.885, "×0.89"),
+            (100.0, "×100"),
+            (2.54, "×2.54"),
+            (1.42857, "×1.43"),
+            (1.0, "×1"),
+            (1.0004, "×1.0004"),
+            (0.01, "×0.01"),
+            (0.01234, "×0.012"),
+            (0.000001, "×0.000001"),
+            (1000000.0, "×1000000"),
+        ] {
+            assert_eq!(times(factor), said);
+        }
+    }
+
+    #[test]
     fn each_line_says_what_it_measures() {
         let model = on_the_ground([0.42, 1.2, 0.05]);
         let camera = Camera::named(View::ThreeQuarters, &model, 4.0 / 3.0);
         let found = marks(&framing(camera), &model, &Beside::of(&model));
-        let labels: Vec<&str> = found.iter().map(|mark| mark.label.as_str()).collect();
+        let labels: Vec<String> = found.iter().map(|mark| length(mark.metres)).collect();
         assert_eq!(labels, ["42 cm", "5 cm", "1.2 m", "1.75 m"]);
         // The height is the one that goes up.
         let [foot, top] = found[2].lines[0];
@@ -539,7 +613,7 @@ mod tests {
 
         let can = on_the_ground([0.1, 0.2, 0.1]);
         let found = marks(&framing(camera), &can, &Beside::of(&can));
-        assert_eq!(found[3].label, "11.5 cm");
+        assert_eq!(length(found[3].metres), "11.5 cm");
     }
 
     #[test]

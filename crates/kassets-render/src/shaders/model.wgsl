@@ -13,6 +13,8 @@ struct Frame {
     transparent: u32,
     // The size of the picture.
     size: vec2<f32>,
+    // How much of the light of the inside there is in place of the one of the studio.
+    inside: f32,
     // The thing that is beside the model: the middle and half of the side of the picture of its
     // ground, and how much of it is there.
     beside: vec4<f32>,
@@ -82,7 +84,7 @@ fn background(in: Behind) -> @location(0) vec4<f32> {
     if height > 0.0 && direction.y < 0.0 {
         let along = height / -direction.y;
         let at = frame.eye.xz + direction.xz * along;
-        left = ground_light(at) * beside_light(at);
+        left = mix(ground_light(at) * beside_light(at), 1.0, frame.inside);
         if frame.grid != 0u {
             let step_x = (dx.xz - direction.xz * dx.y / direction.y) * along;
             let step_y = (dy.xz - direction.xz * dy.y / direction.y) * along;
@@ -525,7 +527,7 @@ fn reaches(ray: u32, at: Start) -> f32 {
     return max(arrived, at.bent * arrives(ray, beside));
 }
 
-fn lit(s: Surface) -> vec3<f32> {
+fn studio_light(s: Surface) -> vec3<f32> {
     let at = start(s);
     let mirror = reflect(-s.to_eye, s.normal);
     // The rays are too far apart to follow the reflection of a mirror: they say how much of what is
@@ -611,6 +613,35 @@ fn lit(s: Surface) -> vec3<f32> {
     );
     reflection += textureSampleLevel(studio, smooth_sampler, to_main, level).g * main_seen;
     return diffuse + s.reflected * reflection;
+}
+
+// What a room gets under its roof, where the depth maps, which only know what light from outside meets
+// first, say that all is hidden. Nothing is looked for in them: it comes from every side, the most from
+// above, and a wall does not get as much as the next one, so that they are told apart. It is a little
+// weaker low down: the floor is then not as light as the table that hides a part of it.
+fn inside_light(s: Surface) -> vec3<f32> {
+    let n = s.normal;
+    let facing = 0.76 + dot(n, vec3(0.045, 0.22, 0.045)) + 0.07 * (n.x * n.x - n.z * n.z);
+    let height = 2.0 * max(lights.center.y - lights.ground, 1e-6);
+    let high = clamp((s.position.y - lights.ground) / height, 0.0, 1.0);
+    let light = facing * mix(0.75, 1.0, high) * s.occlusion;
+
+    // The studio without its main light. It does not turn with the direction that light had.
+    let level = sqrt(s.alpha) * f32(textureNumLevels(studio) - 1u);
+    let mirror = reflect(-s.to_eye, n);
+    let around = textureSampleLevel(studio, smooth_sampler, mirror, level).r;
+    return s.diffuse * light + s.reflected * around * mix(1.0, s.occlusion, 0.7);
+}
+
+fn lit(s: Surface) -> vec3<f32> {
+    if frame.inside >= 1.0 {
+        return inside_light(s);
+    }
+    let usual = studio_light(s);
+    if frame.inside <= 0.0 {
+        return usual;
+    }
+    return mix(usual, inside_light(s), frame.inside);
 }
 
 @fragment

@@ -18,6 +18,43 @@
     "shapes": 1028768,
     "textures": 7340016
   },
+  "same": {
+    "groups": [
+      [
+        {
+          "path": "chair/frame/armrest_left",
+          "mirrored": false
+        },
+        {
+          "path": "chair/frame/armrest_right",
+          "mirrored": true
+        }
+      ],
+      [
+        {
+          "path": "chair/frame/caster_1",
+          "mirrored": false
+        },
+        {
+          "path": "chair/frame/caster_2",
+          "mirrored": false
+        },
+        {
+          "path": "chair/frame/caster_3",
+          "mirrored": false
+        },
+        {
+          "path": "chair/frame/caster_4",
+          "mirrored": false
+        },
+        {
+          "path": "chair/frame/caster_5",
+          "mirrored": false
+        }
+      ]
+    ],
+    "complete": true
+  },
   "parts": [
     {
       "path": "chair",
@@ -26,7 +63,8 @@
       "triangles": 0,
       "same_corners": 0,
       "materials": [],
-      "source": null
+      "source": null,
+      "box": null
     },
     {
       "path": "chair/frame",
@@ -39,7 +77,8 @@
         "painted_metal",
         "brushed_metal"
       ],
-      "source": null
+      "source": null,
+      "box": {"min": [-0.308572, 0.068, -0.320761], "max": [0.308572, 0.770846, 0.323219]}
     },
     {
       "path": "chair/frame/armrest_left",
@@ -52,7 +91,8 @@
         "painted_metal",
         "rubber"
       ],
-      "source": null
+      "source": null,
+      "box": {"min": [-0.029045, -0.011409, -0.089972], "max": [0.241002, 0.282, 0.16597]}
     },
     {
       "path": "chair/frame/armrest_right",
@@ -65,7 +105,8 @@
         "painted_metal",
         "rubber"
       ],
-      "source": null
+      "source": null,
+      "box": {"min": [-0.241002, -0.011409, -0.089972], "max": [0.029045, 0.282, 0.16597]}
     },
     {
       "path": "chair/frame/back",
@@ -77,7 +118,8 @@
         "fabric",
         "plastic"
       ],
-      "source": null
+      "source": null,
+      "box": {"min": [-0.228067, -0.266839, -0.071954], "max": [0.228038, 0.271467, 0.123942]}
     },
     {
       "path": "chair/frame/caster_1",
@@ -90,7 +132,8 @@
         "brushed_metal",
         "rubber"
       ],
-      "source": null
+      "source": null,
+      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
       "path": "chair/frame/caster_2",
@@ -103,7 +146,8 @@
         "brushed_metal",
         "rubber"
       ],
-      "source": null
+      "source": null,
+      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
       "path": "chair/frame/caster_3",
@@ -116,7 +160,8 @@
         "brushed_metal",
         "rubber"
       ],
-      "source": null
+      "source": null,
+      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
       "path": "chair/frame/caster_4",
@@ -129,7 +174,8 @@
         "brushed_metal",
         "rubber"
       ],
-      "source": null
+      "source": null,
+      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
       "path": "chair/frame/caster_5",
@@ -142,7 +188,8 @@
         "brushed_metal",
         "rubber"
       ],
-      "source": null
+      "source": null,
+      "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
       "path": "chair/frame/gas_lift",
@@ -154,7 +201,8 @@
         "plastic",
         "brushed_metal"
       ],
-      "source": null
+      "source": null,
+      "box": {"min": [-0.0285, 0.0, -0.0285], "max": [0.0285, 0.292, 0.0285]}
     },
     {
       "path": "chair/frame/seat",
@@ -166,7 +214,8 @@
         "fabric",
         "plastic"
       ],
-      "source": null
+      "source": null,
+      "box": {"min": [-0.256765, -0.042357, -0.242586], "max": [0.256709, 0.065492, 0.242587]}
     }
   ],
   "sources": null,

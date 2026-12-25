@@ -101,7 +101,9 @@ to the root of the project. `1` says that the file is right, for a model of a fo
   it is said.
 - When the table is not understood, every model has the size its file says, and it is said.
 
-`ka size` [writes it](cli.md#size).
+`ka size` [writes it](cli.md#size), and so does a number that is
+[typed over the picture](window.md#correcting-the-size) of a model, or in the row of the window for
+[a folder or several models](window.md#several-at-once).
 
 ## `[limits]`
 

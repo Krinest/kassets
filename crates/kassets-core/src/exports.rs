@@ -149,6 +149,19 @@ impl Numbers {
     pub fn forget(&mut self, file: &Path) {
         self.0.remove(file);
     }
+
+    /// The one of a file, by its real path. It is read when it is not known as it is now.
+    pub(crate) fn of(&mut self, file: &Path) -> io::Result<String> {
+        // Before it is read: one that changes meanwhile has another.
+        let about = fs::metadata(file)?;
+        let stamp = (about.len(), about.modified().ok());
+        if let Some((_, number)) = self.0.get(file).filter(|(before, _)| *before == stamp) {
+            return Ok(number.clone());
+        }
+        let number = content::of_file(file)?;
+        self.0.insert(file.to_owned(), (stamp, number.clone()));
+        Ok(number)
+    }
 }
 
 /// What a model was made from.

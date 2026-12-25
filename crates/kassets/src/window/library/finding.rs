@@ -14,6 +14,7 @@ use gpui_kit::{
 };
 
 use super::column::Entry;
+use super::scaling::Of;
 use super::{Library, Page, text};
 use crate::output::shown;
 use crate::window::choice::How;
@@ -216,10 +217,26 @@ impl Library {
         if is_alone && pressed.key == "f" && self.turn_star(cx) {
             return cx.stop_propagation();
         }
+        let is_in_list = self.list.focus.is_focused(window);
+        let is_of_sizes = is_alone
+            && self.view.update(cx, |view, cx| {
+                view.sizes_key(pressed, is_in_list, window, cx)
+            });
+        if is_of_sizes {
+            return cx.stop_propagation();
+        }
+        if held == Modifiers::shift() && pressed.key == "s" && !is_typed && !keys_held(cx) {
+            cx.stop_propagation();
+            // From the column, it is for the category.
+            let of = match self.column_entry() {
+                Entry::Category(id) if self.column.focus.is_focused(window) => Of::Category(id),
+                _ => Of::Chosen,
+            };
+            return self.open_sizes(of, window, cx);
+        }
         if self.column_key(event, window, cx) {
             return cx.stop_propagation();
         }
-        let is_in_list = self.list.focus.is_focused(window);
         if is_alone && pressed.key == "enter" && is_in_list && self.rows.chosen_index().is_some() {
             cx.stop_propagation();
             return self.open_chosen(window, cx);
@@ -228,6 +245,14 @@ impl Library {
             return cx.stop_propagation();
         }
         let is_in_models = is_in_list && !self.is_checking();
+        let is_menu = pressed.key == "menu" && !held.modified();
+        if is_in_models && (is_menu || pressed.key == "f10" && held == Modifiers::shift()) {
+            cx.stop_propagation();
+            if let Some(row) = self.list.chosen_at {
+                self.open_model_menu(row.bottom_left(), window, cx);
+            }
+            return;
+        }
         if is_in_models && pressed.key == "a" && held == Modifiers::control() {
             cx.stop_propagation();
             if self.rows.choose_all() {

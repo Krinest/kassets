@@ -9,7 +9,7 @@ use std::rc::Rc;
 use kassets_core::changes::Tint;
 use kassets_core::folder::FolderError;
 use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
-use kassets_core::{Folder, Role, is_texture};
+use kassets_core::{Folder, Role, is_texture, unsaved};
 use mlua::{Lua, Result, Table, Value};
 
 use crate::api::{DETAILS, FUNCTIONS, Function, On, TEXTURES, VERSION};
@@ -651,6 +651,37 @@ pub fn choice(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let value = call.text("value").unwrap_or_default().to_owned();
     let kind = SettingKind::Choice(all);
     setting(lua, desk, &call, kind, Given::Word(value))
+}
+
+// The numbers.
+
+/// How it is found is in `docs/scripts.md`, and is a part of the version of the functions: another way
+/// would change the models that exist.
+pub fn random(_: &Lua, _: &Desk, call: Call) -> Answer {
+    let (min, max) = limits(&call);
+    if min > max {
+        let (min, max) = (plain(min), plain(max));
+        let what = format!("ka.random goes from {min} to {max}: \"min\" is the smallest");
+        return Err(Said::failed(what));
+    }
+    if min == max {
+        return Ok(Value::Number(min));
+    }
+    let seed = call.number("seed") as u64;
+    let name = call.text("name").unwrap_or_default();
+    let digits = unsaved::number_of(&format!("{seed}\n{name}"));
+    // Fourteen digits are 56 bits, and a number holds 53 of them.
+    let bits = u64::from_str_radix(&digits[..14], 16).map_err(|_| lost())? >> 3;
+    let share = bits as f64 / (1_u64 << 53) as f64;
+    let width = max - min;
+    let number = if width.is_finite() {
+        min + share * width
+    } else {
+        // The same, by halves: they are exact.
+        (min / 2.0 + share * (max / 2.0 - min / 2.0)) * 2.0
+    };
+    // It may be rounded up to `max`.
+    Ok(Value::Number(number.min(max.next_down())))
 }
 
 // The models.

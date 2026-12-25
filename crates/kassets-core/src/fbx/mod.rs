@@ -124,6 +124,7 @@ fn read_here(
             textures: textures.list,
             // Listed even though their curves are not loaded.
             animated: !scene.anim_stacks.is_empty(),
+            zones: None,
         },
         findings: reader.findings,
         lost: textures.lost,

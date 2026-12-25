@@ -1,5 +1,5 @@
-# What 0.5.0-beta.37 wrote, and what tools/old-project.sh put there. One text a line.
-version = "0.5.0-beta.37"
+# What 0.5.0 wrote, and what tools/old-project.sh put there. One text a line.
+version = "0.5.0"
 chair = "furniture/chair.fbx"
 stool = "furniture/stool.luau"
 texture = "kassets/textures/weave-fa3ca52d0feae3d6/weave.png"
@@ -32,7 +32,7 @@ window_width = "1100.5"
 list_width = "333.5"
 tab_yaw = "-93.5"
 tab_distance = "1.25"
-channel = "beta"
+channel = "stable"
 look_name = "Dark silk"
 look_tint = "#0a141e"
 look_roughness = "0.25"

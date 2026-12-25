@@ -52,6 +52,33 @@ pub struct Model {
     /// Whether the file holds an animation, which is not read. False when all its meshes are hidden:
     /// it is not a file that only moves.
     pub animated: bool,
+    /// The zones that were put on it: see [`zones::put`](crate::zones::put()). None when nobody looked
+    /// for them: one that is not there is then not one that finds nothing.
+    pub zones: Option<Vec<ZonePart>>,
+}
+
+/// A zone that was found on the shape of a part. It is a part of its own, after all those of the
+/// file, with their mesh after all the others. The part it is on keeps all its triangles.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ZonePart {
+    /// Its place among the parts. Its mesh holds the triangles that have something of the zone, each
+    /// with its own corners. It has none when the zone is hidden: what is under it is then as it was.
+    pub part: usize,
+    /// The part it is on.
+    pub on: usize,
+    /// One for each surface of its mesh.
+    pub covers: Vec<Cover>,
+}
+
+/// What a zone has of a surface.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cover {
+    /// Its place among those of the part the zone is on.
+    pub surface: usize,
+    /// The ranks of its triangles in that surface, in their order.
+    pub triangles: Vec<u32>,
+    /// How much of the zone there is at each of their corners, from 0 to 1.
+    pub weights: Vec<[f32; 3]>,
 }
 
 /// An object of the model. One without a mesh only holds others together, or is a point to put
@@ -357,11 +384,7 @@ impl Model {
     pub fn part_bounds(&self, part: usize) -> Option<Bounds> {
         let part = &self.parts[part];
         let mesh = &self.meshes[part.mesh?];
-        // By the triangles: a file may keep the vertices of several meshes in one list.
-        let points = mesh.surfaces.iter().flat_map(|surface| {
-            let corners = surface.triangles.iter().flatten();
-            corners.map(move |&index| surface.positions[index as usize])
-        });
+        let points = mesh.corners();
         Bounds::around(points.map(|p| part.world.transform_point3(p)))
     }
 
@@ -396,6 +419,19 @@ impl Model {
 impl Mesh {
     pub fn triangle_count(&self) -> usize {
         self.surfaces.iter().map(|s| s.triangles.len()).sum()
+    }
+
+    /// The box around what it shows, in its own space.
+    pub fn bounds(&self) -> Option<Bounds> {
+        Bounds::around(self.corners())
+    }
+
+    /// By the triangles: a file may keep the vertices of several meshes in one list.
+    fn corners(&self) -> impl Iterator<Item = Vec3> {
+        self.surfaces.iter().flat_map(|surface| {
+            let corners = surface.triangles.iter().flatten();
+            corners.map(move |&index| surface.positions[index as usize])
+        })
     }
 
     /// What tells it from any other mesh of its model, to the last bit: two that have the same number
@@ -469,6 +505,51 @@ impl Surface {
         self.tangents = Vec::new();
         for (first, triangle) in (0_u32..).step_by(3).zip(&mut self.triangles) {
             *triangle = [first, first + 1, first + 2];
+        }
+    }
+}
+
+impl Surface {
+    /// Some of its triangles, with the vertices they use and no other.
+    pub fn picked(&self, triangles: impl IntoIterator<Item = u32>) -> Self {
+        let mut known = HashMap::new();
+        let mut from: Vec<u32> = Vec::new();
+        let triangles = triangles.into_iter().map(|triangle| {
+            self.triangles[triangle as usize].map(|index| {
+                *known.entry(index).or_insert_with(|| {
+                    from.push(index);
+                    from.len() as u32 - 1
+                })
+            })
+        });
+        let triangles = triangles.collect();
+        self.of_vertices(&from, triangles)
+    }
+
+    /// Some of its triangles, each with corners of its own: their vertices are in the order of the
+    /// corners.
+    pub(crate) fn apart(&self, triangles: &[u32]) -> Self {
+        let corners = triangles.iter().flat_map(|at| self.triangles[*at as usize]);
+        let corners: Vec<u32> = corners.collect();
+        let count = corners.len() as u32;
+        let own = (0..count).step_by(3).map(|at| [at, at + 1, at + 2]);
+        self.of_vertices(&corners, own.collect())
+    }
+
+    fn of_vertices(&self, from: &[u32], triangles: Vec<[u32; 3]>) -> Self {
+        fn some<T: Copy>(values: &[T], from: &[u32]) -> Vec<T> {
+            // The tangents may not be there.
+            let there = from.iter().filter_map(|&at| values.get(at as usize));
+            there.copied().collect()
+        }
+        Self {
+            material: self.material,
+            positions: some(&self.positions, from),
+            normals: some(&self.normals, from),
+            tangents: some(&self.tangents, from),
+            colours: some(&self.colours, from),
+            uv_sets: self.uv_sets.iter().map(|set| some(set, from)).collect(),
+            triangles,
         }
     }
 }
