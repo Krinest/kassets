@@ -140,7 +140,8 @@ width = 0.62
 | `pictures` | Those of an FBX, which are beside it, by their path from its folder: `chair_textures/fabric-0f3a….png`. A GLB holds its own, and has no such key |
 
 What Kassets does not know in a record stays when it is written again, and so do the comments. One of a
-later `version` is not read, and not touched.
+later `version`, the one of [the changes](changes.md#how-it-is-written), is not read, and not touched: the file it
+says is not exported again until Kassets is updated.
 
 - **It is out of date when `made` is no longer the same.** Only what is saved and kept counts: a text that
   is being written changes no export. Dates are not looked at, as Git does not keep them.
@@ -379,6 +380,8 @@ projects = [
 ]
 ```
 
+`version` is raised for any change that an older Kassets would read as more than what was allowed.
+
 **What is trusted is a path**, as in other tools: the one of [the root of the project](variants.md#the-root-of-the-project),
 once every link is followed, to the letter.
 
@@ -591,11 +594,13 @@ It is kept in `kassets/texts/`, in the state folder of the user (XDG), a file fo
 is TOML: the real path of the script, the model it was typed beside, the whole text, and the SHA-256 of the file it
 was typed over, which tells whether that file changed meanwhile.
 
+- Its `version` is `1`. It is raised when one of these changes its meaning, and only then.
 - It is written a moment after the last key, whole or not at all, and removed once the text is saved or given up.
 - **None is ever removed for its age**, for a text is work. There are 200 at most: one more is not kept, which is
   said once, and stays in the window. A text has 1 MiB at most, as a script.
 - The file is read as one that anybody could have written: a damaged one is renamed beside and said, one of a
-  later version is left. It gives a text to show, and no right: a text of a project that is not trusted is shown,
+  later version is left, and no other text of that script is kept until Kassets is updated: it is said, and what is
+  typed stays in the window. It gives a text to show, and no right: a text of a project that is not trusted is shown,
   and not run.
 - **One whose script is gone is not lost**: it is [said when the folder is opened](window.md#a-text-without-its-script),
   and `Save` makes the file again, over nothing.

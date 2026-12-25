@@ -64,12 +64,7 @@ impl fmt::Display for KeptError {
             Self::NotAName => write!(f, "a name is 1 to {LONGEST_NAME} characters on one line"),
             Self::NotUtf8 => f.write_str("a path is not UTF-8"),
             Self::Text(TextError::TooLarge) => f.write_str("it is too large"),
-            Self::Text(TextError::Newer(version)) => {
-                write!(
-                    f,
-                    "it is of version {version}, later than this Kassets knows"
-                )
-            }
+            Self::Text(error @ TextError::Newer(_)) => error.fmt(f),
             Self::Text(TextError::NotUnderstood(what)) => write!(f, "not understood: {what}"),
             Self::Text(TextError::NoThread) => f.write_str("the system gives no thread to read it"),
             Self::NotThere => f.write_str("it is not there any more"),

@@ -296,8 +296,9 @@ two parts that are gone may be the same one, it is said too.
   changed is one line of a Git diff. What is wrong there is said, and stays.
 - A value that is wrong in a change is said and left out, alone. So is what a second change says again of the same
   place.
-- `version` is raised when something known changes its meaning, and only then. A text of a later
-  version is not read, so that it is not written over. Without a version, it is the first one.
+- `version` is raised when something known changes its meaning, [and only then](design.md#older-and-later-versions).
+  A text of a later version is not read, so that it is not written over: it is said, with its file and
+  `ka update`. Without a version, it is the first one.
 - More than 8 MiB is refused, when it is read and when it is written.
 
 ## Where a trial is kept

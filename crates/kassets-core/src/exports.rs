@@ -241,6 +241,8 @@ pub enum ExportError {
     Case(String),
     /// Several records say the same file.
     Twice(String),
+    /// This record says the file, or may say it, and is of a later version.
+    Later(String, i64),
     /// There are too many records to know which file is the export of what.
     TooMany,
     /// What went in cannot be read.
@@ -295,6 +297,9 @@ impl fmt::Display for ExportError {
             ),
             Self::Twice(_) => {
                 write!(f, "several records of {EXPORTS} say this file: keep one")
+            }
+            Self::Later(record, version) => {
+                write!(f, "{record}, its record, is {}", text::later(*version))
             }
             Self::TooMany => write!(f, "there are too many records in {EXPORTS}"),
             Self::Source(path, error) => write!(f, "{path}, which it is made from: {error}"),
@@ -1004,12 +1009,21 @@ fn is_no_link(folder: &Path) -> Result<(), ExportError> {
     }
 }
 
-/// The export whose record says this file.
+/// The export whose record says this file. One of a later version is not passed over: the file would
+/// get a second record, and a later Kassets could then write it for neither.
 fn claimed(listed: Listed, file: &str) -> Result<Option<Export>, ExportError> {
     if listed.cut {
         return Err(ExportError::TooMany);
     }
     let one = one_case(file);
+    for (path, why) in &listed.unread {
+        if let KeptError::Text(TextError::Newer(version)) = why
+            && file_said_in(path).is_none_or(|said| one_case(&said) == one)
+        {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            return Err(ExportError::Later(format!("{EXPORTS}/{name}"), *version));
+        }
+    }
     let all = listed.exports.into_iter();
     let mut of_it = all.filter(|it| one_case(&it.file) == one);
     match (of_it.next(), of_it.next()) {
@@ -1018,6 +1032,13 @@ fn claimed(listed: Listed, file: &str) -> Result<Option<Export>, ExportError> {
         (Some(export), None) => Err(ExportError::Case(export.file)),
         (Some(_), Some(_)) => Err(ExportError::Twice(file.to_owned())),
     }
+}
+
+/// The file that a record says, when nothing else of it is understood.
+fn file_said_in(record: &Path) -> Option<String> {
+    let bytes = trials::bytes_of(record).ok()??;
+    let document = text::parsed(utf8(&bytes).ok()?).ok()?;
+    kept::inside(document.get(FILE)?.as_str()?)
 }
 
 /// A name as the disks take it that mind neither the case nor how an accent is stored.

@@ -137,6 +137,24 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 
 Opening a folder writes nothing in it. The first file appears when something is kept.
 
+### Older and later versions
+
+**What a version wrote is read by all that follow.** `crates/kassets-core/tests/projects/` holds a small project
+and the state of a user for each version that was published and counts, made by `tools/old-project.sh <version>`.
+The tests read them all.
+
+A variant, a look, a view, a reference, the record of an export, a trial, a text that is not saved and the list
+of the trusted projects have a `version`, all of them `1` until now.
+
+- **It is raised when something known changes its meaning, and only then.** What is added has a name of its own: a
+  Kassets that does not know it keeps it, so that going back a version loses nothing.
+- **A file of a later version is said, with its name and `ka update`, and is left**: nothing of it is used, as what
+  it says may mean something else, and neither a command nor the window writes over it, moves it or removes it. The
+  other files are read.
+
+`kassets.toml`, `settings.toml`, `state.toml` and the files of `folders/` have no version: what comes there is always
+a new name. In these three last ones, a value that is not understood is as if it was not there.
+
 ## The description of a model
 
 Every reader fills the same one, in `kassets-core`; the renderer, the command line and the window
