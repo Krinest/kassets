@@ -27,6 +27,7 @@ mod looks;
 mod panel;
 mod pixels;
 mod references;
+mod scaling;
 mod script_side;
 mod scripts;
 mod settings;
