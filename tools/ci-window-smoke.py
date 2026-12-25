@@ -14,7 +14,8 @@ as it was opened. Points at a texture of the folder, leaves it, then chooses it 
 pattern, in both themes. Puts layers over a part, names them, says where they are, carries one under
 the other and hides it, in both themes. Kills the window while something is tried on a model, finds
 it again, and closes its tab, in both themes. Keeps what is tried under a name, over it and as a new
-one, points at a variant in the list, and takes one back, in both themes. Clicks on what shows a
+one, points at a variant in the list, and takes one back, in both themes. Looks at the variants of a
+folder, wears them, renames, copies and deletes one, and finds them, in both themes. Clicks on what shows a
 hidden part while the picture without it is drawn. Lets the scripts of a folder run, looks at the
 model of one, saves it wrong then right, stops one that has no end, and reads why another gives no
 model, in both themes. Reads a script that may not run, then looks at it beside its model, at one
@@ -432,6 +433,11 @@ def variants_dark(binary, folder, home, environment, mouse):
 
 
 @scene
+def library_of_variants_dark(binary, folder, home, environment, mouse):
+    library_of_variants(binary, folder, home, environment, mouse)
+
+
+@scene
 def a_click_during_a_new_picture_is_not_lost(binary, folder, home, environment, mouse):
     """Hides a part, then clicks to show it while the picture without it is still drawn."""
     eye = WIDTH - 24, 435
@@ -705,6 +711,12 @@ def kept_light(binary, folder, home, environment, mouse):
 def variants_light(binary, folder, home, environment, mouse):
     with light(home):
         variants(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def library_of_variants_light(binary, folder, home, environment, mouse):
+    with light(home):
+        library_of_variants(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -1218,6 +1230,74 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         keyboard.wait()
         screen(environment, WIDTH, HEIGHT, 1)
         window.shot(f"variant-wide{theme}")
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def library_of_variants(binary, folder, home, environment, mouse, theme=""):
+    """The variants of a folder in the library: their pictures, what is done to them, and the search."""
+    opened = models_with_parts(home)
+    files = opened / "kassets/variants"
+    files.mkdir(parents=True)
+    of = {
+        "Blue seat": ("chair.glb", "chair/frame/seat", 'tint = "#3f6a8c"'),
+        "Metal back": ("chair.glb", "chair/frame/back", "metallic = 1.0\nroughness = 0.2"),
+        "Without a seat": ("chair.glb", "chair/frame/seat", "hidden = true"),
+    }
+    for name, (model, part, is_now) in of.items():
+        text = f'version = 1\nname = "{name}"\nmodel = "{model}"\n\n'
+        text += f'[[change]]\non = {{ object = "{part}" }}\n{is_now}\n'
+        (files / f"{name.lower().replace(' ', '-')}.toml").write_text(text)
+    names = lambda: sorted(
+        re.search('^name = "(.*)"$', path.read_text(), re.M)[1] for path in files.glob("*.toml")
+    )
+    # The rows under the name of their model, and the entry over the categories.
+    rows = [TABS + 46 + 32 + 23 + 46 * row for row in range(3)]
+    entry = TABS + 46 + 28 + 14
+
+    with Kassets(binary, folder, environment, opened) as window:
+        window.model(f"library-counts{theme}")
+        click(mouse, 80, entry)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        # Their pictures are made one after the other.
+        time.sleep(15)
+        window.shot(f"library-variants{theme}")
+        click(mouse, CATEGORIES + 100, rows[0])
+        time.sleep(5)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        blue = window.shot(f"library-variant-worn{theme}")
+        window.key("Down")
+        metal = window.shot(f"library-variant-next{theme}")
+        if difference(blue, metal, COLUMN + 1) == 0:
+            fail("another variant is chosen and nothing changes in the picture")
+
+        window.key("Menu")
+        window.glance(f"library-variant-menu{theme}")
+        window.key("Escape")
+        window.type("F2", "Dark back", "Return")
+        until("the new name", 20, lambda: names() == ["Blue seat", "Dark back", "Without a seat"])
+        window.shot(f"library-variant-renamed{theme}")
+        window.key("d", "ctrl")
+        until("the copy", 20, lambda: "Dark back 2" in names())
+        window.glance(f"library-variant-copied{theme}")
+        window.key("Delete")
+        until("the end of the copy", 20, lambda: "Dark back 2" not in names())
+        time.sleep(1)
+        window.glance(f"library-variant-deleted{theme}")
+        window.key("z", "ctrl")
+        until("the copy again", 20, lambda: "Dark back 2" in names())
+        time.sleep(8)
+        window.is_idle()
+
+        window.key("g")
+        time.sleep(8)
+        window.shot(f"library-variants-grid{theme}")
+        click(mouse, 80, entry - 28)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"library-counts-grid{theme}")
+        window.key("g")
+        window.find("back")
+        time.sleep(5)
+        window.glance(f"library-variants-found{theme}")
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
@@ -2578,6 +2658,7 @@ GROUPS = {
         gone,
         kept_dark,
         variants_dark,
+        library_of_variants_dark,
         textures_dark,
         textures_light,
         layers_dark,
@@ -2616,6 +2697,7 @@ GROUPS = {
         shapes_light,
         kept_light,
         variants_light,
+        library_of_variants_light,
         exports_light,
         long_folders_light,
         script_side_light,

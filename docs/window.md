@@ -83,6 +83,27 @@ what the other did, but each only sees it once it opens the folder again. A favo
 not in the folder, or is now the export of a script, is neither shown nor counted, and is one again when
 the model is back.
 
+## The variants in the library
+
+| | Mouse | Keys |
+|---|---|---|
+| All the variants | `Variants`, over the categories | In the column: ↑ ↓ |
+| Wear one | Click on it | ↑ ↓ |
+| Open its model in a tab, with it | Two clicks | Enter |
+| Those of a model | The count on it, which opens the list over the picture | |
+| Rename, duplicate or delete one | Right click | F2, Ctrl D, Delete; the Menu key |
+
+`Variants` is only there when there is one. They are together by model, in a list or in a grid, each
+with its picture: the one of its model with what the variant keeps, and with its own settings when a
+script makes it. What is tried on it is not in that picture, and gives it the dot. The one that is
+chosen is worn by its model, in the picture beside; when another one is worn from the list over the
+picture, that one is chosen.
+
+Among the models they are not unfolded. A model that has some says how many. The star and the category
+of a variant are those of its model.
+
+What is done to them is told in [Renaming, duplicating and deleting](#renaming-duplicating-and-deleting).
+
 ## The list and the grid
 
 Each model has a small picture, in a row while the list is narrow, in a tile once it is 400 px wide.
@@ -123,6 +144,9 @@ Only what is in sight is built, and 64 pictures more at most stay on the card.
 The list follows what is typed, as `ka search` does and in the same order: the best first, and the
 letters found stand out in the names. The search goes on while the folder is read, and only another
 folder empties it.
+
+A variant is found by its name, after the models: one word at least is in its own, the others may be in
+the one of its model, which is then said under it.
 
 What is typed chooses nothing: the picture stays, even of a model that is no longer in the list. When
 nothing is found, each word is offered alone, with how many models it finds.
@@ -769,6 +793,32 @@ is, it is said, and the name is not to be typed again.
 **What another writes** among the variants is in the list at once. The one that is worn is seen as
 they wrote it, unless something is tried on it: the trial then stays, and `Keep` refuses to write over
 theirs; `As new` keeps it beside.
+
+## Renaming, duplicating and deleting
+
+| | Mouse | Keys |
+|---|---|---|
+| Rename | Right click, `Rename` | F2 |
+| Duplicate | Right click, `Duplicate` | Ctrl D |
+| Delete | Right click, `Delete` | Delete |
+| Undo any of them | `Undo`, in the message | Ctrl Z, as long as the folder is open |
+
+They are for a variant [of the library](#the-variants-in-the-library), and for a line of the list over the
+picture: the one that is pointed at, or else the one that is worn. Nothing is asked: all can be undone.
+
+**Its name is typed in its place**, in the row of the library or over the picture. Enter and a click
+elsewhere keep it, Escape gives up. A name that another variant of the model has is refused under the field,
+whatever its case and its accents. The file keeps its own name.
+
+**A copy** is of what is kept, under the next name that is free: `Blue 2` for `Blue`. It is worn, and what was
+tried stays on the first one. Once something is tried on the copy, taking the copy back is refused.
+
+**A variant that is deleted** leaves its model as it was opened. Undone, its file is there again to the byte,
+and it is worn with what was tried on it. The pictures that were copied for it stay in the project.
+
+What something else has changed since is neither renamed nor deleted, and it is said. So it is with undoing,
+and a deletion can then be undone later. The last thing that was done is undone first: a step of a trial made
+since comes before.
 
 ## What is tried is not lost
 
