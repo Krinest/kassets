@@ -12,6 +12,7 @@ use gpui_kit::{App, AppContext, AsyncApp, Context, RenderImage, SharedString, Ta
 use kassets_core::changes::{Changes, Looks, Target, lost_but};
 use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
+use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits};
 use kassets_render::{Portrait, Scripts, Unread, With};
 use kassets_script::Sleeping;
@@ -35,7 +36,7 @@ pub struct Making {
     refused: Option<Unread>,
     /// The small pictures wait for the hand.
     is_held: bool,
-    /// Goes up when a script is saved: what was made before is of another text.
+    /// Goes up when a script is saved, or typed in: what was made before is of another text.
     texts: u64,
     sleeping: HashMap<SharedString, Sleeping>,
     /// The parts that are being looked for, one model at a time.
@@ -83,7 +84,7 @@ impl Making {
         self.is_due
     }
 
-    /// A script was saved, maybe one that others use.
+    /// A script was saved, or typed in, maybe one that others use.
     pub fn saved(&mut self) {
         self.texts += 1;
         self.sleeping.clear();
@@ -127,6 +128,7 @@ impl Library {
                 .map(|changes| changes.choices().clone())
                 .unwrap_or_default(),
             detail: Detail::Fine,
+            typed: view.typed(),
         }
     }
 
@@ -170,7 +172,11 @@ impl Library {
         if *before == with {
             return;
         }
-        self.loader.follow(folder, &path, &with);
+        match before.typed == with.typed {
+            true => self.loader.follow(folder, &path, &with),
+            // What was typed before may never end, and nobody waits for it: it is stopped.
+            false => self.loader.ask(folder, &path, &with),
+        }
         self.making.ask(&path, &with);
         if let Some(pictures) = &mut self.pictures {
             pictures.wait();
@@ -214,7 +220,11 @@ impl Library {
             return false;
         };
         let path = row.place.path.clone();
-        self.loader.ask(folder, &path, &With::default());
+        let with = With {
+            typed: self.view.read(cx).typed(),
+            ..With::default()
+        };
+        self.loader.ask(folder, &path, &with);
         self.making.refused = Some(error.clone());
         self.again.asked = Some(Asked::Chosen);
         self.tell_run(&path, cx);
@@ -250,7 +260,7 @@ impl Library {
         let trials = &view.trials;
         let mut all: Vec<Changes> = trials.seen().cloned().into_iter().collect();
         all.extend(trials.every(&looked.file).cloned());
-        let scripts = self.loader.scripts().clone();
+        let (scripts, typed) = (self.loader.scripts().clone(), view.typed());
         let sleeping = self.making.sleeping.remove(&looked.file);
         let mut sleeping = sleeping.unwrap_or_default();
         self.making.looked = Some(looked.clone());
@@ -268,9 +278,10 @@ impl Library {
                     break;
                 }
                 let (scripts, folder, model) = (scripts.clone(), folder.clone(), model.clone());
-                let (places, all) = (places.clone(), all.clone());
+                let (places, all, typed) = (places.clone(), all.clone(), typed.clone());
                 let look = cx.background_spawn(async move {
-                    let known = scripts.known_for(&folder, &model, &mut sleeping, &places, &all);
+                    let script = (&*model, &typed);
+                    let known = scripts.known_for(&folder, script, &mut sleeping, &places, &all);
                     let lost = known.map(|known| {
                         let seen: Vec<&Changes> = all.iter().take(1).collect();
                         let lost = lost_but(&places, &known, &seen);
@@ -310,6 +321,8 @@ pub struct Artist {
     pub queue: wgpu::Queue,
     pub folder: Folder,
     pub scripts: Scripts,
+    /// The texts that are not saved: a picture is of the model that is seen.
+    pub typed: Typed,
 }
 
 impl Artist {
@@ -341,7 +354,8 @@ impl Artist {
         for _ in 0..TRIES {
             let (artist, model, changes) = (self.clone(), model.to_owned(), changes.clone());
             let drawn = cx.background_spawn(async move {
-                let drawn = artist.portrait().read(&model, &changes, &artist.scripts)?;
+                let script = (&*model, &artist.typed);
+                let drawn = artist.portrait().read(script, &changes, &artist.scripts)?;
                 let small = |picture| pictures::reduced(&picture, smaller).map(Arc::new);
                 Some(drawn.map(small))
             });

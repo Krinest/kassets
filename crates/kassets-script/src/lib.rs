@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 use kassets_core::changes::Choices;
 use kassets_core::solids::{Budget, Detail};
 use kassets_core::trust::Runnable;
+use kassets_core::typed::Typed;
 use kassets_core::{Folder, Reading};
 use mlua::InterruptHandle;
 
@@ -291,6 +292,7 @@ impl Drop for End {
 /// What the thread of a script does.
 struct Work {
     folder: Folder,
+    typed: Typed,
     path: PathBuf,
     memory: usize,
     shapes: Budget,
@@ -312,6 +314,7 @@ impl Work {
     fn new(script: &Runnable, limits: &Limits, detail: Detail, used: Used) -> Self {
         Self {
             folder: script.folder().clone(),
+            typed: script.typed().clone(),
             path: script.path().to_owned(),
             memory: limits.memory,
             shapes: limits.shapes.clone(),
@@ -339,7 +342,7 @@ impl Work {
         let bench = Rc::new(bench);
         let scripts = Scripts::new(
             &lua,
-            self.folder.clone(),
+            (self.folder.clone(), self.typed),
             given,
             Rc::clone(&bench),
             self.used,

@@ -234,6 +234,9 @@ The panel at the right has two sides: `Parts | Script`. Only a model that comes 
 | Read a script that may not run | `Read it`, beside the question | Ctrl E |
 | Another script | Its tab | |
 | Leave the text | Click beside | Escape, which closes nothing |
+| Undo and redo in the text | The two arrows at its foot | Ctrl Z; Ctrl Shift Z |
+| Back to the text of the file | `As saved`, the round arrow | |
+| Save it | `Save` | Ctrl S |
 | Open it elsewhere | `Open in your editor` | |
 
 - **It is the same model, looked at in the same way.** The camera, the part that is chosen and what is tried do
@@ -244,12 +247,43 @@ The panel at the right has two sides: `Parts | Script`. Only a model that comes 
 - **One tab for each script it uses**: itself first, then those its last good run read. When it does not run,
   those that it names by `require("./…")` too, which is known from the text. Those of the same name have the
   shortest folder that tells them apart.
-- **The text is only read**, and follows the disk: the lines that another tool changed are lit a moment, and the
-  scroll stays. The line that stops the script is red, and is gone to when it is in the script that is shown.
+- **The text follows the disk** as long as nothing is typed in it: the lines that another tool changed are lit a
+  moment, and the scroll stays. The line that stops the script is red, and is gone to when it is in the script
+  that is shown, but not under the hand of who types.
+- **It is only read when the scripts of the project may not run**: a key that would change it says so over it.
 - A script that is not shown says why in the place of its text: it is not a text, it has more than 1 MiB. One
   that is outside of the project is never read.
 - `Open in your editor` asks the desktop (`xdg-open`). What goes wrong is said in a message.
-- While the keyboard is in the text, no key is for the view.
+- While the keyboard is in the text, no key is for the view. `Tab` writes a tab there.
+
+#### Writing it
+
+**What is typed is seen, and is not written.** A quarter of a second after the last key the script runs with the
+text of the window, and so does every script that uses it. The camera, the settings and what is tried do not
+change. A text that is wrong leaves the last good model, and one that never ends is stopped by the next. Only the
+model that is looked at, its parts and the pictures of its variants are of that text: exports, the list and the
+command line read the disk.
+
+**What is not saved has a dot**: on the tab of the script, on `Script`, on the tab of the model, in the list and
+in the grid. A text that is typed back as it was has none.
+
+**Only `Save` writes**, and only the script that is shown. `Ctrl S` does what the foot of the panel says: `Save`
+beside the script, `Keep` beside the parts. The file holds the text and nothing else changes in it: the ends of
+the lines that were not touched stay, and so do its rights. It is written whole or not at all, and `Undo`, in the
+message, puts back the bytes of before, with the text still there to be saved. It does nothing when something else
+wrote the file since. A file that cannot be written is said, and the text stays.
+
+**When another tool wrote the file meanwhile**, nothing is chosen for you: `chair.luau changed on the disk`, with
+`Take it`, which one undo of the text takes back, and `Keep mine`, which is then still to be saved. The file is
+read again just before each save, so this is asked too when nobody told the window.
+
+**Closing the tab of the model asks**, with the lines that would be lost: `Save`, `Do not save` or `Cancel`. When
+something is tried on the model too, there is no second question: the trial stays with it. A script that cannot be
+saved keeps the tab open. A text belongs to the model it was typed beside.
+
+**Closing the window asks nothing.** A text is written [in the state folder of the
+user](scripts.md#a-text-that-is-not-saved) a moment after the last key, and is there again at the next start, after
+a crash too.
 
 ## Exporting a script
 
@@ -273,8 +307,11 @@ closes.
 - **What the file will not hold** of what is seen is said beside the button, before.
 
 The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
-when something tried is not kept. It is then kept as `Keep` does, with its name asked when it has none, and
-exported after. Escape in place of the name keeps nothing and exports nothing.
+when something tried is not kept, `Save and export` when a [text of the script](#writing-it), or of one it uses, is
+not saved. A text is then written as `Save` does, and nothing is exported when it cannot be. When both wait the word is
+`Save and export`, and a line over it says that what is tried is kept too.
+What is tried is then kept as `Keep` does, with its name asked when it has none, and exported after. Escape in place
+of the name keeps nothing and exports nothing; the text is saved by then.
 
 Nothing moves in the picture meanwhile: the script is run apart, and gives way to a model that is looked at.
 
@@ -373,7 +410,8 @@ A category that is not there any more is `All`.
 The window has the size it had. Its place on the screen is for the desktop to say.
 
 What was tried on its models comes back too: see
-[what is tried is not lost](#what-is-tried-is-not-lost).
+[what is tried is not lost](#what-is-tried-is-not-lost). So does [what is typed in its
+scripts](#writing-it).
 
 Nothing moves at the start, and nothing is asked. The list is there first, and of the models only the
 one that is shown is read. A tab whose file is gone stays, and says it. The list goes back to its
@@ -692,7 +730,8 @@ same dot is on the model in the list and in the grid.
 
 **Closing that tab asks**, whichever way it is closed, with a picture of the model as it is now, in the
 shape that its settings give. It counts what is not kept as the foot of the panel does: `1 part, 2
-settings`. The parts of a model that is not the one shown are not counted: it is then `some parts`.
+settings`. The parts of a model that is not the one shown are not counted: it is then `some parts`. When a
+script is not saved either, the question is [about its text](#writing-it).
 
 | | What it does |
 |---|---|

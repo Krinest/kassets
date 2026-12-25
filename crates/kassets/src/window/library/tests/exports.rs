@@ -18,7 +18,7 @@ pub(super) fn all_of(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 /// What the records of a project say, and what there is to say of them.
-fn records(folder: &Path) -> Vec<(Export, Checked)> {
+pub(super) fn records(folder: &Path) -> Vec<(Export, Checked)> {
     let exports = Exports::of(&Folder::open(folder).unwrap()).unwrap();
     let listed = exports.list().unwrap();
     assert!(listed.unread.is_empty(), "{:?}", listed.unread);
@@ -27,7 +27,7 @@ fn records(folder: &Path) -> Vec<(Export, Checked)> {
 }
 
 /// How wide the model of a file is.
-fn width_of(file: &Path) -> f32 {
+pub(super) fn width_of(file: &Path) -> f32 {
     let folder = Folder::open(file.parent().unwrap()).unwrap();
     let model = kassets_core::read_model(&folder, file, &Limits::default()).unwrap();
     model.model.bounds().unwrap().size().x

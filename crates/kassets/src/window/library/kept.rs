@@ -19,6 +19,7 @@ use kassets_core::changes::text::{At, Wrong};
 use kassets_core::trials::{Listed, TrialError};
 
 use super::setting::Artist;
+use super::unsaved::{self, Lost};
 use super::variants::Came;
 use super::written::{self, Heard, Place, Read, Written};
 use super::{Library, text};
@@ -37,8 +38,9 @@ const GATHERED: Duration = Duration::from_millis(200);
 /// on it when it comes.
 pub const PATIENCE: Duration = Duration::from_secs(2);
 
-/// What the tab of a model says when something is tried on it.
-pub const NOT_KEPT: &str = "Changes not kept";
+/// What the tab of a model says when something is tried on it, and when a script is typed in it.
+const NOT_KEPT: &str = "Changes not kept";
+const NOT_SAVED: &str = "Script not saved";
 
 /// The toast of a trial that is not written.
 const NOT_WRITTEN: &str = "trial-not-written";
@@ -62,6 +64,12 @@ pub struct Kept {
     is_due: bool,
     /// It was said that the disk refuses: once is enough.
     is_refused: bool,
+    /// The models beside which a script is typed and not saved.
+    pub unsaved: HashSet<PathBuf>,
+    /// Scripts are being saved, or a save is taken back: one at a time.
+    pub is_saving: bool,
+    /// It was said that a text cannot be kept.
+    pub is_text_refused: bool,
     /// The tab to close, still drawn while the question goes away.
     leaving: Option<Leaving>,
     is_asked: bool,
@@ -93,6 +101,10 @@ struct Leaving {
     counted: Option<String>,
     /// The place of the picture until it is there. None when there will not be one.
     picture: Option<Arc<RenderImage>>,
+    /// The texts that are not saved. When there are some, the question is about them.
+    lost: Vec<Lost>,
+    /// Something is tried on the model.
+    is_tried: bool,
 }
 
 impl Kept {
@@ -103,15 +115,41 @@ impl Kept {
             is_writing: self.is_writing,
             is_due: self.is_due,
             is_refused: self.is_refused,
+            is_text_refused: self.is_text_refused,
             #[cfg(test)]
             stuck: self.stuck.take(),
             ..Self::default()
         };
     }
 
+    /// Another question takes the place of the last one: its number, and the picture that nobody
+    /// shows any more.
+    fn leave_the_last(&mut self) -> (u64, Option<Arc<RenderImage>>) {
+        let before = self.leaving.take();
+        let number = before.as_ref().map_or(0, |before| before.number + 1);
+        (number, before.and_then(|before| before.picture))
+    }
+
     /// Whether something is not kept on a model, or on one of its variants.
     pub fn is_tried(&self, model: &Path) -> bool {
         self.tried.contains_key(model)
+    }
+
+    /// What waits on a model, for its dot.
+    pub fn unkept(&self, model: &Path) -> Option<&'static str> {
+        match self.unsaved.contains(model) {
+            true => Some(NOT_SAVED),
+            false => self.is_tried(model).then_some(NOT_KEPT),
+        }
+    }
+
+    pub fn round(&self) -> u64 {
+        self.round
+    }
+
+    /// A model that was looked at.
+    pub fn row(&self, file: &str) -> Option<Row> {
+        self.known.get(file).map(|known| known.row.clone())
     }
 
     fn is_tried_on(&self, model: &Path, variant: Option<&str>) -> bool {
@@ -138,6 +176,12 @@ impl Kept {
             Some(counted) => format!("{}: {counted}. {after}", variants::NOT_KEPT),
             None => after.to_owned(),
         }
+    }
+
+    #[cfg(test)]
+    pub fn lost_lines(&self) -> Vec<String> {
+        let lost = self.leaving.iter().flat_map(|leaving| &leaving.lost);
+        lost.flat_map(Lost::said).collect()
     }
 
     #[cfg(test)]
@@ -591,9 +635,13 @@ impl Library {
     /// Closes a tab, whatever asks for it. When what its model wears is not kept, it is asked first
     /// what becomes of that. What waits on its other variants stays there.
     pub(super) fn close(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
-        // A hand that is still on a control has done what it did.
-        self.view.update(cx, |view, _| view.trials.finish());
+        // A hand that is still on a control, or on the keys, has done what it did.
+        self.view.update(cx, |view, cx| {
+            view.trials.finish();
+            view.take_all_typed(cx);
+        });
         self.keep_trials(cx);
+        self.keep_texts(cx);
         let row = self.tabs.row(id).cloned();
         let tried = row.filter(|row| {
             let model = &row.place.path;
@@ -602,6 +650,10 @@ impl Library {
                 self.kept.is_tried_on(model, worn.variant.as_deref())
             })
         });
+        let row = self.tabs.row(id);
+        if row.is_some_and(|row| self.kept.unsaved.contains(&row.place.path)) {
+            return self.ask_of_texts(id, tried.is_some(), cx);
+        }
         match tried {
             Some(row) => self.ask_to_leave(id, row, window, cx),
             None => self.close_tab(id, window, cx),
@@ -613,9 +665,8 @@ impl Library {
         else {
             return;
         };
-        let before = self.kept.leaving.take();
-        let number = before.as_ref().map_or(0, |before| before.number + 1);
-        if let Some(picture) = before.and_then(|before| before.picture) {
+        let (number, picture) = self.kept.leave_the_last();
+        if let Some(picture) = picture {
             // It is a texture of the window, which nobody shows any more.
             let _ = window.drop_image(picture);
         }
@@ -635,6 +686,8 @@ impl Library {
             file,
             counted,
             picture: sitter.is_some().then(pictures::nothing),
+            lost: Vec::new(),
+            is_tried: true,
         });
         cx.notify();
         let Some(sitter) = sitter else { return };
@@ -646,6 +699,7 @@ impl Library {
             queue: sitter.queue,
             folder,
             scripts: self.loader.scripts().clone(),
+            typed: self.view.read(cx).typed(),
         };
         cx.spawn(async move |library, cx| {
             let changes = cx.background_spawn(async move {
@@ -694,6 +748,35 @@ impl Library {
         .detach();
     }
 
+    /// The same, about the texts that are not saved. The trial stays with the model: one question is
+    /// enough.
+    pub(super) fn ask_with(
+        &mut self,
+        tab: Id,
+        row: Row,
+        lost: Vec<Lost>,
+        is_tried: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(file) = self.file_of(&row.place.path) else {
+            return;
+        };
+        let (number, picture) = self.kept.leave_the_last();
+        self.varying.gone(picture);
+        self.kept.is_asked = true;
+        self.kept.leaving = Some(Leaving {
+            number,
+            tab,
+            row,
+            file,
+            counted: None,
+            picture: None,
+            lost,
+            is_tried,
+        });
+        cx.notify();
+    }
+
     /// The question of a tab that is closed. It is drawn all the time, to come and go.
     pub(super) fn leaving(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let leaving = self.kept.leaving.as_ref();
@@ -708,16 +791,24 @@ impl Library {
             }
         };
         let name = name.unwrap_or_default();
-        Question::new("leave", format!("Close {name}?"))
-            .sentence(self.kept.sentence())
-            .open(self.kept.is_asked)
-            .pictures(picture)
-            .action("Close and leave it", on(Self::leave_it))
-            .danger("Throw away", on(Self::throw_it_away))
-            .on_cancel(on(|library, _, cx| {
-                library.kept.is_asked = false;
-                cx.notify();
-            }))
+        let question = Question::new("leave", format!("Close {name}?")).open(self.kept.is_asked);
+        let lost = leaving.filter(|leaving| !leaving.lost.is_empty());
+        let question = match lost {
+            Some(leaving) => question
+                .sentence(unsaved::sentence_of(&leaving.lost, leaving.is_tried))
+                .body(unsaved::lines_of(&leaving.lost, cx))
+                .action("Save", on(Self::save_it))
+                .danger("Do not save", on(Self::throw_it_away)),
+            None => question
+                .sentence(self.kept.sentence())
+                .pictures(picture)
+                .action("Close and leave it", on(Self::leave_it))
+                .danger("Throw away", on(Self::throw_it_away)),
+        };
+        question.on_cancel(on(|library, _, cx| {
+            library.kept.is_asked = false;
+            cx.notify();
+        }))
     }
 
     /// The model keeps its trial, and loses its tab.
@@ -729,6 +820,18 @@ impl Library {
         self.close_tab(tab, window, cx);
     }
 
+    /// Its texts are written in their files, and it loses its tab.
+    fn save_it(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !mem::take(&mut self.kept.is_asked) {
+            return;
+        }
+        cx.notify();
+        if let Some(leaving) = &self.kept.leaving {
+            let of = (leaving.tab, leaving.row.place.path.clone());
+            self.save_and_leave(of, window, cx);
+        }
+    }
+
     fn throw_it_away(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !mem::take(&mut self.kept.is_asked) {
             return;
@@ -738,6 +841,10 @@ impl Library {
         };
         let (tab, file) = (leaving.tab, leaving.file.clone());
         let model = leaving.row.place.path.clone();
+        if !leaving.lost.is_empty() {
+            self.throw_texts(&model, window, cx);
+            return self.close_tab(tab, window, cx);
+        }
         let worn = self.view.read(cx).trials.variants.worn(&file);
         let Some(place) = self.place_of(&model, &worn, cx) else {
             return;

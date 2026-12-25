@@ -54,7 +54,7 @@ pub use running::RUN_LATE;
 pub use running::{RunScripts, StopRun};
 use running::{Running, Stale};
 use script::Scripting;
-pub use script::{Answer, NeedsRoom};
+pub use script::{Answer, Base, Draft, NeedsRoom, Save};
 use setting::Deciding;
 use stacking::Stacking;
 use texturing::Texturing;
@@ -487,6 +487,8 @@ impl ModelView {
             let before = self.shown.take().filter(|shown| shown.file == model.file);
             let is_other = |it: &Model| it.settings.with != model.settings.with;
             let is_by_hand = before.as_ref().is_some_and(is_other);
+            let is_other = |it: &Model| it.settings.with.typed != model.settings.with.typed;
+            let is_typed = before.as_ref().is_some_and(is_other);
             if let Some(before) = &before {
                 // The last model of a script is shown again when the next one is wrong.
                 if before.id() != model.id() {
@@ -498,7 +500,10 @@ impl ModelView {
             }
             self.arrive(false, cx);
             if let Some(bounds) = bounds {
-                self.frame(bounds, &model.file, is_by_hand);
+                match is_typed && !self.is_new {
+                    true => self.pose.stay(bounds),
+                    false => self.frame(bounds, &model.file, is_by_hand),
+                }
             }
             self.parts.show(model.parts.clone(), before.is_some());
             (self.trials).show(&model.file, &model.opened, &model.parts);

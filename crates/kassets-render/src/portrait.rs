@@ -6,6 +6,7 @@ use std::path::Path;
 
 use kassets_core::changes::{Changes, Looks, Places};
 use kassets_core::solids::Detail;
+use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, Sources};
 
 use crate::script::{Given, How, Who};
@@ -32,16 +33,18 @@ pub struct Portrait<'a> {
 
 impl Portrait<'_> {
     /// Of a model that is not read yet, or not with the settings of these changes. None when another
-    /// script goes first: it can be asked again a little later.
+    /// script goes first: it can be asked again a little later. `typed` is of the scripts that are
+    /// not saved.
     pub fn read(
         &self,
-        path: &Path,
+        (path, typed): (&Path, &Typed),
         changes: &Changes,
         scripts: &Scripts,
     ) -> Option<Result<Picture, String>> {
         let with = With {
             kept: changes.choices().clone(),
             detail: Detail::Light,
+            typed: typed.clone(),
         };
         let how = How {
             who: Who::Small,
