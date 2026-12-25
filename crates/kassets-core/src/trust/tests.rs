@@ -407,6 +407,28 @@ fn a_root_that_moves_is_asked_again() {
 }
 
 #[test]
+fn a_trust_does_not_grow_to_the_repository_around() {
+    let desk = Desk::new();
+    let repository = desk.folder("work/repository");
+    let seats = desk.folder("work/repository/seats");
+    say_yes(&desk.trust(), &seats);
+    assert!(is_trusted(&desk.trust(), &seats));
+
+    // It is the project now, and nobody said yes to it.
+    fs::write(repository.join(".git"), "gitdir: elsewhere").unwrap();
+    for folder in [&seats, &repository] {
+        assert_eq!(question(&desk.trust(), folder).root(), repository);
+    }
+    say_yes(&desk.trust(), &seats);
+    assert!(is_trusted(&desk.trust(), &repository));
+
+    // Both are taken back from the folder.
+    let mut gone = desk.trust().remove(&seats).unwrap();
+    gone.sort();
+    assert_eq!(gone, [repository, seats]);
+}
+
+#[test]
 fn a_yes_is_for_the_folder_that_was_asked_for() {
     let desk = Desk::new();
     let workshop = desk.path("work/workshop");

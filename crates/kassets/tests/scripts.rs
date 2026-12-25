@@ -7,7 +7,8 @@ mod common;
 #[allow(dead_code)]
 mod compare;
 
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 
@@ -325,6 +326,37 @@ fn a_project_that_is_never_trusted_says_why() {
     ended(&run_in(&home, &from, &["validate", ".", "--trust"]), 0);
 
     ended(&run_in(&home, &from, &["trust", "./nowhere"]), 3);
+}
+
+#[test]
+fn a_repository_that_is_too_wide_is_no_project() {
+    let above = "local above = require('../above')\nreturn ka.model({})";
+    let stool = right();
+    let files = [
+        (".git/config", ""),
+        ("above.luau", "return 1"),
+        ("models/stool.luau", &*stool),
+        ("models/high.luau", above),
+    ];
+    let trusts = |home: &TempDir, project: &TempDir| {
+        let from = project.path().join("models");
+        let output = run_in(home, &from, &["trust", "--json"]);
+        ended(&output, 0);
+        let models = fs::canonicalize(&from).unwrap();
+        let found = document(&output);
+        assert_eq!(found["projects"], json!([models.to_str().unwrap()]));
+        // Nor does a script that is named read what is there.
+        ended(&run_in(home, &from, &["inspect", "high.luau"]), 1);
+        ended(&run_in(home, &from, &["inspect", "stool.luau"]), 0);
+    };
+    // The home itself, whose settings are versioned.
+    let home = project(&files);
+    trusts(&home, &home);
+
+    // A folder where every user of the machine writes: `.git` may be from any of them.
+    let shared = project(&files);
+    fs::set_permissions(shared.path(), Permissions::from_mode(0o1777)).unwrap();
+    trusts(&TempDir::new().unwrap(), &shared);
 }
 
 #[test]
