@@ -479,7 +479,7 @@ impl Library {
         cx.spawn(async move |library, cx| {
             for (at, (changes, looks)) in due.into_iter().enumerate() {
                 let seen = seen.as_ref().zip(looks);
-                let seen = seen.filter(|(seen, _)| seen.choices == *changes.choices());
+                let seen = seen.filter(|(seen, _)| seen.is_for(&changes));
                 let drawn = match seen {
                     Some((seen, looks)) => {
                         let ready = seen.ready.clone();
