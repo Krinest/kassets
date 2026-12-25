@@ -4,7 +4,7 @@
 
 pub(crate) mod disk;
 pub(crate) mod geometry;
-mod materials;
+pub(crate) mod materials;
 mod pictures;
 
 use std::fmt;

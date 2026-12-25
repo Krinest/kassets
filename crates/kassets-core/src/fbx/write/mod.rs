@@ -1,13 +1,15 @@
 //! Writes a model as an FBX, for the tools that read nothing else: binary, version 7400, without
 //! compression, in centimetres, Y up and the front towards +Z.
 //!
-//! The tree of the parts and their shapes, for now, without the materials. What the records are is in
-//! `records`.
+//! The tree of the parts, their shapes and their materials, for now, without the pictures. What the
+//! records are is in `records`.
 
 mod geometry;
+mod materials;
 mod place;
 mod records;
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
@@ -17,7 +19,7 @@ use super::BINARY;
 use crate::Model;
 use crate::glb::disk::{self, GENERATOR};
 use crate::glb::{WriteError, Written};
-use crate::model::{DEEPEST, Mesh, Part, too_deep};
+use crate::model::{DEEPEST, Material, Mesh, Part, too_deep};
 
 /// In a metre. A unit of the file is one: it is what most tools take for granted.
 const CENTIMETRES: f64 = 100.0;
@@ -25,6 +27,9 @@ const CENTIMETRES: f64 = 100.0;
 /// The object that holds those at the root. It is not in the file.
 const ROOT: i64 = 0;
 const DOCUMENT: i64 = 1;
+
+/// The name of the material of the surfaces that have none.
+const NEUTRAL: &str = "no material";
 
 fn model(what: impl Into<String>) -> WriteError {
     WriteError::Model(what.into())
@@ -60,18 +65,22 @@ fn is_ours(path: &Path) -> bool {
 /// The bytes of the file, and what it does not hold as the model does.
 fn bytes(model: &Model) -> Result<(Vec<u8>, Vec<String>), WriteError> {
     let tree = Tree::of(model)?;
-    let mut lost = Vec::new();
-    if !model.materials.is_empty() {
-        lost.push("the materials are not written".to_owned());
+    let mut lost = tree.lost;
+    if model.materials.iter().any(has_picture) {
+        lost.push("the pictures of the materials are not written".to_owned());
     }
     let mut surfaces = model.meshes.iter().flat_map(|mesh| &mesh.surfaces);
     if surfaces.any(|surface| !surface.tangents.is_empty()) {
         lost.push("the tangents are not written".to_owned());
     }
+    // Two materials of the same name say the same.
+    let mut said = HashSet::new();
+    lost.retain(|what| said.insert(what.clone()));
     let kinds = [
         ("NodeAttribute", &tree.points),
         ("Geometry", &tree.shapes),
         ("Model", &tree.parts),
+        ("Material", &tree.materials),
     ];
     // A file that fits its 4 GiB has fewer objects than this number can say.
     let kinds = kinds.map(|(kind, objects)| (kind, objects.len() as i32));
@@ -87,10 +96,19 @@ fn bytes(model: &Model) -> Result<(Vec<u8>, Vec<String>), WriteError> {
         record("Objects")
             .holds(tree.points)
             .holds(tree.shapes)
-            .holds(tree.parts),
+            .holds(tree.parts)
+            .holds(tree.materials),
         record("Connections").holds(tree.links),
     ])?;
     Ok((bytes, lost))
+}
+
+/// A mesh in the file.
+struct Shape {
+    number: i64,
+    /// The numbers of its materials, in the order its polygons know them by. They are put on each
+    /// part that uses the mesh: an FBX has no other place for them.
+    materials: Vec<i64>,
 }
 
 /// The objects of the parts, and what holds what.
@@ -100,7 +118,10 @@ struct Tree {
     shapes: Vec<Record>,
     /// In the order of the model: those that one part holds are read in the order of the file.
     parts: Vec<Record>,
+    /// Those of the model, in its order, then the one of the surfaces that have none.
+    materials: Vec<Record>,
     links: Vec<Record>,
+    lost: Vec<String>,
     /// The number of the last object. They are counted, and not drawn: the same model has the same
     /// ones.
     last: i64,
@@ -112,13 +133,21 @@ impl Tree {
             points: Vec::new(),
             shapes: Vec::new(),
             parts: Vec::with_capacity(model.parts.len()),
+            materials: Vec::with_capacity(model.materials.len()),
             links: Vec::new(),
+            lost: Vec::new(),
             last: DOCUMENT,
         };
+        // One that nothing uses is written too, as in a GLB.
+        let mut materials = Vec::with_capacity(model.materials.len());
+        for material in &model.materials {
+            materials.push(tree.material(material)?);
+        }
+        let mut neutral = None;
         // The number of each part, and how many are around it with itself.
         let mut parts: Vec<(i64, u32)> = Vec::with_capacity(model.parts.len());
         // By mesh of the model: it is written once, however many parts use it.
-        let mut shapes: Vec<Option<i64>> = vec![None; model.meshes.len()];
+        let mut shapes: Vec<Option<Shape>> = model.meshes.iter().map(|_| None).collect();
         for part in &model.parts {
             let (parent, around) = match part.parent {
                 None => (ROOT, 0),
@@ -136,20 +165,23 @@ impl Tree {
             });
             // One without a triangle is not written, as in a GLB.
             let mesh = mesh.transpose()?.filter(|(_, mesh)| has_triangles(mesh));
-            let (kind, held) = match mesh {
-                None => ("Null", tree.point(part)?),
+            let (kind, held, painted) = match mesh {
+                None => ("Null", tree.point(part)?, &[][..]),
                 Some((at, mesh)) => {
-                    let shape = match shapes[at] {
-                        Some(shape) => shape,
-                        None => *shapes[at].insert(tree.shape(mesh, model.materials.len())?),
-                    };
-                    ("Mesh", shape)
+                    if shapes[at].is_none() {
+                        shapes[at] = Some(tree.shape(mesh, &materials, &mut neutral)?);
+                    }
+                    let shape = shapes[at].as_ref();
+                    let shape = shape.expect("it was just made");
+                    ("Mesh", shape.number, &shape.materials[..])
                 }
             };
             let object = tree.next();
             tree.parts.push(object_of(part, object, kind)?);
             tree.links
                 .extend([link(object, parent), link(held, object)]);
+            tree.links
+                .extend(painted.iter().map(|&material| link(material, object)));
             parts.push((object, around + 1));
         }
         Ok(tree)
@@ -168,13 +200,68 @@ impl Tree {
         Ok(number)
     }
 
-    fn shape(&mut self, mesh: &Mesh, materials: usize) -> Result<i64, WriteError> {
+    fn material(&mut self, material: &Material) -> Result<i64, WriteError> {
         let number = self.next();
-        let shape = named("Geometry", number, &mesh.name, "Mesh")?;
-        self.shapes
-            .push(shape.holds(geometry::records(mesh, materials)?));
+        let object = materials::object(material, number, &mut self.lost)?;
+        self.materials.push(object);
         Ok(number)
     }
+
+    /// `materials` are the numbers of those of the model, and `neutral` the one of the surfaces that
+    /// have none, once it is made.
+    fn shape(
+        &mut self,
+        mesh: &Mesh,
+        materials: &[i64],
+        neutral: &mut Option<i64>,
+    ) -> Result<Shape, WriteError> {
+        let number = self.next();
+        let slots = geometry::slots(mesh);
+        let shape = named("Geometry", number, &mesh.name, "Mesh")?;
+        // This is where a material that does not exist is refused.
+        let records = geometry::records(mesh, materials.len(), &slots)?;
+        self.shapes.push(shape.holds(records));
+        let mut painted = Vec::with_capacity(slots.len());
+        // A polygon chooses from the materials of its object: beside others, one without a material
+        // would take the first of them.
+        if slots.iter().any(Option::is_some) {
+            for slot in slots {
+                painted.push(match (slot, *neutral) {
+                    (Some(at), _) => materials[at],
+                    (None, Some(known)) => known,
+                    (None, None) => *neutral.insert(self.neutral()?),
+                });
+            }
+        }
+        Ok(Shape {
+            number,
+            materials: painted,
+        })
+    }
+
+    fn neutral(&mut self) -> Result<i64, WriteError> {
+        let what =
+            "a surface without a material, beside others that have one, is given a neutral one";
+        self.lost.push(format!("{what}, {NEUTRAL:?}"));
+        self.material(&Material {
+            name: NEUTRAL.into(),
+            ..Material::default()
+        })
+    }
+}
+
+fn has_picture(material: &Material) -> bool {
+    [
+        &material.base_color_map,
+        &material.opacity_map,
+        &material.metallic_map,
+        &material.roughness_map,
+        &material.normal_map,
+        &material.occlusion_map,
+        &material.emissive_map,
+    ]
+    .into_iter()
+    .any(Option::is_some)
 }
 
 fn has_triangles(mesh: &Mesh) -> bool {

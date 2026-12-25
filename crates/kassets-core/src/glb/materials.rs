@@ -35,6 +35,67 @@ fn same_place(a: &Map, b: &Map) -> bool {
     (a.uv_set, a.uv_transform, a.wrap) == (b.uv_set, b.uv_transform, b.wrap)
 }
 
+pub(crate) fn called(material: &Material) -> String {
+    format!("the material {}", quoted(&material.name))
+}
+
+/// The material with every value as a file holds it. What is changed is said in `lost`; one that is
+/// not a number is refused.
+pub(crate) fn in_range(
+    material: &Material,
+    lost: &mut Vec<String>,
+) -> Result<Material, WriteError> {
+    let called = called(material);
+    let numbers = [
+        material.opacity,
+        material.transmission,
+        material.metallic,
+        material.roughness,
+        material.normal_scale,
+        material.occlusion_strength,
+    ];
+    let cutoff = match material.transparency {
+        Transparency::Cutout(cutoff) => cutoff,
+        _ => 0.0,
+    };
+    if !(numbers.iter().chain([&cutoff]).all(|v| v.is_finite())
+        && material.base_color.is_finite()
+        && material.emissive.is_finite())
+    {
+        let what = format!("{called} holds a value that is not a number");
+        return Err(WriteError::Model(what));
+    }
+    let mut share = |value: f32, what: &str| {
+        let kept = value.clamp(0.0, 1.0);
+        if kept != value {
+            lost.push(format!("the {what} of {called} is brought between 0 and 1"));
+        }
+        kept
+    };
+    let base_color = material.base_color.to_array().map(|v| share(v, "colour"));
+    let kept = Material {
+        base_color: base_color.into(),
+        opacity: match material.transparency {
+            Transparency::Opaque => 1.0,
+            _ => share(material.opacity, "opacity"),
+        },
+        transparency: match material.transparency {
+            Transparency::Cutout(cutoff) => Transparency::Cutout(cutoff.max(0.0)),
+            other => other,
+        },
+        metallic: share(material.metallic, "metal"),
+        roughness: share(material.roughness, "roughness"),
+        transmission: share(material.transmission, "transmission"),
+        occlusion_strength: share(material.occlusion_strength, "occlusion"),
+        emissive: material.emissive.max(Vec3::ZERO),
+        ..material.clone()
+    };
+    if kept.emissive != material.emissive {
+        lost.push(format!("light that {called} gives off is under 0: it is 0"));
+    }
+    Ok(kept)
+}
+
 /// A picture and how it is put on a surface.
 struct Placed<'a> {
     image: usize,
@@ -62,43 +123,11 @@ impl<'a> Materials<'a> {
     }
 
     fn material(&mut self, material: &Material) -> Result<(), WriteError> {
-        let called = format!("the material {}", quoted(&material.name));
-        let numbers = [
-            material.opacity,
-            material.transmission,
-            material.metallic,
-            material.roughness,
-            material.normal_scale,
-            material.occlusion_strength,
-        ];
-        let cutoff = match material.transparency {
-            Transparency::Cutout(cutoff) => cutoff,
-            _ => 0.0,
-        };
-        if !(numbers.iter().chain([&cutoff]).all(|v| v.is_finite())
-            && material.base_color.is_finite()
-            && material.emissive.is_finite())
-        {
-            let what = format!("{called} holds a value that is not a number");
-            return Err(WriteError::Model(what));
-        }
-        let mut share = |value: f32, what: &str| {
-            let kept = value.clamp(0.0, 1.0);
-            if kept != value {
-                let said = format!("the {what} of {called} is brought between 0 and 1");
-                self.images.lost.push(said);
-            }
-            kept
-        };
-        let [red, green, blue] = material.base_color.to_array().map(|v| share(v, "colour"));
-        let opacity = match material.transparency {
-            Transparency::Opaque => 1.0,
-            _ => share(material.opacity, "opacity"),
-        };
-        let metallic = share(material.metallic, "metal");
-        let roughness = share(material.roughness, "roughness");
-        let transmission = share(material.transmission, "transmission");
-        let occlusion_strength = share(material.occlusion_strength, "occlusion");
+        let called = called(material);
+        let material = &in_range(material, &mut self.images.lost)?;
+        let [red, green, blue] = material.base_color.to_array();
+        let (metallic, roughness) = (material.metallic, material.roughness);
+        let (opacity, transmission) = (material.opacity, material.transmission);
 
         let mut uv_sets = 0;
         let mut pbr = Object::new();
@@ -133,7 +162,7 @@ impl<'a> Materials<'a> {
             && let Some(image) = self.red(map)?
         {
             let mut info = self.info(&Placed { image, map }, &called, &mut uv_sets)?;
-            info["strength"] = json!(occlusion_strength);
+            info["strength"] = json!(material.occlusion_strength);
             written.insert("occlusionTexture".into(), info);
         }
         if let Some(map) = &material.emissive_map
@@ -144,12 +173,8 @@ impl<'a> Materials<'a> {
         }
 
         let mut extensions = Object::new();
-        let emissive = material.emissive.max(Vec3::ZERO);
+        let emissive = material.emissive;
         let strength = emissive.max_element();
-        if emissive != material.emissive {
-            let said = format!("light that {called} gives off is under 0: it is 0");
-            self.images.lost.push(said);
-        }
         if strength > 1.0 {
             written.insert(
                 "emissiveFactor".into(),
@@ -170,7 +195,7 @@ impl<'a> Materials<'a> {
             Transparency::Opaque => {}
             Transparency::Cutout(cutoff) => {
                 written.insert("alphaMode".into(), json!("MASK"));
-                written.insert("alphaCutoff".into(), json!(cutoff.max(0.0)));
+                written.insert("alphaCutoff".into(), json!(cutoff));
             }
             Transparency::Blend => {
                 written.insert("alphaMode".into(), json!("BLEND"));
