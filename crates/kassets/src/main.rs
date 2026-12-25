@@ -1,13 +1,16 @@
+mod against;
 mod apart;
 mod api;
 mod asked;
 mod categories;
 mod export;
 mod inspect;
+mod limits;
 mod looks;
 mod named;
 mod new;
 mod output;
+mod references;
 mod render;
 mod script;
 mod search;
@@ -83,6 +86,8 @@ enum Command {
     Categories(categories::Options),
     /// List the sizes that are corrected, or correct the one of a model whose file says a wrong unit
     Size(size::Options),
+    /// List the limits of the project, or set one: what its models may be, which `validate` judges
+    Limits(limits::Options),
     /// List the views of the project, or keep, rename and delete one: where any model is seen from
     Views(views::Options),
     /// List the looks of the project, or rename and delete one: what a part looks like, to be put on others
@@ -90,6 +95,9 @@ enum Command {
     /// List the variants of the models of the project, or rename, duplicate and delete one
     #[command(visible_alias = "variant")]
     Variants(variants::Options),
+    /// List the reference pictures of a model, each with where the model is looked at from, or change
+    /// them
+    References(references::Options),
     /// Make a picture of a model, without a window
     Render(Box<render::Options>),
     /// Write the model of a script in a GLB, and say which exports of a project are out of date
@@ -146,9 +154,11 @@ fn main() -> ExitCode {
         Some(Command::Search { words, folder }) => search::run(&words, folder.as_deref(), cli.json),
         Some(Command::Categories(options)) => categories::run(&options, cli.json),
         Some(Command::Size(options)) => size::run(&options, cli.json),
+        Some(Command::Limits(options)) => limits::run(&options, cli.json),
         Some(Command::Views(options)) => views::run(&options, cli.json),
         Some(Command::Looks(options)) => looks::run(&options, cli.json),
         Some(Command::Variants(options)) => variants::run(&options, cli.json),
+        Some(Command::References(options)) => references::run(&options, cli.json),
         Some(Command::Render(options)) => render::run(&options, cli.json),
         Some(Command::Export(options)) => export::run(&options, cli.json),
         Some(Command::Trust(options)) => trust::run(&options, cli.json),

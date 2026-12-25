@@ -227,6 +227,33 @@ fn the_button_of_the_eye_level_takes_its_name(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_list_of_the_views_says_their_side(cx: &mut TestAppContext) {
+    let kept = [
+        ("Behind", TABLE, 175.0),
+        ("Beside", TABLE, -90.0),
+        ("Corner", TABLE, 35.0),
+        ("Elsewhere", TABLE, -120.4),
+    ];
+    let (mut bench, folder) = two(&kept, cx);
+    let all = views(&folder);
+    // The usual one keeps the side that is seen, whatever it is.
+    bench.press("e");
+    bench.press("4");
+    bench.lists_views();
+    assert_eq!(bench.label("eyes-usual-line"), "1.60 m · 3.00 m · 60°");
+    for (view, side) in all.iter().zip(["back", "left", "three-quarters", "-120°"]) {
+        let line = bench.label(&format!("{}-line", row(view)));
+        assert_eq!(line, format!("1.20 m · 1.40 m · 50° · {side}"));
+    }
+
+    // It is the one of the file, also once something else has changed it.
+    project(&folder).keep_over(&all[0], TABLE, 0.0).unwrap();
+    bench.views_changed();
+    let line = bench.label(&format!("{}-line", row(&all[0])));
+    assert_eq!(line, "1.20 m · 1.40 m · 50° · front");
+}
+
+#[gpui_kit::test]
 fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     let name = "From the last seat of the long table under the window of the yard";
     let (mut bench, folder) = two(&[(name, TABLE, 35.0)], cx);
@@ -243,29 +270,30 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     bench.rules_change();
     bench.press("i");
     let widths = [
-        330.0, 404.0, 405.0, 440.0, 654.0, 655.0, 789.0, 790.0, 929.0,
+        330.0, 439.0, 440.0, 475.0, 689.0, 690.0, 827.0, 828.0, 969.0,
     ];
-    for width in widths.into_iter().chain([930.0, 1054.0, 1055.0, 1280.0]) {
+    for width in widths.into_iter().chain([970.0, 1094.0, 1095.0, 1280.0]) {
         bench.cx.simulate_resize(size(px(width), px(600.0)));
         bench.settle();
-        // The light and the middle leave their place first.
-        let ends: &[&'static str] = match width < 405.0 {
+        // The sizes, the light and the middle leave their place first.
+        let ends: &[&'static str] = match width < 440.0 {
             true => &[],
-            false => &["turn-light", "centre"],
+            false => &["sizes", "turn-light", "centre"],
         };
-        let views = match width < 655.0 {
+        let views = match width < 690.0 {
             true => "view",
             false => "view-top",
         };
         let line = [views, "eye-level-split", "before", "pixels-keep", "pixels"];
-        let line = line.iter().chain(&["compare", "sizes"]).chain(ends);
+        let line = line.iter().chain(&["compare", "reference"]).chain(ends);
         let mut end = px(0.0);
         for id in line {
             let bounds = bench.cx.update(|window, _| window.find(*id).bounds());
             assert!(bounds.left() >= end, "{width}, {id}: {bounds:?}, {end:?}");
             end = bounds.right();
         }
-        assert!(end <= px(width - 8.0), "{width}: {end:?}");
+        // The last button is at the edge that the bar keeps.
+        assert!(end <= px(width - 6.0), "{width}: {end:?}");
     }
 }
 

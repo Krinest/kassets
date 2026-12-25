@@ -1,10 +1,10 @@
 //! What a person asks for, before it is a [`Request`](crate::Request): where to look from, and
 //! the numbers that are accepted. The command line and the window say it the same way.
 
-use kassets_core::eyes::{self, EyeLevel};
+use kassets_core::eyes::{self, EyeLevel, Sight};
 use kassets_core::model::Bounds;
 
-use crate::{Camera, Light, View};
+use crate::{Camera, Company, Light, View};
 
 /// The side of a picture when none is asked for.
 pub const SIDE: u32 = 1024;
@@ -33,6 +33,15 @@ impl Viewpoint {
         }
     }
 
+    /// The same when another model is there: a side is framed for the two. The eyes of someone look at
+    /// the first one, wherever they are.
+    pub fn camera_with(&self, bounds: &Bounds, company: &Company, aspect: f32) -> Camera {
+        match *self {
+            Self::Side(view) => Camera::named(view, &company.both(bounds), company.part_of(aspect)),
+            Self::EyeLevel(..) | Self::Exact(_) => self.camera(bounds, aspect),
+        }
+    }
+
     /// Why a number cannot be used.
     pub fn check(&self) -> Result<(), &'static str> {
         match *self {
@@ -43,17 +52,7 @@ impl Viewpoint {
                 eyes::field_of_view(eyes.field_of_view)?;
                 eyes::yaw(yaw)
             }
-            Self::Exact(camera) => {
-                for value in camera.target.to_array() {
-                    eyes::near(value, "the target is a place in metres")?;
-                }
-                eyes::yaw(camera.yaw)?;
-                if !(-90.0..=90.0).contains(&camera.pitch) {
-                    return Err("the pitch goes from -90 to 90 degrees");
-                }
-                eyes::distance(camera.distance)?;
-                eyes::field_of_view(camera.field_of_view)
-            }
+            Self::Exact(camera) => Sight::from(camera).check(),
         }
     }
 }

@@ -61,7 +61,7 @@ struct Held {
 
 /// The size and the date of a file, which tell whether it changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Stamp {
+pub struct Stamp {
     size: u64,
     /// In nanoseconds, from 1970.
     date: i64,
@@ -114,7 +114,7 @@ fn nanoseconds(date: SystemTime) -> i64 {
 
 /// What a model and the files it is made of were when it was read.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Version {
+pub struct Version {
     model: Stamp,
     /// From the opened folder, when they are in it.
     files: Vec<(PathBuf, Stamp)>,

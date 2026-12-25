@@ -22,14 +22,13 @@ use gpui_kit::{
     Task, TestSupportExt, Window, black, div, px, white,
 };
 use kassets_core::changes::{Changes, Looks};
-use kassets_render::Error;
+use kassets_render::{Company, Cut, Error};
 
 use super::texturing::Trouble;
 use super::{LATE, ModelView, moment};
 use crate::output::shown;
 use crate::window::bar::HEIGHT;
 use crate::window::card::{As, Part};
-use crate::window::pose::Company;
 use crate::window::said::{Model, sentence};
 use crate::window::variants::{NOT_KEPT, Of, as_was};
 
@@ -165,18 +164,6 @@ pub struct Guesting {
     room: Motion,
 }
 
-/// How a picture is shared by the two, in this image.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Cut {
-    /// Where the line is, as a share of the width.
-    pub line: f32,
-    /// How far each one is from the middle, in shares of the height.
-    pub host: f32,
-    pub guest: f32,
-    pub there: f32,
-    pub apart: f32,
-}
-
 impl Default for Guesting {
     fn default() -> Self {
         Self {
@@ -209,6 +196,11 @@ impl Guesting {
 
     pub fn is_on(&self) -> bool {
         self.who().is_some()
+    }
+
+    /// Whether a guest has the view, or is about to, or is still leaving it.
+    pub(super) fn is_there(&self) -> bool {
+        self.guest.is_some() || self.is_on()
     }
 
     /// Whether the models it can be compared with are asked for.
@@ -445,7 +437,10 @@ impl ModelView {
             is_beside: self.guesting.way == Way::Beside,
             ..company
         });
-        self.pose.keep_company(company, at);
+        match company.is_none() && self.is_beside_a_picture() {
+            true => self.pose.sit_by_a_picture(at),
+            false => self.pose.keep_company(company, at),
+        }
         if guest.is_none() {
             self.guesting.room = Motion::settled(taken);
         } else if self.guesting.room.target() != taken {
@@ -453,29 +448,24 @@ impl ModelView {
         }
     }
 
-    /// None when the model has all the picture.
+    /// How the picture is shared in this image. None when the model has all of it. What it is shared
+    /// with may be a picture of reference.
     pub fn cut(&self) -> Option<Cut> {
         let (now, guesting) = (self.now, &self.guesting);
-        let id = guesting.guest.as_ref()?.id()?;
+        let Some(guest) = &guesting.guest else {
+            return self.reference_cut();
+        };
+        let id = guest.id()?;
         self.card.as_ref().filter(|card| card.has_guest(id))?;
         self.shown.as_ref()?;
         let there = guesting.there.value(now);
         if there <= 0.0 {
             return None;
         }
-        let apart = guesting.apart.value(now);
+        let (apart, line) = (guesting.apart.value(now), guesting.line.value(now));
         let aspect = self.pose.aspect();
         let left = (aspect - guesting.room.value(now)).max(0.0);
-        let between = |from: f32, to: f32, share: f32| from + (to - from) * share;
-        let line = left * between(guesting.line.value(now), 0.5, apart);
-        Some(Cut {
-            // It comes from the right.
-            line: between(aspect, line, there) / aspect,
-            host: -left / 4.0 * apart * there,
-            guest: left / 4.0 * apart,
-            there,
-            apart,
-        })
+        Some(Cut::new(aspect, left, line, apart, there))
     }
 
     /// What the guest has of the picture, which is slid by this much.

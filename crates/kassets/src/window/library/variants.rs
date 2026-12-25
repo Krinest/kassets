@@ -32,8 +32,10 @@ use super::acting::{Acted, Naming, On};
 use super::closing::Closed;
 use super::exports::Gone;
 use super::filing::DONE;
+use super::limiting::Limited;
 use super::looks::Looked;
 use super::pixels::PixelsKept;
+use super::references::Referred;
 use super::setting::Artist;
 use super::shots::Shots;
 use super::starting::Started;
@@ -134,6 +136,10 @@ pub(super) enum Done {
     Started(Box<Started>),
     /// A view was kept, renamed or deleted.
     Viewed(Box<Viewed>),
+    /// Limits of the project were written.
+    Limited(Box<Limited>),
+    /// A reference was kept, saved, renamed or deleted, or a picture was left.
+    Referred(Box<Referred>),
     /// The project says how its textures look.
     Pixels(Box<PixelsKept>),
     /// The text of a script that is gone.
@@ -382,13 +388,16 @@ impl Varying {
         }
     }
 
-    /// Whether a variant was renamed, copied or deleted, something was done to a view, to a look or to
-    /// how textures look, or a tab was closed with what was not kept, and nothing was tried since.
+    /// Whether a variant was renamed, copied or deleted, something was done to a view, to a look, to a
+    /// reference, to how textures look or to the limits, or a tab was closed with what was not kept, and
+    /// nothing was tried since.
     pub fn is_last(&self) -> bool {
         let after = match self.steps.last() {
             Some(Done::Acted(last)) => last.after,
             Some(Done::Looked(last)) => last.after,
             Some(Done::Viewed(last)) => last.after,
+            Some(Done::Limited(last)) => last.after,
+            Some(Done::Referred(last)) => last.after,
             Some(Done::Pixels(last)) => last.after,
             Some(Done::Closed(last)) => last.after,
             _ => return false,
@@ -907,9 +916,9 @@ impl Library {
         self.say_last(cx);
     }
 
-    /// Takes back the last thing that was done: a variant or a view that was kept, files that were
-    /// exported, a script that was started, a text that was given up, a tab that was closed, or a change
-    /// of the categories.
+    /// Takes back the last thing that was done: a variant, a view or a reference that was kept, files that
+    /// were exported, a script that was started, a text that was given up, a tab that was closed, or a
+    /// change of the categories.
     pub(super) fn undo(&mut self, cx: &mut Context<Self>) {
         if self.varying.is_busy || self.kept.is_saving {
             return;
@@ -922,6 +931,8 @@ impl Library {
             Some(Done::Looked(last)) => self.take_look_back(last, cx),
             Some(Done::Started(last)) => self.take_script_back(last, cx),
             Some(Done::Viewed(last)) => self.take_view_back(last, cx),
+            Some(Done::Limited(last)) => self.take_limits_back(last, cx),
+            Some(Done::Referred(last)) => self.take_reference_back(last, cx),
             Some(Done::Pixels(last)) => self.take_pixels_back(last, cx),
             Some(Done::GivenUp(last)) => self.bring_back(*last, cx),
             Some(Done::Closed(last)) => self.reopen(last, cx),

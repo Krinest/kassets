@@ -11,7 +11,7 @@ pub(crate) const PICTURES: [&str; 11] = [
     "png", "jpg", "jpeg", "tga", "tif", "tiff", "bmp", "webp", "dds", "exr", "hdr",
 ];
 
-/// Those that are decoded, by `pixels.rs` of `kassets-render`.
+/// Those that are decoded as textures, by `pictures.rs`.
 const READ: [&str; 4] = ["png", "jpg", "jpeg", "tga"];
 
 /// Whether a file is a picture Kassets reads, judged on its name alone.

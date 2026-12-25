@@ -113,7 +113,8 @@ impl ModelView {
         true
     }
 
-    pub fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn key_up(&mut self, event: &KeyUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.reference_key_up(&event.keystroke.key, window, cx);
         if event.keystroke.key == KEY {
             self.let_go_of_b(cx);
         }

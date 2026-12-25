@@ -68,7 +68,7 @@ pub struct Scene {
 /// A picture of a model on the card, as long as a scene has it.
 pub(crate) struct OnCard {
     pub view: wgpu::TextureView,
-    memory: u64,
+    pub memory: u64,
 }
 
 /// The pictures that some scenes have, by what they were sent from: the next scene does not send
@@ -414,12 +414,7 @@ pub(crate) fn filled(
 }
 
 fn reduced(what: String) -> Finding {
-    Finding {
-        kind: FindingKind::NotRead,
-        place: String::new(),
-        what,
-        count: 1,
-    }
+    Finding::new(FindingKind::NotRead, "", what)
 }
 
 /// A group whose bindings are numbered in this order.

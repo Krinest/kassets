@@ -5,20 +5,21 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
-use kassets_core::facts::{self, Facts, MaterialFacts, PartFacts, TextureFacts};
+use kassets_core::facts::{self, Facts, MaterialFacts, Memory, PartFacts, TextureFacts};
 use kassets_core::folder::FolderError;
 use kassets_core::project;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
 use kassets_core::solids::Detail;
 use kassets_core::{Finding, Folder, Limits, Reading, read_model};
+use kassets_render::memory;
 use kassets_script::{Chosen, Sleeping};
 use serde::{Serialize, Serializer};
 
 use crate::asked::{Asked, Making};
 use crate::export;
 use crate::named::Named;
-use crate::output::{self, Code, Failure, length, shown};
+use crate::output::{self, Code, Failure, bytes, length, shown};
 use crate::script::{self, Row, Script, SettingFacts};
 use crate::variants::{self, Entry, Unread};
 
@@ -52,6 +53,8 @@ struct Inspection {
     variant: Option<Named>,
     #[serde(flatten)]
     facts: Facts,
+    /// On a graphics card.
+    memory_bytes: Memory,
     /// By name.
     variants: Vec<Entry>,
     unread_variants: Vec<Unread>,
@@ -111,7 +114,11 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
         export::say(model, &[], &seen.lost);
         reading.model = seen.model;
     }
-    let facts = Facts::of(model, &reading, &opened.folder)?;
+    let facts = match (&script, &opened.lines) {
+        // Those of the model as the script gives it: a variant that hides a part moves the others.
+        (Some(script), Some(lines)) if !is_changed => script.facts_of(&reading, lines)?,
+        _ => Facts::of(model, &reading, &opened.folder)?,
+    };
     let mut sleeping = Sleeping::default();
     let known = |changes: &Changes| match &script {
         Some(script) => script.known(&mut sleeping, &places, changes),
@@ -128,6 +135,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
         }),
         variant: opened.variant.map(Named::from),
         facts,
+        memory_bytes: memory(&opened.folder, &reading.model, &Limits::default()),
         variants: of_model.variants,
         unread_variants: of_model.unread,
     })
@@ -216,6 +224,13 @@ fn text(inspection: &Inspection) -> String {
         ));
     }
     lines.push(format!("triangles  {}", facts.triangles));
+    let memory = &inspection.memory_bytes;
+    lines.push(format!(
+        "memory     {} on the card: shapes {}, textures {}",
+        bytes(memory.shapes + memory.textures),
+        bytes(memory.shapes),
+        bytes(memory.textures)
+    ));
 
     // What is wrong comes before the lists, which may be long.
     if !facts.findings.is_empty() {
@@ -352,6 +367,7 @@ fn tree(parts: &[PartFacts]) -> Vec<String> {
             None => next.push((at, 0)),
         }
     }
+    let some_have_the_same = parts.iter().any(|part| part.same_corners != Some(0));
     // Without recursion: a file may nest its parts very deep.
     let mut rows = Vec::with_capacity(parts.len());
     while let Some((at, depth)) = next.pop() {
@@ -363,19 +379,31 @@ fn tree(parts: &[PartFacts]) -> Vec<String> {
             .replace("~1", "/")
             .replace("~0", "~");
         let materials: Vec<_> = part.materials.iter().map(|key| shown(key)).collect();
-        rows.push(vec![
+        let mut row = vec![
             format!("{}{}", "  ".repeat(depth.min(DEEPEST)), shown(&step)),
             part.triangles.to_string(),
             materials.join(", "),
-        ]);
+        ];
+        if some_have_the_same {
+            let same = match part.same_corners {
+                Some(0) => String::new(),
+                Some(count) => count.to_string(),
+                None => "not counted".to_owned(),
+            };
+            row.insert(2, same);
+        }
+        rows.push(row);
         next.extend(children[at].iter().map(|&child| (child, depth + 1)));
     }
     if rows.is_empty() {
         return Vec::new();
     }
     let more = cut(&mut rows);
-    let titles = ["part", "triangles", "materials"].map(str::to_owned);
-    rows.insert(0, titles.to_vec());
+    let mut titles = vec!["part", "triangles", "materials"];
+    if some_have_the_same {
+        titles.insert(2, "same corners");
+    }
+    rows.insert(0, titles.into_iter().map(str::to_owned).collect());
     let mut lines = table(rows);
     lines.extend(more);
     lines

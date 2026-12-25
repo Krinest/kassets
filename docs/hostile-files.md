@@ -32,11 +32,14 @@ means a file that is broken, or made to do harm.
 | Runs of a script to [try its settings](cli.md#validate) | 60 seconds and 10,000 for each script, after which the one that runs ends in its own time | The demo chair takes some seconds for its twenty |
 | Runs of a script to look for [a part that sleeps](scripts.md#a-part-that-sleeps) | 20 for one text of the script, each in the time of a run | A few variants need one or two. Past them, nothing is said of the part |
 | The [masks](masks.md) of a model | 4 million triangles, and a number of looks and of lines that follows them | Some hundreds of bytes for each while they are made, by estimate. Past the first, the model has none |
+| Looks at the faces of a model to find [those that share a plane](cli.md#what-shares-a-plane) | 4 million triangles, 50 million looks with 400 more for each triangle, twice, and a million places | Some 250 looks for each triangle of two flat grounds cut finely, by a count on smaller ones. Past the first nothing is said, past the others a conflict may be missed |
 | Looks at the objects of a model to find [those that are the same](same.md) | So many for the model, with some more for each triangle, and 1.5 million triangles for an object | What was not compared is not said to be the same |
 | Files of the [variants](variants.md) that are listed | 100,000 entries of their folder, 64 KiB of each | The search for textures sees as many. The name and the model are in the first lines |
 | The [records of the exports](scripts.md#an-export-and-what-it-was-made-from) | 1 MiB each, 64 MiB in all, 100,000 entries of their folder | Some ten thousand sources in one. Past the others, nothing is exported in the project: which file is whose would not be known. No path of a record leads out of the project |
 | Files of the [views](views.md) | 100,000 entries of their folder, and less than 64 KiB for each | A view takes some hundred bytes |
 | Files of the [looks](looks.md), and one that is pasted | 100,000 entries of their folder, and less than 64 KiB for each | A look of many layers takes some thousand bytes. A text of the clipboard that is not one is not said. The pictures of a look that is copied are written in the state folder of the user, never in the project |
+| Files of the [references](references.md) | 100,000 entries of their folder, and less than 64 KiB for each | A reference takes some hundred bytes |
+| The picture of a reference | 1 GiB for its file, the memory of a model for its pixels, 65,536 on a side | Those of a texture, known before it is decoded. A WebP that says a piece is larger than its file is refused before that memory is asked for |
 | A [variant](variants.md) that is opened | 8 MiB | The one of the changes |
 | Models read to find [one that moved](variants.md#a-model-that-is-not-there-any-more) | Those of the same size. 1 GiB in all for a variant that does not say it | A large project is not read whole for one model |
 | The names of [a part that is gone](changes.md#a-part-that-is-gone) | 1,000 steps of a path, 16 words of a name, 4 likely parts | They are found in sorted names, never by comparing each with each |
@@ -79,7 +82,8 @@ gh workflow run try --ref <branch> -f action=fuzz -f format=all -f minutes=5
 ```
 
 `-f format=script` runs made-up scripts, from those of the tests of `kassets-script`. `-f format=changes`
-reads made-up [changes](changes.md), writes them, and reads them back.
+reads made-up [changes](changes.md), writes them, and reads them back. `-f format=references` reads made-up PNG, JPEG and WebP, and the files of the
+[references](references.md).
 
 The Rust code, the C library and Luau are watched by AddressSanitizer. A file that fails is printed in
 the log in base64, when it is small. It becomes a test, under a name that says what is wrong, before

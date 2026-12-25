@@ -425,7 +425,7 @@ once every link is followed, to the letter.
 | A link to a trusted project | The same project |
 | A folder of a trusted project | The same project, whatever was put there, a clone of another repository too |
 | A folder that was trusted, in a repository where nothing of Kassets is kept | The project is the repository: it is asked. The yes to the folder does not grow |
-| A folder of a trusted project, opened, when it has a `kassets.toml`, a `kassets/variants/`, a `kassets/views/`, a `kassets/looks/`, a `kassets/exports/` or a `.git` of its own | Another project: it is asked |
+| A folder of a trusted project, opened, when it has a `kassets.toml`, a `kassets/variants/`, a `kassets/views/`, a `kassets/looks/`, a `kassets/references/`, a `kassets/exports/` or a `.git` of its own | Another project: it is asked |
 | The folder around a trusted project | Another project. When something of Kassets comes there, or a `.git` when the project keeps nothing, it becomes the root, and it is asked |
 | A project that was moved | Asked again |
 | **Another folder that comes at the same path** | **Trusted.** What a project holds changes all the time, and nothing in it says that it is still the same one. `ka trust --remove` works on a folder that is gone |
@@ -681,6 +681,8 @@ ka api                                              what exists, in one page
 ka new chair.luau                                   a script that runs
 ka render chair.luau --output chair.png             what it looks like
 ka render chair.luau --set arms=false --output …    the same without armrests
+ka render chair.luau --set arms=false --beside chair.luau --output …
+                                                    without them, beside the chair as it is written
 ka validate chair.luau                              all its limits
 ka export chair.luau --to chair.glb
 ```
@@ -832,6 +834,11 @@ bytes each time.
   X, then Y, then Z, `Lcl Scaling`). A mirror is a negative size. A part that is sheared by more than a tenth of a
   millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
 - **A mesh that several parts use is written once.** Its surfaces are one after the other, in their order.
+- **A count read in Blender may be lower.** Both FBX importers of Blender 5.3 keep one triangle of those of a mesh
+  that have the same three corners, whichever way they face; its GLB importer keeps them all. Two boxes of 1 m
+  in one part have 24 triangles: 22 are left when one is on the other, and 12 when they are in the same place.
+  The file holds the 24, and nothing is taken out of it: `ka inspect` says
+  [how many have the same corners](cli.md#the-same-corners).
 - **A part without a mesh is a `Null`.** Kassets reads it again as a point from a file of its own only.
 - **Two parts of the same name keep it**, and are read back in their order: `leg`, then `leg#2`. A tool that
   finds a part by its name alone finds one of the two.

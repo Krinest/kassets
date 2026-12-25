@@ -25,8 +25,7 @@ mod cache;
 mod drawing;
 mod reducing;
 
-pub use cache::Cache;
-pub(crate) use cache::{Stamp, Version};
+pub use cache::{Cache, Stamp, Version};
 use drawing::{Device, Drawing};
 use reducing::Reducing;
 

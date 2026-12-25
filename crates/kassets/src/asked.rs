@@ -11,7 +11,7 @@ use kassets_core::sizes::Correction;
 use kassets_core::solids::Detail;
 use kassets_core::variants::Variant;
 use kassets_core::{Folder, Limits, Reading};
-use kassets_script::{Chosen, Sleeping};
+use kassets_script::{Chosen, Lines, Sleeping};
 
 use crate::inspect::{open, read};
 use crate::output::{self, Failure};
@@ -31,6 +31,9 @@ pub struct Making {
     /// The settings that a record gives. Those that were typed come over them.
     #[arg(skip)]
     given: Choices,
+    /// It is about the other model of a picture, whose options have names of their own.
+    #[arg(skip)]
+    is_other: bool,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -39,7 +42,7 @@ enum DetailName {
     Light,
 }
 
-fn setting(text: &str) -> Result<(String, String), String> {
+pub fn setting(text: &str) -> Result<(String, String), String> {
     match text.split_once('=') {
         None | Some(("", _)) => Err("a setting is NAME=VALUE".to_owned()),
         Some((_, "")) => Err("it has no value".to_owned()),
@@ -57,6 +60,18 @@ impl Making {
                 Detail::Light => DetailName::Light,
             }),
             given,
+            is_other: false,
+        }
+    }
+
+    /// What is asked of another model in the same picture: these settings and none of its own, and as
+    /// round as this one.
+    pub fn of_other(&self, model: &Path, settings: &[(String, String)]) -> Self {
+        Self {
+            settings: settings.to_vec(),
+            detail: self.detail.filter(|_| is_script(model)),
+            given: Choices::default(),
+            is_other: true,
         }
     }
 
@@ -83,7 +98,12 @@ impl Making {
             }
             Ok(())
         };
-        is_given(!self.settings.is_empty(), "--set")?;
+        let set = if self.is_other {
+            "--other-set"
+        } else {
+            "--set"
+        };
+        is_given(!self.settings.is_empty(), set)?;
         is_given(self.detail.is_some(), "--detail")?;
         for (at, (name, _)) in self.settings.iter().enumerate() {
             if name == "detail" {
@@ -91,7 +111,7 @@ impl Making {
                 return Err(Failure::usage(what));
             }
             if self.settings[..at].iter().any(|(before, _)| before == name) {
-                return Err(Failure::usage(format!("--set gives {name:?} twice")));
+                return Err(Failure::usage(format!("{set} gives {name:?} twice")));
             }
         }
         Ok(())
@@ -148,6 +168,8 @@ pub struct Opened {
     pub missing: Vec<PathBuf>,
     /// All the settings of a script, with their values.
     pub settings: Vec<Chosen>,
+    /// The lines of a script that led to each part, before the changes.
+    pub lines: Option<Lines>,
 }
 
 impl Asked<'_> {
@@ -171,6 +193,7 @@ impl Asked<'_> {
             used: Vec::new(),
             missing: Vec::new(),
             settings: Vec::new(),
+            lines: None,
         })
     }
 
@@ -203,13 +226,19 @@ impl Asked<'_> {
             used: files.scripts.into_iter().chain(files.textures).collect(),
             missing: files.missing,
             settings: made.settings,
+            lines: Some(made.lines),
         })
     }
 
     /// Of the variant, of the trial, or of the trial of the variant.
     fn changes(&self, folder: &Folder, real: &Path) -> Result<(Option<Variant>, Changes), Failure> {
+        let option = if self.making.is_other {
+            "--other-variant"
+        } else {
+            "--variant"
+        };
         let variant = self.variant;
-        let variant = variant.map(|given| variants::named(folder, self.model, real, given));
+        let variant = variant.map(|given| variants::named(folder, self.model, real, given, option));
         let variant = variant.transpose()?;
         for wrong in variant.iter().flat_map(|variant| &variant.wrong) {
             let file = self.model.to_string_lossy();

@@ -11,7 +11,7 @@ use glam::{Affine2, Vec3};
 
 use crate::folder::Folder;
 use crate::model::{Found, Map, Material, Model, Texture, TextureSource, Transparency, Wrap};
-use crate::report::{FindingKind, Findings, quoted};
+use crate::report::{Finding, FindingKind, Findings, Naming, quoted};
 use crate::roles::{Holds, PICTURES, Role, holds, is_separator};
 use crate::{Reading, Sources, lfs};
 
@@ -23,6 +23,8 @@ pub(crate) struct Draft {
     pub lost: Vec<Lost>,
     /// The materials the file gives no picture at all.
     pub bare: Vec<Bare>,
+    /// What a place of the file is in the model.
+    pub about: Naming,
 }
 
 pub(crate) struct Lost {
@@ -57,6 +59,7 @@ pub(crate) fn complete(
         findings: of_reader,
         lost,
         bare,
+        about,
     } = draft;
     // What is said of the textures comes first: it is what is looked for.
     let mut findings = Findings::default();
@@ -92,6 +95,7 @@ pub(crate) fn complete(
     sources.names.dedup();
     lfs::report_textures(&mut model, folder, &mut findings);
     findings.append(of_reader);
+    findings.name(&model, about);
     Reading {
         model,
         findings: findings.into_vec(),
@@ -348,12 +352,14 @@ impl<'a> Search<'a> {
                         files.len(),
                         self.some_of(files),
                     );
-                    findings.add(FindingKind::Ambiguous, lost.place, what);
+                    let finding = Finding::new(FindingKind::Ambiguous, lost.place, what);
+                    findings.push(finding.without(lost.texture));
                 }
             }
             return;
         }
-        findings.add(lost.kind, lost.place, lost.what);
+        let finding = Finding::new(lost.kind, lost.place, lost.what);
+        findings.push(finding.without(lost.texture));
     }
 
     /// A few of the files, from the opened folder.

@@ -40,7 +40,7 @@ use crate::folder::Folder;
 use crate::glb::disk::GENERATOR;
 use crate::memory::Memory;
 use crate::model::{DEEPEST, Mesh, Model, Part, RawPart, too_deep, tree};
-use crate::report::{FindingKind, Findings, Problem, ReadErrorKind, quoted};
+use crate::report::{About, FindingKind, Findings, Named, Problem, ReadErrorKind, quoted};
 use crate::textures::Draft;
 
 /// The library asks for memory by large pieces: a file that needs more of them is a trap.
@@ -108,12 +108,14 @@ fn read_here(
             left: limits.memory.saturating_sub(held),
         },
         limits,
+        named: Named::default(),
     };
     let from = file.parent().unwrap_or(folder.root());
     let textures = reader.textures(folder, from)?;
     let (materials, bare) = reader.materials(&textures);
     let (parts, meshes) = reader.parts()?;
     reader.report_what_is_not_read();
+    let named = reader.named;
     Ok(Draft {
         model: Model {
             parts,
@@ -126,6 +128,7 @@ fn read_here(
         findings: reader.findings,
         lost: textures.lost,
         bare,
+        about: Box::new(move |place| named.get(place)),
     })
 }
 
@@ -230,6 +233,8 @@ struct Reader<'a> {
     findings: Findings,
     memory: Memory,
     limits: &'a Limits,
+    /// The materials, the objects that are parts, and the meshes, each at the first part it is on.
+    named: Named,
 }
 
 /// What makes a mesh of the model: one of the file, moved in its object, with its materials.
@@ -305,10 +310,21 @@ impl Reader<'_> {
             self.findings.add(FindingKind::Damaged, "Geometry", what);
         }
         // What shows nothing in a file of Kassets was a part when it was written.
-        let parts = tree(raw, is_ours(scene)).map_err(|part| {
+        let (parts, part_of) = tree(raw, is_ours(scene)).map_err(|part| {
             let what = "its place is not a number, or is far too large";
             Problem::damaged(place("Model", &origin[part].element), what)
         })?;
+        for (node, part) in origin.into_iter().zip(part_of) {
+            let Some(part) = part else { continue };
+            let mut name = |kind, element: &Element| {
+                let id = element.element_id;
+                self.named.add(place(kind, element), id, About::Part(part));
+            };
+            name("Model", &node.element);
+            if let Some(mesh) = node.mesh.as_deref() {
+                name("Geometry", &mesh.element);
+            }
+        }
         Ok((parts, meshes))
     }
 

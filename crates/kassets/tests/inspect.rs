@@ -14,9 +14,12 @@ use tempfile::TempDir;
 
 use common::{command, demo, document, gltf, run, text};
 use kassets_core::changes::{Changes, Said, Settings, Target, Tint};
+use kassets_core::glam::Mat4;
+use kassets_core::model::{Material, Mesh, Model, Part};
+use kassets_core::solids::{Budget, Detail, cuboid};
 use kassets_core::trials::Trials;
 use kassets_core::variants::Variants;
-use kassets_core::{Folder, state};
+use kassets_core::{Folder, fbx, glb, state};
 
 /// A folder with `model.gltf`, whose one picture is at `picture`.
 fn folder_with_a_picture(picture: &str) -> TempDir {
@@ -433,4 +436,146 @@ fn inspect_lists_the_variants() {
         words(lines[3]),
         "gone: object `thing_left`; it may be object `thing`"
     );
+}
+
+/// A box of one metre, whose triangles and normals look inward when asked.
+fn a_box(is_inside_out: bool) -> Model {
+    let budget = &mut Budget::default();
+    let solid = cuboid([1.0; 3], 0.0, Detail::Fine, budget).unwrap();
+    let mut surface = solid.surface(None, budget).unwrap();
+    surface.material = Some(0);
+    if is_inside_out {
+        surface.triangles.iter_mut().for_each(|it| it.swap(1, 2));
+        surface.normals.iter_mut().for_each(|it| *it = -*it);
+    }
+    Model {
+        parts: vec![Part {
+            name: "crate".into(),
+            rank: 1,
+            parent: None,
+            local: Mat4::IDENTITY,
+            world: Mat4::IDENTITY,
+            mesh: Some(0),
+        }],
+        meshes: vec![Mesh {
+            name: "crate".into(),
+            surfaces: vec![surface],
+        }],
+        materials: vec![Material {
+            name: "wood".into(),
+            ..Material::default()
+        }],
+        ..Model::default()
+    }
+}
+
+/// Two open skins that share their rim: each has its outside, and the inner one shows it to the wall.
+const CUP: &str = r#"local round = { soft = 2 }
+local clay = ka.material("clay", {})
+local outer = { ka.ring(0.2, 0.2, 0, round), ka.ring(0.2, 0.2, 0.1, round), ka.ring(0.16, 0.16, 0.1, round) }
+local inner = { ka.ring(0.16, 0.16, 0.01, round), ka.ring(0.16, 0.16, 0.1, round) }
+return ka.model({ version = 1, settings = {}, make = function()
+	return ka.part("cup", {
+		ka.skin(outer, { open = "end" }):paint(clay),
+		ka.skin(inner, { open = "end" }):paint(clay),
+	})
+end })
+"#;
+
+#[test]
+fn a_part_turned_inside_out_is_said() {
+    let folder = TempDir::new().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    fs::write(at("cup.luau"), CUP).unwrap();
+    for (name, is_wrong) in [("wrong", true), ("right", false)] {
+        let model = a_box(is_wrong);
+        let options = glb::Options::default();
+        glb::write(&model, &at(&format!("{name}.glb")), &options).unwrap();
+        fbx::write(&model, &at(&format!("{name}.fbx")), false).unwrap();
+    }
+    let whole = "the part \"crate\" is inside out";
+    let wall = " triangles of the part \"cup\" are inside out";
+    for (file, part, expected) in [
+        ("cup.luau", "cup", wall),
+        ("wrong.glb", "crate", whole),
+        ("wrong.fbx", "crate", whole),
+    ] {
+        let output = run(folder.path(), &["inspect", file, "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let findings = document(&output)["findings"].clone();
+        println!("{file}: {findings:#}");
+        assert_eq!(findings.as_array().unwrap().len(), 1, "{file}");
+        let finding = &findings[0];
+        assert_eq!(finding["kind"], "inside_out");
+        assert_eq!(finding["object"], part);
+        assert_eq!(finding["material"], Value::Null);
+        assert_eq!(finding["place"], Value::Null);
+        assert!(finding["message"].as_str().unwrap().ends_with(expected));
+
+        // In the text, and by the other command, where it is no error.
+        let output = run(folder.path(), &["inspect", file]);
+        assert!(text(&output.stdout).contains(expected), "{file}");
+        let output = run(folder.path(), &["validate", file, "--json"]);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert_eq!(document(&output)["models"][0]["findings"], findings);
+    }
+    for file in ["right.glb", "right.fbx"] {
+        let output = run(folder.path(), &["inspect", file, "--json"]);
+        assert_eq!(document(&output)["findings"], json!([]), "{file}");
+    }
+}
+
+#[test]
+fn two_boxes_that_touch_are_counted_and_no_fault() {
+    let folder = TempDir::new().unwrap();
+    let words = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let with = "part triangles same corners materials";
+    let without = "part triangles materials";
+    for (name, up, count, titles, row) in [
+        ("one_on_the_other", 1.0_f32, 2, with, "crate 24 2 wood"),
+        ("in_the_same_place", 0.0, 12, with, "crate 24 12 wood"),
+        ("apart", 2.0, 0, without, "crate 24 wood"),
+    ] {
+        let mut model = a_box(false);
+        let mut other = model.meshes[0].surfaces[0].clone();
+        other.positions.iter_mut().for_each(|at| at.y += up);
+        model.meshes[0].surfaces.push(other);
+        let files = [format!("{name}.glb"), format!("{name}.fbx")];
+        let at = |file: &str| folder.path().join(file);
+        glb::write(&model, &at(&files[0]), &glb::Options::default()).unwrap();
+        fbx::write(&model, &at(&files[1]), false).unwrap();
+
+        for file in files.iter().map(String::as_str) {
+            let output = run(folder.path(), &["inspect", file, "--json"]);
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+            let found = document(&output);
+            assert_eq!(found["parts"][0]["triangles"], 24, "{file}");
+            assert_eq!(found["parts"][0]["same_corners"], count, "{file}");
+            assert_eq!(found["findings"], json!([]), "{file}");
+
+            let report = text(&run(folder.path(), &["inspect", file]).stdout);
+            let lines: Vec<String> = report.lines().map(words).collect();
+            assert!(lines.iter().any(|line| line == titles), "{report}");
+            assert!(lines.iter().any(|line| line == row), "{report}");
+
+            let output = run(folder.path(), &["validate", file, "--json"]);
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+            assert_eq!(document(&output)["models"][0]["findings"], json!([]));
+        }
+    }
+}
+
+/// What the library counts is held to the renderer by its own test.
+#[test]
+fn the_memory_of_a_model_is_said() {
+    let folder = folder_with_a_picture("gone.png");
+    let output = run(folder.path(), &["inspect", "model.gltf", "--json"]);
+    // Three vertices of 56 bytes and a triangle of 12. No material shows the picture.
+    let expected = json!({"shapes": 180, "textures": 0});
+    assert_eq!(document(&output)["memory_bytes"], expected);
+    fs::write(folder.path().join("bad.glb"), "no").unwrap();
+    let output = run(folder.path(), &["validate", ".", "--json"]);
+    let models = document(&output)["models"].clone();
+    assert_eq!(models[0]["memory_bytes"], Value::Null, "{models:#}");
+    assert_eq!(models[1]["memory_bytes"], expected);
 }

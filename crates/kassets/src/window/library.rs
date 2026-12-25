@@ -4,6 +4,7 @@
 mod acting;
 mod again;
 pub mod back;
+mod checking;
 mod closing;
 mod column;
 mod exports;
@@ -13,10 +14,12 @@ mod following;
 mod guests;
 mod inscribing;
 mod kept;
+mod limiting;
 mod line;
 mod listing;
 mod looks;
 mod pixels;
+mod references;
 mod scripts;
 mod setting;
 mod shelf;
@@ -60,6 +63,7 @@ use kassets_render::{Loaded, Loader, Unread};
 
 use self::again::Again;
 use self::back::{Back, Keeper};
+use self::checking::Checks;
 use self::closing::Closing;
 use self::column::{Column, HEAD};
 use self::exports::Exporting;
@@ -68,8 +72,10 @@ use self::finding::{Find, Finding};
 use self::following::Following;
 use self::guests::Guests;
 use self::kept::Kept;
+use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
+use self::references::Referring;
 use self::setting::Making;
 use self::starting::Starting;
 use self::variants::{Listing, Varying};
@@ -83,8 +89,8 @@ use super::said::{self, Model, Page as Said, Wrong};
 use super::tabs::{Id, LIBRARY, OpenTabs};
 use super::trials::Way;
 use super::view::{
-    AboutLook, Ask, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnView, Retry, RunScripts, Save,
-    StopRun, TakeBack, Trouble, WriteSettings,
+    AboutLook, Ask, Keep, KeepPixels, Left, ModelView, NeedsRoom, OnLimits, OnReference, OnView,
+    Retry, RunScripts, Save, StopRun, TakeBack, Trouble, WriteSettings,
 };
 use super::widths::{self, Widths};
 use crate::output::{message_line, shown};
@@ -146,6 +152,10 @@ pub struct Library {
     styling: Styling,
     /// The views of the project.
     viewing: Viewing,
+    /// The limits of the project, and what is known of the models to judge.
+    limiting: Limiting,
+    /// The references of the project, and the pictures that are read.
+    referring: Referring,
     /// How the project says its textures look.
     pixels: pixels::Reading,
     /// What the model is compared with.
@@ -158,6 +168,8 @@ pub struct Library {
     waiting: Waiting,
     /// The categories, at the left of the list.
     column: Column,
+    /// What is wrong with the models of the folder.
+    checks: Checks,
     toasts: Entity<ToastStack>,
     /// How many models there are in the list.
     count: Entity<PulsingLabel>,
@@ -176,6 +188,8 @@ pub struct Library {
     _keep: Subscription,
     _looks: Subscription,
     _views: Subscription,
+    _limits: Subscription,
+    _references: Subscription,
     _pixels: Subscription,
     _save: Subscription,
     _write: Subscription,
@@ -297,7 +311,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             |library, window, cx| {
                 // A field that has nothing more to take back lets the keys go on.
                 // A change of a model that is in reach comes before the rest.
-                // Unless a variant, a view or a look was changed since.
+                // Unless a variant, a view, a look or a reference was changed since.
                 if !library.is_writing(window, cx)
                     && (library.varying.is_last() || !library.travel(Way::Undo, cx))
                 {
@@ -387,6 +401,12 @@ impl Library {
         let views = cx.subscribe(&view, |this, _, asked: &OnView, cx| {
             this.view_asked(asked, cx);
         });
+        let limits = cx.subscribe_in(&view, window, |this, _, asked: &OnLimits, window, cx| {
+            this.limits_asked(asked, window, cx);
+        });
+        let references = cx.subscribe(&view, |this, _, asked: &OnReference, cx| {
+            this.reference_asked(asked, cx);
+        });
         let pixels = cx.subscribe(&view, |this, _, asked: &KeepPixels, cx| {
             this.keep_pixels(*asked, cx);
         });
@@ -420,7 +440,9 @@ impl Library {
             this.keep_trials(cx);
             this.follow_worn(cx);
             this.keep_texts(cx);
+            this.keep_references(cx);
             this.follow_settings(cx);
+            this.follow_limited(cx);
         });
         let sized = cx.observe_window_bounds(window, |this, window, cx| this.resized(window, cx));
         let closed = cx.on_release(|this, cx| {
@@ -450,12 +472,15 @@ impl Library {
             varying: Varying::default(),
             styling: Styling::default(),
             viewing: Viewing::default(),
+            limiting: Limiting::default(),
+            referring: Referring::default(),
             pixels: pixels::Reading::default(),
             guests: Guests::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
             waiting: Waiting::new(cx),
             column: Column::new(cx),
+            checks: Checks::new(cx),
             toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
             is_used: false,
@@ -470,6 +495,8 @@ impl Library {
             _keep: keep,
             _looks: looks,
             _views: views,
+            _limits: limits,
+            _references: references,
             _pixels: pixels,
             _save: save,
             _write: write,
@@ -599,12 +626,15 @@ impl Library {
         self.varying.leave();
         self.styling = Styling::default();
         self.viewing = Viewing::default();
+        self.limiting = Limiting::default();
+        self.referring = Referring::default();
         self.pixels = pixels::Reading::default();
         self.guests.leave();
         self.exporting.leave();
         self.starting.leave();
         self.leave_waiting(cx);
         self.column.leave();
+        self.checks.leave();
         self.back.leave();
         self.list.back_to_the_top();
         self.is_used = false;
@@ -690,6 +720,8 @@ impl Library {
         if is_opened {
             self.looks_again(cx);
             self.views_again(cx);
+            self.limits_again(cx);
+            self.references_again(cx);
         }
         self.texts_listed(typed, cx);
         self.trials_listed(tried);
@@ -925,6 +957,8 @@ impl Library {
             Ok(loaded) => {
                 self.again.read();
                 let is_whole = said::missing(&loaded.facts).next().is_none();
+                self.knows_model(&path, name.clone(), &loaded);
+                self.count_over(cx);
                 let model = Model::of(name, file, loaded);
                 // It is as written, for what was tried on it gives nothing.
                 let refused = self.making.take_refused();
@@ -1174,7 +1208,10 @@ impl Library {
         self.view
             .update(cx, |view, _| view.has_width(left, !is_library, window));
         self.offer_guests(cx);
-        let column = (is_library || share > 0.0).then(|| self.models_pane(width, cx));
+        let column = (is_library || share > 0.0).then(|| match self.is_checking() {
+            true => self.checks_pane(width, window, cx),
+            false => self.models_pane(width, cx).into_any_element(),
+        });
         if column.is_none()
             && let Some(pictures) = &mut self.pictures
         {

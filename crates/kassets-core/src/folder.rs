@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use percent_encoding::percent_decode_str;
 
 use crate::textures::Index;
-use crate::{is_model, is_texture, scripts, variants};
+use crate::{is_model, is_texture, references, scripts, variants};
 
 /// How many files are looked at before those that are wanted are given: each may be a question to a
 /// network disk.
@@ -218,8 +218,8 @@ impl Folder {
             Arc::new(if under {
                 let Walk { mut files, cut } = self.walk(from);
                 // To keep a variant changes no model: a copy is not the picture one looks for, nor
-                // a second one that leaves none sure.
-                files.retain(|file| !variants::is_copy(file));
+                // a second one that leaves none sure. Nor is the picture of a reference.
+                files.retain(|file| !variants::is_copy(file) && !references::is_kept(file));
                 Index::of(&files, cut)
             } else {
                 let listing = self.list(from);
@@ -293,7 +293,8 @@ impl Folder {
         helpers
     }
 
-    /// Every texture under the folder, in the same way. No picture is opened.
+    /// Every texture under the folder, in the same way, without the pictures of the references. No
+    /// picture is opened.
     pub fn textures(&self) -> Files {
         Files::all_of(self.textures_as_read())
     }
@@ -313,7 +314,7 @@ impl Folder {
 
     /// The textures, given as the models are. Both are listed from the disk once.
     pub fn textures_as_read(&self) -> impl Iterator<Item = Files> {
-        self.files_as_read(is_texture)
+        self.files_as_read(|file| is_texture(file) && !references::is_kept(file))
     }
 
     fn files_as_read(

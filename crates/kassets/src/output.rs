@@ -70,6 +70,22 @@ impl Error {
         &self.message
     }
 
+    /// The script that is wrong, as it is named here, and its line.
+    pub fn script_line(&self) -> Option<(&str, u32)> {
+        self.file.as_deref().zip(self.line)
+    }
+
+    /// The same, its file named from this folder when it is there.
+    pub fn name_from(&mut self, folder: &Path) {
+        let inside = |file: &String| {
+            let inside = Path::new(file).strip_prefix(folder).ok()?;
+            Some(inside.to_string_lossy().into_owned())
+        };
+        if let Some(inside) = self.file.as_ref().and_then(inside) {
+            self.file = Some(inside);
+        }
+    }
+
     /// Says it on the error output.
     pub fn say(&self) {
         let (file, place) = (self.file_and_line(), self.place.as_deref());
@@ -182,20 +198,31 @@ impl From<ReadError> for Failure {
 
 /// The document of a command that did what was asked: its version, no error, then what it has to
 /// say.
-pub fn print_document<T: Serialize>(body: &T, code: Code) -> Code {
-    #[derive(Serialize)]
-    struct Document<'a, T> {
-        version: u32,
-        error: (),
-        #[serde(flatten)]
-        body: &'a T,
+#[derive(Serialize)]
+struct Document<'a, T> {
+    version: u32,
+    error: (),
+    #[serde(flatten)]
+    body: &'a T,
+}
+
+impl<'a, T> Document<'a, T> {
+    fn of(body: &'a T) -> Self {
+        Self {
+            version: VERSION,
+            error: (),
+            body,
+        }
     }
-    let document = Document {
-        version: VERSION,
-        error: (),
-        body,
-    };
-    print_json(&document, code)
+}
+
+pub fn print_document<T: Serialize>(body: &T, code: Code) -> Code {
+    print_json(&Document::of(body), code)
+}
+
+/// The text of the same document, for whoever does not print it.
+pub fn document<T: Serialize>(body: &T) -> serde_json::Result<String> {
+    serde_json::to_string_pretty(&Document::of(body))
 }
 
 fn print_json<T: Serialize>(document: &T, code: Code) -> Code {
@@ -280,6 +307,18 @@ pub fn length(metres: f64) -> String {
     format!("{number} {unit}")
 }
 
+/// So many bytes, as they are read.
+pub fn bytes(count: u64) -> String {
+    let count = count as f64;
+    let (number, unit) = match count {
+        ..999.5 => return format!("{count} B"),
+        ..999_950.0 => (count / 1e3, "kB"),
+        ..999_950_000.0 => (count / 1e6, "MB"),
+        _ => (count / 1e9, "GB"),
+    };
+    format!("{number:.1} {unit}")
+}
+
 /// A text from a file or from the disk, fit for a terminal: what would act on it is escaped.
 pub fn shown(text: &str) -> String {
     let acts = |c: char| {
@@ -300,6 +339,21 @@ pub fn shown(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_of_bytes_is_read_in_the_unit_that_suits_it() {
+        for (count, expected) in [
+            (0, "0 B"),
+            (999, "999 B"),
+            (1_000, "1.0 kB"),
+            (999_949, "999.9 kB"),
+            (999_950, "1.0 MB"),
+            (44_736_000, "44.7 MB"),
+            (2_400_000_000, "2.4 GB"),
+        ] {
+            assert_eq!(bytes(count), expected);
+        }
+    }
 
     #[test]
     fn a_length_is_read_in_the_unit_that_suits_it() {

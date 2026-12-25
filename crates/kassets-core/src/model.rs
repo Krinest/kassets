@@ -266,6 +266,13 @@ impl Bounds {
     }
 }
 
+impl Material {
+    /// See [`Model::material_key`].
+    pub fn key(&self) -> String {
+        key(&self.name, self.rank)
+    }
+}
+
 impl Model {
     /// What identifies a part once the model has been exported again: the names from the root,
     /// `chair/frame/caster_1`.
@@ -304,8 +311,7 @@ impl Model {
     /// What identifies a material once the model has been exported again, as in
     /// [`Self::part_path`].
     pub fn material_key(&self, material: usize) -> String {
-        let material = &self.materials[material];
-        key(&material.name, material.rank)
+        self.materials[material].key()
     }
 
     /// The material a key names, if the model still has it.
@@ -418,6 +424,9 @@ impl Ranks {
     }
 }
 
+/// The part that each object became, if it is one.
+pub(crate) type PartOf = Vec<Option<usize>>;
+
 /// An object as a reader finds it, before the ones that show nothing are left out.
 pub(crate) struct RawPart {
     pub name: String,
@@ -427,9 +436,9 @@ pub(crate) struct RawPart {
     pub mesh: Option<usize>,
 }
 
-/// The tree of the parts, or the index of the first one whose place is not a number. `with_points`
-/// keeps those that show nothing.
-pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<Vec<Part>, usize> {
+/// The tree of the parts, with the part that each object became, or the index of the first one whose
+/// place is not a number. `with_points` keeps those that show nothing.
+pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<(Vec<Part>, PartOf), usize> {
     let mut shows: Vec<bool> = raw
         .iter()
         .map(|part| with_points || part.mesh.is_some())
@@ -464,5 +473,5 @@ pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<Vec<Part>, us
             mesh: part.mesh,
         });
     }
-    Ok(parts)
+    Ok((parts, new_index))
 }

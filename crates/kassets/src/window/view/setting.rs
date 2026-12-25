@@ -228,7 +228,8 @@ impl ModelView {
 
     /// What is under their title, down to the foot of the panel.
     fn under_title(&self) -> f32 {
-        f32::from(self.hand.picture.size.height) - HEAD - FOOT - TITLE - EDGES
+        let height = f32::from(self.hand.picture.size.height) - self.knowing.height();
+        height - HEAD - FOOT - TITLE - EDGES
     }
 
     /// Whether they are still open once a part is chosen. Its height is known an image after it is.

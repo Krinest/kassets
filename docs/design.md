@@ -111,18 +111,21 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Variant | The differences from the model as it was opened, kept under a name |
 | Look | What a part looks like, without the part, to be put on others |
 | View | Where someone looks at any model from, kept under a name |
+| Reference | A picture that a model is compared with, kept with where the model was looked at from |
 | Project | The folder around the opened one that [holds what is kept](variants.md#the-root-of-the-project), or else its repository, or else the opened folder |
 | Category | What a model is filed under: the name of its folder, unless it was changed |
+| Limit | What the project says a model may be at most, or how its names are written |
 
 ## Where things are kept
 
 | What | Where |
 |---|---|
-| Categories, sizes that are corrected, how textures look from close | In the project: [`kassets.toml`](kassets-toml.md) |
+| Categories, sizes that are corrected, limits, materials left out of the checks, how textures look from close | In the project: [`kassets.toml`](kassets-toml.md) |
 | Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
 | Scripts, and what they export | In the project, where one puts them. A file for each export says [what it was made from](scripts.md#an-export-and-what-it-was-made-from): `kassets/exports/` |
 | Views | In the project, a file for each: [`kassets/views/`](views.md) |
 | Looks | In the project, a file for each: [`kassets/looks/`](looks.md) |
+| References | In the project, a file and its picture for each: [`kassets/references/`](references.md) |
 | The projects whose scripts may run | The user's state folder (XDG), never the project: [`kassets/trusted.toml`](scripts.md#the-list-of-the-trusted-projects) |
 | Settings (the channel of updates) | The user's configuration folder (XDG): `kassets/settings.toml` |
 | The last folder, the size of the window, whether its panel is closed | The user's state folder (XDG): `kassets/state.toml` |
@@ -145,6 +148,9 @@ know nothing else of a file.
   `chair/frame/leg#2`. Names are neither unique nor always there.
 - What cannot be read but leaves the rest right is a finding, shown with the model. What contradicts
   itself is an error that names the file and the place in it.
+- What goes over a [limit of the project](kassets-toml.md#limits) is a finding too, and the only one that is
+  an error: the model is shown all the same.
+- A finding about a part or a material also names it as the model does, whatever the words of the file.
 - A picture that a model does not name rightly is looked for by its name, never guessed:
   [`textures.md`](textures.md).
 

@@ -20,7 +20,7 @@ use super::tabs::Id;
 use super::view::ModelView;
 use super::widths::LEAST_VIEW;
 
-/// Of each of its lines. Those of the eye level and of the comparison come and go.
+/// Of each of its lines. Those of the eye level, of the comparison and of a reference come and go.
 pub const HEIGHT: f32 = 46.0;
 
 gpui_kit::assets::icon_assets!(
@@ -51,10 +51,12 @@ gpui_kit::assets::icon_assets!(
         RefreshCw,
         PanelRight,
         Columns2,
+        Move,
         Ruler,
         Blend,
         Grid2x2,
-        Save
+        Save,
+        ListChecks
     ]
 );
 
@@ -64,14 +66,14 @@ const NUMBERS: f32 = 740.0;
 /// The same for what the bar has, at its fullest: a view that is worn, something tried on the model,
 /// and the way textures look that is not the one of the project. What gives way first is what keeps
 /// that way, then `Before` and the length of the name of the view, the names of the buttons, the views,
-/// the word that says how textures look, and at last the light and the middle: their keys and the mouse
-/// are left.
-const WHOLE: f32 = 1055.0;
-const KEEP: f32 = 930.0;
-const NAMES: f32 = 790.0;
-const VIEWS: f32 = 655.0;
-const WORD: f32 = 440.0;
-const LEAST: f32 = 405.0;
+/// the word that says how textures look, and at last the sizes, the light and the middle: their keys and
+/// the mouse are left.
+const WHOLE: f32 = 1095.0;
+const KEEP: f32 = 970.0;
+const NAMES: f32 = 828.0;
+const VIEWS: f32 = 690.0;
+const WORD: f32 = 475.0;
+const LEAST: f32 = 440.0;
 /// The letters of the name of a view.
 const LETTERS: usize = 18;
 const FEW_LETTERS: usize = 13;
@@ -93,7 +95,7 @@ pub struct Folded {
     views: bool,
     /// How textures look is said by an icon.
     word: bool,
-    /// The light and the middle are not there.
+    /// The sizes, the light and the middle are not there.
     least: bool,
 }
 
@@ -170,6 +172,11 @@ pub struct Extras {
     pub is_comparing: bool,
     /// The line of the comparison.
     pub guest: AnyElement,
+    /// The button that lists the references of the model.
+    pub references: AnyElement,
+    pub is_referring: bool,
+    /// The line of the picture that is on the model.
+    pub reference: AnyElement,
 }
 
 /// The icons of the kit, and those it does not have.
@@ -369,7 +376,7 @@ pub fn bar(
         .gap(px(folded.gap()))
         // The border of the bar is the last pixel.
         .h(px(HEIGHT - 1.0))
-        .px(px(if folded.views { 8.0 } else { 10.0 }))
+        .px(px(if folded.views { 6.0 } else { 10.0 }))
         .child(views)
         .child(extras.eyes)
         .child(div().flex_1())
@@ -377,9 +384,10 @@ pub fn bar(
         .children(extras.keep_pixels)
         .child(extras.pixels)
         .child(extras.compare)
-        .child(sizes)
+        .child(extras.references)
         .when(!folded.least, |line| {
-            line.child(button("turn-light", "sun", &LIGHT_CONTROL, true))
+            line.child(sizes)
+                .child(button("turn-light", "sun", &LIGHT_CONTROL, true))
                 // The eyes always look at the middle.
                 .child(button("centre", "focus", &CENTRE_CONTROL, !is_at_eye_level))
         });
@@ -391,6 +399,11 @@ pub fn bar(
         .border_t_1()
         .border_color(colors.line)
         .child(presence("guest-row", extras.is_comparing, extras.guest))
+        .child(presence(
+            "reference-row",
+            extras.is_referring,
+            extras.reference,
+        ))
         .child(presence("eye-fields", is_at_eye_level && has_model, fields))
         .child(line)
         .into_any_element()
