@@ -23,6 +23,7 @@ mod settings;
 mod settings_kept;
 mod starting;
 mod typing;
+mod waiting;
 mod wrong;
 
 use std::collections::{BTreeMap, HashMap};
