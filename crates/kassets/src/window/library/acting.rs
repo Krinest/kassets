@@ -92,7 +92,7 @@ enum What {
         name: String,
         deleted: Arc<Deleted>,
         /// What was tried on it. None when its model was not looked at.
-        out: Option<TakenOut>,
+        out: Option<Box<TakenOut>>,
         /// The same, as it was on the disk.
         tried: Option<Tried>,
         is_tried: bool,
@@ -482,7 +482,7 @@ impl Library {
                 let out = is_here.then(|| {
                     self.view.update(cx, |view, cx| {
                         cx.notify();
-                        view.trials.take_out(&on.of)
+                        Box::new(view.trials.take_out(&on.of))
                     })
                 });
                 let chosen = self.rows.chosen();
@@ -669,7 +669,7 @@ impl Library {
                 is_here = out.is_some();
                 if let Some(out) = out {
                     self.view.update(cx, |view, cx| {
-                        view.trials.put_in(&file, variant, out);
+                        view.trials.put_in(&file, variant, *out);
                         cx.notify();
                     });
                 }
