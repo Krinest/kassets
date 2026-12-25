@@ -857,9 +857,13 @@ fn ten_thousand_variants_are_read_in_time() {
     let home = Home::new();
     let kept = home.keep("Blue", &rougher(0.35));
     let text = home.text(&kept);
+    // No name that is drawn for one that is kept, which may be `blue-1234`.
     for index in 0..10_000 {
         let text = text.replace("Blue", &format!("Blue {index}"));
-        home.place(&format!("project/{VARIANTS}/blue-{index}.toml"), &text);
+        home.place(
+            &format!("project/{VARIANTS}/other-blue-{index}.toml"),
+            &text,
+        );
     }
     home.place(&format!("project/{VARIANTS}/broken.toml"), "name = [");
     // Large, and without a name where one looks for it.
