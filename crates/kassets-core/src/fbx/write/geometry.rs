@@ -1,6 +1,6 @@
 //! The shape of a mesh: its corners, its triangles, its normals and its places on the picture.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glam::Vec3;
 
@@ -15,8 +15,25 @@ fn number(at: usize) -> Result<i32, WriteError> {
     i32::try_from(at).map_err(|_| model(what))
 }
 
+/// The materials of a mesh, None for no material, in the order they come in: a polygon says its own
+/// by its place there.
+pub(super) fn slots(mesh: &Mesh) -> Vec<Option<usize>> {
+    let mut slots = Vec::new();
+    let mut known = HashSet::new();
+    for surface in mesh.surfaces.iter().filter(|s| !s.triangles.is_empty()) {
+        if known.insert(surface.material) {
+            slots.push(surface.material);
+        }
+    }
+    slots
+}
+
 /// What a `Geometry` holds. The surfaces of the mesh are one after the other in it.
-pub(super) fn records(mesh: &Mesh, materials: usize) -> Result<Vec<Record>, WriteError> {
+pub(super) fn records(
+    mesh: &Mesh,
+    materials: usize,
+    slots: &[Option<usize>],
+) -> Result<Vec<Record>, WriteError> {
     let mut places: Vec<f64> = Vec::new();
     // Corners at the same place are one point, whatever their normals: a tool that opens the file
     // would otherwise see faces that do not hold to each other.
@@ -30,8 +47,13 @@ pub(super) fn records(mesh: &Mesh, materials: usize) -> Result<Vec<Record>, Writ
     // Where a corner has its normal and its places on the picture.
     let mut vertices: Vec<i32> = Vec::new();
     let mut before = 0;
+    let slots: HashMap<Option<usize>, usize> = slots.iter().copied().zip(0..).collect();
+    // By polygon.
+    let mut painted: Vec<i32> = Vec::new();
     for surface in surfaces {
         check(surface, materials)?;
+        let slot = number(slots[&surface.material])?;
+        painted.resize(painted.len() + surface.triangles.len(), slot);
         for triangle in &surface.triangles {
             for (side, &index) in triangle.iter().enumerate() {
                 let index = index as usize;
@@ -64,7 +86,7 @@ pub(super) fn records(mesh: &Mesh, materials: usize) -> Result<Vec<Record>, Writ
         record("GeometryVersion").value(124),
         record("Vertices").value(places),
         record("PolygonVertexIndex").value(polygons),
-        layer_element("LayerElementNormal", 0, "").holds([
+        layer_element("LayerElementNormal", 0, "", "ByPolygonVertex").holds([
             record("Normals").value(normals),
             record("NormalsIndex").value(vertices.clone()),
         ]),
@@ -76,10 +98,18 @@ pub(super) fn records(mesh: &Mesh, materials: usize) -> Result<Vec<Record>, Writ
         let at = number(set)?;
         layers[set].push(in_layer("LayerElementUV", at));
         let name = format!("UV{set}");
-        written.push(layer_element("LayerElementUV", at, &name).holds([
-            record("UV").value(uvs),
-            record("UVIndex").value(vertices.clone()),
-        ]));
+        written.push(
+            layer_element("LayerElementUV", at, &name, "ByPolygonVertex").holds([
+                record("UV").value(uvs),
+                record("UVIndex").value(vertices.clone()),
+            ]),
+        );
+    }
+    // Without a material at all, there is nothing to choose from.
+    if slots.keys().any(Option::is_some) {
+        layers[0].push(in_layer("LayerElementMaterial", 0));
+        let chosen = record("Materials").value(painted);
+        written.push(layer_element("LayerElementMaterial", 0, "", "ByPolygon").holds([chosen]));
     }
     for (at, used) in layers.into_iter().enumerate() {
         let version = record("Version").value(100);
@@ -89,12 +119,12 @@ pub(super) fn records(mesh: &Mesh, materials: usize) -> Result<Vec<Record>, Writ
     Ok(written)
 }
 
-/// Values that each corner of each polygon has its own of, found by an index.
-fn layer_element(kind: &'static str, at: i32, name: &str) -> Record {
+/// Values that each corner of each polygon, or each polygon, has its own of, found by an index.
+fn layer_element(kind: &'static str, at: i32, name: &str, of: &str) -> Record {
     record(kind).value(at).holds([
         record("Version").value(101),
         record("Name").value(name),
-        record("MappingInformationType").value("ByPolygonVertex"),
+        record("MappingInformationType").value(of),
         record("ReferenceInformationType").value("IndexToDirect"),
     ])
 }

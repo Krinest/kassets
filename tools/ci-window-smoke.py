@@ -1142,7 +1142,12 @@ def kept(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"kept-question-1100{theme}")
         screen(environment, WIDTH, HEIGHT, 1)
         window.key("Return")
-        window.shot(f"kept-left{theme}")
+        left = window.shot(f"kept-left{theme}")
+        # The library as it was before the tab: neither the question nor the tab is there.
+        share = difference(again, left, COLUMN + 1)
+        print(f"once the tab is closed: {share:.1%} of the picture changed")
+        if share > 0.02:
+            fail("the question or the tab is still there")
         if not list(trials.glob("*.toml")):
             fail("the trial went away with its tab")
 
