@@ -31,16 +31,15 @@ use kassets_core::variants::Variant;
 
 use super::Library;
 use super::filing::DONE;
+use super::unsaved::name_of as name_of_script;
 use crate::output::{message_line, shown};
 use crate::window::exporting::{self, Exported, Known, Order, Row, State, Target, Wanted};
 use crate::window::said::sentence;
-use crate::window::variants::{NOT_KEPT, Of};
+use crate::window::variants::{NOT_KEPT, Of, as_was};
+use crate::window::view::Draft;
 
 /// The toast of what could not be exported.
 const REFUSED: &str = "not-exported";
-
-/// What is exported when no variant is worn.
-const AS_WRITTEN: &str = "As written";
 
 const NO_CHOOSER: &str =
     "No window to choose a folder opens on this desktop. The name may be a path from here.";
@@ -142,6 +141,8 @@ pub struct Exporting {
     work: Option<Work>,
     /// The window of the desktop that chooses a folder is there.
     is_asking: bool,
+    /// The scripts that were saved for the export that is made, as they are called.
+    saved: Option<String>,
 }
 
 impl Exporting {
@@ -198,6 +199,7 @@ impl Exporting {
             failed: HashMap::new(),
             work: None,
             is_asking: false,
+            saved: None,
         }
     }
 
@@ -218,6 +220,7 @@ impl Exporting {
         self.known = Known::default();
         self.is_counted = false;
         self.failed.clear();
+        self.saved = None;
         self.renew_form();
     }
 
@@ -233,12 +236,29 @@ impl Exporting {
 }
 
 /// What the button of the list does, in its words.
-fn word(is_unkept: bool, is_there: bool) -> &'static str {
-    match (is_unkept, is_there) {
-        (true, _) => "Keep and export",
-        (false, true) => "Replace",
-        (false, false) => "Export",
+fn word(is_unsaved: bool, is_unkept: bool, is_there: bool) -> &'static str {
+    match (is_unsaved, is_unkept, is_there) {
+        // What is tried is then kept too, which is said beside.
+        (true, ..) => "Save and export",
+        (_, true, _) => "Keep and export",
+        (_, _, true) => "Replace",
+        _ => "Export",
     }
+}
+
+/// What is done before an export of a script whose texts are not saved.
+fn first(drafts: &[(PathBuf, Draft)], is_unkept: bool) -> Option<String> {
+    let what = match drafts {
+        [] => return None,
+        [(script, _)] => name_of_script(script).to_string(),
+        all => format!("{} scripts", all.len()),
+    };
+    let kept = if is_unkept {
+        ", and keeps what is tried"
+    } else {
+        ""
+    };
+    Some(format!("First saves {what}{kept}"))
 }
 
 /// The last part of a path from the root of the project.
@@ -518,9 +538,58 @@ impl Library {
         cx.notify();
     }
 
-    /// Exports what is kept. What is only tried is kept first, as `Keep` does, and its name is asked
-    /// when it has none.
+    /// The texts that the script to export runs with, and that are not saved.
+    fn unsaved_of_export(&self, cx: &App) -> Vec<(PathBuf, Draft)> {
+        let of = self.exporting.of.as_deref();
+        of.map(|of| self.view.read(cx).drafts_used(of))
+            .unwrap_or_default()
+    }
+
+    /// Exports what is saved and kept. What is typed is saved first, as `Save` does: when it cannot
+    /// be, nothing is exported.
     fn export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The hand may not have rested.
+        self.view.update(cx, |view, cx| view.take_all_typed(cx));
+        self.exporting.saved = None;
+        let target = self.exporting.form.target.as_ref();
+        if self.exporting.work.is_some() || target.is_some_and(|it| it.refused.is_some()) {
+            return;
+        }
+        let drafts = self.unsaved_of_export(cx);
+        if drafts.is_empty() {
+            return self.export_saved(window, cx);
+        }
+        let popover = self.exporting.popover.clone();
+        popover.update(cx, |popover, cx| popover.close(window, cx));
+        let saved = match &drafts[..] {
+            [(script, _)] => name_of_script(script).to_string(),
+            all => format!("{} scripts", all.len()),
+        };
+        let (script, handle) = (self.exporting.of.clone(), window.window_handle());
+        let then = move |_: &mut Self, is_done: bool, cx: &mut Context<Self>| {
+            if !is_done {
+                return;
+            }
+            let library = cx.weak_entity();
+            // The window is held while its library is.
+            cx.defer(move |cx| {
+                // It may be closed, and another script may be looked at.
+                let _ = handle.update(cx, |_, window, cx| {
+                    let _ = library.update(cx, |library, cx| {
+                        if library.exporting.of == script {
+                            library.exporting.saved = Some(saved);
+                            library.export_saved(window, cx);
+                        }
+                    });
+                });
+            });
+        };
+        self.save_scripts(drafts, then, cx);
+    }
+
+    /// The same once the texts are saved. What is only tried is kept first, as `Keep` does, and its
+    /// name is asked when it has none.
+    fn export_saved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((worn, is_unkept)) = self.to_export(cx) else {
             return;
         };
@@ -658,6 +727,7 @@ impl Library {
                 None => why.clone(),
             }
         });
+        let saved = self.exporting.saved.take();
         let (count, made) = (failed.len(), done.len());
         let failed = failed.into_iter();
         let failed = failed.filter_map(|(record, why)| Some((record?, why)));
@@ -691,7 +761,9 @@ impl Library {
                     _ => format!("{name} exported"),
                 };
                 let kept = kept.map(|kept| format!("{kept} kept. "));
-                let mut detail = format!("{}In {folder}", kept.unwrap_or_default());
+                let saved = saved.map(|saved| format!("{saved} saved. "));
+                let before = [saved, kept].into_iter().flatten().collect::<String>();
+                let mut detail = format!("{before}In {folder}");
                 if let Some(lost) = briefly(&lost) {
                     detail.push_str(&format!(". {lost}"));
                 }
@@ -950,7 +1022,8 @@ impl Library {
                         Detail::Fine => "Fine",
                         Detail::Light => "Light",
                     };
-                    let mut said = shown(variant.map_or(AS_WRITTEN, String::as_str));
+                    let mut said =
+                        shown(variant.map_or(as_was(&row.export.script), String::as_str));
                     said.push_str(&format!(" · {detail}"));
                     if let Some(when) = row.when {
                         said.push_str(&format!(" · {}", exporting::ago(when, now)));
@@ -1065,7 +1138,7 @@ impl Library {
         let what: SharedString = match trials.variants.get(&worn) {
             Some(variant) => shown(&variant.name).into(),
             None if is_unkept => NOT_KEPT.into(),
-            None => AS_WRITTEN.into(),
+            None => as_was(&worn.file).into(),
         };
         let is_nameless = is_unkept && worn.variant.is_none();
         let is_working = self.exporting.work.is_some();
@@ -1170,7 +1243,13 @@ impl Library {
         let lost = briefly(&form.lost).unwrap_or_default();
         let all = form.lost.join(" ");
         let is_there = target.as_ref().is_some_and(|target| target.is_there);
-        let go = Button::primary("export-do", word(is_unkept, is_there))
+        let drafts = self.unsaved_of_export(cx);
+        let first = presence_of(
+            "export-first-there",
+            first(&drafts, is_unkept).map(Into::into),
+            small("export-first", colors.mute),
+        );
+        let go = Button::primary("export-do", word(!drafts.is_empty(), is_unkept, is_there))
             .track_focus(&self.exporting.go)
             .disabled(is_working || is_refused)
             .on_click(cx.listener(|library, _, window, cx| library.export(window, cx)));
@@ -1207,6 +1286,7 @@ impl Library {
                             .child(folder),
                     )
                     .child(place)
+                    .child(first)
                     .child(notice),
             )
             .child(

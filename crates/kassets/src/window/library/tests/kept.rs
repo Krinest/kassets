@@ -89,7 +89,7 @@ impl Bench {
         self.read(|library| library.kept.is_tried(&model))
     }
 
-    fn is_asked(&self) -> bool {
+    pub(super) fn is_asked(&self) -> bool {
         self.read(|library| library.kept.is_asked())
     }
 
@@ -126,7 +126,7 @@ pub(super) fn chair(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     (bench, file)
 }
 
-fn copy_all(from: &Path, to: &Path) {
+pub(super) fn copy_all(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
         let path = entry.unwrap().path();

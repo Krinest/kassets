@@ -15,7 +15,9 @@ use std::time::Duration;
 use gpui_kit::{App, AppContext, Context, SharedString, Window, WindowBounds, px, size};
 use kassets_core::state::{self, FolderState, Tab, WindowState};
 use kassets_core::trials::Trials;
+use kassets_core::unsaved::Unsaved;
 
+use super::unsaved::Texts;
 use super::written::Disk;
 use super::{Library, text};
 use crate::output::message_line;
@@ -35,6 +37,7 @@ pub struct Keeper {
     /// Held while a file is read or written: the last to be written is the last that was put.
     files: Mutex<()>,
     trials: Arc<Disk>,
+    texts: Arc<Texts>,
 }
 
 #[derive(Default)]
@@ -57,6 +60,7 @@ impl Keeper {
     pub fn new(state: PathBuf) -> Self {
         Self {
             trials: Arc::new(Disk::new(Trials::beside(&state))),
+            texts: Arc::new(Texts::new(Unsaved::beside(&state))),
             state,
             waiting: Mutex::default(),
             files: Mutex::default(),
@@ -111,6 +115,7 @@ impl Keeper {
     pub fn end(&self) {
         self.write();
         self.trials.clone().end();
+        self.texts.clone().end();
     }
 
     /// Nothing here stops the window: it only opens as the first time.
@@ -189,6 +194,11 @@ impl Back {
     /// Where the trials are. None when there is nowhere to write.
     pub(super) fn disk(&self) -> Option<Arc<Disk>> {
         self.keeper.as_ref().map(|keeper| keeper.trials.clone())
+    }
+
+    /// Where the texts that are not saved are. The same.
+    pub(super) fn texts(&self) -> Option<Arc<Texts>> {
+        self.keeper.as_ref().map(|keeper| keeper.texts.clone())
     }
 
     /// What reads a folder in the background, and what it says of it.

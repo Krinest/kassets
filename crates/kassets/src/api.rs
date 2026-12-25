@@ -306,6 +306,7 @@ What a script cannot do
   math.random gives the same numbers each time.
 
 Next
+  ka new stool.luau                         a script that runs, to start from
   ka api <name>                             one function: what it takes, what goes wrong, a whole script
   ka inspect stool.luau                     run it, and say its size, its settings and its parts
   ka render stool.luau --output stool.png   see it. --set width=0.4 gives a setting

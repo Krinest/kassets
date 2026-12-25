@@ -115,6 +115,7 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | How each folder was left: its tabs, their cameras, its search, its list | A file each beside it, in `kassets/folders/`, named by a hash of the path of the folder, which is written in it |
 | The favourites of a folder | In the same file: they are personal |
 | The trials that are not finished | A file for each model, and for each variant, in the user's state folder (XDG): [`kassets/trials/`](changes.md#where-a-trial-is-kept) |
+| The texts of the scripts that are not saved | A file for each script, in the user's state folder (XDG): [`kassets/texts/`](scripts.md#a-text-that-is-not-saved) |
 | Index and thumbnails | The user's cache folder (XDG): can be deleted at any time |
 
 Opening a folder writes nothing in it. The first file appears when something is kept.

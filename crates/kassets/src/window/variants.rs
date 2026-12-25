@@ -2,16 +2,33 @@
 //! which know nothing of a window nor of the disk.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::SharedString;
 use kassets_core::changes::Changes;
+use kassets_core::scripts::is_script;
 use kassets_core::variants::{Variant, folded};
 
-/// What a model is called when nothing is worn on it.
-pub const AS_OPENED: &str = "As opened";
-/// The same, once something is tried on it.
+/// What a model is called when nothing is worn on it and something is tried.
 pub const NOT_KEPT: &str = "Not kept";
+
+/// What a model is called when nothing is worn nor tried on it, by its file: the one of a script is
+/// as the script says, whatever was shown first.
+pub fn as_was(file: &str) -> &'static str {
+    match is_script(Path::new(file)) {
+        true => "As written",
+        false => "As opened",
+    }
+}
+
+/// The same after other words.
+pub fn as_was_within(file: &str) -> &'static str {
+    match is_script(Path::new(file)) {
+        true => "as written",
+        false => "as opened",
+    }
+}
 
 /// What is worn, and what a trial is made on: a model as it was opened, or one of its variants.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

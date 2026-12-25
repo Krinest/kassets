@@ -231,6 +231,11 @@ impl Pose {
         self.bounds = bounds;
     }
 
+    /// The same model has another shape, for its script is typed: nothing moves.
+    pub fn stay(&mut self, bounds: Bounds) {
+        self.bounds = bounds;
+    }
+
     /// The hand is away. The camera steps back when the model left the picture, from the same side;
     /// otherwise it stays, but for what would cut the model. One that was looked at from close is
     /// not one that left.

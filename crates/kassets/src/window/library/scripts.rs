@@ -34,6 +34,7 @@ impl Library {
                 Err(Unread::Script(error)) => error.line.map(|line| (error.file.clone(), line)),
                 _ => None,
             },
+            is_locked: matches!(answer, Err(Unread::Untrusted(_))),
         });
         self.view
             .update(cx, |view, cx| view.script_answers(said, cx));

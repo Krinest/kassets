@@ -17,6 +17,7 @@ use kassets_core::project::root_of;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
 use kassets_core::trust::{Answer, Question, Runnable, Trust, TrustError};
+use kassets_core::typed::Typed;
 use kassets_core::{Folder, Limits, ReadError, Reading, Sources, read_with_sources};
 use kassets_script::{
     Asked, Chosen, Files, Made, ScriptError, ScriptErrorKind, Sleeping, Stop, Took, Unmet,
@@ -140,6 +141,8 @@ pub struct With {
     /// What a variant or a trial says of its settings.
     pub kept: Choices,
     pub detail: Detail,
+    /// The texts that are not saved, which stand for those of the disk.
+    pub typed: Typed,
 }
 
 impl Default for With {
@@ -147,6 +150,7 @@ impl Default for With {
         Self {
             kept: Choices::default(),
             detail: Detail::Fine,
+            typed: Typed::default(),
         }
     }
 }
@@ -254,7 +258,7 @@ impl Scripts {
             return Some(given.map_err(Unread::File));
         }
         let script = match self.runnable(folder, path) {
-            Ok(script) => script,
+            Ok(script) => script.with(how.with.typed.clone()),
             Err(error) => return Some(Err(error)),
         };
         let asked = Asked {
@@ -283,12 +287,12 @@ impl Scripts {
     pub fn known_for(
         &self,
         folder: &Folder,
-        path: &Path,
+        (path, typed): (&Path, &Typed),
         sleeping: &mut Sleeping,
         shown: &Places,
         all: &[Changes],
     ) -> Option<Known> {
-        let script = self.runnable(folder, path).ok()?;
+        let script = self.runnable(folder, path).ok()?.with(typed.clone());
         let stop = Stop::default();
         let _turn = self.0.turn(Who::Small, &stop, &|| true)?;
         let known = sleeping.known_for(&script, shown, all, &self.0.limits, &stop);

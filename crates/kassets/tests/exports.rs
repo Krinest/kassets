@@ -12,6 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use kassets_core::Folder;
 use kassets_core::changes::{Changes, Choices, Given, Said, Settings, Target, Tint};
+use kassets_core::unsaved::{Text, Unsaved, number_of};
 use kassets_core::variants::Variants;
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -555,4 +556,25 @@ fn what_cannot_be_exported_is_said_before_the_script_runs() {
         assert!(said.contains(what), "{args:?}: {said}");
         assert_eq!(workshop.files(), before);
     }
+}
+
+#[test]
+fn a_text_that_is_not_saved_is_in_no_export() {
+    let workshop = Workshop::exported();
+    let script = fs::canonicalize(workshop.at("furniture/stool.luau")).unwrap();
+    let state = workshop.home.path().join("kassets/state.toml");
+    let text = Text {
+        script: script.clone(),
+        model: script,
+        base: number_of(STOOL),
+        text: STOOL.replace("0.4,", "0.6,").into(),
+    };
+    Unsaved::beside(&state).keep(&text).unwrap();
+    assert!(state.with_file_name("texts").is_dir());
+
+    workshop.assert_state("up_to_date", 0);
+    let before = workshop.files();
+    workshop.all(&[], 0);
+    ended(&workshop.run(&["export", "furniture/stool.luau"]), 0);
+    assert_eq!(workshop.files(), before);
 }

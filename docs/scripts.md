@@ -3,7 +3,7 @@
 This is a design. Of it, the [functions](#the-functions), which [give a model](#in-the-code), the
 [writing of a GLB](#export), [a model with its changes](#a-model-with-its-changes) and [the list of the trusted
 projects](#the-list-of-the-trusted-projects) are built. So are [the settings in a variant and in a
-trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka api`, `inspect`,
+trial](#settings-changes-and-variants), and [some of the commands](#the-command-line): `ka api`, `new`, `inspect`,
 `render`, `validate`, `export` with [its records](#an-export-and-what-it-was-made-from), and `trust`. [The window
 shows such a model](window.md#a-model-made-by-a-script), changes [its settings](window.md#its-settings) and shows
 [its text](window.md#the-script-beside-its-model), which is only read. The rest of the window is in
@@ -480,7 +480,7 @@ texture = { color = "leather/leather_tan_02.png" }
   waits; with them again, it is there. [How it is told from one that is gone](#a-part-that-sleeps).
 - `content` is the SHA-256 of the script alone. It serves to find it once it was moved, and nothing else.
 - [Trials](changes.md#where-a-trial-is-kept) get `[settings]` as well. A text that is not saved is not a
-  trial: it is kept in the state folder too, as a text, with the number of the file it was made from.
+  trial: it is [kept in the state folder too](#a-text-that-is-not-saved), as a text.
 
 ### The settings in a file
 
@@ -535,7 +535,8 @@ knows.
 ## The window
 
 The [mockup](mockups/scripts/README.md) shows it, and says why. [The script is there
-beside its model](window.md#the-script-beside-its-model), to be read. In short, with what is still to come:
+beside its model](window.md#the-script-beside-its-model), and is [written there](window.md#writing-it). In short,
+with what is still to come:
 
 - **`Parts | Script`, at the top of the panel** (`Ctrl E`). The same model, the same view; a dot on the side
   that has something not saved or not kept.
@@ -545,13 +546,32 @@ beside its model](window.md#the-script-beside-its-model), to be read. In short, 
 - **Script**: the panel widens to 42 % of the window, 600 px at most, and the model stays beside. One tab for
   each script it uses.
 - **What is typed is run at once.** On an error, the last good model stays, with a line over it that says so;
-  the message is at the foot of the text, and leads to its line.
+  the message is at the foot of the text, and leads to its line. The message is not there yet: it is over the
+  picture.
 - **A part leads to its lines, and a line to the parts it makes.** Kassets notes the calls that led to each
   shape.
 - **Saved by a button** or `Ctrl S`, with its `Undo`. What another editor saves is seen at once. When the
   text of the window is not saved either, it asks: `Take it`, or `Keep mine`.
 - **`Export`** is in the line over the picture, with the number of those that are out of date. It is built: see
   [`window.md`](window.md#exporting-a-script).
+
+### A text that is not saved
+
+It is kept in `kassets/texts/`, in the state folder of the user (XDG), a file for each script, for them alone. It
+is TOML: the real path of the script, the model it was typed beside, the whole text, and the SHA-256 of the file it
+was typed over, which tells whether that file changed meanwhile.
+
+- It is written a moment after the last key, whole or not at all, and removed once the text is saved or given up.
+- **None is ever removed for its age**, for a text is work. There are 200 at most: one more is not kept, which is
+  said once, and stays in the window. A text has 1 MiB at most, as a script.
+- The file is read as one that anybody could have written: a damaged one is renamed beside and said, one of a
+  later version is left. It gives a text to show, and no right: a text of a project that is not trusted is shown,
+  and not run.
+- Two windows that type in the same script do not see each other's text: the last to write is kept there. On the
+  file of the project, `Save` asks as for any other tool.
+
+In the code, `kassets_core::typed` compares and saves the texts, and `kassets_core::unsaved` keeps them. A
+`Runnable` carries those the window gives; the command line and the exports give none.
 
 ## The command line
 
@@ -569,7 +589,7 @@ beside its model](window.md#the-script-beside-its-model), to be read. In short, 
 `ka api` comes from [one table in the code](#in-the-code). The functions, their check, the text, the JSON and the
 types are made from it, so none can say something else.
 
-`api`, `inspect`, `render`, `validate`, `export` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole.
+`api`, `new`, `inspect`, `render`, `validate`, `export` and `trust` are built: [`cli.md`](cli.md#a-script) says them whole.
 `inspect` does not say the exports yet.
 
 **From nothing to a chair**, for an agent who never saw Kassets:
@@ -659,8 +679,8 @@ inside the file. What is missing is FBX.
 | Layers | Not at first, and it is said before the export | The same |
 
 An export is made from what is saved and kept. When something is not, the button says `Save and export` or
-`Keep and export`: a file whose script exists nowhere could never be made again. The first comes with the text of
-the script in the window.
+`Keep and export`: a file whose script exists nowhere could never be made again. When both wait it says the first,
+and does both.
 
 ### A model with its changes
 
