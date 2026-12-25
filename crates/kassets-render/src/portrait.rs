@@ -7,7 +7,7 @@ use std::path::Path;
 use kassets_core::changes::{Changes, Looks, Places};
 use kassets_core::solids::Detail;
 use kassets_core::typed::Typed;
-use kassets_core::{Folder, Limits, Sources};
+use kassets_core::{Folder, Limits, Sources, zones};
 
 use crate::script::{Given, How, Who};
 use crate::{
@@ -61,7 +61,7 @@ impl Portrait<'_> {
             Ok(given) => given,
             Err(error) => return Some(Err(error.to_string())),
         };
-        let model = reading.model;
+        let (model, _) = zones::on(&reading.model, changes);
         let prepared = Prepared::small(&textures, &model, limits, LONGEST);
         Some(self.draw(&prepared, &Places::of(&model).looks(changes)))
     }

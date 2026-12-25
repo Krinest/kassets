@@ -1114,3 +1114,115 @@ fn a_picture_of_the_other_model_is_never_written_over() {
     assert!(said.contains("part of the model"), "{said}");
     assert_eq!(fs::read(&path).unwrap(), before);
 }
+
+/// A room of six boxes, closed, with a table in it. All of it is of one grey.
+const ROOM: &str = "local grey = ka.material('plaster', { tint = '#cccccc', roughness = 0.9 })
+local function slab(width, height, depth, x, y, z)
+return ka.box(width, height, depth):move(x, y, z):paint(grey)
+end
+return ka.model({ version = 1, make = function()
+return ka.part('room', {
+ka.part('shell', {
+slab(4.2, 0.1, 4.2, 0, -0.05, 0), slab(4.2, 0.1, 4.2, 0, 2.55, 0),
+slab(0.1, 2.5, 4.2, -2.05, 1.25, 0), slab(0.1, 2.5, 4.2, 2.05, 1.25, 0),
+slab(4, 2.5, 0.1, 0, 1.25, -2.05), slab(4, 2.5, 0.1, 0, 1.25, 2.05),
+}),
+ka.part('table', {
+slab(1, 0.1, 0.6, 0, 0.7, -1),
+slab(0.06, 0.65, 0.06, -0.4, 0.325, -1.2), slab(0.06, 0.65, 0.06, 0.4, 0.325, -1.2),
+slab(0.06, 0.65, 0.06, -0.4, 0.325, -0.8), slab(0.06, 0.65, 0.06, 0.4, 0.325, -0.8),
+}),
+})
+end })";
+
+#[test]
+fn the_inside_of_a_room_can_be_read() {
+    let folder = TempDir::new().unwrap();
+    fs::write(folder.path().join("room.luau"), ROOM).unwrap();
+    // Someone who stands in it, with the table before them.
+    let eye = [0.0, 1.2, 1.5];
+    let camera = r#"{"target":[0,1.2,0],"yaw":0,"pitch":0,"distance":1.5,"field_of_view":90}"#;
+    // The top of the table, its edge, the floor, the wall at the left, the one behind and the ceiling.
+    let places: [[f32; 3]; 6] = [
+        [0.0, 0.75, -1.0],
+        [0.0, 0.7, -0.7],
+        [1.0, 0.0, -1.2],
+        [-2.0, 0.3, -1.0],
+        [1.2, 0.3, -2.0],
+        [0.0, 2.5, -1.0],
+    ];
+    let seen = |name: &str, more: &[&str]| {
+        let mut args = vec!["render", "room.luau", "--driver", "software"];
+        args.extend(["--camera", camera, "--size", "256x256", "--output", name]);
+        args.extend(more);
+        done(&run(folder.path(), &args));
+        let picture = picture(&folder.path().join(name));
+        // The mean of nine pixels around each.
+        places.map(|place| {
+            let [across, above, back] = [0, 1, 2].map(|axis: usize| place[axis] - eye[axis]);
+            let at = [128.0 - across / back * 128.0, 128.0 + above / back * 128.0];
+            let [x, y] = at.map(|at| at as usize);
+            let nine = (0..9).map(|near| {
+                let at = (y + near / 3 - 1) * 256 + x + near % 3 - 1;
+                f32::from(picture.rgba[at * 4 + 1])
+            });
+            nine.sum::<f32>() / 9.0
+        })
+    };
+    let usual = seen("usual.png", &[]);
+    let inside = seen("inside.png", &["--light", "inside"]);
+    println!("in the usual light: {usual:?}\nin the one of the inside: {inside:?}");
+    let mean = |light: &[f32; 6]| light.iter().sum::<f32>() / 6.0;
+    assert!(mean(&inside) > mean(&usual) + 40.0, "{usual:?} {inside:?}");
+    // Neither dark, nor white.
+    assert!(
+        inside.iter().all(|light| (110.0..245.0).contains(light)),
+        "{inside:?}"
+    );
+    // What is seen against another thing is not as light as it.
+    let [top, edge, floor, left, behind, ceiling] = inside;
+    for (what, one, other) in [
+        ("the top of the table and the floor", top, floor),
+        ("the top of the table and its edge", top, edge),
+        ("the edge of the table and the floor", edge, floor),
+        ("the floor and the wall at the left", floor, left),
+        ("the floor and the wall behind", floor, behind),
+        ("the two walls", left, behind),
+        ("the wall at the left and the ceiling", left, ceiling),
+    ] {
+        assert!((one - other).abs() >= 4.0, "{what}: {one} and {other}");
+    }
+}
+
+#[test]
+fn a_render_from_a_kept_view_has_its_light() {
+    let folder = cube();
+    let views = folder.path().join("kassets/views");
+    fs::create_dir_all(&views).unwrap();
+    let keep = |light: &str| {
+        let numbers = "height = 1.2\ndistance = 2.5\nfov = 50\ndirection = 35\n";
+        let text = format!("name = \"In the room\"\n{numbers}{light}");
+        fs::write(views.join("room.toml"), text).unwrap();
+    };
+    let drawn = |args: &[&str]| {
+        let args = [args, &["--output", "a.png", "--force"]].concat();
+        done(&render(folder.path(), &args));
+        picture(&folder.path().join("a.png"))
+    };
+    let kept = ["--view", "In the room"];
+    keep("");
+    let usual = drawn(&kept);
+    keep("light = \"inside\"\n");
+    let inside = drawn(&kept);
+    let difference = Difference::between(&usual, &inside).unwrap();
+    assert!(!difference.is_tolerated(), "the light is not the one kept");
+
+    let numbers = ["--view", "eye-level", "--eye-height", "1.2"];
+    let numbers = [&numbers[..], &["--distance", "2.5", "--fov", "50"]].concat();
+    assert!(drawn(&[&numbers[..], &["--light", "inside"]].concat()) == inside);
+    // What the command says goes over the view.
+    assert!(drawn(&[&kept[..], &["--light", "-42,50"]].concat()) == usual);
+    // A light of a later Kassets is no reason to lose the view.
+    keep("light = \"dusk\"\n");
+    assert!(drawn(&kept) == usual);
+}

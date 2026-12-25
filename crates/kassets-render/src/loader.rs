@@ -31,7 +31,7 @@ use kassets_core::facts::Facts;
 use kassets_core::limits::Measures;
 use kassets_core::project::{self, LeftOut};
 use kassets_core::scripts::is_script;
-use kassets_core::sizes::SaidSize;
+use kassets_core::sizes::{Correction, SaidSize};
 use kassets_core::{Folder, Limits, ReadError, ReadErrorKind, Sources, same_names, same_pictures};
 
 use crate::decoded::Decoded;
@@ -69,6 +69,8 @@ pub struct Ready {
     pub measures: Arc<Measures>,
     /// What can be changed on it.
     pub places: Arc<Places>,
+    /// What gave it its size, when it is not the one its file says.
+    pub correction: Option<Correction>,
     pub script: Scripted,
 }
 
@@ -457,8 +459,9 @@ fn read(
         Err(error) => return Some(Err(error)),
     };
     // A script is written in metres: the size of a file that says it wrong is not its own.
+    let mut correction = None;
     if !is_script(path) {
-        reading = reading.corrected(size.clone()).0;
+        (reading, correction) = reading.corrected(size.clone());
     }
     if !still_wanted() {
         return None;
@@ -476,6 +479,7 @@ fn read(
             facts: Arc::new(facts),
             measures: Arc::new(measures),
             places: Arc::new(Places::of(&reading.model)),
+            correction,
             script,
         }
     }))

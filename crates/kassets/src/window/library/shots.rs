@@ -117,6 +117,15 @@ impl Shots {
         self.sight = keys;
     }
 
+    /// These are in sight too, and nothing is made of them.
+    pub fn stay(&mut self, keys: impl IntoIterator<Item = Key>) {
+        for key in keys {
+            if let Some(shot) = self.made.get_mut(&key) {
+                shot.turn = self.turn;
+            }
+        }
+    }
+
     /// The next one to make, and what its picture was made of if that may still be right.
     fn next(&self) -> Option<(Key, Option<Changes>)> {
         self.sight.iter().find_map(|key| {
@@ -183,15 +192,17 @@ impl Library {
             typed: view.typed(),
             textures: self.varying.textures,
         };
+        // One that is gone is drawn from where it is now.
+        let model = self.moving.only(&key.0).unwrap_or(&key.0).clone();
         let (made, by) = (key.clone(), self.varying.shots.by);
         let task = cx.spawn(async move |library, cx| {
-            let (model, file) = made.clone();
+            let (from, file) = (model.clone(), made.1.clone());
             let with = artist.clone();
             let read = cx.background_spawn(async move {
                 let variants = Variants::of(&with.folder).ok()?;
                 let changes = variants.open(&file).ok()?.changes;
                 // A script that may not run gives none: there is nothing to say of it.
-                let is_drawn = !is_script(&model) || with.scripts.may_run(&with.folder);
+                let is_drawn = !is_script(&from) || with.scripts.may_run(&with.folder);
                 Some((changes, is_drawn))
             });
             let picture = match read.await {
@@ -199,7 +210,7 @@ impl Library {
                 Some((changes, _)) if before.as_ref() == Some(&changes) => Made::Same,
                 Some((changes, false)) => Made::Picture(changes, None),
                 Some((changes, true)) => {
-                    let drawn = artist.read(&made.0, &changes, by, cx).await;
+                    let drawn = artist.read(&model, &changes, by, cx).await;
                     let drawn = drawn.unwrap_or_else(|why| {
                         let what = format!("a variant has no picture: {why}");
                         message_line("warning", None, None, &what);

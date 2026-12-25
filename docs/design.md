@@ -194,7 +194,8 @@ parts. The model is never copied nor modified. The renderer, the window and the 
 same one: see [`changes.md`](changes.md).
 
 A zone is chosen on the shape of a mesh, by a click or a brush, and is a weight for each corner of its
-triangles: see [`zones.md`](zones.md).
+triangles. It is kept with the changes as what was done, and found again on the model: see
+[`zones.md`](zones.md).
 
 Where a layer goes is told from the shape too: the distance of each place to the edges and to the
 hollows, computed once for a model, and two formulas. See [`masks.md`](masks.md).

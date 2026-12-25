@@ -13,7 +13,7 @@ use kassets_core::model::{Bounds, TextureSource};
 use kassets_core::project;
 use kassets_core::scripts::is_script;
 use kassets_core::views::{Views, taken};
-use kassets_core::{Finding, FindingKind, Folder, Limits};
+use kassets_core::{Finding, FindingKind, Folder, Limits, zones};
 use kassets_render::{
     Background, COLOR_FORMAT, Camera, Driver, Error, Filter, Gpu, Guest, LONGEST_SIDE, Light,
     Prepared, Renderer, Request, SIDE, Scene, View, Viewpoint, Wardrobe,
@@ -84,9 +84,10 @@ pub struct Options {
     /// Draw lines on the ground every 10 cm
     #[arg(long)]
     grid: bool,
-    /// Where the main light comes from, in degrees [default: -42,50]
-    #[arg(long, value_name = "YAW,PITCH", value_parser = light, allow_hyphen_values = true)]
-    light: Option<Light>,
+    /// Where the main light comes from, in degrees. Or `inside`: from every side, for what is under a
+    /// roof [default: what the view of the project says, or else -42,50]
+    #[arg(long, value_name = "YAW,PITCH|inside", value_parser = light, allow_hyphen_values = true)]
+    light: Option<Lit>,
     /// What draws [default: a graphics card, or else the processor]
     #[arg(long)]
     driver: Option<DriverName>,
@@ -149,14 +150,27 @@ fn size(text: &str) -> Result<(u32, u32), String> {
         .ok_or_else(|| format!("a size is WIDTHxHEIGHT, each from 1 to {LONGEST_SIDE} pixels"))
 }
 
-fn light(text: &str) -> Result<Light, String> {
+/// The light that is asked for.
+#[derive(Clone, Copy)]
+enum Lit {
+    From(Light),
+    Inside,
+}
+
+/// What `--json`, `--light` and a view of the project call the light of the inside.
+pub const INSIDE: &str = "inside";
+
+fn light(text: &str) -> Result<Lit, String> {
+    if text == INSIDE {
+        return Ok(Lit::Inside);
+    }
     let light = text.split_once(',').and_then(|(yaw, pitch)| {
         let (yaw, pitch) = (yaw.parse().ok()?, pitch.parse().ok()?);
         Some(Light { yaw, pitch })
     });
-    let light = light.ok_or("a light is YAW,PITCH, two numbers of degrees")?;
+    let light = light.ok_or("a light is `inside` or YAW,PITCH, two numbers of degrees")?;
     light.check()?;
-    Ok(light)
+    Ok(Lit::From(light))
 }
 
 /// A camera as `--json` writes it and as `--camera` takes it.
@@ -200,6 +214,8 @@ struct Report {
     width: u32,
     height: u32,
     camera: CameraValues,
+    /// `inside`, or None for the one that has a direction.
+    light: Option<&'static str>,
     textures: Textures,
     /// The one of the project that was asked for.
     view: Option<Named>,
@@ -272,21 +288,23 @@ struct Laid<'a> {
 impl<'a> Laid<'a> {
     fn new(
         asked: Asked<'a>,
-        opened: Opened,
+        mut opened: Opened,
         destination: &Destination,
         limits: &Limits,
     ) -> Result<Self, Failure> {
-        let Opened {
-            folder, reading, ..
-        } = &opened;
-        let findings = Facts::of(asked.model, reading, folder)?.findings;
+        let findings = Facts::of(asked.model, &opened.reading, &opened.folder)?.findings;
         if let Destination::File(path) = destination {
             never_a_source(path, &opened)?;
         }
-        let prepared = Prepared::new(folder, &reading.model, limits);
+        // Its facts are those of the model alone.
+        let (model, mut worked) = (&mut opened.reading.model, zones::Worked::default());
+        let unfound = zones::put(model, &opened.changes, &mut worked, &|| true);
+        let unfound = unfound.unwrap_or_default();
+        let prepared = Prepared::new(&opened.folder, &opened.reading.model, limits);
         let bounds = bounds(&prepared, asked.model)?;
-        let changed = (asked.trial || opened.variant.is_some())
-            .then(|| changed(&asked, &opened, destination))
+        let is_changed = asked.trial || opened.variant.is_some() || asked.making.has_zones();
+        let changed = is_changed
+            .then(|| changed(&asked, &opened, destination, &unfound))
             .transpose()?;
         Ok(Self {
             asked,
@@ -368,8 +386,8 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let reference = options.reference.as_deref();
     let reference = reference.map(|given| Referred::of(&opened, model, given));
     let reference = reference.transpose()?;
-    let (viewpoint, view) = match &reference {
-        Some(reference) => (reference.viewpoint(), None),
+    let (viewpoint, view, is_inside) = match &reference {
+        Some(reference) => (reference.viewpoint(), None, false),
         None => sight.viewpoint(&opened.folder)?,
     };
     if let (Destination::File(path), Some(reference)) = (&destination, &reference) {
@@ -406,7 +424,15 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         None => viewpoint.camera(&laid.bounds, aspect),
     };
     let mut request = Request::new(camera, width, height);
-    request.light = options.light.unwrap_or_default();
+    let is_inside = match options.light {
+        Some(Lit::From(light)) => {
+            request.light = light;
+            false
+        }
+        Some(Lit::Inside) => true,
+        None => is_inside,
+    };
+    request.inside = f32::from(u8::from(is_inside));
     if let Some(BackgroundName::Transparent) = options.background {
         request.background = Background::Transparent;
     }
@@ -457,6 +483,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         width: picture.width,
         height: picture.height,
         camera: camera.into(),
+        light: is_inside.then_some(INSIDE),
         textures: Textures {
             filter: filter.name(),
             from,
@@ -485,7 +512,11 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             (Filter::Sharp, "project") => ", sharp textures, as the project says",
             (Filter::Sharp, _) => ", sharp textures",
         };
-        let line = format!("{}: {width} x {height}{sharp}\n", shown(&report.file));
+        let light = if is_inside { ", inside light" } else { "" };
+        let line = format!(
+            "{}: {width} x {height}{light}{sharp}\n",
+            shown(&report.file)
+        );
         output::print(&line, Code::Done)
     })
 }
@@ -535,6 +566,7 @@ fn changed(
     asked: &Asked,
     opened: &Opened,
     destination: &Destination,
+    unfound: &[zones::Unfound],
 ) -> Result<(Looks, Vec<Finding>), Failure> {
     let Opened { changes, known, .. } = opened;
     let places = Places::of(&opened.reading.model);
@@ -552,14 +584,19 @@ fn changed(
     let mut gone = Vec::new();
     let waiting = looks.waiting().iter().filter(|place| !known.has(place));
     let waiting = waiting.count();
-    if opened.variant.is_some() {
-        let lost = variants::gone(&places, known, changes);
+    if opened.variant.is_some() || asked.making.has_zones() {
+        let lost = variants::gone(&opened.reading.model, &places, known, changes);
         gone.extend(lost.into_iter().map(part_gone));
     } else if waiting > 0 {
         asked.warn(&format!(
             "{waiting} of its changes are for places the model does not have"
         ));
     }
+    gone.extend(unfound.iter().map(|unfound| {
+        let part = variants::Part::from(&unfound.zone);
+        let finding = Finding::new(FindingKind::NotRead, part.words(), unfound.what.clone());
+        finding.about(part.object, None)
+    }));
     if !looks.too_many_layers().is_empty() {
         let count = looks.too_many_layers().len();
         asked.warn(&format!(
@@ -570,12 +607,18 @@ fn changed(
 }
 
 pub(crate) fn part_gone(gone: variants::Gone) -> Finding {
-    let mut what = "the model does not have it any more: what is set on it is not drawn".to_owned();
+    let why = match gone.part.zone {
+        Some(_) => "nothing of the model is where it was made",
+        None => "the model does not have it any more",
+    };
+    let mut what = format!("{why}: what is set on it is not drawn");
     if let Some(likely) = &gone.likely {
         what.push_str(&format!(". It may be {}", likely.words()));
     }
     let place = gone.part.words();
-    let variants::Part { object, material } = gone.part;
+    let variants::Part {
+        object, material, ..
+    } = gone.part;
     Finding::new(FindingKind::PartGone, place, what).about(object, material)
 }
 
@@ -614,10 +657,11 @@ impl Look {
 }
 
 impl Sight<'_> {
-    /// With what the project of the opened folder keeps, and which view it was.
-    pub fn viewpoint(self, folder: &Folder) -> Result<(Viewpoint, Option<Named>), Failure> {
+    /// With what the project of the opened folder keeps, which view it was, and whether it is in the
+    /// light of the inside.
+    pub fn viewpoint(self, folder: &Folder) -> Result<(Viewpoint, Option<Named>, bool), Failure> {
         let given = match self {
-            Self::Here(viewpoint) => return Ok((viewpoint, None)),
+            Self::Here(viewpoint) => return Ok((viewpoint, None, false)),
             Self::Kept(given) => given,
         };
         let view = views::find(folder, &Views::of(folder), given)?;
@@ -625,7 +669,8 @@ impl Sight<'_> {
             file: views::file_of(&view),
             name: view.name,
         };
-        Ok((Viewpoint::EyeLevel(view.eyes, view.direction), Some(named)))
+        let viewpoint = Viewpoint::EyeLevel(view.eyes, view.direction);
+        Ok((viewpoint, Some(named), view.is_inside))
     }
 }
 

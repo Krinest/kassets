@@ -918,6 +918,17 @@ impl Trials {
         self.moved.remove(of);
     }
 
+    /// The same for all that was done on a model: its files say something else now.
+    pub fn forget_model(&mut self, file: &SharedString) {
+        if self.worn().is_some_and(|worn| worn.file == *file) {
+            self.finish();
+        }
+        self.by_worn.retain(|of, _| of.file != *file);
+        self.changed.retain(|of| of.file != *file);
+        self.moved.retain(|of, _| of.file != *file);
+        self.see();
+    }
+
     /// The variant is gone. What was tried on it is tried on its model, with its steps, unless something
     /// else is already.
     fn leave_to_the_model(&mut self, of: &Of, variant: Arc<Variant>) -> Option<Left> {

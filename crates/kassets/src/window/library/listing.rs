@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui_design_system::motion::PANEL;
 use gpui_design_system::{
-    Button, Carry, GroupHeading, Icon, KeyList, ListKeys, SplitChange, palette,
+    Button, Carry, GroupHeading, Icon, KeyList, ListKeys, SplitChange, Type, palette,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
@@ -126,6 +126,15 @@ impl List {
     }
 }
 
+/// Beside the name of a model that is gone, over its variants.
+fn not_there(cx: &App) -> impl IntoElement + use<> {
+    div()
+        .ui_text()
+        .text_size(px(11.5))
+        .text_color(palette(cx).wait)
+        .child("Not there")
+}
+
 impl Library {
     /// The list, in a column of this width.
     pub(super) fn models(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
@@ -182,13 +191,23 @@ impl Library {
                 let kinds = self.filing.shelf.list();
                 let is_of_models = self.rows.part() == Part::Variants;
                 let name = |at: usize| match is_of_models {
-                    true => self.rows.of_number(at).map(Row::said).unwrap_or_default(),
-                    false => shown(&kinds[at].name).into(),
+                    true => {
+                        let model = self.rows.of_number(at);
+                        let name = model.map(Row::said).unwrap_or_default();
+                        (name, model.is_some_and(|row| row.is_lost))
+                    }
+                    false => (shown(&kinds[at].name).into(), false),
                 };
                 let names = groups.iter().map(|(at, _)| name(*at));
-                let names: Vec<SharedString> = names.collect();
-                let heading = move |at: usize, _: &mut Window, _: &mut App| {
-                    GroupHeading::new(names[at].clone())
+                let names: Vec<(SharedString, bool)> = names.collect();
+                let heading = move |at: usize, _: &mut Window, cx: &mut App| {
+                    let (name, is_lost) = names[at].clone();
+                    let heading = GroupHeading::new(name);
+                    match is_lost {
+                        // The heading of the kit has no name that is struck: the rows under it do.
+                        true => heading.trailing(not_there(cx)),
+                        false => heading,
+                    }
                 };
                 let sizes: Vec<usize> = groups.iter().map(|(_, count)| *count).collect();
                 list.groups(palette(cx).side, sizes, heading)
@@ -250,7 +269,11 @@ impl Library {
             row,
             category,
             query: self.rows.query(),
-            mark: self.rows.mark(&row.place),
+            // What was wrong was of its model, which is said to be gone.
+            mark: self
+                .rows
+                .mark(&row.place)
+                .filter(|_| variant.is_none() || !row.is_lost),
             picture,
             is_tried: match &variant {
                 Some(file) => self.kept.is_tried_on(path, Some(file)),
@@ -440,7 +463,17 @@ impl Library {
         }
         seen.sort_by_key(|it| (!it.is_visible, it.index));
         let rows = seen.iter().filter_map(|it| self.rows.get(it.index));
-        let rows = rows.filter(|row| !self.is_absent(row));
+        // A variant whose model is gone keeps the picture it had.
+        let (lost, rows): (Vec<_>, Vec<_>) = rows.partition(|row| {
+            let is_variant = row.place.variant.is_some();
+            is_variant && self.is_absent(row) && self.moving.only(&row.place.path).is_none()
+        });
+        let lost = lost
+            .into_iter()
+            .filter_map(|row| Some((row.place.path.clone(), row.place.variant.clone()?)));
+        let lost: Vec<_> = lost.collect();
+        let is_there = |row: &&Row| row.place.variant.is_some() || !self.is_absent(row);
+        let rows = rows.into_iter().filter(is_there);
         let places = rows.map(|row| (row.place.path.clone(), row.place.variant.clone()));
         let (variants, models): (Vec<_>, Vec<_>) = places.partition(|(_, file)| file.is_some());
         let paths: Vec<PathBuf> = models.into_iter().map(|(path, _)| path).collect();
@@ -448,6 +481,7 @@ impl Library {
         let variants = variants.filter_map(|(path, file)| Some((path, file?)));
         let is_grid = self.widths.is_grid();
         self.varying.shots.in_sight(variants.collect(), is_grid);
+        self.varying.shots.stay(lost);
         let Some(pictures) = &mut self.pictures else {
             return;
         };

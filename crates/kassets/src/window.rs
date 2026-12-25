@@ -11,6 +11,7 @@ mod exporting;
 mod item;
 mod known;
 mod library;
+mod number_in_place;
 mod parts;
 mod pictures;
 mod pose;

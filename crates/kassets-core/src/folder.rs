@@ -305,6 +305,11 @@ impl Folder {
         self.files_as_read(is_model)
     }
 
+    /// The same models, and every script, whether it gives a model or not: none is read.
+    pub(crate) fn models_and_scripts_listed(&self) -> impl Iterator<Item = Models> {
+        self.files_as_read(|path| is_model(path) || scripts::is_script(path))
+    }
+
     /// The same models, and the [scripts that give one](scripts::gives_model): each script is read,
     /// and none is run.
     pub fn models_and_scripts_as_read(&self) -> impl Iterator<Item = Models> {

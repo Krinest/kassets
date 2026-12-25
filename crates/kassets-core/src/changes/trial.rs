@@ -8,6 +8,7 @@ use super::{
     Appearance, Changes, Choices, Given, Layer, LayerChange, LayerId, Layers, Piece, Places,
     Setting, Settings, Target, Whole,
 };
+use crate::zones::Steps;
 
 /// The gestures that can be undone.
 const MOST_STEPS: usize = 1_000;
@@ -54,7 +55,7 @@ pub struct Trial {
 }
 
 /// The highest number of the layers of these changes.
-fn highest_layer(changes: &Changes) -> u64 {
+pub(super) fn highest_layer(changes: &Changes) -> u64 {
     let numbers = changes.layered().flat_map(|(_, layers)| {
         let own = layers.list.iter().map(|layer| layer.id);
         own.chain(layers.without.iter().copied())
@@ -169,6 +170,13 @@ impl Trial {
                 trial.put(target.clone(), Settings { hidden, ..settings });
             }
         });
+    }
+
+    /// Makes a zone, changes what makes it, or takes it away with all that is set on it: see
+    /// [`Changes::put_zone`]. The model has to be given its zones again after.
+    pub fn put_zone(&mut self, zone: Target, steps: Option<Steps>) {
+        let whole = self.changes.with_steps(&zone, steps);
+        self.in_one_step(|trial| trial.put_whole(zone, whole));
     }
 
     /// Puts a new layer on some places, over those they have and under those of the more precise
@@ -337,13 +345,15 @@ impl Trial {
     }
 
     fn put(&mut self, target: Target, settings: Settings) {
-        let layers = self.changes.layers(&target);
-        self.put_whole(target, Whole { settings, layers });
+        let mut whole = self.changes.whole(&target);
+        whole.settings = settings;
+        self.put_whole(target, whole);
     }
 
     fn put_layers(&mut self, target: Target, layers: Layers) {
-        let settings = self.changes.get(&target);
-        self.put_whole(target, Whole { settings, layers });
+        let mut whole = self.changes.whole(&target);
+        whole.layers = layers;
+        self.put_whole(target, whole);
     }
 
     /// The only way the settings of the script are written during a gesture.
