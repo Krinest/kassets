@@ -282,3 +282,67 @@ fn a_file_that_is_not_understood_is_said_and_the_models_are_shown() {
     assert_eq!(document(&output)["error"]["kind"], "not_understood");
     assert_eq!(kept(&folder), broken);
 }
+
+/// A box so many metres wide, written by a script.
+const STOOL: &str = "return ka.model({ version = 1, make = function()\n\
+    return ka.part('stool', { ka.box(0.5, 0.4, 0.3) })\n\
+    end })";
+
+#[test]
+fn a_folder_that_is_corrected_leaves_its_scripts() {
+    let folder = folder(&[("set/a.gltf", 0.01)]);
+    let from = folder.path();
+    fs::write(from.join("set/stool.luau"), STOOL).unwrap();
+    // It only serves others: it is no model.
+    fs::write(from.join("set/foot.luau"), "return 1").unwrap();
+    let before = inspected(from, "set/stool.luau");
+
+    assert_eq!(
+        said(from, &["size", "set", "set", "--factor", "100"]),
+        "set/: × 100\nleft: set/stool.luau, a script says its own size\nwritten: kassets.toml\n"
+    );
+    assert_eq!(inspected(from, "set/a.gltf")["size_m"]["height"], 1.0);
+    // Not even through its folder.
+    let after = inspected(from, "set/stool.luau");
+    assert_eq!(after["correction"], Value::Null);
+    assert_eq!(after["size_m"], before["size_m"]);
+
+    let again = ["size", "set", "set", "--factor", "100", "--json"];
+    let document = document(&run(from, &again));
+    assert_eq!(document["left"], json!(["set/stool.luau"]));
+}
+
+#[test]
+fn ka_size_on_a_script_says_where_its_size_is() {
+    let folder = folder(&[("a.gltf", 0.01)]);
+    let from = folder.path();
+    fs::write(from.join("stool.luau"), STOOL).unwrap();
+    let why = "it is a script: its size is the one that its text says, in metres. \
+               Change it there";
+
+    let asked: [&[&str]; 4] = [
+        &["set", "stool.luau", "--factor", "2"],
+        &["set", "stool.luau", "--height", "1m"],
+        // Nothing is written for the file beside it either.
+        &["set", "a.gltf", "stool.luau", "--factor", "2"],
+        &["reset", "stool.luau"],
+    ];
+    for args in asked {
+        let output = run(from, &[&["size"][..], args, &["--json"][..]].concat());
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        let error = &document(&output)["error"];
+        assert_eq!(error["kind"], "a_script", "{args:?}");
+        assert_eq!(error["file"], "stool.luau", "{args:?}");
+        assert_eq!(error["message"], why, "{args:?}");
+        assert!(!from.join("kassets.toml").exists(), "{args:?}");
+    }
+
+    // A line that an earlier version wrote is read, does not apply, and can be taken back.
+    let line = "[scale]\n\"stool.luau\" = 2\n";
+    fs::write(from.join("kassets.toml"), line).unwrap();
+    assert_eq!(inspected(from, "stool.luau")["correction"], Value::Null);
+    assert_eq!(
+        said(from, &["size", "reset", "stool.luau"]),
+        "stool.luau: a script says its own size\nremoved: kassets.toml, no correction is left\n"
+    );
+}
