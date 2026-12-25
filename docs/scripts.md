@@ -479,7 +479,7 @@ texture = { color = "leather/leather_tan_02.png" }
   what `fabric` is used for elsewhere. A setting is one number on one line, and can be written rightly. Who
   wants the leather in the script writes it there.
 - `Write them in the script` only replaces a value that is written as such. `ka.length("width", WIDE, …)`
-  is left alone, and said.
+  is left alone, and said: [how it is found](#settings-written-in-the-text).
 - **The names of the parts are the thread.** A change says `chair/frame/seat`, and the script says that
   name.
 - **A part that the settings take away keeps its changes, in silence.** Without armrests, their leather
@@ -515,6 +515,25 @@ an error.
 
 **An older Kassets keeps `[settings]` and shows nothing of it**, as all it does not know. So `version` is not
 raised. It may say that a variant was changed since its trial began, as it does not count the settings.
+
+### Settings written in the text
+
+`Write them in the script` changes the values of the settings in the text, and nothing else in it.
+
+- **A value is written as such** in a call of `ka` by its name, with the name of the setting and a value that are
+  both plain: `ka.length("width", 1.20, …)`, `-5`, `true`, `'star'`. One that is computed is not, were it `(1.2)` or
+  `2 * 0.6`, nor one that comes from another script. What is in a comment or in a text is not looked at.
+- **The place is proven, never guessed.** The new text is run as it is written. It is taken only when it gives the
+  settings that were tried, with the same limits, the others as they were, and the same model to the last point. So
+  the right one of two models that both have a `width` is found, and a setting that two of them share is left when
+  the other would change too.
+- What is left stays tried. When all is left, the text does not change.
+- **A number is written as a person does**, with as many digits after the point as there were at least: `0.90` over
+  `0.80`, `1.25` over `1`. A word keeps the quotes that were there.
+- It is only for the model without a variant: the settings of a variant are its own, and stay in its file.
+- After 10 s, or 40 runs of the script, what is not found yet is left.
+
+In the code, `values` of `kassets-core` reads the text, and `inscribe` of `kassets-script` runs it.
 
 ### A part that sleeps
 
@@ -553,8 +572,8 @@ with what is still to come:
   each script it uses.
 - **What is typed is run at once.** On an error, the last good model stays, with a line over it that says so;
   the message is at the foot of the text, and [leads to its line](window.md#where-it-is-wrong).
-- **A part leads to its lines, and a line to the parts it makes.** Kassets notes the calls that led to each
-  shape.
+- **A part leads to its lines, and a line to the parts it makes.** Kassets [notes the calls that led to each
+  shape](#the-lines-of-a-part). It is built: see [`window.md`](window.md#from-a-part-to-its-lines-and-back).
 - **Saved by a button** or `Ctrl S`, with its `Undo`. What another editor saves is seen at once. When the
   text of the window is not saved either, it asks: `Take it`, or `Keep mine`.
 - **`Export`** is in the line over the picture, with the number of those that are out of date. It is built: see
@@ -577,6 +596,18 @@ was typed over, which tells whether that file changed meanwhile.
 
 In the code, `kassets_core::typed` compares and saves the texts, and `kassets_core::unsaved` keeps them. A
 `Runnable` carries those the window gives; the command line and the exports give none.
+
+### The lines of a part
+
+When a script makes a shape or a part, or names one, Kassets looks at the calls that run: the script and the line of
+each, from the innermost, 100 deep at most and each line once. What is made at the same place shares one list. The
+script [sees nothing of it](closed-scripts.md#the-doors), and the model is the same.
+
+`Made::lines` gives them, for a part as for its shapes of one material, with the SHA-256 of each text that ran: this is
+how the window knows that a text it shows is not that one any more.
+
+In the tests of the CI, which are little optimised, a model of ten thousand parts, each made ten calls deep, takes 0.82 s
+instead of 0.72: some 5 µs each time. On the demo chair, which takes 0.1 s there, it is not seen.
 
 ## The command line
 

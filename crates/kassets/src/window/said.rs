@@ -18,7 +18,7 @@ use gpui_kit::{
 use kassets_core::facts::Facts;
 use kassets_core::{Finding, FindingKind, ReadError, ReadErrorKind};
 use kassets_render::{Error, Loaded, Unread, Untrusted};
-use kassets_script::{ScriptError, ScriptErrorKind};
+use kassets_script::{Lines, ScriptError, ScriptErrorKind};
 
 use super::card::Ready;
 use super::parts::Tree;
@@ -57,6 +57,8 @@ pub struct Model {
     pub opened: Arc<Opened>,
     /// Those of its script. None of them for a file.
     pub settings: Arc<Settings>,
+    /// The lines of its script that led to each part.
+    pub lines: Arc<Lines>,
     pub notice: Option<Arc<Notice>>,
 }
 
@@ -98,6 +100,7 @@ impl Model {
             file,
             notice: notice.map(Arc::new),
             settings: Arc::new(Settings::of(&loaded.script)),
+            lines: loaded.script.lines.clone(),
             ready: Arc::new(loaded),
             parts: Arc::new(parts),
             opened: Arc::new(opened),

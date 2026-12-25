@@ -12,6 +12,7 @@ mod shapes;
 mod solids;
 mod specks;
 mod thumbnail;
+mod two;
 mod worn;
 
 use std::time::Instant;

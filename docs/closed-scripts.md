@@ -38,6 +38,7 @@ until it is written there. Each line has its test, in `tests/doors.rs`, `tests/r
 | Parts that hold each other twice, 60 times over | Counted as they are made |
 | The clock: `os` | Not given |
 | `debug`, `getfenv`, `setfenv`, `_G`, `newproxy`, `collectgarbage`, `gcinfo`, `print` | Not given |
+| The calls that run, which Kassets notes [for the lines of a part](scripts.md#the-lines-of-a-part) | Read from outside of the script, which is given none of them. They count with its shapes |
 | Code made while it runs: `loadstring` | Not given |
 | Compiled code, which the machine of Luau runs without checking it | A file is always read as a text, and compiled here |
 | The libraries, and the metatable of the texts and of the vectors | Read-only |
