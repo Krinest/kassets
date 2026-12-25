@@ -468,4 +468,149 @@ mod tests {
         assert!(!gives("chair.txt") && !gives("../outside.luau"));
         assert!(!gives("large.luau") && !gives("absent.luau"));
     }
+
+    /// What a project gives its models through.
+    const COMMON: &str = "local M = {}\n\
+        function M.model(make)\n\
+        \treturn ka.model({ version = 1, make = make })\n\
+        end\n\
+        return M\n";
+
+    /// Those of these scripts that give a model, by their names.
+    fn told(files: &[(&str, &str)]) -> Vec<String> {
+        let home = tempfile::tempdir().unwrap();
+        for (name, text) in files {
+            let path = home.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let folder = Folder::open(home.path()).unwrap();
+        let models = folder.models_and_scripts().files.into_iter();
+        let below = models.map(|path| path.strip_prefix(folder.root()).unwrap().to_owned());
+        below.map(|path| path.to_str().unwrap().into()).collect()
+    }
+
+    #[test]
+    fn a_model_given_through_a_module_is_found() {
+        for text in [
+            "local common = require('./common')\nreturn common.model(function() return 1 end)",
+            "local common = require './common.luau'; return common.model(f); -- the stool",
+            "local common: Common = require('./common') return common.model { a = 1 } :: Model",
+            "return require('./common').model(function()\n\treturn { ka.box(1, 1, 1) }\nend)",
+            "local model = require('./common').model\nreturn model(function() end)",
+            "local common = require('./common') local model = common.model return model(f)",
+            "local common = require('./common') return common['model']('stool')",
+            // One that stops halfway, and names that are used again elsewhere.
+            "local common = require('./common')\n\
+             local function top(common) if common == nil then return end return { 1 } end\n\
+             return common.model(function() local common = 1 return top(common) end)",
+        ] {
+            let files = [("common.luau", COMMON), ("stool.luau", text)];
+            assert_eq!(told(&files), ["stool.luau"], "{text}");
+        }
+        // Through others, from another folder, and in a circle.
+        let through = "local base = require('../common')\n\
+            local M = {}\n\
+            M.model = function(make) return base.model(make) end\n\
+            return M";
+        let stool = "local kit = require('./kit') return kit.model(function() end)";
+        let around = format!("require('./seats/kit') {COMMON}");
+        let files = [
+            ("common.luau", &*around),
+            ("seats/kit.luau", through),
+            ("seats/stool.luau", stool),
+        ];
+        assert_eq!(told(&files), ["seats/stool.luau"]);
+
+        // A module that makes no model, one that is not there, and one that asks for itself.
+        for module in ["return { model = print }", "return require('./common')"] {
+            let text = "return require('./common').model(f)";
+            let files = [("common.luau", module), ("stool.luau", text)];
+            assert!(told(&files).is_empty(), "{module}");
+        }
+        assert!(told(&[("stool.luau", stool)]).is_empty());
+        // Not a call to it, nor to what is only named beside it.
+        for text in [
+            "local common = require('./common') return 1",
+            "local common = require('./common') return common.model",
+            "local common = require('./common') return print(common.model(f))",
+            "local common = require('./common') return function() return common.model(f) end",
+            "require('./common') return other.model(f)",
+            "-- require('./common')\nreturn common.model(f)",
+        ] {
+            let files = [("common.luau", COMMON), ("stool.luau", text)];
+            assert!(told(&files).is_empty(), "{text}");
+        }
+        // What a model gives is a part: a helper may give one.
+        let stool = "return require('./common').model(f)";
+        for text in [
+            "return require('./chair'):make({})",
+            "return require('./stool'):make({})",
+            "local stool = require('./stool') local part = stool:make({}) return part:move(0, 1, 0)",
+        ] {
+            let files = [
+                ("chair.luau", "return ka.model({})"),
+                ("common.luau", COMMON),
+                ("part.luau", text),
+                ("stool.luau", stool),
+            ];
+            assert_eq!(told(&files), ["chair.luau", "stool.luau"], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_module_of_another_folder_is_not_read() {
+        let home = tempfile::tempdir().unwrap();
+        let inside = home.path().join("inside");
+        fs::create_dir(&inside).unwrap();
+        fs::write(home.path().join("common.luau"), COMMON).unwrap();
+        let large = format!("{COMMON}{}", " ".repeat(1 << 20));
+        fs::write(inside.join("large.luau"), large).unwrap();
+        fs::write(inside.join("common.luau"), COMMON).unwrap();
+        for (name, module) in [
+            ("out.luau", "../common"),
+            ("over.luau", "./large"),
+            ("stool.luau", "./common"),
+        ] {
+            let text = format!("return require('{module}').model(f)");
+            fs::write(inside.join(name), text).unwrap();
+        }
+        let folder = Folder::open(&inside).unwrap();
+        let models = folder.models_and_scripts().files;
+        assert_eq!(models, [folder.root().join("stool.luau")]);
+    }
+
+    #[test]
+    fn a_module_that_gives_a_table_is_a_helper() {
+        for text in [
+            COMMON,
+            "return { model = function(make) return ka.model({ make = make }) end }",
+            "local M: Common = {}\nM.chair = ka.model({})\nreturn M :: Common; -- all of it",
+            "local M = {} :: Common\nfunction M.model() return ka.model({}) end\nreturn M",
+            "local M = { chair = ka.model({}) }\nif M == nil then return nil end\nreturn M",
+        ] {
+            assert!(told(&[("common.luau", text)]).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_model_kept_in_a_name_is_still_found() {
+        for text in [
+            "local chair = ka.model({ version = 1 }) return chair",
+            "local chair = {} chair = ka.model({}) return chair",
+            // In doubt, it is one.
+            "local M = {} return M, ka.model({})",
+            "local M = {} return setmetatable(M, ka.model({}))",
+            "local M = {} return M.chair or ka.model({})",
+            "local a, M = {}, ka.model({}) return M",
+            "ka.model({})",
+        ] {
+            assert_eq!(told(&[("chair.luau", text)]), ["chair.luau"], "{text}");
+        }
+        let text = "local common = require('./common')\n\
+            local chair = common.model(function() end)\n\
+            return chair";
+        let files = [("chair.luau", text), ("common.luau", COMMON)];
+        assert_eq!(told(&files), ["chair.luau"]);
+    }
 }
