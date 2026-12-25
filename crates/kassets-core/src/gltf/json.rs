@@ -66,6 +66,19 @@ pub struct Node {
     pub translation: Option<[f32; 3]>,
     pub rotation: Option<[f32; 4]>,
     pub scale: Option<[f32; 3]>,
+    #[serde(default)]
+    extensions: Value,
+}
+
+impl Node {
+    /// Whether the node is visible, whatever holds it. None when what is written is not understood.
+    pub fn is_visible(&self) -> Option<bool> {
+        let Some(extension) = self.extensions.get("KHR_node_visibility") else {
+            return Some(true);
+        };
+        let visible = extension.as_object()?.get("visible");
+        visible.map_or(Some(true), Value::as_bool)
+    }
 }
 
 #[derive(Deserialize)]

@@ -225,6 +225,16 @@ fn stroke(pressed: &Keystroke) -> Option<String> {
     Some(format!("{shift}{key}"))
 }
 
+/// The notches of a wheel, and whether they are those of a trackpad: small and many.
+pub fn notches(delta: ScrollDelta) -> (f32, bool) {
+    match delta {
+        ScrollDelta::Lines(lines) => (lines.y / NOTCH, false),
+        // A wheel that is set to go by pages: one for each notch.
+        ScrollDelta::Pages(pages) => (pages.y, false),
+        ScrollDelta::Pixels(pixels) => (f32::from(pixels.y) / TRACKPAD, true),
+    }
+}
+
 /// The hand on the mouse.
 #[derive(Default)]
 pub struct Hand {
@@ -312,12 +322,7 @@ impl Hand {
             f32::from(from_middle.x) / height - pose.across(at.now) - aside,
             -f32::from(from_middle.y) / height,
         ];
-        let (steps, is_smooth) = match event.delta {
-            ScrollDelta::Lines(lines) => (lines.y / NOTCH, false),
-            // A wheel that is set to go by pages: one for each notch.
-            ScrollDelta::Pages(pages) => (pages.y, false),
-            ScrollDelta::Pixels(pixels) => (f32::from(pixels.y) / TRACKPAD, true),
-        };
+        let (steps, is_smooth) = notches(event.delta);
         let act = Act::Closer { steps, toward };
         // The steps of a trackpad are small and many: they are the motion.
         let over = match is_smooth {

@@ -101,7 +101,8 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 
 | Word | Meaning |
 |---|---|
-| Model | What a script makes, or a file that holds geometry: FBX, GLB or glTF |
+| Model | What a script makes. Without a script in the folder, a file that holds geometry |
+| File | An FBX, a GLB or a glTF. Beside scripts it is no model of the project: it is an export of one, or something that [lies there](window.md#the-files) |
 | Script | A `.luau` file that [makes a model](scripts.md) |
 | Setting | What a script lets one choose: a width, with or without armrests |
 | Export | A GLB or an FBX written from a script |
@@ -113,12 +114,13 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | Reference | A picture that a model is compared with, kept with where the model was looked at from |
 | Project | The folder around the opened one that [holds what is kept](variants.md#the-root-of-the-project), or else its repository, or else the opened folder |
 | Category | What a model is filed under: the name of its folder, unless it was changed |
+| Limit | What the project says a model may be at most, or how its names are written |
 
 ## Where things are kept
 
 | What | Where |
 |---|---|
-| Categories, sizes that are corrected | In the project: [`kassets.toml`](kassets-toml.md) |
+| Categories, sizes that are corrected, limits, materials left out of the checks, how textures look from close | In the project: [`kassets.toml`](kassets-toml.md) |
 | Variants, and the textures from elsewhere they wear | In the project, a file or a folder for each: [`kassets/variants/`, `kassets/textures/`](variants.md) |
 | Scripts, and what they export | In the project, where one puts them. A file for each export says [what it was made from](scripts.md#an-export-and-what-it-was-made-from): `kassets/exports/` |
 | Views | In the project, a file for each: [`kassets/views/`](views.md) |
@@ -133,6 +135,10 @@ How the models of a folder get a picture each: see [`thumbnails.md`](thumbnails.
 | The texts of the scripts that are not saved | A file for each script, in the user's state folder (XDG): [`kassets/texts/`](scripts.md#a-text-that-is-not-saved) |
 | The pictures of a look that was copied from inside a model | A folder for each texture, in the user's state folder (XDG): [`kassets/pictures/`](looks.md#the-pictures-that-are-inside-a-model) |
 | Index and thumbnails | The user's cache folder (XDG): can be deleted at any time |
+| The [entry in the menu](cli.md#the-entry-in-the-menu), and its icon | The user's data folder (XDG): `applications/kassets.desktop`, `icons/hicolor/scalable/apps/kassets.svg` |
+
+[`ka remove`](cli.md#remove) takes away what is out of the projects, by the names that Kassets gives: a new
+kind of file there is told to it too (`crates/kassets/src/remove.rs`).
 
 Opening a folder writes nothing in it. The first file appears when something is kept.
 
@@ -146,6 +152,8 @@ know nothing else of a file.
   `chair/frame/leg#2`. Names are neither unique nor always there.
 - What cannot be read but leaves the rest right is a finding, shown with the model. What contradicts
   itself is an error that names the file and the place in it.
+- What goes over a [limit of the project](kassets-toml.md#limits) is a finding too, and the only one that is
+  an error: the model is shown all the same.
 - A finding about a part or a material also names it as the model does, whatever the words of the file.
 - The colours written on the corners of a mesh multiply the colour of the material, and their last number its
   opacity, where the material looks at it. Between two corners they are mixed. They are linear. A surface that

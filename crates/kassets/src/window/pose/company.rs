@@ -2,34 +2,10 @@
 //! decided here.
 
 use gpui_design_system::motion::COVER;
-use kassets_core::glam::Vec3;
 use kassets_core::model::Bounds;
+use kassets_render::Company;
 
-use super::{Moment, Pose, middle};
-
-/// The other model. The middles of the two are at the same place of one ground.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Company {
-    pub size: Vec3,
-    /// Each model has its half of the picture. They have all of it otherwise, one over the other.
-    pub is_beside: bool,
-}
-
-impl Company {
-    /// Its box, where the model of these bounds is.
-    pub fn bounds(&self, host: &Bounds) -> Bounds {
-        let middle = middle(host);
-        let half = self.size / 2.0;
-        Bounds {
-            min: Vec3::new(middle.x - half.x, host.min.y, middle.z - half.z),
-            max: Vec3::new(
-                middle.x + half.x,
-                host.min.y + self.size.y,
-                middle.z + half.z,
-            ),
-        }
-    }
-}
+use super::{Moment, Pose};
 
 impl Pose {
     /// Says who is there with the model, if anybody. A view that is chosen is framed again for both.
@@ -65,17 +41,15 @@ impl Pose {
     /// The box of both models, or of the one that is there.
     pub(super) fn both(&self) -> Bounds {
         match &self.company {
-            Some(company) => self.bounds.and(company.bounds(&self.bounds)),
+            Some(company) => company.both(&self.bounds),
             None => self.bounds,
         }
     }
 
     /// The shape of what each model has of a picture of this one.
     pub(super) fn part_of(&self, aspect: f32) -> f32 {
-        match self.is_beside() {
-            true => aspect / 2.0,
-            false => aspect,
-        }
+        self.company
+            .map_or(aspect, |company| company.part_of(aspect))
     }
 }
 
@@ -83,6 +57,7 @@ impl Pose {
 mod tests {
     use std::time::{Duration, Instant};
 
+    use kassets_core::glam::Vec3;
     use kassets_render::{Camera, View};
 
     use super::*;

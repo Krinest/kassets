@@ -1,12 +1,13 @@
 //! What `ka validate` does of a script: it is run as it is written, with the settings of each of its
 //! variants, then with each setting at its limits, each choice and each switch, one at a time.
 
-use std::collections::HashMap;
+use std::mem;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
 use kassets_core::facts::{Facts, Memory};
-use kassets_core::{Finding, FindingKind, Limits, Model};
+use kassets_core::limits::ModelLimits;
+use kassets_core::{Finding, FindingKind, Limits, same_names};
 use kassets_render::memory;
 use kassets_script::{
     Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Sleeping,
@@ -54,10 +55,13 @@ pub struct Tried {
     pub memory: Memory,
     /// The runs that ended, without the first.
     pub count: usize,
+    /// As the script is written.
+    pub facts: Facts,
 }
 
 struct Tries<'a> {
     script: &'a Script,
+    allowed: &'a ModelLimits,
     start: Instant,
     longest: Duration,
     tried: Tried,
@@ -67,6 +71,7 @@ struct Tries<'a> {
 
 pub fn check(
     script: &Script,
+    allowed: &ModelLimits,
     of_folder: &mut OfFolder,
     longest: Duration,
 ) -> Result<Tried, Failure> {
@@ -74,13 +79,17 @@ pub fn check(
     let variants = of_folder.open(script.path());
     let made = script.run(&Asked::default());
     let (made, _) = made.map_err(|error| script.failure(error))?;
+    let on_card = on_card(script, &made);
+    let (found, facts) = findings(script, &made, allowed, || on_card)?;
     let mut tries = Tries {
         script,
+        allowed,
         start: Instant::now(),
         longest,
         tried: Tried {
-            findings: findings(script, &made)?,
-            memory: memory(script.folder(), &made.reading.model, &Limits::default()),
+            findings: found,
+            memory: on_card,
+            facts,
             ..Tried::default()
         },
         over: None,
@@ -163,7 +172,10 @@ pub fn check(
 impl Tries<'_> {
     fn is_over(&mut self) -> bool {
         if self.over.is_none() {
-            if self.start.elapsed() >= self.longest {
+            let took = self.start.elapsed().saturating_sub(self.script.waited());
+            if self.script.is_stopped() {
+                self.over = Some("they were stopped".to_owned());
+            } else if took >= self.longest {
                 self.over = Some(format!("they took {} s already", self.longest.as_secs()));
             } else if self.tried.count == MOST_TRIES {
                 self.over = Some(format!("no more than {MOST_TRIES} are"));
@@ -194,27 +206,36 @@ impl Tries<'_> {
             }
         };
         self.tried.count += 1;
-        let found = match findings(self.script, &made) {
-            Ok(found) => found,
+        let on_card = || on_card(self.script, &made);
+        let found = match findings(self.script, &made, self.allowed, on_card) {
+            Ok((found, _)) => found,
             Err(failure) => return Some(Err(failure.into_error())),
         };
         for mut finding in found {
-            let is_it = |it: &Finding| {
-                (it.kind, &it.place, &it.object, &it.material)
-                    == (
-                        finding.kind,
-                        &finding.place,
-                        &finding.object,
-                        &finding.material,
-                    )
-            };
-            if !self.tried.findings.iter().any(is_it) {
+            if !self.tried.findings.iter().any(|it| is_same(it, &finding)) {
                 finding.what = format!("{with}, {}", finding.what);
                 self.tried.findings.push(finding);
             }
         }
         Some(Ok(made))
     }
+}
+
+/// Whether two findings say the same thing of the same place, whatever the numbers.
+fn is_same(one: &Finding, other: &Finding) -> bool {
+    // A limit is named once, by the first that goes over it, whichever part it is then.
+    if let (Some(limit), Some(same)) = (&one.limit, &other.limit) {
+        return limit.line == same.line && one.object.is_some() == other.object.is_some();
+    }
+    let is_with_same = match (&one.conflict, &other.conflict) {
+        (Some(one), Some(other)) => one.object == other.object && one.material == other.material,
+        _ => true,
+    };
+    one.kind == other.kind
+        && one.place == other.place
+        && one.object == other.object
+        && one.material == other.material
+        && is_with_same
 }
 
 /// A part that a variant says and that the model does not have.
@@ -226,30 +247,25 @@ pub fn gone_in(variant: &str, gone: variants::Gone) -> Finding {
     finding
 }
 
-fn findings(script: &Script, made: &Made) -> Result<Vec<Finding>, Failure> {
-    let mut findings = Facts::of(script.given(), &made.reading, script.folder())?.findings;
-    findings.extend(same_names(&made.reading.model));
-    Ok(findings)
+fn on_card(script: &Script, made: &Made) -> Memory {
+    memory(script.folder(), &made.reading.model, &Limits::default())
 }
 
-/// The parts that only their order tells apart: a change on one of them goes to another when the
-/// script gives them otherwise.
-fn same_names(model: &Model) -> Vec<Finding> {
-    // The first of each name, and how many there are.
-    let mut names: HashMap<_, (usize, usize)> = HashMap::new();
-    for (at, part) in model.parts.iter().enumerate() {
-        let of_name = names.entry((part.parent, part.name.as_str()));
-        of_name.or_insert((at, 0)).1 += 1;
-    }
-    let several = names.into_values().filter(|(_, count)| *count > 1);
-    let mut several: Vec<_> = several.collect();
-    several.sort_unstable();
-    let finding = |(first, count)| {
-        let path = model.part_path(first);
-        let what = format!("{count} parts have this name here: only their order tells them apart");
-        Finding::new(FindingKind::SameName, path.clone(), what).about(Some(path), None)
-    };
-    several.into_iter().map(finding).collect()
+/// With the facts they are about. `on_card` is only asked when it is limited: it takes as long as
+/// preparing the shapes.
+fn findings(
+    script: &Script,
+    made: &Made,
+    allowed: &ModelLimits,
+    on_card: impl Fn() -> Memory,
+) -> Result<(Vec<Finding>, Facts), Failure> {
+    let (file, folder, model) = (script.given(), script.folder(), &made.reading.model);
+    let mut facts = script.facts(made)?;
+    let over = allowed.judge(file, &facts, model, folder, on_card);
+    let mut findings = mem::take(&mut facts.findings);
+    findings.extend(same_names(&facts.parts));
+    findings.extend(over);
+    Ok((findings, facts))
 }
 
 /// The values to try beside those that are written: the limits, the other words, the other side of a
@@ -312,7 +328,8 @@ mod tests {
             "arms=false",
         ];
         assert_eq!(all, wanted);
-        let tried = check(&script, &mut OfFolder::default(), LONGEST).unwrap();
+        let none = ModelLimits::default();
+        let tried = check(&script, &none, &mut OfFolder::default(), LONGEST).unwrap();
         assert_eq!((tried.count, tried.broken.len()), (6, 1));
         let message = tried.broken[0].message();
         assert!(message.starts_with("with width = 0.5: ") && message.contains("too narrow"));
@@ -322,7 +339,8 @@ mod tests {
     #[test]
     fn what_was_not_tried_in_time_is_said() {
         let (_folder, script) = script();
-        let tried = check(&script, &mut OfFolder::default(), Duration::ZERO).unwrap();
+        let none = ModelLimits::default();
+        let tried = check(&script, &none, &mut OfFolder::default(), Duration::ZERO).unwrap();
         assert_eq!((tried.count, tried.broken.len()), (0, 0));
         let [finding] = tried.findings.as_slice() else {
             panic!("{:?}", tried.findings)

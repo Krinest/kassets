@@ -24,6 +24,7 @@ use gpui_kit::{
 };
 
 use super::changing::eye;
+use super::knowing::sign;
 use super::script::{NOT_SAVED, NeedsRoom};
 use super::{ModelView, moment};
 use crate::window::choice::How;
@@ -173,6 +174,10 @@ impl ModelView {
 
     /// Whether the panel is there. Without a model there is only its script to show.
     pub fn has_panel(&self) -> bool {
+        // Its page of the limits is about the project: it needs no model.
+        if self.limiting.is_open() {
+            return true;
+        }
         let is_script = self.is_script_side();
         let has_room = is_script || self.panel.has_room || self.panel.is_forced;
         // For itself, and gone with it.
@@ -213,6 +218,7 @@ impl ModelView {
     /// From the parts to the script, or back.
     pub fn turn_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.scripting.has_script() {
+            self.close_limits(cx);
             let is_there = self.has_panel() && self.is_script_side();
             self.turn_side(!is_there, true, window, cx);
         }
@@ -270,6 +276,7 @@ impl ModelView {
 
     /// The same, from the picture or the list: the text follows when it is there.
     pub(super) fn chose_by_hand(&mut self, cx: &mut Context<Self>) {
+        self.knowing.let_go();
         self.chose(cx);
         if self.has_panel() && self.is_script_side() {
             self.goes_to_part();
@@ -290,6 +297,7 @@ impl ModelView {
             // What would bring it back.
             self.parts.clear();
             self.keeping.give_up();
+            self.close_limits(cx);
         }
         cx.notify();
     }
@@ -356,6 +364,12 @@ impl ModelView {
             "escape" if self.deciding.has_keys(window, cx) => self.panel.focus(window, cx),
             "escape" if self.parts.on().is_some() => {
                 self.parts.clear();
+                self.knowing.let_go();
+                cx.notify();
+            }
+            "escape" if self.knowing.has_keys(window, cx) => {
+                self.knowing.let_go();
+                window.focus(&self.focus, cx);
                 cx.notify();
             }
             // It closes nothing: pressed once too many, it would for good.
@@ -444,7 +458,8 @@ impl ModelView {
         self.settle_script(window, cx);
         let is_there = self.has_panel();
         // The keyboard does not go away with it.
-        if !is_there && self.has_parts_keys(window, cx) {
+        let has_keys = self.has_parts_keys(window, cx) || self.knowing.has_keys(window, cx);
+        if !is_there && has_keys {
             window.focus(&self.focus, cx);
         }
         // The page may be about a layer that is not there any more.
@@ -456,6 +471,10 @@ impl ModelView {
             self.shut_textures(cx);
         }
         let share = fade("parts-there", is_there, PANEL, window, cx);
+        // Over all of it, which is not drawn once the page is whole. Without a model nothing is under it.
+        let (covered, limits) = self.limits_page(window, cx);
+        let has_side = self.shown.is_some() || self.is_script_side();
+        let is_seen = covered <= 0.0 || covered < 1.0 && has_side;
         self.begin_pictures();
         if !is_there && share <= 0.0 {
             self.end_pictures(window);
@@ -473,7 +492,7 @@ impl ModelView {
         let wide = Self::script_width(window);
         let width = WIDTH + (wide - WIDTH) * script;
         let colors = palette(cx);
-        let parts = (script < 1.0).then(|| {
+        let parts = (is_seen && script < 1.0).then(|| {
             let parts = self.parts_side(window, cx);
             let place = div().absolute().top_0().bottom_0().right_0().w(px(WIDTH));
             place.opacity(1.0 - script).child(parts)
@@ -481,12 +500,15 @@ impl ModelView {
         if parts.is_none() {
             self.end_pictures(window);
         }
-        let text = (script > 0.0).then(|| {
+        let text = (is_seen && script > 0.0).then(|| {
             let place = div().absolute().top_0().bottom_0().left_0().w(px(wide));
             // The other one is under it, and goes away.
             let place = place.when(is_script, InteractiveElement::occlude);
             place.opacity(script).child(self.script_side(window, cx))
         });
+        // Over both sides: it is still there on the way from a part to its line.
+        let to_know = is_seen.then(|| self.things_to_know(window, cx));
+        let head = is_seen.then(|| self.panel_head(script, cx));
         let panel = div()
             .id("parts-panel")
             .absolute()
@@ -501,7 +523,8 @@ impl ModelView {
             .bg(colors.side)
             .border_l_1()
             .border_color(colors.line)
-            .child(self.panel_head(script, cx))
+            .children(head)
+            .children(to_know)
             .child(
                 div()
                     .relative()
@@ -511,6 +534,7 @@ impl ModelView {
                     .children(parts)
                     .children(text),
             )
+            .children(limits)
             .test_support();
         (Some(panel.into_any_element()), share * width)
     }
@@ -692,6 +716,13 @@ impl ModelView {
             is_under && unkept.holding.contains(part)
         });
         let holding: HashSet<usize> = holding.collect();
+        // What holds one that is wrong says so in the same way.
+        let (signs, holds) = self.knowing.signs();
+        let seeks = rows.iter().map(|(part, _)| *part).filter(|part| {
+            let is_under = is_found || self.parts.unfolded(*part) == Some(false);
+            is_under && holds.contains(part)
+        });
+        let seeks: HashSet<usize> = seeks.collect();
         let faint = palette(cx).faint;
         let on = self.parts.on();
         let on = on.and_then(|on| rows.iter().position(|(part, _)| *part == on));
@@ -740,9 +771,11 @@ impl ModelView {
                     .text_color(faint)
                     .child(of)
             });
-            if of.is_some() || dot.is_some() {
+            let is_wrong = signs.get(&part).copied();
+            let sign = sign(part, is_wrong, seeks.contains(&part), window, cx);
+            if of.is_some() || dot.is_some() || sign.is_some() {
                 let trailing = div().flex().items_center().gap(px(6.0));
-                row = row.trailing(trailing.children(of).children(dot));
+                row = row.trailing(trailing.children(of).children(sign).children(dot));
             }
             // The whole model is never hidden.
             if part > 0 {

@@ -40,6 +40,8 @@ const UV_SETS: usize = 2;
 pub(crate) const WHITE: usize = 0;
 pub(crate) const FLAT_NORMAL: usize = 1;
 const CHECKER: usize = 2;
+/// How many they are.
+pub(crate) const USUAL: usize = 3;
 
 /// A model ready to be sent to a graphics card, with [`Renderer::upload`](crate::Renderer::upload).
 /// It can be sent again when the device was lost.
@@ -436,6 +438,14 @@ impl Prepared {
         }
     }
 
+    /// The box around some pieces. None when the model has none of them.
+    pub fn bounds_of(&self, pieces: &HashSet<PieceKey>) -> Option<Bounds> {
+        let there = self.pieces.iter().filter(|it| pieces.contains(&it.key));
+        let corners = there.flat_map(|it| it.corners);
+        let points = corners.map(|at| Bounds { min: at, max: at });
+        points.reduce(Bounds::and)
+    }
+
     /// Which parts are the same, by their indices. The first call may take seconds on a large model:
     /// away from the window. The next ones have its answer.
     pub fn same(&self) -> Arc<Same> {
@@ -477,7 +487,7 @@ fn next() -> u64 {
 
 /// What a material has in place of the pictures it does not name.
 fn usual_pictures() -> Vec<Arc<Pixels>> {
-    static USUAL: LazyLock<[Arc<Pixels>; 3]> = LazyLock::new(|| {
+    static PICTURES: LazyLock<[Arc<Pixels>; USUAL]> = LazyLock::new(|| {
         let usual = [
             Pixels::flat([255; 4]),
             Pixels::flat([128, 128, 255, 255]),
@@ -485,7 +495,7 @@ fn usual_pictures() -> Vec<Arc<Pixels>> {
         ];
         usual.map(Arc::new)
     });
-    USUAL.to_vec()
+    PICTURES.to_vec()
 }
 
 fn place(part: &Part) -> [f32; PLACE_FLOATS] {

@@ -70,6 +70,22 @@ impl Error {
         &self.message
     }
 
+    /// The script that is wrong, as it is named here, and its line.
+    pub fn script_line(&self) -> Option<(&str, u32)> {
+        self.file.as_deref().zip(self.line)
+    }
+
+    /// The same, its file named from this folder when it is there.
+    pub fn name_from(&mut self, folder: &Path) {
+        let inside = |file: &String| {
+            let inside = Path::new(file).strip_prefix(folder).ok()?;
+            Some(inside.to_string_lossy().into_owned())
+        };
+        if let Some(inside) = self.file.as_ref().and_then(inside) {
+            self.file = Some(inside);
+        }
+    }
+
     /// Says it on the error output.
     pub fn say(&self) {
         let (file, place) = (self.file_and_line(), self.place.as_deref());
@@ -182,20 +198,31 @@ impl From<ReadError> for Failure {
 
 /// The document of a command that did what was asked: its version, no error, then what it has to
 /// say.
-pub fn print_document<T: Serialize>(body: &T, code: Code) -> Code {
-    #[derive(Serialize)]
-    struct Document<'a, T> {
-        version: u32,
-        error: (),
-        #[serde(flatten)]
-        body: &'a T,
+#[derive(Serialize)]
+struct Document<'a, T> {
+    version: u32,
+    error: (),
+    #[serde(flatten)]
+    body: &'a T,
+}
+
+impl<'a, T> Document<'a, T> {
+    fn of(body: &'a T) -> Self {
+        Self {
+            version: VERSION,
+            error: (),
+            body,
+        }
     }
-    let document = Document {
-        version: VERSION,
-        error: (),
-        body,
-    };
-    print_json(&document, code)
+}
+
+pub fn print_document<T: Serialize>(body: &T, code: Code) -> Code {
+    print_json(&Document::of(body), code)
+}
+
+/// The text of the same document, for whoever does not print it.
+pub fn document<T: Serialize>(body: &T) -> serde_json::Result<String> {
+    serde_json::to_string_pretty(&Document::of(body))
 }
 
 fn print_json<T: Serialize>(document: &T, code: Code) -> Code {
@@ -266,6 +293,16 @@ pub fn message_line(level: &str, file: Option<&str>, place: Option<&str>, messag
     line.push_str(&shown(message));
     // With nowhere left to say it, the exit code still does.
     let _ = writeln!(io::stderr(), "{line}");
+}
+
+/// Asks a question to whoever is at the terminal. Any other answer than yes is a no.
+pub fn ask(question: &str) -> bool {
+    eprint!("{question} [y/N] ");
+    let mut answer = String::new();
+    let read = io::stderr()
+        .flush()
+        .and_then(|()| io::stdin().read_line(&mut answer));
+    read.is_ok() && matches!(answer.trim(), "y" | "Y" | "yes")
 }
 
 /// A length as it is read: in centimetres under one metre, to the millimetre.

@@ -296,7 +296,7 @@ impl ModelView {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (values, _) = self.changing.held?;
-        let height = f32::from(self.hand.picture.size.height);
+        let height = f32::from(self.hand.picture.size.height) - self.knowing.height();
         let most = (height - HEAD - LIST - SAID - FOOT).max(LEAST);
         let beside = self.beside_settings(self.changing.tall.get().head);
         let squeezed = fade("part-squeezed", beside.is_some(), PANEL, window, cx);
@@ -418,7 +418,14 @@ impl ModelView {
             .child(self.measure_part(false));
         let scroll = &self.changing.scroll;
         let area = ScrollArea::new("part-controls", scroll, most).fading(palette(cx).side);
-        let area = FollowFocus::new("part-controls", scroll, area.child(controls));
+        // The numbers scroll with the controls: in a low panel, they take nothing from them. They
+        // are not measured with them either, or the settings would fold for numbers.
+        let inside = div()
+            .flex()
+            .flex_col()
+            .child(controls)
+            .children(self.numbers(cx));
+        let area = FollowFocus::new("part-controls", scroll, area.child(inside));
         let around = div()
             .id("part-controls-around")
             .track_focus(&self.changing.focus)

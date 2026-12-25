@@ -9,7 +9,7 @@ use kassets_core::model::TextureSource;
 use kassets_core::{Folder, Limits, Model};
 
 use crate::pixels::{self, Header};
-use crate::prepared::{Shape, is_tga, take, wanted};
+use crate::prepared::{Prepared, Shape, USUAL, is_tga, take, wanted};
 
 /// The bytes that a [`Scene`](crate::Scene) of this model holds for its shapes and for its textures, as
 /// [`Prepared`](crate::Prepared) lays them out. No picture is decoded: one whose size is right and
@@ -45,6 +45,18 @@ pub fn memory(folder: &Folder, model: &Model, limits: &Limits) -> Memory {
         }
     }
     memory
+}
+
+impl Prepared {
+    /// The same as [`memory`], for a model that is ready.
+    pub fn on_card(&self) -> Memory {
+        let pictures = self.pictures.iter().skip(USUAL);
+        let levels = pictures.flat_map(|pixels| &pixels.levels);
+        Memory {
+            shapes: self.shapes.iter().map(Shape::bytes).sum(),
+            textures: levels.map(|level| level.len() as u64).sum(),
+        }
+    }
 }
 
 /// The size of a picture of the folder, and the one of its file. Only its beginning is read when that

@@ -107,6 +107,7 @@ impl Library {
     }
 
     fn trusted(&mut self, said: Result<(), String>, cx: &mut Context<Self>) {
+        self.trust_answered(said.is_ok(), cx);
         if let Err(why) = said {
             let toast = Toast::failure("The scripts of this project do not run").detail(why);
             return self.toasts.update(cx, |toasts, cx| toasts.push(toast, cx));

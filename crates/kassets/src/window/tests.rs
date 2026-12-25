@@ -2,6 +2,7 @@
 //! ones: they are drawn by a device of their own, in textures of the format of the window's.
 
 mod changes;
+mod findings;
 mod glide;
 mod layers;
 mod parts;
@@ -24,12 +25,13 @@ use gpui_design_system::motion::COVER;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{
     Bounds, Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, PlatformInput,
-    Point, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, Window, point, px, size,
+    Point, ScrollDelta, ScrollEvent, SharedString, TestAppContext, VisualTestContext, Window,
+    point, px, size,
 };
-use kassets_core::changes::Places;
+use kassets_core::changes::{Changes, Places};
 use kassets_core::facts::Facts;
 use kassets_core::glam::{Mat4, Vec3};
-use kassets_core::{Folder, Limits, Reading, read_model};
+use kassets_core::{Folder, Limits, Model as Geometry, Reading, glb, read_model};
 use kassets_render::{
     Beside, COLOR_FORMAT, Camera, Driver, EyeLevel, Gpu, Light, Picture, Prepared, Renderer,
     Request, View, Viewpoint,
@@ -41,7 +43,8 @@ use super::pose::{Act, Moment, Pose};
 use super::said::{Model, Page};
 use super::shared::{Draw, Shared, Shown};
 use super::trials::Opened;
-use super::view::{Current, ModelView};
+use super::variants::Of;
+use super::view::{Current, Guest, ModelView, Who};
 use crate::{Cli, Command, inspect, render};
 
 type Painted = (wgpu::Texture, Bounds<Pixels>);
@@ -185,12 +188,18 @@ fn named(prepared: Prepared) -> Model {
         opened: OPENED.clone(),
         settings: Arc::default(),
         lines: Arc::default(),
-        notice: None,
+        facts: Arc::default(),
+        measures: Arc::default(),
     }
 }
 
 /// The chair, made larger or smaller and put somewhere.
 fn placed(scale: f32, place: Vec3) -> Prepared {
+    let folder = Folder::open(demo()).unwrap();
+    Prepared::new(&folder, &moved(scale, place), &Limits::default())
+}
+
+fn moved(scale: f32, place: Vec3) -> Geometry {
     let folder = Folder::open(demo()).unwrap();
     let limits = Limits::default();
     let reading = read_model(&folder, &demo().join("chair_simple.glb"), &limits).unwrap();
@@ -202,7 +211,7 @@ fn placed(scale: f32, place: Vec3) -> Prepared {
             part.local = there * part.local;
         }
     }
-    Prepared::new(&folder, &model, &limits)
+    model
 }
 
 /// The pixels of the screen, along a side, for one of a picture that no test looks at: drawn without
@@ -297,6 +306,27 @@ fn at(x: f32, y: f32) -> Point<Pixels> {
 fn redraw(cx: &mut VisualTestContext) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
+}
+
+/// The picture of `ka render`, which writes it in `output`.
+fn rendered(model: &Path, output: &Path, options: &[&str]) -> Picture {
+    let mut words = vec!["ka", "render", model.to_str().unwrap()];
+    words.extend(["--output", output.to_str().unwrap()]);
+    words.extend(["--force", "--driver", "software"]);
+    words.extend(options);
+    let Some(Command::Render(options)) = Cli::parse_from(words).command else {
+        panic!("not the command that draws");
+    };
+    render::run(&options, false).unwrap();
+    let file = BufReader::new(File::open(output).unwrap());
+    let mut reader = png::Decoder::new(file).read_info().unwrap();
+    let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
+    let read = reader.next_frame(&mut rgba).unwrap();
+    Picture {
+        width: read.width,
+        height: read.height,
+        rgba,
+    }
 }
 
 /// The share of the pixels that are not the same, a rounding apart.
@@ -856,6 +886,62 @@ fn the_light_of_a_large_model_ends_as_the_one_of_the_command_line(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+fn a_render_beside_is_the_picture_of_the_window(cx: &mut TestAppContext) {
+    let (screen, view, mut cx) = open(cx);
+    // The line over the bar has room for its buttons.
+    cx.simulate_resize(around(760.0, 200.0));
+    settle(&mut cx);
+
+    // The other one is half as large, and its file puts it elsewhere.
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("small.glb");
+    let small = moved(0.5, Vec3::new(4.0, 1.0, -2.0));
+    glb::write(&small, &file, &glb::Options::default()).unwrap();
+    let folder = Folder::open(home.path()).unwrap();
+    let limits = Limits::default();
+    let reading = read_model(&folder, &file, &limits).unwrap();
+    let small = Model {
+        name: "small".into(),
+        file: "small.glb".into(),
+        opened: opened(&reading, &folder),
+        ..named(Prepared::new(&folder, &reading.model, &limits))
+    };
+    let who = Who {
+        of: Of::opened(&small.file),
+        is_as_kept: false,
+    };
+    let changes = Changes::default();
+    let name = small.name.clone();
+    let guest = Guest::new(&who, name, "As opened".into(), changes.clone());
+    view.update(&mut cx, |view, cx| {
+        view.expect_guest(guest, cx);
+        view.guest_read(small, Arc::new(changes), cx);
+    });
+    settle(&mut cx);
+
+    let other = file.to_str().unwrap();
+    let check = |way: &str, side: &str| {
+        let seen = screen.picture();
+        let size = format!("{}x{}", seen.width, seen.height);
+        let output = home.path().join(format!("{side}{way}.png"));
+        let options = [way, other, "--view", side, "--size", &size];
+        let drawn = rendered(&demo().join("chair_simple.glb"), &output, &options);
+        assert_eq!(difference(&drawn, &seen), 0.0, "{way} from {side}");
+        drawn
+    };
+    check("--beside", "three-quarters");
+    // Another side is framed for both too.
+    cx.simulate_keystrokes("4");
+    settle(&mut cx);
+    let beside = check("--beside", "back");
+    let curtain = SharedString::from("compare-way-curtain");
+    cx.update(|window, cx| window.click(curtain, cx));
+    settle(&mut cx);
+    let over = check("--curtain", "back");
+    assert!(difference(&beside, &over) > 0.01);
+}
+
+#[gpui_kit::test]
 fn an_eye_level_view_gives_the_picture_of_the_command_line(cx: &mut TestAppContext) {
     let (screen, view, mut cx) = open(cx);
     // The line of the three fields takes its height from the picture.
@@ -868,24 +954,8 @@ fn an_eye_level_view_gives_the_picture_of_the_command_line(cx: &mut TestAppConte
     let check = |name: &str, options: &[&str], cx: &VisualTestContext| {
         let model = demo().join("chair_simple.glb");
         let output = folder.path().join(name);
-        let mut words = vec!["ka", "render", model.to_str().unwrap()];
-        words.extend(["--output", output.to_str().unwrap()]);
-        words.extend(["--size", "1520x400", "--driver", "software"]);
-        words.extend(["--view", "eye-level"]);
-        words.extend(options);
-        let Some(Command::Render(options)) = Cli::parse_from(words).command else {
-            panic!("not the command that draws");
-        };
-        render::run(&options, false).unwrap();
-        let file = BufReader::new(File::open(output).unwrap());
-        let mut reader = png::Decoder::new(file).read_info().unwrap();
-        let mut rgba = vec![0; reader.output_buffer_size().unwrap()];
-        let read = reader.next_frame(&mut rgba).unwrap();
-        let picture = Picture {
-            width: read.width,
-            height: read.height,
-            rgba,
-        };
+        let words = [&["--size", "1520x400", "--view", "eye-level"], options].concat();
+        let picture = rendered(&model, &output, &words);
         assert_eq!(difference(&picture, &screen.picture()), 0.0, "{name}");
         // Not a rounding apart: the same camera, to the last bit.
         let eyes = Viewpoint::EyeLevel(eyes(&view, cx), View::ThreeQuarters.yaw());
@@ -1026,7 +1096,7 @@ fn the_views_are_in_a_menu_when_there_is_no_room(cx: &mut TestAppContext) {
     assert_eq!(named(&cx), Some(View::Back));
     // The numbers go to the next line, and the buttons have their place.
     click("eye-level", &mut cx);
-    for id in ["eye-height-text", "eye-field-text", "sizes", "centre"] {
+    for id in ["eye-height-text", "eye-field-text", "pixels", "reference"] {
         let bounds = find(id, &mut cx).expect(id);
         assert!(bounds.right() <= px(330.0), "{id}: {bounds:?}");
     }
