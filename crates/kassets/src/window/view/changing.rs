@@ -1,5 +1,7 @@
 //! What changes the parts that are chosen: the controls under their names, and what is hidden.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::slice;
 
 use gpui_design_system::motion::{HOVER, PANEL};
@@ -8,9 +10,9 @@ use gpui_design_system::{
     SelectOption, Slider, fade, look, palette, presence, space,
 };
 use gpui_kit::{
-    AnyElement, App, Context, Div, ElementId, FocusHandle, Hsla, InteractiveElement, IntoElement,
-    KeyDownEvent, ParentElement, Rgba, ScrollHandle, Stateful, StatefulInteractiveElement, Styled,
-    Window, div, px, rgb,
+    AnyElement, App, Bounds, Context, Div, ElementId, FocusHandle, Hsla, InteractiveElement,
+    IntoElement, KeyDownEvent, ParentElement, Pixels, Rgba, ScrollHandle, Stateful,
+    StatefulInteractiveElement, Styled, Window, canvas, div, px, rgb,
 };
 use kassets_core::changes::{LayerChange, Length, Mask, Said, Setting, Share, Target, Tint};
 
@@ -26,6 +28,10 @@ const LIST: f32 = 4.0 * ROW + 12.0;
 const SAID: f32 = 60.0;
 /// The least the controls take: those of a material are all there when none is unfolded.
 const LEAST: f32 = 126.0 + super::texturing::ROW + super::stacking::LEAST;
+/// What is chosen is never lower: the line of its name, then its controls.
+pub const SHORTEST: f32 = 36.0 + LEAST;
+/// The least its controls scroll in, under settings that a hand unfolded.
+const SQUEEZED: f32 = 2.0 * LINE;
 /// The height of a control, and the width of its name.
 const LINE: f32 = 34.0;
 const LABEL: f32 = 68.0;
@@ -37,12 +43,24 @@ const MASK: f32 = 128.0;
 const PATTERN: (f64, f64) = (0.01, 10.0);
 const PATTERN_STEP: f64 = 0.0251;
 
+/// The heights of what is chosen in the panel, with what is scrolled away.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Tall {
+    /// The part they are of.
+    of: Option<usize>,
+    head: f32,
+    controls: f32,
+}
+
 pub struct Changing {
     /// Around the controls.
     focus: FocusHandle,
     scroll: ScrollHandle,
     /// The colour is unfolded.
     is_picking: bool,
+    tall: Rc<Cell<Tall>>,
+    /// The most the controls took under open settings. It stays while those fold away.
+    beside: f32,
     /// What the controls show, and whether what is chosen can be hidden. It stays while they fold
     /// away.
     held: Option<(Values, bool)>,
@@ -68,6 +86,8 @@ impl Changing {
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             is_picking: false,
+            tall: Rc::default(),
+            beside: 0.0,
             held: None,
             pattern: None,
             layer: None,
@@ -77,6 +97,18 @@ impl Changing {
             pointed: None,
             hidden: 0,
         }
+    }
+
+    /// The height of what is chosen, once it was drawn for this part.
+    pub fn measured(&self, part: usize) -> Option<f32> {
+        let is_known = self.tall.get().of == Some(part);
+        is_known.then(|| self.tall())
+    }
+
+    /// The same, or that of the part before.
+    pub fn tall(&self) -> f32 {
+        let Tall { head, controls, .. } = self.tall.get();
+        (head + controls).max(SHORTEST)
     }
 
     /// What is unfolded folds: the controls are of something else.
@@ -237,6 +269,26 @@ impl ModelView {
         Some(corner.opacity(shown).child(card))
     }
 
+    /// Measures the head of what is chosen, or its controls: the next image shares the panel by it.
+    pub(super) fn measure_part(&self, is_head: bool) -> impl IntoElement + use<> {
+        let (tall, on) = (self.changing.tall.clone(), self.parts.on());
+        let measure = move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
+            let height = f32::from(bounds.size.height);
+            let before = tall.get();
+            let mut now = before;
+            match is_head {
+                true => now.head = height,
+                // They are the last of the two.
+                false => (now.controls, now.of) = (height, on),
+            }
+            if now != before {
+                tall.set(now);
+                window.request_animation_frame();
+            }
+        };
+        canvas(measure, |_, (), _, _| {}).absolute().size_full()
+    }
+
     /// The same for every part of any model. They scroll when the panel is low.
     pub(super) fn part_controls(
         &mut self,
@@ -245,7 +297,13 @@ impl ModelView {
     ) -> Option<AnyElement> {
         let (values, _) = self.changing.held?;
         let height = f32::from(self.hand.picture.size.height);
-        let most = px((height - HEAD - LIST - SAID - FOOT).max(LEAST));
+        let most = (height - HEAD - LIST - SAID - FOOT).max(LEAST);
+        let beside = self.beside_settings(self.changing.tall.get().head);
+        let squeezed = fade("part-squeezed", beside.is_some(), PANEL, window, cx);
+        if let Some(beside) = beside {
+            self.changing.beside = beside.max(SQUEEZED).min(most);
+        }
+        let most = px(most + (self.changing.beside - most) * squeezed);
         let as_opened = Said::AsOpened;
         let is_dressed = self.texturing.wearing.as_ref();
         let is_dressed = is_dressed.is_some_and(|wearing| wearing.is_changed);
@@ -289,6 +347,7 @@ impl ModelView {
             cx,
         );
         let controls = div()
+            .relative()
             .flex_none()
             .flex()
             .flex_col()
@@ -355,7 +414,8 @@ impl ModelView {
                         )
                         .child(metal_back),
                     ),
-            );
+            )
+            .child(self.measure_part(false));
         let scroll = &self.changing.scroll;
         let area = ScrollArea::new("part-controls", scroll, most).fading(palette(cx).side);
         let area = FollowFocus::new("part-controls", scroll, area.child(controls));

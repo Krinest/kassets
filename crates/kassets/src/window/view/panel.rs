@@ -738,6 +738,7 @@ impl ModelView {
                 .child(CutText::new("part-model", of))
         });
         let head = div()
+            .relative()
             .flex()
             .flex_col()
             .gap(px(2.0))
@@ -758,7 +759,8 @@ impl ModelView {
             .children(
                 said.place
                     .map(|place| line(div()).child(CutText::new("part-place", place))),
-            );
+            )
+            .child(self.measure_part(true));
         div()
             .flex()
             .flex_col()

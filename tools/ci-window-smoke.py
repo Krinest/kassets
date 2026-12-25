@@ -1575,7 +1575,8 @@ def crate(path):
 
 
 def settings(binary, folder, home, environment, mouse, theme=""):
-    """Drags a setting of the chair, takes its armrests away, then opens a choice of another script."""
+    """Drags a setting of the chair, takes its armrests away, chooses a part in a high window and a low one,
+    then opens a choice of another script."""
     opened = pathlib.Path(home, "settings")
     shutil.copytree(ASSETS / "demo/textures", opened / "textures")
     for name in ["chair.luau", "caster.luau"]:
@@ -1632,11 +1633,22 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH - 1, HEIGHT - 1)
         time.sleep(3)
         window.shot(f"settings-grey{theme}")
-        # A part folds them. Each key waits for what the one before it changed.
+        # They stay beside a part. Each key waits for what the one before it changed.
         for key in ["Escape", "Down", "Down"]:
             window.key(key)
-            window.shot(f"settings-folded{theme}")
+            window.shot(f"settings-beside{theme}")
         window.is_idle()
+        # Where the panel is low they fold, and a hand has them back.
+        screen(environment, WIDTH, 620, 1)
+        window.shot(f"settings-low{theme}")
+        window.is_idle()
+        # The false mouse counts in shares of the screen.
+        click(mouse, line, (top - 18) * HEIGHT // 620)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        window.shot(f"settings-low-open{theme}")
+        window.is_idle()
+        screen(environment, WIDTH, HEIGHT, 1)
+        window.shot(f"settings-beside-again{theme}")
 
         # Back in the library, the script with many settings.
         window.key("Prior", "ctrl")
