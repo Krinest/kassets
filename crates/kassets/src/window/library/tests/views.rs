@@ -147,7 +147,8 @@ fn a_view_is_kept_and_used_on_another_model(cx: &mut TestAppContext) {
     bench.lists_views();
     bench.click(&row(&kept));
     assert_eq!(bench.eyes(), Some(TABLE));
-    assert_eq!(bench.button(), "Across the table");
+    // Beside the list, a long name is not whole.
+    assert_eq!(bench.button(), "Across the t…");
     assert_eq!(bench.named(), Some(View::Right));
     // It is what `ka render --view` draws.
     let bounds = bench.library.read_with(&bench.cx, |library, cx| {
@@ -242,9 +243,9 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     bench.rules_change();
     bench.press("i");
     let widths = [
-        330.0, 404.0, 405.0, 440.0, 609.0, 610.0, 789.0, 790.0, 884.0,
+        330.0, 404.0, 405.0, 440.0, 654.0, 655.0, 789.0, 790.0, 929.0,
     ];
-    for width in widths.into_iter().chain([885.0, 1009.0, 1010.0, 1280.0]) {
+    for width in widths.into_iter().chain([930.0, 1054.0, 1055.0, 1280.0]) {
         bench.cx.simulate_resize(size(px(width), px(600.0)));
         bench.settle();
         // The light and the middle leave their place first.
@@ -252,7 +253,7 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
             true => &[],
             false => &["turn-light", "centre"],
         };
-        let views = match width < 610.0 {
+        let views = match width < 655.0 {
             true => "view",
             false => "view-top",
         };
