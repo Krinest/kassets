@@ -178,7 +178,7 @@ fn a_new_script_goes_where_its_category_is(cx: &mut TestAppContext) {
     assert_eq!(bench.toasts(), [said]);
     bench.wait_for_the_text();
     assert_eq!(bench.names(), ["bench", "chair", "stool"]);
-    assert_eq!(bench.chosen_category().as_deref(), Some("seats"));
+    assert_eq!(bench.chosen_category().as_deref(), Some("Seats"));
 
     // A path is from the root, and what would hide the script goes.
     bench.click_tab("tabs-library");
