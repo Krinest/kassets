@@ -39,6 +39,7 @@ use gpui_kit::{
     Subscription, Window, actions, div, px,
 };
 use kassets_core::Folder;
+use kassets_core::exports::Filed;
 use kassets_core::folder::Models;
 use kassets_core::scripts::is_script;
 use kassets_core::state::FolderState;
@@ -182,6 +183,8 @@ enum News {
     Tried(Listed),
     /// Their variants.
     Varied(Listing),
+    /// The files that are exports, as far as a glance says.
+    Filed(Filed),
     Found {
         rows: Vec<Row>,
         unread: Vec<PathBuf>,
@@ -407,6 +410,7 @@ impl Library {
         self.loader.scripts().stop();
         let (from, back) = (path.clone(), self.back.reader());
         let (disk, texts) = (self.back.disk(), self.back.texts());
+        let scripts = self.loader.scripts().clone();
         let reading = async move {
             back.left();
             if let Some(disk) = &disk {
@@ -441,6 +445,11 @@ impl Library {
             if let Some(listing) = Listing::read(&folder)
                 && say.send(News::Varied(listing)).await.is_err()
             {
+                return;
+            }
+            // Before the first model: none is there to go away at once.
+            let filed = following::filed_by_size(&folder, &scripts);
+            if say.send(News::Filed(filed)).await.is_err() {
                 return;
             }
             back.opened(folder.root());
@@ -546,6 +555,9 @@ impl Library {
                 News::Typed(listed) => typed = listed,
                 News::Tried(listed) => tried = listed,
                 News::Varied(listing) => varied = Some(listing),
+                News::Filed(filed) => {
+                    self.rows.set_exports(filed);
+                }
                 News::Refused(error) => {
                     // It is the last news: what follows them stops by itself.
                     self.page = Page::Refused(open.path.clone(), error);
@@ -598,8 +610,10 @@ impl Library {
             return;
         };
         open.is_whole = true;
+        self.rows.end();
+        self.following.look_at_exports();
         if let Some(pictures) = &mut self.pictures {
-            let paths = self.rows.paths().into_iter().map(|(_, path)| path);
+            let paths = self.rows.every().into_iter().map(|(_, path)| path);
             pictures.in_folder(&paths.collect::<Vec<_>>());
         }
         self.choose_first(true, cx);

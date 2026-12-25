@@ -6,11 +6,12 @@
 //!
 //! All of it asks the disk, and is for the background.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf, absolute};
-use std::{fmt, str};
+use std::time::SystemTime;
+use std::{fmt, mem, str};
 
 use toml_edit::{Array, Item, Value};
 use unicode_normalization::UnicodeNormalization;
@@ -126,6 +127,23 @@ pub enum Place {
     Several(Vec<String>),
     /// No file of the project holds it.
     Gone,
+}
+
+/// Files that are as they were exported, each with its script: whole paths.
+pub type Filed = BTreeMap<PathBuf, PathBuf>;
+
+/// The numbers of the files that were read, by their real paths. One is not read again as long as it has
+/// the same size and the same date.
+#[derive(Debug, Default)]
+pub struct Numbers(HashMap<PathBuf, (Stamp, String)>);
+
+type Stamp = (u64, Option<SystemTime>);
+
+impl Numbers {
+    /// Something wrote this file: its date may be the same.
+    pub fn forget(&mut self, file: &Path) {
+        self.0.remove(file);
+    }
 }
 
 /// What a model was made from.
@@ -384,11 +402,64 @@ impl Exports {
     pub fn check(&self, listed: &Listed) -> Vec<Checked> {
         let mut contents = Contents::of(&self.project);
         let all: Vec<&Export> = listed.exports.iter().collect();
-        let mut checked = self.look_at(&all, &mut contents);
-        if checked.iter().any(|it| it.place == Place::Gone) {
-            self.find_moved(listed, &mut checked, &mut contents);
-        }
+        let checked = self.look_at(&all, &mut contents);
+        let (current, mut places): (Vec<_>, Vec<_>) = checked
+            .into_iter()
+            .map(|it| (it.is_current, it.place))
+            .unzip();
+        self.find_moved(listed, &mut places, &mut contents);
+        let checked = current.into_iter().zip(places);
         checked
+            .map(|(is_current, place)| Checked { is_current, place })
+            .collect()
+    }
+
+    /// The files that are the exports of a script, and need not be shown beside it: each is as it was
+    /// written, where its record says or where it was moved. Not one that several records say, nor one of
+    /// several that are the same: whose it is, nobody can tell.
+    pub fn filed(&self, listed: &Listed, numbers: &mut Numbers) -> Filed {
+        let mut contents = Contents {
+            before: mem::take(numbers),
+            ..Contents::of(&self.project)
+        };
+        let places = listed.exports.iter();
+        let places = places.map(|export| self.place_of(export, &mut contents));
+        let mut places: Vec<Place> = places.collect();
+        self.find_moved(listed, &mut places, &mut contents);
+        // Those of the files that are no longer looked at go.
+        *numbers = contents.read;
+        self.one_by_one(listed, &places)
+    }
+
+    /// The same at a glance, for who cannot wait: no file is read, and one of the right size is taken for
+    /// the one that was written.
+    pub fn filed_by_size(&self, listed: &Listed) -> Filed {
+        let places = listed.exports.iter().map(|export| {
+            let known = fs::symlink_metadata(self.whole(&export.file));
+            let is_it = known.is_ok_and(|known| {
+                known.is_file() && export.size.is_none_or(|size| size == known.len())
+            });
+            if is_it { Place::There } else { Place::Changed }
+        });
+        self.one_by_one(listed, &places.collect::<Vec<_>>())
+    }
+
+    fn one_by_one(&self, listed: &Listed, places: &[Place]) -> Filed {
+        // Without a script when it is not sure.
+        let mut found: HashMap<&str, Option<&str>> = HashMap::new();
+        for (export, place) in listed.exports.iter().zip(places) {
+            let (file, script) = match place {
+                Place::There => (&export.file, Some(&*export.script)),
+                Place::Moved(to) => (to, Some(&*export.script)),
+                Place::Changed | Place::Several(_) | Place::Gone => (&export.file, None),
+            };
+            let known = found.entry(file);
+            known.and_modify(|it| *it = None).or_insert(script);
+        }
+        let found = found.into_iter();
+        found
+            .filter_map(|(file, script)| Some((self.whole(file), self.whole(script?))))
+            .collect()
     }
 
     /// The same for those of one script, which is a path of the project. What went in the others is not
@@ -479,16 +550,19 @@ impl Exports {
     /// Looks for the files that are not where they were, all of them at once. Those of the same size are
     /// read, and nothing else. When some of the project cannot be seen, nothing is found: another one may
     /// be there.
-    fn find_moved(&self, listed: &Listed, checked: &mut [Checked], contents: &mut Contents) {
-        let all = listed.exports.iter().zip(&*checked);
+    fn find_moved(&self, listed: &Listed, places: &mut [Place], contents: &mut Contents) {
+        if !places.contains(&Place::Gone) {
+            return;
+        }
+        let all = listed.exports.iter().zip(&*places);
         let sizes: HashSet<u64> = all
             .clone()
-            .filter(|(_, it)| it.place == Place::Gone)
+            .filter(|(_, place)| **place == Place::Gone)
             .filter_map(|(export, _)| export.size)
             .collect();
         // The one of another export is not this one.
         let known: HashSet<&str> = all
-            .filter(|(_, it)| it.place == Place::There)
+            .filter(|(_, place)| **place == Place::There)
             .map(|(export, _)| export.file.as_str())
             .collect();
         let models = self.project.listed_again().models();
@@ -512,13 +586,13 @@ impl Exports {
                 found.entry(number).or_default().insert(file);
             }
         }
-        for (export, it) in listed.exports.iter().zip(checked) {
-            if it.place != Place::Gone || export.size.is_none() {
+        for (export, place) in listed.exports.iter().zip(places) {
+            if *place != Place::Gone || export.size.is_none() {
                 continue;
             }
             let files = found.get(&export.content).into_iter().flatten();
             let files: Vec<String> = files.cloned().collect();
-            it.place = match <[String; 1]>::try_from(files) {
+            *place = match <[String; 1]>::try_from(files) {
                 Ok([file]) => Place::Moved(file),
                 Err(files) if files.is_empty() => Place::Gone,
                 Err(files) => Place::Several(files),
@@ -898,6 +972,9 @@ fn is_alone(path: &Path) -> Result<(), ExportError> {
 struct Contents<'a> {
     project: &'a Folder,
     known: HashMap<String, Option<String>>,
+    /// What was read another time, and what is now.
+    before: Numbers,
+    read: Numbers,
 }
 
 impl<'a> Contents<'a> {
@@ -905,6 +982,8 @@ impl<'a> Contents<'a> {
         Self {
             project,
             known: HashMap::new(),
+            before: Numbers::default(),
+            read: Numbers::default(),
         }
     }
 
@@ -914,11 +993,23 @@ impl<'a> Contents<'a> {
             return Ok(known.clone());
         }
         let number = match self.project.locate(&self.project.root().join(file)) {
-            Ok(real) => Some(content::of_file(&real)?),
+            Ok(real) => Some(self.number_at(real)?),
             Err(FolderError::Io(error)) => return Err(error),
             Err(_) => None,
         };
         self.known.insert(file.to_owned(), number.clone());
+        Ok(number)
+    }
+
+    fn number_at(&mut self, real: PathBuf) -> io::Result<String> {
+        // Before it is read: one that changes meanwhile has another.
+        let known = fs::metadata(&real)?;
+        let stamp = (known.len(), known.modified().ok());
+        let number = match self.before.0.remove(&real) {
+            Some((before, number)) if before == stamp => number,
+            _ => content::of_file(&real)?,
+        };
+        self.read.0.insert(real, (stamp, number.clone()));
         Ok(number)
     }
 }

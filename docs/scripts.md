@@ -155,7 +155,8 @@ later `version` is not read, and not touched.
   lost by the next tool that writes the file, and a file that is given away would tell the paths of a
   project.
 - An export is under its script, not in `All`: the same chair would be there three times. Its file without
-  its record is a file as another.
+  its record is a file as another. So is one that was changed since, one that several records say is theirs,
+  and one whose script is not in the opened folder or may not run: nothing else would show it.
 - By default it is beside the script: `chair.glb`, `chair-meeting-room-light.glb`. Its name does not say the settings
   of `--set`: an export with others is not written over without `--to`.
 - **Only the export of the same script and variant is written over**, and only while its file is the one that was
