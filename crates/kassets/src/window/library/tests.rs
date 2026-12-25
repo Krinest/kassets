@@ -6,6 +6,7 @@ mod back;
 mod column;
 mod exports;
 mod favourites;
+mod filed;
 mod folder;
 mod following;
 mod grid;

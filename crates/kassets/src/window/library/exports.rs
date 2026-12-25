@@ -229,6 +229,12 @@ impl Exporting {
         self.form = Form::new(self.form.aim + 1);
     }
 
+    /// How many of those that are being exported are done.
+    #[cfg(test)]
+    pub(super) fn done(&self) -> Option<usize> {
+        self.work.as_ref().map(|work| work.done)
+    }
+
     /// How many a click makes again. None as long as it is not known.
     fn count(&self) -> Option<usize> {
         self.is_counted.then(|| self.known.late().count())

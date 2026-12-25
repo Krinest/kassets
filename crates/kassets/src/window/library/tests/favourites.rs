@@ -10,7 +10,7 @@ const FILES: [&str; 3] = ["beds/a.glb", "chairs/b.glb", "chairs/c.glb"];
 
 impl Bench {
     /// How many the column says. None without an entry for them.
-    fn favourites(&mut self) -> Option<usize> {
+    pub(super) fn favourites(&mut self) -> Option<usize> {
         let count = self.read(|library| library.rows.counts().favourites);
         self.sees("column-favourites").then_some(count)
     }

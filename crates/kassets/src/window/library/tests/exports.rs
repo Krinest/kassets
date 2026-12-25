@@ -1,12 +1,17 @@
 //! A script is exported from the window: the button over the picture, its list, and what they do on the
 //! disk. The scripts are run for real, and all is read again where it was written.
 
+use std::cell::Cell;
+
+use kassets_core::changes::{LayerChange, Said, Setting, Tint};
 use kassets_core::exports::{Checked, Export, Exports, Place};
 
+use super::again::left;
 use super::keeping::the_only;
 use super::scripts::{a_box, scripts, trusted};
 use super::settings::STOOL;
 use super::*;
+use crate::window::trials::Change;
 
 /// A part of the model of [`a_box`].
 const TOP: &str = "stool/top";
@@ -35,12 +40,12 @@ pub(super) fn width_of(file: &Path) -> f32 {
 
 impl Bench {
     /// What the button over the picture says.
-    fn exporting(&mut self) -> String {
+    pub(super) fn exporting(&mut self) -> String {
         self.label("export-pill")
     }
 
     /// Makes an export from the list of the button, as it is offered.
-    fn exports(&mut self) {
+    pub(super) fn exports(&mut self) {
         self.click("export-pill");
         self.click("export-do");
     }
@@ -72,7 +77,7 @@ impl Bench {
 }
 
 /// A script that gives a box one metre wide, in the picture.
-fn stool(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+pub(super) fn stool(cx: &mut TestAppContext) -> (Bench, PathBuf) {
     let (mut bench, folder) = trusted(&[("stool.luau", &a_box("1"))], cx);
     bench.wait("the model", |bench| bench.draws() > 0);
     bench.settle();
@@ -405,4 +410,139 @@ fn a_setting_that_is_tried_is_kept_to_be_exported(cx: &mut TestAppContext) {
             .iter()
             .all(|(_, it)| it.is_current == Ok(true))
     );
+}
+
+/// Three exports of the stool, which are all out of date.
+fn three_late(cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    let (mut bench, folder) = stool(cx);
+    bench.exports();
+    bench.click("export-pill");
+    bench.click("export-detail-light");
+    bench.click("export-do");
+    fs::create_dir(folder.join("out")).unwrap();
+    bench.click("export-pill");
+    bench.goes_in(folder.join("out"));
+    bench.click("export-do");
+    bench.save(&folder.join("stool.luau"), &a_box("2"));
+    bench.wait_for_width(2.0);
+    assert_eq!(bench.exporting(), "Export, 3 out of date");
+    (bench, folder)
+}
+
+#[gpui_kit::test]
+fn those_that_are_made_stay_when_the_others_are_stopped(cx: &mut TestAppContext) {
+    let (mut bench, folder) = three_late(cx);
+    let before = all_of(&folder);
+    // `Stop` comes once the first of them is written.
+    let library = bench.library.clone();
+    let is_stopped = Cell::new(false);
+    let _stop = bench.cx.update(|_, cx| {
+        cx.observe(&library, move |library, cx| {
+            library.update(cx, |library, cx| {
+                if library.exporting.done() == Some(1) && !is_stopped.replace(true) {
+                    library.stop_exports(cx);
+                }
+            });
+        })
+    });
+    bench.click("export-pill");
+    bench.click("export-all");
+    let last = bench.toasts().pop().unwrap();
+    assert_eq!(last, "1 of 3 files exported | It was stopped.");
+    let made = records(&folder);
+    let current: Vec<_> = made.iter().map(|(_, it)| it.is_current.clone()).collect();
+    assert_eq!(current, [Ok(true), Ok(false), Ok(false)]);
+    assert!(made.iter().all(|(_, it)| it.place == Place::There));
+    assert_eq!(bench.exporting(), "Export, 2 out of date");
+    bench.press("escape");
+    bench.press("ctrl-z");
+    assert_eq!(all_of(&folder), before);
+}
+
+#[gpui_kit::test]
+fn an_export_that_is_lost_is_said(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(cx);
+    bench.exports();
+    let id = records(&folder)[0].0.record.clone();
+    fs::remove_file(folder.join("stool.glb")).unwrap();
+    bench.changed(&left(&folder.join("stool.glb")));
+    bench.settle();
+    // No click repairs it: it is not counted.
+    assert_eq!(bench.exporting(), "Export");
+    bench.click("export-pill");
+    let said = bench.label(&format!("export-said-{id}"));
+    assert_eq!(said, "It is not in the project any more.");
+    assert!(!bench.sees(&format!("export-again-{id}")));
+}
+
+#[gpui_kit::test]
+fn what_the_file_will_not_hold_is_said(cx: &mut TestAppContext) {
+    let (mut bench, _) = stool(cx);
+    for key in ["p", "down", "down"] {
+        bench.press(key);
+    }
+    bench.library.update(&mut bench.cx, |library, cx| {
+        library.view.update(cx, |view, cx| {
+            let (targets, pieces) = (view.parts.targets(), view.parts.pieces());
+            let layer = view.trials.add_layer(&targets, &pieces).unwrap();
+            let tint = Setting::Tint(Said::To(Tint([200, 180, 150])));
+            let change = Change::Done(LayerChange::Setting(tint));
+            view.trials.change(change, Some(layer), || targets.clone());
+            cx.notify();
+        });
+    });
+    bench.settle();
+    bench.click("export-pill");
+    let lost = bench.label("export-lost");
+    assert!(
+        lost.contains("Layer 1") && lost.contains("is not written: 1 part has it"),
+        "{lost}"
+    );
+    bench.click("export-do");
+    bench.write("Painted");
+    bench.press("enter");
+    bench.settle();
+    let last = bench.toasts().pop().unwrap();
+    assert!(last.starts_with("stool-painted.glb exported | "), "{last}");
+    assert!(last.contains("is not written: 1 part has it"), "{last}");
+}
+
+#[gpui_kit::test]
+fn tab_goes_through_the_list_of_the_exports(cx: &mut TestAppContext) {
+    let (mut bench, folder) = three_late(cx);
+    let rows = records(&folder);
+    let rows = rows
+        .iter()
+        .map(|(it, _)| format!("export-again-{}", it.record));
+    let others = ["all", "format", "detail", "file", "folder", "do"];
+    let stops = rows.chain(others.map(|id| format!("export-{id}")));
+    let stops: Vec<String> = stops.collect();
+    let has_keys = |bench: &mut Bench| {
+        if bench.types_a_file() {
+            return "export-file".to_owned();
+        }
+        let is_it = |id: &&String, window: &mut Window| {
+            let found = window.try_find(SharedString::from((*id).clone()));
+            found.is_some_and(|it| it.try_focused() == Ok(Some(true)))
+        };
+        let stops = stops.iter();
+        let found = bench.cx.update(|window, _| {
+            let mut stops = stops;
+            stops.find(|id| is_it(id, window)).cloned()
+        });
+        found.unwrap_or_default()
+    };
+    bench.click("export-pill");
+    assert_eq!(has_keys(&mut bench), "export-do");
+    // From the last one to the first, then down to it again.
+    let mut seen = Vec::new();
+    for _ in &stops {
+        bench.press("tab");
+        seen.push(has_keys(&mut bench));
+    }
+    assert_eq!(seen, stops);
+    bench.press("shift-tab");
+    assert_eq!(has_keys(&mut bench), "export-folder");
+    bench.press("escape");
+    assert!(!bench.sees("export-do"));
 }
