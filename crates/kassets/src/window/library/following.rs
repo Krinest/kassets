@@ -491,6 +491,7 @@ impl Library {
         self.say_count(cx);
         self.choose_first(true, cx);
         self.models_changed();
+        self.corrected_again(cx);
     }
 
     /// The files that are exports are these now: they go under their scripts, and those that are no more
@@ -517,6 +518,7 @@ impl Library {
         self.leave_no_favourite(cx);
         self.choose_first(true, cx);
         self.models_changed();
+        self.corrected_again(cx);
     }
 
     /// The files that are exports no more have just come.
@@ -588,6 +590,7 @@ impl Library {
         self.follow_files(cx);
         self.say_count(cx);
         self.models_changed();
+        self.corrected_again(cx);
     }
 
     /// Whether a model that is still shown is no longer in the folder.

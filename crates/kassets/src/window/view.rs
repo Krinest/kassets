@@ -18,6 +18,7 @@ mod pixels;
 mod reference;
 mod references;
 mod running;
+mod scaling;
 mod script;
 mod setting;
 mod sizing;
@@ -84,6 +85,8 @@ pub use references::SAME as SAME_REFERENCE;
 pub use running::RUN_LATE;
 pub use running::{RunScripts, StopRun};
 use running::{Running, Stale};
+pub use scaling::{By, OnSizes, Whom, keys as size_keys};
+use scaling::{Scaling, Tried};
 use script::Scripting;
 pub use script::{
     Answer, Base, Draft, Inscription, NeedsRoom, Save, WriteSettings, script_to_read,
@@ -186,6 +189,8 @@ pub struct ModelView {
     pixels: Seeing,
     /// The number of the picture that is typed.
     sizing: Sizing,
+    /// The row where the size of several models is typed.
+    scaling: Scaling,
     /// The model is seen as it was opened, as long as something holds it.
     comparing: Comparing,
     /// The other model it is compared with.
@@ -286,6 +291,7 @@ impl ModelView {
             eyeing: Eyeing::new(window, cx),
             pixels: Seeing::default(),
             sizing: Sizing::new(cx),
+            scaling: Scaling::new(window, cx),
             comparing: Comparing::new(cx),
             guesting: Guesting::default(),
             placing: Placing::default(),
@@ -454,7 +460,9 @@ impl ModelView {
         (is_by_hand, is_there): (bool, bool),
         cx: &App,
     ) {
-        let (is_same, factor) = (self.pose.file == model.file, model.factor());
+        let (bounds, factor) = Tried::on(self.sizing.tried.as_ref(), bounds, model);
+        let is_tried = factor != model.factor();
+        let is_same = self.pose.file == model.file;
         let before = self.pose.factor.filter(|_| is_same && !self.is_new);
         if let Some(before) = before.filter(|before| *before != factor) {
             if is_there && self.sizing.is_sent() {
@@ -468,6 +476,9 @@ impl ModelView {
             }
             self.pose.factor = Some(factor);
             self.sizing.was_guessed();
+            if is_tried {
+                self.sizing.guesses();
+            }
             return;
         }
         let was_guessed = self.sizing.was_guessed();
@@ -484,6 +495,9 @@ impl ModelView {
         }
         self.pose.file = model.file.clone();
         self.pose.factor = Some(factor);
+        if is_tried {
+            self.sizing.guesses();
+        }
     }
 
     /// Says over the picture that its file is not there any more. Whether there is a picture of it.
@@ -520,6 +534,7 @@ impl ModelView {
         self.knowing.seek_nothing();
         self.scripting.leave();
         self.eyeing.leave();
+        self.scaling.leave();
         self.limiting.leave(cx);
         self.placing.leave();
         self.referring.leave();
@@ -587,7 +602,10 @@ impl ModelView {
         let bounds = (*model.ready).as_ref().bounds;
         // The one that is there may be on its way to another size.
         let standing = match &self.coming {
-            Some(_) => bounds,
+            Some(_) => {
+                let tried = self.sizing.tried.as_ref();
+                bounds.map(|bounds| Tried::on(tried, bounds, model).0)
+            }
             None => bounds.map(|_| *self.pose.bounds()),
         };
         let beside = standing.filter(|_| has_sizes).as_ref().map(Beside::of);
@@ -816,6 +834,7 @@ impl ModelView {
             || self.limiting.is_typed(window, cx)
             || self.referring.is_typed(window, cx)
             || self.sizing.is_typed(window, cx)
+            || self.scaling.is_typed(window, cx)
     }
 
     /// A key that is not one of the picture goes on to who wants it.
@@ -824,6 +843,9 @@ impl ModelView {
             return;
         }
         if self.limits_key(&event.keystroke, window, cx) {
+            return cx.stop_propagation();
+        }
+        if self.sizes_key(&event.keystroke, false, window, cx) {
             return cx.stop_propagation();
         }
         let is_escape = event.keystroke.key == "escape" && !event.keystroke.modifiers.modified();
@@ -1202,6 +1224,7 @@ impl Render for ModelView {
         let hidden = self.all_hidden(window, cx);
         let not_there = self.lost_card(window, cx);
         let unmet = self.unmet(cx);
+        let strange = self.strange_card(window, cx);
         let moved = self.moved_card(window, cx);
         let (panel, covered) = self.panel(window, cx);
         let before = self.before_button(window, cx);
@@ -1222,6 +1245,8 @@ impl Render for ModelView {
             reference: self.reference_line(window, cx),
             is_comparing: self.guesting.is_on(),
             guest: self.guest_row(window, cx).into_any_element(),
+            is_sizing: self.scaling.is_open(),
+            sizing: self.size_row(window, cx),
         };
         let prepare = {
             let view = view.clone();
@@ -1287,6 +1312,7 @@ impl Render for ModelView {
             div().absolute().inset_0().opacity(gone).child(gone_card)
         });
         let is_said = moved.is_some() || not_there.is_some() || unmet.is_some() || wrong.is_some();
+        let is_said = is_said || strange.is_some();
         let notices = is_said.then(|| {
             // No wider than what the panel leaves.
             let cards = div()
@@ -1297,7 +1323,8 @@ impl Render for ModelView {
                 .children(moved)
                 .children(wrong)
                 .children(not_there)
-                .children(unmet);
+                .children(unmet)
+                .children(strange);
             div()
                 .absolute()
                 .top(space::MD)
