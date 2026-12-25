@@ -20,10 +20,15 @@ for set in "$@"; do
   esac
 done
 
-# The package servers do not always answer, so it is tried again.
+install=(apt-get install -y -qq --no-install-recommends)
+
+# The package servers do not always answer, or give a few bytes at a time, so it is tried again, and
+# waited for longer each time. What was downloaded is kept, and nothing is cut once the packages are being
+# put in place.
 for attempt in 1 2 3; do
-  if sudo apt-get update -qq \
-    && sudo apt-get install -y -qq --no-install-recommends "${packages[@]}" >/dev/null; then
+  if sudo timeout $((attempt * 120)) apt-get update -qq \
+    && sudo timeout $((attempt * 180)) "${install[@]}" --download-only "${packages[@]}" >/dev/null \
+    && sudo "${install[@]}" "${packages[@]}" >/dev/null; then
     [ -n "$driver" ] || exit 0
     dpkg-query -W mesa-vulkan-drivers
     # Its speed is that of the processor, which is not the same from a run to the next.

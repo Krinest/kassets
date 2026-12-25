@@ -692,7 +692,8 @@ best, so it does not wait for the rest.
 as the model does, and does not replace a file that Kassets did not write. `kassets_core::export::as_seen` puts
 the changes of a variant or a trial on the model before: see [below](#a-model-with-its-changes). So is
 [the command](cli.md#export), and [the button of the window](window.md#exporting-a-script), with the pictures
-inside the file. What is missing is FBX.
+inside the file. Of FBX, [one part that is not moved](#what-an-fbx-asks) is written, and the command does not offer
+it yet.
 
 | | GLB | FBX |
 |---|---|---|
@@ -750,7 +751,10 @@ wrote](https://code.blender.org/2013/08/fbx-binary-file-format-specification/), 
   properties, the records inside, and 13 empty bytes after those. In 7400 the numbers are of 32 bits; from
   7500 they are of 64, and the empty record is 25. We write 7400.
 - **Lists are compressed or not** (zlib). Not, at first: one thing less to be wrong.
-- **An end** whose meaning is not known. What other tools write is written.
+- **An end** whose meaning is not known. What other tools write is written: 16 bytes that are always the same,
+  4 zeros, then as many as it takes to be at a multiple of 16 (16 when it is there already), the version, 120
+  zeros, and 16 more bytes. The bytes are those of `assets/demo/chair.fbx`; the zeros were counted in sixteen
+  files that Blender wrote, one for each place the end can start at. `FileId` and `CreationTime` go with it.
 - **What must be there**: `FBXHeaderExtension`, `GlobalSettings`, `Definitions` with the count of each kind,
   `Objects`, `Connections`.
 - **`Objects`**: a `Model` for each part, a `Geometry` for each shape (corners, polygons whose last index is
@@ -761,6 +765,11 @@ wrote](https://code.blender.org/2013/08/fbx-binary-file-format-specification/), 
 - **A material is a Phong.** Colour and normals have their place. The demo chair puts its roughness on
   `ShininessExponent`, as its exporter does; metal has none. Engines read it each in their own way, if at
   all.
+
+**The records and one box are there**: `kassets_core::fbx::write` takes a model of one part that is not moved,
+and refuses the others. Its corners at the same place are one, its normals and its places on the picture are
+written, its materials are not, which it says. The numbers of the objects are counted and the date is always the
+same: a model gives the same bytes each time.
 
 In order: one box; the tree; the materials; the pictures. Each step is read back by Kassets, then once by
 hand in an engine. [`fbxcel`](https://docs.rs/fbxcel) 0.9 says it writes the records; it is of 2022 and was
