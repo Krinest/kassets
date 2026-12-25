@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use kassets_core::glam::{Vec2, Vec3};
+use kassets_core::glam::{Vec2, Vec3, Vec4};
 use kassets_core::model::{Channel, Map, TextureSource, Transparency, Wrap};
 use kassets_core::{
     FindingKind, Folder, Limits, Model, ReadError, ReadErrorKind, Reading, read_model,
@@ -688,7 +688,7 @@ fn skeletons_shapes_colours_and_lines_are_reported() {
     let mut document = triangle();
     let primitive = &mut document["meshes"][0]["primitives"][0];
     primitive["targets"] = json!([{ "POSITION": 0 }]);
-    primitive["attributes"]["COLOR_0"] = json!(0);
+    primitive["attributes"]["COLOR_1"] = json!(0);
     let mut line = primitive.clone();
     line["mode"] = json!(1);
     document["meshes"][0]["primitives"]
@@ -864,6 +864,42 @@ fn wrong_normals_and_coordinates_are_replaced_and_reported() {
     assert_eq!(surface.normals, [Vec3::Z, Vec3::Y, Vec3::Y]);
     assert_eq!(surface.uv_sets[0][1], Vec2::ZERO);
     assert_eq!(surface.tangents[0].to_array(), [1.0, 0.0, 0.0, -1.0]);
+}
+
+#[test]
+fn wrong_colours_of_corners_are_replaced_or_refused() {
+    let with = |colours: &[[f32; 3]], has_normals: bool| {
+        let mut builder = Builder::new();
+        let positions = builder.floats(&CORNERS);
+        let normals = builder.floats(&[[0.0, 0.0, 1.0]; 3]);
+        let colours = builder.floats(colours);
+        let indices = builder.indices(&[2, 0, 1]);
+        let mut attributes = json!({ "POSITION": positions, "COLOR_0": colours });
+        if has_normals {
+            attributes["NORMAL"] = json!(normals);
+        }
+        builder.document(json!([{ "attributes": attributes, "indices": indices }]))
+    };
+    let colours = [[0.5, -1.0, 2.0], [f32::NAN, 0.0, 0.0], [0.0, 0.0, 1.0]];
+    let mended = [
+        Vec4::new(0.5, 0.0, 1.0, 1.0),
+        Vec4::ONE,
+        Vec4::new(0.0, 0.0, 1.0, 1.0),
+    ];
+    let reading = read(&with(&colours, true)).unwrap();
+    assert_eq!(kinds(&reading), [FindingKind::Damaged; 2]);
+    assert_eq!(reading.model.meshes[0].surfaces[0].colours, mended);
+
+    // Each corner has its own vertex, and takes its colour there.
+    let flat = read(&with(&colours, false)).unwrap().model;
+    let [a, b, c] = mended;
+    assert_eq!(flat.meshes[0].surfaces[0].colours, [c, a, b]);
+
+    let place = "meshes[0].primitives[0].attributes.COLOR_0";
+    for count in [2, 4] {
+        let document = with(&vec![[1.0; 3]; count], true);
+        assert_error(&document, ReadErrorKind::Damaged, place);
+    }
 }
 
 #[test]

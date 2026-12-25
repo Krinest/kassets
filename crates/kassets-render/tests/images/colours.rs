@@ -4,11 +4,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use glam::Vec3;
+use kassets_core::changes::{Changes, Mask, Places, Said, Settings, Target, Tint};
+use kassets_core::export::as_seen;
 use kassets_core::{Folder, Limits, Model, Reading, fbx, glb, read_model};
 use kassets_render::{Background, Picture, Request, memory};
 
+use crate::layers::over;
 use crate::model::{draw, in_front, largest_difference, pixel};
 use crate::shapes::prepare;
+use crate::worn::Closet;
 
 /// The numbers of a list of colours: how a glTF says they are stored, and their bytes.
 type Colours = (&'static str, Vec<u8>);
@@ -292,6 +296,33 @@ fn an_export_keeps_the_colours_of_the_corners() {
     }
 }
 
+#[test]
+fn changes_go_over_the_colours_of_the_corners() {
+    let bytes = floats(&[RED, BLUE, BLUE, RED].concat());
+    let made = board("", Some((FOUR_FLOATS, bytes))).model;
+    let own = seen(&made);
+    assert_red_then_blue(&own);
+    let closet = Closet::new([]);
+    let tinted = || Settings {
+        tint: Some(Said::To(Tint([60, 150, 90]))),
+        ..Settings::default()
+    };
+    // Those on the edges and in the hollows are drawn without the order of the corners.
+    let nothing = Mask::ALL.map(|mask| (mask, 0.0, tinted()));
+    assert!(closet.worn(&made, &over(nothing), &request()) == own);
+
+    // A tint takes the place of the colour, in the picture and in an export.
+    let mut changes = Changes::default();
+    changes.put(Target::Object("board".to_owned()), tinted());
+    let green = closet.worn(&made, &changes, &request());
+    let wanted = closet.worn(&board("", None).model, &changes, &request());
+    assert_eq!(largest_difference(&wanted, &green), 0);
+    let looks = Places::of(&made).looks(&changes);
+    let exported = as_seen(&made, &looks, &closet.folder, &Limits::default()).unwrap();
+    let far = largest_difference(&wanted, &seen(&exported.model));
+    assert!(far <= 1, "{far}");
+}
+
 /// The bytes of its exports are held by `another_writing_has_another_version`, in the core, and the
 /// pictures of whole models by those that are kept.
 #[test]
@@ -308,6 +339,11 @@ fn a_mesh_without_colours_does_not_change() {
     // Four corners of 14 numbers and two triangles, and nothing more.
     let held = memory(&folder, &plain.model, &Limits::default());
     assert_eq!(held.shapes, 4 * 56 + 2 * 12);
+
+    // Eight bytes for each corner that has a colour.
+    let coloured = board(&own, Some((FOUR_BYTES, vec![128; 16])));
+    let held = memory(&folder, &coloured.model, &Limits::default());
+    assert_eq!(held.shapes, 4 * 56 + 2 * 12 + 4 * 8);
 
     // White changes nothing: the picture without colours is the one that has them all white.
     let white = board(&own, Some((FOUR_BYTES, vec![255; 16])));

@@ -779,7 +779,8 @@ impl Prepared {
             list.capacity() * size_of::<T>()
         }
         let shapes = self.shapes.iter();
-        let shapes = shapes.map(|shape| of(&shape.vertices) + of(&shape.triangles));
+        let shapes =
+            shapes.map(|shape| of(&shape.vertices) + of(&shape.colours) + of(&shape.triangles));
         let levels = self.pictures.iter().flat_map(|picture| &picture.levels);
         let lists = of(&self.shapes) + of(&self.places) + of(&self.pieces) + of(&self.materials);
         (lists + shapes.sum::<usize>() + levels.map(of).sum::<usize>()) as u64

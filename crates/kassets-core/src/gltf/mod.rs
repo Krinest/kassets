@@ -21,7 +21,7 @@ use crate::lfs;
 use crate::memory::Memory;
 use crate::model::{
     Channel, DEEPEST, FARTHEST, Found, Map, Material, Mesh, Model, Part, Ranks, RawPart, Surface,
-    Texture, TextureSource, Transparency, Wrap, too_deep, tree,
+    Texture, TextureSource, Transparency, Wrap, mend_colours, too_deep, tree,
 };
 use crate::report::{
     About, FindingKind, Findings, Naming, Problem, ReadErrorKind, quoted, shortened,
@@ -762,10 +762,18 @@ impl Reader<'_> {
             }
             surface.uv_sets.push(set);
         }
+        if let Some(index) = attribute("COLOR_0") {
+            let at = format!("{place}.attributes.COLOR_0");
+            surface.colours = self.colours(index, &at)?;
+            same_length(&surface.colours, &surface, &at)?;
+            for what in mend_colours(&mut surface.colours).into_iter().flatten() {
+                self.findings.add(FindingKind::Damaged, at.as_str(), what);
+            }
+        }
         self.directions(primitive, &mut surface, place)?;
 
-        if attribute("COLOR_0").is_some() {
-            let what = "the colours of the vertices are not read";
+        if attribute("COLOR_1").is_some() {
+            let what = "only the first colours of the corners are read";
             self.findings.add(FindingKind::NotRead, place, what);
         }
         if !primitive.targets.is_empty() {
@@ -773,6 +781,19 @@ impl Reader<'_> {
             self.findings.add(FindingKind::NotRead, place, what);
         }
         Ok(Some(surface))
+    }
+
+    /// The colours of the corners, with an opacity of 1 where the file gives none.
+    fn colours(&mut self, index: usize, place: &str) -> Result<Vec<Vec4>, Fail> {
+        let accessor = self.root.accessors.get(index);
+        if accessor.is_some_and(|accessor| accessor.kind == "VEC4") {
+            return Ok(vectors(self.data.floats::<4>(index, "VEC4", place)?));
+        }
+        let colours = self.data.floats::<3>(index, "VEC3", place)?;
+        let count = colours.len();
+        self.data.memory.take(place, count, size_of::<Vec4>())?;
+        let colours = colours.into_iter();
+        Ok(colours.map(|it| Vec3::from(it).extend(1.0)).collect())
     }
 
     /// The normals and the tangents.
@@ -784,7 +805,10 @@ impl Reader<'_> {
     ) -> Result<(), Fail> {
         let Some(&index) = primitive.attributes.get("NORMAL") else {
             // Each corner gets its own vertex.
-            let vertex = size_of::<Vec3>() * 2 + size_of::<Vec2>() * surface.uv_sets.len();
+            let mut vertex = size_of::<Vec3>() * 2 + size_of::<Vec2>() * surface.uv_sets.len();
+            if !surface.colours.is_empty() {
+                vertex += size_of::<Vec4>();
+            }
             let corners = surface.triangles.len() * 3;
             self.data.memory.take(place, corners, vertex)?;
             surface.compute_normals();

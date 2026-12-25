@@ -147,6 +147,11 @@ know nothing else of a file.
 - What cannot be read but leaves the rest right is a finding, shown with the model. What contradicts
   itself is an error that names the file and the place in it.
 - A finding about a part or a material also names it as the model does, whatever the words of the file.
+- The colours written on the corners of a mesh multiply the colour of the material, and their last number its
+  opacity, where the material looks at it. Between two corners they are mixed. They are linear. A surface that
+  has some and no material is under a white one, as glTF says. A mesh has one set of them: the others are said.
+  In an FBX they are taken as sRGB, and written so: it does not say what they are, and Blender writes and reads
+  them so unless it is told otherwise.
 - A picture that a model does not name rightly is looked for by its name, never guessed:
   [`textures.md`](textures.md).
 

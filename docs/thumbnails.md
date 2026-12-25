@@ -58,6 +58,10 @@ When any of these changed:
   [kept with other models](textures.md#a-material-without-any-picture);
 - the version of the pictures, `VERSION`: see [`image-tests.md`](image-tests.md).
 
+A thumbnail that was kept before Kassets read the [colours of the corners](design.md#the-description-of-a-model)
+shows such a model without them: `VERSION` did not go up, as no other picture changed. It is made again once the
+model is saved again, or once the folder of the cache is deleted.
+
 A file that changed while the model was read has its model made once more.
 
 While a folder is open, the watch says what to look at:

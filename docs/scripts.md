@@ -742,6 +742,9 @@ What is written is what is seen, for the model of a script as for that of a file
 - **A material worn in two ways is two materials.** The one that nothing precise was said of keeps its name; one
   that stands out is `Wood - seat`, after the first part that wears it, then `Wood - seat 2`. A colour that
   changes does not change a name.
+- **The colours of the corners of a model that was read are written** with its shapes, in `COLOR_0` of a GLB and
+  in a `LayerElementColor` of an FBX. Under a tint, or the colour of a texture, only their opacity is left, and
+  nothing when it is whole. A script gives none.
 - **A hidden part is not there**, nor is what held only that. One whose materials are hidden, and which holds
   parts that are seen, is an empty node.
 - **A part that shows nothing and holds nothing is a point**, and is written. Kassets reads it again from a file
@@ -794,6 +797,7 @@ bytes each time.
   X, then Y, then Z, `Lcl Scaling`). A mirror is a negative size. A part that is sheared by more than a tenth of a
   millimetre in a metre is refused, as in a GLB: an FBX cannot say it.
 - **A mesh that several parts use is written once.** Its surfaces are one after the other, in their order.
+- **The colours of the corners are in sRGB**, in one layer for the mesh: a surface that has none is white there.
 - **A part without a mesh is a `Null`.** Kassets reads it again as a point from a file of its own only.
 - **Two parts of the same name keep it**, and are read back in their order: `leg`, then `leg#2`. A tool that
   finds a part by its name alone finds one of the two.

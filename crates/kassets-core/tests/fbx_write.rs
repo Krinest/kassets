@@ -607,6 +607,45 @@ fn a_part_that_shows_nothing_is_a_point() {
     assert_eq!(read_back(&Model::default()).parts.len(), 0);
 }
 
+/// In a mesh of two materials, one of which has no colours.
+#[test]
+fn the_colours_of_the_corners_are_read_back() {
+    let mut model = one_box();
+    let mesh = &mut model.meshes[0];
+    let mut second = mesh.surfaces[0].clone();
+    for place in &mut second.positions {
+        place.x += 1.0;
+    }
+    second.material = Some(1);
+    let first = &mut mesh.surfaces[0];
+    first.material = Some(0);
+    let count = first.positions.len();
+    let colour = |at: usize| {
+        let share = at as f32 / count as f32;
+        Vec4::new(share, 1.0 - share, share * 0.01, 0.5)
+    };
+    first.colours = (0..count).map(colour).collect();
+    mesh.surfaces.push(second);
+    model.materials = ["wood", "metal"]
+        .map(|name| Material {
+            name: name.into(),
+            ..Material::default()
+        })
+        .to_vec();
+    for back in [read_back(&model), read_back_from_glb(&model)] {
+        same_mesh((&model, &model.meshes[0]), (&back, &back.meshes[0]));
+        let (here, there) = (by_material(&model.meshes[0]), by_material(&back.meshes[0]));
+        for ((_, here), (_, there)) in here.into_iter().zip(there) {
+            for ((one, a), (other, b)) in here.into_iter().zip(there) {
+                match (one.colours.get(a), other.colours.get(b)) {
+                    (Some(one), Some(other)) => assert!(one.abs_diff_eq(*other, 1e-6)),
+                    (one, other) => assert_eq!(one, other),
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_tree_is_as_deep_as_the_reader_allows() {
     let chain = |deep: usize| {
@@ -902,11 +941,12 @@ fn what_an_fbx_does_not_hold_is_said_once() {
 fn what_cannot_be_right_is_not_written_in_an_fbx() {
     let home = TempDir::new().unwrap();
     let path = home.path().join("box.fbx");
-    let wrong: [fn(&mut Model); 17] = [
+    let wrong: [fn(&mut Model); 18] = [
         |m| m.meshes[0].surfaces[0].positions[0].x = f32::NAN,
         |m| m.meshes[0].surfaces[0].normals[0].y = f32::INFINITY,
         |m| m.meshes[0].surfaces[0].uv_sets[0][0].y = f32::NAN,
         |m| m.meshes[0].surfaces[0].triangles[0][0] = 1_000,
+        |m| m.meshes[0].surfaces[0].colours.push(Vec4::ONE),
         |m| m.parts[0].name.push('\0'),
         |m| m.parts[0].mesh = Some(1),
         // It would hold itself.

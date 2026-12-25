@@ -1,6 +1,7 @@
 // The vertices and the material of what is drawn. The numbers are those of `prepared.rs`.
 
 struct Vertex {
+    @builtin(vertex_index) index: u32,
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) tangent: vec4<f32>,
@@ -40,6 +41,8 @@ struct Material {
     lightness: f32,
     // One of the maps of the texture that is worn, from 1. 0 without one.
     worn: u32,
+    // Whether the opacity is looked at.
+    has_opacity: u32,
     // Those of the seven pictures, then how a texture is laid with the coordinates of the model.
     maps: array<Map, 8>,
 }
@@ -77,6 +80,31 @@ struct Change {
 }
 
 @group(0) @binding(5) var<storage, read> changes: array<Change>;
+
+// A word of a list that is kept in a picture, row after row.
+fn word(list: texture_2d<u32>, at: u32) -> u32 {
+    let size = textureDimensions(list);
+    return textureLoad(list, vec2(at % size.x, min(at / size.x, size.y - 1u)), 0).x;
+}
+
+// What the colour of a corner and its opacity lack to be white and whole: nothing without colours.
+// Between two corners nothing stays nothing, to the last bit, where a 1 may come out a little under.
+// The list is the one of `scene.rs`: where the colours of each piece start, then two words for each.
+fn lacking(colours: texture_2d<u32>, piece: u32, vertex: u32) -> vec4<f32> {
+    let start = word(colours, piece);
+    if start == 0u {
+        return vec4(0.0);
+    }
+    let at = start + vertex * 2u;
+    let first = unpack2x16unorm(word(colours, at));
+    let last = unpack2x16unorm(word(colours, at + 1u));
+    return 1.0 - vec4(first, last);
+}
+
+// What is left of the material there. A sample beside a triangle may be past its corners.
+fn left_by(lacks: vec4<f32>) -> vec4<f32> {
+    return clamp(1.0 - lacks, vec4(0.0), vec4(1.0));
+}
 
 // The two sets of coordinates and how they change from a pixel to the next.
 struct Uvs {
@@ -230,8 +258,10 @@ fn number(map: u32, picture: texture_2d<f32>, filtering: sampler, uvs: Uvs) -> f
     return texel(map, picture, filtering, uvs)[look.maps[map].channel];
 }
 
-fn opacity(uvs: Uvs) -> f32 {
-    return clamp(look.base_color.w * number(1u, opacity_map, opacity_sampler, uvs), 0.0, 1.0);
+// `lacks` is of the colour of the corners: see `lacking`.
+fn opacity(uvs: Uvs, lacks: vec4<f32>) -> f32 {
+    let own = clamp(look.base_color.w * number(1u, opacity_map, opacity_sampler, uvs), 0.0, 1.0);
+    return own * select(1.0, left_by(lacks).w, look.has_opacity != 0u);
 }
 
 // What a surface is made of, before any light.
@@ -290,8 +320,9 @@ fn worn_bump(laid: Laid, first: vec3<f32>, sharp: bool) -> Leaning {
     return sum;
 }
 
-// The material of a piece, with its changes.
-fn matter(piece: u32, uvs: Uvs, laid: Laid) -> Matter {
+// The material of a piece, with its changes. A colour that takes the place of the one of the material
+// also takes the place of those of the corners.
+fn matter(piece: u32, uvs: Uvs, laid: Laid, lacks: vec4<f32>) -> Matter {
     let seen = placed(0u, base_color_map, base_color_sampler, uvs, laid).rgb;
     let metal = placed(2u, metallic_map, metallic_sampler, uvs, laid)[look.maps[2].channel];
     let metallic = clamp(look.metallic * metal, 0.0, 1.0);
@@ -308,6 +339,9 @@ fn matter(piece: u32, uvs: Uvs, laid: Laid) -> Matter {
     }
     let change = changes[piece];
     var color = look.base_color.rgb * seen;
+    if look.maps[0].is_worn == 0u {
+        color *= left_by(lacks).rgb;
+    }
     if change.tint.w > 0.0 {
         color = tinted(change.tint.rgb, seen, look.lightness);
     }

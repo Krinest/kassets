@@ -103,6 +103,9 @@ pub struct Surface {
     pub tangents: Vec<Vec4>,
     /// The sets of texture coordinates, none of them when the file has none.
     pub uv_sets: Vec<Vec<Vec2>>,
+    /// Linear, and the opacity: from 0 to 1. They multiply those of the material. Empty when the file
+    /// has none.
+    pub colours: Vec<Vec4>,
     /// Every index is one of a vertex.
     pub triangles: Vec<[u32; 3]>,
 }
@@ -267,6 +270,15 @@ impl Bounds {
 }
 
 impl Material {
+    /// The one of a surface that has none, under the colours of its corners. glTF multiplies them by
+    /// white: the grey of the neutral one would darken them.
+    pub fn under_colours() -> Self {
+        Self {
+            base_color: Vec3::ONE,
+            ..Self::default()
+        }
+    }
+
     /// See [`Model::material_key`].
     pub fn key(&self) -> String {
         key(&self.name, self.rank)
@@ -387,12 +399,34 @@ impl Surface {
         for set in &mut self.uv_sets {
             *set = by_corner(set, &self.triangles);
         }
+        if !self.colours.is_empty() {
+            self.colours = by_corner(&self.colours, &self.triangles);
+        }
         self.normals = normals;
         self.tangents = Vec::new();
         for (first, triangle) in (0_u32..).step_by(3).zip(&mut self.triangles) {
             *triangle = [first, first + 1, first + 2];
         }
     }
+}
+
+/// Makes the colours of the corners what [`Surface::colours`] says, and gives what was wrong.
+pub(crate) fn mend_colours(colours: &mut [Vec4]) -> [Option<&'static str>; 2] {
+    let (mut is_lost, mut is_out) = (false, false);
+    for colour in colours {
+        if !colour.is_finite() {
+            *colour = Vec4::ONE;
+            is_lost = true;
+        }
+        let given = *colour;
+        *colour = given.clamp(Vec4::ZERO, Vec4::ONE);
+        is_out |= *colour != given;
+    }
+    [
+        is_lost
+            .then_some("colours of corners that are missing or not numbers are replaced by white"),
+        is_out.then_some("colours of corners under 0 or above 1 are brought back to them"),
+    ]
 }
 
 fn by_corner<T: Copy>(values: &[T], triangles: &[[u32; 3]]) -> Vec<T> {
