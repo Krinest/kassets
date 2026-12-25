@@ -432,6 +432,10 @@ mod tests {
     fn each_name_that_is_taken_is_a_side_or_the_eye_level() {
         for name in TAKEN {
             assert_eq!(side(name).is_none(), name == "eye-level", "{name}");
+            // The core gives them the same names.
+            if let Some(side) = side(name).filter(|side| *side != Side::Top) {
+                assert_eq!(eyes::side(side.yaw()), Some(name));
+            }
         }
         assert_eq!(Side::ThreeQuarters.yaw(), eyes::THREE_QUARTERS);
     }
@@ -443,6 +447,7 @@ mod tests {
             ("left", -90.0, "left"),
             ("90", 90.0, "right"),
             ("-12.5", -12.5, "-12.5°"),
+            ("175", 175.0, "back"),
         ] {
             assert_eq!(direction(text), Ok(yaw));
             assert_eq!(direction_words(yaw), words);

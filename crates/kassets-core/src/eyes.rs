@@ -64,3 +64,42 @@ pub fn yaw(value: f32) -> Result<(), &'static str> {
         Err("the yaw is a number of degrees")
     }
 }
+
+/// The side of a model that is seen from this yaw, by its name.
+pub fn side(_yaw: f32) -> Option<&'static str> {
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_side_is_named_from_near_it_and_after_any_turn() {
+        for (yaw, name) in [
+            (0.0, Some("front")),
+            (THREE_QUARTERS, Some("three-quarters")),
+            (90.0, Some("right")),
+            (180.0, Some("back")),
+            (-90.0, Some("left")),
+            // Near one, on both sides of the turn.
+            (175.0, Some("back")),
+            (-175.0, Some("back")),
+            (-5.0, Some("front")),
+            (355.0, Some("front")),
+            (265.0, Some("left")),
+            // More than a turn.
+            (360.0, Some("front")),
+            (-540.0, Some("back")),
+            (755.0, Some("three-quarters")),
+            // Near none.
+            (174.0, None),
+            (-174.0, None),
+            (354.0, None),
+            (-35.0, None),
+            (60.0, None),
+        ] {
+            assert_eq!(side(yaw), name, "{yaw}");
+        }
+    }
+}

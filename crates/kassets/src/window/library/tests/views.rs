@@ -225,6 +225,33 @@ fn the_button_of_the_eye_level_takes_its_name(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_list_of_the_views_says_their_side(cx: &mut TestAppContext) {
+    let kept = [
+        ("Behind", TABLE, 175.0),
+        ("Beside", TABLE, -90.0),
+        ("Corner", TABLE, 35.0),
+        ("Elsewhere", TABLE, -120.4),
+    ];
+    let (mut bench, folder) = two(&kept, cx);
+    let all = views(&folder);
+    // The usual one keeps the side that is seen, whatever it is.
+    bench.press("e");
+    bench.press("4");
+    bench.lists_views();
+    assert_eq!(bench.label("eyes-usual-line"), "1.60 m · 3.00 m · 60°");
+    for (view, side) in all.iter().zip(["back", "left", "three-quarters", "-120°"]) {
+        let line = bench.label(&format!("{}-line", row(view)));
+        assert_eq!(line, format!("1.20 m · 1.40 m · 50° · {side}"));
+    }
+
+    // It is the one of the file, also once something else has changed it.
+    project(&folder).keep_over(&all[0], TABLE, 0.0).unwrap();
+    bench.views_changed();
+    let line = bench.label(&format!("{}-line", row(&all[0])));
+    assert_eq!(line, "1.20 m · 1.40 m · 50° · front");
+}
+
+#[gpui_kit::test]
 fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     let name = "From the last seat of the long table under the window of the yard";
     let (mut bench, folder) = two(&[(name, TABLE, 35.0)], cx);
