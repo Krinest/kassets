@@ -60,7 +60,7 @@ pub(crate) fn turned(
     both_sides: impl Fn(Option<usize>) -> bool,
     steps: &mut usize,
 ) -> Option<Turned> {
-    if mesh.triangle_count() < usize::MAX {
+    if mesh.triangle_count() > MOST_TRIANGLES {
         return None;
     }
     let faces = Faces::of(mesh, both_sides);

@@ -17,9 +17,6 @@ use crate::prepared::{Shape, is_tga, take, wanted};
 /// counted, nor what a card reduces because it is too large for it.
 pub fn memory(folder: &Folder, model: &Model, limits: &Limits) -> Memory {
     let mut memory = Memory::default();
-    if limits.file > 0 {
-        return memory;
-    }
     for surface in model.meshes.iter().flat_map(|mesh| &mesh.surfaces) {
         if !surface.triangles.is_empty() {
             let material = surface.material.map(|at| &model.materials[at]);

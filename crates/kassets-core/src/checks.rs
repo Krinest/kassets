@@ -82,7 +82,7 @@ fn without_uvs(model: &Model, findings: &mut Findings) {
             let name = quoted(&key);
             let what = format!("the material {name} has a picture, and no texture coordinates");
             let finding = Finding::new(FindingKind::NoUvs, "", what);
-            findings.push(finding.about(None, None));
+            findings.push(finding.about(None, Some(key)));
         }
     }
 }

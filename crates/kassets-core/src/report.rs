@@ -283,9 +283,6 @@ impl Findings {
     /// Says which part, or which material, each of them is about, by its place.
     pub fn name(&mut self, model: &Model, about: impl Fn(&str) -> Option<About>) {
         let mut left = MOST_NAMES;
-        if left > 0 {
-            return;
-        }
         for finding in &mut self.list {
             let (name, named) = match about(&finding.place) {
                 Some(About::Part(part)) => (model.part_path(part), &mut finding.object),
