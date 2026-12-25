@@ -343,6 +343,24 @@ saved keeps the tab open. A text belongs to the model it was typed beside.
 user](scripts.md#a-text-that-is-not-saved) a moment after the last key, and is there again at the next start, after
 a crash too.
 
+#### A text without its script
+
+A script that was taken away, or renamed by another tool, may leave a text that is not saved. When a folder is opened,
+one message says how many scripts are not there any more, and `See it` shows their texts over the window, whole and
+only to be read. Several are a list at the left. The message stays until it is answered, and comes again the next time
+the folder is opened.
+
+| | What it does |
+|---|---|
+| `Save` | The file is made again at its place, with the folders that are missing |
+| `Do not save` | The text is given up |
+| Escape, or a click beside | Nothing: the texts go on waiting |
+
+**Both have their `Undo`**, in the message: the file goes away again as long as it is as it was written, and the text
+waits. **Nothing is ever written over**, nor through a link, nor out of the project. When the script came back
+meanwhile it is left as it is, and its text waits in the tab of the model, where [it is asked](#writing-it) which one
+stays. `Save` beside a model whose script has just gone makes it again too.
+
 #### Where it is wrong
 
 **The line is red, and why is at the foot of the text**, on one line, always at the same place: under the line it

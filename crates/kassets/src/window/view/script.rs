@@ -61,8 +61,28 @@ const MOST_SHEETS: usize = 60;
 /// How long the desktop has to say that nothing opens a file.
 const OPENS: Duration = Duration::from_secs(3);
 
+/// What is said of a script whose file is gone.
+const NOT_FOUND: &str = "The file is not found.";
+
 /// Opens a file with the program of the user, or says why not. It may wait: it is for the background.
 pub type Opener = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
+
+/// The text of a script, out of the panel, where nothing is typed.
+pub fn script_to_read(
+    script: &Path,
+    text: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<CodeEditor> {
+    let label = format!("The text of {}", name_of(script));
+    let text = SharedString::from(as_shown(text).into_owned());
+    cx.new(|cx| {
+        let mut editor = CodeEditor::new("script-to-read", label, text, window, cx);
+        editor.set_colouring(luau::colour, cx);
+        editor.set_read_only(true, cx);
+        editor
+    })
+}
 
 /// The script is asked for where there is no room for it beside the model.
 pub struct NeedsRoom;
@@ -441,7 +461,7 @@ impl ModelView {
         for path in typed {
             if !self.scripting.tabs.contains(&path) {
                 self.scripting.tabs.push(path.clone());
-                self.take_text(path, Err("The file is not found.".into()), window, cx);
+                self.take_text(path, Err(NOT_FOUND.into()), window, cx);
             }
         }
         self.scripting.tabs_of = of;

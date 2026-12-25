@@ -597,6 +597,8 @@ was typed over, which tells whether that file changed meanwhile.
 - The file is read as one that anybody could have written: a damaged one is renamed beside and said, one of a
   later version is left. It gives a text to show, and no right: a text of a project that is not trusted is shown,
   and not run.
+- **One whose script is gone is not lost**: it is [said when the folder is opened](window.md#a-text-without-its-script),
+  and `Save` makes the file again, over nothing.
 - Two windows that type in the same script do not see each other's text: the last to write is kept there. On the
   file of the project, `Save` asks as for any other tool.
 

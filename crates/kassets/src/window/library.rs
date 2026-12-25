@@ -20,8 +20,10 @@ mod starting;
 mod tests;
 mod unsaved;
 mod variants;
+mod waiting;
 mod written;
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -61,6 +63,7 @@ use self::listing::List;
 use self::setting::Making;
 use self::starting::Starting;
 use self::variants::{Listing, Varying};
+use self::waiting::Waiting;
 use super::choice::How;
 use super::item::ROW;
 use super::pictures::Pictures;
@@ -130,6 +133,8 @@ pub struct Library {
     exporting: Exporting,
     /// The script that is about to be started.
     starting: Starting,
+    /// The texts whose script is gone.
+    waiting: Waiting,
     /// The categories, at the left of the list.
     column: Column,
     toasts: Entity<ToastStack>,
@@ -185,8 +190,8 @@ enum News {
     /// The folder, and how it was left.
     Opened(Folder, Option<Box<FolderState>>),
     Refused(io::Error),
-    /// The texts that are not saved.
-    Typed(Typed),
+    /// The texts that are not saved, and the scripts of them that are gone.
+    Typed(Typed, BTreeSet<PathBuf>),
     /// The models something is tried on.
     Tried(Listed),
     /// Their variants.
@@ -232,7 +237,7 @@ pub fn bind_keys(library: &Entity<Library>, window: AnyWindowHandle, cx: &mut Ap
             let _ = window.update(cx, |_, window, cx| {
                 let _ = library.update(cx, |library, cx| {
                     // What is asked comes first.
-                    if !library.kept.is_asked() {
+                    if !library.kept.is_asked() && !library.waiting.is_open() {
                         act(library, window, cx);
                     }
                 });
@@ -399,6 +404,7 @@ impl Library {
             varying: Varying::default(),
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
+            waiting: Waiting::new(cx),
             column: Column::new(cx),
             toasts: cx.new(ToastStack::new),
             count: cx.new(|cx| PulsingLabel::new("", false, cx)),
@@ -458,10 +464,11 @@ impl Library {
                 return;
             }
             // Before any script runs: it runs with them.
-            if let Some(texts) = &texts
-                && say.send(News::Typed(texts.list(&folder))).await.is_err()
-            {
-                return;
+            if let Some(texts) = &texts {
+                let (listed, gone) = texts.list(&folder);
+                if say.send(News::Typed(listed, gone)).await.is_err() {
+                    return;
+                }
             }
             if let Some(disk) = &disk
                 && say.send(News::Tried(disk.list(&folder))).await.is_err()
@@ -528,6 +535,7 @@ impl Library {
         self.varying.leave();
         self.exporting.leave();
         self.starting.leave();
+        self.leave_waiting(cx);
         self.column.leave();
         self.back.leave();
         self.list.back_to_the_top();
@@ -566,7 +574,7 @@ impl Library {
         let mut found = Vec::new();
         let mut before = None;
         let mut tried = Listed::default();
-        let mut typed = Typed::default();
+        let mut typed = (Typed::default(), BTreeSet::new());
         let mut varied = None;
         for news in news {
             match news {
@@ -579,7 +587,7 @@ impl Library {
                     self.again.follow(&folder);
                     open.folder = Some(folder);
                 }
-                News::Typed(listed) => typed = listed,
+                News::Typed(listed, gone) => typed = (listed, gone),
                 News::Tried(listed) => tried = listed,
                 News::Varied(listing) => varied = Some(listing),
                 News::Filed(filed) => {
@@ -1207,6 +1215,7 @@ impl Render for Library {
             return whole
                 .child(blank)
                 .child(self.toasts.clone())
+                .child(self.waiting_texts(window, cx))
                 .into_any_element();
         }
         let whole = whole
@@ -1223,6 +1232,7 @@ impl Render for Library {
             .child(self.toasts.clone());
         // Beside the rest: its keys are not for the list nor for the picture.
         let all = div().size_full().child(whole).child(self.leaving(cx));
+        let all = all.child(self.waiting_texts(window, cx));
         all.into_any_element()
     }
 }
