@@ -2214,9 +2214,9 @@ def lost_text(binary, folder, home, environment, mouse, theme=""):
         keep(script)
     chair = opened / "seats/chair.luau"
     # The two buttons at the head of what is over the window, from its right side.
-    give_up, save = (WIDTH - 190, 60), (WIDTH - 105, 60)
+    give_up, save = (WIDTH - 200, 66), (WIDTH - 118, 66)
     # The button of a message.
-    act = (WIDTH - 345, HEIGHT - 48)
+    act = (WIDTH - 300, HEIGHT - 48)
 
     with Kassets(binary, folder, environment, opened) as window:
         window.shot(f"lost-said{theme}")

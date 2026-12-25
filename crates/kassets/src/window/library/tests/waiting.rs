@@ -112,7 +112,8 @@ fn save_makes_the_script_again(cx: &mut TestAppContext) {
     assert_eq!(fs::read_to_string(&file).unwrap(), wide("3"));
     assert_eq!(bench.toasts(), ["chair.luau saved | seats/chair.luau"]);
     assert!(!bench.sees("waiting"));
-    assert_eq!(bench.names(), ["chair", "stool"]);
+    // The folder that is opened comes before those it holds.
+    assert_eq!(bench.names(), ["stool", "chair"]);
     assert!(!bench.says_unsaved(&file));
     assert_eq!(bench.texts_kept(), 0);
 
