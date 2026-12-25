@@ -27,6 +27,7 @@ use kassets_core::typed::shown as as_shown;
 use kassets_core::{Folder, project};
 
 use super::history::FOOT;
+use super::panel::WIDTH;
 use super::{ModelView, Trouble, luau};
 use crate::output::shown;
 use crate::window::said::{Wrong, sentence};
@@ -40,7 +41,8 @@ const SHARE: f32 = 0.42;
 const LEAST: f32 = 400.0;
 const MOST: f32 = 600.0;
 
-/// The least it leaves to the model beside: the library, which leaves less, opens it in its tab.
+/// The least it leaves to the model beside: the library, which leaves less, opens it in its tab. The
+/// parts do not come by themselves where they would leave less.
 const LEAST_MODEL: f32 = 400.0;
 
 /// How long the lines that another tool changed are lit.
@@ -267,6 +269,7 @@ impl ModelView {
     pub fn has_width(&mut self, width: f32, is_alone: bool, window: &Window) {
         let has_room = is_alone || width - Self::script_width(window) >= LEAST_MODEL;
         self.scripting.has_room = has_room;
+        self.panel.has_room = width - WIDTH >= LEAST_MODEL;
     }
 
     /// The script of the model that is looked at was run, or could not be. None for a file.

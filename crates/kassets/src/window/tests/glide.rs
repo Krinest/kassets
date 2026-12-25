@@ -37,11 +37,6 @@ fn seen(view: &Entity<ModelView>, cx: &VisualTestContext) -> (Camera, f32) {
     })
 }
 
-fn close_the_panel(cx: &mut VisualTestContext) {
-    click("parts-close", cx);
-    assert!(!has("parts-panel", cx));
-}
-
 #[gpui_kit::test]
 fn a_model_that_the_panel_would_cut_glides_beside_it(cx: &mut TestAppContext) {
     let (_, view, mut window) = open_in(1200.0, cx);
@@ -92,7 +87,7 @@ fn after_the_glide_a_second_click_still_takes_what_contains_it(cx: &mut TestAppC
     assert_eq!(chosen(&view, &window), [LEFT]);
 
     // Two fast ones are at the same place of the window, which the box has left meanwhile.
-    close_the_panel(&mut window);
+    close_the_panel(&view, &mut window);
     assert_eq!(seen(&view, &window).1, 0.0);
     double_click(at(480.0, 200.0), &mut window);
     settle(&mut window);
@@ -110,7 +105,7 @@ fn the_model_comes_back_when_the_panel_goes_away(cx: &mut TestAppContext) {
         click_at((290.0, 200.0), Modifiers::none(), &mut cx);
         assert_ne!(seen(&view, &cx), before.0);
         assert_eq!(kept(&cx), before.1);
-        close_the_panel(&mut cx);
+        close_the_panel(&view, &mut cx);
         assert_eq!(seen(&view, &cx), before.0);
     }
     assert_eq!(kept(&cx), before.1);
@@ -128,7 +123,7 @@ fn a_camera_moved_since_stays_where_it_is(cx: &mut TestAppContext) {
     assert_eq!(turned.0.yaw, first.yaw - 12.0);
     assert!((turned.0.distance / there.0.distance - 1.0).abs() < 1e-5);
     assert_eq!(turned.1, there.1);
-    close_the_panel(&mut cx);
+    close_the_panel(&view, &mut cx);
     assert_eq!(seen(&view, &cx), turned);
     // It is the one of the user from now on, and goes to the middle when they ask for it.
     assert_eq!(state(&view, &cx).0, turned.0);
@@ -159,7 +154,7 @@ fn centre_uses_the_place_that_is_left(cx: &mut TestAppContext) {
         assert_eq!((camera.yaw, camera.target), (expected.yaw, expected.target));
         assert!((across + 150.0).abs() < 1e-2, "{key}: {across}");
     }
-    close_the_panel(&mut cx);
+    close_the_panel(&view, &mut cx);
     let whole = Camera::named(View::ThreeQuarters, &bounds, 800.0 / HIGH);
     assert_eq!(seen(&view, &cx), (whole, 0.0));
 }

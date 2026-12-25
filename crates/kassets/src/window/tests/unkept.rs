@@ -133,7 +133,7 @@ fn the_foot_says_what_is_not_kept(cx: &mut TestAppContext) {
     assert!(!has("part-unkept-list", &mut cx));
     hover("part-unkept", &mut cx);
     assert!(has("part-unkept-list", &mut cx));
-    hover("parts-close", &mut cx);
+    hover("part-undo", &mut cx);
     assert!(!has("part-unkept-list", &mut cx));
 
     on("part-all", &mut cx);

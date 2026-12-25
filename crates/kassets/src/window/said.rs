@@ -509,6 +509,7 @@ pub fn notice(
         .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| on_unfold(view, is_open, cx)));
     floating(cx)
         .w(NOTICE)
+        .max_w_full()
         .p(px(3.0))
         // What is done on it is not done on the picture.
         .occlude()
@@ -610,6 +611,7 @@ pub fn wrong(
         .on_toggle(move |is_open, _, cx| view.update(cx, |view, cx| on_unfold(view, is_open, cx)));
     floating(cx)
         .w(WRONG)
+        .max_w_full()
         .p(px(3.0))
         // What is done on it is not done on the picture.
         .occlude()

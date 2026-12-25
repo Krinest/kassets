@@ -69,6 +69,9 @@ const STUDIO: u32 = 0x00b0_b2b5;
 /// What is left of a picture whose model is being replaced.
 const DIMMED: f32 = 0.3;
 
+/// The least that is left to the words over the picture: the panel is over them in a smaller one.
+const LEAST_WORDS: f32 = 240.0;
+
 /// Gives the device that draws the windows now.
 pub type Current = Box<dyn Fn() -> Option<Box<dyn Shared>>>;
 
@@ -101,6 +104,8 @@ pub struct ModelView {
     after: Option<Model>,
     /// What was chosen last, until it is shown or cannot be.
     waiting: Option<Waiting>,
+    /// The model came where there was none: it is beside the panel from its first picture.
+    comes_alone: bool,
     /// Its name, which is still read while the words go away.
     name: SharedString,
     /// What is in place of the picture.
@@ -203,6 +208,7 @@ impl ModelView {
             coming: None,
             after: None,
             waiting: None,
+            comes_alone: false,
             name: SharedString::default(),
             page: None,
             is_gone: false,
@@ -484,6 +490,7 @@ impl ModelView {
             card.send(model.ready.clone(), light, beside, Vec::new(), cx);
         } else if let Some(Coming { model, is_last }) = self.coming.take() {
             card.show(model.id(), cx);
+            self.comes_alone = self.shown.is_none();
             let before = self.shown.take().filter(|shown| shown.file == model.file);
             let is_other = |it: &Model| it.settings.with != model.settings.with;
             let is_by_hand = before.as_ref().is_some_and(is_other);
@@ -685,14 +692,17 @@ impl ModelView {
             return;
         }
         if self.shown.is_none() {
-            // The script of a model that is not there closes as the parts do.
-            let is_out = matches!(event.keystroke.key.as_str(), "escape" | "p");
+            // There may be its script, with nothing behind.
             let is_plain = !event.keystroke.modifiers.modified();
-            if is_out && is_plain && self.has_panel() && !self.is_typed(window, cx) {
-                cx.stop_propagation();
-                self.turn_panel(false, window, cx);
+            if !is_plain || !self.has_panel() || self.is_typed(window, cx) {
+                return;
             }
-            return;
+            match event.keystroke.key.as_str() {
+                "escape" => self.turn_side(false, false, window, cx),
+                "p" => self.turn_panel(false, cx),
+                _ => return,
+            }
+            return cx.stop_propagation();
         }
         if self.panel_key(&event.keystroke, window, cx) {
             return cx.stop_propagation();
@@ -787,9 +797,10 @@ impl ModelView {
             self.pose.shape(width as f32 / height as f32);
             let was_moving = self.pose.is_moving(self.now);
             let taken = self.taken(window) / f32::from(bounds.size.height);
-            match self.has_turned() {
-                true => self.pose.slide_room(taken, moment(cx)),
-                false => self.pose.leave_room(taken, moment(cx)),
+            match (mem::take(&mut self.comes_alone), self.has_turned()) {
+                (true, _) => self.pose.come_beside(taken),
+                (false, true) => self.pose.slide_room(taken, moment(cx)),
+                (false, false) => self.pose.leave_room(taken, moment(cx)),
             }
             if !was_moving && self.pose.is_moving(self.now) {
                 window.request_animation_frame();
@@ -937,7 +948,7 @@ impl Render for ModelView {
         let hidden = self.all_hidden(window, cx);
         let waits = self.waits(window, cx);
         let unmet = self.unmet(cx);
-        let panel = self.panel(window, cx);
+        let (panel, covered) = self.panel(window, cx);
         let before = self.before_button(window, cx);
         let prepare = {
             let view = view.clone();
@@ -966,12 +977,12 @@ impl Render for ModelView {
         let is_late = self.is_late();
         let running = self.running_card(window, cx);
         let wrong = self.wrong_card(window, cx);
-        // The script leaves the words over the picture beside it, as it does the model.
-        let is_beside = self.has_panel() && self.is_script_side();
-        let covered = fade("script-there", is_beside, PANEL, window, cx);
-        let covered = covered * Self::script_width(window);
-        let can_read = self.scripting.has_script() && !is_beside;
-        let is_told = is_beside && self.scripting.is_wrong_told();
+        // The panel leaves the words over the picture beside it, as it does the model.
+        let most = f32::from(self.hand.picture.size.width) - LEAST_WORDS;
+        let covered = covered.min(most.max(0.0));
+        let is_read = self.has_panel() && self.is_script_side();
+        let can_read = self.scripting.has_script() && !is_read;
+        let is_told = is_read && self.scripting.is_wrong_told();
         let shown = self.shown.as_ref();
         // Of this model: the one that takes its place is not dimmed, not even for a moment.
         let id = shown.map(Model::id);
@@ -993,17 +1004,24 @@ impl Render for ModelView {
         });
         let is_said = notice.is_some() || waits.is_some() || unmet.is_some() || wrong.is_some();
         let notices = is_said.then(|| {
-            div()
-                .absolute()
-                .top(space::MD)
-                .left(space::MD)
+            // No wider than what the panel leaves.
+            let cards = div()
+                .min_w_0()
                 .flex()
                 .flex_col()
                 .gap(space::SM)
                 .children(wrong)
                 .children(notice)
                 .children(waits)
-                .children(unmet)
+                .children(unmet);
+            div()
+                .absolute()
+                .top(space::MD)
+                .left(space::MD)
+                .right(space::MD)
+                .flex()
+                .items_start()
+                .child(cards)
         });
         let picture = div()
             .relative()

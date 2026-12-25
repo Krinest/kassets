@@ -52,9 +52,9 @@ impl Comparing {
 
 impl ModelView {
     /// Takes the last step back, or does it again, when the history is what is at hand: the panel
-    /// is open, or the model is in its tab. Whether it was.
+    /// is there, or the model is in its tab. Whether it was.
     pub fn travel(&mut self, way: Way, cx: &mut Context<Self>) -> bool {
-        let is_at_hand = self.panel.is_open() || self.tab != LIBRARY;
+        let is_at_hand = self.has_panel() || self.tab != LIBRARY;
         let history = self.trials.history();
         // What was kept is taken back by the window, which has the files.
         if way == Way::Undo && !history.can_undo && self.is_just_kept() {
@@ -72,7 +72,7 @@ impl ModelView {
 
     /// Chooses what a step changed, when the choice does not show all of it already.
     fn show_changed(&mut self, changed: &[PieceKey], cx: &mut Context<Self>) {
-        if !self.panel.is_open() || changed.is_empty() {
+        if !self.has_panel() || changed.is_empty() {
             return;
         }
         let chosen = self.parts.pieces();
