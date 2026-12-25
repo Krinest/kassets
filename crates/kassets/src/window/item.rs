@@ -8,13 +8,13 @@ use gpui_design_system::color::mix;
 use gpui_design_system::motion::{ENTER, HOVER, Motion, PANEL};
 use gpui_design_system::theme::radius;
 use gpui_design_system::{
-    CutText, Icon, ProgressRing, Type, fade, icon, meta, palette, selectable, tint, tipped,
-    tipped_when_cut,
+    CutText, Icon, ProgressRing, Type, changed, fade, icon, meta, palette, pressable, selectable,
+    tint, tipped, tipped_when_cut,
 };
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    AnyElement, App, ClickEvent, Div, FontWeight, HighlightStyle, Hsla, InteractiveElement,
-    IntoElement, ObjectFit, ParentElement, Pixels, Role, SharedString, Size,
+    AnyElement, App, ClickEvent, Div, ElementId, FontWeight, HighlightStyle, Hsla,
+    InteractiveElement, IntoElement, ObjectFit, ParentElement, Pixels, Role, SharedString, Size,
     StatefulInteractiveElement, Styled, StyledImage, StyledText, Window, div, img, px, relative,
     size,
 };
@@ -88,7 +88,13 @@ pub struct Item<'a> {
     pub is_tried: bool,
     /// It is the one that is shown, where the keys are.
     pub is_current: bool,
+    /// The field in place of its name, while that is typed.
+    pub naming: Option<AnyElement>,
+    /// A click on how many variants it has.
+    pub on_count: OnCount,
 }
+
+type OnCount = Box<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
 /// The words for a model that has no picture.
 fn words(reason: Reason) -> Option<&'static str> {
@@ -104,17 +110,20 @@ fn words(reason: Reason) -> Option<&'static str> {
 impl Item<'_> {
     /// A tile when there are `tiles`, else a row.
     pub fn draw(
-        self,
+        mut self,
         tiles: Option<Tiles>,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
         let colors = palette(cx);
-        let id = format!("model-{}", self.row.place.path.to_string_lossy());
+        let id = self.row.id();
+        let naming = self.naming.take();
+        let on_count = std::mem::replace(&mut self.on_count, Box::new(|_, _, _| {}));
+        let count = self.count(&id, on_count, window, cx);
         let inside = match tiles {
-            Some(tiles) => self.tile(&id, tiles, window, cx),
-            None => self.line(&id, window, cx),
+            Some(tiles) => self.tile(&id, tiles, naming, count, window, cx),
+            None => self.line(&id, naming, count, window, cx),
         };
         let is_tile = tiles.is_some();
         let current = SharedString::from(format!("{id}-current"));
@@ -123,6 +132,10 @@ impl Item<'_> {
         if let Some(apart) = &self.row.apart {
             said.push_str(", ");
             said.push_str(apart);
+        }
+        if let Some(model) = self.row.folder.as_ref().filter(|_| self.is_variant()) {
+            said.push_str(", variant of ");
+            said.push_str(model);
         }
         if self.row.is_lost {
             said.push_str(", not in the folder any more");
@@ -162,6 +175,65 @@ impl Item<'_> {
         .into_any_element()
     }
 
+    fn is_variant(&self) -> bool {
+        self.row.place.variant.is_some()
+    }
+
+    /// How many variants a model has, which leads to them. None when it has none.
+    fn count(
+        &self,
+        id: &str,
+        on_count: OnCount,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<AnyElement> {
+        let colors = palette(cx);
+        let there = SharedString::from(format!("{id}-count-there"));
+        let there = fade(there, self.row.variants > 0, HOVER, window, cx);
+        if there <= 0.0 {
+            return None;
+        }
+        // The last one goes as it was read.
+        let many = self.row.variants.max(1);
+        let said = match many {
+            1 => "1 variant".to_owned(),
+            many => format!("{many} variants"),
+        };
+        let id = SharedString::from(format!("{id}-count"));
+        let many = SharedString::from(many.to_string());
+        let read = changed(&ElementId::from(id.clone()), &many, window, cx);
+        let count = div()
+            .id(id)
+            .role(Role::Button)
+            .aria_label(said)
+            .flex_none()
+            .h(px(20.0))
+            .px(px(6.0))
+            .flex()
+            .items_center()
+            .gap(px(3.0))
+            .rounded_full()
+            .cursor_pointer()
+            .opacity(there)
+            .on_click(move |event, window, cx| {
+                cx.stop_propagation();
+                on_count(event, window, cx);
+            });
+        let count = pressable(count, move |count, hover, pressed| {
+            let ink = mix(colors.mute, colors.text, hover.max(pressed));
+            let many = div().mono(11.0).text_color(ink).opacity(read).child(many);
+            count
+                .bg(mix(colors.card, colors.card2, hover.max(pressed)))
+                .child(
+                    icon(Icon::Lucide("bookmark"))
+                        .size(px(11.0))
+                        .text_color(ink),
+                )
+                .child(many)
+        });
+        Some(count.into_any_element())
+    }
+
     /// How much of its star is there.
     fn starred(&self, id: &str, window: &mut Window, cx: &mut App) -> f32 {
         let id = SharedString::from(format!("{id}-star"));
@@ -182,7 +254,14 @@ impl Item<'_> {
         })
     }
 
-    fn line(&self, id: &str, window: &mut Window, cx: &mut App) -> AnyElement {
+    fn line(
+        &self,
+        id: &str,
+        naming: Option<AnyElement>,
+        count: Option<AnyElement>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
         let colors = palette(cx);
         let size = size(px(ROW_PICTURE.0), px(ROW_PICTURE.1));
         let why = match &self.picture {
@@ -219,9 +298,30 @@ impl Item<'_> {
                 .opacity(starred)
                 .child(star)
         });
-        let format = div()
-            .opacity(1.0 - starred)
-            .child(meta(self.row.format, cx));
+        let format = div().opacity(1.0 - starred);
+        let format = match self.is_variant() {
+            true => {
+                let glyph = icon(Icon::Lucide("bookmark")).size(px(12.0));
+                format.child(glyph.text_color(colors.faint))
+            }
+            false => format.child(meta(self.row.format, cx)),
+        };
+        let words = match naming {
+            Some(field) => field,
+            None => {
+                let name = div()
+                    .text_size(px(13.0))
+                    .line_height(px(18.0))
+                    .child(self.name(id, false, window, cx));
+                let under = under.map(|under| {
+                    under
+                        .text_size(px(12.0))
+                        .line_height(px(16.0))
+                        .text_color(colors.mute)
+                });
+                div().child(name).children(under).into_any_element()
+            }
+        };
         div()
             .size_full()
             .flex()
@@ -230,30 +330,14 @@ impl Item<'_> {
             .pl(px(left))
             .pr(px(10.0))
             .children(picture)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .ui_text()
-                    .child(
-                        div()
-                            .text_size(px(13.0))
-                            .line_height(px(18.0))
-                            .child(self.name(id, false, window, cx)),
-                    )
-                    .children(under.map(|under| {
-                        under
-                            .text_size(px(12.0))
-                            .line_height(px(16.0))
-                            .text_color(colors.mute)
-                    })),
-            )
+            .child(div().flex_1().min_w_0().ui_text().child(words))
             .child(
                 div()
                     .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(8.0))
+                    .children(count)
                     .children(mark)
                     .children(dot)
                     .child(div().relative().child(format).children(star)),
@@ -264,7 +348,9 @@ impl Item<'_> {
     /// What a row says under the name: what is `said` of it, then its folder, which is cut in its
     /// middle when it has no room: two folders may differ at their end only.
     fn under(&self, id: &str, said: Vec<SharedString>) -> Option<Div> {
-        let folder = self.row.folder.clone();
+        // The model of a variant is over it, but when it is looked for.
+        let is_over = self.is_variant() && self.query.is_none();
+        let folder = self.row.folder.clone().filter(|_| !is_over);
         let said = (!said.is_empty()).then(|| SharedString::from(said.join(" · ")));
         if said.is_none() && folder.is_none() {
             return None;
@@ -289,20 +375,45 @@ impl Item<'_> {
         Some(under.children(between).children(folder))
     }
 
-    fn tile(&self, id: &str, tiles: Tiles, window: &mut Window, cx: &mut App) -> AnyElement {
+    fn tile(
+        &self,
+        id: &str,
+        tiles: Tiles,
+        naming: Option<AnyElement>,
+        count: Option<AnyElement>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
         let (width, height) = tiles.picture;
         let picture = self.place(id, size(px(width), px(height)), px(6.0), true, window, cx);
-        let has_apart = self.row.apart.is_some();
+        // Which model a variant is of, when it is looked for.
+        let model = self.row.folder.clone();
+        let model = model.filter(|_| self.is_variant() && self.query.is_some());
+        let apart = self.row.apart.clone().or(model);
+        let has_apart = apart.is_some();
         let id_apart = SharedString::from(format!("{id}-apart"));
         let share = fade(id_apart.clone(), has_apart, HOVER, window, cx);
         // Cut in its middle: where the folders differ is at its start, and the format at its end.
-        let apart = self.row.apart.clone().map(|apart| {
+        let apart = apart.map(|apart| {
             div()
                 .text_color(palette(cx).mute)
                 .opacity(share)
                 .child(CutText::new(id_apart, apart))
         });
+        let words = match naming {
+            Some(field) => field,
+            None => div()
+                .child(self.name(id, !has_apart, window, cx))
+                .children(apart)
+                .into_any_element(),
+        };
+        // At the other end of the picture than what else is said of it.
+        let count = count.map(|count| {
+            let corner = div().absolute().top(px(PAD + 5.0)).left(px(PAD + 5.0));
+            corner.child(count)
+        });
         div()
+            .relative()
             .size_full()
             .p(px(PAD))
             .flex()
@@ -315,9 +426,9 @@ impl Item<'_> {
                     .ui_text()
                     .text_size(px(12.0))
                     .line_height(px(16.5))
-                    .child(self.name(id, !has_apart, window, cx))
-                    .children(apart),
+                    .child(words),
             )
+            .children(count)
             .into_any_element()
     }
 
