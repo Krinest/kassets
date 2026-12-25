@@ -629,6 +629,9 @@ fn what_is_said_of_a_part_or_of_a_material_names_it() {
     let mut document = triangle();
     let shown = document["meshes"][0]["primitives"][0].clone();
     let mut lost = shown.clone();
+    let accessors = document["accessors"].as_array_mut().unwrap();
+    lost["attributes"] = json!({ "POSITION": accessors.len() });
+    accessors.push(json!({ "componentType": 5126, "count": 3, "type": "VEC3" }));
     lost["extensions"] =
         json!({ "KHR_draco_mesh_compression": { "bufferView": 0, "attributes": {} } });
     document["meshes"] = json!([{ "primitives": [shown, lost] }]);

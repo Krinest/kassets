@@ -36,7 +36,9 @@ fn the_memory_of_a_model_is_known_without_a_card() {
         "chair_simple.glb",
         "chair_simple.fbx",
     ] {
-        let model = read_model(&folder, Path::new(file), &limits).unwrap().model;
+        let model = read_model(&folder, &folder.root().join(file), &limits)
+            .unwrap()
+            .model;
         let said = memory(&folder, &model, &limits);
         println!("{file}: {said:?}");
         assert!(said.shapes > 0 && said.textures > 0);
@@ -62,8 +64,8 @@ fn what_is_not_shown_takes_no_memory() {
     std::fs::write(home.path().join("bad.png"), "not a picture").unwrap();
     let sources = [
         TextureSource::Missing("gone.png".to_owned()),
-        TextureSource::File("bad.png".into()),
-        TextureSource::File("gone.png".into()),
+        TextureSource::File(folder.root().join("bad.png")),
+        TextureSource::File(folder.root().join("gone.png")),
         TextureSource::Embedded(b"nothing".to_vec()),
     ];
     let model = Model {

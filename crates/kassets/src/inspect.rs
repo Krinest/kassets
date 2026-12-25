@@ -176,12 +176,12 @@ fn text(inspection: &Inspection) -> String {
         ));
     }
     lines.push(format!("triangles  {}", facts.triangles));
-    let Memory { shapes, textures } = inspection.memory_bytes;
+    let memory = &inspection.memory_bytes;
     lines.push(format!(
         "memory     {} on the card: shapes {}, textures {}",
-        bytes(shapes + textures),
-        bytes(shapes),
-        bytes(textures)
+        bytes(memory.shapes + memory.textures),
+        bytes(memory.shapes),
+        bytes(memory.textures)
     ));
 
     // What is wrong comes before the lists, which may be long.
