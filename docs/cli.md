@@ -34,7 +34,7 @@ ka references [<model>] [--folder <path>] [--json]
 ka references add <model> <picture> [--name <name>] [--view <name> | --camera <json or file>] [--over [--opacity <0 to 1>] [--move <right>,<down>] [--scale <n>]]
 ka references rename <name or file> <new name>
 ka references delete <name or file>
-ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial]
+ka render <model or script> [--set <name>=<value>]... [--detail fine|light] [--output <file.png>] [--size WxH] [--view <name> | --camera <json or file> | --reference <name or file> [--with-reference]] [--variant <name or file>] [--trial] [--beside <other> | --curtain <other> [--at <0 to 1>]] [--other-variant <name or file>] [--other-set <name>=<value>]...
 ka export <script> [--to <file.glb|file.fbx>] [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
 ka export --all [--check | --trust] [--folder <path>] [--json]
 ka trust [<folder>] [--remove] [--json]
@@ -457,6 +457,10 @@ current folder: the whole model at three quarters, 1024 x 1024, on the grey of t
 | `--detail fine\|light` | With a script, how round is what is round. `fine` without it |
 | `--variant <name or file>` | With a [variant](variants.md) of the model: [see below](#a-variant) |
 | `--trial` | With the changes tried on the model in the window, or on the variant with `--variant`, as they are [kept](changes.md#where-a-trial-is-kept). The textures, the tint, the roughness, the metal, the layers and what is hidden are drawn. A texture that cannot be read is a finding: what it is put on is drawn as the model says, and a layer that has it is not drawn. None of them is ever written over. The camera does not move for what is hidden. What is not understood in them is a warning, and so is a model without any |
+| `--beside <model or script>` | With another model at its right: [see below](#two-models) |
+| `--curtain <model or script>` | With another model at the same place, cut by a line |
+| `--at <0 to 1>` | With `--curtain`: where the line is, from the left. `0.5` without it |
+| `--other-variant <name or file>`, `--other-set <name>=<value>` | The variant and the settings of the other model |
 | `--background studio\|transparent` | `transparent` keeps only the model and its shadow |
 | `--textures smooth\|sharp` | `sharp` keeps the pixels of a texture seen from close |
 | `--grid` | Lines on the ground every 10 cm |
@@ -539,6 +543,32 @@ A part that a variant says and that the model does not have any more is a findin
 With `--trial`, what is drawn is the trial of this variant, and never the one of the model. Without one,
 the variant is drawn and a warning says it. So does one when the variant was changed by something else
 since the trial began.
+
+### Two models
+
+`--beside` and `--curtain` draw two models in one picture, as [the window compares
+them](window.md#comparing-two-models). To see what a change of a setting does, a script is drawn beside itself:
+
+```text
+ka render chair.luau --set width=0.62 --beside chair.luau
+ka render chair.luau --set width=0.62 --beside chair.luau --other-set width=0.45
+```
+
+The first one is at the left, with `width` at 0.62. At the right is the chair as its script is written, then with
+`width` at 0.45.
+
+- **One camera, one light, real sizes.** The two have their middle at the same place of one ground. A side is framed
+  for both, so that the larger one is whole. `--view eye-level` and a view of the project look at the first one.
+  `--camera` and `--reference` stay where they are.
+- **`--beside`** gives half of the picture to each. The PNG has the size of `--size`.
+- **`--curtain`** gives all of it to both, one over the other: the first one is seen at the left of the line, the
+  other at its right. `--at 0` shows only the other, and `--at 1` only the first.
+- **The other model has nothing of the first one**: neither `--set`, nor `--variant`, nor `--trial`. `--other-set` and
+  `--other-variant` take what [`--set`](#the-settings-of-a-script) and [`--variant`](#a-variant) take. Only
+  `--detail` is for both, when both are scripts, and so is `--folder`.
+- Its files are never written over either.
+
+`--with-reference` does not go with another model.
 
 ## `export`
 
@@ -921,7 +951,10 @@ After a change, they are what they became, with:
 | `camera` | The camera used: `target` (x, y and z in metres), `yaw` and `pitch` (degrees; yaw 0 is in front, 90 on the side of +X), `distance` (metres), `field_of_view` (degrees, from bottom to top) |
 | `view` | The view of the project that was asked for: `name` and `file`. `null` for the names that are always there |
 | `reference` | The reference whose camera was asked for: `name` and `file`, or `null` |
+| `model` | The model, as it was given |
 | `variant` | The one that was drawn: `name` and `file`. `null` without `--variant` |
+| `settings` | Those of a script, in the form of [`inspect`](#inspect-1), `value` being the one that was drawn. `null` for a file |
+| `other` | [The other model](#two-models), or `null`: `way` (`beside` or `curtain`), `at` (where the line of the curtain is, or `null`), and its own `model`, `variant`, `settings`, `findings` and `drawing_findings` |
 | `adapter` | What drew: `name`, `driver` (`card` or `software`), `version` (of the driver, as it says) |
 | `findings` | Those of the model, as for `inspect` |
 | `drawing_findings` | What could not be drawn as the model says, in the same form. `part_gone`: the variant says a part that the model does not have |

@@ -22,14 +22,13 @@ use gpui_kit::{
     TestSupportExt, Window, black, div, px, white,
 };
 use kassets_core::changes::{Changes, Looks};
-use kassets_render::Error;
+use kassets_render::{Company, Cut, Error};
 
 use super::texturing::Trouble;
 use super::{ModelView, moment};
 use crate::output::shown;
 use crate::window::bar::HEIGHT;
 use crate::window::card::{As, Part};
-use crate::window::pose::Company;
 use crate::window::said::{Model, sentence};
 use crate::window::variants::{NOT_KEPT, Of, as_was};
 
@@ -159,18 +158,6 @@ pub struct Guesting {
     line: Motion,
     /// The width that the panel takes, in shares of the height of the picture.
     room: Motion,
-}
-
-/// How a picture is shared by the two, in this image.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Cut {
-    /// Where the line is, as a share of the width.
-    pub line: f32,
-    /// How far each one is from the middle, in shares of the height.
-    pub host: f32,
-    pub guest: f32,
-    pub there: f32,
-    pub apart: f32,
 }
 
 impl Default for Guesting {
@@ -436,7 +423,7 @@ impl ModelView {
         }
     }
 
-    /// None when the model has all the picture.
+    /// How the picture is shared in this image. None when the model has all of it.
     pub fn cut(&self) -> Option<Cut> {
         let (now, guesting) = (self.now, &self.guesting);
         let id = guesting.guest.as_ref()?.id()?;
@@ -446,19 +433,10 @@ impl ModelView {
         if there <= 0.0 {
             return None;
         }
-        let apart = guesting.apart.value(now);
+        let (apart, line) = (guesting.apart.value(now), guesting.line.value(now));
         let aspect = self.pose.aspect();
         let left = (aspect - guesting.room.value(now)).max(0.0);
-        let between = |from: f32, to: f32, share: f32| from + (to - from) * share;
-        let line = left * between(guesting.line.value(now), 0.5, apart);
-        Some(Cut {
-            // It comes from the right.
-            line: between(aspect, line, there) / aspect,
-            host: -left / 4.0 * apart * there,
-            guest: left / 4.0 * apart,
-            there,
-            apart,
-        })
+        Some(Cut::new(aspect, left, line, apart, there))
     }
 
     /// What the guest has of the picture, which is slid by this much.

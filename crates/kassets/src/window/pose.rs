@@ -12,10 +12,9 @@ use gpui_design_system::motion::{COVER, HOVER, Motion, PANEL};
 use gpui_kit::SharedString;
 use kassets_core::glam::Vec3;
 use kassets_core::model::Bounds;
-use kassets_render::{Beside, Camera, EyeLevel, FIELD_OF_VIEW, Light, View};
+use kassets_render::{Beside, Camera, Company, EyeLevel, FIELD_OF_VIEW, Light, View};
 
 use aside::Aside;
-pub use company::Company;
 
 /// The distance after one step closer, for a distance of 1.
 const CLOSER: f32 = 0.87;
