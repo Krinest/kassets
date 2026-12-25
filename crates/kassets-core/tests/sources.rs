@@ -26,6 +26,7 @@ fn read(root: &Path) -> (Folder, Result<(), ReadError>, Sources) {
 fn what_a_model_is_made_of_is_told() {
     let home = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(home.path()).unwrap();
+    let chair = root.join("chairs/chair.gltf");
     let texture = |index: usize| json!({ "baseColorTexture": { "index": index } });
     let model = json!({
         "asset": { "version": "2.0" },
@@ -57,27 +58,45 @@ fn what_a_model_is_made_of_is_told() {
     let files = ["chairs/Seat.png", "chairs/chair 1.bin"].map(|file| root.join(file));
     assert_eq!(sources.files, files);
     assert_eq!(sources.names, ["back", "legs", "mback"]);
-    assert_eq!(pictures_named(&folder, &sources.names), [] as [PathBuf; 0]);
+    assert_eq!(
+        pictures_named(&folder, &chair, &sources.names),
+        [] as [PathBuf; 0]
+    );
 
     // One that a name says, one that a role says, and one that says nothing of this model.
     for file in ["else/legs.PNG", "else/back_normal.png", "else/lamp.png"] {
         write(&root.join(file), b"a picture");
     }
     // What was listed is not listed again.
-    assert_eq!(pictures_named(&folder, &sources.names), [] as [PathBuf; 0]);
-    assert!(same_pictures(&folder, &folder.clone(), &sources.names));
+    assert_eq!(
+        pictures_named(&folder, &chair, &sources.names),
+        [] as [PathBuf; 0]
+    );
+    assert!(same_pictures(
+        &folder,
+        &folder.clone(),
+        &chair,
+        &sources.names
+    ));
     let again = folder.listed_again();
-    assert!(!same_pictures(&folder, &again, &sources.names));
+    assert!(!same_pictures(&folder, &again, &chair, &sources.names));
     // Nothing of what came has one of these names.
-    assert!(same_pictures(&folder, &again, &["seat".to_owned()]));
+    assert!(same_pictures(&folder, &again, &chair, &["seat".to_owned()]));
     let folder = again;
     let come = ["else/back_normal.png", "else/legs.PNG"].map(|file| root.join(file));
-    assert_eq!(pictures_named(&folder, &sources.names), come);
+    assert_eq!(pictures_named(&folder, &chair, &sources.names), come);
 
     // Once found, they are files of the model, still looked for by the same names.
     let (_, _, found) = read(&root);
     assert_eq!(found.names, sources.names);
     assert!(come.iter().all(|file| found.files.contains(file)));
+
+    // A model comes beside them: the one that this one does not name is no longer its own.
+    write(&root.join("else/lamp.glb"), b"a model");
+    let again = folder.listed_again();
+    assert!(!same_pictures(&folder, &again, &chair, &sources.names));
+    let named = pictures_named(&again, &chair, &sources.names);
+    assert_eq!(named, [root.join("else/legs.PNG")]);
 }
 
 #[test]

@@ -126,7 +126,8 @@ impl Library {
     /// All that the watch says comes here.
     pub(super) fn changed(&mut self, changes: &Changes, cx: &mut Context<Self>) {
         self.again.is_blind |= changes.unwatched.is_some() || changes.gone;
-        // This list is only of use to find pictures: a model that comes or goes changes nothing in it.
+        // This list is only of use to find pictures. A model that comes or goes may change whose they
+        // are, which is seen the next time: listing all again for each one would be long.
         let mut moved = changes.added.iter().chain(&changes.removed);
         let has_moved = moved.any(|path| !is_model(path));
         // What came between the first list and the start of the watch was never told.
