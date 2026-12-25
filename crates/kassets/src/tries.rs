@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
 use kassets_core::facts::{Facts, Memory};
+use kassets_core::limits::ModelLimits;
 use kassets_core::{Finding, FindingKind, Limits, Model};
 use kassets_render::memory;
 use kassets_script::{
@@ -58,6 +59,7 @@ pub struct Tried {
 
 struct Tries<'a> {
     script: &'a Script,
+    allowed: &'a ModelLimits,
     start: Instant,
     longest: Duration,
     tried: Tried,
@@ -67,6 +69,7 @@ struct Tries<'a> {
 
 pub fn check(
     script: &Script,
+    allowed: &ModelLimits,
     of_folder: &mut OfFolder,
     longest: Duration,
 ) -> Result<Tried, Failure> {
@@ -74,13 +77,15 @@ pub fn check(
     let variants = of_folder.open(script.path());
     let made = script.run(&Asked::default());
     let (made, _) = made.map_err(|error| script.failure(error))?;
+    let on_card = on_card(script, &made);
     let mut tries = Tries {
         script,
+        allowed,
         start: Instant::now(),
         longest,
         tried: Tried {
-            findings: findings(script, &made)?,
-            memory: memory(script.folder(), &made.reading.model, &Limits::default()),
+            findings: findings(script, &made, allowed, || on_card)?,
+            memory: on_card,
             ..Tried::default()
         },
         over: None,
@@ -194,12 +199,18 @@ impl Tries<'_> {
             }
         };
         self.tried.count += 1;
-        let found = match findings(self.script, &made) {
+        let on_card = || on_card(self.script, &made);
+        let found = match findings(self.script, &made, self.allowed, on_card) {
             Ok(found) => found,
             Err(failure) => return Some(Err(failure.into_error())),
         };
         for mut finding in found {
             let is_it = |it: &Finding| {
+                // A limit is named once, by the first that goes over it, whichever part it is then.
+                if let (Some(one), Some(other)) = (&it.limit, &finding.limit) {
+                    return one.line == other.line
+                        && it.object.is_some() == finding.object.is_some();
+                }
                 (it.kind, &it.place, &it.object, &it.material)
                     == (
                         finding.kind,
@@ -226,9 +237,23 @@ pub fn gone_in(variant: &str, gone: variants::Gone) -> Finding {
     finding
 }
 
-fn findings(script: &Script, made: &Made) -> Result<Vec<Finding>, Failure> {
-    let mut findings = Facts::of(script.given(), &made.reading, script.folder())?.findings;
-    findings.extend(same_names(&made.reading.model));
+fn on_card(script: &Script, made: &Made) -> Memory {
+    memory(script.folder(), &made.reading.model, &Limits::default())
+}
+
+/// `on_card` is only asked when it is limited: it takes as long as preparing the shapes.
+fn findings(
+    script: &Script,
+    made: &Made,
+    allowed: &ModelLimits,
+    on_card: impl Fn() -> Memory,
+) -> Result<Vec<Finding>, Failure> {
+    let (file, folder, model) = (script.given(), script.folder(), &made.reading.model);
+    let facts = Facts::of(file, &made.reading, folder)?;
+    let over = allowed.judge(file, &facts, model, folder, on_card);
+    let mut findings = facts.findings;
+    findings.extend(same_names(model));
+    findings.extend(over);
     Ok(findings)
 }
 
@@ -312,7 +337,8 @@ mod tests {
             "arms=false",
         ];
         assert_eq!(all, wanted);
-        let tried = check(&script, &mut OfFolder::default(), LONGEST).unwrap();
+        let none = ModelLimits::default();
+        let tried = check(&script, &none, &mut OfFolder::default(), LONGEST).unwrap();
         assert_eq!((tried.count, tried.broken.len()), (6, 1));
         let message = tried.broken[0].message();
         assert!(message.starts_with("with width = 0.5: ") && message.contains("too narrow"));
@@ -322,7 +348,8 @@ mod tests {
     #[test]
     fn what_was_not_tried_in_time_is_said() {
         let (_folder, script) = script();
-        let tried = check(&script, &mut OfFolder::default(), Duration::ZERO).unwrap();
+        let none = ModelLimits::default();
+        let tried = check(&script, &none, &mut OfFolder::default(), Duration::ZERO).unwrap();
         assert_eq!((tried.count, tried.broken.len()), (0, 0));
         let [finding] = tried.findings.as_slice() else {
             panic!("{:?}", tried.findings)

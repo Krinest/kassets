@@ -4,6 +4,7 @@ mod asked;
 mod categories;
 mod export;
 mod inspect;
+mod limits;
 mod looks;
 mod named;
 mod new;
@@ -91,6 +92,8 @@ enum Command {
     Categories(categories::Options),
     /// List the sizes that are corrected, or correct the one of a model whose file says a wrong unit
     Size(size::Options),
+    /// List the limits of the project, or set one: what its models may be, which `validate` judges
+    Limits(limits::Options),
     /// List the views of the project, or keep, rename and delete one: where any model is seen from
     Views(views::Options),
     /// List the looks of the project, or rename and delete one: what a part looks like, to be put on others
@@ -159,6 +162,7 @@ fn main() -> ExitCode {
         Some(Command::Search { words, folder }) => search::run(&words, folder.as_deref(), cli.json),
         Some(Command::Categories(options)) => categories::run(&options, cli.json),
         Some(Command::Size(options)) => size::run(&options, cli.json),
+        Some(Command::Limits(options)) => limits::run(&options, cli.json),
         Some(Command::Views(options)) => views::run(&options, cli.json),
         Some(Command::Looks(options)) => looks::run(&options, cli.json),
         Some(Command::Variants(options)) => variants::run(&options, cli.json),

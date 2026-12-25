@@ -1,6 +1,6 @@
 # `kassets.toml`
 
-The categories of a project, and the sizes it corrects, are in one file at its root. It appears with the first change and
+The categories of a project, the sizes it corrects and what its models may be are in one file at its root. It appears with the first change and
 goes away when the last one is taken back. It is yours: put it in Git with the models. Kassets
 writes it, but it can be read and corrected by hand.
 
@@ -14,14 +14,21 @@ writes it, but it can be read and corrected by hand.
 [scale]
 "garden/" = 100
 "garden/chairs/stool.fbx" = 2.54
+
+[limits]
+names = "snake_case"
+triangles = 20000
+
+[limits.categories."Seats"]
+height = [0.4, 1.4]
 ```
 
 ## From any folder of the project
 
 The root is [the one of the variants](variants.md#the-root-of-the-project): the nearest folder, from
 the opened one up, that has something of Kassets, or else the root of the repository, or else the opened folder. The file is read and
-written there whatever folder is opened, and the category of a model is the same from all of them. So is
-its size.
+written there whatever folder is opened, and the category of a model is the same from all of them. So are
+its size and its limits.
 
 - **What the opened folder does not hold** is not shown, and its lines keep their bytes. To take back
   every change takes back those of the opened folder only.
@@ -35,7 +42,7 @@ its size.
 - When the last rule is taken back from below, the file stays, empty, if nothing else says
   where the project is. An empty one can be removed.
 
-Rules will have a table of their own. [Variants](variants.md), [views](views.md), [looks](looks.md) and [references](references.md) are not here: each has
+[Variants](variants.md), [views](views.md), [looks](looks.md) and [references](references.md) are not here: each has
 its own file, so that two people who keep one have nothing to join.
 
 ## `[categories]`
@@ -89,9 +96,35 @@ to the root of the project. `1` says that the file is right, for a model of a fo
 
 `ka size` [writes it](cli.md#size).
 
+## `[limits]`
+
+What the models of the project may be. `ka validate` [judges by it](cli.md#a-limit-of-the-project): a model that
+goes over a limit has an error. **Without a line, nothing is judged.**
+
+| Line | |
+|---|---|
+| `triangles`, `parts`, `materials`, `textures` | A whole number: so many at most, counted as `ka inspect` does. A texture that is missing counts |
+| `texture_size` | A whole number: the longest side of each picture, in pixels, at most |
+| `memory_mb` | A number: what `ka inspect` says that the model takes on a graphics card, in millions of bytes, at most |
+| `width`, `depth`, `height` | Two lengths in metres, from and to, the two included: `[0.4, 1.4]`. It is the [corrected](#scale) size that is judged, to the micrometre |
+| `names` | How the file of the model, without its extension, and its parts are written: `snake_case`, `kebab-case`, `PascalCase` or `camelCase`. Not its materials |
+
+- **A category** has a table of its own, `[limits.categories."Seats"]`, with the same lines. For each limit, its
+  line wins over the one of the project. Its name is compared [as everywhere else](#when-two-names-are-the-same-category).
+- A digit is a letter, neither small nor a capital. A name with a space or a point is in none of the styles. A
+  part without a name is not judged.
+- The pictures and the memory are those of the files as they are read. A picture that cannot be read, and a model
+  that shows nothing, have their own warning.
+- **When a line is not understood, no limit is judged**, and it is said with its number: a name that is not one of
+  these, a number below 0, a length from above to, a style that does not exist, or two tables for the same
+  category. So it is when `[categories]` is not understood and a category has limits. The models are then neither
+  right nor wrong for it.
+
+`ka limits` [writes it](cli.md#limits).
+
 ## How it is written
 
-- One line for each change, always in the same form, sorted by place. A rule that says the same as
+- One line for each change, always in the same form, sorted by place, or by name for the limits. A rule that says the same as
   the folders is not written.
 - The rest of the file keeps its bytes: other tables, comments, order and ends of lines. A comment
   at the end of the line of a rule goes away with that rule. An empty line comes and goes with the
@@ -102,9 +135,9 @@ to the root of the project. `1` says that the file is right, for a model of a fo
 - A file of more than 8 MiB is not read, nor written over.
 - A file that is not understood is said, with the line, and never written over: it is not TOML, or more
   than 200 values are inside each other.
-- Each table is read without the other: one is not understood when it is not under its header, when a
-  category is not a name, or when a number of `[scale]` is out of its limits. Nothing is then written in
-  that table, and the other one still counts.
+- Each table is read without the others: one is not understood when it is not under its header, when a
+  category is not a name, when a number of `[scale]` is out of its limits, or when a line of `[limits]` makes no
+  sense. Nothing is then written in that table, and the others still count.
 - A line for a folder or a model that is not there is kept and says nothing: it may be on another
   branch, or on a disk that is not plugged in. A model renamed or moved on the disk leaves its rule
   behind.

@@ -1,0 +1,527 @@
+//! What a project says its models may be, and what goes over it. `docs/kassets-toml.md` says it for
+//! whoever uses it. The lines are read and written by `project`.
+//!
+//! Not to be taken for [`crate::Limits`], what a file may ask for before it is refused.
+
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
+
+use serde::Serialize;
+use serde_json::Value;
+use unicode_normalization::UnicodeNormalization;
+
+use crate::categories;
+use crate::facts::{Facts, Memory};
+use crate::model::{Model, Texture, TextureSource};
+use crate::project::FILE;
+use crate::report::quoted;
+use crate::solids::grouped;
+use crate::{Finding, FindingKind, Folder, has_extension, pictures};
+
+/// Every whole number is exact up to there.
+const LARGEST: f64 = (1_u64 << 53) as f64;
+
+/// What is limited.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    Triangles,
+    Parts,
+    Materials,
+    Textures,
+    /// The longest side of a picture, in pixels.
+    TextureSize,
+    /// On a graphics card.
+    MemoryMb,
+    Width,
+    Depth,
+    Height,
+    /// How the file of the model and its parts are written.
+    Names,
+}
+
+impl Kind {
+    pub const ALL: [Self; 10] = [
+        Self::Triangles,
+        Self::Parts,
+        Self::Materials,
+        Self::Textures,
+        Self::TextureSize,
+        Self::MemoryMb,
+        Self::Width,
+        Self::Depth,
+        Self::Height,
+        Self::Names,
+    ];
+
+    /// The name of its line.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Triangles => "triangles",
+            Self::Parts => "parts",
+            Self::Materials => "materials",
+            Self::Textures => "textures",
+            Self::TextureSize => "texture_size",
+            Self::MemoryMb => "memory_mb",
+            Self::Width => "width",
+            Self::Depth => "depth",
+            Self::Height => "height",
+            Self::Names => "names",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+
+    /// What is said, when it makes sense for this limit. Else, what it is not.
+    pub fn takes(self, said: Option<Allowed>) -> Result<Allowed, &'static str> {
+        let is_number = |number: f64| (0.0..=LARGEST).contains(&number);
+        let (is_right, what) = match self {
+            Self::Triangles
+            | Self::Parts
+            | Self::Materials
+            | Self::Textures
+            | Self::TextureSize => (
+                matches!(said, Some(Allowed::Most(most)) if is_number(most) && most.fract() == 0.0),
+                "not a whole number from 0 up",
+            ),
+            Self::MemoryMb => (
+                matches!(said, Some(Allowed::Most(most)) if is_number(most)),
+                "not a number from 0 up",
+            ),
+            Self::Width | Self::Depth | Self::Height => (
+                matches!(
+                    said,
+                    Some(Allowed::Between(from, to)) if is_number(from) && is_number(to) && from <= to
+                ),
+                "not two lengths from 0 up, the smallest first",
+            ),
+            Self::Names => (
+                matches!(said, Some(Allowed::Named(_))),
+                "not snake_case, kebab-case, PascalCase or camelCase",
+            ),
+        };
+        said.filter(|_| is_right).ok_or(what)
+    }
+}
+
+/// What a limit lets through.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Allowed {
+    Most(f64),
+    /// In metres, the two included.
+    Between(f64, f64),
+    Named(Style),
+}
+
+impl Allowed {
+    /// As it is written in the file.
+    pub(crate) fn written(&self) -> String {
+        match self {
+            Self::Most(most) => most.to_string(),
+            Self::Between(from, to) => format!("[{from}, {to}]"),
+            Self::Named(style) => format!("\"{}\"", style.name()),
+        }
+    }
+}
+
+/// How a name is written. A digit is a letter that is neither small nor a capital.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    Snake,
+    Kebab,
+    Pascal,
+    Camel,
+}
+
+impl Style {
+    pub const ALL: [Self; 4] = [Self::Snake, Self::Kebab, Self::Pascal, Self::Camel];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Snake => "snake_case",
+            Self::Kebab => "kebab-case",
+            Self::Pascal => "PascalCase",
+            Self::Camel => "camelCase",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|style| style.name() == name)
+    }
+
+    pub fn fits(self, name: &str) -> bool {
+        // An accent may be stored apart from its letter.
+        let name: String = name.nfc().collect();
+        let is_small = |c: char| c.is_alphanumeric() && !c.is_uppercase();
+        let words = |mark: char| {
+            let mut words = name.split(mark);
+            words.all(|word| !word.is_empty() && word.chars().all(is_small))
+        };
+        let is_one_word = name.chars().all(char::is_alphanumeric);
+        let first = name.chars().next();
+        match self {
+            Self::Snake => words('_'),
+            Self::Kebab => words('-'),
+            Self::Pascal => is_one_word && first.is_some_and(|c| !c.is_lowercase()),
+            Self::Camel => is_one_word && first.is_some_and(|c| !c.is_uppercase()),
+        }
+    }
+}
+
+/// A line of the table.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub kind: Kind,
+    pub allowed: Allowed,
+    /// The category it is for, as it is written. None for the whole project.
+    pub category: Option<String>,
+    /// Its number in the file, from 1.
+    pub number: usize,
+}
+
+/// What a project says its models may be.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProjectLimits {
+    /// By the key of their category: those of the project come first.
+    lines: BTreeMap<(Option<String>, Kind), Line>,
+}
+
+impl ProjectLimits {
+    pub(crate) fn add(&mut self, category: Option<String>, line: Line) {
+        self.lines.insert((category, line.kind), line);
+    }
+
+    /// Those of the project, then those of each category.
+    pub fn iter(&self) -> impl Iterator<Item = &Line> {
+        self.lines.values()
+    }
+
+    /// The line of the project, or the own one of a category, however its name is written.
+    pub fn get(&self, kind: Kind, category: Option<&str>) -> Option<&Line> {
+        let key = match category {
+            Some(name) => Some(categories::key(name)?),
+            None => None,
+        };
+        self.lines.get(&(key, kind))
+    }
+
+    /// Whether the category of a model has to be known.
+    pub fn has_categories(&self) -> bool {
+        self.lines.keys().any(|(category, _)| category.is_some())
+    }
+
+    /// Those of a model, by the [key](categories::Category::key) of its category: its line wins over
+    /// the one of the project.
+    pub fn of(&self, category: Option<&str>) -> ModelLimits {
+        let line = |kind: Kind| {
+            let own = category.and_then(|key| self.lines.get(&(Some(key.to_owned()), kind)));
+            own.or_else(|| self.lines.get(&(None, kind))).cloned()
+        };
+        ModelLimits(Kind::ALL.into_iter().filter_map(line).collect())
+    }
+}
+
+/// What one model may be: a line at most for each limit.
+#[derive(Clone, Debug, Default)]
+pub struct ModelLimits(Vec<Line>);
+
+/// The limit a model goes over, in the words of the file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Over {
+    /// Of its line, as `triangles`.
+    pub name: &'static str,
+    /// The category it is for, as it is written. None for the whole project.
+    pub category: Option<String>,
+    /// The number of the line in `kassets.toml`.
+    pub line: usize,
+    /// What the line says.
+    pub value: Value,
+    /// What the model has, in the same unit.
+    pub has: Value,
+}
+
+impl ModelLimits {
+    /// What a model goes over: a finding for each limit, and two for the names, that of the file and
+    /// those of the parts. `file` gives its name, and `memory` what it takes on a card, which is asked
+    /// only when it is limited.
+    pub fn judge(
+        &self,
+        file: &Path,
+        facts: &Facts,
+        model: &Model,
+        folder: &Folder,
+        memory: impl Fn() -> Memory,
+    ) -> Vec<Finding> {
+        let mut findings = Vec::new();
+        for line in &self.0 {
+            match line.allowed {
+                Allowed::Named(style) => findings.extend(line.names(style, file, facts)),
+                Allowed::Between(from, to) => findings.extend(line.side(from, to, facts)),
+                Allowed::Most(most) => findings.extend(match line.kind {
+                    Kind::TextureSize => line.pictures(most, facts, model, folder),
+                    Kind::MemoryMb => line.memory(most, memory()),
+                    _ => line.count(most, facts),
+                }),
+            }
+        }
+        findings
+    }
+}
+
+impl Line {
+    /// What the line says, as data.
+    pub fn value(&self) -> Value {
+        match self.allowed {
+            Allowed::Most(most) if self.kind == Kind::MemoryMb => most.into(),
+            Allowed::Most(most) => (most as u64).into(),
+            Allowed::Between(from, to) => [from, to].into(),
+            Allowed::Named(style) => style.name().into(),
+        }
+    }
+
+    /// The same for a sentence: `8,000 at most`.
+    pub fn words(&self) -> String {
+        match self.allowed {
+            Allowed::Most(most) => match self.kind {
+                Kind::MemoryMb => format!("{most} MB at most"),
+                Kind::TextureSize => format!("{} pixels at most", grouped(most as u64)),
+                _ => format!("{} at most", grouped(most as u64)),
+            },
+            Allowed::Between(from, to) => format!("{from} to {to} m"),
+            Allowed::Named(style) => style.name().to_owned(),
+        }
+    }
+
+    /// ` for Seats`, or nothing for the whole project.
+    pub fn whose(&self) -> String {
+        let category = self.category.as_ref();
+        category.map_or(String::new(), |category| format!(" for {category}"))
+    }
+
+    fn finding(&self, what: String, has: Value) -> Finding {
+        let place = format!("{FILE}:{}", self.number);
+        let over = Over {
+            name: self.kind.name(),
+            category: self.category.clone(),
+            line: self.number,
+            value: self.value(),
+            has,
+        };
+        Finding {
+            limit: Some(Box::new(over)),
+            ..Finding::new(FindingKind::OverLimit, place, what)
+        }
+    }
+
+    fn count(&self, most: f64, facts: &Facts) -> Option<Finding> {
+        let (has, one) = match self.kind {
+            Kind::Parts => (facts.parts.len(), "part"),
+            Kind::Materials => (facts.materials.len(), "material"),
+            Kind::Textures => (facts.textures.len(), "texture"),
+            _ => (facts.triangles, "triangle"),
+        };
+        if has as f64 <= most {
+            return None;
+        }
+        let many = if has == 1 { "" } else { "s" };
+        let count = grouped(has as u64);
+        let what = format!("{count} {one}{many}, {}{}", self.words(), self.whose());
+        Some(self.finding(what, has.into()))
+    }
+
+    /// The largest picture is named, and the others are counted.
+    fn pictures(
+        &self,
+        most: f64,
+        facts: &Facts,
+        model: &Model,
+        folder: &Folder,
+    ) -> Option<Finding> {
+        let textures = model.textures.iter().enumerate();
+        let sides = textures.filter_map(|(at, texture)| Some((longest_side(folder, texture)?, at)));
+        let over: Vec<(u32, usize)> = sides.filter(|(side, _)| f64::from(*side) > most).collect();
+        let largest = over.iter().max_by_key(|(side, at)| (*side, Reverse(*at)));
+        let (side, at) = *largest?;
+        let texture = &facts.textures[at];
+        let name = match texture.path.as_ref().unwrap_or(&texture.name).as_str() {
+            "" => "a texture".to_owned(),
+            name => format!("the texture {}", quoted(name)),
+        };
+        let what = format!(
+            "{name} is {} pixels on its longest side, {}{}",
+            grouped(side.into()),
+            self.words(),
+            self.whose()
+        );
+        Some(Finding {
+            count: over.len(),
+            ..self.finding(what, side.into())
+        })
+    }
+
+    fn memory(&self, most: f64, memory: Memory) -> Option<Finding> {
+        let has = (memory.shapes + memory.textures) as f64 / 1e6;
+        if has <= most {
+            return None;
+        }
+        let said = beside(has, most, 1);
+        let what = format!("{said} MB on the card, {}{}", self.words(), self.whose());
+        Some(self.finding(what, has.into()))
+    }
+
+    /// A model that shows nothing has no size to judge.
+    fn side(&self, from: f64, to: f64, facts: &Facts) -> Option<Finding> {
+        let size = facts.size_m?;
+        let (has, way) = match self.kind {
+            Kind::Width => (size.width, "wide"),
+            Kind::Depth => (size.depth, "deep"),
+            _ => (size.height, "high"),
+        };
+        if (from..=to).contains(&has) {
+            return None;
+        }
+        let said = beside(has, if has < from { from } else { to }, 3);
+        let what = format!("{said} m {way}, {}{}", self.words(), self.whose());
+        Some(self.finding(what, has.into()))
+    }
+
+    /// The first part is named, and the others are counted. One without a name has none to judge.
+    fn names(&self, style: Style, file: &Path, facts: &Facts) -> Vec<Finding> {
+        let said = |of: &str, name: &str| {
+            let (name, style) = (quoted(name), style.name());
+            let whose = match self.category {
+                Some(_) => format!(", the style{}", self.whose()),
+                None => String::new(),
+            };
+            format!("the name of the {of}, {name}, is not in {style}{whose}")
+        };
+        let mut findings = Vec::new();
+        let name = file.file_stem().unwrap_or_default().to_string_lossy();
+        if !style.fits(&name) {
+            findings.push(self.finding(said("file", &name), Value::from(&*name)));
+        }
+        let is_wrong = |name: &str| !name.is_empty() && !style.fits(name);
+        let mut parts = facts.parts.iter().filter(|part| is_wrong(&part.name));
+        if let Some(first) = parts.next() {
+            let name = first.name.as_str();
+            let finding = self.finding(said("part", name), name.into());
+            findings.push(Finding {
+                count: 1 + parts.count(),
+                object: Some(first.path.clone()),
+                ..finding
+            });
+        }
+        findings
+    }
+}
+
+/// In pixels. None for a picture that is not read, which has a finding of its own.
+fn longest_side(folder: &Folder, texture: &Texture) -> Option<u32> {
+    let is_tga = |name: &Path| has_extension(name, "tga");
+    let header = match &texture.source {
+        TextureSource::Missing(_) => return None,
+        TextureSource::Embedded(bytes) => pictures::header(bytes, is_tga(Path::new(&texture.name))),
+        TextureSource::File(path) => {
+            let file = File::open(folder.locate(path).ok()?).ok()?;
+            pictures::header_in(BufReader::new(file), is_tga(path))
+        }
+    };
+    let header = header.ok()?;
+    Some(header.width.max(header.height))
+}
+
+/// A number with so many digits after the point, or as many more as it takes to tell on which side of
+/// its limit it is.
+fn beside(has: f64, limit: f64, digits: usize) -> String {
+    let tells = |said: &String| {
+        let said = said.parse::<f64>().unwrap_or(limit);
+        if has > limit {
+            said > limit
+        } else {
+            said < limit
+        }
+    };
+    let mut said = (digits..=6).map(|digits| format!("{has:.digits$}"));
+    match said.find(tells) {
+        Some(said) => said.trim_end_matches('0').trim_end_matches('.').to_owned(),
+        None => has.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_in_a_style_or_not() {
+        for (name, styles) in [
+            ("chair", &[Style::Snake, Style::Kebab, Style::Camel][..]),
+            ("chair_2", &[Style::Snake]),
+            ("office-chair-2", &[Style::Kebab]),
+            ("OfficeChair2", &[Style::Pascal]),
+            ("officeChair", &[Style::Camel]),
+            // The accent is a letter, however it is stored.
+            ("si\u{e8}ge_haut", &[Style::Snake]),
+            ("sie\u{300}ge_haut", &[Style::Snake]),
+            // Neither small nor a capital.
+            ("2", &Style::ALL),
+            ("Office_chair", &[]),
+            ("office chair", &[]),
+            ("chair.001", &[]),
+            ("_chair", &[]),
+            ("chair__2", &[]),
+            ("-", &[]),
+            ("", &[]),
+        ] {
+            let fits = Style::ALL.into_iter().filter(|style| style.fits(name));
+            assert_eq!(fits.collect::<Vec<_>>(), styles, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_number_shows_that_it_is_over_its_limit() {
+        for (has, limit, digits, expected) in [
+            (82.349, 64.0, 1, "82.3"),
+            (64.000_4, 64.0, 1, "64.0004"),
+            (1.8, 1.4, 3, "1.8"),
+            (0.399_999, 0.4, 3, "0.399999"),
+            (100.0, 99.999_999_9, 1, "100"),
+            (100.0, 10.0, 1, "100"),
+        ] {
+            assert_eq!(beside(has, limit, digits), expected);
+        }
+    }
+
+    #[test]
+    fn a_limit_is_said_as_a_person_reads_it() {
+        let line = |kind, allowed, category: Option<&str>| {
+            let category = category.map(str::to_owned);
+            let line = Line {
+                kind,
+                allowed,
+                category,
+                number: 1,
+            };
+            line.words() + &line.whose()
+        };
+        let most = Allowed::Most;
+        let seats = Some("Seats");
+        assert_eq!(
+            line(Kind::Triangles, most(8000.0), seats),
+            "8,000 at most for Seats"
+        );
+        assert_eq!(
+            line(Kind::TextureSize, most(2048.0), None),
+            "2,048 pixels at most"
+        );
+        assert_eq!(line(Kind::MemoryMb, most(0.5), None), "0.5 MB at most");
+        assert_eq!(
+            line(Kind::Height, Allowed::Between(0.4, 1.4), None),
+            "0.4 to 1.4 m"
+        );
+    }
+}
