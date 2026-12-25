@@ -36,7 +36,7 @@ impl Bench {
     }
 
     /// The text that is beside the model, once it is there with the keyboard.
-    fn wait_for_the_text(&mut self) -> String {
+    pub(super) fn wait_for_the_text(&mut self) -> String {
         for _ in 0..50 {
             if self.is_on_script() && self.is_typed() {
                 return self.text();

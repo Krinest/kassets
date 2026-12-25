@@ -352,6 +352,9 @@ fn a_script_started_among_the_variants_is_seen(cx: &mut TestAppContext) {
     assert!(file.exists());
     assert_eq!(bench.names(), ["armchair", "bench", "box", "stool"]);
     assert_eq!(bench.chosen(), Some(file.clone()));
+    // Its text is in its tab.
+    bench.wait_for_the_text();
+    bench.click_tab("tabs-library");
     // What is done to a variant and what is started are undone in their order.
     bench.click("column-variants");
     let blue = those_of(&files[1]).remove(0);
