@@ -18,7 +18,7 @@ use crate::{Reading, checks, faces};
 /// holds every name above its part, so a small hostile file could ask for gigabytes of them.
 const MOST_NAMES: usize = 16 << 20;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 pub struct Facts {
     /// None when the model shows nothing.
     pub size_m: Option<Size>,

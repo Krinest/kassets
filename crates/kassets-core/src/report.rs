@@ -12,7 +12,7 @@ use crate::limits::Over;
 use crate::model::Model;
 
 /// Something to know about a model that was read.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Finding {
     pub kind: FindingKind,
     /// Where in the file, in its own words: `meshes[2].primitives[0]`. The first place when the
@@ -29,8 +29,45 @@ pub struct Finding {
     pub object: Option<String>,
     /// The material it is about, by its key. With `object`, the material of that part.
     pub material: Option<String>,
+    /// The texture that is left out, by its place in the model. For the window: the command line does
+    /// not say it.
+    #[serde(skip)]
+    pub texture: Option<usize>,
     /// The limit of the project that the model goes over. None for anything else.
     pub limit: Option<Box<Over>>,
+    /// What else there is to say of two faces in one plane. None for any other kind.
+    pub conflict: Option<Box<Conflict>>,
+}
+
+/// A material of a part, by their places in the model.
+pub type Side = (usize, Option<usize>);
+
+/// The faces that share a plane with those a finding is about.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Conflict {
+    /// Those of the finding, then these.
+    #[serde(skip)]
+    pub sides: [Side; 2],
+    /// The path of their part, which may be the one of the finding.
+    pub object: String,
+    /// The key of their material.
+    pub material: Option<String>,
+    /// What both cover, in square metres.
+    pub area_m2: f64,
+    /// A place that both cover, in metres, in the model.
+    pub at_m: [f64; 3],
+    /// The lines of the scripts that led to each of the two, in the order of `sides`. None when no
+    /// script did, or when it was not asked.
+    pub lines: Option<[Vec<ScriptLine>; 2]>,
+}
+
+/// A line of a script.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ScriptLine {
+    /// The script, as an error names it.
+    pub file: String,
+    /// From 1.
+    pub line: u32,
 }
 
 impl Finding {
@@ -43,7 +80,16 @@ impl Finding {
             count: 1,
             object: None,
             material: None,
+            texture: None,
             limit: None,
+            conflict: None,
+        }
+    }
+
+    pub(crate) fn without(self, texture: usize) -> Self {
+        Self {
+            texture: Some(texture),
+            ..self
         }
     }
 
@@ -54,6 +100,25 @@ impl Finding {
             ..self
         }
     }
+}
+
+/// The sentence of a finding in two, for a line that has no room for all of it: what is wrong, then what
+/// is said after the colon, which is why, or what can be done.
+pub fn in_two(what: &str) -> (&str, Option<&str>) {
+    // A name of the file may hold anything, but it is quoted.
+    let (mut is_quoted, mut is_escaped) = (false, false);
+    for (at, letter) in what.char_indices() {
+        match letter {
+            _ if is_escaped => is_escaped = false,
+            '\\' if is_quoted => is_escaped = true,
+            '"' => is_quoted = !is_quoted,
+            ':' if !is_quoted && what[at..].starts_with(": ") => {
+                return (&what[..at], Some(&what[at + 2..]));
+            }
+            _ => {}
+        }
+    }
+    (what, None)
 }
 
 fn or_null<S: Serializer>(place: &str, serializer: S) -> Result<S::Ok, S::Error> {
@@ -81,6 +146,8 @@ pub enum FindingKind {
     NoUvs,
     /// Triangles of a part show their back where their front should be.
     InsideOut,
+    /// Two faces are in one plane, one over a part of the other.
+    FacesInConflict,
     /// The model is under a centimetre.
     TooSmall,
     /// The model is over a kilometre.
@@ -118,6 +185,7 @@ impl FindingKind {
             | Self::SearchStopped
             | Self::NoUvs
             | Self::InsideOut
+            | Self::FacesInConflict
             | Self::TooSmall
             | Self::TooBig
             | Self::NotCorrected
@@ -129,6 +197,35 @@ impl FindingKind {
             | Self::NotTried => false,
             Self::OverLimit => true,
         }
+    }
+
+    /// What is said at once of so many findings of this kind: the same thing, true of several parts,
+    /// materials or textures. None for a kind whose findings are each something else.
+    pub fn of_several(self, count: usize) -> Option<String> {
+        let what = match self {
+            Self::InsideOut => "parts are inside out: in whole or in part",
+            Self::NoUvs => "materials have a picture: their surfaces have no texture coordinates",
+            Self::SameName => "names are those of several parts: only their order tells them apart",
+            Self::PartGone => {
+                "parts are not in the model any more: what is set on them is not drawn"
+            }
+            Self::NotFound => "textures are not found: put them back, or choose others",
+            Self::Outside => "textures are out of the opened folder: open one that holds them all",
+            Self::Ambiguous => "textures are left out: several files could be each of them",
+            Self::NotRead
+            | Self::Damaged
+            | Self::NoNormals
+            | Self::SearchStopped
+            | Self::TooSmall
+            | Self::TooBig
+            | Self::NotCorrected
+            | Self::AnimationOnly
+            | Self::NothingShown
+            | Self::SettingUnmet
+            | Self::NotTried
+            | Self::OverLimit => return None,
+        };
+        Some(format!("{count} {what}"))
     }
 }
 
@@ -228,7 +325,7 @@ const MOST_FINDINGS: usize = 100_000;
 
 /// The bytes the names of the parts and of the materials may take in the findings of a reading: a
 /// thousand of them may be about one material whose name is as long as the file.
-const MOST_NAMES: usize = 16 << 20;
+pub(crate) const MOST_NAMES: usize = 16 << 20;
 
 /// What a place of a file is in the model, by its index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -343,6 +440,21 @@ pub(crate) fn quoted(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sentence_is_cut_at_its_colon_and_never_in_a_name() {
+        let cut = |what: &str| {
+            let (what, more) = in_two(what);
+            (what.to_owned(), more.map(str::to_owned))
+        };
+        let whole = |what: &str| (what.to_owned(), None);
+        let two = |what: &str, more: &str| (what.to_owned(), Some(more.to_owned()));
+        assert_eq!(cut("it is cut"), whole("it is cut"));
+        assert_eq!(cut("too small: a: b"), two("too small", "a: b"));
+        assert_eq!(cut("at 1:2"), whole("at 1:2"));
+        let named = format!("the part {} is out", quoted("a\": b"));
+        assert_eq!(cut(&format!("{named}: turn it")), two(&named, "turn it"));
+    }
 
     #[test]
     fn findings_without_end_are_counted_and_not_kept() {

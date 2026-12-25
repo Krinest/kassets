@@ -7,6 +7,7 @@ use kassets_core::changes::{LayerChange, Said, Setting, Tint};
 use kassets_core::exports::{Checked, Export, Exports, Place};
 
 use super::again::left;
+use super::column::model;
 use super::keeping::the_only;
 use super::scripts::{a_box, scripts, trusted};
 use super::settings::STOOL;
@@ -433,28 +434,34 @@ fn only_a_script_that_runs_has_the_button(cx: &mut TestAppContext) {
     let (mut bench, folder) = scripts(&[("stool.luau", &a_box("1"))], cx);
     fs::copy(demo().join("chair.glb"), folder.join("chair.glb")).unwrap();
     bench.open(&folder);
-    bench.wait("the chair", |bench| bench.shown().is_some());
-    bench.settle();
-    assert_eq!(bench.shown().as_deref(), Some("chair"));
-    assert!(!bench.sees("export-pill"));
-    bench.press("down");
     bench.wait("the question", |bench| {
         bench.told().is_some_and(|title| title.starts_with("Run "))
     });
     bench.settle();
     assert!(!bench.sees("export-pill"));
+    let chair = |bench: &mut Bench| {
+        bench.click("column-files");
+        bench.click(&model(&folder.join("chair.glb")));
+        bench.wait("the chair", |bench| {
+            bench.shown().as_deref() == Some("chair")
+        });
+        bench.settle();
+        assert!(!bench.sees("export-pill"));
+        bench.click("column-all");
+        bench.click(&model(&folder.join("stool.luau")));
+    };
+    chair(&mut bench);
+    bench.wait("the question", |bench| {
+        bench.told().is_some_and(|title| title.starts_with("Run "))
+    });
+    bench.settle();
     bench.click("run-scripts");
     bench.wait("the stool", |bench| {
         bench.shown().as_deref() == Some("stool")
     });
     bench.settle();
     assert_eq!(bench.exporting(), "Export");
-    bench.press("up");
-    bench.wait("the chair", |bench| {
-        bench.shown().as_deref() == Some("chair")
-    });
-    bench.settle();
-    assert!(!bench.sees("export-pill"));
+    chair(&mut bench);
 }
 
 #[gpui_kit::test]

@@ -96,7 +96,7 @@ impl ModelView {
         }
     }
 
-    fn is_run_said(&self) -> bool {
+    pub(super) fn is_run_said(&self) -> bool {
         self.running.timer.is_some() && self.running.is_late
     }
 

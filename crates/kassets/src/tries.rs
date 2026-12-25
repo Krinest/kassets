@@ -1,13 +1,12 @@
 //! What `ka validate` does of a script: it is run as it is written, with the settings of each of its
 //! variants, then with each setting at its limits, each choice and each switch, one at a time.
 
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Choices, Places};
-use kassets_core::facts::{Facts, Memory};
+use kassets_core::facts::Memory;
 use kassets_core::limits::ModelLimits;
-use kassets_core::{Finding, FindingKind, Limits, Model};
+use kassets_core::{Finding, FindingKind, Limits, same_names};
 use kassets_render::memory;
 use kassets_script::{
     Asked, Chosen, Given, Made, ScriptError, ScriptErrorKind, Setting, SettingKind, Sleeping,
@@ -205,27 +204,30 @@ impl Tries<'_> {
             Err(failure) => return Some(Err(failure.into_error())),
         };
         for mut finding in found {
-            let is_it = |it: &Finding| {
-                // A limit is named once, by the first that goes over it, whichever part it is then.
-                if let (Some(one), Some(other)) = (&it.limit, &finding.limit) {
-                    return one.line == other.line
-                        && it.object.is_some() == finding.object.is_some();
-                }
-                (it.kind, &it.place, &it.object, &it.material)
-                    == (
-                        finding.kind,
-                        &finding.place,
-                        &finding.object,
-                        &finding.material,
-                    )
-            };
-            if !self.tried.findings.iter().any(is_it) {
+            if !self.tried.findings.iter().any(|it| is_same(it, &finding)) {
                 finding.what = format!("{with}, {}", finding.what);
                 self.tried.findings.push(finding);
             }
         }
         Some(Ok(made))
     }
+}
+
+/// Whether two findings say the same thing of the same place, whatever the numbers.
+fn is_same(one: &Finding, other: &Finding) -> bool {
+    // A limit is named once, by the first that goes over it, whichever part it is then.
+    if let (Some(limit), Some(same)) = (&one.limit, &other.limit) {
+        return limit.line == same.line && one.object.is_some() == other.object.is_some();
+    }
+    let is_with_same = match (&one.conflict, &other.conflict) {
+        (Some(one), Some(other)) => one.object == other.object && one.material == other.material,
+        _ => true,
+    };
+    one.kind == other.kind
+        && one.place == other.place
+        && one.object == other.object
+        && one.material == other.material
+        && is_with_same
 }
 
 /// A part that a variant says and that the model does not have.
@@ -249,32 +251,12 @@ fn findings(
     on_card: impl Fn() -> Memory,
 ) -> Result<Vec<Finding>, Failure> {
     let (file, folder, model) = (script.given(), script.folder(), &made.reading.model);
-    let facts = Facts::of(file, &made.reading, folder)?;
+    let facts = script.facts(made)?;
     let over = allowed.judge(file, &facts, model, folder, on_card);
     let mut findings = facts.findings;
-    findings.extend(same_names(model));
+    findings.extend(same_names(&facts.parts));
     findings.extend(over);
     Ok(findings)
-}
-
-/// The parts that only their order tells apart: a change on one of them goes to another when the
-/// script gives them otherwise.
-fn same_names(model: &Model) -> Vec<Finding> {
-    // The first of each name, and how many there are.
-    let mut names: HashMap<_, (usize, usize)> = HashMap::new();
-    for (at, part) in model.parts.iter().enumerate() {
-        let of_name = names.entry((part.parent, part.name.as_str()));
-        of_name.or_insert((at, 0)).1 += 1;
-    }
-    let several = names.into_values().filter(|(_, count)| *count > 1);
-    let mut several: Vec<_> = several.collect();
-    several.sort_unstable();
-    let finding = |(first, count)| {
-        let path = model.part_path(first);
-        let what = format!("{count} parts have this name here: only their order tells them apart");
-        Finding::new(FindingKind::SameName, path.clone(), what).about(Some(path), None)
-    };
-    several.into_iter().map(finding).collect()
 }
 
 /// The values to try beside those that are written: the limits, the other words, the other side of a

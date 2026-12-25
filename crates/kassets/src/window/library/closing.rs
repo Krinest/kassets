@@ -1,7 +1,7 @@
 //! Closing the tab of a model asks once for all that is not kept on it: what is tried on the model and
-//! on each of its variants, with its picture and its name, and the texts that are not saved. All of it
-//! is kept, left where it is, or thrown away, and `Undo` brings the tab back with it. Closing the window
-//! asks nothing.
+//! on each of its variants, with its picture and its name, the picture of reference that is not kept, and
+//! the texts that are not saved. All of it is kept, left where it is, or thrown away, and `Undo` brings
+//! the tab back with it. Closing the window asks nothing.
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
@@ -13,12 +13,14 @@ use gpui_kit::{
     AnyWindowHandle, App, AppContext, Context, IntoElement, RenderImage, SharedString, Window,
 };
 use kassets_core::changes::{Changes, Looks};
+use kassets_core::references::ReferenceError;
 use kassets_core::variants::{
     LONGEST_NAME, VARIANTS, Variant, VariantError, Variants, folded, name_of, next_name,
 };
 
 use super::Library;
 use super::filing::DONE;
+use super::references::{self, Step as Referred};
 use super::setting::Artist;
 use super::unsaved::{self, Lost, SavedScript};
 use super::variants::{Came, Done, Writing, path_said, say_not_kept};
@@ -30,7 +32,7 @@ use crate::window::said::sentence;
 use crate::window::tabs::{Gone, Id};
 use crate::window::trials::{Left, Step, Thrown};
 use crate::window::variants::{NOT_KEPT, Of};
-use crate::window::view::Draft;
+use crate::window::view::{Draft, Laying, Writing as ToRefer};
 
 /// Past so many pictures, each is drawn smaller: they are side by side.
 const LARGE: usize = 2;
@@ -55,6 +57,17 @@ struct Leaving {
     trials: Vec<Unkept>,
     /// The texts that are not saved.
     lost: Vec<Lost>,
+    picture: Option<Pictured>,
+}
+
+/// The picture of reference of the model, which is not kept as it is seen.
+#[derive(Clone)]
+struct Pictured {
+    laying: Laying,
+    /// What it is called once it is kept.
+    name: SharedString,
+    /// What keeps it.
+    writing: ToRefer,
 }
 
 /// What is tried on the model, or on one of its variants, and is not kept.
@@ -124,6 +137,10 @@ struct Answer {
     /// The texts that were given up.
     typed: Vec<(PathBuf, Draft)>,
     saved: Vec<SavedScript>,
+    /// The reference that was written, and the picture as it was before.
+    pictured: Option<(Referred, Laying)>,
+    /// The picture that was given up.
+    unlaid: Option<Laying>,
 }
 
 impl Closing {
@@ -205,7 +222,21 @@ impl Leaving {
             }
             Goes::Asked | Goes::Over(_) => None,
         }));
-        said.push("Left as it is, it is there the next time.".to_owned());
+        let has_others = !self.trials.is_empty() || !self.lost.is_empty();
+        if let Some(Pictured { laying, name, .. }) = &self.picture {
+            let (was, name) = (shown(&laying.name), shown(name));
+            said.push(match laying.kept {
+                Some(_) => format!("What is changed of the reference {name} is not saved."),
+                None => format!("The picture {was} is not kept: kept, it is a reference, {name}."),
+            });
+        }
+        if has_others {
+            said.push("Left as it is, it is there the next time.".to_owned());
+        }
+        // Nothing of it is on the disk.
+        if self.picture.is_some() {
+            said.push("Left, the picture waits until the window is closed.".to_owned());
+        }
         said.join(" ")
     }
 
@@ -216,7 +247,8 @@ impl Leaving {
 
     /// What the main action does, once it is known whether it takes the place of a variant.
     fn keeps(&self, is_over: bool) -> &'static str {
-        match (self.lost.is_empty(), self.trials.is_empty(), is_over) {
+        let has_no_trial = self.trials.is_empty() && self.picture.is_none();
+        match (self.lost.is_empty(), has_no_trial, is_over) {
             (true, _, false) => "Keep",
             (true, _, true) => "Replace",
             (false, true, _) => "Save",
@@ -295,7 +327,8 @@ impl Library {
                 }
                 library.read_to_close((&row, &file), written, came, cx);
                 let trials = library.unkept_of(&file, waiting, cx);
-                if trials.is_empty() && lost.is_empty() {
+                let picture = library.unkept_picture(id, &file, cx);
+                if trials.is_empty() && lost.is_empty() && picture.is_none() {
                     return library.close_tab(id, window, cx);
                 }
                 let leaving = Leaving {
@@ -304,11 +337,37 @@ impl Library {
                     file,
                     trials,
                     lost,
+                    picture,
                 };
                 library.ask_to_leave(leaving, window, cx);
             });
         })
         .detach();
+    }
+
+    /// The picture of reference of a model, if it is not kept as it is, and what would keep it.
+    fn unkept_picture(&self, tab: Id, file: &SharedString, cx: &App) -> Option<Pictured> {
+        let view = self.view.read(cx);
+        let laying = view.placing.on(file).filter(|laying| laying.is_unkept())?;
+        let (name, writing) = match view.reference_to_save(file) {
+            Some(writing) => (laying.name.clone(), writing),
+            None => {
+                let name = view.free_reference_name(file)?;
+                let is_seen = view.shown().is_some_and(|shown| shown.file == *file);
+                let pose = match is_seen {
+                    true => &view.pose,
+                    false => self.tabs.pose(tab),
+                };
+                let camera = pose.camera(cx.background_executor().now());
+                let writing = view.reference_to_keep(file, name.clone(), camera)?;
+                (name, writing)
+            }
+        };
+        Some(Pictured {
+            laying: laying.clone(),
+            name,
+            writing,
+        })
     }
 
     fn read_to_close(
@@ -414,6 +473,7 @@ impl Library {
             folder,
             scripts: self.loader.scripts().clone(),
             typed: view.typed(),
+            textures: self.varying.textures,
         };
         let (seen, number) = (sitter.seen, self.closing.number);
         cx.spawn(async move |library, cx| {
@@ -489,7 +549,7 @@ impl Library {
             .sentence(leaving.sentence())
             .pictures(pictures)
             .other("stay", "Leave it", on(Self::leave_it));
-        let question = match leaving.trials.is_empty() {
+        let question = match leaving.trials.is_empty() && leaving.picture.is_none() {
             true => question.danger("Do not save", on(Self::throw_it_away)),
             false => question.danger("Throw away", on(Self::throw_it_away)),
         };
@@ -646,6 +706,12 @@ impl Library {
     ) {
         self.varying.is_busy = true;
         let round = self.varying.round();
+        let leaving = self.closing.leaving.as_ref();
+        let pictured = leaving.and_then(|leaving| {
+            let picture = leaving.picture.clone()?;
+            let folder = self.folder()?.clone();
+            Some((folder, leaving.row.place.path.clone(), picture.writing))
+        });
         cx.spawn(async move |library, cx| {
             let given = writings.clone();
             let written = cx.background_spawn(async move {
@@ -653,17 +719,20 @@ impl Library {
                 for writing in &given {
                     all.push(writing.write());
                     if matches!(all.last(), Some(Err(_))) {
-                        break;
+                        return (all, None);
                     }
                 }
-                all
+                let pictured = pictured
+                    .map(|(folder, model, asked)| references::write(&folder, Some(model), asked));
+                (all, pictured)
             });
-            let written = written.await;
+            let (written, pictured) = written.await;
             // The window may be closed.
             let _ = library.update(cx, |library, cx| {
                 if library.varying.round() == round {
                     library.varying.is_busy = false;
-                    library.all_written(writings.into_iter().zip(written), saved, window, cx);
+                    let written = writings.into_iter().zip(written);
+                    library.all_written(written, pictured, saved, window, cx);
                 }
             });
         })
@@ -673,6 +742,7 @@ impl Library {
     fn all_written(
         &mut self,
         written: impl Iterator<Item = (Writing, Result<Variant, VariantError>)>,
+        pictured: Option<Result<Referred, ReferenceError>>,
         saved: Vec<SavedScript>,
         window: AnyWindowHandle,
         cx: &mut Context<Self>,
@@ -698,6 +768,20 @@ impl Library {
         self.list_variants(cx);
         self.count_exports(cx);
         let Some((writing, why)) = refused else {
+            match pictured {
+                Some(Ok(mut step)) => {
+                    let leaving = self.closing.leaving.as_ref();
+                    let before = leaving.and_then(|leaving| leaving.picture.clone());
+                    self.reference_written(&mut step, cx);
+                    answer.pictured = before.map(|before| (step, before.laying));
+                }
+                Some(Err(why)) => {
+                    self.stays_open(answer, cx);
+                    let failure = Toast::failure("The picture was not kept");
+                    return toast(failure.detail(references::sentence_of(&why)), cx);
+                }
+                None => {}
+            }
             self.closing.proposed = SharedString::default();
             let library = cx.weak_entity();
             // The window is held while its library is.
@@ -709,24 +793,32 @@ impl Library {
             });
             return;
         };
-        // The tab stays, and what was done before is done.
-        self.closing.is_answered = false;
         if writing.is_named {
             self.closing.proposed = writing.name.clone();
         }
-        if !answer.saved.is_empty() {
-            self.varying.steps.push(Done::Saved(answer.saved));
-        }
-        for step in answer.kept {
-            let last = (writing.model.clone(), step);
-            self.varying.steps.push(Done::Kept(Box::new(last)));
-        }
-        self.say_last(cx);
+        self.stays_open(answer, cx);
         say_not_kept(&writing.name, &why, cx);
         if matches!(why, VariantError::Changed | VariantError::NotThere) {
             // Nobody told it: it is seen as it is, and asked.
             self.variants_again(cx);
         }
+    }
+
+    /// Something could not be kept: the tab stays, and what was done before is done.
+    fn stays_open(&mut self, answer: Answer, cx: &mut Context<Self>) {
+        self.closing.is_answered = false;
+        let Some(leaving) = &self.closing.leaving else {
+            return;
+        };
+        let model = leaving.row.place.path.clone();
+        if !answer.saved.is_empty() {
+            self.varying.steps.push(Done::Saved(answer.saved));
+        }
+        for step in answer.kept {
+            let last = (model.clone(), step);
+            self.varying.steps.push(Done::Kept(Box::new(last)));
+        }
+        self.say_last(cx);
     }
 
     /// The variant that a trial is made on, by the name of its file, when it is not there any more.
@@ -764,11 +856,18 @@ impl Library {
         };
         let model = leaving.row.place.path.clone();
         let trials = leaving.trials.clone();
+        let pictured = leaving.picture.is_some().then(|| leaving.file.clone());
         let mut answer = Answer {
             typed: self.view.read(cx).drafts_of(&model),
             ..Answer::default()
         };
         self.throw_texts(&model, window, cx);
+        if let Some(file) = pictured {
+            answer.unlaid = self.view.update(cx, |view, cx| {
+                cx.notify();
+                view.placing.take_off(&file)
+            });
+        }
         for trial in trials {
             if let Some(gone) = trial.waits().cloned() {
                 self.waits_as(&model, &gone, Changes::default(), cx);
@@ -843,9 +942,14 @@ impl Library {
     /// What the message says of an answer.
     fn said_of(&self, answer: &Answer, leaving: &Leaving) -> Toast {
         let Leaving {
-            row, trials, lost, ..
+            row,
+            trials,
+            lost,
+            picture,
+            ..
         } = leaving;
-        let (is_tried, is_typed) = (!trials.is_empty(), !lost.is_empty());
+        let is_tried = !trials.is_empty() || picture.is_some();
+        let is_typed = !lost.is_empty();
         let saved = match &answer.saved[..] {
             [] => None,
             [one] => Some((
@@ -868,13 +972,20 @@ impl Library {
                 format!("{VARIANTS}/").into(),
             )),
         };
-        let (title, detail): (String, SharedString) = match (saved, kept) {
-            (Some((saved, _)), Some((kept, detail))) => (format!("{saved}, {kept}"), detail),
-            (Some(one), None) | (None, Some(one)) => one,
-            (None, None) => {
+        let pictured = answer.pictured.as_ref().map(|(step, _)| {
+            let (title, detail) = step.said();
+            (title, shown(&detail.unwrap_or_default()).into())
+        });
+        let all: Vec<(String, SharedString)> =
+            [saved, kept, pictured].into_iter().flatten().collect();
+        let titles: Vec<&str> = all.iter().map(|(title, _)| title.as_str()).collect();
+        let (title, detail) = match all.last() {
+            Some((_, detail)) => (titles.join(", "), detail.clone()),
+            None => {
                 let is_thrown = !(answer.thrown.is_empty()
                     && answer.waited.is_empty()
-                    && answer.typed.is_empty());
+                    && answer.typed.is_empty())
+                    || answer.unlaid.is_some();
                 let detail = match (is_thrown, is_tried, is_typed) {
                     (true, true, false) => "What was tried on it is thrown away.",
                     (true, false, _) => "What was typed in it is not saved.",
@@ -905,7 +1016,7 @@ impl Library {
         });
     }
 
-    fn reopen_in(&mut self, last: Box<Closed>, window: &mut Window, cx: &mut Context<Self>) {
+    fn reopen_in(&mut self, mut last: Box<Closed>, window: &mut Window, cx: &mut Context<Self>) {
         self.view.update(cx, |view, cx| {
             view.trials.finish();
             view.take_all_typed(cx);
@@ -927,7 +1038,8 @@ impl Library {
             (step.kept.clone(), step.before.clone(), worn)
         });
         let back: Vec<_> = back.collect();
-        if back.is_empty() {
+        let pictured = last.answer.pictured.take();
+        if back.is_empty() && pictured.is_none() {
             return self.come_back(last, Vec::new(), window, cx);
         }
         self.varying.is_busy = true;
@@ -937,13 +1049,21 @@ impl Library {
                 let all = back.into_iter().map(|(kept, before, worn)| {
                     Variants::of(&folder)?.take_back_kept(&kept, before.as_deref(), &worn)
                 });
-                all.collect::<Vec<_>>()
+                let all = all.collect::<Vec<_>>();
+                let pictured = pictured.map(|(step, laying)| {
+                    let done = step.take_back(&folder);
+                    ((step, laying), done)
+                });
+                (all, pictured)
             });
-            let done = done.await;
+            let (done, pictured) = done.await;
             // The window may be closed.
             let _ = library.update_in(cx, |library, window, cx| {
                 if library.varying.round() == round {
                     library.varying.is_busy = false;
+                    if let Some((before, done)) = pictured {
+                        library.picture_comes_back(&last.file, before, done, cx);
+                    }
                     library.come_back(last, done, window, cx);
                 }
             });
@@ -965,7 +1085,11 @@ impl Library {
             || thrown
                 .iter()
                 .any(|(thrown, _)| trials.is_unkept(&thrown.of));
-        if is_tried {
+        // Another picture was put on it.
+        let had_one = last.answer.pictured.is_some() || last.answer.unlaid.is_some();
+        let now = view.placing.on(&last.file);
+        let is_laid = had_one && now.is_some_and(Laying::is_unkept);
+        if is_tried || is_laid {
             let name = &last.row.name;
             return Some(format!(
                 "Something else is tried on {name} since. Take it back first."
@@ -1018,6 +1142,9 @@ impl Library {
         self.view.update(cx, |view, cx| {
             for (script, draft) in answer.typed {
                 view.type_again(&script, draft, window, cx);
+            }
+            if let Some(laying) = answer.unlaid {
+                view.lay_again(file.clone(), laying, cx);
             }
             cx.notify();
         });
