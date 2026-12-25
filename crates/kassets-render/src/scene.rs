@@ -1,6 +1,6 @@
 //! A model on the graphics card.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use kassets_core::changes::{LayerLook, Worn};
 use kassets_core::coordinates::Coordinates;
@@ -37,7 +37,7 @@ pub struct Scene {
     pub(crate) shapes: Vec<Option<Shape>>,
     pub(crate) materials: Vec<Material>,
     /// Those of the model.
-    pub(crate) pictures: Vec<wgpu::TextureView>,
+    pub(crate) pictures: Vec<Arc<OnCard>>,
     /// What it was made from, for the masks of its layers.
     pub(crate) geometry: near::Lent,
     /// Those masks, once a layer has needed them.
@@ -55,12 +55,53 @@ pub struct Scene {
     pub(crate) radius: f32,
     pub(crate) ground: f32,
     pub(crate) lighting: Lighting,
+    /// See [`Self::hold`].
+    pub(crate) is_held: bool,
     device: wgpu::Device,
     pub(crate) queue: wgpu::Queue,
     /// The bytes it takes on the card.
     pub memory: u64,
     /// What this device could not take as it is.
     pub findings: Vec<Finding>,
+}
+
+/// A picture of a model on the card, as long as a scene has it.
+pub(crate) struct OnCard {
+    pub view: wgpu::TextureView,
+    memory: u64,
+}
+
+/// The pictures that some scenes have, by what they were sent from: the next scene does not send
+/// them again. Nothing is held here.
+#[derive(Default)]
+pub(crate) struct Sent {
+    all: Vec<(Weak<Pixels>, Weak<OnCard>)>,
+    /// How many were sent since the start.
+    #[cfg(test)]
+    pub count: usize,
+}
+
+impl Sent {
+    fn find(&self, pixels: &Arc<Pixels>) -> Option<Arc<OnCard>> {
+        let is_it = |(from, _): &&(Weak<Pixels>, _)| Weak::as_ptr(from) == Arc::as_ptr(pixels);
+        self.all.iter().find(is_it)?.1.upgrade()
+    }
+
+    fn keep(&mut self, new: Vec<(Weak<Pixels>, Weak<OnCard>)>) {
+        #[cfg(test)]
+        {
+            self.count += new.len();
+        }
+        (self.all).retain(|(from, sent)| from.strong_count() > 0 && sent.strong_count() > 0);
+        self.all.extend(new);
+    }
+
+    /// How many are there.
+    #[cfg(test)]
+    pub fn there(&self) -> usize {
+        let there = self.all.iter();
+        there.filter(|(_, sent)| sent.strong_count() > 0).count()
+    }
 }
 
 pub(crate) struct Piece {
@@ -183,6 +224,7 @@ impl Scene {
         let places: &[u8] = bytemuck::cast_slice(&places);
         let mut steps = Steps::new(device, queue, still_wanted)?;
         let mut pictures = Vec::with_capacity(prepared.pictures.len());
+        let mut new = Vec::new();
         for pixels in &prepared.pictures {
             let first = pixels.first_level(limits.max_texture_dimension_2d);
             if first > 0 {
@@ -193,8 +235,17 @@ impl Scene {
                     pixels.width, pixels.height
                 )));
             }
-            let (picture, bytes) = send(device, &mut steps, pixels, first)?;
-            memory += bytes;
+            let known = common.sent().find(pixels);
+            let picture = match known {
+                Some(known) => known,
+                None => {
+                    let (view, memory) = send(device, &mut steps, pixels, first)?;
+                    let sent = Arc::new(OnCard { view, memory });
+                    new.push((Arc::downgrade(pixels), Arc::downgrade(&sent)));
+                    sent
+                }
+            };
+            memory += picture.memory;
             pictures.push(picture);
         }
         let materials = with_memory(device, || {
@@ -203,7 +254,7 @@ impl Scene {
                 .map(|look| {
                     let own = look.pictures.each_ref();
                     let maps =
-                        own.map(|(picture, wrap)| (&pictures[*picture], samplers.get(*wrap)));
+                        own.map(|(picture, wrap)| (&pictures[*picture].view, samplers.get(*wrap)));
                     Material {
                         values: material(device, layouts, &look.values, maps),
                         look: look.clone(),
@@ -245,6 +296,8 @@ impl Scene {
         let bytes: &[u8] = bytemuck::cast_slice(&changes);
         let buffer = filled(device, &mut steps, "changes", bytes, storage)?;
         steps.go()?;
+        // Not before: another scene would be drawn without them.
+        common.sent().keep(new);
         let lighting = with_memory(device, || Lighting::new(common, map_side, few, &buffer))?;
         let pieces = (0..).zip(&prepared.pieces).map(|(index, piece)| Piece {
             index,
@@ -285,11 +338,30 @@ impl Scene {
             radius,
             ground,
             lighting,
+            is_held: false,
             device: device.clone(),
             queue: queue.clone(),
             memory,
             findings,
         })
+    }
+
+    /// Says whether a hand is changing what the model is made with. What takes long then waits for it
+    /// to rest: the light that a scene of [`Uploader::upload_held`](crate::Uploader::upload_held)
+    /// lacks, and the masks that nobody has looked for. Whether it is not as it was: the scene has
+    /// to be dressed and drawn again.
+    pub fn hold(&mut self, is_held: bool) -> bool {
+        let is_new = self.is_held != is_held && !is_held;
+        if is_new {
+            self.is_held = is_held;
+            self.dressed = None;
+        }
+        is_new
+    }
+
+    /// Whether the masks of its edges and of its hollows were looked for.
+    pub fn has_masks(&self) -> bool {
+        self.near.is_some()
     }
 
     pub(crate) fn pieces_shown(&self) -> impl Iterator<Item = &Piece> {

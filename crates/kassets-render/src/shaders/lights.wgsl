@@ -27,7 +27,8 @@ struct Lights {
     turn: vec4<f32>,
     // The axes of the main light: right, up and towards it.
     main: array<vec4<f32>, 3>,
-    // The first of its rays, and the one after its last.
+    // The first of its rays, and the one after its last. Then one ray of how many is there: of those
+    // of the main light, and of those that come from around.
     main_rays: vec4<u32>,
     rays: array<Ray, MOST_RAYS>,
 }

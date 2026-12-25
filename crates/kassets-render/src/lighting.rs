@@ -40,6 +40,9 @@ const EXACT: Range<usize> = AROUND..RAYS;
 /// show as separate shadows.
 const FEWEST: usize = 8;
 const FEW: usize = 16;
+/// One direction of so many is enough while a hand changes the model. They are among the exact ones,
+/// whose maps are then drawn beside theirs.
+const COARSE: usize = 4;
 /// Of two lights, one that is seen and one that is being drawn. The same as in `lights.wgsl`.
 const MOST_RAYS: usize = RAYS + 2 * FEW;
 /// How wide the steps between the directions are smoothed on the ground, in times half a map.
@@ -92,12 +95,16 @@ pub(crate) struct Lighting {
 struct Main {
     light: Light,
     maps: Range<usize>,
+    /// One of how many of these maps is drawn: 1 for all of them.
+    step: usize,
 }
 
 #[derive(Default)]
 struct State {
     /// What comes from around the model is known: it does not move with the main light.
     has_around: bool,
+    /// One of how many of the maps of what comes from around can be read, be they old.
+    around: usize,
     /// The light the model is drawn with.
     shown: Option<Main>,
     /// Whether its maps were drawn before a piece was hidden, or shown again.
@@ -108,6 +115,8 @@ struct State {
 /// A light whose maps are being drawn, and what comes next: a triangle of a piece, in a map.
 struct Making {
     main: Main,
+    maps: Vec<usize>,
+    /// The place of the one that is being drawn among them.
     map: usize,
     piece: usize,
     triangle: usize,
@@ -115,7 +124,7 @@ struct Making {
 
 impl Making {
     fn is_drawn(&self) -> bool {
-        self.map == self.main.maps.end
+        self.map == self.maps.len()
     }
 }
 
@@ -262,19 +271,26 @@ impl Lighting {
         let State {
             has_around,
             shown,
+            is_old,
             making,
             ..
         } = state;
         if making.as_ref().is_none_or(|making| making.main != main) {
-            // Its maps are about to be another light.
-            shown.take_if(|shown| shown.maps == main.maps);
+            // Some of its maps are there already when it was only a coarse one.
+            let is_begun = !*is_old
+                && (shown.as_ref())
+                    .is_some_and(|shown| shown.step > 1 && shown.light == main.light);
+            if !is_begun {
+                // Its maps are about to be another light.
+                shown.take_if(|shown| shown.maps == main.maps);
+            }
             // A few directions are drawn without waiting for what comes from around the model.
             let first = if *has_around || main.maps != EXACT {
                 main.maps.start
             } else {
                 0
             };
-            let rays = main.rays();
+            let rays = main.rays(1);
             let rays = rays.iter().filter(|(map, _)| *map >= first);
             let mut bytes = Vec::with_capacity(RAY_STRIDE * RAYS);
             for (_, ray) in rays {
@@ -285,9 +301,15 @@ impl Lighting {
             }
             let place = (first * RAY_STRIDE) as u64;
             common.queue.write_buffer(&self.rays, place, &bytes);
+            let is_wanted = |map: &usize| {
+                let is_there = is_begun && main.maps == EXACT && is_coarse(*map);
+                *map >= first && (main.step == 1 || is_coarse(*map)) && !is_there
+            };
+            let maps = (0..AROUND).chain(main.maps.clone()).filter(is_wanted);
             *making = Some(Making {
+                maps: maps.collect(),
                 main,
-                map: first,
+                map: 0,
                 piece: 0,
                 triangle: 0,
             });
@@ -296,12 +318,42 @@ impl Lighting {
     }
 }
 
+/// Whether a map is one of those that a coarse light has.
+fn is_coarse(map: usize) -> bool {
+    map % COARSE == COARSE / 2
+}
+
 impl Main {
-    /// Each direction of the studio, with the place of its map.
-    fn rays(&self) -> Vec<(usize, Ray)> {
+    fn exact(light: Light) -> Self {
+        Self {
+            light,
+            maps: EXACT,
+            step: 1,
+        }
+    }
+
+    fn coarse(light: Light) -> Self {
+        Self {
+            step: COARSE,
+            ..Self::exact(light)
+        }
+    }
+
+    /// Each direction of the studio, with the place of its map. Of what comes from around, one of
+    /// `step` brings the light of the others.
+    fn rays(&self, step: usize) -> Vec<(usize, Ray)> {
         let Light { yaw, pitch } = self.light;
-        let around = studio::rays(yaw, pitch).into_iter().take(AROUND);
-        let main = studio::main_rays(yaw, pitch, self.maps.len());
+        let mut around = studio::rays(yaw, pitch);
+        around.truncate(AROUND);
+        let mut main: Vec<Ray> = studio::main_rays(yaw, pitch, self.maps.len()).collect();
+        if step > 1 {
+            let (above, below) = around.split_at_mut(AROUND / 2);
+            studio::gather(above, step);
+            studio::gather(below, step);
+        }
+        for ray in &mut main {
+            ray.light *= self.step as f32;
+        }
         (0..AROUND)
             .zip(around)
             .chain(self.maps.clone().zip(main))
@@ -332,13 +384,46 @@ impl Scene {
         light: Light,
         go_on: &mut dyn FnMut(Option<wgpu::SubmissionIndex>) -> bool,
     ) -> bool {
+        self.light_with(common, Main::exact(light), go_on)
+    }
+
+    /// The same from fewer directions, for a model that a hand is changing. [`Self::follow`] finds
+    /// the others once it is [let go](Self::hold).
+    pub(crate) fn light_coarsely(
+        &self,
+        common: &Common,
+        light: Light,
+        go_on: &mut dyn FnMut(Option<wgpu::SubmissionIndex>) -> bool,
+    ) -> bool {
+        self.light_with(
+            common,
+            Main {
+                step: 1,
+                ..Main::coarse(light)
+            },
+            go_on,
+        )
+    }
+
+    /// Whether the model is drawn with all the directions of its light.
+    pub fn has_exact_light(&self) -> bool {
+        let state = self.lighting.state.borrow();
+        let is_exact = |shown: &Main| shown.maps == EXACT && shown.step == 1;
+        !state.is_old && state.shown.as_ref().is_some_and(is_exact)
+    }
+
+    fn light_with(
+        &self,
+        common: &Common,
+        main: Main,
+        go_on: &mut dyn FnMut(Option<wgpu::SubmissionIndex>) -> bool,
+    ) -> bool {
         let state = &mut *self.lighting.state.borrow_mut();
-        let exact = Main { light, maps: EXACT };
-        if state.shown.as_ref() == Some(&exact) && !state.is_old {
+        if state.shown.as_ref() == Some(&main) && !state.is_old {
             state.making = None;
             return true;
         }
-        let making = self.lighting.make(common, self.half_map(), state, exact);
+        let making = self.lighting.make(common, self.half_map(), state, main);
         while !making.is_drawn() {
             let (step, _) = self.draw_maps(common, making, TRIANGLES_AT_ONCE);
             if !go_on(step) {
@@ -357,15 +442,30 @@ impl Scene {
     ///
     /// The same goes for a piece that is hidden: its main shadow leaves first, then what it hid of
     /// the light around, a direction after the other.
+    ///
+    /// Under a hand that changes the model, the light it came with is enough. The directions that it
+    /// lacks are drawn over the images that follow.
     pub(crate) fn follow(&self, common: &Common, light: Light) -> (Light, bool) {
         let few = self.lighting.few;
-        let (shown, is_old) = {
+        let (shown, is_old, around) = {
             let state = self.lighting.state.borrow();
-            (state.shown.clone(), state.is_old)
+            (state.shown.clone(), state.is_old, state.around)
         };
-        let exact = Main { light, maps: EXACT };
-        let Some(shown) = shown.filter(|shown| few > 0 && (is_old || *shown != exact)) else {
-            self.light(common, light, &mut |_| true);
+        let exact = Main::exact(light);
+        let is_there = !is_old && shown.as_ref().is_some_and(|shown| shown.light == light);
+        if self.is_held && is_there {
+            return (light, true);
+        }
+        let is_begun = is_there && shown.as_ref().is_some_and(|shown| shown.step > 1);
+        let is_late = |shown: &Main| is_begun || few > 0 && (is_old || *shown != exact);
+        let Some(shown) = shown.filter(is_late) else {
+            let is_coarse = self.is_held && around > 1;
+            let main = if is_coarse {
+                Main::coarse(light)
+            } else {
+                exact
+            };
+            self.light_with(common, main, &mut |_| true);
             return (light, true);
         };
         let state = &mut *self.lighting.state.borrow_mut();
@@ -379,7 +479,11 @@ impl Scene {
                 // Not where the ones that are seen are.
                 let start = RAYS + if shown.maps.start == RAYS { few } else { 0 };
                 let maps = start..start + few;
-                Main { light, maps }
+                Main {
+                    light,
+                    maps,
+                    step: 1,
+                }
             }
         };
         let making = self.lighting.make(common, self.half_map(), state, next);
@@ -387,6 +491,10 @@ impl Scene {
         while left > 0 && !making.is_drawn() {
             let (_, drawn) = self.draw_maps(common, making, left.min(TRIANGLES_AT_ONCE));
             left -= drawn;
+            if is_begun {
+                // A hand was just let go: the window does not stop for it.
+                break;
+            }
         }
         if !making.is_drawn() {
             return (shown.light, false);
@@ -414,12 +522,19 @@ impl Scene {
         lights.lift = 1.5 * 2.0 * lights.center[3] / lighting.side as f32;
         // Fewer directions make wider steps. Smoothed as much as they are wide, the shadow would be
         // softer than the exact one.
-        lights.steps = STEPS * (MAIN as f32 / main.maps.len() as f32).sqrt().sqrt();
+        let directions = main.maps.len() / main.step;
+        lights.steps = STEPS * (MAIN as f32 / directions as f32).sqrt().sqrt();
         let (sin, cos) = yaw.to_radians().sin_cos();
         lights.turn = [cos, sin, 0.0, 0.0];
         lights.main = axes(yaw, pitch).map(|axis: Vec3| axis.extend(0.0).to_array());
-        lights.main_rays = [main.maps.start as u32, main.maps.end as u32, 0, 0];
-        for (map, ray) in main.rays() {
+        // The few directions of a light that moves are drawn alone.
+        if main.maps == EXACT {
+            state.around = main.step;
+            state.has_around = main.step == 1;
+        }
+        let (first, end) = (main.maps.start as u32, main.maps.end as u32);
+        lights.main_rays = [first, end, main.step as u32, state.around as u32];
+        for (map, ray) in main.rays(state.around) {
             lights.rays[map] = RayValues::of(&ray);
         }
         let queue = &common.queue;
@@ -438,8 +553,6 @@ impl Scene {
         pass.draw(0..3, 0..1);
         drop(pass);
         let step = queue.submit([encoder.finish()]);
-        // The few directions of a light that moves are drawn alone.
-        state.has_around |= main.maps == EXACT;
         state.is_old = false;
         state.shown = Some(main);
         step
@@ -460,11 +573,12 @@ impl Scene {
             if left == 0 || making.is_drawn() {
                 break;
             }
+            let map = making.maps[making.map];
             let is_new = (making.piece, making.triangle) == (0, 0);
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("depth map"),
                 depth_stencil_attachment: Some(depth(
-                    &lighting.maps[making.map],
+                    &lighting.maps[map],
                     if is_new {
                         wgpu::LoadOp::Clear(1.0)
                     } else {
@@ -474,7 +588,7 @@ impl Scene {
                 )),
                 ..Default::default()
             });
-            let place = (making.map * RAY_STRIDE) as u32;
+            let place = (map * RAY_STRIDE) as u32;
             pass.set_bind_group(0, &lighting.rays_group, &[place]);
             while let Some(piece) = self.pieces.get(making.piece).filter(|_| left > 0) {
                 let solid = self.materials[piece.material].kind == LookKind::Opaque;

@@ -4,9 +4,11 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
+use std::time::SystemTime;
 
 use kassets_core::coordinates::Coordinates;
+use kassets_core::folder::FolderError;
 use kassets_core::glam::{Mat2, Mat3, Mat4, Vec2, Vec3};
 use kassets_core::model::{
     Bounds, Channel, Map, Material, Part, Surface, Texture, TextureSource, Transparency, Wrap,
@@ -14,7 +16,9 @@ use kassets_core::model::{
 use kassets_core::{Finding, FindingKind, Folder, Limits, Model, tangents};
 
 use crate::PieceKey;
+use crate::decoded::{Decoded, Source};
 use crate::pixels::{self, Header, Kind, Pixels};
+use crate::thumbnails::Stamp;
 
 /// Position, normal, tangent and its side, two sets of texture coordinates.
 pub(crate) const VERTEX_FLOATS: usize = 14;
@@ -47,7 +51,8 @@ pub struct Prepared {
     pub(crate) places: Arc<Vec<[f32; PLACE_FLOATS]>>,
     pub(crate) pieces: Vec<Piece>,
     pub(crate) materials: Vec<Look>,
-    pub(crate) pictures: Vec<Pixels>,
+    /// Shared with the models made from the same files, and on the card too.
+    pub(crate) pictures: Vec<Arc<Pixels>>,
     /// The box around the model. None when it shows nothing.
     pub bounds: Option<Bounds>,
     /// What could not be shown as the model says.
@@ -286,11 +291,21 @@ impl Prepared {
     /// `limits` holds for the files of the pictures, one by one, and for the memory of all of them
     /// together once decoded.
     pub fn new(folder: &Folder, model: &Model, limits: &Limits) -> Self {
+        Self::after(folder, model, limits, &Decoded::default())
+    }
+
+    /// The same after other models, whose pictures it takes when they come from the same files.
+    pub(crate) fn after(
+        folder: &Folder,
+        model: &Model,
+        limits: &Limits,
+        decoded: &Decoded,
+    ) -> Self {
         let whole = Detail {
             longest: u32::MAX,
             at_once: 8,
         };
-        Self::with(folder, model, limits, whole)
+        Self::with(folder, model, limits, whole, decoded)
     }
 
     /// The same for a small picture, away from the eyes: textures are kept no longer than this on
@@ -300,16 +315,23 @@ impl Prepared {
             longest,
             at_once: 2,
         };
-        Self::with(folder, model, limits, small)
+        Self::with(folder, model, limits, small, &Decoded::default())
     }
 
-    fn with(folder: &Folder, model: &Model, limits: &Limits, detail: Detail) -> Self {
+    fn with(
+        folder: &Folder,
+        model: &Model,
+        limits: &Limits,
+        detail: Detail,
+        decoded: &Decoded,
+    ) -> Self {
         let mut findings = Vec::new();
         let mut materials = model.materials.clone();
         // The one of the surfaces that have none.
         materials.push(Material::default());
 
-        let (pictures, known) = pictures(folder, model, &materials, limits, detail, &mut findings);
+        let from = (folder, decoded);
+        let (pictures, known) = pictures(from, model, &materials, limits, detail, &mut findings);
         let looks: Vec<Look> = materials
             .iter()
             .map(|material| look(material, &known, &mut findings))
@@ -404,12 +426,16 @@ fn next() -> u64 {
 }
 
 /// What a material has in place of the pictures it does not name.
-fn usual_pictures() -> Vec<Pixels> {
-    vec![
-        Pixels::flat([255; 4]),
-        Pixels::flat([128, 128, 255, 255]),
-        Pixels::checker(),
-    ]
+fn usual_pictures() -> Vec<Arc<Pixels>> {
+    static USUAL: LazyLock<[Arc<Pixels>; 3]> = LazyLock::new(|| {
+        let usual = [
+            Pixels::flat([255; 4]),
+            Pixels::flat([128, 128, 255, 255]),
+            Pixels::checker(),
+        ];
+        usual.map(Arc::new)
+    });
+    USUAL.to_vec()
 }
 
 fn place(part: &Part) -> [f32; PLACE_FLOATS] {
@@ -628,15 +654,15 @@ fn add(findings: &mut Vec<Finding>, kind: FindingKind, place: &str, what: &str) 
     }
 }
 
-/// Decodes what the materials use.
+/// Decodes what the materials use, unless it was already for a model that is still there.
 fn pictures(
-    folder: &Folder,
+    (folder, decoded): (&Folder, &Decoded),
     model: &Model,
     materials: &[Material],
     limits: &Limits,
     detail: Detail,
     findings: &mut Vec<Finding>,
-) -> (Vec<Pixels>, Known) {
+) -> (Vec<Arc<Pixels>>, Known) {
     let with_opacity: HashSet<usize> = materials
         .iter()
         .filter(|material| material.transparency != Transparency::Opaque)
@@ -667,12 +693,12 @@ fn pictures(
         .iter()
         .map(|(texture, kinds)| {
             let texture = &model.textures[*texture];
-            File::open(folder, texture, kinds.len(), limits.file, &mut left)
+            File::open((folder, decoded), texture, kinds, limits.file, &mut left)
         })
         .collect();
 
     let next = AtomicUsize::new(0);
-    let done: Vec<OnceLock<Result<Vec<Pixels>, String>>> =
+    let done: Vec<OnceLock<Result<Vec<Arc<Pixels>>, String>>> =
         files.iter().map(|_| OnceLock::new()).collect();
     let work = || {
         loop {
@@ -680,7 +706,7 @@ fn pictures(
             let Some(file) = files.get(index) else { break };
             if let Ok(file) = file {
                 // Each index is taken once.
-                let _ = done[index].set(file.decode(&wanted[index].1, detail.longest));
+                let _ = done[index].set(file.decode(&wanted[index].1, detail.longest, decoded));
             }
         }
     };
@@ -716,7 +742,7 @@ fn pictures(
     let known = Known {
         pictures: known,
         with_opacity,
-        lightness: pictures.iter().map(Pixels::lightness).collect(),
+        lightness: pictures.iter().map(|it| it.lightness()).collect(),
     };
     (pictures, known)
 }
@@ -730,43 +756,86 @@ enum Refused {
 struct File<'a> {
     bytes: Cow<'a, [u8]>,
     header: Header,
+    /// None when it is in the model.
+    source: Option<Source>,
+    /// What was made from it for another model. Its bytes are not read then.
+    made: Option<Vec<Arc<Pixels>>>,
 }
 
 impl<'a> File<'a> {
     fn open(
-        folder: &Folder,
+        (folder, decoded): (&Folder, &Decoded),
         texture: &'a Texture,
-        kinds: usize,
+        kinds: &[Kind],
         largest: u64,
         left: &mut u64,
     ) -> Result<Self, Refused> {
         let is_tga = |name: &str| name.to_ascii_lowercase().ends_with(".tga");
-        let (bytes, tga) = match &texture.source {
+        // The same ones are refused whether they were decoded before or not.
+        let mut takes = |header: &Header, size: u64| -> Result<(), Refused> {
+            let memory = header.memory().saturating_mul(kinds.len() as u64) + size;
+            *left = left.checked_sub(memory).ok_or_else(|| {
+                let (width, height) = (header.width, header.height);
+                Refused::Because(format!(
+                    "its {width} x {height} pixels are more than the memory allowed"
+                ))
+            })?;
+            Ok(())
+        };
+        let (bytes, tga, source) = match &texture.source {
             TextureSource::Missing(_) => return Err(Refused::Missing),
-            TextureSource::Embedded(bytes) => (Cow::from(bytes), is_tga(&texture.name)),
+            TextureSource::Embedded(bytes) => (Cow::from(bytes), is_tga(&texture.name), None),
             TextureSource::File(path) => {
-                let bytes = folder
-                    .read(path, largest)
-                    .map_err(|error| Refused::Because(error.to_string()))?;
-                (Cow::from(bytes), is_tga(&path.to_string_lossy()))
+                if let Some(again) = decoded.find(folder, path, kinds, largest) {
+                    takes(&again.header, again.size)?;
+                    return Ok(Self {
+                        bytes: Cow::default(),
+                        header: again.header,
+                        source: None,
+                        made: Some(again.made),
+                    });
+                }
+                let refused = |error: FolderError| Refused::Because(error.to_string());
+                let file = folder.locate(path).map_err(refused)?;
+                let began = SystemTime::now();
+                let bytes = folder.read(&file, largest).map_err(refused)?;
+                let source = Source {
+                    stamp: Stamp::of_read(&file, began),
+                    size: bytes.len() as u64,
+                    file,
+                };
+                let tga = is_tga(&path.to_string_lossy());
+                (Cow::from(bytes), tga, Some(source))
             }
         };
         let header = pixels::header(&bytes, tga).map_err(Refused::Because)?;
-        let memory = header.memory().saturating_mul(kinds as u64) + bytes.len() as u64;
-        *left = left.checked_sub(memory).ok_or_else(|| {
-            let (width, height) = (header.width, header.height);
-            let what = format!("its {width} x {height} pixels are more than the memory allowed");
-            Refused::Because(what)
-        })?;
-        Ok(Self { bytes, header })
+        takes(&header, bytes.len() as u64)?;
+        Ok(Self {
+            bytes,
+            header,
+            source,
+            made: None,
+        })
     }
 
-    fn decode(&self, kinds: &[Kind], longest: u32) -> Result<Vec<Pixels>, String> {
+    fn decode(
+        &self,
+        kinds: &[Kind],
+        longest: u32,
+        decoded: &Decoded,
+    ) -> Result<Vec<Arc<Pixels>>, String> {
+        if let Some(made) = &self.made {
+            return Ok(made.clone());
+        }
         let rgba = pixels::decode(&self.bytes, &self.header)?;
         let (width, height) = (self.header.width, self.header.height);
         let make =
             |&kind: &Kind| Pixels::new(width, height, rgba.clone(), kind).no_longer_than(longest);
-        Ok(kinds.iter().map(make).collect())
+        let made: Vec<_> = kinds.iter().map(make).map(Arc::new).collect();
+        if let Some(source) = &self.source {
+            decoded.keep(source.clone(), self.header, &made);
+        }
+        Ok(made)
     }
 }
 

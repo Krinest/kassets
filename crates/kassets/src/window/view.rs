@@ -468,6 +468,7 @@ impl ModelView {
         };
         let light = pose.light(moment(cx).now);
         let has_sizes = pose.has_sizes();
+        let is_held = self.trials.is_choosing();
         let card = self
             .card
             .get_or_insert_with(|| Card::new(shared, self.wake.clone()));
@@ -481,7 +482,8 @@ impl ModelView {
         // What is beside it comes with it: it does not leave, then come back.
         let is_beside = beside.is_none_or(|beside| card.is_beside_known(&beside));
         if !card.has(model.id()) || !is_beside {
-            card.send(model.ready.clone(), light, beside, Vec::new(), cx);
+            let ready = (model.ready.clone(), is_held);
+            card.send(ready, light, beside, Vec::new(), cx);
         } else if let Some(Coming { model, is_last }) = self.coming.take() {
             card.show(model.id(), cx);
             let before = self.shown.take().filter(|shown| shown.file == model.file);
@@ -573,7 +575,8 @@ impl ModelView {
                 }
                 let pose = self.next.as_ref().map_or(&self.pose, |(_, pose)| pose);
                 let light = pose.light(moment(cx).now);
-                return card.send(model.ready, light, None, before, cx);
+                let ready = (model.ready, self.trials.is_choosing());
+                return card.send(ready, light, None, before, cx);
             }
         }
         self.tell(Page::of_device(&model, error), cx);
@@ -823,6 +826,7 @@ impl ModelView {
         if !card.has(id) {
             return;
         }
+        card.hold(id, self.trials.is_choosing());
         let looks = match self.comparing.is_on() {
             true => self.trials.as_opened(),
             false => self.trials.looks(),
