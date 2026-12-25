@@ -2,6 +2,7 @@
 //! Its shape is written in `docs/kassets-toml.md`. It belongs to the user, who may version it and
 //! write in it: a change touches the lines of its own rules, and no other byte.
 
+mod checks;
 mod limits;
 
 use std::collections::{BTreeMap, HashSet};
@@ -28,6 +29,8 @@ use crate::toml_text::{self, Refused};
 use crate::trust;
 use crate::variants::VARIANTS;
 use crate::views::VIEWS;
+
+pub use checks::LeftOut;
 
 pub const FILE: &str = "kassets.toml";
 
@@ -203,6 +206,14 @@ pub fn limits(folder: &Folder) -> Result<ProjectLimits, ProjectError> {
     let project = Project::of(folder)?;
     let text = Found::read(&project.folder)?.map(|found| found.text);
     limits::read(text.as_deref().unwrap_or_default())
+}
+
+/// The materials that the project the opened folder is in leaves out of what is said of the surface of
+/// its models. Every check that they are left out of asks it here.
+pub fn left_out(folder: &Folder) -> Result<LeftOut, ProjectError> {
+    let project = Project::of(folder)?;
+    let text = Found::read(&project.folder)?.map(|found| found.text);
+    checks::left_out(text.as_deref().unwrap_or_default())
 }
 
 /// Sets limits of the project, or of one of its categories, or takes them back. The values are those

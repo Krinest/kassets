@@ -79,6 +79,10 @@ pub enum FindingKind {
     SearchStopped,
     /// A material has a picture, and a surface has no texture coordinates to put it with.
     NoUvs,
+    /// The picture of a material is far longer one way than the other on a part.
+    Stretched,
+    /// The texture coordinates of a part are on lines of its picture.
+    FlatUvs,
     /// Triangles of a part show their back where their front should be.
     InsideOut,
     /// The model is under a centimetre.
@@ -87,6 +91,8 @@ pub enum FindingKind {
     TooBig,
     /// The project corrects the size of the model, or may, and it could not be done.
     NotCorrected,
+    /// The project leaves materials out of the checks, or may, and which ones is not known.
+    NotLeftOut,
     /// The file holds an animation and no mesh: nothing to show, and nothing wrong with it.
     AnimationOnly,
     /// No triangle is shown.
@@ -117,10 +123,13 @@ impl FindingKind {
             | Self::Ambiguous
             | Self::SearchStopped
             | Self::NoUvs
+            | Self::Stretched
+            | Self::FlatUvs
             | Self::InsideOut
             | Self::TooSmall
             | Self::TooBig
             | Self::NotCorrected
+            | Self::NotLeftOut
             | Self::AnimationOnly
             | Self::NothingShown
             | Self::PartGone

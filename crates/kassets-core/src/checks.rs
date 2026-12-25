@@ -1,10 +1,14 @@
 //! What is worth knowing about a model that was read, whatever file it comes from. Each check is a
 //! warning: the model is shown all the same.
 
+use crate::Folder;
 use crate::faces::{self, Turned};
 use crate::facts::{PartFacts, Size};
 use crate::model::{Map, Material, Model};
+use crate::project::FILE;
 use crate::report::{Finding, FindingKind, Findings, quoted};
+use crate::solids::grouped;
+use crate::stretch::{self, ANY_DENSITY, Worn};
 
 /// A model whose longest side is under this, in metres, was most likely exported in a wrong unit.
 const SMALLEST: f64 = 0.01;
@@ -13,7 +17,12 @@ const BIGGEST: f64 = 1000.0;
 
 /// `size` and `parts` are those of the model as they are said, so that a finding never contradicts
 /// them.
-pub(crate) fn of(model: &Model, size: Option<Size>, parts: &[PartFacts]) -> Vec<Finding> {
+pub(crate) fn of(
+    model: &Model,
+    size: Option<Size>,
+    parts: &[PartFacts],
+    folder: &Folder,
+) -> Vec<Finding> {
     let mut findings = Findings::default();
     match size {
         None if model.animated && model.meshes.is_empty() => {
@@ -34,6 +43,7 @@ pub(crate) fn of(model: &Model, size: Option<Size>, parts: &[PartFacts]) -> Vec<
     }
     without_uvs(model, &mut findings);
     inside_out(model, parts, &mut findings);
+    pictures(model, parts, folder, &mut findings);
     findings.into_vec()
 }
 
@@ -64,6 +74,53 @@ fn inside_out(model: &Model, parts: &[PartFacts], findings: &mut Findings) {
     }
 }
 
+/// The parts whose picture is stretched, or is laid on coordinates that hold no surface.
+fn pictures(model: &Model, parts: &[PartFacts], folder: &Folder, findings: &mut Findings) {
+    let say = |worn: &Worn, part: &str, material: &Material| -> Vec<Finding> {
+        let names = || (quoted(part), quoted(&material.key()));
+        let stretched = worn.stretched().map(|(times, share)| {
+            let ((part, wood), times, share) = (names(), times_said(times), percent(share));
+            let what = format!(
+                "the part {part} has the picture of {wood} stretched {times} times on {share}% of its \
+                 surface: its texture coordinates do not follow its shape"
+            );
+            Finding::new(FindingKind::Stretched, "", what)
+        });
+        let flat = worn.flat().map(|share| {
+            let ((part, wood), share) = (names(), percent(share));
+            let what = format!(
+                "the part {part} has texture coordinates without a surface on {share}% of its surface, \
+                 under the picture of {wood}: the picture is drawn there as lines"
+            );
+            Finding::new(FindingKind::FlatUvs, "", what)
+        });
+        stretched.into_iter().chain(flat).collect()
+    };
+    let found = stretch::find(model, folder, parts, ANY_DENSITY, say);
+    for finding in found.findings {
+        findings.push(finding);
+    }
+    if let Some(why) = found.not_left_out {
+        let what = format!("no material is left out of the checks: {FILE}: {why}");
+        findings.add(FindingKind::NotLeftOut, "", what);
+    }
+}
+
+/// `5`, `5.2`, and no digit after the point from 10 up.
+fn times_said(times: f64) -> String {
+    if times < 9.95 {
+        let said = format!("{times:.1}");
+        said.trim_end_matches(".0").to_owned()
+    } else {
+        grouped(times.round() as u64)
+    }
+}
+
+/// A share, as a whole number of hundredths.
+pub(crate) fn percent(share: f64) -> f64 {
+    (share * 100.0).round().min(100.0)
+}
+
 /// The surfaces that are shown and lack the coordinates a picture of their material is put with.
 fn without_uvs(model: &Model, findings: &mut Findings) {
     let mut shown = vec![false; model.meshes.len()];
@@ -87,7 +144,8 @@ fn without_uvs(model: &Model, findings: &mut Findings) {
     }
 }
 
-fn maps(material: &Material) -> impl Iterator<Item = &Map> {
+/// The pictures of a material, that of its colour first.
+pub(crate) fn maps(material: &Material) -> impl Iterator<Item = &Map> {
     [
         &material.base_color_map,
         &material.opacity_map,

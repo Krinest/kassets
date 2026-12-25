@@ -38,6 +38,7 @@ pub mod sizes;
 pub mod solids;
 mod sources;
 pub mod state;
+mod stretch;
 pub mod tangents;
 mod textures;
 mod toml_text;

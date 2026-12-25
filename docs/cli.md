@@ -193,6 +193,44 @@ A false alarm is worse than nothing said. So this is not judged:
 
 A shell that is made to be seen from the inside, such as a room or a sky, is said: it does look inward.
 
+### How a picture lies on a surface
+
+`inspect` and `validate` measure, for each triangle, the way from the surface to the pixels of its picture: the
+coordinates, the repeat of the material and the size of the picture, on the part as it stands in the model. So a
+picture that is not square is judged right, and a part that is made longer stretches its picture. What is said is
+by part and material, by the share of that surface, in square metres: tiny faces do not count.
+
+- **`stretched`**: the picture is at least 4 times longer one way than the other, on more than a quarter of the
+  surface. The sentence says how many times, the mean there, and the share.
+- **`flat_uvs`**: the coordinates hold no surface on more than a quarter of it. Each triangle there is a line of
+  the picture, drawn as stripes: the sides of a box whose picture is laid from its top.
+- **`over_limit`**: the pixels by metre are not those of the limit [`density`](kassets-toml.md#limits), on more than
+  a quarter of the surface. Without that line, no density is judged.
+
+The two first are warnings. Common shapes are under the four times: the sphere of most tools stretches its
+picture twice around its middle, and a thin bar of the demo chair 3.2 times. The poles of a sphere, the bevels and
+the rims are under the quarter.
+
+The picture is the one of the colour, or else the first of opacity, metallic, roughness, normal, occlusion and
+emissive. The others may be laid otherwise: they are not measured.
+
+A false alarm is worse than nothing said, and small models are often painted with a palette. So this is not
+judged:
+
+- a triangle whose corners are all at one point of the picture: one colour was wanted. It is neither stretched, nor
+  without a surface, nor of any density;
+- triangles on lines of the picture, when the same picture is not seen as densely on a tenth of the surface of the
+  part: they are a gradient. A part laid wholly from its side looks the same, and is not said;
+- a picture of 8 pixels or less on a side: it holds colours or a gradient;
+- for the stretch, a part from side to side of which there are fewer than 16 pixels: its faces were made small on
+  a palette;
+- a picture that is missing or cannot be read, which has a warning of its own: without its size, nothing tells
+  whether the coordinates are right for it, and in units of the coordinates a right picture twice as wide as
+  high would look stretched;
+- coordinates that are not numbers, or farther than 10,000 repeats: a file does not tell their pixels apart;
+- the materials that the project [leaves out](kassets-toml.md#checks): decals, labels, or a gradient whose
+  strips have a width.
+
 ## `validate`
 
 Says whether a model, or every model of a folder, can be used: the errors (it cannot be shown, or it goes over
@@ -216,7 +254,7 @@ folder. A part that a variant says and that the model does not have any more is 
 run after a model was exported again. A variant whose model should be among those checked and is not
 there is said, and so is a file of variant that is not understood, whatever model it may be for: once
 each, and neither changes the code nor counts as a model. A model checked alone has its variants only.
-Trials are not looked at. In text, and on the error output, the warnings about the parts of a model and the
+Trials are not looked at. In text, and on the error output, what is said of the parts of a model and the
 files of variants stop after 40, with how many more there are.
 
 **A script** is run as it is written, then with the settings of each of its variants, then with each setting
@@ -248,6 +286,7 @@ error: stool.luau
 - For a script, each run above is judged too: a limit is said once, with the first setting that goes over it.
 - One line says a limit that several pictures, or the names of several parts, go over: it names the largest
   picture, or the first part, and says how many they are.
+- The density has a line for each part and material.
 - An export is a file like another: it is judged as well as its script.
 - When the limits are not understood, it is said once on the error output and in `not_judged`, and no limit is
   judged. The code is then 3, unless a model has errors.
@@ -345,7 +384,7 @@ Lists what the models of the project [may be](kassets-toml.md#limits), or change
 
 | Command | |
 |---|---|
-| `set <limit> <value>` | `triangles 20000`, `parts`, `materials`, `textures`, `texture_size 2048`, `memory_mb 64`: at most. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
+| `set <limit> <value>` | `triangles 20000`, `parts`, `materials`, `textures`, `texture_size 2048`, `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
 | `unset <limit>...` | Takes them back. For a category, the limit of the project then counts, and is said |
 
 With `--category <category>`, it is for the models of that category only. No model has to be in it, and none is
@@ -768,10 +807,12 @@ A finding in several places names the first. `object` and `material` are both `n
 else, such as a picture, or when two things of the file have the name that is in `place`.
 
 `inspect` and `validate` also say, as findings: `inside_out` (triangles of a part show their back:
-[see above](#what-is-inside-out)), `no_uvs` (a material has a picture, and a surface no
+[see above](#what-is-inside-out)), `stretched` and `flat_uvs` (the picture of a material is stretched
+on a part, or its coordinates hold no surface: [see above](#how-a-picture-lies-on-a-surface)), `no_uvs` (a material has a picture, and a surface no
 texture coordinates to put it with), `too_small` (the longest side is under 1 cm), `too_big` (over
 1 km), `not_corrected` (the size is the one the file says: `kassets.toml` is not understood, or its factor
-is too large for the model), `animation_only` (the file holds an animation and no mesh) and
+is too large for the model), `not_left_out` (the table `[checks]` of `kassets.toml` is not understood, and
+something is said of the pictures of the model), `animation_only` (the file holds an animation and no mesh) and
 `nothing_shown` (no triangle, for another reason).
 
 `inspect` also has:
@@ -801,6 +842,7 @@ is too large for the model), `animation_only` (the file holds an animation and n
 | `complete` | `false` when a folder could not be looked into: the error output says which |
 | `not_corrected` | Why the sizes corrected by the project are not known, or `null`: every model is then judged as its file says. No model has a finding for it |
 | `not_judged` | Why the limits of the project are not known, or `null`: no model is then judged by them |
+| `not_left_out` | Why the materials that the project leaves out are not known, or `null`: none is then left out. No model has a finding for it |
 | `unread_variants` | As for `inspect`: `file` (from the root of the project) and `message` |
 | `variants_without_model` | The variants whose model is missing from what was checked: `name`, `file` (from the root of the project) and `model` (from the opened folder) |
 | `scripts_not_run` | `null`, or the scripts of a project that is not trusted: `scripts` (from the opened folder), `project` (its root, a whole path) and `why` (it cannot be, or `null` when nobody said that it is) |
@@ -810,14 +852,14 @@ message names the variant, and `place` is the part, also in `object` and `materi
 and `not_tried`: [see above](#validate).
 
 `over_limit` is the only finding that is an error. Its `place` is the line of the limit, `kassets.toml:9`, its
-`object` the first part whose name is wrong, and its `limit` holds:
+`object` the first part whose name is wrong, or the part whose density is, with its `material`, and its `limit` holds:
 
 | Field | |
 |---|---|
 | `name` | The name of the line, such as `triangles`. Others may come |
 | `category` | The category that the line is for, as it is written, or `null` for the whole project |
 | `line` | Its number in `kassets.toml`, from 1 |
-| `value` | What it says: a number, two for a side, or a word |
+| `value` | What it says: a number, two for a side or for the density, or a word |
 | `has` | What the model has, in the same unit: a number, or the name that is wrong |
 
 With a model that has errors, the `error` of the document is still `null`: the command did what was

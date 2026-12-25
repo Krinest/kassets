@@ -1,0 +1,300 @@
+//! How the pictures of a model lie on its surface: how far each is stretched, where it is laid on
+//! coordinates that hold no surface, and how many of its pixels a metre has.
+//!
+//! A false alarm is worse than nothing said, and small models are often painted with a palette: each
+//! face is put on one colour, or along one gradient. What tells them from a mistake is written over
+//! each constant, and in `docs/cli.md`.
+
+use std::mem;
+
+use glam::{DMat3, DVec2, DVec3, Vec2};
+
+use crate::checks::maps;
+use crate::facts::PartFacts;
+use crate::limits::size_in_pixels;
+use crate::model::{Material, Model, Texture};
+use crate::project::{self, LeftOut};
+use crate::{Finding, FindingKind, Folder};
+
+/// From how many times longer one way than the other a picture is stretched. Common shapes do less:
+/// the sphere of most tools does it twice around its middle, and a thin bar whose picture has to go
+/// round it a whole number of times, up to 3.2 times in the demo chair.
+const STRETCHED: f64 = 4.0;
+
+/// The share of the surface over which something is said. The poles of a sphere, and the bevels and the
+/// rims that nobody lays with care, are less.
+const SHARE: f64 = 0.25;
+
+/// A picture with no more pixels on one side holds colours or a gradient, and no drawing.
+const FEW: u32 = 8;
+
+/// The corners of a triangle nearer to each other than this, in pixels, are at one point: only the
+/// rounding of the numbers keeps them apart. One colour was wanted there.
+const POINT: f64 = 1.0 / 32.0;
+
+/// From how many times longer than wide, and under how many pixels across, a triangle of the picture
+/// is a line. Both: a long plank under a whole picture is stretched, and a small face has few pixels.
+const LINE: f64 = 20.0;
+const ACROSS: f64 = 4.0;
+
+/// Lines are a gradient, unless the same picture is seen on this share of the surface at least, with
+/// this share at least of the pixels by metre that they have. A box laid from its top has as many on it
+/// as along its sides; a face left on a colour of a palette has far fewer than a gradient.
+const SEEN: f64 = 0.1;
+const AS_DENSE: f64 = 0.25;
+
+/// A part whose surface has fewer pixels than this from side to side shows colours of a palette, on
+/// which its faces were made small.
+const DRAWING: f64 = 16.0;
+
+/// In repeats of the picture. Farther, the numbers of a file do not tell one pixel from the next.
+const FARTHEST: f32 = 1e4;
+
+/// Beyond, how many times says nothing more.
+const MOST_TIMES: f64 = 1e6;
+
+/// What the rounding of a file may change of a density that is just what is asked.
+const ROUNDING: f64 = 1e-4;
+
+/// The bytes that the sentences and the names of the findings may take: many parts may show one mesh
+/// of many materials, and a name may be as long as the file.
+const MOST_TEXT: usize = 16 << 20;
+
+/// For who does not judge the density.
+pub(crate) const ANY_DENSITY: [f64; 2] = [0.0, f64::INFINITY];
+
+/// A share of a surface, and the mean of something there. The mean is that of the logarithms: twice as
+/// much and half as much make one.
+#[derive(Clone, Copy, Debug, Default)]
+struct Spread {
+    area: f64,
+    logs: f64,
+}
+
+impl Spread {
+    fn add(&mut self, area: f64, value: f64) {
+        self.area += area;
+        self.logs += area * value.ln();
+    }
+
+    fn mean(&self) -> f64 {
+        (self.logs / self.area).exp()
+    }
+}
+
+/// How the picture of a material lies on a part.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Worn {
+    /// Of the material on the part, in square metres, as the others are.
+    area: f64,
+    /// Where the picture is seen, and its pixels by metre.
+    seen: Spread,
+    /// Where it is stretched, and how many times.
+    stretched: Spread,
+    /// Where only a line of it is, and the pixels by metre along it.
+    lines: Spread,
+    /// Where it has fewer pixels by metre than asked, or more, and how many.
+    sparse: Spread,
+    dense: Spread,
+}
+
+/// How the picture lies on a triangle.
+enum Lies {
+    AtOnePoint,
+    /// With its pixels by metre along the line.
+    OnALine(f64),
+    Seen {
+        times: f64,
+        /// Pixels by metre, the mean of all ways.
+        density: f64,
+    },
+}
+
+impl Worn {
+    /// How many times the picture is stretched, and on which share of the surface.
+    pub fn stretched(&self) -> Option<(f64, f64)> {
+        let is_drawing = || self.seen.mean() * self.area.sqrt() >= DRAWING;
+        let is_said = self.stretched.area > SHARE * self.area && is_drawing();
+        is_said.then(|| (self.stretched.mean(), self.stretched.area / self.area))
+    }
+
+    /// The share of the surface whose coordinates hold none.
+    pub fn flat(&self) -> Option<f64> {
+        let is_seen = || {
+            self.seen.area > SEEN * self.area && self.seen.mean() >= AS_DENSE * self.lines.mean()
+        };
+        let is_said = self.lines.area > SHARE * self.area && is_seen();
+        is_said.then(|| self.lines.area / self.area)
+    }
+
+    /// The pixels by metre where they are not those that are asked, and the share of the surface. When
+    /// there are too few in one place and too many in another, those of the larger one.
+    pub fn out_of_density(&self) -> Option<(f64, f64)> {
+        if self.sparse.area + self.dense.area <= SHARE * self.area {
+            return None;
+        }
+        let larger = if self.sparse.area >= self.dense.area {
+            self.sparse
+        } else {
+            self.dense
+        };
+        Some((larger.mean(), larger.area / self.area))
+    }
+
+    fn add(&mut self, area: f64, lies: Lies, [from, to]: [f64; 2]) {
+        match lies {
+            Lies::AtOnePoint => {}
+            Lies::OnALine(density) => self.lines.add(area, density),
+            Lies::Seen { times, density } => {
+                self.seen.add(area, density);
+                if times >= STRETCHED {
+                    self.stretched.add(area, times);
+                }
+                if density < from * (1.0 - ROUNDING) {
+                    self.sparse.add(area, density);
+                } else if density > to * (1.0 + ROUNDING) {
+                    self.dense.add(area, density);
+                }
+            }
+        }
+    }
+}
+
+/// Two sides of a triangle in metres and the same two in pixels. `twice` is twice its area, over 0.
+fn lies([e, f]: [DVec3; 2], twice: f64, [p, q]: [DVec2; 2]) -> Lies {
+    let longest = p.length().max(q.length()).max((q - p).length());
+    if longest < POINT {
+        return Lies::AtOnePoint;
+    }
+    // The pixels of a metre along the first side, then across it.
+    let side = e.length();
+    let along = p / side;
+    let across = (q - along * (e.dot(f) / side)) * (side / twice);
+    // The largest and the smallest number of pixels that a metre has, whatever its way: the sum of
+    // their squares, and their product.
+    let squares = along.length_squared() + across.length_squared();
+    let covered = p.perp_dot(q).abs();
+    let product = covered / twice;
+    let half = (squares / (2.0 * product)).max(1.0);
+    let times = (half + (half * half - 1.0).sqrt()).min(MOST_TIMES);
+    if times >= LINE && covered / longest < ACROSS {
+        Lies::OnALine(squares.sqrt())
+    } else {
+        Lies::Seen {
+            times,
+            density: product.sqrt(),
+        }
+    }
+}
+
+/// None for a picture that holds no drawing, or that is not read: it has a warning of its own. Without
+/// its size, nothing tells whether the coordinates are right for it.
+fn size(folder: &Folder, texture: &Texture) -> Option<DVec2> {
+    let (width, height) = size_in_pixels(folder, texture)?;
+    (width.min(height) > FEW).then(|| DVec2::new(width.into(), height.into()))
+}
+
+#[derive(Default)]
+pub(crate) struct Found {
+    /// Each is about its part and its material.
+    pub findings: Vec<Finding>,
+    /// Why the materials that the project leaves out are not known, when something is said of one that
+    /// it may leave out. None of them is then.
+    pub not_left_out: Option<String>,
+}
+
+/// What `say` finds in the way the picture of each material lies on each part, given with the path of
+/// that part. The picture is that of the colour, or else the first of the others. A part is measured as
+/// it stands in the model.
+pub(crate) fn find(
+    model: &Model,
+    folder: &Folder,
+    parts: &[PartFacts],
+    density: [f64; 2],
+    say: impl Fn(&Worn, &str, &Material) -> Vec<Finding>,
+) -> Found {
+    let mut found = Found::default();
+    let mut left_out: Option<LeftOut> = None;
+    let mut room = MOST_TEXT;
+    let mut sizes: Vec<Option<Option<DVec2>>> = vec![None; model.textures.len()];
+    // By material, for one part at a time.
+    let mut worn = vec![Worn::default(); model.materials.len()];
+    let mut used = Vec::new();
+    for (part, facts) in model.parts.iter().zip(parts) {
+        let Some(mesh) = part.mesh else { continue };
+        let world = DMat3::from_mat4(part.world.as_dmat4());
+        for surface in &model.meshes[mesh].surfaces {
+            let Some(material) = surface.material else {
+                continue;
+            };
+            let Some(map) = maps(&model.materials[material]).next() else {
+                continue;
+            };
+            let Some(spots) = surface.uv_sets.get(map.uv_set) else {
+                continue;
+            };
+            let Some(texture) = model.textures.get(map.texture) else {
+                continue;
+            };
+            let known = sizes[map.texture].get_or_insert_with(|| size(folder, texture));
+            let Some(pixels) = *known else { continue };
+            let turn = map.uv_transform.matrix2;
+            let [right, down] = [turn.x_axis, turn.y_axis].map(|axis| axis.as_dvec2() * pixels);
+            used.push(material);
+            let worn = &mut worn[material];
+            for triangle in &surface.triangles {
+                let [a, b, c] = triangle.map(|at| surface.positions[at as usize].as_dvec3());
+                let sides = [world * (b - a), world * (c - a)];
+                let twice = sides[0].cross(sides[1]).length();
+                if !(twice > 0.0 && twice.is_finite()) {
+                    continue;
+                }
+                let area = twice / 2.0;
+                worn.area += area;
+                let spots = triangle.map(|at| spots[at as usize]);
+                let is_near = |spot: &Vec2| spot.abs().cmple(Vec2::splat(FARTHEST)).all();
+                if !spots.iter().all(is_near) {
+                    continue;
+                }
+                let [a, b, c] = spots.map(|spot| spot.as_dvec2());
+                let on_picture = [b - a, c - a].map(|step| right * step.x + down * step.y);
+                if on_picture.iter().all(|side| side.is_finite()) {
+                    worn.add(area, lies(sides, twice, on_picture), density);
+                }
+            }
+        }
+        for material in used.drain(..) {
+            // A material that comes twice has nothing left the second time.
+            let worn = mem::take(&mut worn[material]);
+            let material = &model.materials[material];
+            let said = say(&worn, &facts.path, material);
+            if said.is_empty() {
+                continue;
+            }
+            // Read only when it matters: most models are right.
+            let left_out = left_out.get_or_insert_with(|| {
+                project::left_out(folder).unwrap_or_else(|error| {
+                    found.not_left_out = Some(error.to_string());
+                    LeftOut::default()
+                })
+            });
+            if left_out.has(material) {
+                continue;
+            }
+            for finding in said {
+                let key = material.key();
+                let length = finding.what.len() + facts.path.len() + key.len();
+                let Some(left) = room.checked_sub(length) else {
+                    let what = "what else there is to say of its pictures is not listed";
+                    let finding = Finding::new(FindingKind::NotRead, "", what);
+                    found.findings.push(finding);
+                    return found;
+                };
+                room = left;
+                let finding = finding.about(Some(facts.path.clone()), Some(key));
+                found.findings.push(finding);
+            }
+        }
+    }
+    found
+}

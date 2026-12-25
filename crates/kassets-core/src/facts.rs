@@ -141,7 +141,7 @@ impl Facts {
         });
         let size_m = model.bounds().map(|bounds| size(bounds.size()));
         let mut findings = reading.findings.clone();
-        findings.extend(checks::of(model, size_m, &parts));
+        findings.extend(checks::of(model, size_m, &parts, folder));
         Ok(Self {
             size_m,
             triangles: model.triangle_count(),

@@ -1,6 +1,7 @@
 # `kassets.toml`
 
-The categories of a project, the sizes it corrects and what its models may be are in one file at its root. It appears with the first change and
+The categories of a project, the sizes it corrects, what its models may be and what is left out of their checks are
+in one file at its root. It appears with the first change and
 goes away when the last one is taken back. It is yours: put it in Git with the models. Kassets
 writes it, but it can be read and corrected by hand.
 
@@ -21,6 +22,9 @@ triangles = 20000
 
 [limits.categories."Seats"]
 height = [0.4, 1.4]
+
+[checks]
+leave_out = ["Decals", "Labels"]
 ```
 
 ## From any folder of the project
@@ -28,7 +32,7 @@ height = [0.4, 1.4]
 The root is [the one of the variants](variants.md#the-root-of-the-project): the nearest folder, from
 the opened one up, that has something of Kassets, or else the root of the repository, or else the opened folder. The file is read and
 written there whatever folder is opened, and the category of a model is the same from all of them. So are
-its size and its limits.
+its size, its limits and the materials that are left out.
 
 - **What the opened folder does not hold** is not shown, and its lines keep their bytes. To take back
   every change takes back those of the opened folder only.
@@ -105,6 +109,7 @@ goes over a limit has an error. **Without a line, nothing is judged.**
 |---|---|
 | `triangles`, `parts`, `materials`, `textures` | A whole number: so many at most, counted as `ka inspect` does. A texture that is missing counts |
 | `texture_size` | A whole number: the longest side of each picture, in pixels, at most |
+| `density` | Two numbers, from and to, the two included: `[400, 1200]`. How many pixels of its picture a metre of the surface has, [measured](cli.md#how-a-picture-lies-on-a-surface) by part and material: it is out of the limit when more than a quarter of that surface is |
 | `memory_mb` | A number: what `ka inspect` says that the model takes on a graphics card, in millions of bytes, at most |
 | `width`, `depth`, `height` | Two lengths in metres, from and to, the two included: `[0.4, 1.4]`. It is the [corrected](#scale) size that is judged, to the micrometre |
 | `names` | How the file of the model, without its extension, and its parts are written: `snake_case`, `kebab-case`, `PascalCase` or `camelCase`. Not its materials |
@@ -116,11 +121,27 @@ goes over a limit has an error. **Without a line, nothing is judged.**
 - The pictures and the memory are those of the files as they are read. A picture that cannot be read, and a model
   that shows nothing, have their own warning.
 - **When a line is not understood, no limit is judged**, and it is said with its number: a name that is not one of
-  these, a number below 0, a length from above to, a style that does not exist, or two tables for the same
+  these, a number below 0, a length or a density from above to, a style that does not exist, or two tables for the same
   category. So it is when `[categories]` is not understood and a category has limits. The models are then neither
   right nor wrong for it.
 
 `ka limits` [writes it](cli.md#limits).
+
+## `[checks]`
+
+What is left out of the checks of the models. It is written by hand: no command writes it.
+
+| Line | |
+|---|---|
+| `leave_out` | A list of names of materials, `["Decals", "Labels"]`. Nothing is said of how their pictures lie on a surface: neither [stretched, nor without a surface](cli.md#how-a-picture-lies-on-a-surface), nor out of the limit `density` |
+
+- A name is compared exactly, to the letter and to the case, with the one that the model gives. All the
+  materials of that name are left out, in every model of the project. One that no model has says nothing.
+- The rest is still said of them: a texture that is missing, for one.
+- There is no exception for a part, nor for a triangle.
+- **When a line is not understood, no material is left out**, and it is said with its number: a line that is not
+  this one, or what is not a list of names. `ka validate` says it once, and the window and the other commands with
+  what they say of the pictures of a model.
 
 ## How it is written
 

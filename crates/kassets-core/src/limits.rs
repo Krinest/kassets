@@ -14,11 +14,13 @@ use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::categories;
+use crate::checks::percent;
 use crate::facts::{Facts, Memory};
-use crate::model::{Model, Texture, TextureSource};
+use crate::model::{Material, Model, Texture, TextureSource};
 use crate::project::FILE;
 use crate::report::quoted;
 use crate::solids::grouped;
+use crate::stretch::{self, Worn};
 use crate::{Finding, FindingKind, Folder, has_extension, pictures};
 
 /// Every whole number is exact up to there.
@@ -33,6 +35,8 @@ pub enum Kind {
     Textures,
     /// The longest side of a picture, in pixels.
     TextureSize,
+    /// The pixels by metre of the pictures on the surface.
+    Density,
     /// On a graphics card.
     MemoryMb,
     Width,
@@ -43,12 +47,13 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Triangles,
         Self::Parts,
         Self::Materials,
         Self::Textures,
         Self::TextureSize,
+        Self::Density,
         Self::MemoryMb,
         Self::Width,
         Self::Depth,
@@ -64,6 +69,7 @@ impl Kind {
             Self::Materials => "materials",
             Self::Textures => "textures",
             Self::TextureSize => "texture_size",
+            Self::Density => "density",
             Self::MemoryMb => "memory_mb",
             Self::Width => "width",
             Self::Depth => "depth",
@@ -79,6 +85,10 @@ impl Kind {
     /// What is said, when it makes sense for this limit. Else, what it is not.
     pub fn takes(self, said: Option<Allowed>) -> Result<Allowed, &'static str> {
         let is_number = |number: f64| (0.0..=LARGEST).contains(&number);
+        let is_between = matches!(
+            said,
+            Some(Allowed::Between(from, to)) if is_number(from) && is_number(to) && from <= to
+        );
         let (is_right, what) = match self {
             Self::Triangles
             | Self::Parts
@@ -92,13 +102,10 @@ impl Kind {
                 matches!(said, Some(Allowed::Most(most)) if is_number(most)),
                 "not a number from 0 up",
             ),
-            Self::Width | Self::Depth | Self::Height => (
-                matches!(
-                    said,
-                    Some(Allowed::Between(from, to)) if is_number(from) && is_number(to) && from <= to
-                ),
-                "not two lengths from 0 up, the smallest first",
-            ),
+            Self::Density => (is_between, "not two numbers from 0 up, the smallest first"),
+            Self::Width | Self::Depth | Self::Height => {
+                (is_between, "not two lengths from 0 up, the smallest first")
+            }
             Self::Names => (
                 matches!(said, Some(Allowed::Named(_))),
                 "not snake_case, kebab-case, PascalCase or camelCase",
@@ -112,7 +119,7 @@ impl Kind {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Allowed {
     Most(f64),
-    /// In metres, the two included.
+    /// In metres, or in pixels by metre for the density. The two are included.
     Between(f64, f64),
     Named(Style),
 }
@@ -245,9 +252,9 @@ pub struct Over {
 }
 
 impl ModelLimits {
-    /// What a model goes over: a finding for each limit, and two for the names, that of the file and
-    /// those of the parts. `file` gives its name, and `memory` what it takes on a card, which is asked
-    /// only when it is limited.
+    /// What a model goes over: a finding for each limit, two for the names, that of the file and those
+    /// of the parts, and one for each material of each part for the density. `file` gives its name, and
+    /// `memory` what it takes on a card, which is asked only when it is limited.
     pub fn judge(
         &self,
         file: &Path,
@@ -260,6 +267,9 @@ impl ModelLimits {
         for line in &self.0 {
             match line.allowed {
                 Allowed::Named(style) => findings.extend(line.names(style, file, facts)),
+                Allowed::Between(from, to) if line.kind == Kind::Density => {
+                    findings.extend(line.densities([from, to], facts, model, folder));
+                }
                 Allowed::Between(from, to) => findings.extend(line.side(from, to, facts)),
                 Allowed::Most(most) => findings.extend(match line.kind {
                     Kind::TextureSize => line.pictures(most, facts, model, folder),
@@ -291,7 +301,10 @@ impl Line {
                 Kind::TextureSize => format!("{} pixels at most", grouped(most as u64)),
                 _ => format!("{} at most", grouped(most as u64)),
             },
-            Allowed::Between(from, to) => format!("{from} to {to} m"),
+            Allowed::Between(from, to) => match self.kind {
+                Kind::Density => format!("{from} to {to} pixels by metre"),
+                _ => format!("{from} to {to} m"),
+            },
             Allowed::Named(style) => style.name().to_owned(),
         }
     }
@@ -333,6 +346,34 @@ impl Line {
         Some(self.finding(what, has.into()))
     }
 
+    /// The materials that the project leaves out are not judged. When they are not known, all are, and
+    /// it is said with the warnings.
+    fn densities(
+        &self,
+        [from, to]: [f64; 2],
+        facts: &Facts,
+        model: &Model,
+        folder: &Folder,
+    ) -> Vec<Finding> {
+        let say = |worn: &Worn, part: &str, material: &Material| -> Vec<Finding> {
+            let found = worn.out_of_density().map(|(has, share)| {
+                let what = format!(
+                    "the part {} has {} pixels by metre of the picture of {} on {}% of its \
+                     surface, {}{}",
+                    quoted(part),
+                    beside(has, if has < from { from } else { to }, 1),
+                    quoted(&material.key()),
+                    percent(share),
+                    self.words(),
+                    self.whose()
+                );
+                self.finding(what, has.into())
+            });
+            found.into_iter().collect()
+        };
+        stretch::find(model, folder, &facts.parts, [from, to], say).findings
+    }
+
     /// The largest picture is named, and the others are counted.
     fn pictures(
         &self,
@@ -342,7 +383,10 @@ impl Line {
         folder: &Folder,
     ) -> Option<Finding> {
         let textures = model.textures.iter().enumerate();
-        let sides = textures.filter_map(|(at, texture)| Some((longest_side(folder, texture)?, at)));
+        let sides = textures.filter_map(|(at, texture)| {
+            let (width, height) = size_in_pixels(folder, texture)?;
+            Some((width.max(height), at))
+        });
         let over: Vec<(u32, usize)> = sides.filter(|(side, _)| f64::from(*side) > most).collect();
         let largest = over.iter().max_by_key(|(side, at)| (*side, Reverse(*at)));
         let (side, at) = *largest?;
@@ -419,8 +463,8 @@ impl Line {
     }
 }
 
-/// In pixels. None for a picture that is not read, which has a finding of its own.
-fn longest_side(folder: &Folder, texture: &Texture) -> Option<u32> {
+/// The width and the height. None for a picture that is not read, which has a finding of its own.
+pub(crate) fn size_in_pixels(folder: &Folder, texture: &Texture) -> Option<(u32, u32)> {
     let is_tga = |name: &Path| has_extension(name, "tga");
     let header = match &texture.source {
         TextureSource::Missing(_) => return None,
@@ -431,7 +475,7 @@ fn longest_side(folder: &Folder, texture: &Texture) -> Option<u32> {
         }
     };
     let header = header.ok()?;
-    Some(header.width.max(header.height))
+    Some((header.width, header.height))
 }
 
 /// A number with so many digits after the point, or as many more as it takes to tell on which side of
@@ -522,6 +566,10 @@ mod tests {
         assert_eq!(
             line(Kind::Height, Allowed::Between(0.4, 1.4), None),
             "0.4 to 1.4 m"
+        );
+        assert_eq!(
+            line(Kind::Density, Allowed::Between(400.0, 1200.0), seats),
+            "400 to 1200 pixels by metre for Seats"
         );
     }
 }
