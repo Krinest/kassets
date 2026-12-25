@@ -149,9 +149,10 @@ fn the_look_of_a_part_is_put_on_another(cx: &mut TestAppContext) {
     assert!(bench.sees("part-look-copy"));
     bench.click("part-look-put");
     dressed(&mut bench);
-    let tried = bench.tried();
     assert_eq!(bench.seen_on(1), [seen[0].clone()]);
     bench.keeps("part-keep", "Dressed");
+    // Its pictures are now those of the project.
+    let tried = bench.tried();
     assert_eq!(the_only(&files[1]).changes, tried);
 
     // Anything else in the clipboard is not for this, and a field has these keys for itself.
@@ -308,14 +309,20 @@ fn the_texture_inside_a_model_goes_with_its_look(cx: &mut TestAppContext) {
     // So they are once the look is kept. Taken back, nothing is left of it in the project.
     let (mut bench, [file, other]) = two_chairs(cx);
     let folder = file.parent().unwrap().to_owned();
-    let project = content(&folder);
+    // Not when: a folder that had another one in it was written.
+    let held = || {
+        content(&folder)
+            .into_iter()
+            .map(|(path, (bytes, _))| (path, bytes))
+    };
+    let project: Vec<_> = held().collect();
     bench.press("p");
     bench.chooses(seat);
     bench.press("t");
     bench.keeps_the_look("Fabric");
-    assert_ne!(content(&folder), project);
+    assert!(held().ne(project.clone()));
     bench.undoes();
-    assert_eq!(content(&folder), project);
+    assert!(held().eq(project));
     bench.keeps_the_look("Fabric");
     let look = the_look(&file);
     let worn = look.look.settings().texture.clone().and_then(Said::value);
