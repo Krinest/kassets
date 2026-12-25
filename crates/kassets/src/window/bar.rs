@@ -48,7 +48,8 @@ gpui_kit::assets::icon_assets!(
         ChevronRight,
         Image,
         Upload,
-        RefreshCw
+        RefreshCw,
+        PanelRight
     ]
 );
 
