@@ -5,7 +5,7 @@ use std::fs;
 use gpui_kit::{KeyDownEvent, KeyUpEvent, Keystroke};
 
 use kassets_core::changes::{Changes, LayerChange, Said, Setting, Settings, Share, Target, Tint};
-use kassets_core::model::Material;
+use kassets_core::model::{Dressed, Material};
 use tempfile::TempDir;
 
 use super::super::parts::Tree;
@@ -438,10 +438,22 @@ fn the_outline_is_not_there_while_a_hand_is_on_a_control(cx: &mut TestAppContext
 /// The trials of the boxes, with no window. The textures of their first material are said to be
 /// there.
 fn tried(with_textures: bool) -> (Trials, Arc<Tree>) {
-    let reading = boxes_of(["Wood", "Metal"].map(|name| Material {
+    tried_under(None, with_textures)
+}
+
+/// The same when a script gave them under a variant that says this.
+fn tried_under(given: Option<Changes>, with_textures: bool) -> (Trials, Arc<Tree>) {
+    let mut reading = boxes_of(["Wood", "Metal"].map(|name| Material {
         name: name.into(),
         ..Material::default()
     }));
+    let part = reading.model.part_at("frame").unwrap();
+    let dressed = given.map(|changes| Dressed {
+        part,
+        name: "frame".into(),
+        changes: Arc::new(changes),
+    });
+    reading.model.dressed.extend(dressed);
     let folder = Folder::open(demo()).unwrap();
     let mut facts = Facts::of(Path::new("boxes.glb"), &reading, &folder).unwrap();
     if with_textures {
@@ -474,6 +486,38 @@ fn what_a_picture_gives_has_no_value() {
     trials.change(rough, None, || vec![Target::Material("Wood".into())]);
     let shown = trials.values(&wood, None).unwrap().roughness;
     assert_eq!((shown.word, shown.is_changed), (None, true));
+}
+
+#[test]
+fn what_a_placed_variant_says_is_as_opened() {
+    let [red, blue] = [[170, 0, 0], [0, 0, 170]].map(Tint);
+    let says = |tint, hidden| Settings {
+        tint: Some(Said::To(tint)),
+        hidden,
+        ..Settings::default()
+    };
+    let given = of([
+        (wood_of("frame/left"), says(red, false)),
+        (Target::Object("frame/right".into()), says(red, true)),
+    ]);
+    let (mut trials, tree) = tried_under(Some(given), false);
+    let wood: Vec<_> = tree.pieces(LEFT_WOOD).collect();
+    let shown = |trials: &Trials| trials.values(&wood, None).unwrap().tint;
+    let tint = shown(&trials);
+    assert_eq!((tint.value, tint.is_changed), (red, false));
+    assert_eq!(tint.opened, Some(red));
+    // What the script hid is not something that was hidden here.
+    assert!(!trials.hidden().is_empty());
+    assert_eq!(trials.hidden_count(), 0);
+
+    let done = |tint| Change::Done(LayerChange::Setting(Setting::Tint(tint)));
+    let targets = || vec![wood_of("frame/left")];
+    trials.change(done(Said::To(blue)), None, targets);
+    let tint = shown(&trials);
+    assert_eq!((tint.value, tint.is_changed), (blue, true));
+    trials.change(done(Said::AsOpened), None, targets);
+    assert_eq!(shown(&trials).value, red);
+    assert!(trials.changes().is_empty());
 }
 
 #[test]

@@ -222,7 +222,6 @@ fn named(prepared: Prepared) -> Model {
         correction: None,
         read: None,
         zones: None,
-        dressed: Vec::new(),
     }
 }
 
