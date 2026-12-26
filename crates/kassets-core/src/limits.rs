@@ -104,7 +104,7 @@ impl Kind {
     }
 
     /// Whether it is one of the two that say how far a picture may be stretched.
-    pub(crate) fn is_of_stretch(self) -> bool {
+    pub fn is_of_stretch(self) -> bool {
         matches!(self, Self::Stretch | Self::StretchShare)
     }
 
@@ -485,8 +485,11 @@ impl ModelLimits {
     /// The same for a model that was measured.
     pub fn judge_measured(&self, file: &Path, facts: &Facts, measures: &Measures) -> Vec<Finding> {
         let mut findings = Vec::new();
-        // The two lines of it make one limit, said by the first of them.
-        let of_stretch = self.0.iter().find(|line| line.kind.is_of_stretch());
+        // The two lines of it make one limit, said by the first of them, or by the one that is of the
+        // category alone: it is what makes the difference with the rest of the project.
+        let of_stretch = || self.0.iter().filter(|line| line.kind.is_of_stretch());
+        let of_category = of_stretch().find(|line| line.category.is_some());
+        let of_stretch = of_category.or_else(|| of_stretch().next());
         for line in &self.0 {
             match line.allowed {
                 Allowed::Named(style) => findings.extend(line.names(style, file, facts)),
