@@ -674,9 +674,11 @@ impl Library {
 mod tests {
     use super::*;
 
-    /// Models of an invented folder, each by its place, the longest side that its file says and what
-    /// corrects it.
-    fn models(all: &[(&str, Option<f64>, Option<(&str, f64)>)]) -> Vec<Member> {
+    /// A model by its place, the longest side that its file says and what corrects it.
+    type Told<'a> = (&'a str, Option<f64>, Option<(&'a str, f64)>);
+
+    /// Models of an invented folder.
+    fn models(all: &[Told]) -> Vec<Member> {
         let all = all.iter().enumerate();
         let models = all.map(|(number, (file, high, by))| {
             let path = Path::new("/shop").join(file);
