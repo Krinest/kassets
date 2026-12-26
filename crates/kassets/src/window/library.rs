@@ -20,6 +20,7 @@ mod line;
 mod listing;
 mod looks;
 mod pixels;
+mod recent;
 mod references;
 mod retrying;
 mod scaling;
@@ -80,6 +81,7 @@ use self::kept::Kept;
 use self::limiting::Limiting;
 use self::listing::List;
 use self::looks::Styling;
+use self::recent::Recent;
 use self::references::Referring;
 use self::retrying::Retrying;
 use self::scaling::Scaling;
@@ -184,6 +186,7 @@ pub struct Library {
     starting: Starting,
     /// The texts whose script is gone.
     waiting: Waiting,
+    recent: Recent,
     /// The categories, at the left of the list.
     column: Column,
     /// What is wrong with the models of the folder.
@@ -515,6 +518,7 @@ impl Library {
             exporting: Exporting::new(window, cx),
             starting: Starting::new(window, cx),
             waiting: Waiting::new(cx),
+            recent: Recent::new(cx),
             column: Column::new(cx),
             checks: Checks::new(cx),
             toasts: cx.new(ToastStack::new),
@@ -955,6 +959,9 @@ impl Library {
 
     /// Where the keyboard is of use in the tab that is shown.
     fn focus(&self, cx: &App) -> FocusHandle {
+        if let (Page::NoFolder, Some(recent)) = (&self.page, self.recent.focus()) {
+            return recent.clone();
+        }
         match self.tabs.is_library() {
             true => self.list.focus.clone(),
             false => self.view.read(cx).focus.clone(),
@@ -1392,7 +1399,8 @@ impl Render for Library {
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
         }
         let whole = div().size_full().flex().flex_col().bg(colors.bg);
-        let blank = self.blank(cx);
+        let recent = self.recent_page(window, cx);
+        let blank = recent.or_else(|| self.blank(cx));
         self.settle(blank.is_none(), window, cx);
         if let Some(blank) = blank {
             return whole

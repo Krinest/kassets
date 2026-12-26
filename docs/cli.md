@@ -48,9 +48,10 @@ ka --version
 ## Without a command
 
 The window opens, and the command ends with it: code 0 when it is closed. `ka <folder>` opens that
-folder and lists its models; `ka` alone opens the last one again. A path that does not exist is an
-error, before any window: the code is 3. A file given in place of a folder, or a last folder that is
-gone, is said in the window, which offers to choose another.
+folder and lists its models; `ka` alone, as the menu of the desktop, lists [the folders that were
+opened](window.md#without-a-folder) and reads nothing until one is chosen. A path that does not exist is an
+error, before any window: the code is 3. A file given in place of a folder is said in the window, which offers to
+choose another.
 
 A command named like a folder wins: `ka render` is the command, `ka ./render` opens the folder.
 
@@ -883,7 +884,7 @@ nothing to install. `tools/install.sh` asks it the same. When it cannot, it is s
 
 For the user alone, in `$XDG_DATA_HOME` (`~/.local/share` without the variable):
 
-- `applications/kassets.desktop`. It opens the last folder, or the one that is dropped on it or given by
+- `applications/kassets.desktop`. It opens the window on the folders that were opened, or on the one that is dropped on it or given by
   `Open with`. It follows the program when that moves.
 - `icons/hicolor/scalable/apps/kassets.svg`.
 
