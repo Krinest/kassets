@@ -330,18 +330,19 @@ impl Marks {
     pub fn paint(mut self, picture: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let mask = ContentMask { bounds: self.mask };
         window.with_content_mask(Some(mask), |window| {
-            axes(&self.points, self.shown, picture.origin, window);
-            for mark in &self.points {
-                let at = picture.origin + point(px(mark.at.x), px(mark.at.y));
-                disc(at, DOT + 3.0, white().opacity(0.9 * self.shown), window);
-                disc(at, DOT, black().opacity(self.shown), window);
-            }
+            // Under the points: one that is chosen keeps its dot, in its ring.
             if let Some((mark, shown)) = self.pivot.take() {
                 let shown = shown * self.shown;
                 let at = picture.origin + point(px(mark.at.x), px(mark.at.y));
                 axes(&[mark], shown, picture.origin, window);
                 ring(at, RING + 3.0, 4.5, white().opacity(0.9 * shown), window);
                 ring(at, RING, 1.5, black().opacity(shown), window);
+            }
+            axes(&self.points, self.shown, picture.origin, window);
+            for mark in &self.points {
+                let at = picture.origin + point(px(mark.at.x), px(mark.at.y));
+                disc(at, DOT + 3.0, white().opacity(0.9 * self.shown), window);
+                disc(at, DOT, black().opacity(self.shown), window);
             }
             for name in &mut self.names {
                 name.paint(window, cx);

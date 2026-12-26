@@ -4113,8 +4113,8 @@ def points(binary, folder, home, environment, mouse, theme=""):
         window.key("Return")
         window.key("p")
         whole = window.shot(f"points-tab{theme}")
-        # The whole, the table, its point, its two materials, then the lamp.
-        for _ in range(6):
+        # The whole, the table, then the lamp, whose pivot is under its foot.
+        for _ in range(3):
             window.key("Down")
         shows("a pivot", whole, window.shot(f"points-pivot{theme}"), 0.001)
         window.is_idle()

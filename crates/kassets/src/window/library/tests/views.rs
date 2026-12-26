@@ -303,11 +303,11 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
     bench.rules_change();
     bench.press("i");
     let widths = [
-        330.0, 479.0, 480.0, 515.0, 549.0, 550.0, 764.0, 765.0, 939.0, 940.0,
+        330.0, 479.0, 480.0, 515.0, 554.0, 555.0, 769.0, 770.0, 949.0, 950.0,
     ];
     for width in widths
         .into_iter()
-        .chain([1089.0, 1090.0, 1214.0, 1215.0, 1280.0])
+        .chain([1099.0, 1100.0, 1224.0, 1225.0, 1280.0])
     {
         bench.cx.simulate_resize(size(px(width), px(600.0)));
         bench.settle();
@@ -316,8 +316,8 @@ fn a_long_name_pushes_nothing_out_of_the_bar(cx: &mut TestAppContext) {
             true => &[],
             false => &["sizes", "inside", "turn-light", "centre"],
         };
-        let points = (width >= 550.0).then_some(&"points");
-        let views = match width < 765.0 {
+        let points = (width >= 555.0).then_some(&"points");
+        let views = match width < 770.0 {
             true => "view",
             false => "view-top",
         };
