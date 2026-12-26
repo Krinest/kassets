@@ -6,7 +6,7 @@ use super::{NEAR, Refusal, grouped};
 
 /// An outline that turns in on itself is cut in a time that grows with the cube of its points,
 /// and nobody can stop it: the worst one of this size takes 0.14 s on CI. An outline with holes
-/// counts the points of all of them.
+/// counts the points of all of them: the worst one found takes 0.09 s, the shape made.
 const MOST: usize = 1_000;
 
 #[derive(Clone, Debug)]
