@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 pub use kassets_core::changes::Given;
-use kassets_core::changes::{Choices, Trial};
+use kassets_core::changes::{Choices, Tint, Trial};
 
 use crate::words::{or_which, plain, quoted};
 
@@ -18,6 +18,9 @@ pub struct Setting {
     pub written: Given,
     pub group: Option<String>,
     pub note: Option<String>,
+    /// The colour of some words of a choice, by the word. It is only for the eye: it changes no
+    /// model.
+    pub colours: BTreeMap<String, Tint>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -295,6 +298,7 @@ mod tests {
             written,
             group: None,
             note: None,
+            colours: BTreeMap::new(),
         };
         let number = SettingKind::Length { min: 0.0, max: 2.0 };
         let number = of(number, Given::Number(1.0));

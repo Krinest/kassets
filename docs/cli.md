@@ -1096,6 +1096,7 @@ something is said of the pictures of the model), `animation_only` (the file hold
 | `settings[].min`, `max` | The limits, or `null`: a `whole` may have none, a `switch` and a `choice` never do |
 | `settings[].unit` | `m`, `degrees` or `null` |
 | `settings[].choices` | The words of a `choice`, or `null` |
+| `settings[].colours` | The `#rrggbb` of each word of a `choice` that has a colour, by the word, or `null` when none has |
 | `settings[].group`, `note` | The title it is under and its sentence, or `null` |
 | `settings[].is_read` | `false` when the script did not ask for it: it changes nothing for now |
 | `sources[].script` | The script of the model, from the opened folder |
