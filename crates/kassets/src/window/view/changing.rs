@@ -18,7 +18,7 @@ use kassets_core::changes::{LayerChange, Length, Mask, Said, Setting, Share, Tar
 
 use super::ModelView;
 use super::history::FOOT;
-use super::made_of::OCCURRENCE;
+use super::made_of::{AROUND, OCCURRENCE};
 use super::panel::{HEAD, ROW};
 use crate::window::said::floating;
 use crate::window::trials::{Change, LayerValues, Shown, Values, hundredths, of_hundredths};
@@ -310,7 +310,9 @@ impl ModelView {
         let height = f32::from(self.hand.picture.size.height) - self.knowing.height();
         let is_occurrence = self.panel.said().occurrence.is_some();
         let there = fade("part-occurrence", is_occurrence, PANEL, window, cx);
-        let said = SAID + OCCURRENCE * there;
+        let is_around = self.panel.said().around.is_some();
+        let around = fade("part-around", is_around, PANEL, window, cx);
+        let said = SAID + OCCURRENCE * there + AROUND * around;
         let most = (height - HEAD - LIST - said - FOOT).max(LEAST);
         let beside = self.beside_settings(self.changing.tall.get().head);
         let squeezed = fade("part-squeezed", beside.is_some(), PANEL, window, cx);

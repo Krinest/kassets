@@ -906,7 +906,7 @@ impl ModelView {
             0 => format!("All {count} that are the same (A)"),
             some => format!("All {count} that are the same, {some} mirrored (A)"),
         };
-        let button = Button::quiet("part-same", format!("×{count} the same"))
+        let button = Button::quiet("part-same", format!("×{count}"))
             .tooltip(what)
             .on_click(cx.listener(|view, _, _, cx| view.choose_same(cx)));
         let line = div().flex_none().flex().items_center().h(px(NAME));
@@ -966,10 +966,10 @@ impl ModelView {
                 1 => "Only it in the picture (O)",
                 _ => "Only them in the picture (O)",
             };
-            Button::quiet("part-alone", "Alone")
-                .tooltip(what)
+            Button::icon("part-alone", Icon::Lucide("scan-eye"), what)
                 .on_click(cx.listener(|view, _, _, cx| view.see_alone(cx)))
         });
+        let around = self.around_line(cx);
         let occurrence = self.occurrence_lines(cx);
         let head = div()
             .relative()
@@ -995,6 +995,7 @@ impl ModelView {
                     .children(self.hide_button(cx)),
             )
             .children(place)
+            .child(around)
             .child(occurrence)
             .child(self.measure_part(true));
         div()

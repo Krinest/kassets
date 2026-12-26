@@ -52,7 +52,7 @@ use super::beat::{Beat, PERIOD};
 use super::card::{As, Card, Sent, Wake, is_measured};
 use super::choice::How;
 use super::controls::{self, Click, Hand};
-use super::parts::{Occurrence, Parts};
+use super::parts::{Around, Occurrence, Parts};
 use super::pictures::Pictures;
 use super::pose::{Act, Moment, Pose};
 use super::said::{self, Model, Page};
@@ -186,6 +186,8 @@ pub struct ModelView {
     occurrence: Option<Occurrence>,
     /// What is chosen, seen alone.
     lonely: Lonely,
+    /// The last occurrence that what was chosen was in, still said while its line goes away.
+    around: Option<Around>,
     deciding: Deciding,
     scripting: Scripting,
     changing: Changing,
@@ -301,6 +303,7 @@ impl ModelView {
             panel: Panel::new(window, cx),
             occurrence: None,
             lonely: Lonely::default(),
+            around: None,
             deciding: Deciding::new(cx),
             scripting: Scripting::default(),
             changing: Changing::new(cx),

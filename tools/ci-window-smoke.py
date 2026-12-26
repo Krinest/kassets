@@ -34,7 +34,8 @@ both themes. Goes from a line of a script to the parts it makes, and from parts 
 both themes. Starts a first script in an empty folder, lets it run, reads why a name is taken, starts
 another one in a folder and takes it back, in both themes. Chooses the parts that are the same as
 one, hides them and takes that back, in both themes. Looks at a model that is made of others: its list,
-one of its occurrences, what it is made of, and a narrow window, in both themes. Reads what there is to know about a model, goes to
+one of its occurrences, what it is made of, and a narrow window, in both themes. Chooses a part inside an occurrence,
+which says it, in both themes. Reads what there is to know about a model, goes to
 several parts from one line and to the line of a script, in both themes. Types a limit of the project,
 saves it, reads which model goes over it, and looks at the page of a category and at a file that is not
 understood, in both themes. Checks a project, stops it, goes on, and goes to what it found, with
@@ -743,6 +744,17 @@ def made_of_dark(binary, folder, home, environment, mouse):
 def made_of_light(binary, folder, home, environment, mouse):
     with light(home):
         made_of(binary, folder, home, environment, mouse, "-light")
+
+
+@scene
+def occurrence_around_dark(binary, folder, home, environment, mouse):
+    occurrence_around(binary, folder, home, environment, mouse)
+
+
+@scene
+def occurrence_around_light(binary, folder, home, environment, mouse):
+    with light(home):
+        occurrence_around(binary, folder, home, environment, mouse, "-light")
 
 
 @scene
@@ -4071,6 +4083,41 @@ def made_of(binary, folder, home, environment, mouse, theme=""):
     mouse.move(WIDTH - 1, HEIGHT - 1)
 
 
+def occurrence_around(binary, folder, home, environment, mouse, theme=""):
+    """The foot of a lamp of the room, which says the occurrence it is in."""
+    opened = pathlib.Path(home, "made")
+    opened.mkdir()
+    (opened / "room.luau").write_text(ROOM)
+    (opened / "stool_with_a_long_name.luau").write_text(STOOL_OF_THE_ROOM)
+    trusted = pathlib.Path(home, "kassets/trusted.toml")
+    with Kassets(binary, folder, environment, opened) as window:
+        for y in range(420, 600, 12):
+            click(mouse, COLUMN + (WIDTH - COLUMN) // 2, y)
+            time.sleep(0.5)
+            if trusted.exists():
+                break
+        else:
+            fail("no button lets the scripts run")
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        until("the room", 60, window.drawn)
+        window.key("Return")
+        window.key("p")
+        # The whole model, the front row, then its third lamp, which has no label.
+        for _ in range(5):
+            window.key("Down")
+        lamp = window.shot(f"around-lamp{theme}")
+        # Unfolded, then its first part.
+        window.key("Right")
+        window.key("Right")
+        foot = window.shot(f"around-foot{theme}")
+        changed = difference(lamp, foot, WIDTH - PANEL + 1)
+        print(f"a part of the lamp: {changed:.2%} of the panel changed")
+        if changed < 0.01:
+            fail("nothing is said of the part of the lamp")
+        window.is_idle()
+    mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
 # A lamp and a table that have a point each, and a hook in the wall.
 CORNER = """\
 local lamp = require("./lamp")
@@ -5159,6 +5206,7 @@ GROUPS = {
         new_script_dark,
         same_dark,
         made_of_dark,
+        occurrence_around_dark,
         points_dark,
         alone_dark,
         findings_dark,
@@ -5172,6 +5220,7 @@ GROUPS = {
         new_script_light,
         same_light,
         made_of_light,
+        occurrence_around_light,
         points_light,
         alone_light,
         findings_light,
