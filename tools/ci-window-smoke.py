@@ -4143,7 +4143,7 @@ def limits(binary, folder, home, environment, mouse, theme=""):
     every, seats = TABS + HEAD + 14, TABS + HEAD + 2 * 28 + 12 + 28 + 14
     # On the page: the field of the triangles, and the line that counts the models, after three groups.
     field, triangles = WIDTH - PANEL + 110, TABS + LINE + HEAD + 4 + 29 + 16
-    count = TABS + LINE + HEAD + 4 + 2 * 29 + 11 * 33 + 20 + 15
+    count = TABS + LINE + HEAD + 4 + 2 * 29 + 13 * 33 + 20 + 15
 
     def away():
         mouse.move(WIDTH - 1, HEIGHT - 1)
