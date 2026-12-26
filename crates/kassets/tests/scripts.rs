@@ -494,16 +494,13 @@ fn nothing_is_said_of_the_demo_and_of_the_scripts_of_the_documents() {
 fn the_demo_assembly_has_no_fault() {
     for name in ["corner", "bookcase", "book", "lamp", "side_table"] {
         let file = format!("corner/{name}.luau");
-        let output = run(&demo(), &["validate", &file, "--folder", ".", "--json"]);
+        let output = run(&demo(), &["validate", &file, "--json"]);
         let found = document(&output);
         assert_eq!(found["models"][0]["findings"], json!([]), "{name}");
         ended(&output, 0);
     }
 
-    let output = run(
-        &demo(),
-        &["inspect", "corner/corner.luau", "--folder", ".", "--json"],
-    );
+    let output = run(&demo(), &["inspect", "corner/corner.luau", "--json"]);
     let found = document(&output);
     let made_of = |script: &str| -> Vec<u64> {
         let sources = found["sources"].as_array().unwrap().iter();
