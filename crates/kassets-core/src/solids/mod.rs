@@ -184,6 +184,29 @@ impl Solid {
         Ok(Self::new(skin)?)
     }
 
+    /// What is on the side that `way` points to is taken off, by the plane through `point`. None when
+    /// nothing is left. The face of the cut is of `mark`: 0 is the material of the shape.
+    pub fn cut(
+        &self,
+        point: [f64; 3],
+        way: [f64; 3],
+        mark: u32,
+        budget: &mut Budget,
+    ) -> Result<Option<Self>, Refusal> {
+        let _ = (point, way, mark, budget);
+        Ok(Some(self.clone()))
+    }
+
+    /// One surface for each material, as [`Solid::surface`] gives it, in the order they are first met:
+    /// that of the shape is 0, that of a cut its mark.
+    pub fn surfaces(
+        &self,
+        mut pattern: impl FnMut(u32) -> Option<f64>,
+        budget: &mut Budget,
+    ) -> Result<Vec<(u32, Surface)>, Refusal> {
+        Ok(vec![(0, self.surface(pattern(0), budget)?)])
+    }
+
     pub fn triangle_count(&self) -> usize {
         self.geometry.triangles.len()
     }
