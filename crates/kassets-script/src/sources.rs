@@ -56,7 +56,9 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
             let script = firsts[script];
             let settings = settings_of(given);
             let variant = given.variant.as_ref().map(|it| it.file.clone());
-            let in_words = format!("{settings:?} {variant:?}");
+            let file: Option<Arc<Path>> =
+                given.home.file.as_ref().map(|it| it.path.as_path().into());
+            let in_words = format!("{settings:?} {variant:?} {file:?}");
             // There, and in the source.
             bench.keep(2 * in_words.len())?;
             let next = made_of.sources.len();
@@ -67,6 +69,7 @@ pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<Made
                     line,
                     settings,
                     variant,
+                    file,
                 });
             }
             known.insert(occurrence, rank);

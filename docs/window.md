@@ -910,6 +910,8 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 - **`Open` opens the model of that script in its own tab**, as from the list, or shows the tab it has: its settings are
   then its own, not those of the occurrence. A source that stays in a script has no tab: its line is gone to, in the text.
   When the script is gone, or is not in the list of the opened folder, a message says so and nothing else happens.
+  A [file that is placed](assemblies.md#with-settings-a-variant-or-a-file) is opened so too, in its tab: it is the source,
+  and not the line that asks for it.
 - **A part inside an occurrence says it**, on a line under its name, as the row of that occurrence does: the sign, its
   label or its key, and its source, `lamp_2 · lamp.luau`. The source is the last thing that is cut. That line chooses the
   occurrence, which then has `Open` and `All 10 of them`. The nearest one around is said; the one around that one is said
@@ -1550,7 +1552,7 @@ line says to be as its file is not in it.
 ## Comparing two models
 
 Another model beside the one that is worked on, in real sizes: a variant of it, the model as its script
-is written, or any other of the folder.
+is written, the model as it is now, or any other of the folder.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -1571,9 +1573,17 @@ measures both when they are beside each other, the first one alone under the cur
 beside them. The curtain cuts the picture and moves nothing. [`ka render`](cli.md#two-models) draws the same
 pictures, with `--beside` and `--curtain`.
 
-The list has the variants of the model first, then the last models that were looked at, then those of
+The list has the model as it is now first, then its variants, then the last models that were looked at, then those of
 the list, sixty lines in all: two models, or two variants, chosen in the library reach the others. The files that
 are [apart](#the-files) come after all the models, and each says that it is one. A model that is not as it was kept can be compared with itself as it is kept.
+
+**`As it is now`**, the first line of the list, is the model as it is seen, with its settings, its variant and
+what is tried on it, while another tool writes its script or its textures again. It is not read again, nor
+made: the window holds what it showed, and sends it to the card once more. Nothing it wears follows the
+disk, a variant that is kept or what is tried since; the line says how long ago it was, `As it was 5 min
+ago`. The model that is worked on follows its files as before, and keeps its camera, its settings and what is
+tried on it. Nothing of it is written: it goes when the comparison ends, another folder is opened or the tab
+it was taken in is closed.
 
 A script gives the guest a model of its own, with the settings of its variant, made in the background
 after what is looked at. It wears what it wore when it was chosen: what is tried since is seen on the

@@ -18,6 +18,9 @@ pub struct Source {
     /// The variant it was given, by the name of its file without `.toml`. Its settings are not among
     /// those above.
     pub variant: Option<String>,
+    /// The real path of the file it is, for one that `ka.file` gives. `script` and `line`
+    /// are then where it is asked for.
+    pub file: Option<Arc<Path>>,
 }
 
 /// The sources of the parts of a model. Nothing for a file.

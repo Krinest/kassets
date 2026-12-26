@@ -110,6 +110,8 @@ local wheels = caster:make({ wheel = s.wheel, detail = s.detail })
   A helper gives what it returns.
   Without `detail`, that part has the one of the script that asks.
 - Each file runs once in a run. A script that asks for itself is an error, on the line that asks.
+- A model file of the project is [placed](assemblies.md#with-settings-a-variant-or-a-file) by `ka.file("./bench.glb")`,
+  with its extension, and not by `require`. It is a model of no settings, read once in a run.
 
 **Textures** are written, file by file, by their path from the folder of the script. Nothing is guessed: a
 file that comes beside later changes nothing. It is the rule of [the changes](changes.md#a-texture). A
@@ -177,7 +179,7 @@ width = 0.62
 | `made` | A number made from all that went in: the scripts, the textures, the settings and the changes of the variant, the detail, and the version of the shapes of Kassets and of its writing |
 | `content` | The SHA-256 of the written file, to find it once it was moved |
 | `size` | The bytes of that file: only those of this size are read to find it |
-| `sources` | The files that went in, by path: the scripts, their textures, those of the project that the variant puts on, and the variants that the scripts place. One that the script looked for and did not find is there too |
+| `sources` | The files that went in, by path: the scripts, their textures, those of the project that the variant puts on, the variants and the files that the scripts place. One that the script looked for and did not find is there too |
 | `pictures` | Those of an FBX, which are beside it, by their path from its folder: `chair_textures/fabric-0f3a….png`. A GLB holds its own, and has no such key |
 
 What Kassets does not know in a record stays when it is written again, and so do the comments. One of a
@@ -390,7 +392,7 @@ For the first line below: `printf '1\nbook_1 thick' | sha256sum` starts with `87
 `kassets_script::model` runs a script and gives the `Model` that a reader gives. What shows a model, puts
 changes on it or writes it does not see where it comes from. Beside it come the settings with their values,
 those that `make` read, and the time taken by the scripts and by the shapes. The files that were used come
-too, even when the script fails: scripts, textures, variants that are placed, and those that were not found. They are what to look at
+too, even when the script fails: scripts, textures, variants and files that are placed, and those that were not found. They are what to look at
 to know that the model is no longer the right one.
 
 - **One table says every function** (`api.rs`): what it takes, its options, their units and limits, and a
