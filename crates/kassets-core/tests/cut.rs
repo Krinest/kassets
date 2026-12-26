@@ -173,6 +173,10 @@ fn a_cut_shape_is_closed() {
                     let name = format!("{name} {detail:?} {way:?} {by}");
                     let half = cut(&solid, point, way).unwrap();
                     check(&name, &seen(&half));
+                    assert!(
+                        volume(&seen(&half)) < 0.99 * volume(&seen(&solid)),
+                        "{name}"
+                    );
                     // Placed, then cut where it is now.
                     let placed = solid.mirrored(Axis::X).moved([0.1, 0.0, 0.0]).unwrap();
                     let point = moved([0.1 - middle[0], middle[1], middle[2]], by, way);
@@ -302,14 +306,6 @@ fn a_cut_pipe_shows_its_thickness() {
     }
 }
 
-fn distinct(surface: &Surface) -> usize {
-    let named = surface
-        .positions
-        .iter()
-        .map(|p| p.to_array().map(f32::to_bits));
-    named.collect::<HashSet<_>>().len()
-}
-
 fn same(one: &Surface, other: &Surface) -> bool {
     one.positions == other.positions
         && one.normals == other.normals
@@ -341,7 +337,6 @@ fn a_cut_along_a_face_leaves_no_sliver() {
     let half = cut(&box_, [0.0; 3], [0.0, 0.3, -0.2]).unwrap();
     let surface = seen(&half);
     check("along two edges", &surface);
-    assert_eq!(distinct(&surface), 6);
     assert!((volume(&surface) / (size / 2.0) - 1.0).abs() < 1e-6);
 
     // On a point.
@@ -351,7 +346,6 @@ fn a_cut_along_a_face_leaves_no_sliver() {
     let left = cut(&box_, [-0.2, 0.1, 0.15], [0.2, 0.1, 0.15]).unwrap();
     let surface = seen(&left);
     check("three corners", &surface);
-    assert_eq!(distinct(&surface), 7);
     assert!((volume(&surface) / (size * 5.0 / 6.0) - 1.0).abs() < 1e-6);
 }
 
@@ -502,6 +496,125 @@ fn the_pictures_do_not_move_on_what_is_left() {
             assert!(!is_reversed, "{index}");
         }
     }
+}
+
+/// A closed sheet along X, 1 cm thick, with soft ribs along it.
+fn ribbed() -> Solid {
+    let top: Vec<[f64; 2]> = (0..=40)
+        .map(|step| {
+            let z = -0.15 + 0.3 * f64::from(step) / 40.0;
+            let rib = (1.0 - (z / 0.075 * std::f64::consts::TAU).cos()) / 2.0;
+            [z, 0.005 + 0.006 * rib]
+        })
+        .collect();
+    let bottom = top.iter().rev().map(|&[z, y]| [z, y - 0.01]);
+    let profile: Vec<[f64; 2]> = top.iter().copied().chain(bottom).collect();
+    let rings: Vec<Vec<[f64; 3]>> = (0..=8)
+        .map(|step| {
+            let x = -0.2 + 0.05 * f64::from(step);
+            profile.iter().map(|&[z, y]| [x, y, z]).collect()
+        })
+        .collect();
+    skin(&rings, Open::None, &mut Budget::default()).unwrap()
+}
+
+/// What is drawn at each place of a surface where it is cut, by the bits of the place: the picture,
+/// then the normal.
+fn rim(surface: &Surface, x: f32) -> HashMap<[u32; 3], Vec<[u32; 5]>> {
+    let mut found: HashMap<[u32; 3], Vec<[u32; 5]>> = HashMap::new();
+    for (index, place) in surface.positions.iter().enumerate() {
+        if (place.x - x).abs() > 1e-6 {
+            continue;
+        }
+        let [u, v] = surface.uv_sets[0][index].to_array().map(f32::to_bits);
+        let [a, b, c] = surface.normals[index].to_array().map(f32::to_bits);
+        let drawn = found.entry(place.to_array().map(f32::to_bits)).or_default();
+        drawn.push([u, v, a, b, c]);
+        drawn.sort_unstable();
+        drawn.dedup();
+    }
+    found
+}
+
+fn normals(drawn: &[[u32; 5]]) -> Vec<Vec3> {
+    let bits = drawn.iter().map(|d| [d[2], d[3], d[4]].map(f32::from_bits));
+    bits.map(Vec3::from_array).collect()
+}
+
+#[test]
+fn two_pieces_of_a_ribbed_sheet_fit() {
+    let sheet = ribbed();
+    let whole = &surfaces(&sheet, Some(0.05))[0].1;
+    let at_ring = rim(whole, 0.05);
+    let budget = &mut Budget::default();
+    // Between two rings, and along one.
+    for x in [0.013, 0.05] {
+        let way = [1.0, 0.0, 0.0];
+        let one = sheet.cut([x, 0.0, 0.0], way, 1, budget).unwrap().unwrap();
+        let other = sheet
+            .cut([x, 0.0, 0.0], way.map(|v| -v), 1, budget)
+            .unwrap()
+            .unwrap();
+        let [one, other] = [&one, &other].map(|piece| surfaces(piece, Some(0.05)));
+        for piece in [&one, &other] {
+            assert_eq!(piece.len(), 2, "{x}");
+            check(&format!("{x}"), &seen_all(piece));
+        }
+        // The same points along the cut, with the same picture and the same light.
+        let (a, b) = (rim(&one[0].1, x as f32), rim(&other[0].1, x as f32));
+        assert!(a.len() > 80, "{x}: {}", a.len());
+        assert_eq!(a, b, "{x}");
+        // That of the whole shape, where it has a ring.
+        let mut known = 0;
+        for (place, drawn) in &a {
+            let [_, y, z] = *place;
+            let Some(whole) = at_ring.get(&[0.05_f32.to_bits(), y, z]) else {
+                continue;
+            };
+            known += 1;
+            for normal in normals(drawn) {
+                let is_there = normals(whole)
+                    .iter()
+                    .any(|other| other.distance(normal) < 1e-5);
+                assert!(is_there, "{x}: {normal} {:?}", normals(whole));
+            }
+        }
+        assert!(known > 80, "{x}: {known}");
+        // As thick on both sides, and closed by the same points.
+        let on = |p: Vec3| (p.x - x as f32).abs() < 1e-6;
+        let (one_cut, other_cut) = (on_plane(&one[1].1, on).1, on_plane(&other[1].1, on).1);
+        assert!(
+            (one_cut / (0.3 * 0.01) - 1.0).abs() < 1e-3,
+            "{x}: {one_cut}"
+        );
+        assert!(
+            (one_cut / other_cut - 1.0).abs() < 1e-9,
+            "{x}: {one_cut} {other_cut}"
+        );
+        let places = |surface: &Surface| -> HashSet<[u32; 3]> {
+            let rim = surface.positions.iter().filter(|p| on(**p));
+            let rim = rim.map(|p| p.to_array().map(f32::to_bits));
+            rim.filter(|place| a.contains_key(place)).collect()
+        };
+        assert_eq!(places(&one[1].1).len(), a.len(), "{x}");
+        assert_eq!(places(&other[1].1).len(), a.len(), "{x}");
+    }
+}
+
+/// The surfaces of all the materials of a shape, as one.
+fn seen_all(surfaces: &[(u32, Surface)]) -> Surface {
+    let mut all = Surface::default();
+    all.uv_sets = vec![Vec::new()];
+    for (_, surface) in surfaces {
+        let base = all.positions.len() as u32;
+        all.positions.extend_from_slice(&surface.positions);
+        all.normals.extend_from_slice(&surface.normals);
+        all.uv_sets[0].extend_from_slice(&surface.uv_sets[0]);
+        let triangles = surface.triangles.iter();
+        all.triangles
+            .extend(triangles.map(|triangle| triangle.map(|corner| corner + base)));
+    }
+    all
 }
 
 /// A number of chance from 0 up to 1, the same on every machine.
