@@ -464,6 +464,13 @@ fn with_volume(volume: Value) -> Value {
     document
 }
 
+/// What is said of it, but that its triangle has no normals.
+fn said(read: &Reading) -> Vec<(FindingKind, &str)> {
+    let findings = read.findings.iter();
+    let findings = findings.filter(|it| it.kind != FindingKind::NoNormals);
+    findings.map(|it| (it.kind, it.place.as_str())).collect()
+}
+
 #[test]
 fn a_hostile_volume_is_a_finding() {
     let right = read("right.glb", &glb(&with_volume(json!([0.4, 0.3, 0.2])))).unwrap();
@@ -473,7 +480,7 @@ fn a_hostile_volume_is_a_finding() {
         volume.distance(kassets_core::glam::Vec3::new(0.4, 0.3, 0.2)) < 1e-6,
         "{volume}"
     );
-    assert_eq!(right.findings, []);
+    assert_eq!(said(&right), []);
 
     let many: Vec<f64> = vec![1.0; 100_000];
     for wrong in [
@@ -492,30 +499,23 @@ fn a_hostile_volume_is_a_finding() {
         // The point stays, without a volume.
         let slot = found.model.part_at("shelf/slot").expect("the point");
         assert_eq!(found.model.parts[slot].volume, None, "{wrong}");
-        let said: Vec<_> = found
-            .findings
-            .iter()
-            .map(|it| (it.kind, &*it.place))
-            .collect();
+        let said = said(&found);
         assert_eq!(said, [(FindingKind::Damaged, "nodes[2]")], "{wrong}");
-        assert!(found.findings[0].what.contains("volume"), "{wrong}");
+        let volume = found.findings.iter().any(|it| it.what.contains("volume"));
+        assert!(volume, "{wrong}");
     }
 
     // What another tool keeps there is not one.
     let mut other = with_volume(Value::Null);
     other["nodes"][2]["extras"] = json!("a lamp");
     let found = read("other.glb", &glb(&other)).unwrap();
-    assert_eq!(found.findings, []);
+    assert_eq!(said(&found), []);
     // One on a mesh is not read: a volume is a point.
     let mut on_mesh = with_volume(json!([1.0, 1.0, 1.0]));
     on_mesh["nodes"][1]["extras"] = on_mesh["nodes"][2]["extras"].take();
     let found = read("mesh.glb", &glb(&on_mesh)).unwrap();
     assert!(found.model.parts.iter().all(|part| part.volume.is_none()));
-    let said: Vec<_> = found
-        .findings
-        .iter()
-        .map(|it| (it.kind, &*it.place))
-        .collect();
+    let said = said(&found);
     assert_eq!(said, [(FindingKind::NotRead, "nodes[1]")]);
 
     // Thousands of them are as many points.
@@ -570,11 +570,7 @@ fn a_hostile_volume_of_an_fbx_is_a_finding() {
         let found = read("wrong.fbx", fbx_with_volume(wrong).as_bytes()).unwrap();
         let slot = found.model.part_at("slot").expect("the point");
         assert_eq!(found.model.parts[slot].volume, None, "{wrong}");
-        let said: Vec<_> = found
-            .findings
-            .iter()
-            .map(|it| (it.kind, &*it.place))
-            .collect();
+        let said = said(&found);
         assert_eq!(said, [(FindingKind::Damaged, "Model \"slot\"")], "{wrong}");
     }
 }
