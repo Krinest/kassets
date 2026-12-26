@@ -145,6 +145,8 @@ pub struct Limiting {
     /// None until they are counted.
     would: Option<Would>,
     is_listed: bool,
+    /// The list has just been unfolded: it is kept in sight while it grows.
+    is_growing: bool,
     /// How many are not saved, said while that goes away.
     count: usize,
     focus: FocusHandle,
@@ -169,6 +171,7 @@ impl Limiting {
             _judging: None,
             would: None,
             is_listed: false,
+            is_growing: false,
             count: 0,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
@@ -880,8 +883,16 @@ impl ModelView {
                 children.push(self.limit_line(kind, is_beside, window, cx));
             }
         }
+        let last = children.len();
         let counted = (!is_refused).then(|| self.limits_count(cx));
         children.extend(counted);
+        // It moves as the list itself does.
+        let is_listed = self.limiting.is_listed;
+        let there = fade("limits-growing", is_listed, PANEL, window, cx);
+        if self.limiting.is_growing {
+            self.limiting.scroll.scroll_to_item(last);
+            self.limiting.is_growing = is_listed && there < 1.0;
+        }
         if let Some(at) = wanted {
             let scroll = &self.limiting.scroll;
             scroll.scroll_to_item(at);
@@ -901,6 +912,7 @@ impl ModelView {
             .pt(px(4.0))
             .pb(px(12.0))
             .children(children)
+            .test_support()
     }
 
     /// Whether what the page says is about the model beside.
@@ -1200,6 +1212,7 @@ impl ModelView {
                 // It is what is drawn: it is there.
                 let _ = view.update(cx, |view, cx| {
                     view.limiting.is_listed = is_listed;
+                    view.limiting.is_growing = is_listed;
                     cx.notify();
                 });
             });

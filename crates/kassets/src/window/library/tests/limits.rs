@@ -92,6 +92,25 @@ fn a_limit_is_set_for_the_project_and_for_a_category(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_models_over_a_limit_come_into_sight(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool("[limits]\nparts = 2\n", cx);
+    let high = 1200.0;
+    bench.resize(1280.0, high);
+    bench.opens_limits("column-all");
+    // The window ends just under the line that counts them.
+    let (lines, line) = (bench.bounds("limits-lines"), bench.bounds("limits-over"));
+    let under = f32::from(lines.bottom() - line.bottom()) - 14.0;
+    assert!(under > 0.0, "{line:?} is not in {lines:?}");
+    bench.resize(1280.0, high - under);
+
+    bench.click("limits-over");
+    let row = format!("limits-over-{}", folder.join("seats/stool.luau").display());
+    let (lines, row) = (bench.bounds("limits-lines"), bench.bounds(&row));
+    let is_in = row.top() >= lines.top() && row.bottom() <= lines.bottom() + px(1.0);
+    assert!(is_in, "{row:?} is not in {lines:?}");
+}
+
+#[gpui_kit::test]
 fn a_limit_is_not_saved_by_itself(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool("", cx);
     let before = content(&folder);
