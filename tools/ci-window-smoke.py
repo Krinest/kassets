@@ -50,11 +50,12 @@ then makes room on it.
 Then opens the window again on what it has to say without a folder. On CI only: it never runs on a
 machine with a screen.
 
-    tools/ci-window-smoke.py <binary> <folder of the pictures> [<group or scene>...]
-    tools/ci-window-smoke.py --list
+    tools/ci-window-smoke.py <binary> <folder of the pictures> [<group, scene or share>...]
+    tools/ci-window-smoke.py --list [<group, scene or share>...]
 
-Each scene starts from a home and folders of its own, so that any of them can be asked for. CI runs
-each group in a job of its own: a new scene goes in one of GROUPS, at the end of this file.
+Each scene starts from a home and folders of its own, so that any of them can be asked for. CI shares
+them out between its jobs, whatever their groups: the share `1-of-9` has the first one, the tenth, and
+so on. A group is what `try` runs together: a new scene goes in one of GROUPS, at the end of this file.
 """
 
 import base64
@@ -109,6 +110,7 @@ SCENES = []
 # What WAYLAND_DEBUG writes, and in it what is about the mouse and the keyboard.
 WIRE = re.compile(r"\[ *\d+\.\d+\]")
 SEAT = re.compile(r"wl_(seat|pointer|keyboard)\b")
+SHARE = re.compile(r"([1-9]\d*)-of-([1-9]\d*)")
 
 
 def scene(function):
@@ -4988,23 +4990,30 @@ GROUPS = {
 
 
 def asked(names):
-    """The scenes of these groups and scenes, or all of them, each once."""
+    """The scenes of these groups, scenes and shares, or all of them, each once."""
     grouped = [play for group in GROUPS.values() for play in group]
     for play in SCENES:
         if grouped.count(play) != 1:
             fail(f"the scene {play.__name__} is in {grouped.count(play)} groups, not in one")
     known = {play.__name__: [play] for play in SCENES} | GROUPS
+    # The two themes of a scene take as long: by name, they are in two shares.
+    ordered = sorted(SCENES, key=lambda play: play.__name__)
     for name in names:
+        share = SHARE.fullmatch(name)
+        if share:
+            at, count = map(int, share.groups())
+            known[name] = ordered[at - 1 :: count] if at <= count else []
+            if not known[name]:
+                fail(f"the share {name} has no scene")
         if name not in known:
             fail(f"no group and no scene is named {name}")
     return list(dict.fromkeys(play for name in names or GROUPS for play in known[name]))
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--list"]:
-        asked([])
-        for name, group in GROUPS.items():
-            print("\n".join(f"{name} {play.__name__}" for play in group))
+    if sys.argv[1:2] == ["--list"]:
+        for name in sys.argv[2:] or GROUPS:
+            print("\n".join(f"{name} {play.__name__}" for play in asked([name])))
     else:
         # What is said comes as it is done, for a run that stops to show where.
         sys.stdout.reconfigure(line_buffering=True)

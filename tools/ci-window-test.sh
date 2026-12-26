@@ -12,7 +12,7 @@ check() { # <scenario> <command>...
   shift
   if "$@" >"$tmp/log" 2>&1; then echo "ok   $scenario"; else echo "FAIL $scenario"; cat "$tmp/log"; failed=1; fi
 }
-list() { python3 -I "$1" --list; }
+list() { python3 -I "$1" --list "${@:2}"; }
 refused() { # <words of the refusal> <command>...
   local words=$1
   shift
@@ -34,27 +34,35 @@ check 'a scene that is in two groups is refused' refused 'gone is in 2 groups' l
 check 'a name that is not known is refused' refused 'no group and no scene is named nosuch' \
   python3 -I "$here/ci-window-smoke.py" none "$tmp" nosuch
 
-every_group() {
-  diff <(list "$here/ci-window-smoke.py" | cut -d' ' -f1 | sort -u) \
-    <(sed -n 's/^        group: \[\(.*\)\]$/\1/p' "$workflow" | tr -d , | tr ' ' '\n' | sort)
+shares() { # <job>: its shares, one by line
+  sed -n "/^  $1:\$/,/^    steps:\$/ s/^        share: \[\(.*\)\]\$/\1/p" "$workflow" | tr -d ' ' | tr , '\n'
 }
-check 'every group of scenes has its job' every_group
+every_share() { # <job>: a job for each share, all of the same number
+  local count
+  count=$(shares "$1" | grep -c .)
+  [ "$count" -gt 0 ] || { echo 'it has none'; return 1; }
+  diff <(seq "$count" | sed "s/$/-of-$count/") <(shares "$1")
+}
+check 'every share of the tests has its job' every_share window
+check 'every share of the scenes has its job' every_share scenes
+
+every_scene_is_in_one_share() {
+  local names
+  mapfile -t names < <(shares scenes)
+  diff <(list "$here/ci-window-smoke.py" | cut -d' ' -f2 | sort) \
+    <(list "$here/ci-window-smoke.py" "${names[@]}" | cut -d' ' -f2 | sort)
+}
+check every_scene_is_in_one_share every_scene_is_in_one_share
+check an_empty_share_is_refused refused 'the share 500-of-500 has no scene' list "$here/ci-window-smoke.py" 500-of-500
+check 'a share that is not one of the shares is refused' refused 'the share 4-of-3 has no scene' \
+  list "$here/ci-window-smoke.py" 4-of-3
 
 # The kinds of targets that have tests: one that no job names would not run.
 every_kind() {
   local kind
   for kind in --bins --lib "--test '\*'" --doc; do
-    grep -q "^        run: \(tools/crash.sh \)\?cargo test .*--exclude kassets-core.* $kind\( \|$\)" "$workflow" || { echo "$kind"; return 1; }
+    grep -q "^        run: \(tools/crash.sh tools/test-share.sh \"\$SHARE\"\|cargo test\) .*--exclude kassets-core.* $kind\( \|$\)" "$workflow" || { echo "$kind"; return 1; }
   done
 }
 check 'every kind of test has its job' every_kind
-
-# What one job of the unit tests takes by a filter, another takes all but.
-shared_out_whole() {
-  local taken left
-  taken=$(sed -n 's/^        run: \(tools\/crash.sh \)\?cargo test .* --bins -- \([^- ][^ ]*\)$/\2/p' "$workflow")
-  left=$(sed -n 's/^        run: \(tools\/crash.sh \)\?cargo test .* --bins -- --skip \([^ ]*\)$/\2/p' "$workflow")
-  [ -n "$taken" ] && [ "$taken" = "$left" ] || { echo "taken: $taken, left: $left"; return 1; }
-}
-check 'the tests of the window are shared out whole' shared_out_whole
 exit $failed
