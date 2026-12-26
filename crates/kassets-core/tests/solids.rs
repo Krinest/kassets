@@ -1376,8 +1376,9 @@ fn holed(detail: Detail, round: f64) -> Vec<(&'static str, Solid)> {
         rectangle([0.2, 0.05], 0.1, 0.04),
     ];
     let (outline, _) = wall();
-    // A millimetre from the side of the wall, all along it.
-    let beside = [rectangle([0.0, -1.2 + 0.001 + 0.05], 1.0, 0.1)];
+    // A millimetre from the side of the wall, along it. The end between them is made of long thin
+    // triangles: along that side, which the bend below leaves straight, for them to stay flat.
+    let beside = [rectangle([1.0 - 0.001 - 0.05, 0.0], 0.1, 1.0)];
     let many: Vec<_> = (0..30)
         .map(|at| {
             let (column, row) = (f64::from(at % 6), f64::from(at / 6));
@@ -1712,7 +1713,8 @@ fn two_holes_that_cross_are_an_error() {
     ] {
         assert_eq!(refused(&holes), wanted);
     }
-    assert_eq!(refused(&[window, small]), "");
+    let made = refused(&[window, small]);
+    assert!(made.is_empty(), "{made}");
 }
 
 #[test]
