@@ -231,7 +231,9 @@ pub(crate) fn seen(asked: &Asked, opened: &Opened) -> Result<Seen, Failure> {
     }
     let looks = places.looks(&opened.changes);
     let seen = export::as_seen(&model, &looks, &opened.folder, &Limits::default());
-    seen.map_err(|error| refused(asked.model, &ExportError::Model(error)))
+    let mut seen = seen.map_err(|error| refused(asked.model, &ExportError::Model(error)))?;
+    seen.say_labels(&opened.made_of);
+    Ok(seen)
 }
 
 /// What is not right in a model, and what its file does not hold.

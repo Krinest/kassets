@@ -20,6 +20,32 @@ impl Library {
         }
     }
 
+    /// Opens the model that a script gives in its own tab, or shows the one it has already. One that is not
+    /// in the list is only said not to be.
+    pub(super) fn open_source(
+        &mut self,
+        script: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let row = self.rows.find(script);
+        let is_gone = row.is_some_and(|row| self.is_absent(row));
+        let Some(row) = row.filter(|_| !is_gone).cloned() else {
+            let name = text(Path::new(script.file_name().unwrap_or_default()));
+            let why = match is_gone {
+                true => "Its file is not there any more.",
+                false => "It is not in the list of this folder.",
+            };
+            let notice = Toast::notice(format!("{name} is not opened")).detail(why);
+            return self.toasts.update(cx, |toasts, cx| toasts.push(notice, cx));
+        };
+        if let Some(id) = self.tabs.of(script) {
+            return self.go(id, window, cx);
+        }
+        self.tabs.open(row);
+        self.turn_to_shown(window, cx);
+    }
+
     /// Says to the view which script the model comes from, and what its run says of the text.
     pub(super) fn tell_script(
         &self,

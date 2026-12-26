@@ -1,13 +1,16 @@
 //! What the functions of `api.rs` do.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use kassets_core::changes::Tint;
 use kassets_core::folder::FolderError;
 use kassets_core::solids::{self, Axis, Bar, Detail, Open, Outline, Place};
-use kassets_core::{Folder, Role, is_texture};
+use kassets_core::{Folder, Role, is_texture, unsaved};
 use mlua::{Lua, Result, Table, Value};
 
 use crate::api::{DETAILS, FUNCTIONS, Function, On, TEXTURES, VERSION};
@@ -16,8 +19,8 @@ use crate::error::{Said, ScriptErrorKind, place_in};
 use crate::files::Used;
 use crate::settings::{Given, Setting, SettingKind};
 use crate::things::{
-    Content, DETAIL, Held, Look, LookSaid, METHODS, Making, Model, Paint, Part, Set, Settings,
-    Shape, Valued, held, no_setting,
+    Content, DETAIL, Held, Home, Look, LookSaid, METHODS, Making, Model, Occurrence, Paint, Part,
+    Set, Settings, Shape, Valued, held, no_setting,
 };
 use crate::words::{key, kind_of, nearest, or_which, plain, quoted};
 
@@ -367,7 +370,7 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
         let what = format!("in the part {name_said}, more than {DEEPEST} are inside each other");
         return Err(Said::failed(what));
     }
-    let most = desk.bench.most_triangles;
+    let most = desk.bench.most_shown;
     let over = if parts > MOST_PARTS {
         format!("the part {name_said} holds {parts} parts: {MOST_PARTS} at most")
     } else if triangles > most {
@@ -389,6 +392,8 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
                 place: Place::HERE,
                 content: Rc::new(content),
                 named: None,
+                label: None,
+                given_by: None,
             },
         );
     };
@@ -400,14 +405,23 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
 
 pub fn named(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let part = held::<Part>(&call.this).ok_or_else(lost)?;
-    desk.bench.keep(ONE)?;
+    let label = call.text("label");
+    if let Some(label) = label.filter(|label| label.trim().is_empty()) {
+        let label = quoted(label);
+        let what = format!("\"label\" of :named is {label}: it is empty");
+        return Err(Said::failed(what));
+    }
+    desk.bench.keep(ONE + label.map_or(0, str::len))?;
     let name = call.text("name").unwrap_or_default().into();
+    // Without one, that of the part is not kept: it was said of the other name.
+    let label: Option<Arc<str>> = label.map(Arc::from);
     let named = Some(desk.bench.calls(lua)?);
     give(
         lua,
         Part {
             name,
             named,
+            label,
             ..part
         },
     )
@@ -650,6 +664,37 @@ pub fn choice(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     setting(lua, desk, &call, kind, Given::Word(value))
 }
 
+// The numbers.
+
+/// How it is found is in `docs/scripts.md`, and is a part of the version of the functions: another way
+/// would change the models that exist.
+pub fn random(_: &Lua, _: &Desk, call: Call) -> Answer {
+    let (min, max) = limits(&call);
+    if min > max {
+        let (min, max) = (plain(min), plain(max));
+        let what = format!("ka.random goes from {min} to {max}: \"min\" is the smallest");
+        return Err(Said::failed(what));
+    }
+    if min == max {
+        return Ok(Value::Number(min));
+    }
+    let seed = call.number("seed") as u64;
+    let name = call.text("name").unwrap_or_default();
+    let digits = unsaved::number_of(&format!("{seed}\n{name}"));
+    // Fourteen digits are 56 bits, and a number holds 53 of them.
+    let bits = u64::from_str_radix(&digits[..14], 16).map_err(|_| lost())? >> 3;
+    let share = bits as f64 / (1_u64 << 53) as f64;
+    let width = max - min;
+    let number = if width.is_finite() {
+        min + share * width
+    } else {
+        // The same, by halves: they are exact.
+        (min / 2.0 + share * (max / 2.0 - min / 2.0)) * 2.0
+    };
+    // It may be rounded up to `max`.
+    Ok(Value::Number(number.min(max.next_down())))
+}
+
 // The models.
 
 pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
@@ -687,15 +732,22 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let Value::Function(make) = call.value("make") else {
         return Err(lost());
     };
-    let at = place_in(lua);
-    let making = Making { settings, make, at };
+    let home = Home {
+        at: place_in(lua),
+        given_back: Cell::default(),
+    };
+    let making = Making {
+        settings,
+        make,
+        home: Rc::new(home),
+    };
     give(lua, Model(Rc::new(making)))
 }
 
 pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let Model(making) = held::<Model>(&call.this).ok_or_else(lost)?;
     let mut given = Vec::new();
-    let mut detail = desk.bench.detail.get();
+    let mut detail = None;
     if let Value::Table(values) = call.value("settings") {
         for pair in values.pairs::<Value, Value>() {
             let (name, value) = pair.map_err(|error| Said::of(&error))?;
@@ -705,8 +757,8 @@ pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
             if written == DETAIL {
                 let word = text_of(&value, "the detail")?;
                 detail = match word.as_deref() {
-                    Some("fine") => Detail::Fine,
-                    Some("light") => Detail::Light,
+                    Some("fine") => Some(Detail::Fine),
+                    Some("light") => Some(Detail::Light),
                     _ => {
                         let [fine, light] = DETAILS;
                         let what = format!("{DETAIL:?} is {fine:?} or {light:?}");
@@ -737,21 +789,24 @@ pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
 }
 
 /// Runs `make`, and says the values it was given. `given` are those that are not as written, by the
-/// place of their settings.
+/// place of their settings: the last one counts. Without a detail, it is the one around.
 pub fn part_of_model(
     bench: &Bench,
     making: &Rc<Making>,
     given: Vec<(usize, Given)>,
-    detail: Detail,
+    given_detail: Option<Detail>,
 ) -> std::result::Result<(Part, Rc<Vec<Valued>>), Said> {
-    bench.keep(ONE + making.settings.len() * 256)?;
+    let detail = given_detail.unwrap_or(bench.detail.get());
+    bench.keep(2 * ONE + making.settings.len() * 256)?;
+    // In the order of the model, whatever the one they were written in.
+    let given: BTreeMap<usize, Given> = given.into_iter().collect();
     let settings = making.settings.iter();
     let mut values: Vec<Given> = settings.map(|it| it.written.clone()).collect();
-    for (at, value) in given {
-        if let Some(why) = making.settings[at].refuses(&value) {
+    for (&at, value) in &given {
+        if let Some(why) = making.settings[at].refuses(value) {
             return Err(Said::failed(why));
         }
-        values[at] = value;
+        values[at] = value.clone();
     }
     let values = values.into_iter().map(|value| Valued {
         value,
@@ -777,13 +832,25 @@ pub fn part_of_model(
     let part = held::<Part>(&made).ok_or_else(|| {
         let is = kind_of(&made);
         Said {
-            at: making.at,
+            at: making.home.at,
             ..Said::failed(format!(
                 "\"make\" gives back {is}: one part is asked for, as ka.part(\"chair\", {{ … }})"
             ))
         }
     })?;
-    Ok((part, values))
+    let given = given.into_iter();
+    let occurrence = Rc::new(Occurrence {
+        home: Rc::clone(&making.home),
+        settings: given
+            .map(|(at, value)| (Rc::clone(&making.settings[at]), value))
+            .collect(),
+        detail: given_detail,
+    });
+    // One that others gave back too, without an end, does not hold them all.
+    let before = part.given_by.iter().flat_map(|all| all.iter().cloned());
+    let given_by = iter::once(occurrence).chain(before).take(DEEPEST_MODELS);
+    let given_by = Some(given_by.collect());
+    Ok((Part { given_by, ..part }, values))
 }
 
 /// What cannot be: the call was checked.

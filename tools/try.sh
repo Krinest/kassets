@@ -40,12 +40,14 @@ case "$action" in
     package=$2 name=${3:-} times=${4:-1}
     [ -n "$name" ] || { again "$times" tools/crash.sh cargo test --locked -p "$package"; exit; }
     all=$(cargo test --locked -p "$package" -- --list --format terse | sed -n 's/: test$//p')
-    # A test that has exactly this name runs alone, even when the name of another contains it.
+    # A test that has exactly this name runs alone, even when the name of another contains it, and also
+    # when it is one that is only run when it is asked for.
     mapfile -t chosen < <(NAME=$name awk '
       BEGIN { name = ENVIRON["NAME"]; end = "::" name }
       $0 == name || substr($0, length($0) - length(end) + 1) == end' <<<"$all")
-    [ "${#chosen[@]}" -gt 0 ] || mapfile -t chosen < <(grep -F -e "$name" <<<"$all")
+    asked=--include-ignored
+    [ "${#chosen[@]}" -gt 0 ] || { asked=; mapfile -t chosen < <(grep -F -e "$name" <<<"$all"); }
     [ "${#chosen[@]}" -gt 0 ] || { echo "try: no test of $package is named like \"$name\"" >&2; exit 1; }
-    again "$times" tools/crash.sh cargo test --locked -p "$package" -- --show-output --exact "${chosen[@]}" ;;
+    again "$times" tools/crash.sh cargo test --locked -p "$package" -- ${asked:+"$asked"} --show-output --exact "${chosen[@]}" ;;
   *) echo "usage: try.sh test <package> [name] [times] | scene <name> [times] | build <package>" >&2; exit 2 ;;
 esac

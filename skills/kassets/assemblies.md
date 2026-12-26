@@ -1,0 +1,58 @@
+# An object made of others
+
+A script asks for another one with `require`, makes its part, gives it a name and puts it somewhere:
+
+```lua
+--!strict
+-- meeting_place.luau: benches around a tree tub. bench.luau is beside it.
+
+local bench = require("./bench")
+
+local clay = ka.material("clay", { tint = "#a5644a", roughness = 0.8 })
+
+return ka.model({
+	version = 1,
+
+	settings = {
+		ka.whole("benches", 4, { min = 2, max = 6 }),
+		ka.length("room", 1.70, { min = 1.60, max = 3.00, note = "From the middle to each bench" }),
+		ka.whole("seed", 1, { min = 0, max = 9999, note = "Another number, benches put otherwise" }),
+	},
+
+	make = function(s)
+		local one = bench:make({ width = 1.20 }) -- Made once: all of them are this one.
+		local tub = ka.turned({ { 0, 0 }, { 0.34, 0, 0.01 }, { 0.42, 0.50, 0.01 }, { 0.38, 0.50, 0.01 }, { 0.36, 0.42 }, { 0, 0.42 } })
+		local things: { Thing } = {
+			ka.part("tub", { tub:paint(clay), ka.point("tree"):move(0, 0.42, 0) }),
+		}
+		for i = 1, s.benches do
+			local key = "bench_" .. i
+			-- Nobody puts a bench quite straight. The number belongs to the name.
+			local crooked = ka.random(s.seed, key .. " crooked", -4, 4)
+			-- Turned towards the middle, moved away from it, then around it.
+			local around = (i - 1) * 360 / s.benches
+			table.insert(things, one:turn("y", 180 + crooked):move(0, 0, s.room):turn("y", around):named(key))
+		end
+		return ka.part("meeting_place", things)
+	end,
+})
+```
+
+- **Each thing is a script of its own**, checked and looked at alone first. An assembly only places.
+- **Make it once, copy it many times.** `one` is one mesh in the file, however many benches there are. Another set of
+  settings is another mesh: three kinds of books, not forty.
+- **The name is the key.** What is changed on `bench_3` stays on it when a fifth one comes. For a text to read, give a
+  label: `one:named("bench_3", { label = "The one in the shade" })`.
+- **Chance belongs to a name**: `ka.random(seed, name, min, max)` always gives the same number for the same words. One
+  thing less moves no other. `math.random` moves all those that follow.
+- **To make each one different inside**, give it a seed of its own: the model has a `seed` among its settings, and is
+  asked for with `one:make({ seed = math.floor(ka.random(s.seed, key .. " seed", 0, 10000)) })`. Each seed that changes
+  its shape is another mesh. A few of them, shared by all, often look as good as one for each.
+- **A material is known by its name.** Two that wear other pictures need two names, `wood_worn_1` and `wood_worn_2`: make
+  the few there are, and choose one by a number of chance.
+- **Give each its own room**, rather than against the one before.
+- **A script does not read where another one put its things.** It gives the settings, so it knows: a table made 0.50 m
+  high has its top at 0.50. Points, as `tree` above, are for the game that will load the file.
+
+`ka inspect meeting_place.luau` says what it is made of, how many times each is there, and two numbers of triangles:
+those that are drawn, and those that the file holds.

@@ -20,10 +20,12 @@ use crate::changes::{Look, Looks, Piece, Share, Target, TextureFile, Tint, Worn}
 use crate::coordinates::{Coordinates, Laid};
 use crate::folder::read_at_most;
 use crate::glb::WriteError;
+use crate::made_of::MadeOf;
 use crate::model::{
     Channel, Map, Material, Mesh, Part, Ranks, Surface, Texture, TextureSource, Transparency, Wrap,
 };
 use crate::report::quoted;
+use crate::solids::{Budget, grouped};
 use crate::{Folder, Limits, Model, Role, has_extension, zones};
 
 /// The pictures of a texture that are drawn.
@@ -50,11 +52,25 @@ pub struct Seen {
     pub lost: Vec<String>,
 }
 
+impl Seen {
+    /// Says, once, that the labels are not written, when a part that is there has one. `made_of` is that
+    /// of the model before its changes.
+    pub fn say_labels(&mut self, made_of: &MadeOf) {
+        let mut labels = made_of.labels.iter().zip(&self.became);
+        if labels.any(|(label, became)| label.is_some() && became.is_some()) {
+            let what = "the labels are not written: the parts go by their names";
+            self.lost.push(what.to_owned());
+        }
+    }
+}
+
 /// Puts the changes on a model. The looks are those of this very model, and the paths of their
 /// textures go from `folder`. The same model and the same changes give the same result.
 ///
 /// `limits` holds for each file, and for the memory of all that is made. A picture that needs more is
-/// said, and so is one that cannot be read. A shape that does is an error: nothing is given.
+/// said, and so is one that cannot be read. A shape that does is an error: nothing is given. So are more
+/// triangles written again, for the parts that do not look as the others of their mesh, than a script
+/// may make: a few numbers can ask for them on each of ten thousand parts.
 pub fn as_seen(
     model: &Model,
     looks: &Looks,
@@ -175,13 +191,14 @@ fn parts(
     }
     let mut ranks = Ranks::default();
     let mut places: Vec<Option<usize>> = vec![None; model.parts.len()];
-    let mut parts: Vec<Part> = Vec::new();
+    let (mut parts, mut kept): (Vec<Part>, Vec<usize>) = (Vec::new(), Vec::new());
     for (index, part) in model.parts.iter().enumerate() {
         if !is_there[index] {
             continue;
         }
         let parent = part.parent.and_then(|parent| places[parent]);
         places[index] = Some(parts.len());
+        kept.push(index);
         parts.push(Part {
             rank: ranks.next(parent, &part.name),
             parent,
@@ -299,6 +316,8 @@ struct Making<'a> {
     limits: &'a Limits,
     /// The memory that what is made may still take.
     left: u64,
+    /// The triangles that are written again.
+    again: u64,
     lost: Vec<String>,
     meshes: Vec<Mesh>,
     /// By the mesh of the model and what its surfaces become.
@@ -340,6 +359,7 @@ impl<'a> Making<'a> {
             folder,
             limits,
             left: limits.memory,
+            again: 0,
             lost: Vec::new(),
             meshes: Vec::new(),
             known_meshes: HashMap::new(),
@@ -429,9 +449,18 @@ impl<'a> Making<'a> {
         Ok(Some(self.meshes.len() - 1))
     }
 
-    /// Counts the memory of a surface at its largest: each triangle with its own corners, and one more
-    /// set of coordinates.
+    /// Counts the triangles of a surface, and its memory at its largest: each triangle with its own
+    /// corners, and one more set of coordinates.
     fn take(&mut self, surface: &Surface) -> Result<(), WriteError> {
+        self.again += surface.triangles.len() as u64;
+        let most = Budget::default().triangles;
+        if self.again > most {
+            let (again, most) = (grouped(self.again), grouped(most));
+            let what = format!(
+                "the parts that are changed would make {again} triangles again: {most} at most"
+            );
+            return Err(WriteError::Model(what));
+        }
         let sets = surface.uv_sets.len() + UV_SETS;
         let mut vertex = size_of::<Vec3>() * 2 + size_of::<[f32; 4]>() + size_of::<Vec2>() * sets;
         if !surface.colours.is_empty() {

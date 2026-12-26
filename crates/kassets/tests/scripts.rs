@@ -12,9 +12,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Output;
 
-use kassets_core::Folder;
 use kassets_core::changes::{Changes, Choices, Given, Said, Settings, Target, Tint};
+use kassets_core::trials::Trials;
 use kassets_core::variants::Variants;
+use kassets_core::{Folder, state};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -432,7 +433,7 @@ fn inspect_lists_the_settings_and_their_limits() {
         "\nparts (12)\n",
         "chair",
         "textures: 12 found",
-        "triangles  35660",
+        "triangles  35,660",
     ] {
         assert!(report.contains(said), "{said}: {report}");
     }
@@ -487,6 +488,47 @@ fn nothing_is_said_of_the_demo_and_of_the_scripts_of_the_documents() {
             assert!(memory["shapes"].as_u64() > Some(0));
         }
     }
+}
+
+/// The object made of others, each of its scripts with its settings at their limits.
+#[test]
+fn the_demo_assembly_has_no_fault() {
+    for name in ["corner", "bookcase", "book", "lamp", "side_table"] {
+        let file = format!("corner/{name}.luau");
+        let output = run(&demo(), &["validate", &file, "--json"]);
+        let found = document(&output);
+        assert_eq!(found["models"][0]["findings"], json!([]), "{name}");
+        ended(&output, 0);
+    }
+
+    let output = run(&demo(), &["inspect", "corner/corner.luau", "--json"]);
+    let found = document(&output);
+    let made_of = |script: &str| -> Vec<u64> {
+        let sources = found["sources"].as_array().unwrap().iter();
+        let sources = sources.filter(|it| it["script"] == script);
+        sources
+            .map(|it| it["occurrences"].as_u64().unwrap())
+            .collect()
+    };
+    for script in [
+        "corner/corner.luau",
+        "corner/bookcase.luau",
+        "corner/side_table.luau",
+        "corner/lamp.luau",
+        "chair.luau",
+    ] {
+        assert_eq!(made_of(script), [1], "{script}");
+    }
+    // Six kinds that are shown many times, and the one on the table.
+    let books = made_of("corner/book.luau");
+    assert_eq!(books.len(), 7, "{books:?}");
+    assert!(books.iter().sum::<u64>() > 40, "{books:?}");
+
+    // Judged by what is held once: what is drawn goes over the number.
+    let [drawn, unique] =
+        ["triangles", "unique_triangles"].map(|field| found[field].as_u64().unwrap());
+    println!("{drawn} triangles, {unique} unique");
+    assert!(unique <= 30_000 && 30_000 < drawn, "{drawn}, {unique}");
 }
 
 #[test]
@@ -561,6 +603,99 @@ fn an_inspection_in_light_detail_counts_less() {
     assert_eq!(fine["variant"], Value::Null);
     let report = text(&inspect(&["--detail", "light"]).stdout);
     assert!(report.contains("\ndetail     light\n"), "{report}");
+}
+
+/// Runs `ka inspect` on the bench, in a home that is kept.
+fn inspect_bench(project: &TempDir, home: &TempDir, more: &[&str]) -> Output {
+    let binary = Path::new(env!("CARGO_BIN_EXE_kassets"));
+    let mut command = command(binary, project.path(), home);
+    let output = command.args(["inspect", "bench.luau"]).args(more).output();
+    let output = output.expect("kassets starts");
+    ended(&output, 0);
+    output
+}
+
+#[test]
+fn a_trial_is_inspected() {
+    let (project, home) = (project(&[("bench.luau", BENCH)]), TempDir::new().unwrap());
+    let inspect = |more: &[&str]| inspect_bench(&project, &home, more);
+    let settled = document(&inspect(&["--json"]));
+    assert_eq!(settled["trial"], false);
+    let output = inspect(&["--trial", "--json"]);
+    assert!(text(&output.stderr).contains("nothing is changed on this model"));
+    assert_eq!(document(&output)["triangles"], settled["triangles"]);
+
+    let real = fs::canonicalize(project.path()).unwrap();
+    let state = state::path(Some(home.path().as_os_str()), None).unwrap();
+    let trial =
+        Trials::beside(&state).open(&Folder::open(&real).unwrap(), &real.join("bench.luau"));
+    let file = trial.unwrap().file;
+    let mut tried = changes(&[("base", Given::Word("block".into()))], &[]);
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    tried.put(Target::Object("bench/arm".into()), hidden);
+    file.give(tried);
+    file.write().unwrap();
+
+    let base = |found: &Value| {
+        let all = found["settings"].as_array().unwrap();
+        let base = all.iter().find(|it| it["name"] == "base").unwrap();
+        base["value"].clone()
+    };
+    let paths = |found: &Value| {
+        let parts = found["parts"].as_array().unwrap().iter();
+        parts.map(|it| it["path"].clone()).collect::<Vec<_>>()
+    };
+    let found = document(&inspect(&["--trial", "--json"]));
+    assert_eq!(
+        (&found["trial"], base(&found)),
+        (&json!(true), json!("block"))
+    );
+    let there = paths(&found);
+    assert!(there.contains(&json!("bench/base_block")), "{there:?}");
+    assert!(!there.contains(&json!("bench/arm")), "{there:?}");
+    let report = text(&inspect(&["--trial"]).stdout);
+    assert!(
+        report.contains("\ntrial      with what is tried on it\n"),
+        "{report}"
+    );
+    // Only when it is asked for.
+    assert_eq!(document(&inspect(&["--json"])), settled);
+    assert!(!text(&inspect(&[]).stdout).contains("\ntrial "));
+}
+
+#[test]
+fn the_trial_of_a_variant_is_inspected() {
+    let (project, home) = (project(&[("bench.luau", BENCH)]), TempDir::new().unwrap());
+    let real = fs::canonicalize(project.path()).unwrap();
+    let folder = Folder::open(&real).unwrap();
+    let width = |width: f64| changes(&[("width", Given::Number(width))], &[]);
+    let variants = Variants::of(&folder).unwrap();
+    let kept = variants.keep(&real.join("bench.luau"), "Wide", &width(1.5));
+    let kept = kept.unwrap();
+    let state = state::path(Some(home.path().as_os_str()), None).unwrap();
+    let trial = Trials::beside(&state).open_on(&folder, &kept).unwrap().file;
+    trial.give(width(1.8));
+    trial.write().unwrap();
+
+    let said = |more: &[&str]| {
+        let found = document(&inspect_bench(
+            &project,
+            &home,
+            &[more, &["--json"]].concat(),
+        ));
+        let value = found["settings"][0]["value"].as_f64().unwrap();
+        (value, found["variant"]["name"].clone())
+    };
+    assert_eq!(said(&["--variant", "Wide"]), (1.5, json!("Wide")));
+    assert_eq!(
+        said(&["--variant", "Wide", "--trial"]),
+        (1.8, json!("Wide"))
+    );
+    // It is not the one of the model.
+    assert_eq!(said(&["--trial"]), (1.2, Value::Null));
 }
 
 #[test]
@@ -964,6 +1099,136 @@ fn a_picture_never_takes_the_place_of_a_texture_of_a_script() {
     );
 }
 
+#[test]
+fn the_assemblies_of_the_document_that_run_today_do() {
+    let written = include_str!("../../../docs/assemblies.md");
+    let blocks = written.split("```lua\n").skip(1);
+    let blocks = blocks.map(|block| block.split("```").next().unwrap());
+    let today: Vec<&str> = blocks.filter(|it| it.contains("It runs today")).collect();
+    let [table, street, library] = today[..] else {
+        panic!("{} examples", today.len());
+    };
+    let project = workshop();
+    fs::write(project.path().join("table.luau"), table).unwrap();
+    fs::write(project.path().join("street.luau"), street).unwrap();
+    fs::write(project.path().join("library.luau"), library).unwrap();
+    for (name, expected) in [
+        (
+            "table.luau",
+            ["dining/table", "dining/chair_back_left/frame/seat"],
+        ),
+        (
+            "street.luau",
+            ["street/north/lamp_1/head", "street/south/lamp_1/head"],
+        ),
+        ("library.luau", ["library/shelf/board_1", "library/book_12"]),
+    ] {
+        let output = run(project.path(), &["inspect", name, "--json"]);
+        ended(&output, 0);
+        let found = document(&output);
+        let paths = found["parts"].as_array().unwrap().iter();
+        let paths: Vec<&str> = paths.map(|part| part["path"].as_str().unwrap()).collect();
+        for path in expected {
+            assert!(paths.contains(&path), "{path} is not in {paths:?}");
+        }
+        assert_eq!(found["findings"], json!([]), "{name}");
+    }
+}
+
+/// Three boxes, each made for itself: they are drawn from one mesh of 12 triangles.
+const BOXES: &str = "\
+local oak = ka.material('oak', { tint = '#cdb48a' })
+local box = ka.model({ version = 1, make = function()
+	return ka.part('box', { ka.box(1, 1, 1):paint(oak) })
+end })
+return ka.model({ version = 1, make = function()
+	local things = {}
+	for i = 1, 3 do
+		things[i] = box:make():move(2 * i, 0, 0):named('box_' .. i)
+	end
+	return ka.part('boxes', things)
+end })
+";
+
+/// The triangles that are drawn, those that are held, and the meshes these are in.
+fn counts(found: &Value) -> [Value; 3] {
+    ["triangles", "unique_triangles", "meshes"].map(|key| found[key].clone())
+}
+
+#[test]
+fn a_shared_mesh_counts_once_in_unique() {
+    let triangle = json!({"primitives": [{"attributes": {"POSITION": 0}}]});
+    let nodes = |second: usize| {
+        json!([
+            {"name": "seat", "mesh": 0, "children": [1]},
+            {"name": "back", "mesh": second, "translation": [0.0, 0.0, 0.5]},
+        ])
+    };
+    // No part shows the second mesh of the first file.
+    let meshes = json!({"meshes": [triangle, triangle]});
+    let project = project(&[
+        ("shared.gltf", &gltf(nodes(0), meshes.clone())),
+        ("apart.gltf", &gltf(nodes(1), meshes)),
+        ("boxes.luau", BOXES),
+    ]);
+    let from = project.path();
+    for (file, expected, said) in [
+        ("shared.gltf", [2, 1, 1], "2 drawn, 1 unique, in 1 mesh"),
+        // Nothing is shared: one number says both.
+        ("apart.gltf", [2, 2, 2], "2, in 2 meshes"),
+        ("boxes.luau", [36, 12, 1], "36 drawn, 12 unique, in 1 mesh"),
+    ] {
+        let expected = expected.map(|count| json!(count));
+        let found = document(&run(from, &["inspect", file, "--json"]));
+        assert_eq!(counts(&found), expected, "{file}");
+        let found = document(&run(from, &["validate", file, "--json"]));
+        assert_eq!(counts(&found["models"][0]), expected, "{file}");
+        let line = format!("\ntriangles  {said}\n");
+        for command in ["inspect", "validate"] {
+            let report = text(&run(from, &[command, file]).stdout);
+            let report = format!("\n{report}");
+            assert!(report.contains(&line), "{command}: {report}");
+        }
+    }
+
+    // One that cannot be read has none.
+    fs::write(from.join("bad.glb"), "no").unwrap();
+    let found = document(&run(from, &["validate", "bad.glb", "--json"]));
+    assert!(found["models"][0].get("unique_triangles").is_some());
+    let none = [Value::Null, Value::Null, Value::Null];
+    assert_eq!(counts(&found["models"][0]), none);
+}
+
+#[test]
+fn triangles_are_still_those_drawn() {
+    let project = project(&[("boxes.luau", BOXES)]);
+    let found = document(&run(project.path(), &["inspect", "boxes.luau", "--json"]));
+    assert_eq!(found["triangles"], 36);
+    // Each part has its own, whatever it shares.
+    let parts = found["parts"].as_array().unwrap().iter();
+    let parts: Vec<_> = parts.map(|part| part["triangles"].clone()).collect();
+    assert_eq!(parts, [0, 12, 12, 12]);
+}
+
+#[test]
+fn a_tinted_occurrence_counts_in_a_variant() {
+    let project = project(&[("boxes.luau", BOXES), ("kassets.toml", "")]);
+    let from = project.path();
+    let tinted = changes(&[], &["boxes/box_2"]);
+    keep(from, "boxes.luau", "Blue", &tinted);
+    let asked = ["boxes.luau", "--variant", "Blue"];
+    let output = run(from, &[&["inspect", "--json"][..], &asked].concat());
+    ended(&output, 0);
+    // In a file the material is on the mesh: the tinted box has its own.
+    let found = counts(&document(&output));
+    assert_eq!(found, [json!(36), json!(24), json!(2)]);
+
+    let export = ["export", "--to", "blue.glb"];
+    ended(&run(from, &[&export[..], &asked].concat()), 0);
+    let written = document(&run(from, &["inspect", "blue.glb", "--json"]));
+    assert_eq!(counts(&written), found);
+}
+
 /// A stool with three legs, and an armrest with its mirror.
 const STOOL: &str = "local wood = ka.material('wood', {})
 return ka.model({ version = 1, make = function()
@@ -1053,4 +1318,547 @@ fn a_variant_has_the_same_objects_as_its_model() {
     assert!(rows[4].ends_with(" ×2: leg_3"), "{report}");
     assert!(rows[5].starts_with("leg_3 12 "), "{report}");
     assert!(rows[6].starts_with("arm_right 36 "), "{report}");
+}
+
+/// A stool on a cushion of its own, whose model stays in the script.
+const CUSHIONED: &str = "\
+local cushion = ka.model({ version = 1, make = function()
+	return ka.part('cushion', { ka.box(0.4, 0.1, 0.4) })
+end })
+return ka.model({
+	version = 1,
+	settings = {
+		ka.length('height', 0.5, { min = 0.3, max = 0.9 }),
+		ka.whole('feet', 4, { min = 3, max = 6 }),
+		ka.choice('wood', 'oak', { 'oak', 'birch' }),
+		ka.switch('back', true),
+	},
+	make = function(s)
+		local things = { cushion:make():move(0, s.height, 0) }
+		for i = 1, s.feet do
+			local foot = ka.box(0.05, s.height, 0.05):move(0.1 * i, 0, 0)
+			table.insert(things, ka.part('foot_' .. i, { foot }))
+		end
+		return ka.part('stool', things)
+	end,
+})
+";
+
+/// What `inspect` says in JSON of a script, once it ended well.
+#[track_caller]
+fn inspected(from: &Path, args: &[&str]) -> Value {
+    let output = run(from, &[&["inspect", "--json"][..], args].concat());
+    ended(&output, 0);
+    document(&output)
+}
+
+/// The parts that have a source, with its place in the list.
+fn occurrences(found: &Value) -> Vec<(&str, u64)> {
+    let parts = found["parts"].as_array().unwrap().iter();
+    let own = parts.filter_map(|it| Some((it["path"].as_str()?, it["source"].as_u64()?)));
+    own.collect()
+}
+
+#[test]
+fn an_occurrence_says_its_script_and_settings() {
+    let room = "\
+local stool = require('./stool')
+return ka.model({ version = 1, make = function()
+	local things = {}
+	local function add(at, one)
+		table.insert(things, one:move(at, 0, 0):named('stool_' .. at))
+	end
+	add(1, stool:make())
+	add(2, stool:make({ feet = 3, height = 0.45, wood = 'birch', back = false, detail = 'light' }))
+	add(3, stool:make({ detail = 'light', back = false, wood = 'birch', height = 0.45, feet = 3 }))
+	add(4, stool:make({ height = 0.5 }))
+	return ka.part('room', things)
+end })
+";
+    let project = project(&[
+        ("room.luau", room),
+        ("stool.luau", CUSHIONED),
+        ("alone.luau", &right()),
+        (
+            "file.gltf",
+            &gltf(json!([{"name": "box", "mesh": 0}]), json!({})),
+        ),
+    ]);
+    let from = project.path();
+    let found = inspected(from, &["room.luau"]);
+    // Two calls that say the same in another order are one, and what is given counts as given, also
+    // when the script says the same.
+    let expected = json!([
+        {"script": "room.luau", "line": null, "settings": {}, "by": null, "occurrences": 1},
+        {"script": "stool.luau", "line": null, "settings": {}, "by": 0, "occurrences": 1},
+        {"script": "stool.luau", "line": 1, "settings": {}, "by": 1, "occurrences": 4},
+        {
+            "script": "stool.luau", "line": null, "by": 0, "occurrences": 2,
+            "settings": {
+                "height": 0.45, "feet": 3, "wood": "birch", "back": false, "detail": "light",
+            },
+        },
+        {"script": "stool.luau", "line": null, "settings": {"height": 0.5}, "by": 0, "occurrences": 1},
+    ]);
+    assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
+    let expected = [
+        ("room", 0),
+        ("room/stool_1", 1),
+        ("room/stool_1/cushion", 2),
+        ("room/stool_2", 3),
+        ("room/stool_2/cushion", 2),
+        ("room/stool_3", 3),
+        ("room/stool_3/cushion", 2),
+        ("room/stool_4", 4),
+        ("room/stool_4/cushion", 2),
+    ];
+    assert_eq!(occurrences(&found), expected);
+
+    // The same list each time.
+    assert_eq!(inspected(from, &["room.luau"]), found);
+
+    let report = text(&run(from, &["inspect", "room.luau"]).stdout);
+    println!("{report}");
+    let said = report.split("\n\n").find(|it| it.starts_with("made of"));
+    let expected = "\
+made of (5)
+  source        times  asked by    settings
+  room.luau     1
+  stool.luau    1      room.luau
+  stool.luau:1  4      stool.luau
+  stool.luau    2      room.luau   height = 0.45, feet = 3, wood = birch, back = false, detail = light
+  stool.luau    1      room.luau   height = 0.5";
+    assert_eq!(said, Some(expected));
+
+    // A script that uses no other is made of itself, with what the command gives it.
+    let found = inspected(from, &["alone.luau", "--set", "width=0.6"]);
+    let expected = json!([{
+        "script": "alone.luau", "line": null, "settings": {"width": 0.6}, "by": null,
+        "occurrences": 1,
+    }]);
+    assert_eq!(found["sources"], expected);
+    let report = text(&run(from, &["inspect", "alone.luau"]).stdout);
+    assert!(!report.contains("made of"), "{report}");
+
+    // A file has no source.
+    let found = inspected(from, &["file.gltf"]);
+    let of_file = [found.get("sources"), found["parts"][0].get("source")];
+    assert_eq!(of_file, [Some(&Value::Null); 2]);
+}
+
+#[test]
+fn a_copy_keeps_its_source() {
+    let script = "\
+local box = ka.model({
+	version = 1,
+	settings = { ka.length('width', 1, { min = 0.5, max = 3 }) },
+	make = function(s)
+		return ka.part('box', { ka.part('lid', { ka.box(s.width, 1, 1) }) })
+	end,
+})
+return ka.model({ version = 1, make = function()
+	local one = box:make({ width = 2 })
+	local bare = ka.part('bare', { ka.box(1, 1, 1) })
+	return ka.part('boxes', {
+		one,
+		one:named('named'),
+		one:move(5, 0, 0):named('moved'),
+		one:turn('y', 90):named('turned'),
+		one:mirror('x'):named('mirrored'),
+		ka.part('shelf', { one:named('first'):named('copy') }),
+		bare,
+		bare:move(9, 0, 0):named('other'),
+	})
+end })
+";
+    let project = project(&[("boxes.luau", script)]);
+    let found = inspected(project.path(), &["boxes.luau"]);
+    let expected = json!([
+        {"script": "boxes.luau", "line": null, "settings": {}, "by": null, "occurrences": 1},
+        {"script": "boxes.luau", "line": 1, "settings": {"width": 2}, "by": 0, "occurrences": 6},
+    ]);
+    assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
+    // Neither what is inside one, nor a part that no `:make` gave.
+    let expected = [
+        ("boxes", 0),
+        ("boxes/box", 1),
+        ("boxes/named", 1),
+        ("boxes/moved", 1),
+        ("boxes/turned", 1),
+        ("boxes/mirrored", 1),
+        ("boxes/shelf/copy", 1),
+    ];
+    assert_eq!(occurrences(&found), expected);
+}
+
+#[test]
+fn a_source_inside_a_source_says_by_which() {
+    let written = include_str!("../../../docs/assemblies.md");
+    let mut blocks = written.split("```lua\n").skip(1);
+    let street = blocks.find(|it| it.contains("-- street.luau")).unwrap();
+    let street = street.split("```").next().unwrap();
+    // A lamp that is given back as it is, by a script that only says how high.
+    let lamp = "\
+local bulb = ka.model({ version = 1, make = function()
+	return ka.part('bulb', { ka.box(0.1, 0.1, 0.1) })
+end })
+return ka.model({
+	version = 1,
+	settings = { ka.length('high', 1, { min = 1, max = 3 }) },
+	make = function(s)
+		return ka.part('lamp', { ka.box(0.1, s.high, 0.1), bulb:make():move(0, s.high, 0) })
+	end,
+})
+";
+    let high = "\
+local lamp = require('./lamp')
+return ka.model({ version = 1, make = function() return lamp:make({ high = 2 }) end })
+";
+    let room = "\
+local high = require('./high')
+return ka.model({ version = 1, make = function()
+	return ka.part('room', { high:make():named('left'), high:make():move(2, 0, 0):named('right') })
+end })
+";
+    let project = project(&[
+        ("street.luau", street),
+        ("lamp.luau", lamp),
+        ("high.luau", high),
+        ("room.luau", room),
+    ]);
+    let from = project.path();
+
+    // The row is there twice, with five lamps in each.
+    let found = inspected(from, &["street.luau"]);
+    let expected = json!([
+        {"script": "street.luau", "line": null, "settings": {}, "by": null, "occurrences": 1},
+        {"script": "street.luau", "line": 16, "settings": {"lamps": 6}, "by": 0, "occurrences": 2},
+        {"script": "street.luau", "line": 5, "settings": {}, "by": 1, "occurrences": 10},
+    ]);
+    assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
+    let all = occurrences(&found);
+    assert_eq!(all.len(), 13);
+    for (path, source) in [
+        ("street/north", 1),
+        ("street/north/lamp_1", 2),
+        ("street/south/lamp_6", 2),
+    ] {
+        assert!(all.contains(&(path, source)), "{path}: {all:?}");
+    }
+    let report = text(&run(from, &["inspect", "street.luau"]).stdout);
+    let expected = "
+made of (3)
+  source          times  asked by        settings
+  street.luau     1
+  street.luau:16  2      street.luau     lamps = 6
+  street.luau:5   10     street.luau:16
+
+";
+    assert!(report.contains(expected), "{report}");
+
+    // The lamp that is given back as it is has no occurrence of its own, and is still said.
+    let found = inspected(from, &["room.luau"]);
+    let expected = json!([
+        {"script": "room.luau", "line": null, "settings": {}, "by": null, "occurrences": 1},
+        {"script": "high.luau", "line": null, "settings": {}, "by": 0, "occurrences": 2},
+        {"script": "lamp.luau", "line": null, "settings": {"high": 2}, "by": 1, "occurrences": 0},
+        {"script": "lamp.luau", "line": 1, "settings": {}, "by": 2, "occurrences": 2},
+    ]);
+    assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
+    let expected = [
+        ("room", 0),
+        ("room/left", 1),
+        ("room/left/bulb", 3),
+        ("room/right", 1),
+        ("room/right/bulb", 3),
+    ];
+    assert_eq!(occurrences(&found), expected);
+}
+
+#[test]
+fn two_occurrences_of_one_name_say_what_to_do() {
+    let shop = "\
+local stool = require('./stool')
+local box = ka.model({ version = 1, make = function() return ka.part('box', { ka.box(1, 1, 1) }) end })
+local foot = ka.part('foot', { ka.box(1, 1, 1) })
+return ka.model({ version = 1, make = function()
+	return ka.part('shop', {
+		ka.part('stools', { stool:make(), stool:make({ feet = 3 }):move(2, 0, 0) }),
+		ka.part('boxes', { box:make(), box:make():move(2, 0, 0), box:make():move(4, 0, 0) }),
+		ka.part('both', { box:make():named('it'), stool:make():move(4, 0, 0):named('it') }),
+		ka.part('mixed', { box:make():named('foot'), foot:move(2, 0, 0) }),
+		ka.part('feet', { foot, foot:move(2, 0, 0) }),
+		ka.part('apart', { box:make():named('left'), box:make():move(2, 0, 0):named('right') }),
+	})
+end })
+";
+    let project = project(&[("shop.luau", shop), ("stool.luau", CUSHIONED)]);
+    let from = project.path();
+    let expected = [
+        (
+            "shop/stools/stool",
+            "2 occurrences of stool.luau have this name here: give each its own with :named",
+        ),
+        (
+            "shop/boxes/box",
+            "3 occurrences of shop.luau:2 have this name here: give each its own with :named",
+        ),
+        (
+            "shop/both/it",
+            "2 occurrences have this name here: give each its own with :named",
+        ),
+        // Of other parts, it is what it was.
+        (
+            "shop/mixed/foot",
+            "2 parts have this name here: only their order tells them apart",
+        ),
+        (
+            "shop/feet/foot",
+            "2 parts have this name here: only their order tells them apart",
+        ),
+    ];
+    let said = |model: &Value| {
+        let findings = model["findings"].as_array().unwrap().iter();
+        let same = findings.filter(|it| it["kind"] == "same_name");
+        let word = |it: &Value, key: &str| it[key].as_str().unwrap().to_owned();
+        let same = same.map(|it| (word(it, "object"), word(it, "message")));
+        same.collect::<Vec<_>>()
+    };
+    let expected = expected.map(|(path, what)| (path.to_owned(), what.to_owned()));
+    let output = run(from, &["validate", "shop.luau", "--json"]);
+    ended(&output, 0);
+    assert_eq!(said(&document(&output)["models"][0]), expected);
+    assert_eq!(said(&inspected(from, &["shop.luau"])), expected);
+}
+
+#[test]
+fn the_sources_follow_the_parts_that_a_variant_leaves() {
+    let script = "\
+local function box(high)
+	return ka.part('box', { ka.box(1, high, 1) })
+end
+local low = ka.model({ version = 1, make = function() return box(1) end })
+local high = ka.model({ version = 1, make = function() return box(2) end })
+return ka.model({
+	version = 1,
+	settings = { ka.length('apart', 3, { min = 2, max = 9 }) },
+	make = function(s)
+		return ka.part('boxes', { low:make(), high:make():move(s.apart, 0, 0) })
+	end,
+})
+";
+    let project = project(&[("boxes.luau", script), ("kassets.toml", "")]);
+    let from = project.path();
+    let mut one_less = changes(&[("apart", Given::Number(4.0))], &[]);
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    one_less.put(Target::Object("boxes/box".into()), hidden);
+    keep(from, "boxes.luau", "One less", &one_less);
+
+    let found = inspected(from, &["boxes.luau"]);
+    let all = [("boxes", 0), ("boxes/box", 1), ("boxes/box#2", 2)];
+    assert_eq!(occurrences(&found), all);
+    // The second box is the first one now, and is still the high one.
+    let found = inspected(from, &["boxes.luau", "--variant", "One less"]);
+    let expected = json!([
+        {"script": "boxes.luau", "line": null, "settings": {"apart": 4}, "by": null, "occurrences": 1},
+        {"script": "boxes.luau", "line": 5, "settings": {}, "by": 0, "occurrences": 1},
+    ]);
+    assert_eq!(found["sources"], expected, "{:#}", found["sources"]);
+    assert_eq!(occurrences(&found), [("boxes", 0), ("boxes/box", 1)]);
+    // Its name is its own again.
+    assert_eq!(found["findings"], json!([]));
+}
+
+/// The names of the settings and their words count with the paths: 20 MB of them are too much.
+#[test]
+fn the_texts_of_the_settings_are_limited() {
+    let script = "\
+local word = string.rep('w', 100)
+local settings, given = { ka.whole('at', 0) }, {}
+for i = 0, 9 do
+	local name = string.rep('n', 99) .. i
+	table.insert(settings, ka.choice(name, 'none', { 'none', word }))
+	given[name] = word
+end
+local point = ka.model({ version = 1, settings = settings, make = function() return ka.point('p') end })
+return ka.model({ version = 1, make = function()
+	local things = {}
+	for i = 1, 10000 do
+		given.at = i
+		things[i] = point:make(given):named('p' .. i)
+	end
+	return ka.part('points', things)
+end })
+";
+    let project = project(&[("points.luau", script)]);
+    let output = run(project.path(), &["inspect", "points.luau", "--json"]);
+    ended(&output, 1);
+    assert_eq!(document(&output)["error"]["kind"], "too_large");
+}
+
+/// Two lamps, the first of them with this label.
+fn lamps(label: &str) -> String {
+    format!(
+        "\
+local iron = ka.material('iron', {{ tint = '#3a3d40' }})
+local lamp = ka.model({{ version = 1, make = function()
+	return ka.part('lamp', {{ ka.box(0.1, 1, 0.1):paint(iron) }})
+end }})
+return ka.model({{ version = 1, make = function()
+	return ka.part('room', {{
+		lamp:make():named('lamp_1', {{ label = '{label}' }}),
+		lamp:make():move(2, 0, 0):named('lamp_2'),
+	}})
+end }})
+"
+    )
+}
+
+/// The parts that have a label, with it.
+fn labels(found: &Value) -> Vec<(&str, &str)> {
+    let parts = found["parts"].as_array().unwrap().iter();
+    let own = parts.filter_map(|it| Some((it["path"].as_str()?, it["label"].as_str()?)));
+    own.collect()
+}
+
+#[test]
+fn a_new_label_keeps_the_changes() {
+    let project = project(&[
+        ("room.luau", &lamps("Lamp by the door")),
+        ("kassets.toml", ""),
+    ]);
+    let from = project.path();
+    let tinted = changes(&[], &["room/lamp_1"]);
+    keep(from, "room.luau", "Blue", &tinted);
+    let asked = ["room.luau", "--variant", "Blue"];
+    let before = inspected(from, &asked);
+    assert_eq!(labels(&before), [("room/lamp_1", "Lamp by the door")]);
+    let worn = |lamp: usize| &before["parts"][lamp]["materials"];
+    assert_ne!(worn(1), worn(2));
+
+    fs::write(from.join("room.luau"), lamps("Lampe de l’entrée")).unwrap();
+    let mut after = inspected(from, &asked);
+    assert_eq!(labels(&after), [("room/lamp_1", "Lampe de l’entrée")]);
+    assert_eq!(after["variants"][0]["lost"], json!([]));
+    // Nothing else is said otherwise.
+    after["parts"][1]["label"] = before["parts"][1]["label"].clone();
+    assert_eq!(after, before);
+}
+
+#[test]
+fn two_labels_may_be_the_same() {
+    let script = "\
+local lamp = ka.part('lamp', { ka.box(0.1, 1, 0.1) })
+return ka.model({ version = 1, make = function()
+	return ka.part('room', {
+		lamp:named('lamp_1', { label = 'By the door' }),
+		lamp:move(2, 0, 0):named('lamp_2', { label = 'By the door' }),
+		lamp:move(4, 0, 0):named('lamp_3', { label = 'By the bed' }),
+		lamp:move(6, 0, 0):named('lamp_4'),
+	})
+end })
+";
+    let project = project(&[("room.luau", script)]);
+    let found = inspected(project.path(), &["room.luau"]);
+    let expected = [
+        ("room/lamp_1", "By the door"),
+        ("room/lamp_2", "By the door"),
+        ("room/lamp_3", "By the bed"),
+    ];
+    assert_eq!(labels(&found), expected);
+    assert_eq!(found["parts"][4].get("label"), Some(&Value::Null));
+    assert_eq!(found["findings"], json!([]));
+
+    // One that is the same and says the same has no row. Another label is something to say.
+    let report = text(&run(project.path(), &["inspect", "room.luau"]).stdout);
+    let expected = [
+        "room 0",
+        "lamp_1 \"By the door\" 12 ×4: lamp_2, lamp_3, lamp_4",
+        "lamp_3 \"By the bed\" 12",
+        "lamp_4 12",
+    ];
+    assert_eq!(rows_of_parts(&report)[2..], expected, "{report}");
+}
+
+#[test]
+fn a_label_goes_with_its_name() {
+    let script = "\
+local lamp = ka.model({ version = 1, make = function()
+	return ka.part('lamp', { ka.box(0.1, 1, 0.1) })
+end })
+local given = ka.model({ version = 1, make = function()
+	return lamp:make():named('given', { label = 'Given' })
+end })
+return ka.model({ version = 1, make = function()
+	local one = lamp:make():named('one', { label = 'First' })
+	return ka.part('room', {
+		one,
+		ka.part('moved', { one:move(2, 0, 0) }),
+		ka.part('turned', { one:turn('y', 90):move(4, 0, 0) }),
+		ka.part('mirrored', { one:mirror('x'):move(6, 0, 0) }),
+		one:named('other'):move(8, 0, 0),
+		one:named('two', { label = 'Second' }):move(10, 0, 0),
+		given:make():move(12, 0, 0),
+		ka.point('plug'):named('plug', { label = 'Where it is plugged' }),
+	})
+end })
+";
+    let project = project(&[("room.luau", script)]);
+    let found = inspected(project.path(), &["room.luau"]);
+    // A copy that is named again is another one: the label of the first would lie.
+    let expected = [
+        ("room/one", "First"),
+        ("room/moved/one", "First"),
+        ("room/turned/one", "First"),
+        ("room/mirrored/one", "First"),
+        ("room/two", "Second"),
+        ("room/given", "Given"),
+        ("room/plug", "Where it is plugged"),
+    ];
+    assert_eq!(labels(&found), expected);
+}
+
+#[test]
+fn a_label_follows_the_part_that_a_variant_leaves() {
+    let script = "\
+local lamp = ka.part('lamp', { ka.box(0.1, 1, 0.1) })
+return ka.model({ version = 1, make = function()
+	return ka.part('room', {
+		lamp:named('lamp', { label = 'By the door' }),
+		lamp:move(2, 0, 0):named('lamp', { label = 'By the bed' }),
+	})
+end })
+";
+    let project = project(&[("room.luau", script), ("kassets.toml", "")]);
+    let from = project.path();
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    let mut one_less = Changes::default();
+    one_less.put(Target::Object("room/lamp".into()), hidden);
+    keep(from, "room.luau", "One less", &one_less);
+    let found = inspected(from, &["room.luau", "--variant", "One less"]);
+    assert_eq!(labels(&found), [("room/lamp", "By the bed")]);
+}
+
+/// One label of 900 bytes, on 20,000 parts.
+#[test]
+fn the_labels_count_with_the_paths() {
+    let script = "\
+return ka.model({ version = 1, make = function()
+	local one = ka.point('p'):named('p', { label = string.rep('灯', 300) })
+	return ka.part('points', table.create(20000, one))
+end })
+";
+    let project = project(&[("points.luau", script)]);
+    let output = run(project.path(), &["inspect", "points.luau", "--json"]);
+    ended(&output, 1);
+    let error = &document(&output)["error"];
+    assert_eq!(error["kind"], "too_large", "{error}");
+    let said = error["message"].as_str().unwrap();
+    assert!(said.contains("labels"), "{said}");
 }

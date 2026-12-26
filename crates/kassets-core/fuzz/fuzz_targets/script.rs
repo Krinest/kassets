@@ -29,6 +29,7 @@ libfuzzer_sys::fuzz_target!(|bytes: &[u8]| {
             triangles: 50_000,
             bytes: 64 << 20,
         },
+        shown: 200_000,
     };
     let script = Runnable::named(folder, &path).unwrap();
     let stop = Stop::default();

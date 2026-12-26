@@ -137,7 +137,7 @@ fn warnings_alone_exit_0() {
     let report = text(&output.stdout);
     // Nobody trusted the demo: its scripts are said, and are no warning.
     let (not_run, counts) = report.split_once("\n\n").unwrap();
-    assert!(not_run.starts_with("not run: 2 scripts, "), "{report}");
+    assert!(not_run.starts_with("not run: 7 scripts, "), "{report}");
     assert_eq!(not_run.lines().count(), 1, "{report}");
     assert_eq!(
         counts,

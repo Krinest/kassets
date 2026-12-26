@@ -16,6 +16,7 @@ use kassets_core::glb::{self, Options};
 use kassets_core::model::{
     Channel, Map, Material, Mesh, Part, Surface, Texture, TextureSource, Transparency, Wrap,
 };
+use kassets_core::solids::Budget;
 use kassets_core::{Folder, Limits, Model, Role, read_model};
 use tempfile::TempDir;
 
@@ -956,6 +957,39 @@ fn a_model_without_changes_is_the_same() {
     let seen = as_seen(&chair, &looks, &folder, &Limits::default()).unwrap();
     assert_eq!(seen.lost, [] as [String; 0]);
     assert!(written(&seen.model).1 == written(&chair).1);
+}
+
+/// A lamp of a hundred thousand triangles, each time in another colour: it cannot share its points.
+#[test]
+fn occurrences_that_are_changed_are_counted_before_they_are_written_again() {
+    let surface = Surface {
+        triangles: vec![[0, 1, 2]; 100_000],
+        ..square(Some(1))
+    };
+    let closet = Closet::new();
+    let lamps = |count: usize| {
+        let mut model = Model {
+            meshes: vec![Mesh {
+                name: "lamp".into(),
+                surfaces: vec![surface.clone()],
+            }],
+            ..chair()
+        };
+        model.parts.clear();
+        let mut colours = Changes::default();
+        for at in 0..count {
+            let name = format!("lamp_{at}");
+            add(&mut model, &name, 1, None, Some(0));
+            colours.put(object(&name), tint([at as u8, 0, 0]));
+        }
+        let looks = Places::of(&model).looks(&colours);
+        as_seen(&model, &looks, &closet.folder, &Limits::default())
+    };
+    // The first one has the points of the model.
+    let most = 1 + Budget::default().triangles as usize / 100_000;
+    assert_eq!(lamps(most).unwrap().model.meshes.len(), most);
+    let refused = lamps(most + 1).unwrap_err().to_string();
+    assert!(refused.contains("triangles again"), "{refused}");
 }
 
 /// The sources are read and never written.

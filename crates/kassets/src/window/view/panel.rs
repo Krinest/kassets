@@ -26,11 +26,12 @@ use gpui_kit::{
 
 use super::changing::eye;
 use super::knowing::sign;
+use super::made_of::sign_of_source;
 use super::script::{NOT_SAVED, NeedsRoom};
 use super::{ModelView, moment};
 use crate::window::card::Ready;
 use crate::window::choice::How;
-use crate::window::parts::{Said, Twins, WHOLE};
+use crate::window::parts::{Part, Said, Twins, WHOLE};
 use crate::window::variants::NOT_KEPT;
 
 /// With the parts. The script takes more.
@@ -40,6 +41,9 @@ pub const HEAD: f32 = 46.0;
 pub const ROW: f32 = 28.0;
 /// The least height of the line that names what is chosen.
 const NAME: f32 = 26.0;
+/// The most that a row leaves to the name of the model, and to that of the source of an occurrence.
+const MODEL_NAME: f32 = 150.0;
+const SOURCE_NAME: f32 = 110.0;
 /// What is left of the dot of a row that only holds a changed part.
 const HELD_DOT: f32 = 0.45;
 
@@ -775,13 +779,20 @@ impl ModelView {
         let (view, there) = (cx.weak_entity(), rows.clone());
         let row = move |at: usize, window: &mut Window, cx: &mut App| {
             let (part, _) = there[at];
-            let name = tree.get(part).map(|it| it.name.clone());
+            let shown = tree.get(part);
+            let name = shown.map(Part::read);
+            let has_label = shown.is_some_and(|it| it.label.is_some());
             let is_hidden = hidden.contains(&part);
             let name = name.unwrap_or_default();
+            let source = tree.source_of(part);
             // The first one is seen as the whole model, with its name beside.
-            let (name, of) = match part {
-                0 => (WHOLE.into(), Some(name)),
-                _ => (name, None),
+            let (name, of, most) = match part {
+                0 => (WHOLE.into(), Some(name), MODEL_NAME),
+                // The sign says the source too: its name leaves the room to a label and its key.
+                _ => {
+                    let source = source.filter(|_| !has_label);
+                    (name, source.map(|it| it.short.clone()), SOURCE_NAME)
+                }
             };
             let mut row = TreeRow::new(("part", part), name)
                 .cut_middle()
@@ -794,6 +805,9 @@ impl ModelView {
                         let _ = view.update(cx, |view, cx| view.click_part(part, how, cx));
                     }
                 });
+            if let Some(source) = source {
+                row = row.leading(sign_of_source(part, source, cx));
+            }
             let field = view.update(cx, |view, cx| view.zone_field(part, cx));
             if let Some(field) = field.ok().flatten() {
                 row = row.rename(field);
@@ -802,7 +816,7 @@ impl ModelView {
             let dot = dot(part, is_changed, holding.contains(&part), window, cx);
             let of = of.map(|of| {
                 div()
-                    .max_w(px(150.0))
+                    .max_w(px(most))
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
@@ -926,7 +940,18 @@ impl ModelView {
                 .ml(px(4.0))
                 .child(CutText::new("part-model", of))
         });
+        let key = said.key;
+        let place = said.place.map(|place| {
+            let place = CutText::new("part-place", place);
+            // The changes hold on to it: it is the last thing to be cut.
+            let place = match key {
+                Some(key) => place.keep(key.to_string()),
+                None => place,
+            };
+            line(div()).child(place)
+        });
         let same = self.same_count(said.same, window, cx);
+        let occurrence = self.occurrence_lines(cx);
         let head = div()
             .relative()
             .flex()
@@ -949,10 +974,8 @@ impl ModelView {
                     .children(self.zone_button(cx))
                     .children(self.hide_button(cx)),
             )
-            .children(
-                said.place
-                    .map(|place| line(div()).child(CutText::new("part-place", place))),
-            )
+            .children(place)
+            .child(occurrence)
             .child(self.measure_part(true));
         div()
             .flex()

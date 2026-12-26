@@ -14,7 +14,8 @@ gives. The commands run it through that check: [`ka inspect`, `render` and `vali
 | Time, all the scripts it asks for included | 5 seconds, a limit the caller sets |
 | Memory of its values | 256 MiB, a limit the caller sets |
 | Shapes | 2,000,000 triangles and 1 GiB, limits the caller sets, counted before each is made and never given back. The parts, the materials and the settings are counted there too |
-| Triangles that a model shows | 2,000,000. A part that is there twice counts twice |
+| What the meshes of a model hold | The triangles and the memory of the shapes, once more. A part that is there twice counts once, a shape in two parts twice, a part that is mirrored once more |
+| Triangles that a model shows | 10,000,000, a limit the caller sets, counted as each part is made. A part that is there twice counts twice |
 | Texts it gives back | The same as its values |
 | Values it gives back | 2,000,000, and 100 tables inside each other. A table counts each time it is met |
 | One script | 1 MiB. The reader of Luau takes some hundred times that, by estimate, which is not counted |
@@ -106,7 +107,7 @@ would be a fault in Kassets: the [fuzzing](hostile-files.md#fuzzing) looks for o
 | | |
 |---|---|
 | Maths | `sin`, `^`, `log`… are those of the `libm` crate, in the compiler of Luau as in its machine: the last digit of the system's changes with its version and with the processor. `.cargo/config.toml` builds Luau so, and the crate does not build without it |
-| Random numbers | They always start from the same number. `math.randomseed` is not given |
+| Random numbers | Those of `math.random` always start from the same number. `math.randomseed` is not given. One of [`ka.random`](scripts.md#a-number-of-chance) is made from what it is given, and from nothing else |
 | The order of a table | The same for keys that are texts, numbers, booleans or vectors |
 | `tostring` of a table or a function | `table`, `function`: without its address |
 | Time | A slow machine may refuse what another one runs: that is an error, never another value |

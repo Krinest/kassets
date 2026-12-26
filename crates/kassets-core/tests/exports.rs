@@ -898,7 +898,7 @@ fn another_writing_has_another_version() {
     };
     let hash = hash_of(&bytes);
     assert!(
-        (MADE_BY, hash) == (4, 0x6b08_8252_a3e9_1233),
+        (MADE_BY, hash) == (5, 0x6b08_8252_a3e9_1233),
         "it is now ({MADE_BY}, {hash:#018x})"
     );
 
@@ -910,7 +910,7 @@ fn another_writing_has_another_version() {
     assert_eq!(pictures.len(), 1);
     let hash = hash_of(&[fs::read(path).unwrap(), fs::read(&pictures[0]).unwrap()].concat());
     assert!(
-        (MADE_BY, hash) == (4, 0x4896_dbdc_e121_26a7),
+        (MADE_BY, hash) == (5, 0x4896_dbdc_e121_26a7),
         "of an FBX, it is now ({MADE_BY}, {hash:#018x})"
     );
 }

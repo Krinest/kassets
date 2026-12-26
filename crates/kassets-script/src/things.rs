@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use kassets_core::Role;
 use kassets_core::changes::Tint;
@@ -40,6 +41,36 @@ pub struct Part {
     pub content: Rc<Content>,
     /// Where it was given another name, which makes a copy of it.
     pub named: Option<Calls>,
+    /// What is read beside the name it was given with.
+    pub label: Option<Arc<str>>,
+    pub given_by: GivenBy,
+}
+
+/// What is said of a part, and that the model does not hold.
+pub struct Noted {
+    pub label: Option<Arc<str>>,
+    pub given_by: GivenBy,
+}
+
+/// The calls to `:make` that gave a part, shared by its copies: the last one first, then those whose
+/// part it gave back as it was. None for a part that is no occurrence.
+pub type GivenBy = Option<Rc<[Rc<Occurrence>]>>;
+
+/// One call to `:make`. It holds nothing of Luau: the parts that keep it are held there themselves.
+pub struct Occurrence {
+    pub home: Rc<Home>,
+    /// Those that were given, in the order of the model.
+    pub settings: Vec<(Rc<Setting>, Given)>,
+    /// When it was given too.
+    pub detail: Option<Detail>,
+}
+
+/// Where a model is from.
+pub struct Home {
+    /// The script and the line that made it.
+    pub at: Option<(usize, u32)>,
+    /// The first script that gave it back.
+    pub given_back: Cell<Option<usize>>,
 }
 
 /// What a part holds. The copies of a part share it, wherever they are.
@@ -107,8 +138,7 @@ pub struct Model(pub Rc<Making>);
 pub struct Making {
     pub settings: Vec<Rc<Setting>>,
     pub make: Function,
-    /// The script and the line that made it.
-    pub at: Option<(usize, u32)>,
+    pub home: Rc<Home>,
 }
 
 /// What `make` reads.
@@ -125,7 +155,7 @@ pub struct Valued {
     pub is_read: Cell<bool>,
 }
 
-fn word_of(detail: Detail) -> &'static str {
+pub fn word_of(detail: Detail) -> &'static str {
     let [fine, light] = DETAILS;
     match detail {
         Detail::Fine => fine,

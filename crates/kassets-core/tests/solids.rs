@@ -1028,7 +1028,7 @@ fn too_many_triangles_are_refused_before_they_are_made() {
     let mut budget = Budget::default();
     let refusal = turned(&line, Some(10_000.0), Detail::Fine, &mut budget).unwrap_err();
     assert!(refusal.over_budget);
-    let wanted = "it would take 10,000,000 triangles, and 2,000,000 are left";
+    let wanted = "it would make 10,000,000 triangles, and 2,000,000 may still be made";
     assert_eq!(refusal.what, wanted);
     // Nothing was taken for what was not made.
     assert_eq!(budget, Budget::default());
@@ -1227,7 +1227,7 @@ fn the_same_numbers_give_the_same_bits() {
     // When this fails, the scripts give other models than before: raise `MADE_BY`, for the exports to be
     // out of date, and write both here.
     assert!(
-        (MADE_BY, hash) == (4, 0x5d8f_80c5_7062_2668),
+        (MADE_BY, hash) == (5, 0x5d8f_80c5_7062_2668),
         "it is now ({MADE_BY}, {hash:#018x})"
     );
 }

@@ -127,6 +127,24 @@ fn two_parts_whose_faces_share_a_plane_are_named() {
 }
 
 #[test]
+fn two_parts_of_one_mesh_each_say_their_own_lines() {
+    let found = findings(
+        "local one = ka.part('post', { ka.box(1, 1, 1):paint(red), ka.box(1, 1, 1):paint(blue) })\n\
+         local two = ka.part('post', { ka.box(1, 1, 1):paint(red), ka.box(1, 1, 1):paint(blue) })\n\
+         return ka.part('row', { one:named('left'), two:named('right'):move(3, 0, 0) })",
+    );
+    assert_eq!(found.len(), 2, "{found:?}");
+    for (path, line) in [("row/left", 6), ("row/right", 7)] {
+        let own = found.iter().find(|finding| finding["object"] == path);
+        let own = own.unwrap_or_else(|| panic!("nothing is said of {path}"));
+        assert_eq!(sides(own), [path, "red", path, "blue"]);
+        is_near(&own["conflict"]["area_m2"], 6.0);
+        let lines = json!([{"file": "thing.luau", "line": line}]);
+        assert_eq!(own["conflict"]["lines"], json!([lines, lines]));
+    }
+}
+
+#[test]
 fn boxes_that_touch_say_nothing() {
     // One on the other: their faces look at each other, and their sides only share an edge.
     let stacked = "local one = ka.box(1, 1, 1)\n\

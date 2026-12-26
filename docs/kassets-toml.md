@@ -114,6 +114,7 @@ goes over a limit has an error. **Without a line, nothing is judged.**
 | Line | |
 |---|---|
 | `triangles`, `parts`, `materials`, `textures` | A whole number: so many at most, counted as `ka inspect` does. A texture that is missing counts |
+| `unique_triangles` | A whole number: so many at most, each mesh once, however many parts show it. `triangles` counts it each time |
 | `texture_size` | A whole number: the longest side of each picture, in pixels, at most |
 | `density` | Two numbers, from and to, the two included: `[400, 1200]`. How many pixels of its picture a metre of the surface has, [measured](cli.md#how-a-picture-lies-on-a-surface) by part and material: it is out of the limit when more than a quarter of that surface is |
 | `stretch` | A number from 1 up: how many times longer one way than the other a picture may be on the surface, [measured](cli.md#how-a-picture-lies-on-a-surface) by part and material. 4 without the line, when `stretch_share` is there |

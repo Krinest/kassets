@@ -20,6 +20,8 @@ const FAR: f64 = 1e6;
 const SMALLEST: f64 = 1e-5;
 /// Whole numbers are given as they are up to there.
 const MOST_WHOLE: f64 = 1e9;
+/// The largest seed: no whole number is missing up to there.
+const MOST_SEED: f64 = 9_007_199_254_740_991.0;
 
 /// A small script that is right, for whoever starts from nothing.
 pub const START: &str = include_str!("api/examples/start.luau");
@@ -52,17 +54,19 @@ pub enum Group {
     Parts,
     Materials,
     Shapes,
+    Numbers,
     /// What is done with a shape or a part.
     Things,
 }
 
 impl Group {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Model,
         Self::Settings,
         Self::Parts,
         Self::Materials,
         Self::Shapes,
+        Self::Numbers,
         Self::Things,
     ];
 }
@@ -77,6 +81,7 @@ pub enum Gives {
     Shape,
     /// A list of `{ x, y, z }`.
     Points,
+    Number,
     /// What it was called on, a shape or a part.
     Same,
 }
@@ -90,6 +95,7 @@ impl Gives {
             Self::Material => "a material",
             Self::Shape => "a shape",
             Self::Points => "a list of { x, y, z }",
+            Self::Number => "a number",
             Self::Same => "another shape, or another part",
         }
     }
@@ -357,6 +363,12 @@ const NUMBER: Kind = Kind::Number {
     unit: Unit::None,
     min: -FAR,
     max: FAR,
+};
+/// Any one that is finite.
+const ANY: Kind = Kind::Number {
+    unit: Unit::None,
+    min: f64::MIN,
+    max: f64::MAX,
 };
 const WHOLE: Kind = Kind::Whole {
     min: -MOST_WHOLE,
@@ -882,6 +894,43 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::ring,
     },
     Function {
+        name: "random",
+        on: On::Ka,
+        group: Group::Numbers,
+        takes: &[
+            needed(
+                "seed",
+                Kind::Whole {
+                    min: 0.0,
+                    max: MOST_SEED,
+                },
+                "Another one changes all the numbers: a setting of the script",
+            ),
+            needed(
+                "name",
+                Kind::Text,
+                "What the number is for, 300 letters at most",
+            ),
+            needed("min", ANY, "The smallest one"),
+            needed("max", ANY, "It is never reached, unless min is the same"),
+        ],
+        options: &[],
+        gives: Gives::Number,
+        says: "A number from min up to max, the same for the same four, whatever else is asked for.",
+        errors: &[
+            mistake(
+                "ka.random(1.5, \"book_1\", 0, 1)",
+                "the seed of ka.random is 1.5: a whole number is asked for",
+            ),
+            mistake(
+                "ka.random(1, \"book_1\", 5, 2)",
+                "ka.random goes from 5 to 2: \"min\" is the smallest",
+            ),
+        ],
+        example: include_str!("api/examples/random.luau"),
+        does: library::random,
+    },
+    Function {
         name: "move",
         on: On::Both,
         group: Group::Things,
@@ -973,13 +1022,23 @@ pub const FUNCTIONS: &[Function] = &[
         on: On::Part,
         group: Group::Things,
         takes: &[needed("name", Kind::Name, "The new one")],
-        options: &[],
+        options: &[may(
+            "label",
+            Kind::Text,
+            "What is read beside the name, 300 letters at most. No change holds on to it",
+        )],
         gives: Gives::Part,
         says: "The same part under another name, for a copy.",
-        errors: &[mistake(
-            "ka.box(1, 1, 1):named(\"lid\")",
-            "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\"",
-        )],
+        errors: &[
+            mistake(
+                "ka.box(1, 1, 1):named(\"lid\")",
+                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\"",
+            ),
+            mistake(
+                "ka.point(\"lamp\"):named(\"lamp_1\", { label = \"\" })",
+                "\"label\" of :named is \"\": it is empty",
+            ),
+        ],
         example: PARTS_EXAMPLE,
         does: library::named,
     },

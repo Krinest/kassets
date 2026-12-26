@@ -6,13 +6,15 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use kassets_core::changes::{Changes, Known, Places};
-use kassets_core::facts::{self, Facts, MaterialFacts, Memory, PartFacts, TextureFacts};
+use kassets_core::facts::{
+    self, Facts, MaterialFacts, Memory, PartFacts, SourceFacts, TextureFacts,
+};
 use kassets_core::folder::FolderError;
 use kassets_core::project;
 use kassets_core::same::Same;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
-use kassets_core::solids::Detail;
+use kassets_core::solids::{Detail, grouped};
 use kassets_core::{Finding, Folder, Limits, Reading, read_model};
 use kassets_render::memory;
 use kassets_script::{Chosen, Sleeping};
@@ -38,6 +40,9 @@ pub struct Options {
     /// With a variant of the model, by its name or by its file
     #[arg(long, value_name = "NAME OR FILE", allow_hyphen_values = true)]
     variant: Option<String>,
+    /// With the changes tried in the window on the model, or on the variant
+    #[arg(long)]
+    trial: bool,
 }
 
 #[derive(Serialize)]
@@ -53,6 +58,8 @@ struct Inspection {
     detail: Option<&'static str>,
     /// The one that was asked for.
     variant: Option<Named>,
+    /// What is tried on it was asked for.
+    trial: bool,
     #[serde(flatten)]
     facts: Facts,
     /// On a graphics card.
@@ -118,7 +125,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
         folder: options.folder.as_deref(),
         making: &options.making,
         variant: options.variant.as_deref(),
-        trial: false,
+        trial: options.trial,
     })?;
     let findings = &inspection.facts.findings;
     let code = if findings.iter().any(|finding| finding.kind.is_error()) {
@@ -153,7 +160,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     let places = Places::of(&opened.reading.model);
     // Of that one too: a copy that a variant paints otherwise is still a copy.
     let same = Same::of_model(&opened.reading.model);
-    let is_changed = opened.variant.is_some() || asked.making.has_zones();
+    let is_changed = asked.trial || opened.variant.is_some() || asked.making.has_zones();
     let seen = is_changed.then(|| export::seen(asked, &opened));
     let seen = seen.transpose()?;
     let mut sleeping = Sleeping::default();
@@ -163,17 +170,21 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
     };
     let model_places = (&opened.reading.model, &places);
     let of_model = variants::of_model(&opened.folder, &opened.real, model_places, known);
-    let mut reading = opened.reading;
+    let (mut reading, mut made_of) = (opened.reading, opened.made_of);
     let mut became = None;
     if let Some(seen) = seen {
         export::say(model, &[], &seen.lost);
         reading.model = seen.model;
+        made_of = made_of.left(&seen.became);
         became = Some(seen.became);
     }
-    let facts = match (&script, &opened.lines) {
-        // Those of the model as the script gives it: a variant that hides a part moves the others.
-        (Some(script), Some(lines)) if !is_changed => script.facts_of(&reading, lines)?,
-        _ => Facts::of(model, &reading, &opened.folder)?,
+    let facts = match &script {
+        Some(script) => {
+            // Those of the model as the script gives it: a variant that hides a part moves the others.
+            let lines = opened.lines.as_ref().filter(|_| !is_changed);
+            script.facts_of(&reading, &made_of, lines)?
+        }
+        None => Facts::of(model, &reading, &opened.folder)?,
     };
     Ok(Inspection {
         model: facts::relative(&opened.folder, &opened.real),
@@ -184,6 +195,7 @@ fn inspect(asked: &Asked) -> Result<Inspection, Failure> {
             Detail::Light => "light",
         }),
         variant: opened.variant.map(Named::from),
+        trial: asked.trial,
         same: Groups::of(&same, became.as_deref(), &facts.parts),
         facts,
         memory_bytes: memory(&opened.folder, &reading.model, &Limits::default()),
@@ -247,12 +259,29 @@ pub(crate) fn counted(finding: &Finding) -> String {
     }
 }
 
+/// Those that are drawn, then those that are held: one number when nothing is shared.
+pub(crate) fn triangles(facts: &Facts) -> String {
+    let drawn = grouped(facts.triangles as u64);
+    let meshes = match facts.meshes {
+        1 => "1 mesh".to_owned(),
+        count => format!("{} meshes", grouped(count as u64)),
+    };
+    if facts.unique_triangles == facts.triangles {
+        return format!("{drawn}, in {meshes}");
+    }
+    let unique = grouped(facts.unique_triangles as u64);
+    format!("{drawn} drawn, {unique} unique, in {meshes}")
+}
+
 /// The text form. No colour: it reads the same in a terminal and in a file.
 fn text(inspection: &Inspection) -> String {
     let facts = &inspection.facts;
     let mut lines = vec![shown(&inspection.model)];
     if let Some(Named { name, file }) = &inspection.variant {
         lines.push(format!("variant    {} ({})", shown(name), shown(file)));
+    }
+    if inspection.trial {
+        lines.push("trial      with what is tried on it".to_owned());
     }
     if inspection.detail == Some("light") {
         lines.push("detail     light".to_owned());
@@ -274,7 +303,7 @@ fn text(inspection: &Inspection) -> String {
             project::FILE
         ));
     }
-    lines.push(format!("triangles  {}", facts.triangles));
+    lines.push(format!("triangles  {}", triangles(facts)));
     let memory = &inspection.memory_bytes;
     lines.push(format!(
         "memory     {} on the card: shapes {}, textures {}",
@@ -301,6 +330,7 @@ fn text(inspection: &Inspection) -> String {
     if let Some(settings) = &inspection.settings {
         settings_of(&mut lines, settings);
     }
+    made_of(&mut lines, facts.sources.as_deref().unwrap_or_default());
     let rows = tree(&facts.parts, &inspection.same);
     section(&mut lines, "parts", facts.parts.len(), rows);
     // Every material of an FBX is double sided: it is only worth a word when some are not.
@@ -344,6 +374,26 @@ fn settings_of(lines: &mut Vec<String>, settings: &[Chosen]) {
     lines.extend(more);
 }
 
+/// What a script is made of. Nothing when it is of itself alone.
+fn made_of(lines: &mut Vec<String>, sources: &[SourceFacts]) {
+    if sources.len() < 2 {
+        return;
+    }
+    let titles = ["source", "times", "asked by", "settings"];
+    let mut rows = vec![titles.map(str::to_owned).to_vec()];
+    rows.extend(sources.iter().take(MOST_ROWS).map(|source| {
+        let by = source.by.map(|by| shown(&sources[by].name()));
+        vec![
+            shown(&source.name()),
+            source.occurrences.to_string(),
+            by.unwrap_or_default(),
+            shown(&script::given(&source.settings)),
+        ]
+    }));
+    section(lines, "made of", sources.len(), table(rows));
+    lines.extend(left_out(sources.len()));
+}
+
 /// Each variant, and under it the parts it lost. Nothing for a model without any.
 fn variants_of(lines: &mut Vec<String>, variants: &[Entry]) {
     if variants.is_empty() {
@@ -370,8 +420,14 @@ const MOST_ROWS: usize = 40;
 
 /// Cuts a list that is too long, and gives the line that says how much of it is left out.
 fn cut<T>(rows: &mut Vec<T>) -> Option<String> {
-    let left = rows.len().saturating_sub(MOST_ROWS);
+    let more = left_out(rows.len());
     rows.truncate(MOST_ROWS);
+    more
+}
+
+/// The line that says how much of a list of so many rows is left out.
+fn left_out(count: usize) -> Option<String> {
+    let left = count.saturating_sub(MOST_ROWS);
     (left > 0).then(|| format!("  … {left} more, all listed with --json"))
 }
 
@@ -462,7 +518,7 @@ fn tree(parts: &[PartFacts], same: &Groups) -> Vec<String> {
         let part = &parts[at];
         let materials: Vec<_> = part.materials.iter().map(|key| shown(key)).collect();
         let mut row = vec![
-            format!("{}{}", "  ".repeat(depth.min(DEEPEST)), own_name(part)),
+            format!("{}{}", "  ".repeat(depth.min(DEEPEST)), with_label(part)),
             part.triangles.to_string(),
             materials.join(", "),
         ];
@@ -514,7 +570,12 @@ fn what_is_said(
         let held = children[at].iter();
         let held = held.map(|&child| (last_step(&parts[child]), says[child]));
         let held: Vec<(&str, usize)> = held.collect();
-        let row = (part.triangles, part.same_corners, &part.materials);
+        let row = (
+            &part.label,
+            part.triangles,
+            part.same_corners,
+            &part.materials,
+        );
         let new = known.len();
         says[at] = *known.entry((group_of[at], row, held)).or_insert(new);
     }
@@ -563,6 +624,14 @@ fn own_name(part: &PartFacts) -> String {
         .replace("~1", "/")
         .replace("~0", "~");
     shown(&step)
+}
+
+fn with_label(part: &PartFacts) -> String {
+    let name = own_name(part);
+    match &part.label {
+        Some(label) => format!("{name} \"{}\"", shown(label)),
+        None => name,
+    }
 }
 
 fn material(material: &MaterialFacts, sides_differ: bool) -> Vec<String> {
@@ -655,11 +724,13 @@ mod tests {
         let part = PartFacts {
             path: "stool".into(),
             name: "stool".into(),
+            label: None,
             parent: None,
             triangles: 12,
             same_corners: Some(0),
             materials: Vec::new(),
             own_box: None,
+            source: None,
             is_partly_bare: true,
         };
         let said = |complete: bool| {

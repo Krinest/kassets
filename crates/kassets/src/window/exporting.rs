@@ -114,6 +114,18 @@ impl Known {
         })
     }
 
+    /// The detail that the next export of a variant starts from: that of those that are there, which
+    /// it would replace, or else the one that is looked at.
+    pub fn detail(&self, variant: Option<&str>, looked_at: Detail) -> Detail {
+        let there = self.rows.iter().filter(|row| row.when.is_some());
+        let mut there = there.filter(|row| row.export.variant.as_deref() == variant);
+        let first = there.next().map(|row| row.export.detail);
+        match first {
+            Some(detail) if there.all(|row| row.export.detail == detail) => detail,
+            _ => looked_at,
+        }
+    }
+
     /// Those that a click makes again.
     pub fn late(&self) -> impl Iterator<Item = &Row> {
         self.rows.iter().filter(|row| row.state == State::Late)
@@ -161,6 +173,8 @@ pub struct Target {
     pub is_beside: bool,
     /// An export is there, whose place it takes.
     pub is_there: bool,
+    /// The detail of that export.
+    pub was: Option<Detail>,
     /// Why nothing would be written.
     pub refused: Option<String>,
 }
@@ -179,6 +193,7 @@ impl Wanted {
             project: String::new(),
             is_beside: true,
             is_there: false,
+            was: None,
             refused: None,
         };
         if let Err(why) = self.look_at(&mut target) {
@@ -225,6 +240,7 @@ impl Wanted {
             };
         };
         target.is_there = is_there;
+        target.was = is_there.then_some(before.detail);
         let alone = Listed {
             exports: vec![before],
             ..Listed::default()
@@ -353,7 +369,8 @@ pub fn write(
         let (model, not_there) = zones::on(&made.made.reading.model, &changes);
         let looks = Places::of(&model).looks(&changes);
         let seen = export::as_seen(&model, &looks, &project, &Limits::default());
-        let seen = seen.map_err(|error| sentence(&error.to_string()))?;
+        let mut seen = seen.map_err(|error| sentence(&error.to_string()))?;
+        seen.say_labels(&made.made.made_of);
         let (file, before) = match order {
             Order::Again { row, .. } => (row.file.clone(), Some(row.export.clone())),
             Order::New(wanted) => {
@@ -407,7 +424,8 @@ pub fn lost(
     let made = scripts.make(folder, script, &asked, go_on)?.ok()?;
     let (model, not_there) = zones::on(&made.made.reading.model, changes);
     let looks = Places::of(&model).looks(changes);
-    let seen = export::as_seen(&model, &looks, folder, &Limits::default()).ok()?;
+    let mut seen = export::as_seen(&model, &looks, folder, &Limits::default()).ok()?;
+    seen.say_labels(&made.made.made_of);
     let mut lost = seen.lost;
     lost.extend(not_there.iter().map(|it| sentence(&unfound(it))));
     if go_on() {

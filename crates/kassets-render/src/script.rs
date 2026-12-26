@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use kassets_core::changes::{Changes, Choices, Known, Places};
 use kassets_core::folder::FolderError;
+use kassets_core::made_of::MadeOf;
 use kassets_core::project::root_of;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
@@ -186,6 +187,8 @@ pub(crate) struct Given {
     /// opened one.
     pub textures: Folder,
     pub script: Scripted,
+    /// What the parts of a script came from.
+    pub made_of: MadeOf,
 }
 
 /// A model that was made to be written in a file.
@@ -295,6 +298,7 @@ impl Scripts {
                 reading,
                 textures: folder.clone(),
                 script: Scripted::default(),
+                made_of: MadeOf::default(),
             });
             return Some(given.map_err(Unread::File));
         }
@@ -319,6 +323,7 @@ impl Scripts {
                 lines: Arc::new(made.lines),
                 took: made.took,
             },
+            made_of: made.made_of,
         });
         Some(given.map_err(Unread::Script))
     }

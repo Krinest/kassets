@@ -1,5 +1,5 @@
 //! The demo chair as its script makes it, looked at with the camera of the one that was modelled: the
-//! same chair, but for its softness.
+//! same chair, but for its softness. And the demo corner, which is made of others.
 
 use std::fs;
 use std::path::Path;
@@ -26,8 +26,14 @@ fn chair_with(settings: &[(&str, Given)]) -> Picture {
     copy("docs/scripts", "");
     copy("assets/demo/textures", "textures");
 
-    let folder = Folder::open(project.path()).unwrap();
-    let script = Runnable::named(&folder, &folder.root().join("chair.luau")).unwrap();
+    let prepared = prepared(project.path(), "chair.luau", settings);
+    draw(&prepared, &three_quarters(chair().bounds, 384, 384))
+}
+
+/// The model of a script of a folder, ready to be drawn.
+fn prepared(folder: &Path, script: &str, settings: &[(&str, Given)]) -> Prepared {
+    let folder = Folder::open(folder).unwrap();
+    let script = Runnable::named(&folder, &folder.root().join(script)).unwrap();
     let settings = settings.iter().cloned();
     let asked = Asked {
         settings: settings
@@ -42,7 +48,7 @@ fn chair_with(settings: &[(&str, Given)]) -> Picture {
     println!("the script ends in {:?}", made.took);
     let prepared = Prepared::new(&folder, &made.reading.model, &Limits::default());
     assert_eq!(prepared.findings, []);
-    draw(&prepared, &three_quarters(chair().bounds, 384, 384))
+    prepared
 }
 
 #[test]
@@ -55,4 +61,12 @@ fn the_chair_of_a_script_looks_like_the_kept_picture() {
 fn the_chair_of_a_script_on_four_legs_looks_like_the_kept_picture() {
     let picture = chair_with(&[("base", Given::Word("legs".into()))]);
     compare::assert_looks_like_the_kept("scripted-legs", &picture);
+}
+
+#[test]
+fn the_picture_of_the_demo_assembly() {
+    let demo = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("../../assets/demo");
+    let corner = prepared(&demo, "corner/corner.luau", &[]);
+    let picture = draw(&corner, &three_quarters(corner.bounds, 384, 384));
+    compare::assert_looks_like_the_kept("corner", &picture);
 }

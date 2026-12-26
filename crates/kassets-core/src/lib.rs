@@ -19,6 +19,7 @@ mod kept;
 mod lfs;
 pub mod limits;
 pub mod looks;
+pub mod made_of;
 pub mod masks;
 mod memory;
 pub mod model;
@@ -59,7 +60,6 @@ pub mod zones;
 use std::path::Path;
 use std::time::Duration;
 
-pub use checks::same_names;
 pub use folder::Folder;
 /// The vectors and matrices of the model, so that everyone uses the same version.
 pub use glam;

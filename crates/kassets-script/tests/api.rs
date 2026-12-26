@@ -116,7 +116,7 @@ fn root() -> PathBuf {
 fn the_demo_chair_is_right_against_the_types() {
     let project = Project::new(&[]);
     let mut names = Vec::new();
-    for folder in ["assets/demo", "docs/scripts"] {
+    for folder in ["assets/demo", "assets/demo/corner", "docs/scripts"] {
         for file in fs::read_dir(root().join(folder)).unwrap() {
             let path = file.unwrap().path();
             if path.extension().is_some_and(|it| it == "luau") {

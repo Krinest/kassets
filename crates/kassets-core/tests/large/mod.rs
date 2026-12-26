@@ -32,12 +32,12 @@ pub const FIVE_MILLION: (u32, u32) = (2_500, 1_000);
 pub const TEN_THOUSAND_PARTS: usize = 10_000;
 pub const FIVE_THOUSAND_MODELS: usize = 5_000;
 
-/// The triangles of [`STACK`]: one post more would be over the two million that a script may show.
+/// The triangles of [`STACK`]: two million, as many as a script may make. It may show more.
 pub const STACK_TRIANGLES: usize = 1_666 * 1_200;
 /// And its parts, the one that holds the posts among them.
 pub const STACK_PARTS: usize = 1_667;
 
-/// A script at its limits: a post of a hundred boxes, shown as many times as it may be.
+/// A script that shows a post of a hundred boxes, many times.
 pub const STACK: &str = "\
 return ka.model({ version = 1, make = function()
     local boxes = {}

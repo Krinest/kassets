@@ -63,10 +63,12 @@ desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype, and the C++ libr
 - [The window: the mouse and the keys](docs/window.md)
 - [The command line: commands, exit codes, JSON](docs/cli.md)
 - [The models made by a script](docs/scripts.md)
+- [Assemblies: an object made of others](docs/assemblies.md)
 - [How textures are found](docs/textures.md)
 - [Zones: choosing a piece the file does not tell apart, and where it fails](docs/zones.md)
 - [Broken and hostile files: the limits, the fuzzing](docs/hostile-files.md)
 - [Scripts: how one is closed in, and what is not bounded](docs/closed-scripts.md)
+- [The skill for the agents that write models](skills/kassets/SKILL.md): a folder to copy where your agent looks for its skills
 - [How to work in this repository](AGENTS.md)
 - [Versions and betas](docs/releases.md)
 - [Licences: Kassets, what you make with it, the adapters](docs/licence.md)

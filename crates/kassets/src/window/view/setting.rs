@@ -13,8 +13,9 @@ use gpui_design_system::{
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, ElementId, Entity, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window, div, px, radians,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window, div,
+    px, radians,
 };
 use kassets_core::changes::Choices;
 use kassets_core::solids::Detail;
@@ -23,12 +24,12 @@ use kassets_script::{Given, Setting};
 
 use super::changing::{self, ink};
 use super::history::FOOT;
-use super::panel::{HEAD, ROW};
+use super::panel::{self, HEAD, ROW};
 use super::script::WriteSettings;
 use super::{Model, ModelView};
 use crate::output::shown;
 use crate::window::parts::Unkept;
-use crate::window::said::{self, MOST_LINES, Notice};
+use crate::window::said::{self, MOST_LINES, NOTICE};
 use crate::window::settings::{self, Control, LINE, Line, Number, Settings, control, title, value};
 
 /// The height of their title.
@@ -36,14 +37,16 @@ const TITLE: f32 = 36.0;
 /// The width of a name, and of the field of a number.
 const LABEL: f32 = 76.0;
 const FIELD: f32 = 118.0;
-/// The line of the detail, apart from the others.
-const DETAIL: f32 = 48.0;
+/// At both ends of a line.
+const SIDE: f32 = 14.0;
 /// The lines between them, the list and the part.
 const EDGES: f32 = 2.0;
 /// How far out of sight the lines are drawn, for the next stops of the keyboard to be there.
 const AROUND: f32 = 3.0 * LINE;
 /// What is left of a setting that changes nothing for now.
 const IDLE: f32 = 0.42;
+/// So many lines of what the script does not take are seen at once.
+const UNFOLDED: usize = 3;
 /// Past so many words, a choice is searched.
 const SEARCHED: usize = 8;
 
@@ -71,8 +74,8 @@ pub struct Deciding {
     lines: HashMap<usize, (FocusHandle, FocusHandle)>,
     /// How many are changed, said while it goes away.
     changed: usize,
-    /// The notice of what the script does not take is unfolded.
-    is_unmet_open: bool,
+    /// The notice of what the script does not take, unfolded or folded by hand.
+    is_unmet_open: Option<bool>,
     /// The script was just made to say what was tried.
     held: Option<Held>,
 }
@@ -131,7 +134,7 @@ impl Deciding {
             detail: Detail::Fine,
             lines: HashMap::new(),
             changed: 0,
-            is_unmet_open: false,
+            is_unmet_open: None,
             held: None,
         }
     }
@@ -155,7 +158,7 @@ impl Deciding {
 
     /// Another model is asked for: the detail is never kept.
     pub fn leave(&mut self) {
-        self.is_unmet_open = false;
+        self.is_unmet_open = None;
         self.detail = Detail::Fine;
     }
 }
@@ -253,7 +256,7 @@ impl ModelView {
         if settings.chosen.is_empty() || !self.are_settings_open() {
             return None;
         }
-        let least = (settings.height + DETAIL).min(settings::LEAST);
+        let least = settings.height.min(settings::LEAST);
         // Unfolded by hand where there is no room, they only leave a row to the list.
         let list = match self.deciding.has_room {
             true => settings::PARTS,
@@ -275,7 +278,7 @@ impl ModelView {
     }
 
     /// What a variant or a trial says of the settings and that the script does not take as it is, in
-    /// the corner of the picture. It stays there: the script may take it again.
+    /// the corner of the picture. It stays there until a hand forgets it: the script may take it again.
     pub(super) fn unmet(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let settings = &self.shown.as_ref()?.settings;
         let title = match settings.unmet.len() {
@@ -283,26 +286,68 @@ impl ModelView {
             1 => "1 setting the script does not take".to_owned(),
             many => format!("{many} settings the script does not take"),
         };
-        let lines = settings.unmet.iter().take(MOST_LINES);
-        let lines = lines.map(|unmet| said::sentence(&shown(&unmet.what)).into());
-        let more = settings.unmet.len().saturating_sub(MOST_LINES);
-        let more = (more > 0).then(|| SharedString::from(format!("And {more} more.")));
-        let notice = Notice {
-            title: title.into(),
-            paths: Vec::new(),
-            sentences: lines.chain(more).collect(),
+        let colors = palette(cx);
+        let line = || {
+            div()
+                .flex()
+                .items_center()
+                .gap(space::SM)
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(colors.mute)
         };
-        let is_open = self.deciding.is_unmet_open;
-        let card = said::notice("unmet", &notice, is_open, Self::unfold_unmet, cx);
+        let lines = settings.unmet.iter().take(MOST_LINES).map(|unmet| {
+            let name = unmet.name.clone();
+            let id = SharedString::from(format!("unmet-forget-{name}"));
+            let forget = Button::quiet(id, "Forget it")
+                .tooltip("The others stay. Ctrl Z brings it back")
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.trials.forget_setting(&name);
+                    cx.notify();
+                }));
+            let what = said::sentence(&shown(&unmet.what));
+            let what = div().flex_1().min_w_0().child(what);
+            line().child(what).child(forget)
+        });
+        let lines: Vec<Div> = lines.collect();
+        let more = settings.unmet.len().saturating_sub(MOST_LINES);
+        let more = (more > 0).then(|| line().child(format!("And {more} more.")));
+        let body = div()
+            .id("unmet-lines")
+            .flex()
+            .flex_col()
+            .gap(space::XS)
+            .pr(space::SM)
+            .max_h(px(240.0))
+            .overflow_y_scroll()
+            .children(lines)
+            .children(more);
+        let is_short = settings.unmet.len() <= UNFOLDED;
+        let is_open = self.deciding.is_unmet_open.unwrap_or(is_short);
+        let title = title.into();
+        let card = said::unfolding(
+            "unmet",
+            NOTICE,
+            title,
+            body,
+            is_open,
+            Self::unfold_unmet,
+            cx,
+        );
         Some(enter("unmet-there", 0, card).into_any_element())
     }
 
     fn unfold_unmet(&mut self, is_unfolded: bool, cx: &mut Context<Self>) {
-        self.deciding.is_unmet_open = is_unfolded;
+        self.deciding.is_unmet_open = Some(is_unfolded);
         cx.notify();
     }
 
-    fn choose_detail(&mut self, detail: Detail, cx: &mut Context<Self>) {
+    /// How the model is looked at, which an export starts from.
+    pub fn detail(&self) -> Detail {
+        self.deciding.detail
+    }
+
+    pub(super) fn choose_detail(&mut self, detail: Detail, cx: &mut Context<Self>) {
         self.deciding.detail = detail;
         cx.notify();
     }
@@ -315,7 +360,7 @@ impl ModelView {
             return None;
         }
         let colors = palette(cx);
-        self.make_room(settings.height + DETAIL);
+        self.make_room(settings.height);
         let is_open = self.are_settings_open();
         if !is_open && self.deciding.has_keys(window, cx) {
             self.panel.focus(window, cx);
@@ -325,7 +370,7 @@ impl ModelView {
         let part = fade("part-under-settings", is_chosen, PANEL, window, cx);
         let part = part * self.changing.tall();
         let list = self.parts.rows().len() as f32 * ROW + 12.0;
-        let needed = settings.height + DETAIL;
+        let needed = settings.height;
         let height = settings::height(self.under_title(), needed, list, part);
         let body = self.setting_lines(&drawn, height, window, cx);
         let block = div()
@@ -481,15 +526,8 @@ impl ModelView {
         let all = div()
             .relative()
             .flex_none()
-            .h(px(settings.height + DETAIL))
-            .children(rows)
-            .child(
-                self.detail_row(cx)
-                    .absolute()
-                    .top(px(settings.height))
-                    .left_0()
-                    .right_0(),
-            );
+            .h(px(settings.height))
+            .children(rows);
         let scroll = &self.deciding.scroll;
         let area = ScrollArea::new("setting-lines", scroll, px(height)).fading(palette(cx).side);
         let area = FollowFocus::new("setting-lines", scroll, area.child(all));
@@ -543,8 +581,7 @@ impl ModelView {
             .items_center()
             .gap(space::SM)
             .h(px(LINE))
-            .pl(px(14.0))
-            .pr(px(14.0))
+            .px(px(SIDE))
             .children((dotted > 0.0).then(|| {
                 let dot = dot(id("-dot"), dotted, cx);
                 div()
@@ -637,7 +674,7 @@ impl ModelView {
                     .into_any_element()
             }
             Control::Words(all) => {
-                let options = all.iter().map(|word| (word.clone(), shown(word)));
+                let options = all.iter().map(|word| (word.clone(), title(word)));
                 let at = chosen(&all);
                 Segmented::optional(id, label, options, at)
                     .on_choose(move |at, _, cx| tell(Given::Word(all[at].clone()), true, cx))
@@ -646,9 +683,12 @@ impl ModelView {
             Control::Menu(all) => {
                 let options = all.iter().enumerate();
                 let options =
-                    options.map(|(at, word)| SelectOption::new(at.to_string(), shown(word)));
+                    options.map(|(at, word)| SelectOption::new(at.to_string(), title(word)));
                 let at = chosen(&all).unwrap_or_default();
-                let mut menu = Select::new(id, options, at).compact().track_focus(menu);
+                let mut menu = Select::new(id, options, at)
+                    .compact()
+                    .width(menu_width())
+                    .track_focus(menu);
                 if all.len() > SEARCHED {
                     menu = menu.searchable(format!("Search {label}"));
                 }
@@ -685,39 +725,14 @@ impl ModelView {
             .size(look().sizes.icon_button)
             .children(button)
     }
+}
 
-    /// Apart, under the others: it is for the eye, and of no trial.
-    fn detail_row(&self, cx: &mut Context<Self>) -> Div {
-        const ALL: [Detail; 2] = [Detail::Fine, Detail::Light];
-        let at = ALL.iter().position(|it| *it == self.deciding.detail);
-        let words = [("fine", "Fine"), ("light", "Light")];
-        let view = cx.weak_entity();
-        let choice = Segmented::new("setting-detail:", "Detail", words, at.unwrap_or_default())
-            .on_choose(move |at, _, cx| {
-                // The view may be closed.
-                let _ = view.update(cx, |view, cx| view.choose_detail(ALL[at], cx));
-            });
-        div()
-            .mx(px(14.0))
-            .pt(px(8.0))
-            .h(px(DETAIL - 8.0))
-            .border_t_1()
-            .border_color(palette(cx).line)
-            .flex()
-            .items_center()
-            .gap(space::SM)
-            .child(
-                div()
-                    .id("setting-detail-name")
-                    .flex_none()
-                    .w(px(LABEL))
-                    .text_size(px(12.5))
-                    .text_color(palette(cx).mute)
-                    .tooltip(|_, cx| Tooltip::view("For the eye only: it is not kept".into(), cx))
-                    .child("Detail"),
-            )
-            .child(choice)
-    }
+/// All that the line leaves between the name and the arrow that puts it back: a menu that is given no
+/// width has its own arrow right after its word.
+fn menu_width() -> Pixels {
+    const EDGE: f32 = 1.0;
+    let line = px(panel::WIDTH - EDGE - 2.0 * SIDE);
+    line - px(LABEL) - look().sizes.icon_button - space::SM * 2.0
 }
 
 fn slider(id: SharedString, label: SharedString, value: f64, how: Number) -> Slider {

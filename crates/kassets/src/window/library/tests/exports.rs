@@ -5,6 +5,7 @@ use std::cell::Cell;
 
 use kassets_core::changes::{LayerChange, Said, Setting, Tint};
 use kassets_core::exports::{Checked, Export, Exports, Place};
+use kassets_core::solids::Detail;
 
 use super::again::left;
 use super::column::model;
@@ -587,6 +588,71 @@ fn what_the_file_will_not_hold_is_said(cx: &mut TestAppContext) {
     let last = bench.toasts().pop().unwrap();
     assert!(last.starts_with("stool-painted.glb exported | "), "{last}");
     assert!(last.contains("is not written: 1 part has it"), "{last}");
+}
+
+#[gpui_kit::test]
+fn an_export_starts_from_the_detail_that_is_looked_at(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(cx);
+    bench.click("export-pill");
+    assert_eq!(bench.typed_file(), "stool.glb");
+    bench.press("escape");
+
+    bench.press("p");
+    bench.looks_in_detail(Detail::Light);
+    bench.exports();
+    let made = records(&folder);
+    assert_eq!(made[0].0.file, "stool-light.glb");
+    assert_eq!(made[0].0.detail, Detail::Light);
+}
+
+#[gpui_kit::test]
+fn an_export_that_is_replaced_keeps_its_detail(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(cx);
+    bench.click("export-pill");
+    bench.click("export-detail-light");
+    bench.click("export-do");
+    // The only one is light, and so is the next, though the model is looked at as it is.
+    bench.click("export-pill");
+    assert_eq!(bench.typed_file(), "stool-light.glb");
+    assert_eq!(bench.label("export-do"), "Replace");
+    bench.click("export-do");
+
+    // With one of each, it is the one that is looked at.
+    bench.click("export-pill");
+    bench.click("export-detail-fine");
+    bench.click("export-do");
+    bench.click("export-pill");
+    assert_eq!(bench.typed_file(), "stool.glb");
+
+    // The file that is named is replaced as it is.
+    bench.click("export-file");
+    bench.press("ctrl-a");
+    bench.write("stool-light");
+    assert!(!bench.sees("export-other"));
+    bench.press("enter");
+    let details: Vec<_> = records(&folder).iter().map(|it| it.0.detail).collect();
+    assert_eq!(details, [Detail::Light, Detail::Fine]);
+}
+
+#[gpui_kit::test]
+fn another_detail_over_a_file_is_said(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(cx);
+    bench.exports();
+    bench.click("export-pill");
+    assert!(!bench.sees("export-other"));
+    // What a hand has chosen stays.
+    bench.click("export-detail-light");
+    assert_eq!(bench.typed_file(), "stool-light.glb");
+    assert!(!bench.sees("export-other"));
+    bench.click("export-file");
+    bench.press("ctrl-a");
+    bench.write("stool");
+    assert_eq!(bench.label("export-other"), "stool.glb is Fine today");
+    assert_eq!(bench.label("export-do"), "Replace");
+    bench.press("enter");
+    let made = records(&folder);
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0].0.detail, Detail::Light);
 }
 
 #[gpui_kit::test]

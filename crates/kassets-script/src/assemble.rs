@@ -16,29 +16,33 @@ use kassets_core::solids::{Axis, Budget, Place};
 use crate::check::Bench;
 use crate::error::Said;
 use crate::lines::{Lead, Shaped};
-use crate::things::{Content, Held, Look, Part};
+use crate::things::{Content, Held, Look, Noted, Part};
+use crate::words::quoted;
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
-/// it. With what led to each part, in the same order.
-pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>), Said> {
+/// it. With what led to each part and what is noted of it, in the same order.
+pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>), Said> {
     let mut assembly = Assembly {
         bench,
         // Those of the shapes were counted as they were made, and what a model shows is counted with
-        // its parts: this is for the copies of them that the model holds.
+        // its parts: this is for the copies of them that the model holds. One shape in many parts is
+        // as many of them, so they are bounded as what is made, and not as what is shown.
         budget: Budget {
-            triangles: bench.most_triangles,
+            triangles: bench.most_made,
             ..Budget::default()
         },
         model: Model::default(),
         ranks: Ranks::default(),
         meshes: HashMap::new(),
+        numbers: HashMap::new(),
         materials: HashMap::new(),
         textures: HashMap::new(),
         leads: Vec::new(),
+        noted: Vec::new(),
         shaped: HashMap::new(),
     };
     assembly.add(root, None, false)?;
-    Ok((assembly.model, assembly.leads))
+    Ok((assembly.model, assembly.leads, assembly.noted))
 }
 
 struct Assembly<'a> {
@@ -48,9 +52,13 @@ struct Assembly<'a> {
     ranks: Ranks,
     /// By what they are made of, and whether it is mirrored: the copies of a part share one.
     meshes: HashMap<(*const Content, bool), usize>,
+    /// By their number, and whether they are mirrored: those that are the same to the last bit are one,
+    /// whatever made them.
+    numbers: HashMap<(String, bool), usize>,
     materials: HashMap<*const Look, usize>,
     textures: HashMap<PathBuf, usize>,
     leads: Vec<Lead>,
+    noted: Vec<Noted>,
     /// What led to the shapes of a part, which its copies share.
     shaped: HashMap<*const Content, Arc<[Shaped]>>,
 }
@@ -97,6 +105,10 @@ impl Assembly<'_> {
             shapes: self.shaped(&part.content),
         };
         self.leads.push(lead);
+        self.noted.push(Noted {
+            label: part.label.clone(),
+            given_by: part.given_by.clone(),
+        });
         for thing in &part.content.things {
             if let Held::Part(part) = thing {
                 self.add(part, Some((index, world)), mirrored)?;
@@ -127,7 +139,15 @@ impl Assembly<'_> {
             } else {
                 shape.solid.clone()
             };
-            let surface = solid.surface(pattern, &mut self.budget)?;
+            let surface = solid.surface(pattern, &mut self.budget);
+            let surface = surface.map_err(|refusal| {
+                let said = Said::from(refusal);
+                let name = quoted(&content.name);
+                Said {
+                    what: format!("the mesh of the part {name}: {}", said.what),
+                    ..said
+                }
+            })?;
             let material = look.map(|look| self.material(look));
             match by_material.get(&material) {
                 Some(&at) => join(&mut surfaces[at], surface),
@@ -143,11 +163,18 @@ impl Assembly<'_> {
         if surfaces.is_empty() {
             return Ok(None);
         }
-        let index = self.model.meshes.len();
-        self.model.meshes.push(Mesh {
+        let mesh = Mesh {
             name: content.name.to_string(),
             surfaces,
-        });
+        };
+        let next = self.model.meshes.len();
+        let index = *self
+            .numbers
+            .entry((mesh.number(), mirrored))
+            .or_insert(next);
+        if index == next {
+            self.model.meshes.push(mesh);
+        }
         self.meshes.insert(key, index);
         Ok(Some(index))
     }

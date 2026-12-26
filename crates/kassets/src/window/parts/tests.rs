@@ -1,4 +1,5 @@
-use kassets_core::facts::{MaterialFacts, PartFacts, Roles};
+use kassets_core::changes::Given;
+use kassets_core::facts::{MaterialFacts, PartFacts, Roles, SourceFacts};
 
 use super::*;
 
@@ -13,10 +14,12 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
         PartFacts {
             path: (*path).to_owned(),
             name: name_in(step),
+            label: None,
             parent,
             triangles: 12,
             same_corners: Some(0),
             materials: worn.iter().map(|key| (*key).to_owned()).collect(),
+            source: None,
             own_box: None,
             is_partly_bare: false,
         }
@@ -30,7 +33,10 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
     Facts {
         size_m: None,
         triangles: 12 * objects.len(),
+        unique_triangles: 12 * objects.len(),
+        meshes: objects.len(),
         parts: parts.collect(),
+        sources: None,
         materials: keys.into_iter().map(material).collect(),
         textures: Vec::new(),
         findings: Vec::new(),
@@ -207,12 +213,14 @@ fn what_is_chosen_is_said() {
     };
     let expected = |name: &str, place: Option<&str>, what: &str, holder: Option<&str>| Said {
         name: name.into(),
+        key: None,
         of: None,
         place: place.map(SharedString::from),
         what: what.into(),
         holder: holder.map(SharedString::from),
         everywhere: None,
         same: None,
+        occurrence: None,
     };
     let leg = Said {
         everywhere: Some(2),
@@ -407,4 +415,180 @@ fn a_model_with_one_root_has_no_second_row_of_its_name() {
 fn a_model_with_several_roots_shows_them_all() {
     let parts = shown_parts(&[("stool", &[]), ("stool/leg", &["Wood"]), ("seat", &["Red"])]);
     assert_eq!(names(&parts), ["stool", "stool", "leg", "seat"]);
+}
+
+#[test]
+fn a_label_is_read_with_its_key() {
+    let mut facts = facts(&STOOL);
+    let long = "a".repeat(300);
+    // One cannot write what turns the text around it.
+    facts.parts[2].label = Some("Leg / to mend\u{202e}".to_owned());
+    facts.parts[4].label = Some(long.clone());
+    let mut parts = Parts::default();
+    parts.show(Arc::new(Tree::of(&"stool".into(), &facts)), false);
+    let read = |row: usize| parts.tree.get(row).unwrap().read();
+    assert_eq!(read(LEG), "leg");
+    assert_eq!(read(OTHER_LEG), "Leg / to mend\\u{202e} · leg#2");
+    assert_eq!(read(CUSHION), format!("{long} · cushion").as_str());
+    // A material has the name of the object it is of.
+    let title = |row: usize| parts.tree.title(row).unwrap();
+    assert_eq!(title(IRON), "Leg / to mend\\u{202e} · leg#2 / Iron");
+    // Among other words, it does not hide them.
+    let short = format!("{}… · cushion", &long[..40]);
+    assert_eq!(title(CUSHION), short.as_str());
+
+    parts.choose(OTHER_LEG, How::Alone);
+    let said = parts.said().unwrap();
+    assert_eq!(said.name, "Leg / to mend\\u{202e}");
+    assert_eq!(said.key.as_deref(), Some("leg#2"));
+    assert_eq!(said.place.as_deref(), Some("frame / leg#2"));
+    parts.choose(CUSHION, How::Alone);
+    assert_eq!(parts.said().unwrap().place.as_deref(), Some("cushion"));
+    // What it holds is said by the names alone, which are its path.
+    parts.choose(IRON, How::Alone);
+    let said = parts.said().unwrap();
+    assert_eq!((said.name.as_ref(), said.key), ("Iron", None));
+    assert_eq!(said.place.as_deref(), Some("frame / leg#2"));
+
+    // Each is found once, by one or the other.
+    parts.search("mend leg");
+    assert_eq!(parts.rows(), [OTHER_LEG]);
+    parts.search("leg");
+    let mut found = parts.rows();
+    found.sort_unstable();
+    assert_eq!(found, [LEG, OTHER_LEG, WOOD, IRON, FOOT]);
+}
+
+#[test]
+fn the_label_of_the_single_root_has_no_row() {
+    let mut facts = facts(&[("stool", &[]), ("stool/seat", &["Red"])]);
+    assert!(!Tree::of(&"stool".into(), &facts).has_labels());
+    facts.parts[0].label = Some("The one by the door".to_owned());
+    let mut parts = Parts::default();
+    parts.show(Arc::new(Tree::of(&"stool".into(), &facts)), false);
+    parts.choose(0, How::Alone);
+    let said = parts.said().unwrap();
+    assert_eq!(
+        (said.name.as_ref(), said.of.as_deref(), said.place),
+        ("Whole model", Some("stool"), None)
+    );
+    // An export loses it all the same.
+    assert!(parts.tree.has_labels());
+}
+
+/// A row of so many lamps, which the street makes itself, and a stool of another script that has one too.
+fn street(lamps: usize) -> Arc<Tree> {
+    const NONE: &[&str] = &[];
+    const IRON: &[&str] = &["Iron"];
+    const WOOD: &[&str] = &["Wood"];
+    let lamps = (1..=lamps).flat_map(|at| {
+        let lamp = format!("street/row/lamp_{at}");
+        let head = format!("{lamp}/head");
+        [(lamp, NONE, Some(1)), (head, IRON, None)]
+    });
+    let before = [("street", Some(0)), ("street/row", None)];
+    let before = before.map(|(path, source)| (path.to_owned(), NONE, source));
+    let after = [
+        ("street/stool", NONE, Some(2)),
+        ("street/stool/seat", WOOD, None),
+        ("street/stool/lamp", IRON, Some(1)),
+    ];
+    let after = after.map(|(path, worn, source)| (path.to_owned(), worn, source));
+    let all: Vec<_> = before.into_iter().chain(lamps).chain(after).collect();
+    let objects = all.iter().map(|(path, worn, _)| (path.as_str(), *worn));
+    let mut facts = facts(&objects.collect::<Vec<_>>());
+    for (part, (_, _, source)) in facts.parts.iter_mut().zip(&all) {
+        part.source = *source;
+    }
+    let count = |source: usize| all.iter().filter(|it| it.2 == Some(source)).count();
+    let source =
+        |at: usize, script: &str, line: Option<u32>, settings: Vec<(String, Given)>| SourceFacts {
+            script: script.to_owned(),
+            line,
+            settings,
+            by: (at > 0).then_some(0),
+            occurrences: count(at),
+        };
+    let given = vec![
+        ("high".to_owned(), Given::Number(4.0)),
+        ("lit".to_owned(), Given::Switch(true)),
+    ];
+    facts.sources = Some(vec![
+        source(0, "street.luau", None, Vec::new()),
+        source(1, "street.luau", Some(5), given),
+        source(2, "seats/stool.luau", None, Vec::new()),
+        // The stool gave it back as it is.
+        SourceFacts {
+            by: Some(2),
+            ..source(3, "seats/seat.luau", None, Vec::new())
+        },
+    ]);
+    Arc::new(Tree::of(&"street".into(), &facts))
+}
+
+#[test]
+fn a_triangle_is_of_the_nearest_source() {
+    let tree = street(2);
+    let sources = tree.sources().iter();
+    let said = sources.map(|it| (it.name.as_ref(), it.times, it.once, it.in_all));
+    // The one that the stool has shows half as much: the first one is said.
+    let expected = [
+        ("street.luau", 1, 24, 24),
+        ("street.luau:5", 3, 24, 60),
+        ("seats/stool.luau", 1, 24, 24),
+        ("seats/seat.luau", 0, 0, 0),
+    ];
+    assert_eq!(said.collect::<Vec<_>>(), expected);
+    let [_, lamp, stool, seat] = tree.sources() else {
+        panic!("four sources");
+    };
+    assert_eq!(lamp.settings.as_deref(), Some("high = 4, lit = true"));
+    assert_eq!(
+        (stool.short.as_ref(), &stool.settings),
+        ("stool.luau", &None)
+    );
+    assert_eq!(seat.given_by.as_deref(), Some("seats/stool.luau"));
+    assert_eq!((&lamp.given_by, &stool.given_by), (&None, &None));
+}
+
+#[test]
+fn only_what_holds_an_occurrence_comes_unfolded() {
+    let mut parts = Parts::default();
+    parts.show(street(2), false);
+    // The row and the stool hold lamps, whose heads are not listed.
+    assert_eq!(parts.rows(), [0, 1, 2, 4, 6, 7, 8]);
+    let signed = parts.rows().into_iter();
+    let signed: Vec<usize> = signed
+        .filter(|row| parts.tree.source_of(*row).is_some())
+        .collect();
+    assert_eq!(signed, [2, 4, 6, 8]);
+
+    // What a hand unfolds stays so. A lamp that comes is folded, as the others were.
+    parts.fold(2, true);
+    parts.show(street(3), true);
+    assert_eq!(parts.rows(), [0, 1, 2, 3, 4, 6, 8, 9, 10]);
+}
+
+#[test]
+fn the_occurrences_of_a_source_are_chosen_from_one() {
+    let mut parts = Parts::default();
+    parts.show(street(2), false);
+    // Their holder is unfolded for them.
+    parts.fold(6, false);
+    parts.choose(4, How::Alone);
+    let said = parts.said().unwrap().occurrence.unwrap();
+    assert_eq!((said.count, said.is_line), (3, true));
+    parts.choose_source();
+    assert_eq!(parts.chosen(), [2, 8, 4]);
+    assert_eq!(parts.unfolded(6), Some(true));
+    // Several are chosen: they are said together.
+    assert_eq!(parts.said().unwrap().occurrence, None);
+    parts.choose_source();
+    assert_eq!(parts.chosen(), [2, 8, 4]);
+
+    // Neither the whole model nor what is in an occurrence is one.
+    for row in [0, 3] {
+        parts.choose(row, How::Alone);
+        assert_eq!(parts.said().unwrap().occurrence, None);
+    }
 }
