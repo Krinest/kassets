@@ -2468,14 +2468,41 @@ def settings(binary, folder, home, environment, mouse, theme=""):
         window.key("Down")
         window.shot(f"settings-library{theme}")
         window.key("Return")
-        window.shot(f"settings-many{theme}")
+        short = window.shot(f"settings-many{theme}")
         click(mouse, line + 60, top + 15)
         mouse.move(WIDTH - 1, HEIGHT - 1)
         window.shot(f"settings-choice{theme}")
         window.key("Escape")
         window.shot(f"settings-many-again{theme}")
+        click(mouse, line + 60, top + 15)
+        time.sleep(1)
+        # The last of the six.
+        click(mouse, line + 60, top + 197)
+        mouse.move(WIDTH - 1, HEIGHT - 1)
+        the_arrow_of_a_menu_is_at_the_right_of_its_field(short, window.shot(f"settings-long{theme}"), top + 15)
         window.is_idle()
     mouse.move(WIDTH - 1, HEIGHT - 1)
+
+
+def the_arrow_of_a_menu_is_at_the_right_of_its_field(short, long, middle):
+    """The end of the field is the same with a short word and a long one, and holds the arrow."""
+
+    def between(picture, left, right):
+        wide, pixels = picture
+        return [pixels[(y * wide + x) * 3] for y in range(middle - 6, middle + 7) for x in range(left, right)]
+
+    # The field goes from 98 to 249 in the panel, and the arrow is 10 wide, 10 before its end.
+    left = WIDTH - PANEL
+    ends = [between(picture, left + 226, left + 242) for picture in (short, long)]
+    print(f"at the end of the menu: {min(ends[0])} to {max(ends[0])}")
+    if max(ends[0]) - min(ends[0]) < 20:
+        fail("the arrow of the menu is not at the right of its field")
+    if ends[0] != ends[1]:
+        fail("the arrow of the menu goes with its word")
+    # The word goes up to the arrow, or nearly.
+    word = between(long, left + 200, left + 222)
+    if max(word) - min(word) < 20:
+        fail("a long word of a menu does not have the room of the line")
 
 
 def shapes(binary, folder, home, environment, mouse, theme=""):

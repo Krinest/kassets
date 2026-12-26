@@ -13,8 +13,9 @@ use gpui_design_system::{
 };
 use gpui_kit::{
     AnyElement, App, AppContext, Context, Div, ElementId, Entity, FocusHandle, FontWeight,
-    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window, div, px, radians,
+    InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Transformation, Window, div,
+    px, radians,
 };
 use kassets_core::changes::Choices;
 use kassets_core::solids::Detail;
@@ -23,7 +24,7 @@ use kassets_script::{Given, Setting};
 
 use super::changing::{self, ink};
 use super::history::FOOT;
-use super::panel::{HEAD, ROW};
+use super::panel::{self, HEAD, ROW};
 use super::script::WriteSettings;
 use super::{Model, ModelView};
 use crate::output::shown;
@@ -36,6 +37,8 @@ const TITLE: f32 = 36.0;
 /// The width of a name, and of the field of a number.
 const LABEL: f32 = 76.0;
 const FIELD: f32 = 118.0;
+/// At both ends of a line.
+const SIDE: f32 = 14.0;
 /// The line of the detail, apart from the others.
 const DETAIL: f32 = 48.0;
 /// The lines between them, the list and the part.
@@ -543,8 +546,7 @@ impl ModelView {
             .items_center()
             .gap(space::SM)
             .h(px(LINE))
-            .pl(px(14.0))
-            .pr(px(14.0))
+            .px(px(SIDE))
             .children((dotted > 0.0).then(|| {
                 let dot = dot(id("-dot"), dotted, cx);
                 div()
@@ -648,7 +650,10 @@ impl ModelView {
                 let options =
                     options.map(|(at, word)| SelectOption::new(at.to_string(), shown(word)));
                 let at = chosen(&all).unwrap_or_default();
-                let mut menu = Select::new(id, options, at).compact().track_focus(menu);
+                let mut menu = Select::new(id, options, at)
+                    .compact()
+                    .width(menu_width())
+                    .track_focus(menu);
                 if all.len() > SEARCHED {
                     menu = menu.searchable(format!("Search {label}"));
                 }
@@ -718,6 +723,14 @@ impl ModelView {
             )
             .child(choice)
     }
+}
+
+/// All that the line leaves between the name and the arrow that puts it back: a menu that is given no
+/// width has its own arrow right after its word.
+fn menu_width() -> Pixels {
+    const EDGE: f32 = 1.0;
+    let line = px(panel::WIDTH - EDGE - 2.0 * SIDE);
+    line - px(LABEL) - look().sizes.icon_button - space::SM * 2.0
 }
 
 fn slider(id: SharedString, label: SharedString, value: f64, how: Number) -> Slider {
