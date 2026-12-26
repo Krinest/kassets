@@ -657,7 +657,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |
 | Sizes, with something of a known size beside the model | The bar | S |
 | [Points and pivots](#points-and-pivots), or no longer | The bar | Shift P |
-| [What is chosen alone](#seen-alone), or the whole model again | `Alone`, under its name | O |
+| [What is chosen alone](#seen-alone), or the whole model again | The eye in a frame beside its name, or `Alone` under that of an occurrence | O |
 | [Smooth or sharp textures](#smooth-or-sharp) | The bar | I |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 | [A picture of reference](#a-picture-of-reference) beside the model, or over it | Drop it on the view, or `Reference` in the bar | Ctrl V, Shift R |
@@ -830,8 +830,8 @@ command line names the object as before.
 | One more, or one less | Ctrl and click | |
 | All those on the way, in the list | Shift and click | Shift and the same keys |
 | Fold or unfold an object | The arrow of its row | ← → |
-| All those that are [the same](same.md) | `×5 the same`, beside its name | A |
-| [Seen alone](#seen-alone) | `Alone`, beside its name | O |
+| All those that are [the same](same.md) | `×5`, beside its name | A |
+| [Seen alone](#seen-alone) | The eye in a frame, beside its name | O |
 | Nothing chosen | Click beside the model | Escape, once what is alone is not |
 
 What is chosen has an outline, fainter where something hides it, and its row is in sight in the list.
@@ -849,7 +849,7 @@ occurrence](#the-occurrences-of-an-assembly), and it has a search, which looks i
 the names of the objects and of the materials, and in [the labels](#the-label-of-a-part). Escape goes from it
 to the list. When nothing is found, it says `“velvet” is not in chair`.
 
-An object that is there several times says so beside its name: `×5 the same`. The five are then chosen
+An object that is there several times says so beside its name: `×5`. The five are then chosen
 as if each was by hand: what is done is done to all in one step, and each keeps its own changes. The
 words over the button say how many of them are mirrored. A material of such an object goes to the same
 material of the others. The objects are compared the first time that a part of a model is chosen, away
@@ -951,11 +951,11 @@ turns around.
 `Alone`, or O, shows what is chosen with all it holds, and nothing else of the model: an occurrence as the assembly
 made it, with the settings it was given there, which [`Open`](#the-occurrences-of-an-assembly) does not. `lamp_2` placed
 with `height = 0.6` is seen with it, and the tab of `lamp.luau` with the 0.4 of its script. An occurrence has the button
-beside `Open`; any other part beside its name, and several that are chosen are all shown.
+beside `Open`; any other part an eye in a frame beside its name, and several that are chosen are all shown.
 
 | | Mouse | Keys |
 |---|---|---|
-| See what is chosen alone | `Alone` | O |
+| See what is chosen alone | `Alone`, or the eye in a frame | O |
 | The whole model again | `Whole model`, at the top of the picture | Escape, or O |
 
 - **The camera comes near enough for it, from the same side**, and glides there. `Centre` and the views frame what is

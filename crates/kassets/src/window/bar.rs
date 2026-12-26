@@ -40,6 +40,7 @@ gpui_kit::assets::icon_assets!(
         LayoutList,
         Eye,
         EyeOff,
+        ScanEye,
         FilePlus,
         CornerLeftUp,
         Component,
