@@ -36,7 +36,7 @@ use crate::output::shown;
 pub const MOST_LINES: usize = 40;
 
 /// The width of a notice: a path is rarely longer.
-const NOTICE: Pixels = px(320.0);
+pub const NOTICE: Pixels = px(320.0);
 
 /// The width of what is wrong in a script, whose sentences are longer.
 const WRONG: Pixels = px(420.0);
@@ -72,16 +72,6 @@ pub struct Model {
     pub read: Option<Loaded>,
     /// Those it has. None as it was read.
     pub zones: Option<Arc<Zones>>,
-}
-
-/// What there is to know of what is done to a model, over its picture.
-#[derive(Debug, PartialEq)]
-pub struct Notice {
-    pub title: SharedString,
-    /// Names of the file, as it writes them.
-    pub paths: Vec<SharedString>,
-    /// Whole sentences.
-    pub sentences: Vec<SharedString>,
 }
 
 /// What takes the place of a picture.
@@ -485,39 +475,6 @@ pub fn gone(name: &SharedString, cx: &App) -> impl IntoElement {
                 ),
         )
         .test_support()
-}
-
-/// A notice, folded or not. `id` names it, and its lines are `<id>-lines`.
-pub fn notice(
-    id: &'static str,
-    notice: &Notice,
-    is_open: bool,
-    on_unfold: fn(&mut ModelView, bool, &mut Context<ModelView>),
-    cx: &mut Context<ModelView>,
-) -> impl IntoElement + use<> {
-    let colors = palette(cx);
-    let paths = notice
-        .paths
-        .iter()
-        .map(|path| div().mono(11.5).text_color(colors.text).child(path.clone()));
-    let sentences = notice.sentences.iter().map(|what| {
-        div()
-            .text_size(px(12.0))
-            .line_height(px(17.0))
-            .text_color(colors.mute)
-            .child(what.clone())
-    });
-    let body = div()
-        .id(SharedString::from(format!("{id}-lines")))
-        .flex()
-        .flex_col()
-        .gap(space::XS)
-        .max_h(px(240.0))
-        .overflow_y_scroll()
-        .children(paths)
-        .children(sentences);
-    let (title, body) = (notice.title.clone(), body.pr(space::SM));
-    unfolding(id, NOTICE, title, body, is_open, on_unfold, cx)
 }
 
 /// A card over the picture whose title unfolds what is under it.

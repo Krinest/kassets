@@ -14,7 +14,8 @@ gives. The commands run it through that check: [`ka inspect`, `render` and `vali
 | Time, all the scripts it asks for included | 5 seconds, a limit the caller sets |
 | Memory of its values | 256 MiB, a limit the caller sets |
 | Shapes | 2,000,000 triangles and 1 GiB, limits the caller sets, counted before each is made and never given back. The parts, the materials and the settings are counted there too |
-| Triangles that a model shows | 2,000,000. A part that is there twice counts twice |
+| What the meshes of a model hold | The triangles and the memory of the shapes, once more. A part that is there twice counts once, a shape in two parts twice, a part that is mirrored once more |
+| Triangles that a model shows | 10,000,000, a limit the caller sets, counted as each part is made. A part that is there twice counts twice |
 | Texts it gives back | The same as its values |
 | Values it gives back | 2,000,000, and 100 tables inside each other. A table counts each time it is met |
 | One script | 1 MiB. The reader of Luau takes some hundred times that, by estimate, which is not counted |
@@ -32,6 +33,7 @@ until it is written there. Each line has its test, in `tests/doors.rs`, `tests/r
 | Files, network, processes | Luau has none. `require` is the only function that reads, and it reads scripts |
 | `require` | Through the same `Folder` as the files of a model: not by `..`, an absolute path, an address or a link. Each script is read once, and a circle is an error |
 | The textures of a material | Through the same `Folder` too. Their names are looked for, and nothing in them is read but whether Git LFS brought them |
+| `ka.file`, in `tests/placed_file.rs` | Through the same `Folder` too, a `.glb`, `.gltf` or `.fbx` alone. Read by the readers of the files, with their limits and what is left of the time, the memory and the triangles of the run, once, 100 files at most. Its pictures are those that the reader finds in the project. An error says no path out of the project |
 | `ka`, and what it gives | Read-only. The metatables are not shown |
 | Options and lists given to `ka` | Plain ones: a metatable is refused, and nothing of the script runs while they are read |
 | The function given to `:warp` | The stop is looked for at each point. It cannot yield, nor make anything |
@@ -58,7 +60,8 @@ until it is written there. Each line has its test, in `tests/doors.rs`, `tests/r
 
 ## How far a script reads
 
-It reads scripts and textures of its project, and nothing else: `Folder` refuses what leaves it. So what the project
+It reads scripts, textures, [the variants and the files it places](assemblies.md#with-settings-a-variant-or-a-file) of
+its project, and nothing else: `Folder` refuses what leaves it. So what the project
 is says how far that goes. It is [the same for the window and the commands](variants.md#the-root-of-the-project).
 
 **In a Git repository where Kassets keeps nothing yet, the project is the whole repository**, not the folder of the
@@ -72,6 +75,10 @@ script. What that opens:
 
 What it does not open:
 
+- A variant is asked for by the name of its file in `kassets/variants/`, which is no path. One behind a link is not
+  read, and none of its pictures out of the project is. Only its own script gets it.
+- A file that is placed is a model of the project, written with its extension. The records of the exports are read to
+  refuse one that a script made, but only when they are in the folder that the script reads.
 - It reads no other kind of file, writes nothing and has no network: the doors above are the same.
 - A folder that keeps something of Kassets is still a project of its own, and its scripts do not leave it.
 - A repository inside another one, a submodule or a worktree, is not left.
@@ -106,7 +113,7 @@ would be a fault in Kassets: the [fuzzing](hostile-files.md#fuzzing) looks for o
 | | |
 |---|---|
 | Maths | `sin`, `^`, `log`… are those of the `libm` crate, in the compiler of Luau as in its machine: the last digit of the system's changes with its version and with the processor. `.cargo/config.toml` builds Luau so, and the crate does not build without it |
-| Random numbers | They always start from the same number. `math.randomseed` is not given |
+| Random numbers | Those of `math.random` always start from the same number. `math.randomseed` is not given. One of [`ka.random`](scripts.md#a-number-of-chance) is made from what it is given, and from nothing else |
 | The order of a table | The same for keys that are texts, numbers, booleans or vectors |
 | `tostring` of a table or a function | `table`, `function`: without its address |
 | Time | A slow machine may refuse what another one runs: that is an error, never another value |

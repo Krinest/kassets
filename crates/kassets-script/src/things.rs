@@ -4,10 +4,11 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use kassets_core::Role;
-use kassets_core::changes::Tint;
+use kassets_core::changes::{Changes, Tint};
 use kassets_core::solids::{Detail, Place, Solid};
+use kassets_core::{Model as FileShapes, Role};
 use mlua::{
     AnyUserData, Function, Lua, MetaMethod, Result, Table, UserData, UserDataFields,
     UserDataMethods, Value,
@@ -40,6 +41,55 @@ pub struct Part {
     pub content: Rc<Content>,
     /// Where it was given another name, which makes a copy of it.
     pub named: Option<Calls>,
+    /// What is read beside the name it was given with.
+    pub label: Option<Arc<str>>,
+    pub given_by: GivenBy,
+}
+
+/// What is said of a part, and that the model does not hold.
+pub struct Noted {
+    pub label: Option<Arc<str>>,
+    pub given_by: GivenBy,
+}
+
+/// The calls to `:make` that gave a part, shared by its copies: the last one first, then those whose
+/// part it gave back as it was. None for a part that is no occurrence.
+pub type GivenBy = Option<Rc<[Rc<Occurrence>]>>;
+
+/// One call to `:make`. It holds nothing of Luau: the parts that keep it are held there themselves.
+pub struct Occurrence {
+    pub home: Rc<Home>,
+    /// Those that were given, in the order of the model.
+    pub settings: Vec<(Rc<Setting>, Given)>,
+    /// When it was given too.
+    pub detail: Option<Detail>,
+    pub variant: Option<Rc<Placed>>,
+    /// The name of the part when `make` gave it back: the changes of the variant go from it.
+    pub name: Rc<str>,
+}
+
+/// A variant that a call was given.
+pub struct Placed {
+    /// The name of its file, without `.toml`.
+    pub file: String,
+    /// Those of the settings that the model takes, by their rank.
+    pub settings: Vec<(usize, Given)>,
+    /// None when it only says settings.
+    pub changes: Option<Arc<Changes>>,
+    /// How many places it changes.
+    pub places: u64,
+    /// How many layers it may put on one part.
+    pub layers: u64,
+}
+
+/// Where a model is from.
+pub struct Home {
+    /// The script and the line that made it.
+    pub at: Option<(usize, u32)>,
+    /// The first script that gave it back.
+    pub given_back: Cell<Option<usize>>,
+    /// The file it is, for one that `ka.file` gives.
+    pub file: Option<Rc<Filed>>,
 }
 
 /// What a part holds. The copies of a part share it, wherever they are.
@@ -54,11 +104,40 @@ pub struct Content {
     pub triangles: u64,
     /// The parts inside each other.
     pub deep: usize,
+    /// The rank that a file gives the part among those of its name beside it, those that are hidden
+    /// counted. None for the part of a file that is placed, and for those of a script: their rank is
+    /// that of where they are.
+    pub rank: Option<usize>,
 }
 
 pub enum Held {
     Shape(Shape),
     Part(Part),
+    /// One of a file that is placed: nothing else is in the part.
+    Mesh(Grafted),
+}
+
+/// A mesh of a file that a script placed, as the reader gave it.
+pub struct Grafted {
+    pub file: Rc<FileModel>,
+    pub mesh: usize,
+}
+
+/// What was read of a file that a script placed, in the size of the project.
+pub struct FileModel {
+    pub model: FileShapes,
+    /// The name of the file without its extension, which its materials are named after.
+    pub stem: String,
+}
+
+/// A file that a script placed: the part of all its occurrences, which share its meshes.
+pub struct Filed {
+    /// Its real path.
+    pub path: PathBuf,
+    pub part: Part,
+    pub model: Rc<FileModel>,
+    /// Whether the part holds the roots of the file, which has several.
+    pub holder: bool,
 }
 
 /// A material, as it is said.
@@ -106,9 +185,9 @@ pub struct Model(pub Rc<Making>);
 /// How a model is made.
 pub struct Making {
     pub settings: Vec<Rc<Setting>>,
-    pub make: Function,
-    /// The script and the line that made it.
-    pub at: Option<(usize, u32)>,
+    /// None for a file, whose part Kassets makes.
+    pub make: Option<Function>,
+    pub home: Rc<Home>,
 }
 
 /// What `make` reads.
@@ -125,7 +204,7 @@ pub struct Valued {
     pub is_read: Cell<bool>,
 }
 
-fn word_of(detail: Detail) -> &'static str {
+pub fn word_of(detail: Detail) -> &'static str {
     let [fine, light] = DETAILS;
     match detail {
         Detail::Fine => fine,

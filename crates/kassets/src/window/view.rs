@@ -1,5 +1,6 @@
 //! The view of a model: its picture, the panel of its parts and the bar under it.
 
+mod alone;
 mod changing;
 mod choosing;
 mod eyes;
@@ -13,6 +14,8 @@ mod limiting;
 mod looking;
 mod losing;
 mod luau;
+mod made_of;
+mod marking;
 mod numbers;
 mod panel;
 mod pixels;
@@ -49,7 +52,7 @@ use super::beat::{Beat, PERIOD};
 use super::card::{As, Card, Sent, Wake, is_measured};
 use super::choice::How;
 use super::controls::{self, Click, Hand};
-use super::parts::Parts;
+use super::parts::{Around, Occurrence, Parts};
 use super::pictures::Pictures;
 use super::pose::{Act, Moment, Pose};
 use super::said::{self, Model, Page};
@@ -58,6 +61,7 @@ use super::sizes::{Framing, Overlay};
 use super::tabs::{Id, LIBRARY};
 use super::trials::Trials;
 use crate::output::message_line;
+use alone::Lonely;
 use changing::Changing;
 use choosing::Choosing;
 use eyes::Eyeing;
@@ -77,6 +81,10 @@ pub use limiting::{Goes, NoLimits, OnLimits, Set, Would};
 use looking::Looking;
 pub use looking::{AboutLook, Onto, Seen};
 use losing::Losing;
+pub use made_of::OpenSource;
+#[cfg(test)]
+pub use marking::{Drawn, DrawnPoint};
+use marking::{Marking, Marks};
 use panel::Panel;
 pub use pixels::KeepPixels;
 use pixels::Pixels as Seeing;
@@ -174,6 +182,12 @@ pub struct ModelView {
     /// What is tried on the models of the folder.
     pub trials: Trials,
     panel: Panel,
+    /// What the last occurrence that was chosen came from, still said while its lines go away.
+    occurrence: Option<Occurrence>,
+    /// What is chosen, seen alone.
+    lonely: Lonely,
+    /// The last occurrence that what was chosen was in, still said while its line goes away.
+    around: Option<Around>,
     deciding: Deciding,
     scripting: Scripting,
     changing: Changing,
@@ -194,6 +208,8 @@ pub struct ModelView {
     eyeing: Eyeing,
     /// How the textures look from close.
     pixels: Seeing,
+    /// The points and the pivot that are seen over the picture.
+    marking: Marking,
     /// The number of the picture that is typed.
     sizing: Sizing,
     /// The row where the size of several models is typed.
@@ -285,6 +301,9 @@ impl ModelView {
             parts: Parts::default(),
             trials: Trials::default(),
             panel: Panel::new(window, cx),
+            occurrence: None,
+            lonely: Lonely::default(),
+            around: None,
             deciding: Deciding::new(cx),
             scripting: Scripting::default(),
             changing: Changing::new(cx),
@@ -299,6 +318,7 @@ impl ModelView {
             limiting: Limiting::new(cx),
             eyeing: Eyeing::new(window, cx),
             pixels: Seeing::default(),
+            marking: Marking::default(),
             sizing: Sizing::new(cx),
             scaling: Scaling::new(window, cx),
             comparing: Comparing::new(cx),
@@ -353,6 +373,8 @@ impl ModelView {
     /// Another tab is shown. Its model, asked for from now on, comes back as it was looked at.
     pub fn turn_to(&mut self, tab: Id, pose: Pose) {
         // What is on its way was for the tab before.
+        self.lonely.leave();
+        self.pose.forget_alone();
         self.zoning.give_up();
         self.choosing.leave();
         self.coming = None;
@@ -577,6 +599,8 @@ impl ModelView {
         self.waiting = None;
         self.page = None;
         self.is_gone = false;
+        self.lonely.leave();
+        self.pose.forget_alone();
         self.parts = Parts::default();
         self.stacking.leave();
         self.giving.leave();
@@ -589,6 +613,7 @@ impl ModelView {
         self.comparing.release();
         self.outlined.0.clear();
         self.pointed.0.clear();
+        self.marking.leave();
         self.click = None;
         self.advance(cx);
         cx.notify();
@@ -666,6 +691,11 @@ impl ModelView {
         }
         self.comes_alone = self.shown.is_none();
         let before = self.shown.take().filter(|shown| shown.file == model.file);
+        if before.is_none() {
+            // It was a way of looking at the model before.
+            self.lonely.leave();
+            self.pose.forget_alone();
+        }
         let is_other = |it: &Model| it.settings.with != model.settings.with;
         let is_by_hand = before.as_ref().is_some_and(is_other);
         let is_other = |it: &Model| it.settings.with.typed != model.settings.with.typed;
@@ -693,6 +723,7 @@ impl ModelView {
         }
         self.outlined.0 = self.parts.pieces();
         self.pointed.0.clear();
+        self.marking.leave();
         self.zoning.is_worn_still = false;
         self.changing.pointed = None;
         self.click = None;
@@ -707,7 +738,10 @@ impl ModelView {
         self.waiting = waiting.map(|_| Self::wait(cx));
         // What was pointed at was given back with the model before.
         match is_same {
-            true => self.try_again(cx),
+            true => {
+                self.try_again(cx);
+                self.follow_alone(cx);
+            }
             false => {
                 self.shut_textures(cx);
                 self.stacking.leave();
@@ -727,11 +761,12 @@ impl ModelView {
     /// A sending has ended, well or not.
     pub fn sent(&mut self, id: u64, sent: Sent, cx: &mut Context<Self>) {
         let Some(card) = &mut self.card else { return };
+        let is_guest = sent.is_guest();
         if let Err(error) = card.receive(id, sent, cx) {
             if card.is_lost() {
                 self.loses(moment(cx).now, cx);
             } else {
-                self.not_sent(id, &error, cx);
+                self.not_sent(id, is_guest, &error, cx);
             }
         }
         self.guest_is_there(cx);
@@ -744,8 +779,9 @@ impl ModelView {
         cx.notify();
     }
 
-    fn not_sent(&mut self, id: u64, error: &Error, cx: &mut Context<Self>) {
-        if self.guest_not_sent(id, error, cx) {
+    fn not_sent(&mut self, id: u64, is_guest: bool, error: &Error, cx: &mut Context<Self>) {
+        if is_guest {
+            self.guest_not_sent(id, error, cx);
             return;
         }
         // Another one was chosen since: nobody waits for this one.
@@ -919,7 +955,7 @@ impl ModelView {
         if self.eyes_key(&event.keystroke, window, cx) {
             return cx.stop_propagation();
         }
-        if self.pixels_key(&event.keystroke, cx) {
+        if self.pixels_key(&event.keystroke, cx) || self.marks_key(&event.keystroke, cx) {
             return cx.stop_propagation();
         }
         if !event.keystroke.modifiers.modified() && self.guest_key(&event.keystroke.key, cx) {
@@ -965,7 +1001,11 @@ impl ModelView {
         if let Some(click) = self.hand.release(event) {
             match self.choosing.is_open() {
                 true => self.click_zone(&click, cx),
-                false => self.click = Some(click),
+                // A mark is over the model: the card knows nothing of it.
+                false => match self.mark_at(click.at) {
+                    Some(row) => self.choose_mark(row, click.how, cx),
+                    None => self.click = Some(click),
+                },
             }
         }
         cx.notify();
@@ -1028,7 +1068,7 @@ impl ModelView {
         bounds: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Vec<Overlay> {
+    ) -> (Vec<Overlay>, Option<Marks>) {
         // What the panel holds was laid out by the height the picture had.
         let is_as_high = bounds.size.height == self.hand.picture.size.height;
         if !is_as_high || Folded::of(bounds.size.width.into()) != self.folded() {
@@ -1091,7 +1131,8 @@ impl ModelView {
                 .map(|bound| Overlay::new(&guest, (&bound, &theirs), None, bounds, window, cx));
             [own].into_iter().chain(guest).collect()
         });
-        overlay.unwrap_or_default()
+        let marks = self.lay_marks(bounds, window, cx);
+        (overlay.unwrap_or_default(), marks)
     }
 
     /// Shows the picture, drawn first if it is not the one that is there.
@@ -1120,7 +1161,12 @@ impl ModelView {
             true => self.trials.as_opened(),
             false => self.choosing.looks().or_else(|| self.trials.looks()),
         };
-        if let Some(looks) = looks.filter(|_| !self.zoning.is_worn_still) {
+        let looks = looks.filter(|_| !self.zoning.is_worn_still).cloned();
+        let looks = looks.map(|looks| self.seen_alone(looks));
+        let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
+            return;
+        };
+        if let Some(looks) = &looks {
             let dressed = card.dress(id, self.folder.as_ref(), looks);
             let troubles = self.texturing.troubles(dressed.wrong);
             let missing = self.stacking.troubles(&model.file, dressed.missing);
@@ -1272,7 +1318,9 @@ impl Render for ModelView {
         if self.comparing.is_on() {
             (self.outlined.1, self.pointed.1) = (0.0, 0.0);
         }
+        self.settle_marks(window, cx);
         let hidden = self.all_hidden(window, cx);
+        let alone = self.alone_line(window, cx);
         let not_there = self.lost_card(window, cx);
         let unmet = self.unmet(cx);
         let strange = self.strange_card(window, cx);
@@ -1291,6 +1339,7 @@ impl Render for ModelView {
             before,
             keep_pixels: self.pixels_keep(window, cx),
             pixels: self.pixels_button(cx),
+            points: self.marks_button(cx),
             compare,
             references: self.references_in_bar(),
             is_referring: self.laying().is_some(),
@@ -1308,7 +1357,7 @@ impl Render for ModelView {
         };
         let picture = canvas(prepare, {
             let view = view.clone();
-            move |bounds, overlays: Vec<Overlay>, window, cx| {
+            move |bounds, (overlays, marks): (Vec<Overlay>, Option<Marks>), window, cx| {
                 view.update(cx, |this, cx| {
                     this.paint(bounds, window, cx);
                     this.wait_for_layers(window, cx);
@@ -1320,6 +1369,9 @@ impl Render for ModelView {
                 });
                 for overlay in overlays {
                     overlay.paint(bounds, window, cx);
+                }
+                if let Some(marks) = marks {
+                    marks.paint(bounds, window, cx);
                 }
                 end_gestures(view.clone(), window);
                 if is_held {
@@ -1403,6 +1455,7 @@ impl Render for ModelView {
             .on_mouse_move(cx.listener(|view, event: &MouseMoveEvent, _, cx| {
                 view.look_again(cx);
                 view.hover_zone(event.position, cx);
+                view.hover_mark(event.position, cx);
             }))
             .on_drag_move(
                 cx.listener(|view, event: &DragMoveEvent<ExternalPaths>, _, cx| {
@@ -1441,6 +1494,7 @@ impl Render for ModelView {
                     .children(notices.map(|notices| div().opacity(1.0 - late).child(notices)))
                     .children(gone)
                     .children(hidden)
+                    .children(alone)
                     .children((said > 0.0).then(|| {
                         let coming = said::coming(&self.name, id.is_some(), cx);
                         div().absolute().inset_0().opacity(said).child(coming)

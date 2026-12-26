@@ -2,14 +2,15 @@
 //! run. What is wrong with it is said by its line.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::slice;
 use std::time::{Duration, Instant};
 
 use kassets_core::changes::{Changes, Known, Places};
-use kassets_core::facts::Facts;
+use kassets_core::facts::{Facts, SourceFacts};
+use kassets_core::made_of::MadeOf;
 use kassets_core::report::{ScriptLine, Side};
 use kassets_core::trust::Runnable;
 use kassets_core::{Folder, Reading};
@@ -136,12 +137,20 @@ impl Script {
 
     /// The facts of a model it made, with the lines that led to the faces that are in one plane.
     pub fn facts(&self, made: &Made) -> Result<Facts, Failure> {
-        self.facts_of(&made.reading, &made.lines)
+        self.facts_of(&made.reading, &made.made_of, Some(&made.lines))
     }
 
-    /// The same, of what is left of it.
-    pub fn facts_of(&self, reading: &Reading, lines: &Lines) -> Result<Facts, Failure> {
-        let mut facts = Facts::of(&self.given, reading, self.folder())?;
+    /// The same, of what is left of it. Without the lines, they are not said.
+    pub fn facts_of(
+        &self,
+        reading: &Reading,
+        made_of: &MadeOf,
+        lines: Option<&Lines>,
+    ) -> Result<Facts, Failure> {
+        let mut facts = Facts::of_script(&self.given, reading, self.folder(), made_of)?;
+        let Some(lines) = lines else {
+            return Ok(facts);
+        };
         let conflicts = facts.findings.iter_mut();
         for conflict in conflicts.filter_map(|finding| finding.conflict.as_mut()) {
             conflict.lines = Some(conflict.sides.map(|side| self.lines_of(lines, side)));
@@ -221,6 +230,8 @@ pub struct SettingFacts {
     max: Option<Value>,
     unit: Option<&'static str>,
     choices: Option<Vec<String>>,
+    /// By the word, for those that have one. None when none has.
+    colours: Option<BTreeMap<String, String>>,
     group: Option<String>,
     note: Option<String>,
     is_read: bool,
@@ -250,6 +261,12 @@ impl From<&Chosen> for SettingFacts {
                 SettingKind::Choice(all) => Some(all.clone()),
                 _ => None,
             },
+            colours: (!setting.colours.is_empty()).then(|| {
+                let colours = setting.colours.iter();
+                colours
+                    .map(|(word, tint)| (word.clone(), tint.to_string()))
+                    .collect()
+            }),
             group: setting.group.clone(),
             note: setting.note.clone(),
             is_read: chosen.is_read,
@@ -292,6 +309,14 @@ pub fn typed(value: &Given) -> String {
         Given::Switch(value) => value.to_string(),
         Given::Word(word) => word.clone(),
     }
+}
+
+/// What a model was given, on one line: its variant, then the settings that come over it.
+pub fn given(source: &SourceFacts) -> String {
+    let variant = source.variant.iter().map(|it| format!("variant {it}"));
+    let settings = source.settings.iter();
+    let settings = settings.map(|(name, value)| format!("{name} = {}", typed(value)));
+    variant.chain(settings).collect::<Vec<_>>().join(", ")
 }
 
 /// The rows of the settings in the text of `inspect`: the title of a group, or the cells of a

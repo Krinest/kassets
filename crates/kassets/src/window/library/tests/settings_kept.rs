@@ -254,6 +254,61 @@ fn a_setting_that_the_script_lost_stays_in_the_variant(cx: &mut TestAppContext) 
 }
 
 #[gpui_kit::test]
+fn a_setting_that_the_script_lost_can_be_forgotten(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    let file = folder.join("a.luau");
+    bench.drags("width", &[0.4]);
+    bench.drags("foot_height", &[0.9]);
+    let (width, height) = (bench.number("width"), bench.number("foot_height"));
+    bench.keeps("part-keep", "Tall");
+    let line = format!("foot_height = {height}\n");
+    let first = bench.reading();
+    bench.save(&file, &STOOL.replace("foot_height", "leg"));
+    bench.wait_for_another(first);
+    bench.rests();
+
+    // What can be done is seen at once.
+    bench.click("unmet-forget-foot_height");
+    bench.rests();
+    assert!(!bench.sees("unmet"));
+    assert_eq!(bench.choices().get("foot_height"), None);
+    assert_eq!(bench.number("width"), width);
+    // It is only tried.
+    assert!(bench.is_dotted(&file));
+    assert!(text_of(&folder, "Tall").contains(&line));
+
+    bench.press("ctrl-z");
+    bench.rests();
+    assert!(bench.sees("unmet") && !bench.is_dotted(&file));
+    assert_eq!(bench.number("foot_height"), height);
+
+    bench.click("unmet-forget-foot_height");
+    bench.rests();
+    bench.click("part-keep");
+    let text = text_of(&folder, "Tall");
+    assert!(
+        !text.contains("foot_height") && text.contains("width"),
+        "{text}"
+    );
+}
+
+#[gpui_kit::test]
+fn what_is_tried_on_a_lost_setting_can_be_forgotten(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool(STOOL, cx);
+    let file = folder.join("a.luau");
+    bench.drags("foot_height", &[0.9]);
+    let first = bench.reading();
+    bench.save(&file, &STOOL.replace("foot_height", "leg"));
+    bench.wait_for_another(first);
+    bench.rests();
+    assert!(bench.sees("unmet") && bench.is_dotted(&file));
+    bench.click("unmet-forget-foot_height");
+    bench.rests();
+    assert!(!bench.sees("unmet") && !bench.is_dotted(&file));
+    assert!(bench.choices().is_empty());
+}
+
+#[gpui_kit::test]
 fn a_tab_closed_asks_for_its_settings(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool(STOOL, cx);
     let file = folder.join("a.luau");

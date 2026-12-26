@@ -15,7 +15,7 @@ while IFS= read -r path; do
     '') ;;
     crates/*) echo all; exit ;;
     # The tests run them.
-    docs/scripts/*) echo all; exit ;;
+    docs/scripts/*|skills/*) echo all; exit ;;
     docs/*|*.md|LICENSE) ;;
     *) echo all; exit ;;
   esac

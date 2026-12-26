@@ -14,15 +14,17 @@ impl Pose {
     /// model, when this one was not shown yet: only the side it is seen from is then of use.
     pub fn look(&self, file: &SharedString) -> Look {
         let name = |view: Option<View>| view.map(|view| bar::words(view).0.to_owned());
-        let camera = &self.free.camera;
-        let is_by_hand = self.free.named.is_none();
+        // What is seen alone is only looked at.
+        let (free, is_at_eye_level) = self.kept_free();
+        let camera = &free.camera;
+        let is_by_hand = free.named.is_none();
         let by_hand = |value| is_by_hand.then_some(value);
         let aim = Aim {
             target: camera.target.to_array(),
             distance: camera.distance,
             back: self
                 .has_sizes
-                .then_some((self.free.back.0, self.free.back.1.to_array())),
+                .then_some((free.back.0, free.back.1.to_array())),
             corrected: self.factor,
         };
         let is_usual = camera.field_of_view == FIELD_OF_VIEW;
@@ -30,7 +32,7 @@ impl Pose {
         let changed = |value: f32, usual: f32| (value != usual).then_some(value);
         let values = &self.eyes.values;
         Look {
-            view: name(self.free.named),
+            view: name(free.named),
             yaw: by_hand(camera.yaw),
             pitch: by_hand(camera.pitch),
             // The field of view is not kept: from the same place, a camera with another one sees something
@@ -39,10 +41,10 @@ impl Pose {
             light: Some(self.light.target()),
             is_inside: self.is_inside(),
             has_sizes: self.has_sizes,
-            is_at_eye_level: self.is_at_eye_level,
+            is_at_eye_level,
             eyes: Eyes {
-                view: name(self.eyes.named).filter(|_| self.is_at_eye_level),
-                yaw: self.is_at_eye_level.then_some(self.eyes.yaw),
+                view: name(self.eyes.named).filter(|_| is_at_eye_level),
+                yaw: is_at_eye_level.then_some(self.eyes.yaw),
                 height: changed(values.height, usual.height),
                 distance: changed(values.distance, usual.distance),
                 field_of_view: changed(values.field_of_view, usual.field_of_view),

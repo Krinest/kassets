@@ -92,6 +92,9 @@ change there join by themselves in Git. The file may end up saying an old name: 
 and one is to be renamed. A rename and a copy never make two: a name that another variant of the model has,
 whatever the case and the accents, is refused. `ka render` [takes each by its file](cli.md#a-variant).
 
+**A script may place a variant of another one**, by the name of its file: [see there](assemblies.md#with-settings-a-variant-or-a-file)
+what it takes of it. A variant that is deleted, or whose file goes by another name, is then an error of that script.
+
 ## `content`: the number of the model
 
 It serves to find the model once it was moved, and only then. It is the SHA-256 of the file, in 64

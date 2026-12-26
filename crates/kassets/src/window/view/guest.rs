@@ -6,7 +6,7 @@
 
 use std::mem;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use gpui_design_system::color::mix;
 use gpui_design_system::motion::{HOVER, Motion, PANEL};
@@ -29,6 +29,7 @@ use super::{LATE, ModelView, moment};
 use crate::output::shown;
 use crate::window::bar::HEIGHT;
 use crate::window::card::{As, Part};
+use crate::window::exporting::ago;
 use crate::window::said::{Model, sentence};
 use crate::window::variants::{NOT_KEPT, Of, as_was};
 use crate::window::zoned::{self, Wanted, Wish};
@@ -58,6 +59,8 @@ pub struct Who {
     pub of: Of,
     /// Without what is tried on it.
     pub is_as_kept: bool,
+    /// The model as it is seen, which is not read again.
+    pub is_now: bool,
 }
 
 /// One of the list.
@@ -80,6 +83,8 @@ pub struct Guest {
     pub changes: Arc<Changes>,
     /// None until it is read.
     read: Option<(Model, Arc<Looks>)>,
+    /// When it was the model that is worked on, of which it holds what was seen: it follows nothing.
+    since: Option<SystemTime>,
 }
 
 impl Guest {
@@ -90,6 +95,7 @@ impl Guest {
             wears,
             changes: Arc::new(changes),
             read: None,
+            since: None,
         }
     }
 
@@ -113,7 +119,18 @@ impl Guest {
 
     /// Beside a model of this file.
     fn called(&self, beside: Option<&str>) -> SharedString {
-        named(&self.of, &self.name, &self.wears, beside)
+        let Some(since) = self.since else {
+            return named(&self.of, &self.name, &self.wears, beside);
+        };
+        let when = match ago(since, SystemTime::now()).as_str() {
+            "now" => "just now".to_owned(),
+            before => before.to_owned(),
+        };
+        let wears = format!("As it was {when}");
+        match beside == Some(self.of.file.as_ref()) {
+            true => wears.into(),
+            false => format!("{} · {wears}", self.name).into(),
+        }
     }
 }
 
@@ -240,6 +257,12 @@ impl Guesting {
         self.way == Way::Curtain && !self.is_over && self.guest.is_some() && is_still
     }
 
+    /// Whether the guest in the picture is the model as it was, which follows no file.
+    pub(super) fn is_frozen(&self) -> bool {
+        let guest = self.guest.as_ref();
+        guest.is_some_and(|guest| guest.since.is_some())
+    }
+
     #[cfg(test)]
     pub fn guest(&self) -> Option<&Guest> {
         self.guest.as_ref()
@@ -268,6 +291,25 @@ impl ModelView {
             });
         }));
         cx.notify();
+    }
+
+    /// The model that is shown is compared with itself as it is now: what is seen of it is held, and
+    /// sent again to the card, not read.
+    pub fn freeze_guest(&mut self, cx: &mut Context<Self>) {
+        let (Some(model), Some(of)) = (self.shown.clone(), self.trials.worn()) else {
+            return;
+        };
+        let changes = self.trials.of(&of).cloned().unwrap_or_default();
+        let guest = Guest {
+            of,
+            name: model.name.clone(),
+            wears: SharedString::default(),
+            changes: Arc::new(changes.clone()),
+            read: None,
+            since: Some(SystemTime::now()),
+        };
+        self.expect_guest(guest, cx);
+        self.guest_read(model, Arc::new(changes), cx);
     }
 
     /// The guest was read, maybe once more. `changes` is what it wears now.
@@ -674,9 +716,17 @@ impl ModelView {
     ) -> PointedList {
         let offers = &self.guesting.offers;
         let rows = offers.iter().map(|offer| {
-            let Who { of, is_as_kept } = &offer.who;
+            let Who {
+                of,
+                is_as_kept,
+                is_now,
+            } = &offer.who;
             let variant = of.variant.as_deref().unwrap_or_default();
-            let kept = if *is_as_kept { "kept" } else { "" };
+            let kept = match (*is_as_kept, *is_now) {
+                (_, true) => "now",
+                (true, _) => "kept",
+                _ => "",
+            };
             let key = format!("{}#{variant}#{kept}", of.file);
             let row = PointedRow::new(key, offer.name.clone()).picture(offer.picture.clone());
             match &offer.line {

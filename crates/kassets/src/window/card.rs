@@ -118,6 +118,13 @@ pub struct Sent {
     beside: Option<(Beside, Result<Companion, Error>)>,
 }
 
+impl Sent {
+    /// A guest may be the model that is shown as it was, of the same number.
+    pub fn is_guest(&self) -> bool {
+        self.is_guest
+    }
+}
+
 impl Card {
     pub fn new(shared: Box<dyn Shared>, wake: Wake) -> Self {
         Self {
@@ -393,6 +400,12 @@ impl Card {
         Some([scene.has_exact_light(), scene.has_masks()])
     }
 
+    /// What the model that is shown was dressed with last.
+    #[cfg(test)]
+    pub fn worn(&self) -> Option<&Arc<Looks>> {
+        self.worn.as_ref().map(|(_, looks)| looks)
+    }
+
     /// Puts the changes on a model that is there, unless it has them. Nothing of the model is sent.
     /// The textures are those of this folder, or from elsewhere: those that are not there yet are
     /// read in the background, and the model stays as it was until then.
@@ -468,12 +481,13 @@ impl Card {
         self.guest.as_ref().is_some_and(|guest| guest.is_waiting)
     }
 
-    /// The files of the textures changed: they are read again. What is worn stays until then.
-    pub fn read_again(&mut self) {
+    /// The files of the textures changed: they are read again. What is worn stays until then, and
+    /// for good on a guest that follows no file.
+    pub fn read_again(&mut self, is_guest_frozen: bool) {
         if let Some(wardrobe) = &self.wardrobe {
             wardrobe.look_again();
         }
-        if let Some(guest) = &mut self.guest {
+        if let Some(guest) = self.guest.as_mut().filter(|_| !is_guest_frozen) {
             guest.worn = None;
         }
         self.worn = None;

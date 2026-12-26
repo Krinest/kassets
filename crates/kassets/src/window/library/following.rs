@@ -262,13 +262,21 @@ impl Library {
         {
             let changed: Vec<PathBuf> = changes.changed.iter().cloned().collect();
             pictures.look_again(&changed);
-            // A texture, or a script that others use, may be of any of them.
+            // A texture, or a script that others use, may be of any of them, and a script may place any
+            // model.
             let is_any = !changed.iter().all(|path| is_model(path));
             for path in &changed {
                 self.moving.numbers.forget(path);
             }
             let shots = &mut self.varying.shots;
-            shots.draw_again(|model| is_any || changes.changed.contains(model));
+            shots.draw_again(|model| is_any || is_script(model) || changes.changed.contains(model));
+        }
+        // A script may place any of them, and one that it looked for may come.
+        let mut moved = changes.added.iter().chain(&changes.removed);
+        let is_placed = changes.variants || moved.any(|path| is_model(path));
+        if is_placed && self.rows.paths().iter().any(|(_, path)| is_script(path)) {
+            self.renew_pictures();
+            self.varying.shots.draw_again(is_script);
         }
         let due = &mut self.following.due;
         let moved = changes.added.iter().chain(&changes.removed);

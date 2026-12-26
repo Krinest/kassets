@@ -7,6 +7,7 @@
 mod copies;
 mod given;
 mod moved;
+mod placed;
 
 use std::collections::HashSet;
 use std::fmt;
@@ -28,6 +29,7 @@ pub use copies::{Copied, TEXTURES};
 pub(crate) use copies::{CopyError, Shelf, is_copy, write_made};
 pub use given::{AllChanges, GiveError, Given, Holder, Losses};
 pub use moved::Found;
+pub use placed::Placed;
 
 /// From the root of the project.
 pub const VARIANTS: &str = "kassets/variants";

@@ -42,7 +42,7 @@ impl Pose {
     pub(super) fn both(&self) -> Bounds {
         match &self.company {
             Some(company) => company.both(&self.bounds),
-            None => self.bounds,
+            None => self.framed_bounds(),
         }
     }
 

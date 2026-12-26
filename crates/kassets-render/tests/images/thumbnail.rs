@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+use kassets_core::trust::{Answer, Trust};
 use kassets_core::{Folder, Limits, facts, project, read_model};
 use kassets_render::thumbnails::{HEIGHT, VERSION, WIDTH};
-use kassets_render::{Picture, Thumbnail, Thumbnails};
+use kassets_render::{Picture, Scripts, Thumbnail, Thumbnails};
 
 use crate::compare::Difference;
 use crate::gpu;
@@ -30,14 +31,19 @@ impl Window {
     }
 
     fn on(folder: &Path, cache: &Path) -> Self {
+        Self::of(folder, "chair.glb", cache, Scripts::default())
+    }
+
+    fn of(folder: &Path, model: &str, cache: &Path, scripts: Scripts) -> Self {
         let folder = Folder::open(folder).unwrap();
-        let chair = folder.root().join("chair.glb");
+        let chair = folder.root().join(model);
         let (wake, woken) = mpsc::channel();
         let wake = move || {
             let _ = wake.send(());
         };
         let cache = Some(cache.to_owned());
-        let thumbnails = Thumbnails::new(cache, Limits::default(), wake).unwrap();
+        let thumbnails = Thumbnails::with_scripts(cache, Limits::default(), scripts, wake);
+        let thumbnails = thumbnails.unwrap();
         thumbnails.open(&folder);
         thumbnails.in_sight(std::slice::from_ref(&chair));
         Self {
@@ -123,6 +129,54 @@ fn a_thumbnail_is_the_usual_picture_and_is_found_again_without_a_device() {
     let moved = moved as f64 / usual.rgba.len() as f64;
     println!("a channel moved by {moved:.2} once kept");
     assert!(moved < 2.0, "{moved}");
+}
+
+#[test]
+fn a_thumbnail_wears_the_variant_that_is_placed() {
+    let gpu = gpu();
+    let picture = |tint: &str, placed: &str| {
+        let home = tempfile::tempdir().unwrap();
+        let [shop, cache, state] = ["shop", "cache", "state"].map(|name| home.path().join(name));
+        fs::create_dir_all(shop.join("kassets/variants")).unwrap();
+        let write = |name: &str, text: &str| fs::write(shop.join(name), text).unwrap();
+        write(
+            "box.luau",
+            &format!(
+                "local paint = ka.material('paint', {{ tint = '{tint}' }})
+                return ka.model({{ version = 1, make = function()
+                    return ka.part('box', {{ ka.box(1, 1, 1):paint(paint) }})
+                end }})"
+            ),
+        );
+        write(
+            "shelf.luau",
+            &format!(
+                "local box = require('./box')
+                return ka.model({{ version = 1, make = function()
+                    return ka.part('shelf', {{ box:make({{}}, {{ {placed} }}) }})
+                end }})"
+            ),
+        );
+        write(
+            "kassets/variants/red.toml",
+            "version = 1\nname = \"Red\"\nmodel = \"box.luau\"\n
+[[change]]\non = { object = \"box\" }\ntint = \"#c01010\"\n",
+        );
+        let trust = Trust::of(Some(state.as_os_str()), Some(home.path().as_os_str())).unwrap();
+        let Answer::Not(question) = trust.ask(&Folder::open(&shop).unwrap()) else {
+            panic!("it is not asked");
+        };
+        trust.trust(&question).unwrap();
+        let window = Window::of(&shop, "shelf.luau", &cache, Scripts::new(Some(trust)));
+        window.thumbnails.draw_with(Some((&gpu.device, &gpu.queue)));
+        window.picture()
+    };
+    let worn = picture("#808080", "variant = 'red'");
+    let painted = picture("#c01010", "");
+    let difference = Difference::between(&painted, &worn).unwrap();
+    assert!(difference.is_tolerated(), "{difference}");
+    let plain = picture("#808080", "");
+    assert!(!Difference::between(&plain, &worn).unwrap().is_tolerated());
 }
 
 #[test]

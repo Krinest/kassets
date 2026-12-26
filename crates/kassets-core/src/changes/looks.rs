@@ -10,7 +10,7 @@ use super::{
     Tint, Worn,
 };
 use crate::Model;
-use crate::model::{Map, Material};
+use crate::model::{Dressed, Map, Material, key};
 
 /// The material of one object: the smallest thing that is changed. By their indexes in the model,
 /// so for as long as it is not read again.
@@ -59,6 +59,7 @@ pub(super) enum Place {
 }
 
 /// What a material of the model says of what can be changed.
+#[derive(Clone, Copy, Default)]
 struct Own {
     /// None when it has a picture, which no single colour is the same as.
     tint: Option<Tint>,
@@ -83,6 +84,24 @@ impl Own {
     }
 }
 
+/// What the script of the model put on it: see [`Model::dressed`]. It is as the model was opened.
+#[derive(Debug, Default)]
+struct Given {
+    /// None has nothing.
+    pieces: HashMap<Piece, GivenLook>,
+    /// The parts that are hidden with all they hold.
+    hidden: HashSet<usize>,
+}
+
+#[derive(Debug, Default)]
+struct GivenLook {
+    /// None says "as opened".
+    settings: Settings,
+    layers: Arc<[Layer]>,
+    /// These layers as they are drawn. None of them is among those that can be changed.
+    stack: Stack,
+}
+
 /// The places of a model that can be changed, found by their names. It is made once for each model
 /// that is read, and needs nothing of it after.
 pub struct Places {
@@ -103,6 +122,7 @@ pub struct Places {
     under_zones: HashMap<usize, (usize, String)>,
     /// By material, then for the surfaces that have none.
     own: Vec<Own>,
+    given: Arc<Given>,
 }
 
 impl Places {
@@ -135,7 +155,7 @@ impl Places {
         let keys: Vec<String> = keys.collect();
         let neutral = Material::default();
         let materials = model.materials.iter().chain([&neutral]);
-        Self {
+        let mut places = Self {
             steps,
             parents: model.parts.iter().map(|part| part.parent).collect(),
             names,
@@ -146,7 +166,110 @@ impl Places {
             zones,
             under_zones,
             own: materials.map(Own::of).collect(),
+            given: Arc::default(),
+        };
+        if !model.dressed.is_empty() {
+            places.given = Arc::new(places.given(&model.dressed));
         }
+        places
+    }
+
+    /// What the model was given with. Each one goes through the parts it is on, and through its changes.
+    fn given(&self, dressed: &[Dressed]) -> Given {
+        let mut given = Given::default();
+        for it in dressed {
+            let (alone, materials) = self.alone(it);
+            let looks = alone.looks(&it.changes);
+            let hidden = (0..alone.parents.len()).filter(|&part| looks.hides(part));
+            given.hidden.extend(hidden.map(|part| it.part + part));
+            for piece in alone.pieces() {
+                let settings = looks.settings(piece);
+                let layers = looks.layers(piece);
+                let whole = Piece {
+                    part: it.part + piece.part,
+                    material: piece.material.map(|material| materials[material]),
+                };
+                // It was given with those that are inside it already.
+                let known = given.pieces.remove(&whole).unwrap_or_default();
+                let settings = settings.on(&known.settings);
+                // Most pieces have those of one variant, which many share.
+                let layers = match (known.layers.is_empty(), looks.layers.get(&piece)) {
+                    (_, None) => known.layers,
+                    (true, Some(stack)) => stack.all.clone(),
+                    (false, Some(_)) => known.layers.iter().chain(layers).cloned().collect(),
+                };
+                if !settings.is_empty() || !layers.is_empty() {
+                    let look = GivenLook {
+                        settings,
+                        stack: Stack::of(&layers, Arc::default()),
+                        layers,
+                    };
+                    given.pieces.insert(whole, look);
+                }
+            }
+        }
+        given
+    }
+
+    /// The places of a part and of all it holds, as they were when it was a model of its own, with the
+    /// rank that each of its materials has here.
+    fn alone(&self, dressed: &Dressed) -> (Self, Vec<usize>) {
+        let root = dressed.part;
+        // What a part holds comes just after it.
+        let after = self.parents.iter().skip(root + 1);
+        let held = after.take_while(|parent| parent.is_some_and(|parent| parent >= root));
+        let parts = root..root + 1 + held.count();
+        let of_part = |part: usize| self.worn(part).iter().copied();
+        let materials: BTreeSet<usize> = parts.clone().flat_map(of_part).flatten().collect();
+        let materials: Vec<usize> = materials.into_iter().collect();
+        let here = |material: usize| materials.binary_search(&material).ok();
+        let under = |steps: &HashMap<String, usize>| -> HashMap<String, usize> {
+            let steps = steps.iter();
+            steps
+                .map(|(step, part)| (step.clone(), part - root))
+                .collect()
+        };
+        let mut names = self.names[parts.clone()].to_vec();
+        names[0] = key(&dressed.name, 1);
+        let first = match dressed.holder {
+            // Alone, the parts that it holds are at the root.
+            true => under(&self.steps[root + 1]),
+            false => HashMap::from([(names[0].clone(), 0)]),
+        };
+        let steps = self.steps[parts.start + 1..=parts.end].iter().map(under);
+        let own: HashMap<usize, &String> =
+            dressed.keys.iter().map(|(at, key)| (*at, key)).collect();
+        let keys = materials
+            .iter()
+            .map(|it| own.get(it).copied().unwrap_or(&self.keys[*it]));
+        let keys: Vec<String> = keys.cloned().collect();
+        let parents = self.parents[parts.clone()].iter();
+        let worn = parts.clone().map(|part| {
+            let worn = of_part(part).map(|material| material.and_then(here));
+            worn.collect()
+        });
+        let alone = Self {
+            steps: [first].into_iter().chain(steps).collect(),
+            parents: parents
+                .map(|parent| parent.and_then(|parent| parent.checked_sub(root)))
+                .collect(),
+            names,
+            meshes: (0..parts.len()).map(Some).collect(),
+            worn: worn.collect(),
+            materials: keys.iter().cloned().zip(0..).collect(),
+            keys,
+            zones: None,
+            under_zones: HashMap::new(),
+            own: vec![Own::default(); materials.len() + 1],
+            given: Arc::default(),
+        };
+        (alone, materials)
+    }
+
+    /// What a piece was given with. A zone has what is under it.
+    fn given_to(&self, piece: Piece) -> Option<&GivenLook> {
+        let part = self.under_zone(piece.part).unwrap_or(piece.part);
+        self.given.pieces.get(&Piece { part, ..piece })
     }
 
     /// Every piece of the model, by part.
@@ -182,6 +305,14 @@ impl Places {
     /// Puts the changes on the model. It goes through them and through the parts once.
     pub fn looks(&self, changes: &Changes) -> Looks {
         let mut looks = self.looks_under_layers(changes);
+        if !self.given.pieces.is_empty() {
+            for piece in self.pieces() {
+                let given = self.given_to(piece);
+                if let Some(given) = given.filter(|it| !it.layers.is_empty()) {
+                    looks.layers.insert(piece, given.stack.clone());
+                }
+            }
+        }
         let said = self.layers(changes);
         if said.is_empty() {
             return looks;
@@ -190,7 +321,10 @@ impl Places {
         for piece in self.pieces() {
             let all = stacks.of(piece);
             if !all.is_empty() {
-                looks.layers.insert(piece, Stack::of(all));
+                let given = self.given_to(piece).map(|it| &*it.layers);
+                looks
+                    .layers
+                    .insert(piece, Stack::of(given.unwrap_or_default(), all));
             }
         }
         looks
@@ -228,6 +362,7 @@ impl Places {
             objects: vec![Settings::default(); self.parents.len()],
             pieces: HashMap::new(),
             layers: HashMap::new(),
+            given: self.given.clone(),
             waiting: Vec::new(),
             unlooked: Vec::new(),
             under_zones: self
@@ -399,15 +534,37 @@ impl Places {
         material.unwrap_or(self.own.len() - 1)
     }
 
+    /// What a piece says as it was opened.
+    fn own_of(&self, piece: Piece) -> Own {
+        let own = self.own[self.rank(piece.material)];
+        let Some(GivenLook { settings, .. }) = self.given_to(piece) else {
+            return own;
+        };
+        // The numbers of the material are not what is seen under a texture.
+        let own = match settings.texture {
+            Some(_) => Own::default(),
+            None => own,
+        };
+        Own {
+            tint: settings.tint.and_then(Said::value).or(own.tint),
+            roughness: settings.roughness.and_then(Said::value).or(own.roughness),
+            metallic: settings.metallic.and_then(Said::value).or(own.metallic),
+        }
+    }
+
     /// The setting, as opened when it gives a piece what the model does.
     pub(super) fn plain(&self, piece: Piece, setting: &Setting) -> Setting {
-        let own = &self.own[self.rank(piece.material)];
+        let own = self.own_of(piece);
         let same = match setting {
             Setting::Tint(Said::To(tint)) => own.tint == Some(*tint),
             Setting::Roughness(Said::To(share)) => own.roughness == Some(*share),
             Setting::Metallic(Said::To(share)) => own.metallic == Some(*share),
-            // The model names its pictures its own way, and does not say how large it lays them.
-            Setting::Texture(Said::To(_)) | Setting::Pattern(Said::To(_)) => false,
+            // The model names its pictures its own way, and does not say how large it lays them. What it
+            // was given with does.
+            Setting::Texture(Said::To(_)) | Setting::Pattern(Said::To(_)) => {
+                let given = self.given_to(piece);
+                given.and_then(|it| it.settings.like(setting)).as_ref() == Some(setting)
+            }
             _ => true,
         };
         if same {
@@ -534,6 +691,7 @@ pub struct Looks {
     pieces: HashMap<Piece, Settings>,
     /// None has none.
     layers: HashMap<Piece, Stack>,
+    given: Arc<Given>,
     waiting: Vec<Target>,
     /// The zones of the objects that are there, on a model whose zones nobody looked for.
     unlooked: Vec<Target>,
@@ -545,22 +703,63 @@ impl Looks {
     /// Whether nothing is said of this piece: neither of its settings nor by a layer, even one that
     /// does not show. The one answer for all that says what was changed.
     pub fn is_as_opened(&self, piece: Piece) -> bool {
-        self.layers(piece).is_empty() && self.of(piece) == Look::default()
+        let said = Look::of(self.settings(piece), Arc::default());
+        self.layers(piece).is_empty() && said == Look::default()
+    }
+
+    /// Whether the script of the model placed variants on it that change what is seen: it is then not all as
+    /// its materials say, even as opened.
+    pub fn is_dressed(&self) -> bool {
+        !self.given.pieces.is_empty()
+    }
+
+    /// The layers that the model was opened with, from the lowest to the highest. They are under
+    /// [those](Self::layers) that can be changed.
+    pub fn given_layers(&self, piece: Piece) -> &[Layer] {
+        self.given_to(piece).map_or(&[], |it| &it.layers)
+    }
+
+    fn given_to(&self, piece: Piece) -> Option<&GivenLook> {
+        let part = self.under_zones.get(&piece.part);
+        let part = part.copied().unwrap_or(piece.part);
+        self.given.pieces.get(&Piece { part, ..piece })
     }
 
     pub fn of(&self, piece: Piece) -> Look {
         let layers = self.layers.get(&piece).map(|stack| stack.drawn.clone());
-        Look::of(self.settings(piece), layers.unwrap_or_default())
+        let mut settings = self.settings(piece);
+        if let Some(given) = self.given_to(piece) {
+            settings = settings.on(&given.settings);
+        }
+        Look::of(settings, layers.unwrap_or_default())
     }
 
     /// Whether an object is hidden with all it holds, by itself or by one that holds it. It may show
     /// nothing even so, when each of its materials is hidden.
     pub fn hides(&self, part: usize) -> bool {
-        let is_hidden = |part: &usize| self.objects.get(*part).is_some_and(|said| said.hidden);
+        let is_hidden = |part: &usize| {
+            let said = self.objects.get(*part).is_some_and(|said| said.hidden);
+            said || self.given.hidden.contains(part)
+        };
         is_hidden(&part) || self.under_zones.get(&part).is_some_and(is_hidden)
     }
 
-    /// What a material looks like wherever nothing more precise is said. It has no layers here.
+    /// The same, where only the pieces that `is_seen` are drawn: a way of looking, which no change
+    /// says. What a change hides stays hidden.
+    pub fn only(
+        &self,
+        pieces: impl IntoIterator<Item = Piece>,
+        is_seen: impl Fn(Piece) -> bool,
+    ) -> Self {
+        let mut looks = self.clone();
+        for piece in pieces.into_iter().filter(|piece| !is_seen(*piece)) {
+            looks.pieces.entry(piece).or_default().hidden = true;
+        }
+        looks
+    }
+
+    /// What a material looks like wherever nothing more precise is said, a variant that a script placed
+    /// included. It has no layers here.
     pub(crate) fn of_material(&self, material: Option<usize>) -> Look {
         // No model has so many parts.
         let part = usize::MAX;

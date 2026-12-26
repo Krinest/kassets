@@ -15,6 +15,7 @@ use gpui_kit::{
     ParentElement, Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
     div, px,
 };
+use kassets_core::solids::Detail;
 
 use super::{Library, text};
 use crate::window::rows::Row;
@@ -97,6 +98,24 @@ impl Library {
         let path = one.map(|row| row.place.path.clone());
         let export = path.and_then(|path| self.export_pill(&path));
         let view = self.view.read(cx);
+        // The control is with the numbers of the model, which are not always there.
+        let is_light = one.is_some() && view.detail() == Detail::Light;
+        let light = presence_of(
+            "line-light-there",
+            is_light.then(|| "Light detail".into()),
+            move |words: SharedString| {
+                let line = div().id("line-light").role(Role::Label);
+                line.aria_label(words.clone())
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .text_size(px(11.5))
+                    .line_height(px(15.0))
+                    .text_color(colors.wait)
+                    .child(words)
+                    .test_support()
+                    .into_any_element()
+            },
+        );
         let (has_panel, can_turn) = (view.has_panel(), view.can_turn_panel());
         // The panel says it once it is there.
         let to_know = if has_panel { 0 } else { view.to_know() };
@@ -142,7 +161,13 @@ impl Library {
                     .flex()
                     .flex_col()
                     .child(name)
-                    .child(self.folder_line(one, cx)),
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.0))
+                            .child(div().min_w_0().child(self.folder_line(one, cx)))
+                            .child(light),
+                    ),
             )
             .children(variants)
             .children(size)

@@ -6,7 +6,7 @@
 ka [<folder>]
 ka api [<name>] [--json | --luau]
 ka new <file.luau> [--json]
-ka inspect <model or script> [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--folder <path>] [--json]
+ka inspect <model or script> [--set <name>=<value>]... [--detail fine|light] [--variant <name or file>] [--trial] [--folder <path>] [--json]
 ka validate <model, script or folder> [--folder <path>] [--trust] [--json]
 ka search <words>... [--folder <path>] [--json]
 ka categories [--folder <path>] [--json]
@@ -143,6 +143,14 @@ are. The paths of the other parts are those they have when it is shown. Compress
 pictures are left out and said too. A glTF that needs another extension that is not read is an error, unless it only
 changes the look of a material.
 
+`triangles` are those that are drawn: a mesh counts each time a part shows it. When some meshes are shared, those that
+are `unique` come after them, each mesh once, as the file holds it. The meshes are those that have a triangle and
+that a part shows. When nothing is shared, one number says both.
+
+```text
+triangles  29,096 drawn, 22,376 unique, in 7 meshes
+```
+
 `memory` is what the model takes on a graphics card: its shapes, and its textures with their smaller copies.
 It is counted as the renderer lays them out, without a card and without decoding a picture. It is a fact,
 never a warning.
@@ -174,20 +182,41 @@ settings (10)
     depth        0.476 m  0.4 to 0.56 m
 ```
 
+A script that uses others, or models of its own, says what it is [made of](assemblies.md#what-it-is-made-of): each with
+the variant and the settings it was given, how many times it is there, and which one asked for it. A number after the script is the
+line of a model that stays in it. One that is there 0 times gave its part to the one that asked, which gave it back as
+it is.
+
+```text
+made of (3)
+  source          times  asked by        settings
+  street.luau     1
+  street.luau:16  2      street.luau     lamps = 6
+  street.luau:5   10     street.luau:16
+```
+
+The [label](assemblies.md#the-label) of a part comes after its name, between quotes: `lamp_1 "Lamp by the door"`.
+
+Two parts of one name in one place are [a warning](#validate), as for `validate`.
+
 | Option | |
 |---|---|
 | `--folder <path>` | [The folder](#the-opened-folder) that files may be read from |
 | `--set`, `--detail` | With a script, as for [`render`](#the-settings-of-a-script). `--set` also takes [a zone](#a-zone), of any model |
 | `--variant <name or file>` | With a [variant](variants.md) of the model, named as for [`render`](#a-variant) |
+| `--trial` | With what is tried on the model in the window, or on the variant with `--variant`, as for [`render`](#render). It is not kept: nothing is written |
 
 All that is said is then of the model so made: `ka inspect chair.luau --set width=0.62 --detail light` says its size
 and its triangles without an export. The variant and the light detail are said under the name of the model.
 
 With `--variant`, the model is the one that [`export`](#export) writes: with the settings of the variant and its
 changes, without what is hidden nor the materials that nothing wears any more. Its [zones](zones.md) are parts like the
-others, inside their object. What a file does not hold, as the
-layers, is a warning, and so is a part that the variant says and that the model does not have any more. A model that is
-a file is said with its variant in the same way.
+others, inside their object. What a file does not hold, as the layers or the labels, is a warning, and so is a part
+that the variant says and that the model does not have any more. A model that is a file is said with its variant in
+the same way.
+
+With `--trial`, it is the same with what is tried, and the settings have the values that are being tried: what was chosen
+in the window is read there, before anybody keeps it. A model without a trial is said as it is, with a warning.
 
 ### The same corners
 
@@ -230,8 +259,8 @@ The first of them says how many they are, itself included, and names the others:
 another part. One that is as in a mirror from the first is `(mirrored)`.
 
 - One that is beside the first has no row of its own when it would only say the same: as many triangles, the same
-  materials, and the same names in what it holds. What it holds is counted with it, and not named again. The number
-  of `parts` is still the one of the model.
+  materials, the same label or none, and the same names in what it holds. What it holds is counted with it, and not
+  named again. The number of `parts` is still the one of the model.
 - More than 40 names are cut, as a list is.
 - The column is there only when some are the same.
 - With `--variant`, they are those of the model without its changes, less what is hidden: one that is painted
@@ -297,7 +326,7 @@ This is not judged:
 - faces that look at opposite ways, also when their material is drawn on both sides;
 - whether a third shape hides the place;
 - a part that is made flat;
-- a model that shows more than 4 million triangles.
+- a model that shows more than 4 million triangles: it is said, as `not_read`.
 
 The work is bounded, by the triangles of the model. Past it, a conflict may be missed, and the area that is said is
 `at least` what there is.
@@ -381,7 +410,8 @@ error: chair.luau
 ```
 
 - A warning that only comes with one of them is said once, with the first that brings it.
-- Two parts of one name in one place are a warning, `same_name`: only their order tells them apart.
+- Two parts of one name in one place are a warning, `same_name`: only their order tells them apart. When `:make` gave
+  them all, it says [what to do](assemblies.md#the-key).
 - What a variant says of the settings and that the script does not take is one too, `setting_unmet`.
 - All these runs take a minute at most for each script, and are 10,000 at most. What was left out is a
   warning, `not_tried`.
@@ -421,6 +451,9 @@ In text, a model that is right has no line. Those with errors come first, as the
 those with warnings, then the count of the three. A folder of game assets holds many files that are
 an animation without a mesh: they have one line together, with their number. They count as warnings,
 and `--json` lists each.
+
+The triangles of a model given alone are said before the count, as [`inspect`](#inspect) says them, right or not. In a
+folder, `--json` has them for each. Those of a script are of the script as it is written.
 
 ## `search`
 
@@ -512,7 +545,7 @@ Lists what the models of the project [may be](kassets-toml.md#limits), or change
 
 | Command | |
 |---|---|
-| `set <limit> <value>` | `triangles 20000`, `parts`, `materials`, `textures`, `texture_size 2048`, `stretch 2` (times), `stretch_share 25` (percent), `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
+| `set <limit> <value>` | `triangles 20000`, `unique_triangles 2000`, `parts`, `materials`, `textures`, `texture_size 2048`, `stretch 2` (times), `stretch_share 25` (percent), `memory_mb 64`: at most. `density 400 1200`: from and to, in pixels by metre. `width`, `depth`, `height 40cm 1.4m`: from and to, each with its unit, `0m` too. `names snake_case` |
 | `unset <limit>...` | Takes them back. For a category, the limit of the project then counts, and is said |
 
 With `--category <category>`, it is for the models of that category only. No model has to be in it, and none is
@@ -816,8 +849,8 @@ furniture/chair-meeting-room.glb: written, kassets/exports/chair-meeting-room-9d
 - `--to chair.fbx` writes the pictures too, in `chair_textures/` beside it: the two go together. A picture there that
   somebody changed is left, and nothing is written. Those of an export of before stay.
 - Another end than `.glb` or `.fbx` is a wrong command. So is a model that is already a file.
-- What the model holds and the file does not, as the layers, is a warning. A part that the variant says and that the
-  model does not have any more is one too.
+- What the model holds and the file does not, as the layers or the [labels](assemblies.md#the-label), is a warning. A
+  part that the variant says and that the model does not have any more is one too.
 - A [zone](zones.md#how-it-is-written-in-a-file) is an object of its name inside the one it is on, with its own material. Its soft edge
   is lost, and it is said.
 
@@ -989,11 +1022,11 @@ project, `trusted` whether the commands on a folder run its scripts.
 | `functions` | One for each, or the one that was named |
 | `functions[].name`, `called`, `written` | `box`, `ka.box` and `ka.box(width, height, depth, { round? })`, where `?` marks what may be left out |
 | `functions[].on` | What it is called on: `shape`, `part`, `model`. Empty for those of `ka` |
-| `functions[].group` | `model`, `settings`, `parts`, `materials`, `shapes` or `things` (what is done with a shape or a part) |
+| `functions[].group` | `model`, `settings`, `parts`, `materials`, `shapes`, `numbers` or `things` (what is done with a shape or a part) |
 | `functions[].says` | A sentence |
 | `functions[].takes` | What it takes, in this order |
 | `functions[].options` | What it takes after that by name, in a table between `{ }` |
-| `functions[].gives` | `model`, `setting`, `part`, `material`, `shape`, `points` (a list of `{ x, y, z }`) or `same` (a shape for a shape, a part for a part) |
+| `functions[].gives` | `model`, `setting`, `part`, `material`, `shape`, `points` (a list of `{ x, y, z }`), `number` or `same` (a shape for a shape, a part for a part) |
 | `functions[].errors` | Mistakes that are easily made: `writes`, and the `message` that is said of it. Not all of them |
 | `functions[].example` | The text of a whole script that uses it |
 
@@ -1023,12 +1056,16 @@ not UTF-8 in a file name is replaced by `U+FFFD`.
 | `settings` | Those of a script, in its order: see below. `null` for a file |
 | `detail` | The one the script was run in: `fine` or `light`. `null` for a file |
 | `variant` | The one that the model is said with: `name` and `file`. `null` without `--variant` |
+| `trial` | `true` with `--trial` |
 | `size_m` | The corrected one: `width`, `depth` and `height` in metres, to the micrometre; `null` when nothing is shown |
-| `triangles` | Those that are shown |
+| `triangles` | Those that are shown: a mesh counts for each part that shows it |
+| `unique_triangles` | The same with each mesh once, as the file holds it. With `--variant`, the file that would be written |
+| `meshes` | How many meshes these are in. One without a triangle, or that no part shows, does not count |
 | `memory_bytes` | What the model takes on a graphics card, in bytes: `shapes`, and `textures` with their smaller copies |
 | `same` | [The parts that are the same](#the-objects-that-are-the-same): `groups`, each a list of two parts or more, with their `path` and `mirrored` (from the first of the group, which never is), and `complete` (`false` when a limit was reached: others may be the same). A part that is alone is in no group |
-| `parts` | `path` (identifies the part, after another export too), `name`, `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys) |
+| `parts` | `path` (identifies the part, after another export too), `name`, `label` (the text that a script gives [to read beside the name](assemblies.md#the-label), or `null`), `parent` (a `path`), `triangles` (its own), `same_corners` (how many of those have [the same corners](#the-same-corners) as one before them, 0 when none has, `null` for a mesh of more than 4 million triangles), `materials` (keys), `source` (the place in `sources` of the model that gave it, or `null` for a part that `:make` did not give) |
 | `parts[].box` | The box around its own triangles, in its own coordinates and unit: `min` and `max`, each `[x, y, z]`. `null` without any |
+| `sources` | What a script is made of, itself first: see below. `null` for a file |
 | `materials` | `key` (identifies the material), `name`, `base_color` and `emissive` (linear RGB), `metallic`, `roughness`, `opacity`, `transparency` (`opaque`, `cutout`, `blend`), `alpha_cutoff`, `transmission`, `double_sided`, `textures` |
 | `materials[].textures` | `base_color`, `metallic`, `roughness`, `normal`, `occlusion`, `opacity`, `emissive`: the `index` of a texture, or `null` |
 | `textures` | `index`, `name`, `source` (`embedded`, `file`, `missing`), `path` (of a `file`), `named` (what the model writes for a `missing` one, or the file that Git LFS did not download), `found` (of a `file`: `path`, where the model says; `name`, by the name of the file it writes; `role`, by the name of a material or of the model) |
@@ -1055,12 +1092,20 @@ something is said of the pictures of the model), `animation_only` (the file hold
 |---|---|
 | `settings[].name` | As `--set` takes it |
 | `settings[].kind` | `length`, `angle`, `number`, `whole`, `switch` or `choice` |
-| `settings[].value` | The one the script was run with, which is as it is written without `--set` nor `--variant`: a number, `true` or `false`, or a word |
+| `settings[].value` | The one the script was run with, which is as it is written without `--set`, `--variant` nor `--trial`: a number, `true` or `false`, or a word |
 | `settings[].min`, `max` | The limits, or `null`: a `whole` may have none, a `switch` and a `choice` never do |
 | `settings[].unit` | `m`, `degrees` or `null` |
 | `settings[].choices` | The words of a `choice`, or `null` |
+| `settings[].colours` | The `#rrggbb` of each word of a `choice` that has a colour, by the word, or `null` when none has |
 | `settings[].group`, `note` | The title it is under and its sentence, or `null` |
 | `settings[].is_read` | `false` when the script did not ask for it: it changes nothing for now |
+| `sources[].script` | The script of the model, from the opened folder |
+| `sources[].line` | Where the model is made in it, or `null` for the one that the script gives back |
+| `sources[].settings` | Those it was given, by their names, also when the script says the same: numbers, `true` or `false`, or words. `detail` is there when it was given to `:make`. For the script itself, those of `--set` and of `--variant` |
+| `sources[].variant` | The [variant](assemblies.md#with-settings-a-variant-or-a-file) that `:make` was given, by its file as `--variant` takes it, or `null`. Its settings are not among those above. `null` for the script itself |
+| `sources[].file` | The [file](assemblies.md#with-settings-a-variant-or-a-file) that the source is, from the opened folder, for one that `ka.file` gives: its `script` and its `line` are then where it is asked for. `null` for the others |
+| `sources[].by` | The place in `sources` of the one that asked for it, which comes before it. `null` for the script itself |
+| `sources[].occurrences` | How many parts have it as their `source`. 0 for one whose part was given back as it is by the one that asked |
 | `variants` | By name: `name`, `file` (as `--variant` takes it), `settings` (how many settings of a script), `changes` (how many places), `lost` and `has_trial`. Empty without any |
 | `variants[].lost` | The parts it says and that the model does not have: `object` (a `path`, or `null`), `material` (a key, or `null`), and `likely`, the part that may be it in the same two fields, or `null` |
 | `variants[].lost[].zone` | The name of a [zone](zones.md) of that object. Only there for one |
@@ -1070,7 +1115,7 @@ something is said of the pictures of the model), `animation_only` (the file hold
 
 | Field | |
 |---|---|
-| `models` | By path: `model` (from the opened folder), `error` (as the `error` above, or `null`), `findings` (as for `inspect`, empty with an error), `memory_bytes` (as for `inspect`, `null` with an error), `tried` and `broken` |
+| `models` | By path: `model` (from the opened folder), `error` (as the `error` above, or `null`), `findings` (as for `inspect`, empty with an error), `triangles`, `unique_triangles`, `meshes` and `memory_bytes` (as for `inspect`, `null` with an error), `tried` and `broken` |
 | `models[].tried` | How many times a script was run beside the first. `null` for a file, and with an error |
 | `models[].broken` | What gives no model: `setting` and `value`, or `variant` (its name) for all the settings of one, the others being `null`, and `error` (as the `error` above). Empty for a file |
 | `counts` | `models`, then `errors`, `warnings` and `right`: each model counts once, under the worst it has |
@@ -1084,8 +1129,8 @@ something is said of the pictures of the model), `animation_only` (the file hold
 | `helpers` | The scripts of the folder that were not checked, as their text gives no model: by path, from the opened folder. Empty for a model alone. `complete` does not count them |
 
 The `findings` of a model include `part_gone`: a variant says a part that the model does not have. The
-message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`, `setting_unmet`
-and `not_tried`: [see above](#validate).
+message names the variant, and `place` is the part, also in `object` and `material`. Those of a script also include `same_name`,
+which `inspect` says too, `setting_unmet` and `not_tried`: [see above](#validate).
 
 `over_limit` is the only finding that is an error. Its `place` is the line of the limit, `kassets.toml:9`, its
 `object` the first part whose name is wrong, or the part whose density is, with its `material`, and its `limit` holds:

@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use kassets_core::changes::{Changes, Choices, Known, Places};
 use kassets_core::folder::FolderError;
+use kassets_core::made_of::MadeOf;
 use kassets_core::project::root_of;
 use kassets_core::scripts::is_script;
 use kassets_core::solids::Detail;
@@ -186,6 +187,8 @@ pub(crate) struct Given {
     /// opened one.
     pub textures: Folder,
     pub script: Scripted,
+    /// What the parts of a script came from.
+    pub made_of: MadeOf,
 }
 
 /// A model that was made to be written in a file.
@@ -295,6 +298,7 @@ impl Scripts {
                 reading,
                 textures: folder.clone(),
                 script: Scripted::default(),
+                made_of: MadeOf::default(),
             });
             return Some(given.map_err(Unread::File));
         }
@@ -309,8 +313,11 @@ impl Scripts {
         };
         let (made, files) = self.run(&script, how.who, &asked, (how.is_stopped, go_on))?;
         *sources = sources_of(files, script.path());
-        let given = made.map(|made| Given {
-            reading: made.reading,
+        let given = made.map(|mut made| Given {
+            reading: {
+                made.reading.model.dressed_for(script.folder(), folder);
+                made.reading
+            },
             textures: script.folder().clone(),
             script: Scripted {
                 with: how.with.clone(),
@@ -319,6 +326,7 @@ impl Scripts {
                 lines: Arc::new(made.lines),
                 took: made.took,
             },
+            made_of: made.made_of,
         });
         Some(given.map_err(Unread::Script))
     }
@@ -531,9 +539,9 @@ impl Inner {
 /// What a run used, as a reader says it.
 pub fn sources_of(files: Files, script: &Path) -> Sources {
     let from = script.parent().unwrap_or(script);
-    let scripts = files.scripts.into_iter().filter(|it| it != script);
+    let read = files.read().chain(&files.project);
     Sources {
-        files: scripts.chain(files.textures).collect(),
+        files: read.filter(|it| *it != script).cloned().collect(),
         missing: files
             .missing
             .iter()

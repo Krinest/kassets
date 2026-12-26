@@ -1,6 +1,8 @@
 //! The parts of the model that is shown, as its file nests them, and those that are chosen. Plain
 //! values, which know nothing of a window.
 
+mod made_of;
+
 use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::path::{Path, PathBuf};
@@ -18,6 +20,7 @@ use kassets_script::{Calls, Line, Lines};
 use super::choice::How;
 use super::settings::title;
 use crate::output::shown;
+pub use made_of::Source;
 
 /// With more pieces than this, a model comes with its objects folded and has a search.
 const MANY: usize = 24;
@@ -27,6 +30,9 @@ const HOLDERS: usize = 6;
 
 /// How many of the changed parts are named, at most.
 const LISTED: usize = 12;
+
+/// The letters of a label that are read among other words.
+const LONGEST_LABEL: usize = 40;
 
 /// How the first row is said, with the name of the model beside.
 pub const WHOLE: &str = "Whole model";
@@ -40,6 +46,11 @@ pub struct Tree {
     /// The path of the object that all the others are in, when there is one: it has no row, for it
     /// is the whole model under another name.
     root: Option<String>,
+    /// What it is made of, the script itself first. Empty for one that is made of itself alone.
+    sources: Vec<Source>,
+    has_labels: bool,
+    /// The rows of the objects that show nothing and hold nothing.
+    points: Vec<usize>,
     /// How many objects the model has.
     objects: usize,
 }
@@ -92,7 +103,10 @@ impl Unkept {
 /// The whole model, an object, or the material of one object. An object that holds nothing and has
 /// one material is one part with it.
 pub struct Part {
+    /// Its key, for an object of a script.
     pub name: SharedString,
+    /// The text that its script gives to read in place of its name.
+    pub label: Option<SharedString>,
     pub target: Target,
     /// How deep it is, from 1. What is right under the whole model is beside it.
     pub level: usize,
@@ -107,6 +121,8 @@ pub struct Part {
     /// Its place among the parts of the model, when it is an object and not only a material of it. That
     /// of the single root for the whole model.
     object: Option<usize>,
+    /// The place of its source among those of the tree, when it is an occurrence.
+    source: Option<usize>,
 }
 
 impl Part {
@@ -115,6 +131,24 @@ impl Part {
         match &self.target {
             Target::MaterialOf { material, .. } => Some(material),
             _ => None,
+        }
+    }
+
+    /// Its label, then its name, which the changes hold on to. Its name alone when it has no label.
+    pub fn read(&self) -> SharedString {
+        match &self.label {
+            Some(label) => format!("{label} · {}", self.name).into(),
+            None => self.name.clone(),
+        }
+    }
+
+    /// The same among other words, which a long label would hide.
+    pub fn read_shortly(&self) -> SharedString {
+        let label = self.label.as_deref().unwrap_or_default();
+        let cut = label.char_indices().nth(LONGEST_LABEL);
+        match cut {
+            Some((at, _)) => format!("{}… · {}", label[..at].trim_end(), self.name).into(),
+            None => self.read(),
         }
     }
 
@@ -175,6 +209,9 @@ impl Tree {
         let materials = facts.materials.iter().map(|it| said(&it.name, &it.key));
         let materials: Vec<SharedString> = materials.collect();
 
+        let mut sources = made_of::of(facts, &places);
+        let is_assembly = !sources.is_empty();
+
         let mut held = vec![Vec::new(); objects.len()];
         let mut roots = Vec::new();
         for (at, object) in objects.iter().enumerate() {
@@ -189,8 +226,10 @@ impl Tree {
             [root] => Some(root),
             _ => None,
         };
+        let mut points = Vec::new();
         let mut parts = vec![Part {
             name: name.clone(),
+            label: None,
             target: Target::Model,
             level: 1,
             up: None,
@@ -198,6 +237,7 @@ impl Tree {
             piece: None,
             rest: Vec::new(),
             object: root,
+            source: None,
         }];
         // Each with what holds it. The next one is the last.
         let mut next: Vec<(usize, usize)> = roots.into_iter().rev().map(|at| (at, 0)).collect();
@@ -209,15 +249,25 @@ impl Tree {
             // The single root has no row: what it holds, its materials too, comes right under the
             // whole model.
             let is_root = root == Some(at);
+            let label = object.label.as_deref().filter(|_| !is_root);
+            let label = label.map(|label| SharedString::from(shown(label)));
             let worn = object.materials.iter();
             let worn = worn.filter_map(|key| Some((key.clone(), Some(*keys.get(key.as_str())?))));
             let bare = object.is_partly_bare.then(|| (String::new(), None));
             let worn: Vec<(String, Option<usize>)> = worn.chain(bare).collect();
             let is_one = !is_root && worn.len() == 1 && held[at].is_empty();
             let of_object = if is_root { 0 } else { parts.len() };
+            let source = object.source.filter(|_| is_assembly && !is_root);
+            if let Some(source) = source {
+                sources[source].rows.push(parts.len());
+            }
+            if worn.is_empty() && held[at].is_empty() && !is_root {
+                points.push(parts.len());
+            }
             if !is_one && !is_root {
                 parts.push(Part {
                     name: name.clone(),
+                    label: label.clone(),
                     target: Target::Object(object.path.clone()),
                     level,
                     up: Some(up),
@@ -225,6 +275,7 @@ impl Tree {
                     piece: None,
                     rest: Vec::new(),
                     object: Some(at),
+                    source,
                 });
             }
             let has_one = worn.len() == 1;
@@ -239,6 +290,7 @@ impl Tree {
                 };
                 parts.push(Part {
                     name,
+                    label: label.clone().filter(|_| is_one),
                     target: Target::MaterialOf {
                         object: object.path.clone(),
                         material: key,
@@ -249,6 +301,7 @@ impl Tree {
                     piece: Some(PieceKey { part: at, material }),
                     rest: Vec::new(),
                     object: is_one.then_some(at),
+                    source: source.filter(|_| is_one),
                 });
             }
             // Under the only material there is, or else under the object.
@@ -256,6 +309,7 @@ impl Tree {
             for zone in zones.iter().filter(|zone| zone.on == at) {
                 parts.push(Part {
                     name: shown(&zone.name).into(),
+                    label: None,
                     target: Target::Zone {
                         object: object.path.clone(),
                         zone: zone.name.clone(),
@@ -270,6 +324,7 @@ impl Tree {
                     piece: zone.pieces.first().copied(),
                     rest: zone.pieces.iter().skip(1).copied().collect(),
                     object: None,
+                    source: None,
                 });
             }
             next.extend(held[at].iter().rev().map(|inside| (*inside, of_object)));
@@ -285,8 +340,61 @@ impl Tree {
             parts,
             materials,
             root,
+            sources,
+            has_labels: objects.iter().any(|object| object.label.is_some()),
+            points,
             objects: objects.len(),
         }
+    }
+
+    /// Whether a part has a label, listed or not.
+    pub fn has_labels(&self) -> bool {
+        self.has_labels
+    }
+
+    /// The rows of its points: the objects that show nothing and hold nothing.
+    pub fn points(&self) -> &[usize] {
+        &self.points
+    }
+
+    /// The place among the parts of the model of the object that a row is, or that its material or its
+    /// zone is of. None for the whole of a model that has several roots.
+    pub fn object_of(&self, row: usize) -> Option<usize> {
+        let part = self.parts.get(row)?;
+        match part.is_zone() {
+            true => self.object_of(part.up?),
+            false => part.object.or(part.piece.map(|piece| piece.part)),
+        }
+    }
+
+    /// What the model is made of, the script itself first. Empty for one that is made of itself alone.
+    pub fn sources(&self) -> &[Source] {
+        &self.sources
+    }
+
+    /// Where an occurrence came from. None for any other row, that of the whole model too.
+    pub fn source_of(&self, row: usize) -> Option<&Source> {
+        self.sources.get(self.parts.get(row)?.source?)
+    }
+
+    /// The nearest occurrence that a row is in, without itself. None for one that only the script
+    /// itself makes.
+    fn around(&self, row: usize) -> Option<usize> {
+        self.above(row).find(|up| self.source_of(*up).is_some())
+    }
+
+    /// The rows that are folded until a hand unfolds them: all but those that hold an occurrence.
+    fn folded_at_first(&self) -> HashSet<usize> {
+        let mut holds = vec![false; self.parts.len()];
+        // Those it holds come after it.
+        for (at, part) in self.parts.iter().enumerate().rev() {
+            if let Some(up) = part.up {
+                holds[up] |= holds[at] || part.source.is_some();
+            }
+        }
+        let rows = 0..self.parts.len();
+        rows.filter(|row| self.is_branch(*row) && !holds[*row])
+            .collect()
     }
 
     pub fn get(&self, part: usize) -> Option<&Part> {
@@ -495,7 +603,7 @@ impl Tree {
         unkept
     }
 
-    /// The name of a part out of the tree: a material is said with the object it is of.
+    /// How a part is read out of the tree: a material is said with the object it is of.
     fn name_in_list(&self, part: &Part) -> SharedString {
         let holder = part.up.and_then(|up| self.parts.get(up));
         let holder = holder.filter(|holder| match (&holder.target, &part.target) {
@@ -507,8 +615,8 @@ impl Tree {
             _ => false,
         });
         match holder {
-            Some(holder) => format!("{} / {}", holder.name, part.name).into(),
-            None => part.name.clone(),
+            Some(holder) => format!("{} / {}", holder.read_shortly(), part.name).into(),
+            None => part.read_shortly(),
         }
     }
 
@@ -558,7 +666,7 @@ impl Tree {
     }
 
     /// Whether a part is another one, or in it.
-    fn is_in(&self, part: usize, other: usize) -> bool {
+    pub fn is_in(&self, part: usize, other: usize) -> bool {
         self.parts
             .get(other)
             .is_some_and(|it| (other..it.end).contains(&part))
@@ -606,6 +714,20 @@ impl Tree {
             Target::Model | Target::Material(_) => PathBuf::new(),
         })
     }
+
+    /// The same for the parts that have a label, in the order of [`Self::labelled`]: the label comes last,
+    /// and the names are before it, for words of both to find it.
+    fn labels(&self) -> impl Iterator<Item = PathBuf> + '_ {
+        let parts = self.paths().zip(self.parts.iter().skip(1));
+        parts.filter_map(|(path, part)| Some(path.join(part.label.as_ref()?.replace('/', " "))))
+    }
+
+    /// The rows that have a label.
+    fn labelled(&self) -> impl Iterator<Item = usize> + '_ {
+        let rows = self.parts.iter().enumerate();
+        rows.filter(|(_, part)| part.label.is_some())
+            .map(|(row, _)| row)
+    }
 }
 
 /// A name as it is read, with what tells it from the others of the same name in its key: `leg#2`,
@@ -623,7 +745,10 @@ fn named(materials: &[SharedString], material: Option<usize>) -> SharedString {
 /// What is said of what is chosen.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Said {
+    /// Its label, when it has one.
     pub name: SharedString,
+    /// Its own name when its label is said in place of it. The place then ends with it.
+    pub key: Option<SharedString>,
     /// The name of the model, beside the whole of it.
     pub of: Option<SharedString>,
     /// The objects it is in.
@@ -636,6 +761,33 @@ pub struct Said {
     pub everywhere: Option<usize>,
     /// The objects that are the same as it, when there are.
     pub same: Option<Twins>,
+    /// Where it came from, when it is an occurrence.
+    pub occurrence: Option<Occurrence>,
+    /// The nearest occurrence that it is in, or that all of them are in.
+    pub around: Option<Around>,
+}
+
+/// The occurrence that what is chosen is in, as its row says it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Around {
+    /// Its label, else its key.
+    pub name: SharedString,
+    /// The name of its source without its folders: `lamp.luau`, or `street.luau:5`.
+    pub source: SharedString,
+    /// The same with them.
+    pub made_by: SharedString,
+}
+
+/// What an occurrence came from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Occurrence {
+    /// That of its source.
+    pub name: SharedString,
+    pub settings: Option<SharedString>,
+    /// How many occurrences that source has in the list, with itself.
+    pub count: usize,
+    /// Its source has no tab: it is a line of a script.
+    pub is_line: bool,
 }
 
 /// How many times an object is there.
@@ -693,13 +845,20 @@ impl Parts {
             self.from = before.from.as_ref().and_then(now);
             self.clicked = before.clicked.as_ref().and_then(now);
             self.folded = before.folded.iter().filter_map(now).collect();
+            if !self.tree.sources.is_empty() {
+                // One that was not there comes folded, as the others did.
+                let known = before.tree.places();
+                let tree = self.tree.clone();
+                let new = tree.folded_at_first().into_iter();
+                let new = new.filter(|row| !known.contains_key(&tree.parts[*row].target));
+                self.folded.extend(new);
+            }
             if let Some(key) = before.material {
                 self.take_material(key);
             }
             self.search(&before.words);
-        } else if self.is_many() {
-            let parts = 0..self.tree.parts.len();
-            self.folded = parts.filter(|part| self.tree.is_branch(*part)).collect();
+        } else if self.is_many() || !self.tree.sources.is_empty() {
+            self.folded = self.tree.folded_at_first();
         }
     }
 
@@ -771,10 +930,16 @@ impl Parts {
         self.words = words.to_owned();
         self.found = Query::new(words).map(|query| {
             let tree = &self.tree;
-            let index = self.index.get_or_insert_with(|| Index::new(tree.paths()));
-            // The whole model has no number there.
+            let paths = || tree.paths().chain(tree.labels());
+            let index = self.index.get_or_insert_with(|| Index::new(paths()));
+            // The whole model has no number there, and a part that has a label has two.
+            let rows: Vec<usize> = (1..tree.parts.len()).chain(tree.labelled()).collect();
+            let mut seen = HashSet::new();
             let found = index.numbers(&query).into_iter();
-            found.map(|number| number + 1).collect()
+            found
+                .map(|number| rows[number])
+                .filter(|row| seen.insert(*row))
+                .collect()
         });
     }
 
@@ -945,13 +1110,59 @@ impl Parts {
         let Some(on) = self.on().filter(|_| !others.is_empty()) else {
             return;
         };
-        self.chosen = others.into_iter().map(|(at, _)| at).collect();
-        // The keys of the list stay where they are.
+        self.choose_with(on, others.into_iter().map(|(at, _)| at).collect());
+    }
+
+    /// Chooses other rows with the one that is chosen: the keys of the list stay on it.
+    fn choose_with(&mut self, on: usize, others: Vec<usize>) {
+        self.chosen = others;
         self.chosen.push(on);
         self.from = Some(on);
         self.clicked = None;
         self.unfold_chosen();
         self.reveal();
+    }
+
+    /// Where the row that is chosen came from, when it is an occurrence.
+    pub fn source(&self) -> Option<&Source> {
+        match self.chosen[..] {
+            [one] if self.material.is_none() => self.tree.source_of(one),
+            _ => None,
+        }
+    }
+
+    /// The nearest occurrence that all that is chosen is in.
+    fn around(&self) -> Option<usize> {
+        let mut each = self.chosen.iter().map(|row| self.tree.around(*row));
+        let first = each.next()??;
+        each.all(|row| row == Some(first)).then_some(first)
+    }
+
+    /// Chooses the nearest occurrence that all that is chosen is in.
+    pub fn choose_around(&mut self) {
+        let Some(row) = self.around() else { return };
+        self.choose(row, How::Alone);
+        self.reveal();
+    }
+
+    fn said_around(&self) -> Option<Around> {
+        let row = self.around()?;
+        let (part, source) = (self.tree.get(row)?, self.tree.source_of(row)?);
+        Some(Around {
+            name: part.label.as_ref().unwrap_or(&part.name).clone(),
+            source: source.short.clone(),
+            made_by: source.name.clone(),
+        })
+    }
+
+    /// Chooses all the occurrences of the source of the one that is chosen.
+    pub fn choose_source(&mut self) {
+        let Some((on, source)) = self.on().zip(self.source()) else {
+            return;
+        };
+        let others = source.rows.iter().copied().filter(|row| *row != on);
+        let others = others.collect();
+        self.choose_with(on, others);
     }
 
     fn take_material(&mut self, key: String) {
@@ -1059,7 +1270,7 @@ impl Parts {
     }
 
     /// The row of the last one chosen is in the list.
-    fn reveal(&mut self) {
+    pub fn reveal(&mut self) {
         let Some(on) = self.on() else { return };
         if self.found.as_ref().is_some_and(|it| !it.contains(&on)) {
             self.search("");
@@ -1083,6 +1294,7 @@ impl Parts {
             return Some(Said {
                 name: name_of(part.piece?.material),
                 what: objects(self.chosen.len()).into(),
+                around: self.said_around(),
                 ..Said::default()
             });
         }
@@ -1091,6 +1303,7 @@ impl Parts {
                 name: format!("{} chosen", self.chosen.len()).into(),
                 what: self.tree.counted(&self.chosen).into(),
                 everywhere,
+                around: self.said_around(),
                 ..Said::default()
             });
         }
@@ -1100,6 +1313,10 @@ impl Parts {
             .map(|up| up.name.as_ref())
             .collect();
         above.reverse();
+        let key = part.label.is_some().then(|| part.name.clone());
+        if key.is_some() {
+            above.push(&part.name);
+        }
         let what = match part.piece {
             Some(PieceKey { material, .. }) if part.is_zone() => name_of(material).to_string(),
             Some(PieceKey { material, .. }) => {
@@ -1113,20 +1330,28 @@ impl Parts {
         };
         let holder = self.holder().and_then(|up| match up {
             0 => Some(WHOLE.into()),
-            up => self.tree.get(up).map(|up| up.name.clone()),
+            up => self.tree.get(up).map(Part::read_shortly),
         });
         let (name, of) = match on {
             0 => (WHOLE.into(), Some(part.name.clone())),
-            _ => (part.name.clone(), None),
+            _ => (part.label.as_ref().unwrap_or(&part.name).clone(), None),
         };
         Some(Said {
             name,
+            key,
             of,
             place: (!above.is_empty()).then(|| above.join(" / ").into()),
             what: what.into(),
             holder,
             everywhere,
             same: self.twins(),
+            occurrence: self.source().map(|source| Occurrence {
+                name: source.name.clone(),
+                settings: source.settings.clone(),
+                count: source.rows.len(),
+                is_line: source.line.is_some(),
+            }),
+            around: self.said_around(),
         })
     }
 }

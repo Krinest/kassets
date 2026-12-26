@@ -26,8 +26,8 @@ use crate::kept::{self, Files};
 use crate::own_file::refusal;
 use crate::rewrite::{self, Step, Stopped, Why};
 use crate::solids::Detail;
-use crate::variants::{Variant, VariantError, Variants};
-use crate::{Folder, Limits, Model, fbx, has_extension, is_fbx, project, trials};
+use crate::variants::{VARIANTS, Variant, VariantError, Variants};
+use crate::{Folder, Limits, Model, fbx, has_extension, is_fbx, is_model, project, trials};
 
 pub use crate::kept::KeptError;
 
@@ -38,7 +38,7 @@ pub const EXPORTS: &str = "kassets/exports";
 /// the number of each export, so raising it makes all of them out of date. It is raised when the same
 /// script gives another file, and only then: two tests hold it to what is made, in `tests/solids.rs` and
 /// `tests/exports.rs`.
-pub const MADE_BY: u32 = 4;
+pub const MADE_BY: u32 = 5;
 
 const FILE: &str = "file";
 const SCRIPT: &str = "script";
@@ -1100,6 +1100,10 @@ impl<'a> Contents<'a> {
         if let Some(known) = self.known.get(file) {
             return Ok(known.clone());
         }
+        if let Some(number) = self.of_variant(file) {
+            self.known.insert(file.to_owned(), Some(number.clone()));
+            return Ok(Some(number));
+        }
         let number = match self.project.locate(&self.project.root().join(file)) {
             Ok(real) => Some(self.number_at(real)?),
             Err(FolderError::Io(error)) => return Err(error),
@@ -1107,6 +1111,30 @@ impl<'a> Contents<'a> {
         };
         self.known.insert(file.to_owned(), number.clone());
         Ok(number)
+    }
+
+    /// The number of a variant that a script places: that of what is put on, and of the model it is of. Its
+    /// name, its comments and its zones change nothing of an export. None for any other file, and for one that is
+    /// not understood, which goes by its bytes.
+    fn of_variant(&self, file: &str) -> Option<String> {
+        let name = file.strip_prefix(VARIANTS)?.strip_prefix('/')?;
+        let name = name.strip_suffix(".toml")?;
+        let variant = Variants::of(self.project).ok()?.open(name).ok()?;
+        let model = kept::path_in(self.project.root(), &variant.model);
+        Some(format!(
+            "{} {}",
+            variant.placed_number(),
+            model.unwrap_or_default()
+        ))
+    }
+
+    /// The factor that the project gives to a model, `-` without one, and `?` when it cannot be read.
+    fn size(&self, file: &str) -> String {
+        match project::size_of(self.project, &self.project.root().join(file)) {
+            Ok(Some(correction)) => correction.factor.to_string(),
+            Ok(None) => "-".to_owned(),
+            Err(_) => "?".to_owned(),
+        }
     }
 
     fn number_at(&mut self, real: PathBuf) -> io::Result<String> {
@@ -1150,8 +1178,14 @@ fn made(
         let content = content.map_err(|error| (source.clone(), error))?;
         let content = content.as_deref().unwrap_or("-");
         // On one line, whatever the name holds.
-        let source = text::on_one_line(source).to_string();
-        number.add(format!("{content}  {}\n", source.trim()).as_bytes());
+        let line = text::on_one_line(source).to_string();
+        number.add(format!("{content}  {}\n", line.trim()).as_bytes());
+        // A file that a script places has the size that the project gives it, and nothing else of
+        // the project goes in the export.
+        if is_model(Path::new(source)) {
+            let size = contents.size(source);
+            number.add(format!("size {size}  {}\n", line.trim()).as_bytes());
+        }
     }
     Ok(number.digits())
 }

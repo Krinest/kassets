@@ -1,0 +1,100 @@
+//! What the parts of a model came from, and their labels, once it is made: it leaves the thread of
+//! the script then.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use kassets_core::changes::Given;
+use kassets_core::made_of::{MadeOf, Source};
+
+use crate::check::Bench;
+use crate::error::Said;
+use crate::lines::RanScript;
+use crate::things::{DETAIL, Noted, Occurrence, word_of};
+
+/// `parts` are in the order of the model, and `ran` are the scripts, by their rank.
+pub fn made_of(parts: &[Noted], ran: &[RanScript], bench: &Bench) -> Result<MadeOf, Said> {
+    // One that failed, was caught and was asked for again is there twice: it is the first one.
+    let first = |ran_as: &RanScript| ran.iter().position(|it| it.path == ran_as.path);
+    let firsts: Vec<usize> = ran.iter().filter_map(first).collect();
+    let paths: Vec<Arc<Path>> = ran.iter().map(|it| it.path.as_path().into()).collect();
+
+    let mut made_of = MadeOf::default();
+    // The copies of a part share their list, and those of one list are found once.
+    let mut lists: HashMap<*const Rc<Occurrence>, Arc<[usize]>> = HashMap::new();
+    let mut known: HashMap<*const Occurrence, usize> = HashMap::new();
+    // By all that is said of them: two calls that say the same are one source.
+    let mut said: HashMap<(usize, Option<u32>, String), usize> = HashMap::new();
+    for part in parts {
+        bench.go_on()?;
+        // The copies of a part share the text.
+        made_of.labels.push(part.label.clone());
+        let Some(given_by) = &part.given_by else {
+            made_of.parts.push(None);
+            continue;
+        };
+        let list = given_by.as_ptr();
+        if let Some(list) = lists.get(&list) {
+            made_of.parts.push(Some(Arc::clone(list)));
+            continue;
+        }
+        let mut ranks = Vec::with_capacity(given_by.len());
+        for given in given_by.iter() {
+            let occurrence = Rc::as_ptr(given);
+            if let Some(&rank) = known.get(&occurrence) {
+                ranks.push(rank);
+                continue;
+            }
+            // What only a coroutine runs has no line: it is said of the script that was run.
+            let (script, line) = match (given.home.given_back.get(), given.home.at) {
+                (Some(script), _) => (script, None),
+                (None, Some((script, line))) => (script, Some(line)),
+                (None, None) => (0, None),
+            };
+            let script = firsts[script];
+            let settings = settings_of(given);
+            let variant = given.variant.as_ref().map(|it| it.file.clone());
+            let file: Option<Arc<Path>> =
+                given.home.file.as_ref().map(|it| it.path.as_path().into());
+            let in_words = format!("{settings:?} {variant:?} {file:?}");
+            // There, and in the source.
+            bench.keep(2 * in_words.len())?;
+            let next = made_of.sources.len();
+            let rank = *said.entry((script, line, in_words)).or_insert(next);
+            if rank == next {
+                made_of.sources.push(Source {
+                    script: Arc::clone(&paths[script]),
+                    line,
+                    settings,
+                    variant,
+                    file,
+                });
+            }
+            known.insert(occurrence, rank);
+            ranks.push(rank);
+        }
+        let ranks: Arc<[usize]> = ranks.into();
+        lists.insert(list, Arc::clone(&ranks));
+        made_of.parts.push(Some(ranks));
+    }
+    Ok(made_of)
+}
+
+/// Those that were given, by their names. The detail is given as they are, and no setting has its name.
+fn settings_of(given: &Occurrence) -> Vec<(String, Given)> {
+    let settings = given.settings.iter().map(|(setting, value)| {
+        let value = match value {
+            // One zero, not two.
+            Given::Number(number) => Given::Number(number + 0.0),
+            other => other.clone(),
+        };
+        (setting.name.clone(), value)
+    });
+    let detail = given.detail.map(|detail| {
+        let word = Given::Word(word_of(detail).to_owned());
+        (DETAIL.to_owned(), word)
+    });
+    settings.chain(detail).collect()
+}

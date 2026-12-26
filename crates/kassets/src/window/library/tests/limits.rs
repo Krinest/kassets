@@ -92,6 +92,25 @@ fn a_limit_is_set_for_the_project_and_for_a_category(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_models_over_a_limit_come_into_sight(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool("[limits]\nparts = 2\n", cx);
+    let high = 1200.0;
+    bench.resize(1280.0, high);
+    bench.opens_limits("column-all");
+    // The window ends just under the line that counts them.
+    let (lines, line) = (bench.bounds("limits-lines"), bench.bounds("limits-over"));
+    let under = f32::from(lines.bottom() - line.bottom()) - 14.0;
+    assert!(under > 0.0, "{line:?} is not in {lines:?}");
+    bench.resize(1280.0, high - under);
+
+    bench.click("limits-over");
+    let row = format!("limits-over-{}", folder.join("seats/stool.luau").display());
+    let (lines, row) = (bench.bounds("limits-lines"), bench.bounds(&row));
+    let is_in = row.top() >= lines.top() && row.bottom() <= lines.bottom() + px(1.0);
+    assert!(is_in, "{row:?} is not in {lines:?}");
+}
+
+#[gpui_kit::test]
 fn a_limit_is_not_saved_by_itself(cx: &mut TestAppContext) {
     let (mut bench, folder) = stool("", cx);
     let before = content(&folder);
@@ -196,6 +215,85 @@ fn limits_changed_by_another_tool_are_followed(cx: &mut TestAppContext) {
     bench.click("limits-save");
     assert_eq!(kept(&folder), Some(format!("{theirs}triangles = 10\n")));
     assert_eq!(bench.things(), 2);
+}
+
+/// A hundred lamps, which share the two boxes of one.
+const LAMPS: &str = "\
+local lamp = ka.model({ version = 1, make = function()
+return ka.part('lamp', {
+ka.part('foot', { ka.box(0.1, 1, 0.1) }),
+ka.part('head', { ka.box(0.3, 0.2, 0.3):move(0, 0.6, 0) }) })
+end })
+return ka.model({ version = 1, make = function()
+local all = {}
+for i = 1, 100 do
+table.insert(all, lamp:make():move(i, 0, 0):named('lamp_' .. i))
+end
+return ka.part('lamps', all)
+end })
+";
+
+/// The lamps in their tab, chosen whole.
+fn lamps(limits: &str, cx: &mut TestAppContext) -> (Bench, PathBuf) {
+    let (mut bench, folder) = trusted(&[("lamps.luau", LAMPS), (FILE, limits)], cx);
+    bench.wait("the model", |bench| bench.draws() > 0);
+    bench.settle();
+    bench.press("enter");
+    bench.click_row(0);
+    (bench, folder)
+}
+
+#[gpui_kit::test]
+fn the_panel_says_what_is_unique(cx: &mut TestAppContext) {
+    let (mut bench, _) = lamps("", cx);
+    let both = "Triangles: 2,400 drawn, 24 unique";
+    assert_eq!(bench.label("model-triangles"), both);
+}
+
+#[gpui_kit::test]
+fn the_unique_triangles_are_red_over_their_limit(cx: &mut TestAppContext) {
+    let (mut bench, folder) = lamps("[limits]\nunique_triangles = 20\n", cx);
+    let unique = "Triangles: 2,400 drawn, 24 unique, 20 at most";
+    assert_eq!(bench.label("model-triangles"), unique);
+
+    // Each has its own limit beside it.
+    bench.limits_file_is(&folder, "[limits]\ntriangles = 2000\n");
+    let drawn = "Triangles: 2,400 drawn, 2,000 at most, 24 unique";
+    assert_eq!(bench.label("model-triangles"), drawn);
+    let limits = "[limits]\ntriangles = 2000\nunique_triangles = 20\n";
+    bench.limits_file_is(&folder, limits);
+    let both = "Triangles: 2,400 drawn, 2,000 at most, 24 unique, 20 at most";
+    assert_eq!(bench.label("model-triangles"), both);
+    bench.limits_file_is(&folder, "[limits]\nunique_triangles = 24\n");
+    let neither = "Triangles: 2,400 drawn, 24 unique";
+    assert_eq!(bench.label("model-triangles"), neither);
+}
+
+/// It holds already: a limit has its line on the page without a word there.
+#[gpui_kit::test]
+fn the_unique_triangles_are_limited_as_the_others(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool("", cx);
+    bench.opens_limits("column-all");
+    bench.limits("limit-unique_triangles-0", "20");
+    bench.click("limits-save");
+    let saved = "[limits]\nunique_triangles = 20\n";
+    assert_eq!(kept(&folder).as_deref(), Some(saved));
+    let over = "Unique triangles: 20, it has 24, over";
+    assert_eq!(bench.label("limit-unique_triangles"), over);
+}
+
+#[gpui_kit::test]
+fn nothing_shared_is_one_number(cx: &mut TestAppContext) {
+    let (mut bench, folder) = stool("", cx);
+    bench.press("enter");
+    bench.click_row(0);
+    assert_eq!(bench.label("model-triangles"), "Triangles: 24");
+    // It is both, and is over the limit of either.
+    for limit in ["triangles", "unique_triangles"] {
+        bench.limits_file_is(&folder, &format!("[limits]\n{limit} = 20\n"));
+        let over = "Triangles: 24, 20 at most";
+        assert_eq!(bench.label("model-triangles"), over, "{limit}");
+    }
 }
 
 #[gpui_kit::test]

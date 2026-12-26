@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use kassets_core::Folder;
 use kassets_core::folder::FolderError;
+use kassets_core::report::Finding;
 use kassets_core::scripts::MOST_BYTES;
 use kassets_core::typed::{Typed, shown};
 use kassets_core::unsaved::number_of;
@@ -18,6 +19,8 @@ use crate::files::Used;
 use crate::given;
 use crate::library::{self, Desk};
 use crate::lines::RanScript;
+use crate::shelf::Shelf;
+use crate::things::{Model, held};
 use crate::words::quoted;
 
 /// How a script asks for another one, by its path from the folder it is in.
@@ -38,13 +41,14 @@ pub struct Scripts {
     /// Those that are not read from the disk.
     typed: Typed,
     /// By their rank.
-    ran: RefCell<Vec<RanScript>>,
+    ran: Rc<RefCell<Vec<RanScript>>>,
     /// The rank of those that gave their value. None while one runs.
     known: RefCell<HashMap<PathBuf, Option<usize>>>,
     bench: Rc<Bench>,
     used: Used,
     /// The models that were made.
     models: Rc<Cell<usize>>,
+    shelf: Rc<Shelf>,
 }
 
 impl Scripts {
@@ -57,14 +61,17 @@ impl Scripts {
     ) -> Result<Rc<Self>> {
         lua.set_named_registry_value(GIVEN, given)?;
         lua.set_named_registry_value(GIVEN_BACK, lua.create_table()?)?;
+        let ran = Rc::<RefCell<Vec<RanScript>>>::default();
+        let shelf = Shelf::new(folder.clone(), used.clone(), Rc::clone(&ran));
         let scripts = Self {
             folder,
             typed,
-            ran: RefCell::default(),
+            ran,
             known: RefCell::default(),
             bench,
             used,
             models: Rc::default(),
+            shelf: Rc::new(shelf),
         };
         scripts.desk(scripts.folder.root()).give_methods(lua)?;
         Ok(Rc::new(scripts))
@@ -78,6 +85,7 @@ impl Scripts {
             used: self.used.clone(),
             from: from.into(),
             models: Rc::clone(&self.models),
+            shelf: Rc::clone(&self.shelf),
         })
     }
 
@@ -90,6 +98,11 @@ impl Scripts {
     /// Those that ran, by their rank.
     pub fn ran(&self) -> Vec<RanScript> {
         self.ran.borrow().clone()
+    }
+
+    /// What the variants that were placed say, and that is not in the model.
+    pub fn left(&self) -> Vec<Finding> {
+        self.shelf.left()
     }
 
     /// An error with the names of the scripts. `first` is the one that was run, as it was asked for:
@@ -193,6 +206,11 @@ impl Scripts {
             return Err(Said::failed(what).into());
         }
         let value = values.pop_front().unwrap_or(Value::Nil);
+        if let Some(Model(making)) = held::<Model>(&value) {
+            // One that gives back the model of another script does not make it its own.
+            let given_back = &making.home.given_back;
+            given_back.set(given_back.get().or(Some(rank)));
+        }
         let given_back: Table = lua.named_registry_value(GIVEN_BACK)?;
         given_back.raw_set(rank + 1, &value)?;
         Ok(value)
@@ -223,7 +241,7 @@ mod tests {
         let around = tempfile::tempdir().unwrap();
         let folder = Folder::open(around.path()).unwrap();
         let (lua, given) = crate::given::machine(0).unwrap();
-        let bench = Bench::new(Budget::default(), Detail::Fine, Arc::default());
+        let bench = Bench::new(Budget::default(), 0, Detail::Fine, Arc::default());
         let scripts = Scripts::new(
             &lua,
             (folder, Typed::default()),

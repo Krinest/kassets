@@ -186,8 +186,8 @@ the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
 instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
-that becomes an icon. In the narrowest picture the sizes, the light and the middle have no button: S, L,
-Shift I, 0 and the mouse are left.
+that becomes an icon; `Points`, just before it, has no button any more, and Shift P is left. In the narrowest
+picture the sizes, the light and the middle have no button either: S, L, Shift I, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -323,7 +323,7 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 | `ka.length`, `ka.angle`, `ka.number` | A slider with a mark at the value of the script, and the number, which can be typed. A field, when the limits are so far apart that the slider would jump over what is wanted |
 | `ka.whole` | A field with `−` and `+` |
 | `ka.switch` | A switch |
-| `ka.choice` | The words side by side when there are few and they are short, else a menu; from nine words on, it is searched |
+| `ka.choice` | The words side by side when there are few, they are short and none has a colour, else a menu, where each colour is before its word; from nine words on, it is searched |
 
 - **The model follows the hand.** The script runs away from the window, once at a time: while a slider moves,
   each model that is finished is shown, then the one of the last value. The eyes stay where they are as long as
@@ -348,15 +348,17 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
   lines in sight are drawn.
 - **Folded or unfolded by hand, they stay so** until another model is shown. Unfolded where there is no room, the
   part stays too: both scroll, and the list keeps a row.
-- **`Detail`**, under the others, is for the eye: `Light` makes a coarser model, faster. It is of no trial, has no
-  dot, and is `Fine` again with the next model.
+- **`Detail` is not one of them**: it is under the triangles, with the numbers of the whole model. `Light` makes round
+  shapes coarser, with fewer triangles. It is of no trial, has no dot, and is `Fine` again with the next model. As
+  long as it is `Light`, the line over the picture says `Light detail`.
 - What is chosen and what is tried on the parts stay from one shape to the next, by their names. A part that a
   setting takes away keeps its changes in silence. It is only said to be gone when
   [the script does not give it any more](scripts.md#a-part-that-sleeps).
 - **At a value that the script refuses**, the last good model stays, with what is wrong over it, and the control
   keeps the value, to go back from. A model that is opened with such a value is shown as written.
 - What a variant says of a setting and that the script does not take is said over the picture, and stays in its
-  file: neither `Keep` nor `As written` takes away a setting that the script does not have any more.
+  file: neither `Keep` nor `As written` takes away a setting that the script does not have any more. `Forget it`, on
+  its line, does: that one alone, as a step that `Undo` gives back. `Keep` then takes it out of the file.
 - **`Keep` writes only what differs from the script.** A setting that was given back has no line in the variant
   any more, and the rest of the file is the same to the byte.
 - **The model without a variant is `As written`**, everywhere a file says `As opened`: in the list of the
@@ -498,7 +500,12 @@ closes.
   makes an FBX, its pictures beside it. The folder is one of the
   project: `ka export --to` writes out of it. Without a window of the desktop to choose a folder, a line says so and the
   name may be a path from there.
-- **What the file will not hold** of what is seen is said beside the button, before.
+- **`Fine` or `Light` starts as that of the exports of this variant that are there**, when they are all of one, or else as the
+  model is looked at. A name that is typed takes that of the export it would replace. One that a hand has chosen stays, and
+  `chair.glb is Light today` says that the file it replaces is of the other.
+- **What the file will not hold** of what is seen is said beside the button, before, and in the message, after. So are [the
+  labels](assemblies.md#the-label), in the sentence of `ka export`, when a part that is written has one. What several files
+  lose alike is said once.
 
 The button says what it does: `Export`, `Replace` when it takes the place of an export, `Keep and export`
 when something tried is not kept, `Save and export` when a [text of the script](#writing-it), or of one it uses, is
@@ -649,6 +656,8 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Eye level, or back to where the camera was | The bar | E |
 | The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |
 | Sizes, with something of a known size beside the model | The bar | S |
+| [Points and pivots](#points-and-pivots), or no longer | The bar | Shift P |
+| [What is chosen alone](#seen-alone), or the whole model again | The eye in a frame beside its name, or `Alone` under that of an occurrence | O |
 | [Smooth or sharp textures](#smooth-or-sharp) | The bar | I |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 | [A picture of reference](#a-picture-of-reference) beside the model, or over it | Drop it on the view, or `Reference` in the bar | Ctrl V, Shift R |
@@ -667,6 +676,21 @@ and leaves its roof where it is. It has no direction: the light does not turn me
 
 It is kept with the camera of each tab, and with [a view](#a-view-under-a-name). The small pictures of the list
 are always in the usual light.
+
+### Points and pivots
+
+`Points`, in the bar, or Shift P, shows over the picture where the [points](assemblies.md#points-pivots-what-comes-off-volumes)
+of the model are: a mark, its name, and its three axes, X in red, Y in green and Z in blue. The part that is chosen
+last has a ring at its pivot, with the same axes; a material and a zone have the one of their part.
+
+They are seen through the model. A click on a mark, or on its name, chooses the point, as its row in the panel does;
+with Ctrl it is one more. A part that is hidden takes its points with it.
+
+**Up to 12 points in the model, all have their names.** With more, the names would hide it: only the one under the
+pointer and the one that is chosen are read.
+
+It holds from a model to the next, and is gone with the window. The marks are over the picture and never in it: not
+in one that is written, nor in the small ones, nor beside [a model that is compared](#comparing-two-models).
 
 ### Smooth or sharp
 
@@ -698,8 +722,9 @@ model that is shown, from a file or from a script, in the library and in a tab.
 - **A part that is chosen brings a closed panel**, and it goes away once none is. So does a name that is asked for
   [a variant](#keeping-it-as-a-variant). Neither changes what is kept. Unfolding the settings while a part is
   chosen opens it as the button does.
-- **Escape never closes it**: it lets go of the part, then gives the keyboard back to the picture. Without a model
-  behind, it leaves the script.
+- **Escape never closes it.** It goes, one press at a time: out of a field, a layer or a control that has the keys,
+  then out of [what is seen alone](#seen-alone), then it lets go of the part, then gives the keyboard back to the
+  picture. Without a model behind, it leaves the script.
 - **Beside the list it leaves at least 400 px to the model**, and does not come by itself where there is less, as in
   a window of 1100 px. The button opens it all the same.
 - There is nothing at its place while no model is shown: before the first one, in an empty folder, for a model
@@ -745,7 +770,13 @@ variant that are gone, and the settings that the script does not take, are said 
 
 **The numbers of the model** are under its controls when it is chosen whole, and scroll with them: its triangles, its
 parts, its materials, its textures, and what it takes in the memory of a graphics card, as `ka inspect` counts it. One
-that is over a limit is red, with the limit beside it.
+that is over a limit is red, with the limit beside it. Under them is [what it is made
+of](#the-occurrences-of-an-assembly).
+
+**The triangles are two numbers when parts share a mesh**: `2,140 drawn`, each mesh as many times as it is shown, and
+under it `214 unique`, each mesh once, as the file holds it. Each is red over its own limit, `triangles` or
+`unique_triangles`. When nothing is shared one number is both, and is red over either limit. A part that is hidden counts
+in the two.
 
 ### The limits of the project
 
@@ -769,7 +800,7 @@ what it has. The file and the rules are those of [`ka limits`](cli.md#limits).
   there for a model of that category.
 - **How many models would go over** is said under the lines, before anything is saved, of the models known so far: those
   that were read since the folder was opened, as they were last read. No other is read to answer it. It opens on their
-  names, and a click shows one.
+  names, which come into sight, and a click shows one.
 - **In a category, the limit of the project is in grey** where it has none of its own.
 - Going back with something typed gives it up, and the message has `Undo`. What was saved has it too, as Ctrl Z does as
   long as the folder is open: nothing is taken back once something else has changed those limits.
@@ -799,8 +830,9 @@ command line names the object as before.
 | One more, or one less | Ctrl and click | |
 | All those on the way, in the list | Shift and click | Shift and the same keys |
 | Fold or unfold an object | The arrow of its row | ← → |
-| All those that are [the same](same.md) | `×5 the same`, beside its name | A |
-| Nothing chosen | Click beside the model | Escape |
+| All those that are [the same](same.md) | `×5`, beside its name | A |
+| [Seen alone](#seen-alone) | The eye in a frame, beside its name | O |
+| Nothing chosen | Click beside the model | Escape, once what is alone is not |
 
 What is chosen has an outline, fainter where something hides it, and its row is in sight in the list.
 A part is seen through the holes of a texture, and so is a click. A mouse that moves by less than 4 px
@@ -809,14 +841,15 @@ while it is held is a click: past that it turns the model, or its light with Ctr
 The list is in [the panel](#the-panel), over the picture. When it comes with a part, the model does not move:
 the second click lands where the first one did. Only a model that the list would cut
 [glides beside it](#beside-the-list). Under the list is what is chosen: its name, the objects
-it is in, its material and on how many objects of the model that one is, then [what changes
+it is in and [the occurrence](#the-occurrences-of-an-assembly) around it, its material and on how many objects of the model that one is, then [what changes
 it](#changing-a-part).
 
-When the list has more than 24 lines to choose, the objects come folded and it has a search, which looks in
-the names of the objects and of the materials. Escape goes from it to the list. When nothing is
-found, it says `“velvet” is not in chair`.
+When the list has more than 24 lines to choose, the objects come folded, but for those that hold [an
+occurrence](#the-occurrences-of-an-assembly), and it has a search, which looks in
+the names of the objects and of the materials, and in [the labels](#the-label-of-a-part). Escape goes from it
+to the list. When nothing is found, it says `“velvet” is not in chair`.
 
-An object that is there several times says so beside its name: `×5 the same`. The five are then chosen
+An object that is there several times says so beside its name: `×5`. The five are then chosen
 as if each was by hand: what is done is done to all in one step, and each keeps its own changes. The
 words over the button say how many of them are mirrored. A material of such an object goes to the same
 material of the others. The objects are compared the first time that a part of a model is chosen, away
@@ -836,6 +869,66 @@ parts that keep their names, and goes away with another model.
 The chosen row that is in sight stays so when the list gets lower, for the window does or the colour
 unfolds.
 
+### The label of a part
+
+[A label](assemblies.md#the-label) that a script gives is read in place of the key, with the key after it:
+`Lamp by the door · lamp_1`. A part without one is said by its name alone.
+
+- **In the list**, the label is cut in its middle when there is no room for both, and the key stays at the end. The name of
+  the source of an occurrence is left out first: the sign before the row says it, and so does the part once it is chosen.
+- **Of a part that is chosen**, the label is in place of the name, and the key is on the line under it, after the objects it
+  is in: `row / lamp_1`. The key is the last thing that is cut there, whatever the label.
+- **The search** finds it by its label, by its key, or by words of both. What it holds is found by the names alone.
+- A finding, the list of what is not kept, the message of a look that is copied and the button that chooses what contains
+  a part say both too, with 40 letters of the label at most.
+- The objects a part is in, one that is gone and one that takes what it had are said by their names, which are the path that
+  is written.
+- The label of the single object at the root is not shown, as that object has no row.
+- When the script gives another label, what is chosen, folded and changed stays.
+
+### The occurrences of an assembly
+
+A script that makes its model of [others](assemblies.md) has their occurrences in the list: a sign, the key of each,
+and the name of its source in grey, `chair.luau`, or `street.luau:5` for a model that stays in its script. One that has [a
+label](#the-label-of-a-part) leaves that name out. Pointing at the sign reads the source with its folder.
+A file, and a script that is made of itself alone, have nothing of what follows.
+
+| | Mouse | Keys |
+|---|---|---|
+| See it [alone](#seen-alone), as it is there | `Alone`, under its name | O |
+| Open the source of an occurrence | `Open`, beside it | Tab goes to it, then Enter |
+| All those of the same source | `All 10 of them`, beside it | The same |
+| Choose the occurrence that a part is in | The line under its name | The same |
+| Read what the whole model is made of | `Made of`, under its numbers | Tab goes from a source to the next |
+
+- **An occurrence comes folded**, however few parts there are, and so does all that holds none. What holds some is
+  unfolded. What a hand unfolds stays so from a shape to the next, and an occurrence that comes meanwhile is folded.
+- **One that is chosen says its source and its settings**, those that it was given, as the command line writes them:
+  `height = 0.4, wide = true`. The [variant](assemblies.md#with-settings-a-variant-or-a-file) that it was given comes first:
+  `variant meeting-room-4k2p, height = 0.4`. One that was given none is `As written`. They are read there, not changed: the script of the
+  assembly says them, and [`<>`](#from-a-part-to-its-lines-and-back) goes to the line.
+- **`Open` opens the model of that script in its own tab**, as from the list, or shows the tab it has: its settings are
+  then its own, not those of the occurrence. A source that stays in a script has no tab: its line is gone to, in the text.
+  When the script is gone, or is not in the list of the opened folder, a message says so and nothing else happens.
+  A [file that is placed](assemblies.md#with-settings-a-variant-or-a-file) is opened so too, in its tab: it is the source,
+  and not the line that asks for it.
+- **A part inside an occurrence says it**, on a line under its name, as the row of that occurrence does: the sign, its
+  label or its key, and its source, `lamp_2 · lamp.luau`. The source is the last thing that is cut. That line chooses the
+  occurrence, which then has `Open` and `All 10 of them`. The nearest one around is said; the one around that one is said
+  once it is chosen. Several parts, or a material, say one only when all of them are in it. A part that the script itself
+  makes says none.
+- **`All 10 of them` are those of one line of `Made of`**: the same source, given the same variant and the same settings. The same
+  script with others is another one. They are chosen as if each was by hand: nothing is changed by it, and what is done then is
+  done to each, in one step. There is no button when there is only one.
+
+**`Made of`** has a line for each source with its settings, in the order of the parts, the script itself first: how many times
+it is there, the triangles of one and those of all. **A triangle is counted once, for the nearest source around it**: a shelf
+is without its books, which have their own line, and what is in all of each line makes the triangles that are drawn. No line
+says what is unique: parts of one source may share a mesh, and so may two sources.
+The triangles of one are those of the first: where a script draws by chance, the others may have more or less. One whose part
+another model gave back as it is has no occurrence of its own, and says which one. A part that is hidden is counted, as in the
+numbers over it. After twelve lines, the others are counted together with their triangles; `ka inspect --json` has them all.
+
 ### Beside the list
 
 A model that is whole in the picture and that the list would cut glides to the left, no more than it
@@ -854,6 +947,31 @@ turns around.
 - Another part that is chosen brings out a model that was moved under the list.
 - The second of two fast clicks is for what was under the first one, even when the model leaves.
 - What is kept until the next start is the camera without the slide.
+
+### Seen alone
+
+`Alone`, or O, shows what is chosen with all it holds, and nothing else of the model: an occurrence as the assembly
+made it, with the settings it was given there, which [`Open`](#the-occurrences-of-an-assembly) does not. `lamp_2` placed
+with `height = 0.6` is seen with it, and the tab of `lamp.luau` with the 0.4 of its script. An occurrence has the button
+beside `Open`; any other part an eye in a frame beside its name, and several that are chosen are all shown.
+
+| | Mouse | Keys |
+|---|---|---|
+| See what is chosen alone | `Alone`, or the eye in a frame | O |
+| The whole model again | `Whole model`, at the top of the picture | Escape, or O |
+
+- **The camera comes near enough for it, from the same side**, and glides there. `Centre` and the views frame what is
+  alone, not the whole model.
+- **It is the same model**: its settings, its variant and what was changed on it stay, and it can be changed as before.
+  Another part can be chosen meanwhile, and `Alone` again shows that one instead.
+- **It is a way of looking, not a change.** Nothing is hidden in the trial, nothing is to be kept or undone, and an
+  export and the small pictures have the whole model. What a change hides stays hidden.
+- **What is not shown is not there**: it is not clicked, casts no shadow, and its points are not marked.
+- **A short line at the top of the picture says it**, `lamp_2 alone`, with `Whole model` to go back. Escape goes back too, before it
+  lets go of what is chosen. The camera and what was chosen are then those of before.
+- **A script that runs again keeps it alone** as long as it still gives that part, by its key. When it does not any
+  more, the whole model comes back, and it is said.
+- Another model, or another tab, is seen whole. What is kept until the next start is the camera of before.
 
 ## Changing a part
 
@@ -1434,7 +1552,7 @@ line says to be as its file is not in it.
 ## Comparing two models
 
 Another model beside the one that is worked on, in real sizes: a variant of it, the model as its script
-is written, or any other of the folder.
+is written, the model as it is now, or any other of the folder.
 
 | | Mouse | Keys |
 |---|---|---|
@@ -1455,9 +1573,17 @@ measures both when they are beside each other, the first one alone under the cur
 beside them. The curtain cuts the picture and moves nothing. [`ka render`](cli.md#two-models) draws the same
 pictures, with `--beside` and `--curtain`.
 
-The list has the variants of the model first, then the last models that were looked at, then those of
+The list has the model as it is now first, then its variants, then the last models that were looked at, then those of
 the list, sixty lines in all: two models, or two variants, chosen in the library reach the others. The files that
 are [apart](#the-files) come after all the models, and each says that it is one. A model that is not as it was kept can be compared with itself as it is kept.
+
+**`As it is now`**, the first line of the list, is the model as it is seen, with its settings, its variant and
+what is tried on it, while another tool writes its script or its textures again. It is not read again, nor
+made: the window holds what it showed, and sends it to the card once more. Nothing it wears follows the
+disk, a variant that is kept or what is tried since; the line says how long ago it was, `As it was 5 min
+ago`. The model that is worked on follows its files as before, and keeps its camera, its settings and what is
+tried on it. Nothing of it is written: it goes when the comparison ends, another folder is opened or the tab
+it was taken in is closed.
 
 A script gives the guest a model of its own, with the settings of its variant, made in the background
 after what is looked at. It wears what it wore when it was chosen: what is tried since is seen on the
@@ -1532,7 +1658,7 @@ With `KASSETS_TIMES=1` in the environment, the window writes on the error output
 ### Large models
 
 The tests make them, so none is a file of the repository: five million triangles in one surface, ten
-thousand parts, a folder of five thousand models, and a script that shows all the triangles it may.
+thousand parts, a folder of five thousand models, and a script that shows two million triangles.
 
 What does not depend on the machine is held to the byte, or to the unit:
 

@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use gpui_design_system::{Toast, toast};
 use gpui_kit::{App, AppContext, Context, SharedString, Task, Window};
-use kassets_core::facts::{Facts, MaterialFacts, PartFacts, TextureFacts};
+use kassets_core::facts::{Facts, MaterialFacts, PartFacts, SourceFacts, TextureFacts};
 use kassets_core::limits::{Measures, ProjectLimits};
 use kassets_core::project::{self, FILE, ProjectError};
 use kassets_core::{Finding, Folder};
@@ -75,13 +75,21 @@ fn weight(facts: &Facts) -> usize {
             + parent
             + materials.sum::<usize>()
     });
+    let sources = facts.sources.iter().flatten().map(|it| {
+        let settings = it.settings.iter();
+        let settings = settings.map(|it| size_of_val(it) + it.0.len());
+        let variant = it.variant.as_ref().map_or(0, String::len);
+        let file = it.file.as_ref().map_or(0, String::len);
+        size_of::<SourceFacts>() + it.script.len() + variant + file + settings.sum::<usize>()
+    });
     let materials = facts.materials.iter();
     let materials = materials.map(|it| size_of::<MaterialFacts>() + it.key.len() + it.name.len());
     let textures = facts.textures.iter();
     let textures = textures.map(|it| size_of::<TextureFacts>() + it.name.len());
     let findings = facts.findings.iter();
     let findings = findings.map(|it| size_of::<Finding>() + it.place.len() + it.what.len());
-    let all = parts.chain(materials).chain(textures).chain(findings);
+    let all = parts.chain(sources).chain(materials);
+    let all = all.chain(textures).chain(findings);
     size_of::<Facts>() + all.sum::<usize>()
 }
 

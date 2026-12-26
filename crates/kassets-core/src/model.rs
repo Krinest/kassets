@@ -19,10 +19,15 @@
 //! when the file has them. The core does not compute them: only a surface with a normal map needs
 //! any, and the renderer derives them from the positions and the texture coordinates.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use glam::{Affine2, Mat4, Vec2, Vec3, Vec4};
+
+use crate::Folder;
+use crate::changes::Changes;
+use crate::content::Number;
 
 /// Farther than this, in metres, a place is a mistake. The square of it is still a number.
 pub(crate) const FARTHEST: f32 = 1e12;
@@ -53,6 +58,26 @@ pub struct Model {
     /// The zones that were put on it: see [`zones::put`](crate::zones::put()). None when nobody looked
     /// for them: one that is not there is then not one that finds nothing.
     pub zones: Option<Vec<ZonePart>>,
+    /// What its script put on some of its parts: the variants that were placed. Those inside come before
+    /// those that hold them. [`Places::of`](crate::changes::Places::of) puts them on, and what is changed
+    /// on this model goes over them.
+    pub dressed: Vec<Dressed>,
+}
+
+/// A part that a script gave under a variant, with all it holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dressed {
+    pub part: usize,
+    /// The name the part had where the variant was made. It may go by another one here.
+    pub name: String,
+    /// Their paths go from that name. Those of their pictures go from the folder the model is read in.
+    pub changes: Arc<Changes>,
+    /// For the materials of a file that is placed, by their index here: the key that each one has in
+    /// that file, which its variants name. Empty for a script, whose materials have the same key here.
+    pub keys: Arc<[(usize, String)]>,
+    /// Whether the part is the one that holds the roots of a file that has several: the paths of its
+    /// variants begin under it.
+    pub holder: bool,
 }
 
 /// A zone that was found on the shape of a part. It is a part of its own, after all those of the
@@ -333,6 +358,27 @@ impl Model {
         steps.join("/")
     }
 
+    /// The same model for whoever opens the folder `to`, when the pictures of what is
+    /// [put on it](Self::dressed) go from the folder `from`.
+    pub fn dressed_for(&mut self, from: &Folder, to: &Folder) {
+        let whole = |folder: &Folder| folder.root().to_str().map(str::to_owned);
+        // What is not UTF-8 is in no text: the paths are then looked for from the opened folder.
+        let (Some(from), Some(to)) = (whole(from), whole(to)) else {
+            return;
+        };
+        if from == to {
+            return;
+        }
+        let mut known: HashMap<*const Changes, Arc<Changes>> = HashMap::new();
+        for dressed in &mut self.dressed {
+            let old = dressed.changes.clone();
+            let new = known.entry(Arc::as_ptr(&old));
+            dressed.changes = new
+                .or_insert_with(|| old.rebased(&from, &to).into())
+                .clone();
+        }
+    }
+
     /// The last step of the path of a part.
     pub(crate) fn part_step(&self, part: &Part) -> String {
         key(&part.name, part.rank)
@@ -366,6 +412,16 @@ impl Model {
     pub fn triangle_count(&self) -> usize {
         let of_mesh = |mesh: usize| self.meshes[mesh].triangle_count();
         self.parts.iter().filter_map(|p| p.mesh).map(of_mesh).sum()
+    }
+
+    /// The meshes that a file of the model holds, each once. One that no part shows, or that has no
+    /// triangle, is never written.
+    pub fn held_meshes(&self) -> impl Iterator<Item = &Mesh> {
+        let mut seen = HashSet::new();
+        let shown = self.parts.iter().filter_map(|part| part.mesh);
+        let once = shown.filter(move |mesh| seen.insert(*mesh));
+        let meshes = once.map(move |mesh| &self.meshes[mesh]);
+        meshes.filter(|mesh| mesh.triangle_count() > 0)
     }
 
     /// The box around what a part shows, in the space of the model, without the parts under it.
@@ -420,6 +476,55 @@ impl Mesh {
             let corners = surface.triangles.iter().flatten();
             corners.map(move |&index| surface.positions[index as usize])
         })
+    }
+
+    /// What tells it from any other mesh of its model, to the last bit: two that have the same number
+    /// are the same. The materials count by their index.
+    pub fn number(&self) -> String {
+        // Whole, here and for the surfaces: a field that is added has to be counted to compile.
+        let Self { name, surfaces } = self;
+        let mut number = Number::default();
+        add_count(&mut number, name.len());
+        number.add(name.as_bytes());
+        add_count(&mut number, surfaces.len());
+        for surface in surfaces {
+            let Surface {
+                material,
+                positions,
+                normals,
+                tangents,
+                uv_sets,
+                colours,
+                triangles,
+            } = surface;
+            add_count(&mut number, material.map_or(0, |material| material + 1));
+            add_floats(&mut number, positions, |it| it.to_array());
+            add_floats(&mut number, normals, |it| it.to_array());
+            add_floats(&mut number, tangents, |it| it.to_array());
+            add_count(&mut number, uv_sets.len());
+            for set in uv_sets {
+                add_floats(&mut number, set, |it| it.to_array());
+            }
+            add_floats(&mut number, colours, |it| it.to_array());
+            add_count(&mut number, triangles.len());
+            for triangle in triangles {
+                number.add(triangle.map(u32::to_le_bytes).as_flattened());
+            }
+        }
+        number.digits()
+    }
+}
+
+/// That of a list comes before it, so that the end of one is never taken for the start of the next.
+fn add_count(number: &mut Number, count: usize) {
+    number.add(&(count as u64).to_le_bytes());
+}
+
+/// By their bits: 0 and -0 are two.
+fn add_floats<T, const N: usize>(number: &mut Number, all: &[T], of: impl Fn(&T) -> [f32; N]) {
+    add_count(number, all.len());
+    for one in all {
+        number.add(of(one).map(f32::to_le_bytes).as_flattened());
     }
 }
 
@@ -517,7 +622,7 @@ fn by_corner<T: Copy>(values: &[T], triangles: &[[u32; 3]]) -> Vec<T> {
     corners.map(|&index| values[index as usize]).collect()
 }
 
-fn key(name: &str, rank: usize) -> String {
+pub(crate) fn key(name: &str, rank: usize) -> String {
     let mut key = name
         .replace('~', "~0")
         .replace('/', "~1")
@@ -606,4 +711,48 @@ pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<(Vec<Part>, P
         });
     }
     Ok((parts, new_index))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn every_bit_of_a_mesh_is_in_its_number() {
+        let mesh = Mesh {
+            name: "box".into(),
+            surfaces: vec![Surface {
+                positions: vec![Vec3::ZERO; 3],
+                normals: vec![Vec3::Y; 3],
+                uv_sets: vec![vec![Vec2::ZERO; 3]],
+                triangles: vec![[0, 1, 2]],
+                ..Surface::default()
+            }],
+        };
+        let changes: [fn(&mut Mesh); 13] = [
+            |it| it.name.push('2'),
+            |it| it.surfaces.push(Surface::default()),
+            |it| it.surfaces[0].material = Some(0),
+            |it| it.surfaces[0].material = Some(1),
+            |it| it.surfaces[0].positions[1].x = -0.0,
+            |it| it.surfaces[0].positions[1].y = f32::from_bits(1),
+            |it| it.surfaces[0].normals[2] = Vec3::X,
+            |it| it.surfaces[0].tangents = vec![Vec4::ONE; 3],
+            |it| it.surfaces[0].colours = vec![Vec4::ONE; 3],
+            |it| it.surfaces[0].uv_sets[0][0].y = 1.0,
+            // The same numbers, cut elsewhere.
+            |it| it.surfaces[0].uv_sets = vec![vec![Vec2::ZERO; 2], vec![Vec2::ZERO]],
+            |it| it.surfaces[0].uv_sets.push(Vec::new()),
+            |it| it.surfaces[0].triangles[0] = [0, 2, 1],
+        ];
+        let mut known = HashSet::from([mesh.number()]);
+        assert!(!known.insert(mesh.clone().number()));
+        for (at, change) in changes.into_iter().enumerate() {
+            let mut other = mesh.clone();
+            change(&mut other);
+            assert!(known.insert(other.number()), "the change {at}");
+        }
+    }
 }

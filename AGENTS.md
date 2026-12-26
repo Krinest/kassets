@@ -36,6 +36,9 @@ there. CI builds and tests; the binary to try is downloaded from it.
   time of each job and the step that failed.
 - `tools/ci-scope.sh` decides what is built: nothing for documents, everything for any other path,
   `crates/kassets-core/` included.
+- The long tests and the scenes of the window are shared out between jobs, `window (2-of-5)` and
+  `scenes (3-of-9)`: a new one falls in a share by itself. For more shares, write the longer list in
+  `ci.yml`: 16 jobs that build, at the most.
 - A merge that gives the very files its pull request tested is not tested again
   (`tools/ci-tested.sh`): merge the base in before the last run.
 - A title corrected after a red run: `gh run rerun <id> --failed`. A title changed after a green one
@@ -47,9 +50,9 @@ there. CI builds and tests; the binary to try is downloaded from it.
   gh workflow run try --ref <branch> -f action=build -f package=kassets
   ```
 - What fails now and then runs again and again with `-f times=20`: tests, or scenes of the window
-  with `-f action=scene -f test=<scenes>`. A scene that fails leaves a picture `failed-…` and, there,
-  what the window and the compositor said of the mouse and the keyboard. A test that a signal kills
-  says where each of its threads was (`tools/crash.sh`).
+  with `-f action=scene -f test=<scenes>`, a share as `3-of-9` too. A scene that fails leaves a
+  picture `failed-…` and, there, what the window and the compositor said of the mouse and the
+  keyboard. A test that a signal kills says where each of its threads was (`tools/crash.sh`).
 - A change to the reading of files is [fuzzed](docs/hostile-files.md) from its branch.
 
 No window is ever opened on the maintainer's screens by an agent.

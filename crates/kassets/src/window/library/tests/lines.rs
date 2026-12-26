@@ -52,7 +52,7 @@ fn stool(cx: &mut TestAppContext) -> Bench {
 
 impl Bench {
     /// A click on a row of the list of the parts.
-    fn click_row(&mut self, row: usize) {
+    pub(super) fn click_row(&mut self, row: usize) {
         self.cx.update(|window, cx| window.click(("part", row), cx));
         self.settle();
     }

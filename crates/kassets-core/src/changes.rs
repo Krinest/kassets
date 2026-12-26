@@ -316,6 +316,26 @@ impl Settings {
             hidden: self.hidden || wider.hidden,
         }
     }
+
+    /// What is said here, on a model that a script gives with `under` on it: as opened is as it was
+    /// given.
+    fn on(self, under: &Self) -> Self {
+        fn said<T>(
+            here: Option<Said<T>>,
+            under: impl FnOnce() -> Option<Said<T>>,
+        ) -> Option<Said<T>> {
+            here.filter(|said| matches!(said, Said::To(_)))
+                .or_else(under)
+        }
+        Self {
+            texture: said(self.texture, || under.texture.clone()),
+            pattern: said(self.pattern, || under.pattern),
+            tint: said(self.tint, || under.tint),
+            roughness: said(self.roughness, || under.roughness),
+            metallic: said(self.metallic, || under.metallic),
+            hidden: self.hidden || under.hidden,
+        }
+    }
 }
 
 /// All that one place says.
@@ -499,6 +519,24 @@ impl Changes {
             Said::AsOpened => None,
         })
         .flatten()
+    }
+
+    /// The same without some of the pictures. A texture that has no other is not worn.
+    pub(crate) fn without_pictures(&self, is_out: impl Fn(&TextureFile) -> bool) -> Self {
+        let mut changes = self.clone();
+        for whole in changes.by_target.values_mut() {
+            let of_layers = whole.layers.list.iter_mut().map(|it| &mut it.settings);
+            for settings in of_layers.chain([&mut whole.settings]) {
+                if let Some(Said::To(worn)) = &settings.texture
+                    && worn.files().values().any(&is_out)
+                {
+                    let files = worn.files().iter().filter(|(_, file)| !is_out(file));
+                    let files = files.map(|(role, file)| (*role, file.clone())).collect();
+                    settings.texture = Worn::new(files).map(Said::To);
+                }
+            }
+        }
+        changes
     }
 
     /// The same, for whoever opens the folder `to`, when the paths of the pictures go from the

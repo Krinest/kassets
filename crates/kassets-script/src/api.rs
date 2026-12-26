@@ -20,6 +20,8 @@ const FAR: f64 = 1e6;
 const SMALLEST: f64 = 1e-5;
 /// Whole numbers are given as they are up to there.
 const MOST_WHOLE: f64 = 1e9;
+/// The largest seed: no whole number is missing up to there.
+const MOST_SEED: f64 = 9_007_199_254_740_991.0;
 
 /// A small script that is right, for whoever starts from nothing.
 pub const START: &str = include_str!("api/examples/start.luau");
@@ -52,17 +54,19 @@ pub enum Group {
     Parts,
     Materials,
     Shapes,
+    Numbers,
     /// What is done with a shape or a part.
     Things,
 }
 
 impl Group {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Model,
         Self::Settings,
         Self::Parts,
         Self::Materials,
         Self::Shapes,
+        Self::Numbers,
         Self::Things,
     ];
 }
@@ -77,6 +81,7 @@ pub enum Gives {
     Shape,
     /// A list of `{ x, y, z }`.
     Points,
+    Number,
     /// What it was called on, a shape or a part.
     Same,
 }
@@ -90,6 +95,7 @@ impl Gives {
             Self::Material => "a material",
             Self::Shape => "a shape",
             Self::Points => "a list of { x, y, z }",
+            Self::Number => "a number",
             Self::Same => "another shape, or another part",
         }
     }
@@ -190,6 +196,8 @@ pub enum Kind {
     Settings,
     /// A list of words.
     Words,
+    /// A colour for some words, by the word.
+    Colours,
     /// Files, by what they are for: see [`TEXTURES`].
     Textures,
     Material,
@@ -229,6 +237,7 @@ impl Kind {
             Self::Things => "a list of shapes and parts",
             Self::Settings => "a list of settings",
             Self::Words => "a list of words",
+            Self::Colours => "colours by word, as { oak = \"#b98f5d\" }",
             Self::Textures => "a list of files, as { color = \"./textures/oak.png\" }",
             Self::Material => "a material",
             Self::Function => "a function",
@@ -358,6 +367,12 @@ const NUMBER: Kind = Kind::Number {
     min: -FAR,
     max: FAR,
 };
+/// Any one that is finite.
+const ANY: Kind = Kind::Number {
+    unit: Unit::None,
+    min: f64::MIN,
+    max: f64::MAX,
+};
 const WHOLE: Kind = Kind::Whole {
     min: -MOST_WHOLE,
     max: MOST_WHOLE,
@@ -478,15 +493,44 @@ pub const FUNCTIONS: &[Function] = &[
             Without::Says("as its script says"),
             "Those that change, and detail, which is else the one around",
         )],
-        options: &[],
+        options: &[may(
+            "variant",
+            Kind::Text,
+            "One of the variants of the script that gives the model back: the name of its file, without .toml. The settings come over its own",
+        )],
         gives: Gives::Part,
         says: "The part of a model, of another script too, as many times as wanted.",
-        errors: &[mistake(
-            "ka.model({ version = 1, make = function(s) return ka.point(\"a\") end }):make({ size = 1 })",
-            "there is no setting \"size\": there are \"detail\"",
-        )],
+        errors: &[
+            mistake(
+                "ka.model({ version = 1, make = function(s) return ka.point(\"a\") end }):make({ size = 1 })",
+                "there is no setting \"size\": there are \"detail\"",
+            ),
+            mistake(
+                "ka.model({ version = 1, make = function(s) return ka.point(\"a\") end }):make({}, { variant = \"blue\" })",
+                "this model has no variant: only the one that a script gives back has some",
+            ),
+        ],
         example: include_str!("api/examples/make.luau"),
         does: library::make,
+    },
+    Function {
+        name: "file",
+        on: On::Ka,
+        group: Group::Model,
+        takes: &[needed(
+            "path",
+            Kind::Text,
+            "A .glb, .gltf or .fbx file of the project, from the folder of the script: ./bench.glb",
+        )],
+        options: &[],
+        gives: Gives::Model,
+        says: "A model of no settings that is a file: its part, as many times as wanted, has the size that the project corrected, and its materials are named after the file.",
+        errors: &[mistake(
+            "ka.file(\"./bench.luau\")",
+            "ka.file reads a .glb, .gltf or .fbx file: a script is asked for with require",
+        )],
+        example: include_str!("api/examples/file.luau"),
+        does: library::file,
     },
     Function {
         name: "length",
@@ -597,13 +641,27 @@ pub const FUNCTIONS: &[Function] = &[
                 "All of them, the one of the script too",
             ),
         ],
-        options: &[GROUP, NOTE],
+        options: &[
+            may(
+                "colours",
+                Kind::Colours,
+                "A colour for some of its words, by the word: only for the eye",
+            ),
+            GROUP,
+            NOTE,
+        ],
         gives: Gives::Setting,
         says: "A setting that is one of some words, as { \"star\", \"legs\" }.",
-        errors: &[mistake(
-            "ka.choice(\"base\", \"star\", { \"legs\", \"wheels\" })",
-            "the setting \"base\" is \"star\": one of \"legs\", \"wheels\" is asked for, by its own limits",
-        )],
+        errors: &[
+            mistake(
+                "ka.choice(\"base\", \"star\", { \"legs\", \"wheels\" })",
+                "the setting \"base\" is \"star\": one of \"legs\", \"wheels\" is asked for, by its own limits",
+            ),
+            mistake(
+                "ka.choice(\"wood\", \"oak\", { \"oak\", \"walnut\" }, { colours = { pine = \"#d9b77e\" } })",
+                "\"colours\" of ka.choice has \"pine\", which is no choice of \"wood\": there are \"oak\", \"walnut\"",
+            ),
+        ],
         example: SETTINGS_EXAMPLE,
         does: library::choice,
     },
@@ -882,6 +940,43 @@ pub const FUNCTIONS: &[Function] = &[
         does: library::ring,
     },
     Function {
+        name: "random",
+        on: On::Ka,
+        group: Group::Numbers,
+        takes: &[
+            needed(
+                "seed",
+                Kind::Whole {
+                    min: 0.0,
+                    max: MOST_SEED,
+                },
+                "Another one changes all the numbers: a setting of the script",
+            ),
+            needed(
+                "name",
+                Kind::Text,
+                "What the number is for, 300 letters at most",
+            ),
+            needed("min", ANY, "The smallest one"),
+            needed("max", ANY, "It is never reached, unless min is the same"),
+        ],
+        options: &[],
+        gives: Gives::Number,
+        says: "A number from min up to max, the same for the same four, whatever else is asked for.",
+        errors: &[
+            mistake(
+                "ka.random(1.5, \"book_1\", 0, 1)",
+                "the seed of ka.random is 1.5: a whole number is asked for",
+            ),
+            mistake(
+                "ka.random(1, \"book_1\", 5, 2)",
+                "ka.random goes from 5 to 2: \"min\" is the smallest",
+            ),
+        ],
+        example: include_str!("api/examples/random.luau"),
+        does: library::random,
+    },
+    Function {
         name: "move",
         on: On::Both,
         group: Group::Things,
@@ -973,13 +1068,23 @@ pub const FUNCTIONS: &[Function] = &[
         on: On::Part,
         group: Group::Things,
         takes: &[needed("name", Kind::Name, "The new one")],
-        options: &[],
+        options: &[may(
+            "label",
+            Kind::Text,
+            "What is read beside the name, 300 letters at most. No change holds on to it",
+        )],
         gives: Gives::Part,
         says: "The same part under another name, for a copy.",
-        errors: &[mistake(
-            "ka.box(1, 1, 1):named(\"lid\")",
-            "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\"",
-        )],
+        errors: &[
+            mistake(
+                "ka.box(1, 1, 1):named(\"lid\")",
+                "a shape has no \"named\": there are \"move\", \"turn\", \"mirror\", \"paint\", \"warp\"",
+            ),
+            mistake(
+                "ka.point(\"lamp\"):named(\"lamp_1\", { label = \"\" })",
+                "\"label\" of :named is \"\": it is empty",
+            ),
+        ],
         example: PARTS_EXAMPLE,
         does: library::named,
     },

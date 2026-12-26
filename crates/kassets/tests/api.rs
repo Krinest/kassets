@@ -10,7 +10,7 @@ use std::fs;
 use serde_json::Value;
 use tempfile::TempDir;
 
-use common::{document, run, text};
+use common::{demo, document, run, text};
 
 fn api(args: &[&str]) -> std::process::Output {
     let args: Vec<_> = ["api"].iter().chain(args).collect();
@@ -105,6 +105,12 @@ fn api_gives_one_function_with_an_example_that_runs() {
         assert_eq!(function["example"], example, "{called}");
         let home = TempDir::new().unwrap();
         fs::write(home.path().join("example.luau"), example).unwrap();
+        // The file that the example of ka.file places.
+        fs::copy(
+            demo().join("chair_simple.glb"),
+            home.path().join("bench.glb"),
+        )
+        .unwrap();
         let output = run(home.path(), &["validate", "example.luau", "--json"]);
         let model = &document(&output)["models"][0];
         assert_eq!(output.status.code(), Some(0), "{called}: {model:#}");
@@ -195,7 +201,7 @@ fn api_writes_the_types_of_luau() {
         "declare ka: {",
         "export type Colour = string",
         "\tbox: (width: number, height: number, depth: number, options: { round: number?, [string]: nil }?) -> Shape,",
-        "\tfunction named(self, name: string): Part",
+        "\tfunction named(self, name: string, options: { label: string?, [string]: nil }?): Part",
     ] {
         assert!(types.lines().any(|it| it == line), "{line}\n{types}");
     }

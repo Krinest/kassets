@@ -241,6 +241,53 @@ fn a_model_over_a_limit_is_an_error() {
 }
 
 #[test]
+fn a_limit_of_unique_triangles_is_judged() {
+    // Its two parts show one mesh of two triangles.
+    let folder = folder(&[("stool.gltf", &stool())]);
+    let from = folder.path();
+    limit(&folder, "[limits]\nunique_triangles = 1\n");
+    let found = validated(from, &["."], 1);
+    let all = over(&found["models"][0]);
+    assert_eq!(all.len(), 1, "{found:#}");
+    assert_eq!(all[0]["message"], "2 unique triangles, 1 at most");
+    let line = json!({
+        "name": "unique_triangles", "category": null, "line": 2, "value": 1, "has": 2,
+    });
+    assert_eq!(all[0]["limit"], line);
+
+    // As much as is allowed is right, however many are drawn.
+    limit(&folder, "[limits]\nunique_triangles = 2\n");
+    let found = validated(from, &["."], 0);
+    assert!(over(&found["models"][0]).is_empty(), "{found:#}");
+
+    assert_eq!(
+        said(from, &["limits", "set", "unique_triangles", "2000"]),
+        "unique_triangles: 2,000 at most\nwritten: kassets.toml\n"
+    );
+    assert_eq!(kept(&folder), "[limits]\nunique_triangles = 2000\n");
+    let listed = said(from, &["limits"]);
+    assert_eq!(listed, "unique_triangles  2,000 at most\n");
+    let output = run(from, &["limits", "set", "unique_triangles", "1.5"]);
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn a_limit_of_triangles_judges_as_before() {
+    let folder = folder(&[("stool.gltf", &stool())]);
+    let from = folder.path();
+    // Two are held, and four are drawn: these are judged.
+    limit(&folder, "[limits]\ntriangles = 3\n");
+    let found = validated(from, &["."], 1);
+    let all = over(&found["models"][0]);
+    assert_eq!(all.len(), 1, "{found:#}");
+    assert_eq!(all[0]["message"], "4 triangles, 3 at most");
+    assert_eq!(all[0]["limit"]["has"], 4);
+    limit(&folder, "[limits]\ntriangles = 4\n");
+    let found = validated(from, &["."], 0);
+    assert!(over(&found["models"][0]).is_empty(), "{found:#}");
+}
+
+#[test]
 fn the_limit_of_a_category_wins() {
     let stool = stool();
     let folder = folder(&[

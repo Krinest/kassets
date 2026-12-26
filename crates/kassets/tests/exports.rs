@@ -326,9 +326,18 @@ fn an_inspection_of_a_variant_is_the_one_that_is_exported() {
     let found = inspect(&asked);
     ended(&workshop.run(&[&["export"][..], &asked].concat()), 0);
     let exported = inspect(&["furniture/stool-meeting-room.glb"]);
-    for key in ["size_m", "triangles", "parts", "materials"] {
+    for key in ["size_m", "triangles", "materials"] {
         assert_eq!(found[key], exported[key], "{key}");
     }
+    // But for what each part came from, which a file does not say.
+    let parts = |found: &Value| {
+        let mut parts = found["parts"].as_array().unwrap().clone();
+        for part in &mut parts {
+            part["source"] = Value::Null;
+        }
+        parts
+    };
+    assert_eq!(parts(&found), parts(&exported));
     assert_eq!(found["size_m"]["width"], 0.5);
     assert_eq!(found["triangles"], 12);
     // The picture under the tint is another one, that the file holds.
@@ -398,6 +407,147 @@ fn a_changed_texture_or_variant_too() {
     variants.delete(&kept).unwrap();
     // It is not out of date: nobody can make it again.
     workshop.assert_state("unknown", 3);
+}
+
+/// The variant of the feet that `ROOM` places.
+fn feet(colour: &str) -> String {
+    format!(
+        "version = 1\nname = \"Feet\"\nmodel = \"furniture/feet.luau\"\n\n\
+         [[change]]\non = \"model\"\ntint = \"{colour}\"\n"
+    )
+}
+
+/// A script that places a variant of another one, once it is exported.
+fn placed() -> Workshop {
+    let workshop = Workshop::new();
+    let room = "\
+local feet = require('./feet')
+return ka.model({ version = 1, make = function()
+	return ka.part('room', { feet:make({}, { variant = 'feet-1a2b' }) })
+end })
+";
+    workshop.put("furniture/room.luau", room);
+    workshop.put("kassets/variants/feet-1a2b.toml", feet("#aa0000"));
+    ended(&workshop.run(&["export", "furniture/room.luau"]), 0);
+    ended(&workshop.run(&["trust"]), 0);
+    workshop
+}
+
+#[test]
+fn an_export_is_late_when_its_variant_changes() {
+    let workshop = placed();
+    let file = "kassets/variants/feet-1a2b.toml";
+    workshop.assert_state("up_to_date", 0);
+    workshop.put(file, feet("#0000aa"));
+    workshop.assert_state("out_of_date", 1);
+    workshop.put(file, feet("#aa0000"));
+    workshop.assert_state("up_to_date", 0);
+    // Its name is not in the file that is written.
+    workshop.put(file, feet("#aa0000").replace("\"Feet\"", "\"Red feet\""));
+    workshop.assert_state("up_to_date", 0);
+    // Nor are its zones, which are not put on.
+    let zone = "\n[[change]]\non = { object = \"feet\", zone = \"Front\" }\n\
+        steps = [{ region = [0.0, 0.1, 0.1], reach = 0.3 }]\ntint = \"#0000aa\"\n";
+    workshop.put(file, feet("#aa0000") + zone);
+    workshop.assert_state("up_to_date", 0);
+    fs::remove_file(workshop.at(file)).unwrap();
+    workshop.assert_state("out_of_date", 1);
+}
+
+#[test]
+fn a_variant_that_is_placed_is_said_and_written() {
+    let workshop = placed();
+    let (_, record) = workshop.record("furniture/room.glb");
+    assert!(
+        record.contains("\"kassets/variants/feet-1a2b.toml\""),
+        "{record}"
+    );
+    let inspect = |file: &str| {
+        let output = workshop.run(&["inspect", file, "--json"]);
+        ended(&output, 0);
+        document(&output)
+    };
+    let script = inspect("furniture/room.luau");
+    let variants = script["sources"].as_array().unwrap().iter();
+    let variants: Vec<&Value> = variants.map(|it| &it["variant"]).collect();
+    assert_eq!(variants, [&Value::Null, &json!("feet-1a2b")]);
+    let output = workshop.run(&["inspect", "furniture/room.luau"]);
+    assert!(text(&output.stdout).contains("variant feet-1a2b"));
+    // Both have the colour of the variant, and not the one of the script.
+    let written = inspect("furniture/room.glb");
+    let plain = {
+        workshop.put("kassets/variants/feet-1a2b.toml", feet("#444444"));
+        ended(&workshop.run(&["export", "--all"]), 0);
+        inspect("furniture/room.glb")
+    };
+    assert_ne!(written["materials"], plain["materials"]);
+}
+
+/// A room that places a file of the furniture.
+fn room_of(file: &str) -> String {
+    format!(
+        "local bench = ka.file('./{file}')
+return ka.model({{ version = 1, make = function()
+\treturn ka.part('room', {{ bench:make():named('bench_door') }})
+end }})
+"
+    )
+}
+
+#[test]
+fn an_export_of_a_script_is_refused() {
+    let workshop = Workshop::exported();
+    workshop.put("furniture/room.luau", room_of("stool.glb"));
+    let output = workshop.run(&["inspect", "furniture/room.luau"]);
+    assert_ne!(output.status.code(), Some(0));
+    let what = "furniture/stool.glb is an export of furniture/stool.luau: ask for it with require(\"./stool\")";
+    assert!(
+        text(&output.stderr).contains(what),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
+fn an_export_is_late_when_its_placed_file_changes() {
+    let workshop = Workshop::new();
+    let bench = |name: &str| fs::read(demo().join(name)).unwrap();
+    workshop.put("furniture/bench.glb", bench("chair_simple.glb"));
+    workshop.put("furniture/room.luau", room_of("bench.glb"));
+    ended(&workshop.run(&["export", "furniture/room.luau"]), 0);
+    ended(&workshop.run(&["trust"]), 0);
+    let (_, record) = workshop.record("furniture/room.glb");
+    assert!(record.contains("\"furniture/bench.glb\""), "{record}");
+    let output = workshop.run(&["inspect", "furniture/room.luau", "--json"]);
+    ended(&output, 0);
+    let sources = document(&output)["sources"].clone();
+    let files: Vec<&Value> = sources
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|it| &it["file"])
+        .collect();
+    assert_eq!(files, [&Value::Null, &json!("furniture/bench.glb")]);
+    workshop.assert_state("up_to_date", 0);
+    workshop.put("furniture/bench.glb", bench("chair.glb"));
+    workshop.assert_state("out_of_date", 1);
+}
+
+#[test]
+fn an_export_is_late_when_the_size_of_its_placed_file_changes() {
+    let workshop = Workshop::new();
+    let bench = fs::read(demo().join("chair_simple.glb")).unwrap();
+    workshop.put("furniture/bench.glb", bench);
+    workshop.put("furniture/room.luau", room_of("bench.glb"));
+    ended(&workshop.run(&["export", "furniture/room.luau"]), 0);
+    ended(&workshop.run(&["trust"]), 0);
+    workshop.assert_state("up_to_date", 0);
+    // Another line of the project changes nothing of it.
+    workshop.put("kassets.toml", "[limits]\ntriangles = 1000000\n");
+    workshop.assert_state("up_to_date", 0);
+    let scaled = "[scale]\n\"furniture/bench.glb\" = 2\n\n[limits]\ntriangles = 1000000\n";
+    workshop.put("kassets.toml", scaled);
+    workshop.assert_state("out_of_date", 1);
 }
 
 #[test]
@@ -872,4 +1022,73 @@ fn an_export_is_said_as_one() {
     let found = document(&workshop.run(&["search", "stool", "--json"]));
     assert_eq!(found["exports"], json!([]));
     assert_eq!(found["files"].as_array().unwrap().len(), 2);
+}
+
+const NO_LABEL: &str = "the labels are not written: the parts go by their names";
+
+/// The stool with a label on its feet.
+fn labelled_feet() -> String {
+    let feet = "feet:make({}):named('feet', { label = 'What it stands on' })";
+    STOOL.replace("feet:make({})", feet)
+}
+
+#[test]
+fn a_label_is_said_to_be_lost() {
+    let workshop = Workshop::new();
+    // Two labels, and one sentence.
+    let seat = ":paint(wood) }):named('seat', { label = 'Where one sits' }),";
+    let both = labelled_feet().replace(":paint(wood) }),", seat);
+    workshop.put("furniture/stool.luau", both);
+    let export = ["export", "furniture/stool.luau", "--json"];
+    for file in ["furniture/stool.glb", "furniture/stool.fbx"] {
+        let output = workshop.run(&[&export[..], &["--to", file]].concat());
+        ended(&output, 0);
+        assert_eq!(document(&output)["lost"], json!([NO_LABEL]), "{file}");
+        assert_eq!(text(&output.stderr).matches(NO_LABEL).count(), 1, "{file}");
+        // The names are there, and nothing else of it.
+        let output = workshop.run(&["inspect", file, "--json"]);
+        ended(&output, 0);
+        let read = document(&output);
+        let parts = read["parts"].as_array().unwrap();
+        let paths: Vec<_> = parts.iter().map(|it| it["path"].clone()).collect();
+        assert_eq!(paths, ["stool", "stool/seat", "stool/feet"], "{file}");
+        assert!(parts.iter().all(|it| it["label"].is_null()), "{file}");
+    }
+
+    // A variant that hides the only part with a label loses none.
+    workshop.put("furniture/stool.luau", labelled_feet());
+    workshop.keep("Blue", &blue(0.5));
+    let hidden = Settings {
+        hidden: true,
+        ..Settings::default()
+    };
+    let mut alone = Changes::default();
+    alone.put(Target::Object("stool/feet".into()), hidden);
+    workshop.keep("Seat alone", &alone);
+    for (variant, lost) in [("Blue", json!([NO_LABEL])), ("Seat alone", json!([]))] {
+        let asked = ["--variant", variant];
+        let output = workshop.run(&[&export[..], &asked].concat());
+        ended(&output, 0);
+        assert_eq!(document(&output)["lost"], lost, "{variant}");
+        // An inspection says it before.
+        let inspect = ["inspect", "furniture/stool.luau", "--json"];
+        let output = workshop.run(&[&inspect[..], &asked].concat());
+        ended(&output, 0);
+        let said = text(&output.stderr).matches(NO_LABEL).count();
+        assert_eq!(said, lost.as_array().unwrap().len(), "{variant}");
+    }
+}
+
+/// The text of the script is another one, and the file that is written again is the same.
+#[test]
+fn a_new_label_puts_an_export_out_of_date() {
+    let workshop = Workshop::exported();
+    let before = fs::read(workshop.at(FILE)).unwrap();
+    workshop.put("furniture/stool.luau", labelled_feet());
+    workshop.assert_state("out_of_date", 1);
+    let output = workshop.run(&["export", "--all"]);
+    ended(&output, 0);
+    assert_eq!(text(&output.stderr).matches(NO_LABEL).count(), 1);
+    assert!(fs::read(workshop.at(FILE)).unwrap() == before);
+    workshop.assert_state("up_to_date", 0);
 }

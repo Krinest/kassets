@@ -1,6 +1,6 @@
 //! Makes the model of `kassets-core` from the part a script gave.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -9,36 +9,56 @@ use kassets_core::Model;
 use kassets_core::Role;
 use kassets_core::glam::{Affine2, Vec2, Vec3};
 use kassets_core::model::{
-    Found, Map, Material, Mesh, Part as ModelPart, Ranks, Surface, Texture, TextureSource, Wrap,
+    Dressed, Found, Map, Material, Mesh, Part as ModelPart, Ranks, Surface, Texture, TextureSource,
+    Wrap,
 };
 use kassets_core::solids::{Axis, Budget, Place};
 
 use crate::check::Bench;
-use crate::error::Said;
+use crate::error::{Said, ScriptErrorKind};
 use crate::lines::{Lead, Shaped};
-use crate::things::{Content, Held, Look, Part};
+use crate::things::{Content, FileModel, Grafted, Held, Look, Noted, Part, Placed};
+use crate::words::quoted;
+
+/// The places that all the variants change, and the materials of the parts they are put on with their
+/// layers, each time one is placed. Every look at the model goes through them.
+const MOST_DRESSED: u64 = 2_000_000;
 
 /// Parts, materials and textures come in the order of the script, each part after the one that holds
-/// it. With what led to each part, in the same order.
-pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>), Said> {
+/// it. With what led to each part and what is noted of it, in the same order.
+pub fn model(root: &Part, bench: &Bench) -> Result<(Model, Vec<Lead>, Vec<Noted>), Said> {
     let mut assembly = Assembly {
         bench,
         // Those of the shapes were counted as they were made, and what a model shows is counted with
-        // its parts: this is for the copies of them that the model holds.
+        // its parts: this is for the copies of them that the model holds. One shape in many parts is
+        // as many of them, so they are bounded as what is made, and not as what is shown.
         budget: Budget {
-            triangles: bench.most_triangles,
+            triangles: bench.most_made,
             ..Budget::default()
         },
         model: Model::default(),
         ranks: Ranks::default(),
         meshes: HashMap::new(),
+        numbers: HashMap::new(),
         materials: HashMap::new(),
         textures: HashMap::new(),
+        of_files: HashMap::new(),
+        file_ranks: HashMap::new(),
+        file_meshes: HashMap::new(),
+        pictures_of_files: HashMap::new(),
+        names: HashMap::new(),
         leads: Vec::new(),
+        noted: Vec::new(),
         shaped: HashMap::new(),
+        dressed: Vec::new(),
     };
     assembly.add(root, None, false)?;
-    Ok((assembly.model, assembly.leads))
+    assembly.weigh_variants()?;
+    assembly.key_files()?;
+    // Those inside were given first, and what holds them was given with them.
+    let dressed = assembly.dressed.into_iter().map(|(it, _, _)| it);
+    assembly.model.dressed = dressed.rev().collect();
+    Ok((assembly.model, assembly.leads, assembly.noted))
 }
 
 struct Assembly<'a> {
@@ -48,11 +68,26 @@ struct Assembly<'a> {
     ranks: Ranks,
     /// By what they are made of, and whether it is mirrored: the copies of a part share one.
     meshes: HashMap<(*const Content, bool), usize>,
+    /// By their number, and whether they are mirrored: those that are the same to the last bit are one,
+    /// whatever made them.
+    numbers: HashMap<(String, bool), usize>,
     materials: HashMap<*const Look, usize>,
     textures: HashMap<PathBuf, usize>,
+    /// Those of the files that are placed, by the file and their place in it.
+    of_files: HashMap<(*const FileModel, usize), usize>,
+    /// The ranks of the materials of the files, in the same way: in the order of the file.
+    file_ranks: HashMap<(*const FileModel, usize), usize>,
+    /// The meshes of the files, and whether they are mirrored: several nodes of a file may share one.
+    file_meshes: HashMap<(*const FileModel, usize, bool), usize>,
+    pictures_of_files: HashMap<(*const FileModel, usize), usize>,
+    /// How many materials have each name: those of a file may have the name of another.
+    names: HashMap<String, usize>,
     leads: Vec<Lead>,
+    noted: Vec<Noted>,
     /// What led to the shapes of a part, which its copies share.
     shaped: HashMap<*const Content, Arc<[Shaped]>>,
+    /// Those that hold others first. With the file that the part is, when it is one.
+    dressed: Vec<(Dressed, Rc<Placed>, Option<Rc<FileModel>>)>,
 }
 
 impl Assembly<'_> {
@@ -83,9 +118,15 @@ impl Assembly<'_> {
         let parent = holder.map(|(index, _)| index);
         let index = self.model.parts.len();
         let mesh = self.mesh(&part.content, mirrored)?;
+        // A name of a file has no end, and it is copied for each part.
+        self.bench.keep(part.name.len().saturating_mul(2))?;
+        let rank = match part.content.rank {
+            Some(rank) => rank,
+            None => self.ranks.next(parent, &part.name),
+        };
         self.model.parts.push(ModelPart {
             name: part.name.to_string(),
-            rank: self.ranks.next(parent, &part.name),
+            rank,
             parent,
             local: local.matrix(),
             world: world.matrix(),
@@ -97,10 +138,90 @@ impl Assembly<'_> {
             shapes: self.shaped(&part.content),
         };
         self.leads.push(lead);
+        self.noted.push(Noted {
+            label: part.label.clone(),
+            given_by: part.given_by.clone(),
+        });
+        self.dress(part, index)?;
         for thing in &part.content.things {
             if let Held::Part(part) = thing {
                 self.add(part, Some((index, world)), mirrored)?;
             }
+        }
+        Ok(())
+    }
+
+    /// Notes the variants that a part was given with.
+    fn dress(&mut self, part: &Part, index: usize) -> Result<(), Said> {
+        for given in part.given_by.iter().flat_map(|all| all.iter()) {
+            let Some(variant) = &given.variant else {
+                continue;
+            };
+            let Some(changes) = &variant.changes else {
+                continue;
+            };
+            self.bench.keep(128)?;
+            let file = given.home.file.as_ref();
+            let dressed = Dressed {
+                part: index,
+                name: given.name.to_string(),
+                changes: Arc::clone(changes),
+                // Once the materials of the file are all there.
+                keys: Arc::from([]),
+                holder: file.is_some_and(|it| it.holder),
+            };
+            let file = file.map(|it| Rc::clone(&it.model));
+            self.dressed.push((dressed, Rc::clone(variant), file));
+        }
+        Ok(())
+    }
+
+    /// Refuses variants that change too much. A part has its layers once for each of its materials.
+    fn weigh_variants(&self) -> Result<(), Said> {
+        if self.dressed.is_empty() {
+            return Ok(());
+        }
+        // What each part shows with all it holds, which comes after it.
+        let mut shown = vec![0_u64; self.model.parts.len()];
+        for (at, part) in self.model.parts.iter().enumerate().rev() {
+            let mesh = part.mesh.map(|mesh| self.model.meshes[mesh].surfaces.len());
+            shown[at] += mesh.unwrap_or_default().max(1) as u64;
+            if let Some(parent) = part.parent {
+                shown[parent] += shown[at];
+            }
+        }
+        let weights = self.dressed.iter();
+        let weights = weights.map(|(it, by, _)| by.places + shown[it.part] * (1 + by.layers));
+        if weights.sum::<u64>() > MOST_DRESSED {
+            return Err(Said {
+                kind: ScriptErrorKind::TooMuchMemory,
+                ..Said::failed("the variants that are placed change too many parts")
+            });
+        }
+        Ok(())
+    }
+
+    /// The variants of a file name its materials by the keys they have in it. Those of one file are
+    /// shared by all its occurrences.
+    fn key_files(&mut self) -> Result<(), Said> {
+        let mut known: HashMap<*const FileModel, Arc<[(usize, String)]>> = HashMap::new();
+        for (dressed, _, file) in &mut self.dressed {
+            let Some(file) = file else {
+                continue;
+            };
+            let at = Rc::as_ptr(file);
+            if let Some(keys) = known.get(&at) {
+                dressed.keys = Arc::clone(keys);
+                continue;
+            }
+            let of_file = self.of_files.iter().filter(|((it, _), _)| *it == at);
+            let keys =
+                of_file.map(|((_, material), index)| (*index, file.model.material_key(*material)));
+            let keys: Arc<[(usize, String)]> = keys.collect();
+            let bytes = keys.iter().map(|(_, key)| key.len() + 32).sum::<usize>();
+            self.bench.keep(bytes)?;
+            known.insert(at, Arc::clone(&keys));
+            dressed.keys = keys;
         }
         Ok(())
     }
@@ -111,6 +232,43 @@ impl Assembly<'_> {
         if let Some(&known) = self.meshes.get(&key) {
             return Ok(Some(known));
         }
+        let grafted = content.things.iter().find_map(|thing| match thing {
+            Held::Mesh(grafted) => Some(grafted),
+            Held::Shape(_) | Held::Part(_) => None,
+        });
+        let of_file = grafted.map(|it| (Rc::as_ptr(&it.file), it.mesh, mirrored));
+        if let Some(&known) = of_file.and_then(|it| self.file_meshes.get(&it)) {
+            self.meshes.insert(key, known);
+            return Ok(Some(known));
+        }
+        let (name, surfaces) = match grafted {
+            Some(grafted) => {
+                let name = grafted.file.model.meshes[grafted.mesh].name.clone();
+                (name, self.grafted(grafted, mirrored)?)
+            }
+            None => (content.name.to_string(), self.surfaces(content, mirrored)?),
+        };
+        if surfaces.is_empty() {
+            return Ok(None);
+        }
+        let mesh = Mesh { name, surfaces };
+        let next = self.model.meshes.len();
+        let index = *self
+            .numbers
+            .entry((mesh.number(), mirrored))
+            .or_insert(next);
+        if index == next {
+            self.model.meshes.push(mesh);
+        }
+        self.meshes.insert(key, index);
+        if let Some(of_file) = of_file {
+            self.file_meshes.insert(of_file, index);
+        }
+        Ok(Some(index))
+    }
+
+    /// Those of the shapes of a part, one for each material.
+    fn surfaces(&mut self, content: &Content, mirrored: bool) -> Result<Vec<Surface>, Said> {
         let mut surfaces: Vec<Surface> = Vec::new();
         let mut by_material: HashMap<Option<usize>, usize> = HashMap::new();
         for thing in &content.things {
@@ -127,7 +285,15 @@ impl Assembly<'_> {
             } else {
                 shape.solid.clone()
             };
-            let surface = solid.surface(pattern, &mut self.budget)?;
+            let surface = solid.surface(pattern, &mut self.budget);
+            let surface = surface.map_err(|refusal| {
+                let said = Said::from(refusal);
+                let name = quoted(&content.name);
+                Said {
+                    what: format!("the mesh of the part {name}: {}", said.what),
+                    ..said
+                }
+            })?;
             let material = look.map(|look| self.material(look));
             match by_material.get(&material) {
                 Some(&at) => join(&mut surfaces[at], surface),
@@ -140,16 +306,120 @@ impl Assembly<'_> {
                 }
             }
         }
-        if surfaces.is_empty() {
-            return Ok(None);
-        }
-        let index = self.model.meshes.len();
-        self.model.meshes.push(Mesh {
-            name: content.name.to_string(),
-            surfaces,
+        Ok(surfaces)
+    }
+
+    /// Those of a mesh of a file, as it was read. Its copy is counted as a shape is.
+    fn grafted(&mut self, grafted: &Grafted, mirrored: bool) -> Result<Vec<Surface>, Said> {
+        let file = &grafted.file;
+        let mesh = &file.model.meshes[grafted.mesh];
+        let triangles = mesh.triangle_count() as u64;
+        let bytes = mesh.surfaces.iter().map(|it| {
+            let uvs: usize = it.uv_sets.iter().map(Vec::len).sum();
+            let points = it.positions.len() * (12 + 12) + it.tangents.len() * 16;
+            points + uvs * 8 + it.colours.len() * 16 + it.triangles.len() * 12
         });
-        self.meshes.insert(key, index);
-        Ok(Some(index))
+        let bytes = bytes.sum::<usize>() as u64;
+        match self.budget.bytes.checked_sub(bytes) {
+            Some(left) if triangles <= self.budget.triangles => {
+                self.budget.bytes = left;
+                self.budget.triangles -= triangles;
+            }
+            _ => {
+                let name = quoted(&mesh.name);
+                return Err(Said {
+                    kind: ScriptErrorKind::TooMuchMemory,
+                    ..Said::failed(format!(
+                        "the mesh {name} of a file makes the model too large"
+                    ))
+                });
+            }
+        }
+        let mut surfaces = Vec::with_capacity(mesh.surfaces.len());
+        for surface in &mesh.surfaces {
+            self.bench.go_on()?;
+            let material = surface.material.map(|at| self.file_material(file, at));
+            let mut surface = Surface {
+                material,
+                ..surface.clone()
+            };
+            if mirrored {
+                mirror(&mut surface);
+            }
+            surfaces.push(surface);
+        }
+        Ok(surfaces)
+    }
+
+    /// A material of a file, named after it.
+    fn file_material(&mut self, file: &Rc<FileModel>, at: usize) -> usize {
+        let key = (Rc::as_ptr(file), at);
+        if let Some(&known) = self.of_files.get(&key) {
+            return known;
+        }
+        if !self.file_ranks.contains_key(&key) {
+            self.rank_file(file);
+        }
+        let source = &file.model.materials[at];
+        let name = file_material_name(file, at);
+        let rank = match self.file_ranks.get(&key) {
+            Some(&rank) => rank,
+            None => self.rank_of(&name),
+        };
+        let mut material = Material {
+            rank,
+            name,
+            ..source.clone()
+        };
+        for map in [
+            &mut material.base_color_map,
+            &mut material.opacity_map,
+            &mut material.metallic_map,
+            &mut material.roughness_map,
+            &mut material.normal_map,
+            &mut material.occlusion_map,
+            &mut material.emissive_map,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            map.texture = self.file_picture(file, map.texture);
+        }
+        let index = self.model.materials.len();
+        self.model.materials.push(material);
+        self.of_files.insert(key, index);
+        index
+    }
+
+    /// Ranks the materials that the parts of a file wear, in the order of the file: they keep it among
+    /// those of the same name, whichever comes first in the model.
+    fn rank_file(&mut self, file: &Rc<FileModel>) {
+        let model = &file.model;
+        let meshes = model.parts.iter().filter_map(|it| it.mesh);
+        let surfaces = meshes.flat_map(|mesh| &model.meshes[mesh].surfaces);
+        let worn: BTreeSet<usize> = surfaces.filter_map(|it| it.material).collect();
+        for at in worn {
+            let rank = self.rank_of(&file_material_name(file, at));
+            self.file_ranks.insert((Rc::as_ptr(file), at), rank);
+        }
+    }
+
+    fn file_picture(&mut self, file: &Rc<FileModel>, at: usize) -> usize {
+        let key = (Rc::as_ptr(file), at);
+        if let Some(&known) = self.pictures_of_files.get(&key) {
+            return known;
+        }
+        let index = self.model.textures.len();
+        self.model.textures.push(file.model.textures[at].clone());
+        self.pictures_of_files.insert(key, index);
+        index
+    }
+
+    /// From 1, among the materials of the same name.
+    fn rank_of(&mut self, name: &str) -> usize {
+        let count = self.names.entry(name.to_owned()).or_default();
+        *count += 1;
+        *count
     }
 
     /// What led to the shapes of a part whose mesh is made: its materials are known.
@@ -201,6 +471,7 @@ impl Assembly<'_> {
         };
         let material = Material {
             name: look.name.clone(),
+            rank: self.rank_of(&look.name),
             base_color: match said.tint {
                 Some(tint) => tint.linear(),
                 None if has(Role::Colour) => Vec3::ONE,
@@ -248,6 +519,14 @@ impl Assembly<'_> {
     }
 }
 
+/// The name of a material of a file, after the file.
+fn file_material_name(file: &FileModel, at: usize) -> String {
+    match file.model.materials[at].name.as_str() {
+        "" => file.stem.clone(),
+        name => format!("{name} ({})", file.stem),
+    }
+}
+
 /// How long the pictures of a material are, in metres.
 fn pattern_of(look: &Look) -> f64 {
     look.said.pattern.unwrap_or(1.0)
@@ -263,4 +542,22 @@ fn join(to: &mut Surface, from: Surface) {
     let triangles = from.triangles.into_iter();
     to.triangles
         .extend(triangles.map(|triangle| triangle.map(|index| index + first)));
+}
+
+/// As in a mirror across X: the corners of the triangles turn the other way.
+fn mirror(surface: &mut Surface) {
+    for point in &mut surface.positions {
+        point.x = -point.x;
+    }
+    for normal in &mut surface.normals {
+        normal.x = -normal.x;
+    }
+    // The bitangent is mirrored too: the cross product of two mirrored vectors is turned round.
+    for tangent in &mut surface.tangents {
+        tangent.x = -tangent.x;
+        tangent.w = -tangent.w;
+    }
+    for triangle in &mut surface.triangles {
+        triangle.swap(1, 2);
+    }
 }

@@ -1,0 +1,476 @@
+# Assemblies
+
+An assembly is an object made of other objects: a shelf with its books, a table with its chairs, a street with its
+lamps. This page says how it is made, [what works today](#what-works-today), and what [does not exist
+yet](#in-which-order).
+
+**One to open**: [`corner.luau`](../assets/demo/corner/corner.luau), a corner to read in, made of the demo chair, a
+bookcase that is made of books, a table and a lamp. `ka assets/demo` shows it with its parts, which are models too.
+
+**What is decided, in short**
+
+| Question | Answer |
+|---|---|
+| What an assembly is | A script like another. No new kind of file, no new function to declare one |
+| Source, occurrence | The source is what is repeated: a model with its settings. An occurrence is a part that `:make` gave, wherever it is then put. Kassets notes what it came from |
+| Its identity | Its name, in the path of the names from the root. It is the key, and it is what a file holds. Two assemblies inside another one may each have a `box_1` |
+| Its label | A text beside the name, that identifies nothing |
+| Its mesh | Written once, and shared by nodes. No extension |
+| Chance | `ka.random(seed, name, min, max)`: a number that depends on these four, and on no other call |
+| Budgets | `triangles` stays what is drawn. `unique_triangles` comes beside it |
+
+Out of it: placing the occurrences in an engine, collisions, physics, what a part does once it is off. Kassets
+never owns nor rewrites the scene of a game.
+
+## What works today
+
+A script asks for another with `require`, makes its part, names it and places it. **What is kept in a name of
+Luau is made once**, and its copies share their meshes, in the window and in both formats:
+
+```lua
+--!strict
+-- A table with four chairs. It runs today, beside docs/scripts/chair.luau.
+local chair = require("./chair")
+local oak = ka.material("oak", { tint = "#a9855a", roughness = 0.55 })
+
+return ka.model({
+	version = 1,
+	make = function()
+		local one = chair:make({ arms = false }) -- Made once: the four chairs are this one.
+		local function at(key: string, x: number, z: number, turn: number)
+			return one:turn("y", turn):move(x, 0, z):named(key)
+		end
+
+		local top = ka.box(1.70, 0.03, 0.80, { round = 0.004 }):move(0, 0.725, 0)
+		local foot = ka.box(0.90, 0.71, 0.08, { round = 0.004 }):move(0, 0.355, 0)
+		return ka.part("dining", {
+			ka.part("table", { top:paint(oak), foot:paint(oak) }),
+			at("chair_front_left", -0.42, 0.75, 180),
+			at("chair_front_right", 0.42, 0.75, 180),
+			at("chair_back_left", -0.42, -0.75, 0),
+			at("chair_back_right", 0.42, -0.75, 0),
+		})
+	end,
+})
+```
+
+The seat of one chair is `dining/chair_back_left/frame/seat`. It can be tinted alone, and that is kept in a
+variant of the table, as [for any part](changes.md#on-the-place).
+
+`:make` called in a loop gives [one mesh](#one-mesh-for-one-source) too: a box made 150 times is written once.
+[Both are counted](#two-budgets): what is drawn, and what is held once.
+
+`ka inspect` says [what it is made of](#what-it-is-made-of): each script with its settings, and how many times it is
+there. So does [the window](#in-the-window), which opens each of them. `ka.random` gives [a number that belongs to a
+name](#repeating-with-a-chance): a book taken away moves no other. [A label](#the-label) is a text to read beside the
+name: it may change, and the changes stay.
+
+A [variant](variants.md) of a source [is placed](#with-settings-a-variant-or-a-file) by its name, and so is
+[a file](#with-settings-a-variant-or-a-file) of the project: `ka.file("./bench.glb")`.
+
+## One mesh for one source
+
+**Two meshes of a script that are the same to the last bit are one**: same name, same points, normals,
+coordinates and triangles, same materials, same mirror. They are compared when the model is put together, in
+`assemble.rs`, where the copies of one part already share theirs. The script changes nothing.
+
+- **Why compare, and not remember `:make`.** A `make` may call `math.random`, or read a value that the script
+  changed since. To give back the part of before would change models that exist.
+- **What it does not save**: the shapes are still made 150 times, in the 5 s and the 2,000,000 triangles
+  [of a run](closed-scripts.md#what-bounds-it). A heavy source is kept in a name, as above.
+- **The name counts**, so that a mesh never has the name of another part.
+- **A mirrored occurrence is a second mesh**, one for all those that are mirrored. No part is written with a
+  mirror: [many tools turn it inside out](scripts.md#in-the-code).
+- **An occurrence that is changed** has a mesh of its own in a file, when a texture, a tint or a pattern is
+  put on it: in glTF the material is on the mesh. Its points are then written twice. In a GLB two meshes can
+  share their points, which is [a later issue](#in-which-order).
+
+## The occurrence
+
+**An occurrence is a part that `:make` gave.** `:named`, `:move`, `:turn` and `:mirror` keep what it came
+from, and so do copies. Kassets notes the script, the settings that were given and the variant. The script
+writes nothing for it, and existing scripts have occurrences at once.
+
+- When `make` gives back the part of another model as it is, the occurrence is of the outer one. The other is
+  still among [what it is made of](#what-it-is-made-of), with no occurrence of its own there.
+- A part of `ka.part` that is copied shares its mesh and is no occurrence: it has no source to open.
+- It is not flattened: its parts are under it, with their names, everywhere.
+
+### The key
+
+**The key is the name, and the identity is the whole path.** Two rows each have a `lamp_1`:
+
+```lua
+--!strict
+-- street.luau: two rows of lamps, face to face. It runs today.
+local iron = ka.material("iron", { tint = "#3a3d40", roughness = 0.5, metallic = 1 })
+
+local lamp = ka.model({
+	version = 1,
+	make = function()
+		local head = ka.box(0.16, 0.08, 0.40, { round = 0.01 }):move(0, 0, 0.18):paint(iron)
+		return ka.part("lamp", {
+			ka.turned({ { 0, 0 }, { 0.06, 0 }, { 0.04, 4 }, { 0, 4 } }):paint(iron),
+			ka.part("head", { head }):move(0, 4, 0), -- Its pivot is where it is fixed.
+			ka.point("light"):move(0, 3.95, 0.30),
+		})
+	end,
+})
+local row = ka.model({
+	version = 1,
+	settings = { ka.whole("lamps", 5, { min = 1, max = 40 }) },
+	make = function(s)
+		local one, things = lamp:make(), {}
+		for i = 1, s.lamps do
+			if i ~= 3 then -- One that is not there. The others keep their names, and their places.
+				table.insert(things, one:move(12 * (i - 1), 0, 0):named("lamp_" .. i))
+			end
+		end
+		return ka.part("row", things)
+	end,
+})
+
+return ka.model({
+	version = 1,
+	make = function()
+		local one = row:make({ lamps = 6 })
+		local south = one:turn("y", 180):move(60, 0, 5):named("south")
+		return ka.part("street", { one:move(0, 0, -5):named("north"), south })
+	end,
+})
+```
+
+`street/north/lamp_1/head` and `street/south/lamp_1/head` are two paths, of one mesh.
+
+- **A key is given, never found.** Kassets does not number the occurrences: a rank that it gave would move the
+  others. A number in a key is right as long as it is that of a place, not a count of what is left.
+- **Two of one key in one holder** stay what they are for any part: `chair` and `chair#2`, told by their order
+  alone, with the warning `same_name`. For occurrences it says what to do:
+  `2 occurrences of chair.luau have this name here: give each its own with :named`, whatever their settings. Of
+  several models, it names none. When one of them is no occurrence, it says what it does for any part. An error
+  would stop scripts that run today.
+- **The same key under two holders is right**, and nothing is said. What a key may be does not change.
+
+### The label
+
+`:named("lamp_1", { label = "Lamp by the door" })`: a text to read, beside the name that the changes hold on to.
+
+- Nothing is kept by it, and two may be the same. Without one, the key is read.
+- It is written in the script, and nowhere else. The changes and what an engine attached hold on to the key.
+- **Another key is another occurrence.** To rename for the eye is to change the label.
+- **Any part may have one**, an occurrence or not: whatever `:named` is called on.
+- **It goes with the name it was given with.** `:move`, `:turn`, `:mirror` and copies keep both. A part that is named
+  again has the label that is given then, or none: that of the first would say of the second what it is not.
+- It is one line of 300 letters at most, in any language, without a control character. An empty one is an error:
+  `"label" of :named is "": it is empty`. To have none is to write none.
+- `ka inspect` says it [beside the name](cli.md#inspect), and in `parts[].label`.
+- **Another label makes an export out of date**, as [any change of the text of a script](scripts.md#an-export-and-what-it-was-made-from)
+  does. The file that is written again is the same, to the byte.
+
+In the window, it is [shown in place of the key](window.md#the-label-of-a-part), with the key beside it, and found by the
+search of the parts.
+
+Left out: a hidden number for each occurrence, which the script would have to hold and nobody can read; and a
+label kept among the changes, which would differ from a variant to another.
+
+### What is kept on an occurrence
+
+| What happens to it | What becomes of its changes |
+|---|---|
+| It is moved, turned, or its settings are others | They stay. The parts inside that are not there any more [sleep, or are gone](scripts.md#a-part-that-sleeps) |
+| Its label changes | They stay |
+| Its key changes, or it goes under another holder | They wait, and [are given](changes.md#a-part-that-is-gone) to the new path when it is asked. All that is inside follows |
+| It is taken away | They wait, and are there when the key comes back |
+| A setting takes it away | They sleep, in silence |
+| Another one is added, before or after | Nothing changes |
+| **Its key is given to something else** | **That one gets them.** Nothing can tell it. A key that was used is not to be used again |
+
+**A change for all the occurrences of a source** is not a new place in `on`. A material wherever it is does
+most of it, and the window [chooses them together](#in-the-window).
+
+## With settings, a variant, or a file
+
+**Settings** are those of `:make`, as today. Each other set of them is another mesh: 40 lamps of 40 heights
+share nothing. The budget shows it.
+
+**A variant** is a second argument, as a setting may already be called `variant`:
+`chair:make({ width = 0.62 }, { variant = "meeting-room-4k2p" })`.
+
+- It is named by its file without `.toml`, which a rename of the variant
+  [does not change](variants.md#the-name-of-the-file). The first argument comes over its settings.
+- Its changes are the occurrence *as it is opened*. What is changed on the assembly goes over them all, and
+  `"as opened"` there gives the look of the variant.
+- Only a variant of that script is taken. The errors:
+  `chair.luau has no variant "meeting": "meeting-room-4k2p"?`, and
+  `this model has no variant: only the one that a script gives back has some`.
+- What the script does not take of it is a finding, as [in any variant](scripts.md#the-settings-in-a-file). A change
+  whose part is not there with these settings is silent: it sleeps.
+- **Its zones are not put on**, and it is said: they belong to the shape of the model it was made on.
+- **A picture out of the project is not worn**, and it is said. The changes of a trial may have one, but a script
+  reaches nothing out of its project, by a variant either. One that is not there is waited for.
+- What it hides is hidden, and the assembly does not show it again: `hidden` has no "as opened".
+- Its [layers](changes.md#the-layers) are under those of the assembly, which does not change them.
+- [`ka validate`](cli.md) judges the model as its script gives it, without what a variant puts on: its textures count in
+  what `ka inspect` and an export say.
+- A variant of an assembly may be placed too. It goes over those that the assembly places.
+- It gives no shape: two occurrences with the same values share their meshes, whatever variant each one wears.
+
+**A file** is a source without settings:
+`ka.file("./bench.glb"):make():named("bench_door")`.
+
+- `ka.file` gives a model, so that `:make`, its variant and all the rest are the same words.
+  `:make({ width = 1 })` is an error: `bench.glb is a file: it has no settings`.
+- Its part is the one at its root, or a part of the name of the file that holds them when there are several.
+  Under it are the parts of the file, by [the paths](changes.md#on-the-place) it has alone, with their ranks:
+  a node that is hidden counts, as it does when the file is opened.
+- A node farther than 1,000 km from what holds it, or stretched more than a million times, is refused:
+  `bench.glb: the part "leg" is too far, or is no place`.
+- It has the size that the project [corrected](kassets-toml.md#scale).
+- Its materials are named after it, always: `wood (bench)`. Kassets cannot ask for another name in a file, and
+  one that depends on what is already there would not last. Two of one name in the file keep its order:
+  `wood (bench)` and `wood (bench)#2`. Two files of one name in two folders are ranked in the order they are
+  placed.
+- **An export of a script is refused**, when its [record](scripts.md#an-export-and-what-it-was-made-from) says
+  so: `chair.glb is an export of chair.luau: ask for it with require("./chair")`. It could be late, or hide a
+  circle.
+- Its path is written as one of `require`, with its extension: `.glb`, `.gltf` or `.fbx`. It stays in the project,
+  and one that is not there says the near one: `"./bnch.glb": the file is not found: "bench.glb"?`.
+- It is read once in a run, however many times it is placed, and its occurrences share its meshes, as do
+  its nodes that share one. Its [variants](variants.md) are taken by `:make({}, { variant = "red-1a2b" })`, as
+  those of a script. Their paths and the keys of their materials are those of the file alone: `wood#2`, `legs`
+  for a file of several roots.
+- Its pictures are those that it holds, and those of the project that the reader finds: none from elsewhere.
+
+Left out: `require("./bench.glb")`, which the types of an editor could not tell from a script.
+
+## Repeating with a chance
+
+`math.random` stays as it is: a line of numbers, the same at each run, where one call more moves all those
+that follow. What it does not give is a number that belongs to a name. **`ka.random(seed, name, min, max)`**
+gives one from `min` up to `max`, which is never reached. The same four give the same number, on every
+machine, however many others are asked for.
+
+```lua
+--!strict
+-- library.luau: a shelf with books. It runs today, beside docs/scripts/shelf.luau.
+local shelf = require("./shelf")
+
+local red = ka.material("cover_red", { tint = "#8c2f2b" })
+local book = ka.model({
+	version = 1,
+	settings = { ka.length("thick", 0.03, { min = 0.01, max = 0.04 }) },
+	make = function(s)
+		local block = ka.box(s.thick, 0.21, 0.14, { round = 0.001 }):move(0, 0.105, 0)
+		return ka.part("book", { block:paint(red) })
+	end,
+})
+
+return ka.model({
+	version = 1,
+	settings = { ka.whole("books", 12, { min = 0, max = 18 }), ka.whole("seed", 1, { min = 0, max = 9999 }) },
+	make = function(s)
+		local things = { shelf:make():named("shelf") }
+		for i = 1, s.books do
+			local key = "book_" .. i
+			-- 2, 3 or 4 cm: three meshes, for all the books.
+			local one = book:make({ thick = math.floor(ka.random(s.seed, key .. " thick", 2, 5)) / 100 })
+			-- On the lowest board, each in its own room of 43 mm.
+			table.insert(things, one:move(0.043 * (i - 1) - 0.3655, 0.071, 0.02):named(key))
+		end
+		return ka.part("library", things)
+	end,
+})
+```
+
+- **The seed is a setting of the script**: it is seen, dragged, and kept in a variant.
+- **One more, or one less, changes no other**: neither its thickness nor its place, as each has its own room.
+  If each were put against the one before, the places after it would follow, and nothing else.
+- **How it is found is part of `version = 1`**: the first 53 bits of the SHA-256 of `<seed>`, a line end and
+  the name, as a share of 1. [The whole rule](scripts.md#a-number-of-chance) has numbers to check it. The name
+  has 300 letters at most. The seed is a whole number from 0 to 2^53 - 1.
+  Errors: `the seed of ka.random is 1.5: a whole number is asked for`,
+  `ka.random goes from 5 to 2: "min" is the smallest`.
+
+Left out: `ka.random(seed)`, which would be a line of numbers too, `ka.scatter`, `ka.row` and the like. A
+repeat is a `for`.
+
+## Points, pivots, what comes off, volumes
+
+- **Points** exist: `ka.point("light")`, moved with what holds it, under a path that lasts.
+- **The pivot of a part is the origin it was made around**, and `:move` on the part takes it along. A shape
+  that is moved inside its part leaves the pivot behind.
+- **Both are seen in the window**, over the picture, [when it is asked](window.md#points-and-pivots).
+- **What comes off is a part with a name**, as `head` above: it has its node, its pivot, and what it holds.
+  Kassets does not mark it: which parts come off is a rule of the game, and a list of names there says it.
+- **A volume** (does not exist yet, and comes last) is a box that is carried and not drawn:
+  `ka.volume(name, width, height, depth)` gives a part, placed as a point is. It is in no budget and has no
+  meaning. Another shape is a mesh, that the author can name as their tool wants: it is drawn and counted.
+
+## What the files hold
+
+**Nodes that share a mesh, in both formats.** Both writers do so already.
+
+| | GLB | FBX |
+|---|---|---|
+| Mesh | One for a source, its settings and its materials. [Several nodes may use it](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) | One `Geometry`, linked to several `Model` |
+| Occurrence | A node with its parts under it | A `Model`, a `Null` when it only holds others |
+| Key | The name of the node. The path is that of the tree | The same |
+| Point | A node without a mesh | A `Null` |
+| Pivot | The origin of the node | The same |
+| Volume, later | A point, with `kassets_volume = [w, h, d]` in its `extras` | A `Null`, with a property `KassetsVolume` |
+| Lost | The labels, the source, the settings, the layers | The same, and [what an FBX always loses](scripts.md#what-an-fbx-asks) |
+
+- **What is lost is said as today**, a sentence each. `ka export`, and `ka inspect --variant` before it, say
+  `the labels are not written: the parts go by their names`: once for a model, and only when a part that is written has
+  one. The window says it too, before an export and after it. The source and the settings are not said.
+- **Names are not made unique.** `lamp_1` is there twice in the street. Writing the path as the name would
+  lose the tree when it is read again. A tool may find one by its name alone, or rename the second.
+
+**Why not `EXT_mesh_gpu_instancing`.**
+[It](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Vendor/EXT_mesh_gpu_instancing) writes one
+node with a list of places. An occurrence there has no name, no part under it and no material of its own: all
+that this page is about. Its text asks for it to be declared as required: a reader that does not know it, as
+Kassets today, then refuses the file.
+
+| Program | What its documents say |
+|---|---|
+| Any reader of glTF | Several nodes may use one mesh: it is in the specification itself. The extension is a choice |
+| Blender | [Reads the extension](https://docs.blender.org/manual/en/latest/addons/scene_gltf2.html) as objects that share a mesh. Writes it when asked, for meshes that hold nothing |
+| three.js; glTFast, for Unity | [Read](https://threejs.org/docs/pages/GLTFLoader.html) the extension; [so does the other](https://docs.unity3d.com/Packages/com.unity.cloud.gltfast@6.10/manual/features.html), which does not list it among what it writes |
+| Godot | The extension [is asked for](https://github.com/godotengine/godot-proposals/issues/8787): still open in December 2026 |
+| Unreal, and every reader of FBX | No document was found that says it: to be measured |
+
+**To be measured, once, before the first issue**: `street.glb` and `street.fbx`, with one lamp tinted, opened
+in each program. How many meshes there are in memory; the names of the two `lamp_1`; whether the points are
+there; how many draws for the 10 lamps; then, with one lamp moved and one less, whether what was attached to
+`south/lamp_4` still is.
+
+If an engine does not join the draws of such nodes, the extension can come back as an option of the export.
+
+## Two budgets
+
+- **Drawn**: each mesh as many times as it is shown. It is `triangles`, as today.
+- **Unique**: each mesh once, as the file and the memory hold it. It is `unique_triangles`, with `meshes`,
+  their number. `memory_bytes` already counts so.
+
+In text, with invented numbers: `triangles  2,140 drawn, 214 unique, in 2 meshes`. When nothing is shared, one
+number says both: `triangles  2,140, in 20 meshes`.
+
+- **`ka inspect`, `ka validate`** have [the two fields](cli.md#inspect-1) beside `triangles`, for a file too. With
+  `--variant`, those of `ka inspect` are of the file to be written.
+- **A mesh that no part shows** is in neither: a file that Kassets writes does not hold it.
+- **`[limits]`** has [a line `unique_triangles`](kassets-toml.md#limits) beside `triangles`, which judges as before.
+- **The window** says for [each source](window.md#the-occurrences-of-an-assembly) what one occurrence is and what all of
+  them are, and [the two numbers](window.md#what-there-is-to-know) under the whole model, each red over its own limit.
+
+## What it is made of
+
+`ka inspect --json` has [one list, `sources`](cli.md#inspect-1). The lamps of the street are its third entry, after
+the street and the row:
+
+```json
+{ "script": "street.luau", "line": 5, "settings": {}, "variant": null, "file": null, "by": 1, "occurrences": 10 }
+```
+
+- **One entry for each source with its settings**, in the order of the parts. The first is the script itself, with
+  the settings that the command or the variant gave it.
+- **`settings` are those that were given**: what is written between the braces of `:make`, once checked, whatever the
+  order. One that says the same as its script was given too: `chair:make()` and `chair:make({ arms = true })` are two
+  entries, of one mesh. `detail` is among them when it is written there.
+- **`variant`** is the one that was given, by its file, or `null`. Its settings are not among `settings`: they are in
+  that file. The same source under another variant is another entry.
+- **`line`** is that of a model that stays in its script, and `null` for the one that a script gives back.
+- **`by`** is the entry that asked for it: the one whose part holds it, the first one when there are several. It comes
+  before it in the list, and is `null` for the script itself.
+- **`occurrences`** are the parts of the whole model that have it as their source, whatever holds them: the row is
+  there twice, with five lamps in each. `parts[].source` is the place of that source in the list, and `null` for any
+  other part. One whose part another model gave back as it is has 0, and that other one is its `by`.
+- **With `--variant`**, it is that of the file to be written, as all the rest: a part that is hidden is not counted.
+- A file has no list: `sources` is `null`.
+- **In text**: `made of`, a line for each, 40 at most as for the other lists. Nothing when the script is alone.
+
+- **`file`** is the file that a source is, for one that [`ka.file`](#with-settings-a-variant-or-a-file) gives, and
+  `null` for the others. Its `script` and its `line` are where it is asked for, and the window opens the file.
+
+**What is read again**: a run gives the scripts, the textures, the variants and the files it placed and what it
+looked for; the window watches them, and an export says them in `sources` and is out of date when one changes. A variant
+counts there for what it changes: another name, another comment or another zone is not another export. A file that is
+placed counts by its bytes, and by the size that the project gives it: another line of `kassets.toml` is not another
+export, but the window and the thumbnails make the model again. The files that hold its data count too, and what it
+looked for and did not find: a `.bin`, or a picture where the file says it is. A picture that the reader would find
+elsewhere by its name is not followed. When a record refused it as an export, that record is followed. The whole assembly is made again: no part of it is kept from a run to the next, until figures ask for it, as [the speed of a script](scripts.md#speed) says.
+
+**A circle** is an error already: `street.luau asks for itself, in a circle`. A model that makes itself stops
+at 50.
+
+**Against a script made to do harm**:
+
+| What | Bound |
+|---|---|
+| Scripts, models inside each other, parts, parts inside each other | As [today](scripts.md#in-the-code): 100, 50, 100,000, 100 |
+| Triangles, and memory | 2,000,000 made, counted before they are taken. Those that are shown have [a limit of their own](#made-and-shown) |
+| Triangles written again by an export | 2,000,000, for the occurrences that are changed: counted before they are copied |
+| Labels | 300 letters each. They count in the memory of a run, and in the 16 MiB of the paths, once for each part that has one |
+| Meshes compared | Each is read once for a number, a SHA-256, and those of one number are the same |
+| Entries of `sources` | One for a part, and 50 at most for one that models gave back to each other: those before are not noted. Their scripts and the texts of their settings count in the 16 MiB of the paths |
+| `ka.random` | A text of 300 letters: a bounded work, between two looks at the stop |
+| A variant that is placed | 8 MiB, read once in a run, through the `Folder` of the project. 100 in a run, with 1,000 pictures in all. What it takes once read is counted in the memory of the run, as 16 times its file |
+| What the variants that are placed change | 2,000,000: the changes of each, and the materials of the parts it is on with their layers, each time it is placed. 256 bytes of its file count as a change |
+| A file that is placed | [Those of a file](hostile-files.md), through the `Folder` of the project, with the memory and the triangles that are left to the run. 100 in a run, each read once. Its parts, its names and its triangles count as those of the script, and so do its pictures, with those of the variants. A glTF is read in the thread of the script, bounded by its size and what it unpacks. An FBX is read in a thread of its own, for the time that is left to the run: one that takes longer is left to itself, and counts with the scripts that are left until it ends, two at most |
+
+### Made and shown
+
+**A run makes 2,000,000 triangles at most, and its model shows 10,000,000 at most**, which is 280 demo chairs. The two are
+counted apart, and the error says which one it is: `it would make 4,608 triangles, and 1,200 may still be made`,
+`the part "street" shows 12000000 triangles: 10000000 at most`.
+
+- **A shape in another part is made again there**, as is a mirrored part, or one that is warped: each is a mesh of its
+  own. Only a part that is copied is shown again for nothing.
+- **What goes by the triangles that are shown** is the light, which draws each of them in 192 maps, the size of the
+  model, how its pictures lie, and the search for the same parts, which has its own bounds.
+- **Past 4 million shown**, there are no [masks](masks.md#time-and-memory), and the faces that [share a
+  plane](cli.md#what-shares-a-plane) are not looked for. Both are said.
+- **A file holds each mesh once.** A changed occurrence has [points of its own](#one-mesh-for-one-source): past 2,000,000
+  triangles written again, the export is refused.
+- A file may show 50 million: what a script gives can be read again.
+
+10,000,000 was measured in the CI, on a computer without a graphics card: a script made such a model in 0.3 s, it was
+checked and ready to be drawn in 6 s, and its file, 72 MB, was written in 1 s. What is long there is what a card does:
+the light took four minutes and a picture 42 s, drawn by the processor, with 2.7 GB of memory.
+`gh workflow run try --ref <branch> -f action=test -f package=kassets-render -f test=what_the_most_that_is_shown_costs`
+writes the numbers again.
+
+## In the window
+
+What is done is said in [`window.md`](window.md#the-occurrences-of-an-assembly):
+
+- **The list of the parts** has a sign on an occurrence, with its key, and the name of its source in grey. It comes
+  folded.
+- **A part that has a label** is read by it, with its key beside: `Lamp by the door · lamp_1`.
+- **An occurrence that is chosen** says its source, its variant and its settings, with `Open` for the script, and
+  `All 10 of them`, which chooses those of that source with that variant and those settings. [`×5`](same.md) stays.
+- **Its settings are read there, not changed**: the script of the assembly says them. `<>` goes to the line.
+- **`Made of`**, under the numbers of the whole model: each source, how many times, its triangles once and in
+  all. Each triangle is of one source only, the nearest around it.
+
+Later: another variant chosen there for an occurrence; volumes over the picture, when it is asked.
+
+## What stays as it is
+
+- Every script runs, and gives the same tree, names and picture. `version` stays 1.
+- Changes, variants, trials and records keep their form. The JSON only gains fields.
+- **Exports are out of date once**: a file with fewer meshes is another file: `MADE_BY` was raised for all.
+  `ka export --all` mends it.
+
+## In which order
+
+| | Issue | Tests |
+|---|---|---|
+| 9 | A GLB writes once the points of an occurrence that is changed | `a_tinted_occurrence_shares_its_points` |
+| 12 | Points and pivots are seen in the window, then volumes | `a_point_is_shown_with_its_name`, `a_volume_is_carried_and_not_drawn`, `a_volume_is_read_again` |
+
+The first eight, the tenth and the eleventh are done: [one mesh for one source](#one-mesh-for-one-source), what is
+unique, counted and [limited](#two-budgets), [more shown than made](#made-and-shown), [the sources](#what-it-is-made-of),
+[`ka.random`](#repeating-with-a-chance), [the window](#in-the-window), [the label](#the-label), [the variant that is
+placed](#with-settings-a-variant-or-a-file), and [the file that is placed](#with-settings-a-variant-or-a-file). 9 waits for a
+file that is too large, and volumes for the first tool that reads one.

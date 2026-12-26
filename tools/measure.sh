@@ -67,7 +67,7 @@ measure() { # <what it is> <folder>
 measure 'Five million triangles' five-million-triangles
 measure 'Ten thousand parts' ten-thousand-parts
 measure 'The first of five thousand models' five-thousand-models
-measure 'A script at its limits' script-at-its-limits
+measure 'Two million triangles of a script' script-at-its-limits
 
 echo "$version, on $card"
 echo

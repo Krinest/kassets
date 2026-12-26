@@ -15,8 +15,8 @@ reach them because Kassets made, read or wrote them.
   not know it, and does not say it.
 - **Code of Kassets that you copy** into your work stays under its licence.
 - **What Kassets writes for you to start from is given with no condition**, under
-  [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/): the script of `ka new`, and the types of
-  `ka api --luau`.
+  [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/): the script of `ka new`, the types of
+  `ka api --luau`, and [the skill](../skills/kassets/SKILL.md) for the agents that write models, with its scripts.
 
 ## The adapters for engines
 

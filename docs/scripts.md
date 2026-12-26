@@ -104,10 +104,14 @@ local wheels = caster:make({ wheel = s.wheel, detail = s.detail })
 
 - The path is written with `./` or `../`, `.luau` may be left out, and it stays in the project. No alias, no `.luaurc`: read by nobody, it
   would change what a path means.
-- What another script gives is a model: `:make` takes settings and gives its part, as many times as wanted.
+- What another script gives is a model: `:make` takes settings and gives its part, as many times as wanted. It takes
+  [one of its variants](assemblies.md#with-settings-a-variant-or-a-file) too, by its file:
+  `caster:make({}, { variant = "worn-7c1e" })`.
   A helper gives what it returns.
   Without `detail`, that part has the one of the script that asks.
 - Each file runs once in a run. A script that asks for itself is an error, on the line that asks.
+- A model file of the project is [placed](assemblies.md#with-settings-a-variant-or-a-file) by `ka.file("./bench.glb")`,
+  with its extension, and not by `require`. It is a model of no settings, read once in a run.
 
 **Textures** are written, file by file, by their path from the folder of the script. Nothing is guessed: a
 file that comes beside later changes nothing. It is the rule of [the changes](changes.md#a-texture). A
@@ -175,7 +179,7 @@ width = 0.62
 | `made` | A number made from all that went in: the scripts, the textures, the settings and the changes of the variant, the detail, and the version of the shapes of Kassets and of its writing |
 | `content` | The SHA-256 of the written file, to find it once it was moved |
 | `size` | The bytes of that file: only those of this size are read to find it |
-| `sources` | The files that went in, by path: the scripts, their textures, and those of the project that the variant puts on. One that the script looked for and did not find is there too |
+| `sources` | The files that went in, by path: the scripts, their textures, those of the project that the variant puts on, the variants and the files that the scripts place. One that the script looked for and did not find is there too |
 | `pictures` | Those of an FBX, which are beside it, by their path from its folder: `chair_textures/fabric-0f3a….png`. A GLB holds its own, and has no such key |
 
 What Kassets does not know in a record stays when it is written again, and so do the comments. One of a
@@ -230,11 +234,17 @@ two. What is done is done in the order it is written.
 | `ka.angle`, `ka.number` | Degrees, or a number without a unit. The same |
 | `ka.whole(name, value, options)` | A whole number. The limits may be absent |
 | `ka.switch(name, value, options)` | `true` or `false` |
-| `ka.choice(name, value, choices, options)` | One of a list of words |
+| `ka.choice(name, value, choices, options)` | One of a list of words. `colours` gives some a colour |
 | Options | `min`, `max`, `group`, `note` |
 
-- What is shown is made from the name: `back_height` is `Back height`. A label beside it would be a second
-  name to keep. `group` is a title over the settings that follow, `note` one line when it is pointed at.
+- What is shown is made from the name: `back_height` is `Back height`. So are the words of a choice: `oiled_oak` is
+  `Oiled oak` in the window, and `oiled_oak` everywhere else. A label beside it would be a second name to keep. `group` is a title over the settings that follow, `note` one line when it is pointed at.
+- A choice may say a colour for some of its words, whatever it is called:
+  `ka.choice("wood", "oak", { "oak", "walnut" }, { colours = { oak = "#b98f5d" } })`. A colour is written as for a
+  material. The window shows it before the word, in the field and in the menu. It is only for the eye: the word
+  stays the only name, in the script, in `--set`, in the variants and in the exports, and a colour changes no
+  model. One for a word that is not a choice is an error. The words and their colours are values like the others: a
+  module can give them to many scripts. Kassets has no palette of its own.
 - **A setting that the script did not read is grey by itself.** Without armrests, nobody asked for their
   height. Kassets sees which ones `make` read, so there is no condition to write.
 - `s.widht` is an error that proposes `width`, and not an empty value.
@@ -261,12 +271,16 @@ two. What is done is done in the order it is written.
 | `ka.skin(rings, { open })` | A skin over rings of as many points |
 | `ka.ring(width, depth, y, { soft, taper, sides })` | The points of a ring: an ellipse when `soft` is 2, a square with round corners above |
 
+| Numbers | |
+|---|---|
+| `ka.random(seed, name, min, max)` | [A number of chance](#a-number-of-chance) that belongs to a name, from `min` up to `max`, which is never reached |
+
 | On a shape or a part | |
 |---|---|
 | `:move(x, y, z)`, `:turn(axis, degrees)`, `:mirror(axis)` | Placed otherwise, around the origin |
 | `:paint(material)`, on a shape | |
 | `:warp(function)`, on a shape | Each point goes where the function says |
-| `:named(name)`, on a part | The same under another name, for a copy |
+| `:named(name, { label })`, on a part | The same under another name, for a copy. [`label`](assemblies.md#the-label) is a text to read beside it |
 
 - **The last number of a point is a radius**, in `turned` and in `swept`: `{ 0.049, 0.070, 0.004 }` is a
   corner rounded by 4 mm. It is what makes a thing look made rather than drawn. That of the first and of
@@ -291,8 +305,8 @@ two. What is done is done in the order it is written.
 - Options and lists are plain ones: a name that is not known, a hole in a list or a metatable is an error.
 
 **The names of the parts are made to last.** A script names them, so an export or another order changes
-nothing. Two parts of the same name in the same place are `leg` and `leg#2`, as in a file; `ka validate`
-says it, since their order alone tells them apart. A name is one line of 100 letters at most, without `/`, `#`
+nothing. Two parts of the same name in the same place are `leg` and `leg#2`, as in a file; `ka inspect` and
+`ka validate` say it, since their order alone tells them apart. A name is one line of 100 letters at most, without `/`, `#`
 nor `~`, which [the path of a part](changes.md) is written with.
 
 ### The shapes
@@ -307,7 +321,7 @@ In Rust, `kassets_core::solids`. Every one of them is a skin over rings.
 | `extruded` | From the height of the outline up. It may turn in on itself, as an L does (1,000 points at most) |
 | `ring` | 64 points, 20 in light, closer to each other in the corners: rings of any size match. `soft` goes from 1 to 100. `taper` is the share by which it is wider in front |
 | Size | A side is 0.01 mm at least, a number 1,000 km at most. Points of a ring under 0.002 mm apart are one |
-| Budget | 2,000,000 triangles and 1 GiB for what a run makes, taken before each shape is made. A shape that is thrown away does not give them back |
+| Budget | 2,000,000 triangles and 1 GiB for what a run makes, taken before each shape is made. A shape that is thrown away does not give them back. What a model shows has [a limit of its own](closed-scripts.md#what-bounds-it) |
 
 #### The outside of an open skin
 
@@ -339,12 +353,46 @@ quarters of a pattern go round**, as on a thin bar with a pattern of 1 m, the pi
 has a seam, along the line where the shape starts. What goes round is the mean of the rings that are laid
 together: a cone is laid in one way from end to end.
 
+### A number of chance
+
+`ka.random(seed, name, min, max)` depends on these four, and on no other call. `math.random` is a line of
+numbers: one call more moves all those that follow. [The books of a shelf](assemblies.md#repeating-with-a-chance)
+show what it is for.
+
+- `seed` is a whole number from 0 to 9007199254740991, which is 2^53 - 1. `name` is one line of 300 letters at most.
+  `min` and `max` are finite, and `min` is not over `max`.
+- **How it is found does not change**, as it is a part of `version = 1`. It can be computed again in any language, with
+  numbers of 64 bits (IEEE 754) that are rounded to the nearest:
+
+1. The text is the seed in decimal digits, `1` and never `1.0` nor `1e3`, a line end (the byte 10), then the name, in
+   UTF-8 as it is written. Nothing comes after it.
+2. Its SHA-256 is read from its first byte, the highest bit of each byte first. The first 53 bits are a whole number:
+   that of the first 14 hexadecimal digits, divided by 8 and rounded down.
+3. `share` is that number divided by 2^53. It is exact, from 0 up to 1, which is never reached.
+4. The number is `min + share * (max - min)`, rounded after each of the three operations. When `max - min` is too large
+   for a number, all is done with the halves of `min` and `max`, and the result is doubled.
+5. When this was rounded up to `max`, it is the number just before `max`. When `min` and `max` are the same, it is that
+   one.
+
+For the first line below: `printf '1\nbook_1 thick' | sha256sum` starts with `871a48aa967a06`, which is
+38028021257894406. Divided by 8, it is 4753502657236800.
+
+| | |
+|---|---|
+| `ka.random(1, "book_1 thick", 0, 1)` | `0.5277448097681159` |
+| `ka.random(1, "book_1 thick", 2, 5)` | `3.5832344293043477` |
+| `ka.random(1, "book_2 thick", 2, 5)` | `2.7786512503907423` |
+| `ka.random(2, "book_1 thick", 2, 5)` | `4.896717815896824` |
+| `ka.random(0, "", 0, 1)` | `0.6021594504285696` |
+| `ka.random(0, "a", -1, 1)` | `-0.8966212190027252` |
+| `ka.random(9007199254740991, "étagère", -10, 10)` | `-9.856275944256456` |
+
 ### In the code
 
 `kassets_script::model` runs a script and gives the `Model` that a reader gives. What shows a model, puts
 changes on it or writes it does not see where it comes from. Beside it come the settings with their values,
 those that `make` read, and the time taken by the scripts and by the shapes. The files that were used come
-too, even when the script fails: scripts, textures, and those that were not found. They are what to look at
+too, even when the script fails: scripts, textures, variants and files that are placed, and those that were not found. They are what to look at
 to know that the model is no longer the right one.
 
 - **One table says every function** (`api.rs`): what it takes, its options, their units and limits, and a
@@ -353,6 +401,10 @@ to know that the model is no longer the right one.
   ways. Others run every script and every mistake it shows.
 - A part that is there twice is two parts that share their shapes. One that is mirrored holds mirrored shapes
   and is not itself mirrored: many tools turn such an object inside out.
+- Two parts that were made apart share their mesh too when it is
+  [the same to the last bit](assemblies.md#one-mesh-for-one-source): a `:make` in a loop gives one mesh.
+- `Made::made_of` says the calls to `:make` that gave each part, which its copies keep:
+  [what an assembly is made of](assemblies.md#what-it-is-made-of) comes from it. It holds the labels too.
 - A part has one surface for each material, in the order they are first met.
 
 | What | At most |
@@ -368,7 +420,6 @@ to know that the model is no longer the right one.
 |---|---|
 | Cuts and unions | The demo chair needs none: shapes go into one another. They need a library of solids, and give poor edges on a light model. To come first after this set |
 | Boxes for collisions | A box for each part is easy to compute, and each engine wants it in its own way. With the first who needs it |
-| `ka.random(seed)` | `math.random` always starts from the same number: [see below](#the-same-result-everywhere). It changes when another call is added before it |
 | `:smooth(degrees)` | Until 40 is wrong for something |
 | `:lay({ turn, move })`, how a picture lies on a shape | The chair does not need it. The grain of a plank will |
 | Settings that are a text or a colour | The colour of a part is changed in the window already |
@@ -391,6 +442,9 @@ The figures are those of the tests, but for the width of 0.806 m, which is of th
 cuts round things a little otherwise. The tests also run the three scripts of this page with each setting at its
 lowest and at its highest. The CI checks those scripts, and those that `ka api` shows, against [its
 types](#in-an-editor), in strict mode.
+
+[`corner.luau`](../assets/demo/corner/corner.luau) puts that chair in a corner to read in: it is the example of an
+[assembly](assemblies.md).
 
 ## Closed in
 
@@ -489,7 +543,7 @@ goes in.) Luau does not promise it:
 
 | What differs | What is done |
 |---|---|
-| `math.random` starts from an address and the time (`lmathlib.cpp`) | It starts from a number that is always the same, and `math.randomseed` is taken away. `ka.random(seed)` later |
+| `math.random` starts from an address and the time (`lmathlib.cpp`) | It starts from a number that is always the same, and `math.randomseed` is taken away. [`ka.random`](#a-number-of-chance) has no start: it is made from what it is given |
 | `os`, `gcinfo` | Taken away |
 | `math.sin`, `exp`, `pow`… are those of each system, and the compiler computes some of them in advance | Replaced by those of a Rust library, `^` included, in the interpreter as in the compiler: [how](closed-scripts.md#the-same-thing-each-time) |
 | `pairs` over tables or functions as keys goes in the order of their addresses, and `tostring` shows it | `tostring` gives no address. An order that depends on such keys is not found by Kassets: it is said in the document of the functions |
@@ -774,6 +828,7 @@ inside the file. **So is [that of an FBX](#what-an-fbx-asks)**, with its picture
 | A tint over a picture | [A new picture](#a-model-with-its-changes) | A new picture |
 | Layers | Not at first, and it is said before the export | The same |
 | [Zones](zones.md) | An object of their own. Their soft edge is lost, and it is said | The same |
+| [Labels](assemblies.md#the-label) | Not written, and it is said | The same |
 
 An export is made from what is saved and kept. When something is not, the button says `Save and export` or
 `Keep and export`: a file whose script exists nowhere could never be made again. When both wait it says the first,

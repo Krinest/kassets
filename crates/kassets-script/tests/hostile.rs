@@ -3,12 +3,13 @@
 
 mod common;
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::{Project, assert_error, holding, made};
 use kassets_core::solids::Budget;
 use kassets_script::api::{FUNCTIONS, On};
-use kassets_script::{Made, ScriptError, ScriptErrorKind};
+use kassets_script::{Given, Made, ScriptError, ScriptErrorKind};
 
 fn failed(made: Result<Made, ScriptError>, line: u32, what: &str) {
     let error = made.unwrap_err();
@@ -323,6 +324,30 @@ fn a_part_in_two_places_is_two_parts() {
     assert_eq!(model.meshes.len(), 1);
 }
 
+#[test]
+fn a_part_that_is_given_back_without_end_does_not_note_all_that_gave_it() {
+    let made = made(
+        "local kept = ka.point('a')
+        local same = ka.model({
+            version = 1,
+            settings = { ka.whole('at', 0) },
+            make = function() return kept end,
+        })
+        for i = 1, 20000 do kept = same:make({ at = i }) end
+        return ka.part('all', { kept, kept })",
+    );
+    let made_of = made.unwrap().made_of;
+    let [Some(all), Some(one), Some(other)] = &made_of.parts[..] else {
+        panic!("{:?}", made_of.parts)
+    };
+    assert_eq!((all.len(), one.len()), (1, 50));
+    // The copies share the list, and the last one to give it comes first.
+    assert!(Arc::ptr_eq(one, other));
+    assert_eq!(made_of.sources.len(), 51);
+    let last = &made_of.sources[one[0]];
+    assert_eq!(last.settings, [("at".to_owned(), Given::Number(20_000.0))]);
+}
+
 /// Nothing that is kept out of Luau is without a limit, caught or not.
 #[test]
 fn what_is_made_without_end_is_stopped() {
@@ -439,7 +464,8 @@ fn any_value_given_to_any_function_is_answered() {
 /// One script that calls each function as it is meant to: what the fuzzing starts from.
 #[test]
 fn a_script_that_calls_each_function() {
-    let script = "local leg = ka.model({
+    let script = "local stool = ka.file('./stool.glb')
+    local leg = ka.model({
         version = 1,
         settings = {
             ka.length('high', 0.4, { min = 0.1, max = 1, group = 'Size', note = 'From the floor' }),
@@ -453,7 +479,7 @@ fn a_script_that_calls_each_function() {
             local wood = ka.material('wood', { tint = '#8a5a3c', roughness = 0.5, metallic = 0, pattern = 0.2 })
             local things = {
                 ka.turned({ { 0.02, 0 }, { 0.02, s.high, 0.005 }, { 0, s.high } }, { sides = s.sides }):paint(wood),
-                ka.box(0.1, 0.02, 0.1, { round = 0.004 }):turn('x', s.lean):move(0, s.high, 0),
+                ka.box(0.1, 0.02, 0.1, { round = 0.004 }):turn('x', s.lean):move(ka.random(1, 'seat', 0, 0.01), s.high, 0),
                 ka.swept({ { 0, 0, 0 }, { 0, 0.1, 0, 0.02 }, { 0.1, 0.1, 0 } },
                     { side = { 0, 0, 1 }, width = { 0.01, 0.02, 0.01 }, height = 0.01, round = 0.002, ends = 0.002 }),
                 ka.extruded({ { 0, 0, 0 }, { 0, 0, 0.1 }, { 0.1, 0, 0.1 }, { 0.1, 0, 0 } }, 0.01, { round = 0.002 }),
@@ -468,7 +494,9 @@ fn a_script_that_calls_each_function() {
         version = 1,
         make = function(s)
             local one = leg:make({ high = 0.5, detail = 'light' })
-            return ka.part('table', { one, one:mirror('z'):named('other'), one:turn('y', 90):move(1, 0, 0) })
+            return ka.part('table', {
+                one, one:mirror('z'):named('other'), one:turn('y', 90):move(1, 0, 0), stool:make():named('stool'),
+            })
         end,
     })";
     for function in FUNCTIONS {
@@ -476,10 +504,91 @@ fn a_script_that_calls_each_function() {
         let called = format!("{before}{}(", function.name);
         assert!(script.contains(&called), "{called}");
     }
-    let model = Project::new(&[("main.luau", script)]).model("main.luau");
+    let project = Project::new(&[("main.luau", script)]);
+    project.write(
+        "stool.glb",
+        include_bytes!("../../kassets-core/tests/projects/0.5.0/project/furniture/stool-low.glb"),
+    );
+    let model = project.model("main.luau");
     let model = model
         .unwrap_or_else(|error| panic!("{error}"))
         .reading
         .model;
-    assert_eq!(model.parts.len(), 7);
+    // The stool has a seat and four legs.
+    assert_eq!(model.parts.len(), 7 + 6);
+}
+
+#[test]
+fn a_label_that_is_not_one_line_to_read_is_refused() {
+    let long = "\"label\" of :named is one line of 300 letters at most";
+    for (label, why) in [
+        ("''", "\"label\" of :named is \"\": it is empty"),
+        ("'  '", "\"label\" of :named is \"  \": it is empty"),
+        ("'a\\nb'", long),
+        ("'a\\0'", long),
+        ("'\\27[31m'", long),
+        ("string.rep('é', 301)", long),
+        ("string.rep('a', 1e7)", "too long"),
+        ("'\\xff'", "not UTF-8"),
+        ("1", "\"label\" of :named is a number: a text is asked for"),
+    ] {
+        let make = format!("return ka.point('a'):named('b', {{ label = {label} }})");
+        failed(made(&make), 2, why);
+    }
+    // What a name may not have is right there.
+    for label in ["string.rep('é', 300)", "'Lampe n° 2 / entrée #~'"] {
+        let make = format!("return ka.point('a'):named('b', {{ label = {label} }})");
+        let made = made(&make);
+        assert!(made.is_ok(), "{label}: {:?}", made.err());
+    }
+}
+
+/// A thousand names take 1 MB, and the labels of 900 bytes beside them as much again.
+#[test]
+fn the_labels_count_in_the_memory_of_a_run() {
+    let run = |options: &str| {
+        let script = format!(
+            "return ka.model({{ version = 1, make = function()
+                local a = ka.point('a')
+                for _ = 1, 1000 do a:named('b', {options}) end
+                return a
+            end }})"
+        );
+        let mut project = Project::new(&[("main.luau", &script)]);
+        project.limits.shapes = Budget {
+            bytes: 1_500_000,
+            ..Budget::default()
+        };
+        project.model("main.luau")
+    };
+    assert!(run("nil").is_ok());
+    let label = "{ label = string.rep('灯', 300) }";
+    over(run(label), "more memory than allowed");
+}
+
+#[test]
+fn what_is_made_past_the_limit_is_said_to_be_made() {
+    let script = "return ka.model({ version = 1, make = function()
+        for _ = 1, 100 do ka.box(1, 1, 1) end
+        return ka.point('a')
+    end })";
+    let mut project = Project::new(&[("main.luau", script)]);
+    project.limits.shapes.triangles = 100;
+    over(project.model("main.luau"), "it would make");
+}
+
+/// A shape that is put in another part is written again there: that is no mesh shown twice.
+#[test]
+fn a_shape_in_many_parts_is_made_for_each_of_them() {
+    let script = "return ka.model({ version = 1, make = function()
+        local box, lamps = ka.box(1, 1, 1), {}
+        for at = 1, 100 do lamps[at] = ka.part('lamp', { box:move(at, 0, 0) }) end
+        return ka.part('lamps', lamps)
+    end })";
+    let mut project = Project::new(&[("main.luau", script)]);
+    project.limits.shapes.triangles = 600;
+    over(
+        project.model("main.luau"),
+        "the mesh of the part \"lamp\": it would make 12 triangles",
+    );
 }

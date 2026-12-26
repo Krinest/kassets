@@ -108,7 +108,7 @@ impl Budget {
         let left = self.triangles.min(Self::MOST);
         if triangles > left {
             let (asked, left) = (grouped(triangles), grouped(left));
-            let what = format!("it would take {asked} triangles, and {left} are left");
+            let what = format!("it would make {asked} triangles, and {left} may still be made");
             return Err(over(what));
         }
         let Some(bytes) = self.bytes.checked_sub(bytes) else {

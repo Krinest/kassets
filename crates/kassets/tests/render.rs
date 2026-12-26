@@ -839,6 +839,35 @@ fn a_variant_is_rendered_by_its_name() {
 }
 
 #[test]
+fn a_variant_that_a_script_places_is_drawn() {
+    let folder = TempDir::new().unwrap();
+    let write = |name: &str, text: &str| {
+        let path = folder.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    write(
+        "box.luau",
+        "return ka.model({ version = 1, make = function() return ka.part('box', { ka.box(1, 1, 1) }) end })",
+    );
+    write(
+        "shelf.luau",
+        "local box = require('./box')
+        return ka.model({ version = 1, make = function()
+            return ka.part('shelf', { box:make({}, { variant = 'blue' }) })
+        end })",
+    );
+    write(
+        "kassets/variants/blue.toml",
+        "version = 1\nname = \"Blue\"\nmodel = \"box.luau\"\n\n[[change]]\non = \"model\"\ntint = \"#0000dc\"\n",
+    );
+    let args = ["render", "shelf.luau", "--driver", "software", "--size"];
+    let args = [&args[..], &["128x128", "--output", "a.png"]].concat();
+    done(&run(folder.path(), &args));
+    assert_eq!(faces(&picture(&folder.path().join("a.png"))), ["blue"]);
+}
+
+#[test]
 fn two_of_the_same_name_are_told_apart() {
     let (folder, home) = (cube(), TempDir::new().unwrap());
     let from = folder.path();
@@ -977,6 +1006,27 @@ fn red_part(picture: &Picture) -> (usize, usize) {
     let across = (0..width).filter(|x| places.iter().any(|place| place.0 == *x));
     let lowest = places.iter().map(|place| place.1).max();
     (across.count(), lowest.expect("something red"))
+}
+
+/// They are for the window, over its picture. A small picture is drawn the same way.
+#[test]
+fn a_point_is_in_no_picture_that_is_written() {
+    let folder = TempDir::new().unwrap();
+    let drawn = |name: &str, point: &str| {
+        let script = format!(
+            "return ka.model({{ version = 1, make = function()
+return ka.part('block', {{ ka.box(1, 1, 1){point} }})
+end }})"
+        );
+        fs::write(folder.path().join("block.luau"), script).unwrap();
+        let mut args = vec!["render", "block.luau", "--driver", "software"];
+        args.extend(["--size", "128x128", "--output", name]);
+        done(&run(folder.path(), &args));
+        picture(&folder.path().join(name))
+    };
+    let without = drawn("without.png", "");
+    let with = drawn("with.png", ", ka.point('top'):move(0.2, 0.3, 0.6)");
+    assert_eq!(without.rgba, with.rgba);
 }
 
 #[test]

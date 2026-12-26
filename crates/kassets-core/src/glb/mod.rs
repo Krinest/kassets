@@ -350,6 +350,7 @@ mod tests {
             }],
             animated: false,
             zones: None,
+            dressed: Vec::new(),
         }
     }
 

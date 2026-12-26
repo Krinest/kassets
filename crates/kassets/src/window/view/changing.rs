@@ -18,6 +18,7 @@ use kassets_core::changes::{LayerChange, Length, Mask, Said, Setting, Share, Tar
 
 use super::ModelView;
 use super::history::FOOT;
+use super::made_of::{AROUND, OCCURRENCE};
 use super::panel::{HEAD, ROW};
 use crate::window::said::floating;
 use crate::window::trials::{Change, LayerValues, Shown, Values, hundredths, of_hundredths};
@@ -307,7 +308,12 @@ impl ModelView {
     ) -> Option<AnyElement> {
         let (values, _) = self.changing.held?;
         let height = f32::from(self.hand.picture.size.height) - self.knowing.height();
-        let most = (height - HEAD - LIST - SAID - FOOT).max(LEAST);
+        let is_occurrence = self.panel.said().occurrence.is_some();
+        let there = fade("part-occurrence", is_occurrence, PANEL, window, cx);
+        let is_around = self.panel.said().around.is_some();
+        let around = fade("part-around", is_around, PANEL, window, cx);
+        let said = SAID + OCCURRENCE * there + AROUND * around;
+        let most = (height - HEAD - LIST - said - FOOT).max(LEAST);
         let beside = self.beside_settings(self.changing.tall.get().head);
         let squeezed = fade("part-squeezed", beside.is_some(), PANEL, window, cx);
         if let Some(beside) = beside {
@@ -434,7 +440,8 @@ impl ModelView {
             .flex()
             .flex_col()
             .child(controls)
-            .children(self.numbers(cx));
+            .children(self.numbers(cx))
+            .children(self.made_of(cx));
         let area = FollowFocus::new("part-controls", scroll, area.child(inside));
         let around = div()
             .id("part-controls-around")

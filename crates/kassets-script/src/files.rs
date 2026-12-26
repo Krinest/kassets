@@ -14,11 +14,28 @@ pub struct Files {
     pub scripts: Vec<PathBuf>,
     /// Those of its materials, whether a shape wears them or not.
     pub textures: Vec<PathBuf>,
-    /// Scripts and textures that were not found: the script may be right once they come.
+    /// The files of the variants that were asked for, whether they are right or not. Their pictures are
+    /// among the textures.
+    pub variants: Vec<PathBuf>,
+    /// The files that [`ka.file`](crate::api) placed, whether they could be read or not, the files that
+    /// hold their data, and the record that refused one as an export. Their pictures are among the
+    /// textures.
+    pub models: Vec<PathBuf>,
+    /// The `kassets.toml` that gave its size to a file that was placed: the model is made again when it
+    /// changes. It is not among those that are read: an export counts the sizes alone.
+    pub project: Option<PathBuf>,
+    /// Scripts, textures, variants and files that were not found: the script may be right once they come.
     pub missing: Vec<PathBuf>,
 }
 
 impl Files {
+    /// All those that were read, the scripts first.
+    pub fn read(&self) -> impl Iterator<Item = &PathBuf> {
+        let scripts = self.scripts.iter();
+        let others = self.textures.iter().chain(&self.variants);
+        scripts.chain(others).chain(&self.models)
+    }
+
     /// With those of another run of the same script.
     pub fn also(&mut self, other: &Self) {
         for file in &other.scripts {
@@ -26,6 +43,15 @@ impl Files {
         }
         for file in &other.textures {
             add(&mut self.textures, file);
+        }
+        for file in &other.variants {
+            add(&mut self.variants, file);
+        }
+        for file in &other.models {
+            add(&mut self.models, file);
+        }
+        if self.project.is_none() {
+            self.project.clone_from(&other.project);
         }
         for file in &other.missing {
             if self.missing.len() < MOST_MISSING {
@@ -46,6 +72,18 @@ impl Used {
 
     pub fn texture(&self, path: &Path) {
         add(&mut self.lock().textures, path);
+    }
+
+    pub fn variant(&self, path: &Path) {
+        add(&mut self.lock().variants, path);
+    }
+
+    pub fn model(&self, path: &Path) {
+        add(&mut self.lock().models, path);
+    }
+
+    pub fn project(&self, path: &Path) {
+        self.lock().project = Some(path.to_owned());
     }
 
     pub fn missing(&self, path: &Path) {

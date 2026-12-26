@@ -6,12 +6,15 @@
   "settings": null,
   "detail": null,
   "variant": null,
+  "trial": false,
   "size_m": {
     "width": 0.684489,
     "depth": 0.670917,
     "height": 1.05724
   },
   "triangles": 29096,
+  "unique_triangles": 22376,
+  "meshes": 7,
   "memory_bytes": {
     "shapes": 1028768,
     "textures": 7340016
@@ -57,15 +60,18 @@
     {
       "path": "chair",
       "name": "chair",
+      "label": null,
       "parent": null,
       "triangles": 0,
       "same_corners": 0,
       "materials": [],
+      "source": null,
       "box": null
     },
     {
       "path": "chair/frame",
       "name": "frame",
+      "label": null,
       "parent": "chair",
       "triangles": 7016,
       "same_corners": 0,
@@ -74,11 +80,13 @@
         "painted_metal",
         "brushed_metal"
       ],
+      "source": null,
       "box": {"min": [-0.308572, 0.068, -0.320761], "max": [0.308572, 0.770846, 0.323219]}
     },
     {
       "path": "chair/frame/armrest_left",
       "name": "armrest_left",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1620,
       "same_corners": 0,
@@ -87,11 +95,13 @@
         "painted_metal",
         "rubber"
       ],
+      "source": null,
       "box": {"min": [-0.029045, -0.011409, -0.089972], "max": [0.241002, 0.282, 0.16597]}
     },
     {
       "path": "chair/frame/armrest_right",
       "name": "armrest_right",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1620,
       "same_corners": 0,
@@ -100,11 +110,13 @@
         "painted_metal",
         "rubber"
       ],
+      "source": null,
       "box": {"min": [-0.241002, -0.011409, -0.089972], "max": [0.029045, 0.282, 0.16597]}
     },
     {
       "path": "chair/frame/back",
       "name": "back",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 4608,
       "same_corners": 0,
@@ -112,11 +124,13 @@
         "fabric",
         "plastic"
       ],
+      "source": null,
       "box": {"min": [-0.228067, -0.266839, -0.071954], "max": [0.228038, 0.271467, 0.123942]}
     },
     {
       "path": "chair/frame/caster_1",
       "name": "caster_1",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1680,
       "same_corners": 0,
@@ -125,11 +139,13 @@
         "brushed_metal",
         "rubber"
       ],
+      "source": null,
       "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
       "path": "chair/frame/caster_2",
       "name": "caster_2",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1680,
       "same_corners": 0,
@@ -138,11 +154,13 @@
         "brushed_metal",
         "rubber"
       ],
+      "source": null,
       "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
       "path": "chair/frame/caster_3",
       "name": "caster_3",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1680,
       "same_corners": 0,
@@ -151,11 +169,13 @@
         "brushed_metal",
         "rubber"
       ],
+      "source": null,
       "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
       "path": "chair/frame/caster_4",
       "name": "caster_4",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1680,
       "same_corners": 0,
@@ -164,11 +184,13 @@
         "brushed_metal",
         "rubber"
       ],
+      "source": null,
       "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
       "path": "chair/frame/caster_5",
       "name": "caster_5",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1680,
       "same_corners": 0,
@@ -177,11 +199,13 @@
         "brushed_metal",
         "rubber"
       ],
+      "source": null,
       "box": {"min": [-0.0235, -0.077773, -0.052222], "max": [0.0235, 0.006, 0.0125]}
     },
     {
       "path": "chair/frame/gas_lift",
       "name": "gas_lift",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 1224,
       "same_corners": 0,
@@ -189,11 +213,13 @@
         "plastic",
         "brushed_metal"
       ],
+      "source": null,
       "box": {"min": [-0.0285, 0.0, -0.0285], "max": [0.0285, 0.292, 0.0285]}
     },
     {
       "path": "chair/frame/seat",
       "name": "seat",
+      "label": null,
       "parent": "chair/frame",
       "triangles": 4608,
       "same_corners": 0,
@@ -201,9 +227,11 @@
         "fabric",
         "plastic"
       ],
+      "source": null,
       "box": {"min": [-0.256765, -0.042357, -0.242586], "max": [0.256709, 0.065492, 0.242587]}
     }
   ],
+  "sources": null,
   "materials": [
     {
       "key": "plastic",

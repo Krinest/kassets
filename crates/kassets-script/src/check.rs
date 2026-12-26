@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use kassets_core::solids::{Budget, Detail, Refusal};
+use kassets_core::solids::{Budget, Detail, Refusal, grouped};
 use mlua::{Lua, Table, Value};
 
 use crate::api::{Function, Kind, Unit};
@@ -27,8 +27,9 @@ const AT_ONCE: usize = 1024;
 pub struct Bench {
     /// What is left for the shapes, and for what the parts and the materials hold.
     budget: RefCell<Budget>,
-    /// The triangles that a model may show.
-    pub most_triangles: u64,
+    /// The triangles that a run may make, and those that a model may show.
+    pub most_made: u64,
+    pub most_shown: u64,
     /// Those that are made follow it.
     pub detail: Cell<Detail>,
     /// How many models are being made, one for the other.
@@ -40,12 +41,15 @@ pub struct Bench {
     pub is_over: Arc<AtomicBool>,
     /// The time taken by the shapes.
     pub shaping: Cell<Duration>,
+    /// When the run has to end. None when nobody said.
+    pub until: Cell<Option<Instant>>,
 }
 
 impl Bench {
-    pub fn new(budget: Budget, detail: Detail, is_over: Arc<AtomicBool>) -> Self {
+    pub fn new(budget: Budget, most_shown: u64, detail: Detail, is_over: Arc<AtomicBool>) -> Self {
         Self {
-            most_triangles: budget.triangles,
+            most_made: budget.triangles,
+            most_shown,
             budget: RefCell::new(budget),
             detail: Cell::new(detail),
             making: Cell::default(),
@@ -53,7 +57,42 @@ impl Bench {
             calls: RefCell::default(),
             is_over,
             shaping: Cell::default(),
+            until: Cell::default(),
         }
+    }
+
+    /// What is left for the shapes.
+    pub fn left(&self) -> Result<Budget, Said> {
+        let budget = self.budget.try_borrow().map_err(|_| in_a_warp())?;
+        Ok(budget.clone())
+    }
+
+    /// The time that is left to the run.
+    pub fn time_left(&self) -> Duration {
+        let until = self.until.get();
+        until.map_or(Duration::MAX, |until| {
+            until.saturating_duration_since(Instant::now())
+        })
+    }
+
+    /// Takes what was made elsewhere, as a shape takes it: both or nothing.
+    pub fn take(&self, triangles: u64, bytes: u64) -> Result<(), Said> {
+        let mut budget = self.budget.try_borrow_mut().map_err(|_| in_a_warp())?;
+        let over = |what: String| Said {
+            kind: ScriptErrorKind::TooMuchMemory,
+            ..Said::failed(what)
+        };
+        if triangles > budget.triangles {
+            let (asked, left) = (grouped(triangles), grouped(budget.triangles));
+            let what = format!("it would make {asked} triangles, and {left} may still be made");
+            return Err(over(what));
+        }
+        let Some(bytes) = budget.bytes.checked_sub(bytes) else {
+            return Err(over("it needs more memory than allowed".to_owned()));
+        };
+        budget.triangles -= triangles;
+        budget.bytes = bytes;
+        Ok(())
     }
 
     /// Nothing of Luau is called in the loops of this crate: the stop is looked for there.
@@ -106,7 +145,8 @@ impl Bench {
     fn read_points(&self, count: usize, what: &str) -> Result<(), Said> {
         let left = self.budget.try_borrow().map_err(|_| in_a_warp())?.triangles;
         if count as u64 > left {
-            let what = format!("{what} holds {count} things, and {left} triangles are left");
+            let what =
+                format!("{what} holds {count} things, and {left} triangles may still be made");
             return Err(Said {
                 kind: ScriptErrorKind::TooMuchMemory,
                 ..Said::failed(what)
@@ -426,7 +466,12 @@ fn take(kind: &Kind, value: &Value, what: &str, bench: &Bench) -> Result<Taken, 
             }
             Taken::Value(value.clone())
         }
-        Kind::Things | Kind::Settings | Kind::Words | Kind::Textures | Kind::Values => {
+        Kind::Things
+        | Kind::Settings
+        | Kind::Words
+        | Kind::Colours
+        | Kind::Textures
+        | Kind::Values => {
             is_plain(value.as_table().ok_or_else(wrong)?, what)?;
             Taken::Value(value.clone())
         }

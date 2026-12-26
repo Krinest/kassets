@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use clap::{Args, ValueEnum};
 use kassets_core::changes::text::read_zone;
 use kassets_core::changes::{Changes, Choices, Given, Known, Places};
+use kassets_core::made_of::MadeOf;
 use kassets_core::scripts::is_script;
 use kassets_core::sizes::Correction;
 use kassets_core::solids::Detail;
@@ -200,6 +201,8 @@ pub struct Opened {
     pub settings: Vec<Chosen>,
     /// The lines of a script that led to each part, before the changes.
     pub lines: Option<Lines>,
+    /// What the parts of a script came from, before the changes.
+    pub made_of: MadeOf,
 }
 
 impl Opened {
@@ -232,6 +235,7 @@ impl Asked<'_> {
             missing: Vec::new(),
             settings: Vec::new(),
             lines: None,
+            made_of: MadeOf::default(),
         })
     }
 
@@ -262,10 +266,11 @@ impl Asked<'_> {
             variant,
             changes,
             known,
-            used: files.scripts.into_iter().chain(files.textures).collect(),
+            used: files.read().cloned().collect(),
             missing: files.missing,
             settings: made.settings,
             lines: Some(made.lines),
+            made_of: made.made_of,
         })
     }
 

@@ -405,7 +405,7 @@ fn lines(camera: &Camera, model: &model::Bounds) -> [Line; 3] {
 }
 
 /// The picture, as something that points and lines fall in.
-struct Seen {
+pub struct Seen {
     eye: Vec3,
     axes: [Vec3; 3],
     /// The pixels of a metre that is one metre away.
@@ -418,7 +418,7 @@ struct Seen {
 }
 
 impl Seen {
-    fn new(framing: &Framing) -> Self {
+    pub fn new(framing: &Framing) -> Self {
         let Framing {
             camera, picture, ..
         } = framing;
@@ -432,11 +432,16 @@ impl Seen {
         }
     }
 
-    fn depth(&self, point: Vec3) -> f32 {
+    pub fn depth(&self, point: Vec3) -> f32 {
         (self.eye - point).dot(self.axes[2])
     }
 
-    fn at(&self, point: Vec3) -> Option<Vec2> {
+    /// The length that has so many pixels at the distance of a point.
+    pub fn metres(&self, point: Vec3, pixels: f32) -> f32 {
+        pixels * self.depth(point) / self.scale
+    }
+
+    pub fn at(&self, point: Vec3) -> Option<Vec2> {
         let depth = self.depth(point);
         (depth >= self.near).then(|| {
             let away = point - self.eye;
