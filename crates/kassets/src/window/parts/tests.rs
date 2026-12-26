@@ -122,7 +122,7 @@ fn an_object_of_one_material_is_one_part() {
     assert_eq!(names(&parts), expected);
     let levels: Vec<usize> = parts.tree.parts.iter().map(|part| part.level).collect();
     assert_eq!(levels, [1, 1, 2, 2, 3, 3, 3, 1]);
-    assert_eq!(parts.tree.count(), 5);
+    assert_eq!((parts.tree.count(), parts.tree.objects()), (5, 5));
     let foot = Target::MaterialOf {
         object: "frame/leg#2/foot".to_owned(),
         material: "Rubber".to_owned(),
@@ -183,7 +183,7 @@ fn several_parts_are_chosen() {
     assert_eq!(parts.pieces(), both);
     let said = parts.said().unwrap();
     assert_eq!(said.name, "2 chosen");
-    assert_eq!(said.what, "2 parts");
+    assert_eq!(said.what, "1 part, 1 material");
     assert_eq!((said.place, said.holder), (None, None));
     // Beside the model, by mistake.
     parts.click(None, How::Also);
@@ -236,6 +236,48 @@ fn what_is_chosen_is_said() {
     assert_eq!(said(WHOLE), whole);
 }
 
+/// `ka inspect` and the limits count the objects, whatever they wear.
+#[test]
+fn a_part_with_three_materials_is_one_part() {
+    let mut parts = shown_parts(&[
+        ("chair", &[]),
+        ("chair/seat", &["Wood", "Iron", "Red"]),
+        ("chair/back", &["Wood", "Iron"]),
+        ("chair/back/knob", &["Iron", "Red"]),
+    ]);
+    // One line for each material, which is chosen as before.
+    let lines = [
+        "stool", "seat", "Wood", "Iron", "Red", "back", "Wood", "Iron", "knob", "Iron", "Red",
+    ];
+    assert_eq!(names(&parts), lines);
+    assert_eq!((parts.tree.count(), parts.tree.objects()), (7, 4));
+    let mut said = |part| {
+        parts.choose(part, How::Alone);
+        parts.said().unwrap().what
+    };
+    assert_eq!(said(0), "4 parts");
+    assert_eq!(said(1), "1 part, 3 materials");
+    assert_eq!(said(5), "2 parts");
+}
+
+#[test]
+fn what_is_chosen_tells_parts_from_materials() {
+    let mut parts = shown_parts(&STOOL);
+    let mut said = |chosen: &[usize]| {
+        parts.clear();
+        for part in chosen {
+            parts.choose(*part, How::Also);
+        }
+        parts.said().unwrap().what
+    };
+    assert_eq!(said(&[WOOD, IRON]), "2 materials");
+    assert_eq!(said(&[LEG, CUSHION]), "2 parts");
+    assert_eq!(said(&[LEG, CUSHION, IRON]), "2 parts, 1 material");
+    // What a chosen object holds is in it already.
+    assert_eq!(said(&[OTHER_LEG, IRON, FOOT]), "2 parts");
+    assert_eq!(said(&[FRAME, LEG]), "4 parts");
+}
+
 #[test]
 fn a_model_of_two_hundred_parts_is_searched() {
     let mut paths = Vec::new();
@@ -254,7 +296,7 @@ fn a_model_of_two_hundred_parts_is_searched() {
         })
         .collect();
     let mut parts = shown_parts(&objects);
-    assert_eq!(parts.tree.count(), 200);
+    assert_eq!((parts.tree.count(), parts.tree.objects()), (200, 220));
     assert!(parts.is_many());
     // It comes folded.
     assert_eq!(parts.rows().len(), 21);
