@@ -400,9 +400,11 @@ counted apart, and the error says which one it is: `it would make 4,608 triangle
   triangles written again, the export is refused.
 - A file may show 50 million: what a script gives can be read again.
 
-10,000,000 was chosen from what each step does, and is to be measured:
+10,000,000 was measured in the CI, on a computer without a graphics card: a script made such a model in 0.3 s, it was
+checked and ready to be drawn in 6 s, and its file, 72 MB, was written in 1 s. What is long there is what a card does:
+the light took four minutes and a picture 42 s, drawn by the processor, with 2.7 GB of memory.
 `gh workflow run try --ref <branch> -f action=test -f package=kassets-render -f test=what_the_most_that_is_shown_costs`
-writes the time and the memory of each.
+writes the numbers again.
 
 ## In the window
 
