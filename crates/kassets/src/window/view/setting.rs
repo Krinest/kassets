@@ -302,7 +302,7 @@ impl ModelView {
             let forget = Button::quiet(id, "Forget it")
                 .tooltip("The others stay. Ctrl Z brings it back")
                 .on_click(cx.listener(move |view, _, _, cx| {
-                    view.trials.forget(&name);
+                    view.trials.forget_setting(&name);
                     cx.notify();
                 }));
             let what = said::sentence(&shown(&unmet.what));
