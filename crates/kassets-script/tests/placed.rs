@@ -188,7 +188,7 @@ width = 2.0
 
 [[change]]
 on = { object = \"chair/seat\" }
-texture = { color = \"oak.png\", normal = \"../secret.png\" }
+texture = { color = \"oak.png\", normal = { elsewhere = '/secret.png' } }
 
 [[change]]
 on = { object = \"chair/nowhere\" }
@@ -201,7 +201,6 @@ tint = \"#aa0000\"
 ";
     project.write(OTHER, variant(says).as_bytes());
     project.write("oak.png", b"located, and not read");
-    fs::write(project.around.path().join("secret.png"), "out").unwrap();
     let (made, files) = project.model_with("room.luau", &Asked::default());
     let made = made.unwrap_or_else(|error| panic!("{error}"));
     let findings = made.reading.findings.iter();
