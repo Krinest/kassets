@@ -54,6 +54,10 @@ there. CI builds and tests; the binary to try is downloaded from it.
 
 No window is ever opened on the maintainer's screens by an agent.
 
+The adapters for engines are not built with Kassets. What needs the editor of an engine is run on the maintainer's
+machine, only when it is needed: without a window, in a small project made for these tests, never in an editor that is
+open nor in a project of theirs. The pull request says what was run, and in which version.
+
 ## Principles
 
 - **Think before coding.** Say what is assumed. When the code and the issue disagree, the issue
