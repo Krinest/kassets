@@ -186,8 +186,8 @@ the width it was given. The chosen model stays in sight. The picture keeps
 at least 330 px: when it has no room for them its views fold into a menu, and the numbers of the eye
 level go to the next line. Before that, the button of the eye level shows an eye
 instead of the name of a view, `Sizes` a ruler and `Inside` a lamp. `Smooth` or `Sharp` is the last word
-that becomes an icon. In the narrowest picture the sizes, the light and the middle have no button: S, L,
-Shift I, 0 and the mouse are left.
+that becomes an icon; `Points`, just before it, has no button any more, and Shift P is left. In the narrowest
+picture the sizes, the light and the middle have no button either: S, L, Shift I, 0 and the mouse are left.
 
 The pictures are made in the background, those in sight first, and none while the model that is looked
 at is read: see [`thumbnails.md`](thumbnails.md). A faint box holds the place of one that is not made
@@ -656,6 +656,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | Eye level, or back to where the camera was | The bar | E |
 | The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |
 | Sizes, with something of a known size beside the model | The bar | S |
+| [Points and pivots](#points-and-pivots), or no longer | The bar | Shift P |
 | [Smooth or sharp textures](#smooth-or-sharp) | The bar | I |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 | [A picture of reference](#a-picture-of-reference) beside the model, or over it | Drop it on the view, or `Reference` in the bar | Ctrl V, Shift R |
@@ -674,6 +675,21 @@ and leaves its roof where it is. It has no direction: the light does not turn me
 
 It is kept with the camera of each tab, and with [a view](#a-view-under-a-name). The small pictures of the list
 are always in the usual light.
+
+### Points and pivots
+
+`Points`, in the bar, or Shift P, shows over the picture where the [points](assemblies.md#points-pivots-what-comes-off-volumes)
+of the model are: a mark, its name, and its three axes, X in red, Y in green and Z in blue. The part that is chosen
+last has a ring at its pivot, with the same axes; a material and a zone have the one of their part.
+
+They are seen through the model. A click on a mark, or on its name, chooses the point, as its row in the panel does;
+with Ctrl it is one more. A part that is hidden takes its points with it.
+
+**Up to 12 points in the model, all have their names.** With more, the names would hide it: only the one under the
+pointer and the one that is chosen are read.
+
+It holds from a model to the next, and is gone with the window. The marks are over the picture and never in it: not
+in one that is written, nor in the small ones, nor beside [a model that is compared](#comparing-two-models).
 
 ### Smooth or sharp
 

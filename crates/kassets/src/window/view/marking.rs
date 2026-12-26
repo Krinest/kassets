@@ -149,8 +149,7 @@ impl ModelView {
     /// Says, before each image, how much of them is there.
     pub(super) fn settle_marks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Nothing is around what is compared, and a zone is chosen on the shape alone.
-        let is_there = false
-            && self.marking.is_on
+        let is_there = self.marking.is_on
             && self.shown.is_some()
             && !self.comparing.is_on()
             && !self.choosing.is_open();
