@@ -29,7 +29,7 @@ use super::script::WriteSettings;
 use super::{Model, ModelView};
 use crate::output::shown;
 use crate::window::parts::Unkept;
-use crate::window::said::{self, MOST_LINES, Notice};
+use crate::window::said::{self, MOST_LINES, NOTICE};
 use crate::window::settings::{self, Control, LINE, Line, Number, Settings, control, title, value};
 
 /// The height of their title.
@@ -45,6 +45,8 @@ const EDGES: f32 = 2.0;
 const AROUND: f32 = 3.0 * LINE;
 /// What is left of a setting that changes nothing for now.
 const IDLE: f32 = 0.42;
+/// So many lines of what the script does not take are seen at once.
+const UNFOLDED: usize = 3;
 /// Past so many words, a choice is searched.
 const SEARCHED: usize = 8;
 
@@ -72,8 +74,8 @@ pub struct Deciding {
     lines: HashMap<usize, (FocusHandle, FocusHandle)>,
     /// How many are changed, said while it goes away.
     changed: usize,
-    /// The notice of what the script does not take is unfolded.
-    is_unmet_open: bool,
+    /// The notice of what the script does not take, unfolded or folded by hand.
+    is_unmet_open: Option<bool>,
     /// The script was just made to say what was tried.
     held: Option<Held>,
 }
@@ -132,7 +134,7 @@ impl Deciding {
             detail: Detail::Fine,
             lines: HashMap::new(),
             changed: 0,
-            is_unmet_open: false,
+            is_unmet_open: None,
             held: None,
         }
     }
@@ -156,7 +158,7 @@ impl Deciding {
 
     /// Another model is asked for: the detail is never kept.
     pub fn leave(&mut self) {
-        self.is_unmet_open = false;
+        self.is_unmet_open = None;
         self.detail = Detail::Fine;
     }
 }
@@ -276,7 +278,7 @@ impl ModelView {
     }
 
     /// What a variant or a trial says of the settings and that the script does not take as it is, in
-    /// the corner of the picture. It stays there: the script may take it again.
+    /// the corner of the picture. It stays there until a hand forgets it: the script may take it again.
     pub(super) fn unmet(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let settings = &self.shown.as_ref()?.settings;
         let title = match settings.unmet.len() {
@@ -284,22 +286,59 @@ impl ModelView {
             1 => "1 setting the script does not take".to_owned(),
             many => format!("{many} settings the script does not take"),
         };
-        let lines = settings.unmet.iter().take(MOST_LINES);
-        let lines = lines.map(|unmet| said::sentence(&shown(&unmet.what)).into());
-        let more = settings.unmet.len().saturating_sub(MOST_LINES);
-        let more = (more > 0).then(|| SharedString::from(format!("And {more} more.")));
-        let notice = Notice {
-            title: title.into(),
-            paths: Vec::new(),
-            sentences: lines.chain(more).collect(),
+        let colors = palette(cx);
+        let line = || {
+            div()
+                .flex()
+                .items_center()
+                .gap(space::SM)
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(colors.mute)
         };
-        let is_open = self.deciding.is_unmet_open;
-        let card = said::notice("unmet", &notice, is_open, Self::unfold_unmet, cx);
+        let lines = settings.unmet.iter().take(MOST_LINES).map(|unmet| {
+            let name = unmet.name.clone();
+            let id = SharedString::from(format!("unmet-forget-{name}"));
+            let forget = Button::quiet(id, "Forget it")
+                .tooltip("The others stay. Ctrl Z brings it back")
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.trials.forget(&name);
+                    cx.notify();
+                }));
+            let what = said::sentence(&shown(&unmet.what));
+            let what = div().flex_1().min_w_0().child(what);
+            line().child(what).child(forget)
+        });
+        let lines: Vec<Div> = lines.collect();
+        let more = settings.unmet.len().saturating_sub(MOST_LINES);
+        let more = (more > 0).then(|| line().child(format!("And {more} more.")));
+        let body = div()
+            .id("unmet-lines")
+            .flex()
+            .flex_col()
+            .gap(space::XS)
+            .pr(space::SM)
+            .max_h(px(240.0))
+            .overflow_y_scroll()
+            .children(lines)
+            .children(more);
+        let is_short = settings.unmet.len() <= UNFOLDED;
+        let is_open = self.deciding.is_unmet_open.unwrap_or(is_short);
+        let title = title.into();
+        let card = said::unfolding(
+            "unmet",
+            NOTICE,
+            title,
+            body,
+            is_open,
+            Self::unfold_unmet,
+            cx,
+        );
         Some(enter("unmet-there", 0, card).into_any_element())
     }
 
     fn unfold_unmet(&mut self, is_unfolded: bool, cx: &mut Context<Self>) {
-        self.deciding.is_unmet_open = is_unfolded;
+        self.deciding.is_unmet_open = Some(is_unfolded);
         cx.notify();
     }
 

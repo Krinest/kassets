@@ -357,7 +357,8 @@ They are over the list of the parts, in [the panel](#the-panel), each with the c
 - **At a value that the script refuses**, the last good model stays, with what is wrong over it, and the control
   keeps the value, to go back from. A model that is opened with such a value is shown as written.
 - What a variant says of a setting and that the script does not take is said over the picture, and stays in its
-  file: neither `Keep` nor `As written` takes away a setting that the script does not have any more.
+  file: neither `Keep` nor `As written` takes away a setting that the script does not have any more. `Forget it`, on
+  its line, does: that one alone, as a step that `Undo` gives back. `Keep` then takes it out of the file.
 - **`Keep` writes only what differs from the script.** A setting that was given back has no line in the variant
   any more, and the rest of the file is the same to the byte.
 - **The model without a variant is `As written`**, everywhere a file says `As opened`: in the list of the

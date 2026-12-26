@@ -1127,6 +1127,11 @@ impl Trials {
         });
     }
 
+    /// Takes away what is said of one setting, which the script may not have any more, in one step.
+    pub fn forget(&mut self, name: &str) {
+        self.in_one_step(|trial, _| trial.choose(name, None, &[]));
+    }
+
     /// Gives several settings of the script their values, or none for the script to say them, in one
     /// step.
     pub fn choose_all(

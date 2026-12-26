@@ -102,7 +102,8 @@ person will want to change later.
 3. Ask which one it is: what is being tried may not be an answer yet.
 4. Write the answer in the script or the module, and take the setting away with what the others needed. `ka validate`
    each script that uses it. Draw one again.
-5. A variant that has a value for it says so when it is used: name it to the person.
+5. What was tried, or kept in a variant, still names the setting: the window says so, and the person takes it away with
+   `Forget it`.
 
 ## What costs
 
