@@ -3,6 +3,7 @@
 
 use kassets_core::project::FILE;
 
+use super::kept::chair;
 use super::line::kept;
 use super::scripts::{a_box, trusted};
 use super::*;
@@ -194,4 +195,18 @@ fn limits_changed_by_another_tool_are_followed(cx: &mut TestAppContext) {
     bench.click("limits-save");
     assert_eq!(kept(&folder), Some(format!("{theirs}triangles = 10\n")));
     assert_eq!(bench.things(), 2);
+}
+
+#[gpui_kit::test]
+fn the_limit_and_the_panel_say_the_same_number(cx: &mut TestAppContext) {
+    let (mut bench, file) = chair(cx);
+    bench.resize(1280.0, 800.0);
+    bench.press("enter");
+    bench.limits_file_is(file.parent().unwrap(), "[limits]\nparts = 11\n");
+    bench.wait("the limit", |bench| bench.things() > 0);
+    bench.click("findings");
+    let over = bench.label("finding-OverLimit/parts");
+    assert_eq!(over, "12 parts, 11 at most");
+    assert!(over.starts_with(&bench.label("parts-count")), "{over}");
+    assert!(!bench.label("parts-count").is_empty());
 }
