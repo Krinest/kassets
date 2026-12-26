@@ -37,8 +37,9 @@ return ka.model({
 			-- On its side. Its name says what it is for, not which one it is.
 			book:make({ cover = "green" })
 				:turn("z", 90)
+				:move(0.115, 0.018, 0) -- Its middle over the origin, to be turned around it.
 				:turn("y", -65)
-				:move(0.86, RUG + TABLE + 0.018, 0.30)
+				:move(0.77, RUG + TABLE, 0.33)
 				:named("book_of_the_day", { label = "The book being read" }),
 		}
 		if s.lamp then
