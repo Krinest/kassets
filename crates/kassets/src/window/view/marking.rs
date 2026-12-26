@@ -14,6 +14,7 @@ use gpui_kit::{
     transparent_black, white,
 };
 use kassets_core::glam::{Vec2, Vec3};
+use kassets_core::model::Part;
 
 use super::ModelView;
 use crate::window::sizes::{Framing, Seen};
@@ -110,13 +111,13 @@ struct Mark {
     axes: [Option<Vec2>; 3],
     /// How far from the eye it is.
     depth: f32,
-    /// The edges of the volume it carries that are in the picture.
-    edges: Vec<[Vec2; 2]>,
 }
 
 /// Placed in the window, ready to be painted.
 pub struct Marks {
     points: Vec<Mark>,
+    /// The edges of the volumes that are in the picture, whether their points are or not.
+    outlines: Vec<[Vec2; 2]>,
     pivot: Option<(Mark, f32)>,
     names: Vec<AnyElement>,
     hitboxes: Vec<Hitbox>,
@@ -228,6 +229,9 @@ impl ModelView {
                 seen.at(place + along * long)
             });
             let depth = seen.depth(place);
+            is_in.then_some(Mark { at, axes, depth })
+        };
+        let outline = |part: &Part| {
             let mut edges = Vec::new();
             if let Some(corners) = part.volume_corners() {
                 let corners = corners.map(grown);
@@ -238,39 +242,56 @@ impl ModelView {
                     }
                 }
             }
-            is_in.then_some(Mark {
-                at,
-                axes,
-                depth,
-                edges,
-            })
+            edges
         };
 
         let tree = self.parts.tree().clone();
         let looks = self.trials.looks();
         let (pivot, over) = (self.marking.pivot, self.marking.over);
         let is_few = tree.points().len() <= MOST_NAMED;
-        let points = tree.points().iter().filter_map(|row| {
-            let object = tree.object_of(*row)?;
+        let in_window = |at: Vec2| bounds.origin + point(px(at.x), px(at.y));
+        let mut points: Vec<(Mark, usize, f32)> = Vec::new();
+        let mut outlines = Vec::new();
+        for row in tree.points() {
+            let Some(object) = tree.object_of(*row) else {
+                continue;
+            };
+            let Some(part) = read.parts.get(object) else {
+                continue;
+            };
             // What a file has of an object may not be read: it is no point.
-            let is_point = read.parts.get(object)?.mesh.is_none();
+            let is_point = part.mesh.is_none();
             let is_hidden = looks.is_some_and(|looks| looks.hides(object))
                 || !self.lonely.sees(*row, |row, of| tree.is_in(row, of));
-            let mark = mark(object).filter(|_| is_point && !is_hidden)?;
+            if !is_point || is_hidden {
+                continue;
+            }
+            // Its edges are drawn on their own: a large volume may cross the picture far from its
+            // point. They count in no limit of the names, and take no click.
+            let edges = outline(part);
+            #[cfg(test)]
+            {
+                let drawn: Vec<_> = edges.iter().map(|edge| edge.map(in_window)).collect();
+                if !drawn.is_empty() {
+                    self.marking.drawn.outlines.push((*row, drawn));
+                }
+            }
+            outlines.extend(edges);
+            let Some(mark) = mark(object) else {
+                continue;
+            };
             let of = |is_it: bool, shown: f32| if is_it { shown } else { 0.0 };
             let named = match is_few {
                 true => 1.0,
                 false => of(pivot.0 == Some(object), pivot.1).max(of(over.0 == Some(*row), over.1)),
             };
-            Some((mark, *row, named))
-        });
-        let mut points: Vec<(Mark, usize, f32)> = points.collect();
+            points.push((mark, *row, named));
+        }
         // The nearest one is over the others.
         points.sort_by(|one, other| other.0.depth.total_cmp(&one.0.depth));
         let pivot = pivot.0.filter(|_| pivot.1 > 0.0).and_then(mark);
         let pivot = pivot.map(|mark| (mark, self.marking.pivot.1));
 
-        let in_window = |at: Vec2| bounds.origin + point(px(at.x), px(at.y));
         // A part takes what another one had: the points are not for that.
         let is_taken = !self.giving.is_taking();
         let (mut names, mut of_names, mut of_marks) = (Vec::new(), Vec::new(), Vec::new());
@@ -287,14 +308,6 @@ impl ModelView {
                 at: in_window(mark.at),
                 axes: mark.axes.map(|end| end.map(in_window)),
             });
-            #[cfg(test)]
-            {
-                let edges = mark.edges.iter().map(|edge| edge.map(in_window));
-                let edges: Vec<_> = edges.collect();
-                if !edges.is_empty() {
-                    self.marking.drawn.outlines.push((*row, edges));
-                }
-            }
             let Some(part) = part else { continue };
             let name = name_of(part.read_shortly(), cx).opacity(named * shown);
             let mut name = name.into_any_element();
@@ -328,6 +341,7 @@ impl ModelView {
         });
         Some(Marks {
             points: points.into_iter().map(|(mark, ..)| mark).collect(),
+            outlines,
             pivot,
             names,
             hitboxes,
@@ -370,7 +384,7 @@ impl Marks {
                 ring(at, RING + 3.0, 4.5, white().opacity(0.9 * shown), window);
                 ring(at, RING, 1.5, black().opacity(shown), window);
             }
-            outlines(&self.points, self.shown, picture.origin, window, cx);
+            outlines(&self.outlines, self.shown, picture.origin, window, cx);
             axes(&self.points, self.shown, picture.origin, window);
             for mark in &self.points {
                 let at = picture.origin + point(px(mark.at.x), px(mark.at.y));
@@ -388,16 +402,13 @@ impl Marks {
 }
 
 /// One quiet line for all of them, under the axes.
-fn outlines(marks: &[Mark], shown: f32, from: Point<Pixels>, window: &mut Window, cx: &App) {
+fn outlines(edges: &[[Vec2; 2]], shown: f32, from: Point<Pixels>, window: &mut Window, cx: &App) {
     let mut path = PathBuilder::stroke(px(OUTLINE));
-    let edges = marks.iter().flat_map(|mark| &mark.edges);
-    let mut is_empty = true;
     for [start, end] in edges {
         path.move_to(from + point(px(start.x), px(start.y)));
         path.line_to(from + point(px(end.x), px(end.y)));
-        is_empty = false;
     }
-    if let Some(path) = path.build().ok().filter(|_| !is_empty) {
+    if let Some(path) = path.build().ok().filter(|_| !edges.is_empty()) {
         window.paint_path(path, Hsla::from(palette(cx).mute).opacity(shown));
     }
 }
