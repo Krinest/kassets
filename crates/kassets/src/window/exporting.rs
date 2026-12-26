@@ -375,11 +375,11 @@ pub fn write(
             Order::New(_) => None,
         };
         // First: what changes while the pictures are read is then seen.
-        let origin: Origin = match in_pieces {
+        let origin = match in_pieces {
             Some(format) => exports.origin_in_pieces(&inputs, format),
             None => exports.origin(&inputs),
         };
-        let origin = origin.map_err(said)?;
+        let origin: Origin = origin.map_err(said)?;
         let (model, not_there) = zones::on(&made.made.reading.model, &changes);
         let looks = Places::of(&model).looks(&changes);
         let seen = export::as_seen(&model, &looks, &project, &Limits::default());
