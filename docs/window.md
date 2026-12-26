@@ -798,7 +798,7 @@ what it has. The file and the rules are those of [`ka limits`](cli.md#limits).
   there for a model of that category.
 - **How many models would go over** is said under the lines, before anything is saved, of the models known so far: those
   that were read since the folder was opened, as they were last read. No other is read to answer it. It opens on their
-  names, and a click shows one.
+  names, which come into sight, and a click shows one.
 - **In a category, the limit of the project is in grey** where it has none of its own.
 - Going back with something typed gives it up, and the message has `Undo`. What was saved has it too, as Ctrl Z does as
   long as the folder is open: nothing is taken back once something else has changed those limits.

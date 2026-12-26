@@ -2,7 +2,8 @@
 # What the `try` workflow runs, on CI only.
 #   tools/try.sh test <package> [name] [times]   the test of that name, or those whose name contains
 #                                                it, so many times
-#   tools/try.sh scene <group or scene> [times]  scenes of the window, with what is said to the
+#   tools/try.sh scene <group, scene or share> [times]
+#                                                scenes of the window, with what is said to the
 #                                                compositor when one fails
 #   tools/try.sh build <package>                 the binary, as it would be published, and what makes the
 #                                                models of tools/measure.sh
@@ -20,7 +21,7 @@ again() { # <times> <command>...
   [ "$failed" = 0 ]
 }
 
-scenes() { # <group or scene>...
+scenes() { # <group, scene or share>...
   local folder=target/window/$TIME
   # The pictures of a time that passes are like those of the others.
   WAYLAND_DEBUG=1 tools/ci-window-smoke.py target/debug/kassets "$folder" "$@" && rm -r "$folder"
