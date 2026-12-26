@@ -33,6 +33,7 @@ fn model(width: f32, picture: Option<usize>, uv_sets: usize) -> Model {
             local: Mat4::IDENTITY,
             world: Mat4::IDENTITY,
             mesh: Some(0),
+            volume: None,
         }],
         meshes: vec![Mesh {
             surfaces: vec![surface],

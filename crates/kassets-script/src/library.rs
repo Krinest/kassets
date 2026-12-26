@@ -350,6 +350,10 @@ pub fn point(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     part_of(lua, desk, call.text("name").unwrap_or_default(), Vec::new())
 }
 
+pub fn volume(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    part_of(lua, desk, call.text("name").unwrap_or_default(), Vec::new())
+}
+
 /// Counted as they are made: a few parts that hold each other twice would be more than any memory
 /// holds.
 fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
@@ -390,6 +394,7 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
             triangles,
             deep,
             rank: None,
+            volume: None,
         };
         return give(
             lua,

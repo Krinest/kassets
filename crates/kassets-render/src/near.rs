@@ -203,6 +203,7 @@ fn model(geometry: &Geometry, pieces: &[Faces]) -> Model {
             local: world,
             world,
             mesh: Some(piece.shape),
+            volume: None,
         }
     };
     Model {

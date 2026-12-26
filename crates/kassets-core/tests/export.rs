@@ -159,6 +159,7 @@ fn add(model: &mut Model, name: &str, rank: usize, parent: Option<usize>, mesh: 
         local,
         world: parent.map_or(local, |parent| model.parts[parent].world * local),
         mesh,
+        volume: None,
     });
 }
 

@@ -51,6 +51,7 @@ impl Project {
                 local: Mat4::IDENTITY,
                 world: Mat4::IDENTITY,
                 mesh: Some(0),
+                volume: None,
             }],
             meshes: vec![Mesh {
                 name: "chair".into(),

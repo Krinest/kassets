@@ -449,3 +449,132 @@ fn an_error_of_the_library_says_which_check_failed() {
         assert!(error.what.contains(word), "{error}");
     }
 }
+
+// ---------------------------------------------------------------- volumes
+
+/// A file of Kassets with a triangle, and a point that carries what is written as its volume.
+fn with_volume(volume: Value) -> Value {
+    let mut document = triangle(None);
+    document["asset"]["generator"] = json!("Kassets");
+    document["nodes"] = json!([
+        { "name": "shelf", "children": [1, 2] },
+        { "mesh": 0 },
+        { "name": "slot", "extras": { "kassets_volume": volume } },
+    ]);
+    document
+}
+
+#[test]
+fn a_hostile_volume_is_a_finding() {
+    let right = read("right.glb", &glb(&with_volume(json!([0.4, 0.3, 0.2])))).unwrap();
+    let slot = right.model.part_at("shelf/slot").expect("the point");
+    let volume = right.model.parts[slot].volume.expect("its volume");
+    assert!(
+        volume.distance(kassets_core::glam::Vec3::new(0.4, 0.3, 0.2)) < 1e-6,
+        "{volume}"
+    );
+    assert_eq!(right.findings, []);
+
+    let many: Vec<f64> = vec![1.0; 100_000];
+    for wrong in [
+        json!([-1.0, 1.0, 1.0]),
+        json!([0.0, 1.0, 1.0]),
+        json!([1.0, 2.0]),
+        json!([1.0, 2.0, 3.0, 4.0]),
+        json!([1e300, 1.0, 1.0]),
+        json!([null, 1.0, 1.0]),
+        json!(["1", 1.0, 1.0]),
+        json!(many),
+        json!("large"),
+        json!({ "width": 1.0 }),
+    ] {
+        let found = read("wrong.glb", &glb(&with_volume(wrong.clone()))).unwrap();
+        // The point stays, without a volume.
+        let slot = found.model.part_at("shelf/slot").expect("the point");
+        assert_eq!(found.model.parts[slot].volume, None, "{wrong}");
+        let said: Vec<_> = found
+            .findings
+            .iter()
+            .map(|it| (it.kind, &*it.place))
+            .collect();
+        assert_eq!(said, [(FindingKind::Damaged, "nodes[2]")], "{wrong}");
+        assert!(found.findings[0].what.contains("volume"), "{wrong}");
+    }
+
+    // What another tool keeps there is not one.
+    let mut other = with_volume(Value::Null);
+    other["nodes"][2]["extras"] = json!("a lamp");
+    let found = read("other.glb", &glb(&other)).unwrap();
+    assert_eq!(found.findings, []);
+    // One on a mesh is not read: a volume is a point.
+    let mut on_mesh = with_volume(json!([1.0, 1.0, 1.0]));
+    on_mesh["nodes"][1]["extras"] = on_mesh["nodes"][2]["extras"].take();
+    let found = read("mesh.glb", &glb(&on_mesh)).unwrap();
+    assert!(found.model.parts.iter().all(|part| part.volume.is_none()));
+    let said: Vec<_> = found
+        .findings
+        .iter()
+        .map(|it| (it.kind, &*it.place))
+        .collect();
+    assert_eq!(said, [(FindingKind::NotRead, "nodes[1]")]);
+
+    // Thousands of them are as many points.
+    let mut thousands = triangle(None);
+    thousands["asset"]["generator"] = json!("Kassets");
+    let volumes = (0..10_000).map(|_| json!({ "extras": { "kassets_volume": [1.0, 1.0, 1.0] } }));
+    let nodes: Vec<Value> = [json!({ "mesh": 0 })].into_iter().chain(volumes).collect();
+    thousands["nodes"] = json!(nodes);
+    let found = read("thousands.glb", &glb(&thousands)).unwrap();
+    let volumes = found
+        .model
+        .parts
+        .iter()
+        .filter(|part| part.volume.is_some());
+    assert_eq!(volumes.count(), 10_000);
+}
+
+/// A text FBX of Kassets with a mesh, and a point whose property `KassetsVolume` holds what is
+/// written.
+fn fbx_with_volume(volume: &str) -> String {
+    let objects = format!(
+        "\tModel: 3, \"Model::slot\", \"Null\" {{\n\t\tProperties70:  {{\n\
+         \t\t\tP: \"KassetsVolume\", \"Vector3D\", \"Vector\", \"U\",{volume}\n\t\t}}\n\t}}\n"
+    );
+    let text = fbx_of(
+        "0,0,0,1,0,0,0,2,0",
+        "0,1,-3",
+        "",
+        "\tC: \"OO\",2,0\n\tC: \"OO\",3,0\n",
+    );
+    let text = text.replace("\tModel: 3, \"Model::other\", \"Null\" {\n\t}\n", &objects);
+    text.replace(
+        "\tFBXVersion: 7400\n",
+        "\tFBXVersion: 7400\n\tCreator: \"Kassets\"\n",
+    )
+}
+
+#[test]
+fn a_hostile_volume_of_an_fbx_is_a_finding() {
+    let right = read("right.fbx", fbx_with_volume("40,30,20").as_bytes()).unwrap();
+    let slot = right.model.part_at("slot").expect("the point");
+    assert!(right.model.parts[slot].volume.is_some());
+    for wrong in [
+        "-40,30,20",
+        "0,30,20",
+        "40",
+        "40,30",
+        "40,30,20,10",
+        "1e300,1,1",
+        "\"large\"",
+    ] {
+        let found = read("wrong.fbx", fbx_with_volume(wrong).as_bytes()).unwrap();
+        let slot = found.model.part_at("slot").expect("the point");
+        assert_eq!(found.model.parts[slot].volume, None, "{wrong}");
+        let said: Vec<_> = found
+            .findings
+            .iter()
+            .map(|it| (it.kind, &*it.place))
+            .collect();
+        assert_eq!(said, [(FindingKind::Damaged, "Model \"slot\"")], "{wrong}");
+    }
+}

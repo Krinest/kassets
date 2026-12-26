@@ -245,3 +245,54 @@ fn the_marks_are_not_in_the_picture(cx: &mut TestAppContext) {
     assert_eq!(bench.draws(), draws);
     assert_eq!(difference(&before, &bench.screen.picture()), 0.0);
 }
+
+/// A shelf with the slot that it carries, and a point beside it.
+const SHELF: &str = "\
+return ka.model({ version = 1, make = function()
+return ka.part('shelf', {
+ka.box(1, 0.1, 0.4),
+ka.volume('slot', 0.4, 0.3, 0.2):move(0.2, 0.3, 0),
+ka.point('plug'):move(-0.5, 0, 0) })
+end })
+";
+
+#[gpui_kit::test]
+fn a_volume_is_outlined_with_the_points(cx: &mut TestAppContext) {
+    let mut bench = marked(SHELF, cx);
+    assert!(bench.marks_drawn().points.is_empty(), "nobody asked");
+    bench.press("shift-p");
+    assert_eq!(bench.names_drawn(), ["plug", "slot"]);
+    let points = bench.marks_drawn().points;
+    let slot = points
+        .iter()
+        .find(|point| point.name.as_deref() == Some("slot"));
+    let slot = slot.expect("the slot");
+    bench.is_marked_at(slot.at, Vec3::new(0.2, 0.3, 0.0));
+    // Its twelve edges, from corner to corner.
+    let half = Vec3::new(0.2, 0.15, 0.1);
+    let corners: Vec<Point<Pixels>> = (0..8)
+        .map(|at: usize| {
+            let side = |bit: usize| if at >> bit & 1 == 0 { -1.0 } else { 1.0 };
+            let corner = Vec3::new(side(0), side(1), side(2)) * half;
+            bench.seen_in_window(Vec3::new(0.2, 0.3, 0.0) + corner)
+        })
+        .collect();
+    assert_eq!(slot.edges.len(), 12);
+    let nearest = |at: Point<Pixels>| {
+        let away = corners.iter().map(|corner| apart(at, *corner));
+        away.fold(f32::INFINITY, f32::min)
+    };
+    for [from, to] in &slot.edges {
+        assert!(
+            nearest(*from) < 1.0 && nearest(*to) < 1.0,
+            "{from:?} {to:?}"
+        );
+    }
+    let plug = points
+        .iter()
+        .find(|point| point.name.as_deref() == Some("plug"));
+    assert!(plug.expect("the plug").edges.is_empty());
+
+    bench.press("shift-p");
+    assert!(bench.marks_drawn().points.is_empty());
+}

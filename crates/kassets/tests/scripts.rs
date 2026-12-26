@@ -1889,3 +1889,27 @@ end })
     let said = error["message"].as_str().unwrap();
     assert!(said.contains("labels"), "{said}");
 }
+
+#[test]
+fn inspect_lists_a_volume() {
+    let script = "return ka.model({ version = 1, make = function()
+	return ka.part('shelf', { ka.box(1, 0.1, 0.4), ka.volume('slot', 0.4, 0.3, 0.2):move(0.2, 0.3, 0) })
+end })";
+    let project = project(&[("shelf.luau", script)]);
+    let found = inspected(project.path(), &["shelf.luau"]);
+    let parts = found["parts"].as_array().unwrap();
+    let slot = parts.iter().find(|it| it["path"] == "shelf/slot").unwrap();
+    assert_eq!(slot["volume"], json!([0.4, 0.3, 0.2]));
+    assert_eq!(slot["triangles"], 0);
+    let shelf = parts.iter().find(|it| it["path"] == "shelf").unwrap();
+    assert_eq!(shelf["volume"], Value::Null);
+
+    let output = run(project.path(), &["inspect", "shelf.luau"]);
+    ended(&output, 0);
+    let said = text(&output.stdout);
+    let row = said
+        .lines()
+        .find(|line| line.trim_start().starts_with("slot"));
+    let row = row.unwrap_or_else(|| panic!("{said}"));
+    assert!(row.contains("40 cm × 30 cm × 20 cm"), "{said}");
+}

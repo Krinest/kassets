@@ -733,6 +733,7 @@ mod tests {
             materials: Vec::new(),
             own_box: None,
             source: None,
+            volume: None,
             is_partly_bare: true,
         };
         let said = |complete: bool| {

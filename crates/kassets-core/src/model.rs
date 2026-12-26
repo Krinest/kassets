@@ -124,12 +124,34 @@ pub struct Part {
     pub world: Mat4,
     /// Several parts may share one mesh.
     pub mesh: Option<usize>,
+    /// The width, height and depth of the box that a point carries, around its pivot and along its own
+    /// axes, in its own space: what sizes the part sizes it too. It is never drawn, and has no meaning
+    /// here.
+    pub volume: Option<Vec3>,
 }
 
 impl Part {
     /// The point the part turns around, in the space of the model.
     pub fn pivot(&self) -> Vec3 {
         self.world.w_axis.truncate()
+    }
+
+    /// The corners of its volume, in the space of the model: those of `x` from -1 to 1, then `y`, then
+    /// `z`, as the bits of their index.
+    pub fn volume_corners(&self) -> Option<[Vec3; 8]> {
+        let half = self.volume? / 2.0;
+        Some(std::array::from_fn(|at| {
+            let side = |bit: usize| if at >> bit & 1 == 0 { -1.0 } else { 1.0 };
+            let corner = half * Vec3::new(side(0), side(1), side(2));
+            self.world.transform_point3(corner)
+        }))
+    }
+
+    /// The width, height and depth of its volume, in metres.
+    pub fn volume_size(&self) -> Option<Vec3> {
+        let axes = [self.world.x_axis, self.world.y_axis, self.world.z_axis];
+        let lengths = axes.map(|axis| axis.truncate().length());
+        Some(self.volume? * Vec3::from_array(lengths))
     }
 
     /// Whether the part is seen as in a mirror: the corners of its triangles then turn clockwise.
@@ -659,7 +681,20 @@ pub(crate) struct RawPart {
     pub mesh: Option<usize>,
     /// It is left out. What is under it has to be hidden too.
     pub hidden: bool,
+    pub volume: Option<Vec3>,
 }
+
+/// The size of a volume that a file gives, once in the space of its part. None for one that is not
+/// above 0 and near enough on each axis.
+pub(crate) fn volume_of(size: [f64; 3]) -> Option<Vec3> {
+    let size = Vec3::from_array(size.map(|side| side as f32));
+    let is_right = size.cmpgt(Vec3::ZERO).all() && size.cmple(Vec3::splat(FARTHEST)).all();
+    is_right.then_some(size)
+}
+
+/// Said of a volume that [`volume_of`] refuses.
+pub(crate) const WRONG_VOLUME: &str =
+    "a volume that is not three numbers above 0 is left out: the point stays";
 
 /// The tree of the parts, with the part that each object became, or the index of the first one whose
 /// place is not a number. `with_points` keeps those that show nothing, unless they are hidden.
@@ -708,6 +743,7 @@ pub(crate) fn tree(raw: Vec<RawPart>, with_points: bool) -> Result<(Vec<Part>, P
             local: part.local,
             world,
             mesh: part.mesh,
+            volume: part.volume,
         });
     }
     Ok((parts, new_index))

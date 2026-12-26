@@ -595,6 +595,7 @@ fn file_part(
         triangles,
         deep,
         rank,
+        volume: None,
     };
     Part {
         name,

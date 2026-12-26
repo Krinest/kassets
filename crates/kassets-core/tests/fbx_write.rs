@@ -35,6 +35,7 @@ fn one_box() -> Model {
             local: Mat4::IDENTITY,
             world: Mat4::IDENTITY,
             mesh: Some(0),
+            volume: None,
         }],
         meshes: vec![Mesh {
             name: "a box".into(),
@@ -103,6 +104,7 @@ fn add(
         local,
         world: parent.map_or(local, |at| model.parts[at].world * local),
         mesh,
+        volume: None,
     });
     model.parts.len() - 1
 }

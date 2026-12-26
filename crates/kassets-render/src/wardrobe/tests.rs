@@ -86,6 +86,7 @@ impl Bench {
                 local: world,
                 world,
                 mesh: Some(0),
+                volume: None,
             }
         };
         let model = Model {

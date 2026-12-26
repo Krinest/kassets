@@ -81,6 +81,7 @@ pub fn boxes_of(materials: [Material; 2]) -> Reading {
         local: Mat4::from_translation(Vec3::X * if name == "core" { 0.0 } else { x }),
         world: Mat4::from_translation(Vec3::X * x),
         mesh,
+        volume: None,
     };
     let model = Geometry {
         parts: vec![

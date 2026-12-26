@@ -18,6 +18,7 @@ fn paths_that_would_fill_the_memory_are_refused() {
         local: Mat4::IDENTITY,
         world: Mat4::IDENTITY,
         mesh: None,
+        volume: None,
     });
     let reading = Reading {
         model: Model {
@@ -54,6 +55,7 @@ fn same_corners(meshes: Vec<Vec<Surface>>, shown: &[usize]) -> Vec<Value> {
         local: Mat4::IDENTITY,
         world: Mat4::IDENTITY,
         mesh: Some(mesh),
+        volume: None,
     });
     let meshes = meshes.into_iter().map(|surfaces| Mesh {
         name: "stool".into(),

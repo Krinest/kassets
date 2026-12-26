@@ -459,6 +459,7 @@ fn a_box(is_inside_out: bool) -> Model {
             local: Mat4::IDENTITY,
             world: Mat4::IDENTITY,
             mesh: Some(0),
+            volume: None,
         }],
         meshes: vec![Mesh {
             name: "crate".into(),
@@ -632,6 +633,7 @@ fn chair_of(meshes: Vec<Vec<Surface>>, pieces: &[(&str, usize, Mat4, usize)]) ->
             local,
             world: model.parts[parent].world * local,
             mesh: Some(mesh),
+            volume: None,
         });
     }
     let folder = TempDir::new().unwrap();

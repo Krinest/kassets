@@ -303,6 +303,7 @@ impl Reader<'_> {
                 local: local(node, &space, &back).as_mat4(),
                 mesh,
                 hidden: false,
+                volume: None,
             });
             origin.push(node);
             next.extend(node.children.iter().rev().map(|n| (&**n, Some(part))));

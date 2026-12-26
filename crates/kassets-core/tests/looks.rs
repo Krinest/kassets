@@ -84,6 +84,7 @@ fn model(object: &str, materials: Vec<Material>, pictures: Vec<Vec<u8>>) -> Mode
             local: Mat4::IDENTITY,
             world: Mat4::IDENTITY,
             mesh: Some(0),
+            volume: None,
         }],
         ..Model::default()
     }

@@ -77,6 +77,7 @@ fn stool(surfaces: Vec<Surface>, picture: (u32, u32)) -> Model {
             local: Mat4::IDENTITY,
             world: Mat4::IDENTITY,
             mesh: Some(0),
+            volume: None,
         }],
         meshes: vec![Mesh {
             name: String::new(),

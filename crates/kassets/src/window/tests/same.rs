@@ -32,6 +32,7 @@ fn trolley() -> Model {
             local: place,
             world: place,
             mesh,
+            volume: None,
         }
     };
     let materials = ["Wood", "Metal"].map(|name| Material {

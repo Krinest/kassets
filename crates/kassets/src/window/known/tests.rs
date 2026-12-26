@@ -45,6 +45,7 @@ fn stool(findings: Vec<Finding>) -> (Facts, Tree) {
         local: Mat4::IDENTITY,
         world: Mat4::IDENTITY,
         mesh,
+        volume: None,
     };
     let texture = |file: &str| Texture {
         name: String::new(),

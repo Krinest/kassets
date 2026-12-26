@@ -21,6 +21,7 @@ fn facts(objects: &[(&str, &[&str])]) -> Facts {
             materials: worn.iter().map(|key| (*key).to_owned()).collect(),
             source: None,
             own_box: None,
+            volume: None,
             is_partly_bare: false,
         }
     });

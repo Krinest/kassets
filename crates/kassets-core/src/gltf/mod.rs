@@ -603,6 +603,7 @@ impl Reader<'_> {
                 local: local(node).map_err(|what| Problem::damaged(&place, what))?,
                 mesh,
                 hidden,
+                volume: None,
             });
             origin.push(index);
             let children = node.children.iter().rev();

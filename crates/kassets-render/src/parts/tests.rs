@@ -36,6 +36,7 @@ fn wall() -> Model {
             local: world,
             world,
             mesh: Some(0),
+            volume: None,
         }
     };
     Model {

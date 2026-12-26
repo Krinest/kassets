@@ -86,6 +86,9 @@ pub struct PartFacts {
     /// it has none.
     #[serde(rename = "box")]
     pub own_box: Option<OwnBox>,
+    /// The width, height and depth of the box that it carries, in metres, to the micrometre: see
+    /// [`Part::volume`](crate::model::Part::volume).
+    pub volume: Option<[f64; 3]>,
     /// Whether it has such a surface. For the window: the command line does not say it.
     #[serde(skip)]
     pub is_partly_bare: bool,
@@ -365,6 +368,7 @@ fn parts(model: &Model, left: &mut usize) -> Option<Vec<PartFacts>> {
             materials,
             source: None,
             own_box: part.mesh.and_then(|mesh| boxes[mesh]),
+            volume: None,
             is_partly_bare: surfaces.iter().any(|surface| surface.material.is_none()),
         });
     }

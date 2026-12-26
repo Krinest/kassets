@@ -34,6 +34,7 @@ fn model(objects: &[Object], materials: &[&str]) -> Model {
             local: Mat4::IDENTITY,
             world: Mat4::IDENTITY,
             mesh: Some(model.meshes.len()),
+            volume: None,
         });
         model.meshes.push(Mesh {
             name: String::new(),
