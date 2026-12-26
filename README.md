@@ -16,7 +16,7 @@ real sizes. The look of a part is kept, and given to another. Where a model is l
 
 A model is checked: what is wrong with it is said on it, a project has its own limits, and all of its
 models are gone through at once, in the window or by `ka validate`. A reference picture is put beside the
-view, or over it.
+view, or over it. A size that is wrong is corrected for one model or a whole folder, and its inside is seen.
 
 What was tried is there again after a crash or a graphics card that is lost, and a full disk breaks no file.
 Large models hold the [limits](docs/hostile-files.md) that are written down. The files that an older version
