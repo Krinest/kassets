@@ -62,6 +62,8 @@ gpui_kit::assets::icon_assets!(
         Grid2x2,
         Save,
         ListChecks,
+        Lasso,
+        Clipboard,
         Target
     ]
 );
