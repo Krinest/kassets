@@ -35,9 +35,9 @@ pub const NAME: &str = "ka";
 type Six = (Value, Value, Value, Value, Value, Value);
 
 const MOST_THINGS: usize = 100_000;
-const MOST_PARTS: u64 = 100_000;
+pub(crate) const MOST_PARTS: u64 = 100_000;
 /// Parts inside each other.
-const DEEPEST: usize = 100;
+pub(crate) const DEEPEST: usize = 100;
 /// Models made inside each other. Luau stops at some more, without a word that helps.
 const DEEPEST_MODELS: usize = 50;
 const MOST_SETTINGS: usize = 1_000;
@@ -46,7 +46,7 @@ const MOST_CHOICES: usize = 1_000;
 const MOST_MODELS: usize = 1_000;
 
 /// What a value kept out of Luau weighs, its names included, by excess.
-const ONE: usize = 1_024;
+pub(crate) const ONE: usize = 1_024;
 
 /// What the functions of a script work with.
 pub struct Desk {
@@ -365,6 +365,8 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
                 triangles = triangles.saturating_add(part.content.triangles);
                 deep = deep.max(part.content.deep);
             }
+            // Only a file holds one.
+            Held::Mesh(_) => {}
         }
     }
     let deep = deep + 1;
@@ -387,6 +389,7 @@ fn part_of(lua: &Lua, desk: &Desk, name: &str, things: Vec<Held>) -> Answer {
             parts,
             triangles,
             deep,
+            rank: None,
         };
         return give(
             lua,
@@ -792,10 +795,35 @@ pub fn model(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let home = Home {
         at: place_in(lua),
         given_back: Cell::default(),
+        file: None,
     };
     let making = Making {
         settings,
-        make,
+        make: Some(make),
+        home: Rc::new(home),
+    };
+    give(lua, Model(Rc::new(making)))
+}
+
+/// A model, of no settings, that is a file of the project.
+pub fn file(lua: &Lua, desk: &Desk, call: Call) -> Answer {
+    let written = call.text("path").unwrap_or_default();
+    let calls = desk.bench.calls(lua)?;
+    let filed = desk.shelf.file(&desk.bench, &desk.from, written, &calls)?;
+    let made = desk.models.get() + 1;
+    desk.models.set(made);
+    if made > MOST_MODELS {
+        let what = format!("more than {MOST_MODELS} models are made");
+        return Err(Said::failed(what));
+    }
+    let home = Home {
+        at: place_in(lua),
+        given_back: Cell::default(),
+        file: Some(filed),
+    };
+    let making = Making {
+        settings: Vec::new(),
+        make: None,
         home: Rc::new(home),
     };
     give(lua, Model(Rc::new(making)))
@@ -806,6 +834,13 @@ pub fn make(lua: &Lua, desk: &Desk, call: Call) -> Answer {
     let mut given = Vec::new();
     let mut detail = None;
     if let Value::Table(values) = call.value("settings") {
+        if let Some(file) = &making.home.file
+            && values.pairs::<Value, Value>().next().is_some()
+        {
+            let name = desk.shelf.name_of(&file.path);
+            let what = format!("{name} is a file: it has no settings");
+            return Err(Said::failed(what));
+        }
         for pair in values.pairs::<Value, Value>() {
             let (name, value) = pair.map_err(|error| Said::of(&error))?;
             let Some(written) = text_of(&name, "the name of a setting")? else {
@@ -884,26 +919,11 @@ pub fn part_of_model(
         values: Rc::clone(&values),
         detail,
     };
-    let making_now = bench.making.get();
-    if making_now == DEEPEST_MODELS {
-        let what = format!("more than {DEEPEST_MODELS} models make each other: one makes itself?");
-        return Err(Said::failed(what));
-    }
-    bench.making.set(making_now + 1);
-    let around = bench.detail.replace(detail);
-    let made = making.make.call::<Value>(settings);
-    bench.detail.set(around);
-    bench.making.set(making_now);
-    let made = made.map_err(|error| Said::of(&error))?;
-    let part = held::<Part>(&made).ok_or_else(|| {
-        let is = kind_of(&made);
-        Said {
-            at: making.home.at,
-            ..Said::failed(format!(
-                "\"make\" gives back {is}: one part is asked for, as ka.part(\"chair\", {{ … }})"
-            ))
-        }
-    })?;
+    let part = match (&making.make, &making.home.file) {
+        (Some(make), _) => made_by(bench, making, make, settings)?,
+        (None, Some(file)) => file.part.clone(),
+        (None, None) => return Err(lost()),
+    };
     let given = given.into_iter();
     let occurrence = Rc::new(Occurrence {
         home: Rc::clone(&making.home),
@@ -919,6 +939,35 @@ pub fn part_of_model(
     let given_by = iter::once(occurrence).chain(before).take(DEEPEST_MODELS);
     let given_by = Some(given_by.collect());
     Ok((Part { given_by, ..part }, values))
+}
+
+/// What the function of a model gives, with these settings.
+fn made_by(
+    bench: &Bench,
+    making: &Making,
+    make: &mlua::Function,
+    settings: Settings,
+) -> std::result::Result<Part, Said> {
+    let making_now = bench.making.get();
+    if making_now == DEEPEST_MODELS {
+        let what = format!("more than {DEEPEST_MODELS} models make each other: one makes itself?");
+        return Err(Said::failed(what));
+    }
+    bench.making.set(making_now + 1);
+    let around = bench.detail.replace(settings.detail);
+    let made = make.call::<Value>(settings);
+    bench.detail.set(around);
+    bench.making.set(making_now);
+    let made = made.map_err(|error| Said::of(&error))?;
+    held::<Part>(&made).ok_or_else(|| {
+        let is = kind_of(&made);
+        Said {
+            at: making.home.at,
+            ..Said::failed(format!(
+                "\"make\" gives back {is}: one part is asked for, as ka.part(\"chair\", {{ … }})"
+            ))
+        }
+    })
 }
 
 /// What cannot be: the call was checked.

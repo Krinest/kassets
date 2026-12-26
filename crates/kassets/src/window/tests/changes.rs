@@ -452,6 +452,8 @@ fn tried_under(given: Option<Changes>, with_textures: bool) -> (Trials, Arc<Tree
         part,
         name: "frame".into(),
         changes: Arc::new(changes),
+        keys: Arc::from([]),
+        holder: false,
     });
     reading.model.dressed.extend(dressed);
     let folder = Folder::open(demo()).unwrap();
