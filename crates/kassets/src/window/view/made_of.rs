@@ -3,7 +3,9 @@
 
 use std::path::PathBuf;
 
-use gpui_design_system::{Button, CutText, Icon, Tooltip, Type, icon, palette, presence};
+use gpui_design_system::{
+    Button, CutText, Icon, Tooltip, Type, hoverable, icon, palette, presence,
+};
 use gpui_kit::{
     App, Context, Div, EventEmitter, FontWeight, InteractiveElement, IntoElement, ParentElement,
     Role, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
@@ -17,6 +19,10 @@ use crate::window::parts::Source;
 const LINE: f32 = 26.0;
 /// What the two lines of an occurrence take, with the room over them.
 pub const OCCURRENCE: f32 = 2.0 + LINE + 17.0;
+/// The height of the line of the occurrence that a part is in.
+const AROUND_LINE: f32 = 20.0;
+/// What that line takes, with the room over it.
+pub const AROUND: f32 = 2.0 + AROUND_LINE;
 /// How many sources are listed, at most: the others are counted.
 const LISTED: usize = 12;
 
@@ -81,6 +87,66 @@ impl ModelView {
         // The head leaves 2 px over each of its lines, which would stay under a part that has none of this.
         let there = presence("part-source-there", is_there, block);
         div().mt(px(-2.0)).child(there)
+    }
+
+    /// The occurrence that what is chosen is in, under its name, as its row says it: it chooses that one.
+    pub(super) fn around_line(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let said = self.panel.said().around;
+        let is_there = said.is_some();
+        if is_there {
+            self.around = said;
+        }
+        let colors = palette(cx);
+        let line = self.around.clone().map(|it| {
+            let what = SharedString::from(format!("Choose {}, made by {}", it.name, it.made_by));
+            // The source is the last thing that is cut.
+            let kept = format!(" · {}", it.source);
+            let words = CutText::new("part-around-name", format!("{}{kept}", it.name)).keep(kept);
+            let sign = icon(Icon::Lucide("component"))
+                .flex_none()
+                .size(px(13.0))
+                .text_color(colors.faint);
+            let line = div()
+                .id("part-around")
+                .role(Role::Button)
+                .aria_label(what.clone())
+                .tab_index(0)
+                .tooltip(move |_, cx| Tooltip::view(what.clone(), cx))
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(5.0))
+                .h(px(AROUND_LINE))
+                .px(px(4.0))
+                .ml(px(-4.0))
+                .rounded(px(5.0))
+                .cursor_pointer()
+                .focus_visible(|line| line.bg(colors.hover))
+                .on_click(cx.listener(|view, _, window, cx| view.choose_around(window, cx)))
+                .child(sign)
+                .child(div().flex_1().min_w_0().child(words));
+            let line = hoverable(line, move |line, hover| {
+                line.bg(colors.hover.opacity(hover))
+            });
+            div()
+                .flex()
+                .pt(px(2.0))
+                .text_size(px(12.0))
+                .line_height(px(17.0))
+                .text_color(colors.mute)
+                .child(line)
+        });
+        let block = div().children(line);
+        // As under the lines of an occurrence.
+        let there = presence("part-around-there", is_there, block);
+        div().mt(px(-2.0)).child(there)
+    }
+
+    fn choose_around(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.parts.choose_around();
+        // The line goes away, and the keys would go with it.
+        self.panel.focus(window, cx);
+        self.chose_by_hand(cx);
     }
 
     /// Opens the model of the source, or goes to its line when it stays in a script.

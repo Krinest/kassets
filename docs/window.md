@@ -657,7 +657,7 @@ of the tabs, which both keep those above for themselves: Shift ↑ ↓ in the li
 | The [views](#a-view-under-a-name) that are kept | The arrow beside the eye level | Shift E |
 | Sizes, with something of a known size beside the model | The bar | S |
 | [Points and pivots](#points-and-pivots), or no longer | The bar | Shift P |
-| [What is chosen alone](#seen-alone), or the whole model again | `Alone`, under its name | O |
+| [What is chosen alone](#seen-alone), or the whole model again | The eye in a frame beside its name, or `Alone` under that of an occurrence | O |
 | [Smooth or sharp textures](#smooth-or-sharp) | The bar | I |
 | [Compare](#comparing-two-models) with another model, or stop | The bar | X |
 | [A picture of reference](#a-picture-of-reference) beside the model, or over it | Drop it on the view, or `Reference` in the bar | Ctrl V, Shift R |
@@ -830,8 +830,8 @@ command line names the object as before.
 | One more, or one less | Ctrl and click | |
 | All those on the way, in the list | Shift and click | Shift and the same keys |
 | Fold or unfold an object | The arrow of its row | ← → |
-| All those that are [the same](same.md) | `×5 the same`, beside its name | A |
-| [Seen alone](#seen-alone) | `Alone`, beside its name | O |
+| All those that are [the same](same.md) | `×5`, beside its name | A |
+| [Seen alone](#seen-alone) | The eye in a frame, beside its name | O |
 | Nothing chosen | Click beside the model | Escape, once what is alone is not |
 
 What is chosen has an outline, fainter where something hides it, and its row is in sight in the list.
@@ -841,7 +841,7 @@ while it is held is a click: past that it turns the model, or its light with Ctr
 The list is in [the panel](#the-panel), over the picture. When it comes with a part, the model does not move:
 the second click lands where the first one did. Only a model that the list would cut
 [glides beside it](#beside-the-list). Under the list is what is chosen: its name, the objects
-it is in, its material and on how many objects of the model that one is, then [what changes
+it is in and [the occurrence](#the-occurrences-of-an-assembly) around it, its material and on how many objects of the model that one is, then [what changes
 it](#changing-a-part).
 
 When the list has more than 24 lines to choose, the objects come folded, but for those that hold [an
@@ -849,7 +849,7 @@ occurrence](#the-occurrences-of-an-assembly), and it has a search, which looks i
 the names of the objects and of the materials, and in [the labels](#the-label-of-a-part). Escape goes from it
 to the list. When nothing is found, it says `“velvet” is not in chair`.
 
-An object that is there several times says so beside its name: `×5 the same`. The five are then chosen
+An object that is there several times says so beside its name: `×5`. The five are then chosen
 as if each was by hand: what is done is done to all in one step, and each keeps its own changes. The
 words over the button say how many of them are mirrored. A material of such an object goes to the same
 material of the others. The objects are compared the first time that a part of a model is chosen, away
@@ -898,6 +898,7 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 | See it [alone](#seen-alone), as it is there | `Alone`, under its name | O |
 | Open the source of an occurrence | `Open`, beside it | Tab goes to it, then Enter |
 | All those of the same source | `All 10 of them`, beside it | The same |
+| Choose the occurrence that a part is in | The line under its name | The same |
 | Read what the whole model is made of | `Made of`, under its numbers | Tab goes from a source to the next |
 
 - **An occurrence comes folded**, however few parts there are, and so does all that holds none. What holds some is
@@ -909,6 +910,11 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 - **`Open` opens the model of that script in its own tab**, as from the list, or shows the tab it has: its settings are
   then its own, not those of the occurrence. A source that stays in a script has no tab: its line is gone to, in the text.
   When the script is gone, or is not in the list of the opened folder, a message says so and nothing else happens.
+- **A part inside an occurrence says it**, on a line under its name, as the row of that occurrence does: the sign, its
+  label or its key, and its source, `lamp_2 · lamp.luau`. The source is the last thing that is cut. That line chooses the
+  occurrence, which then has `Open` and `All 10 of them`. The nearest one around is said; the one around that one is said
+  once it is chosen. Several parts, or a material, say one only when all of them are in it. A part that the script itself
+  makes says none.
 - **`All 10 of them` are those of one line of `Made of`**: the same source, given the same variant and the same settings. The same
   script with others is another one. They are chosen as if each was by hand: nothing is changed by it, and what is done then is
   done to each, in one step. There is no button when there is only one.
@@ -945,11 +951,11 @@ turns around.
 `Alone`, or O, shows what is chosen with all it holds, and nothing else of the model: an occurrence as the assembly
 made it, with the settings it was given there, which [`Open`](#the-occurrences-of-an-assembly) does not. `lamp_2` placed
 with `height = 0.6` is seen with it, and the tab of `lamp.luau` with the 0.4 of its script. An occurrence has the button
-beside `Open`; any other part beside its name, and several that are chosen are all shown.
+beside `Open`; any other part an eye in a frame beside its name, and several that are chosen are all shown.
 
 | | Mouse | Keys |
 |---|---|---|
-| See what is chosen alone | `Alone` | O |
+| See what is chosen alone | `Alone`, or the eye in a frame | O |
 | The whole model again | `Whole model`, at the top of the picture | Escape, or O |
 
 - **The camera comes near enough for it, from the same side**, and glides there. `Centre` and the views frame what is

@@ -166,6 +166,8 @@ fn what_is_under_the_hand_does_not_move_when_the_same_parts_are_counted(cx: &mut
         let [name, same, holder] = ["part-name", "part-same", "part-holder"]
             .map(|id| cx.update(|window, _| window.find(id).bounds()));
         assert!(name.right() <= same.left() && same.right() <= holder.left());
+        // It can still be told: some ten letters are left to it.
+        assert!(name.size.width >= px(70.0), "{name:?}");
         cx.update(|_, cx| cx.set_reduce_motion(true));
     }
 }
