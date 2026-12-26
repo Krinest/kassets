@@ -495,10 +495,12 @@ impl ModelView {
             }
             let by = (factor / before) as f32;
             match is_there {
-                true => self.pose.resize(bounds, by, moment(cx)),
-                false => self.pose.rescale(bounds, by),
+                true => self.grow(bounds, factor, cx),
+                false => {
+                    self.pose.rescale(bounds, by);
+                    self.pose.factor = Some(factor);
+                }
             }
-            self.pose.factor = Some(factor);
             self.sizing.was_guessed();
             if is_tried {
                 self.sizing.guesses();
@@ -598,6 +600,9 @@ impl ModelView {
         if (self.card.as_ref()).is_some_and(|card| !card.is(current.as_deref())) {
             // Before a new device is made: nothing may hold the old one.
             self.loses(moment(cx).now, cx);
+        }
+        if let Some(shared) = &current {
+            self.is_drawn_by(shared.without_vulkan(), cx);
         }
         if self.losing.is_given_up() {
             // The panel, the texts and the keys go on with the model that is wanted.

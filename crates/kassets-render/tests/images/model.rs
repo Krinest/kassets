@@ -153,9 +153,9 @@ fn a_lost_device_then_a_new_one_gives_the_same_picture() {
     assert_eq!(largest_difference(&before, &after), 0);
 }
 
-/// The device of a window is not opened by the renderer.
-#[test]
-fn a_device_that_lacks_something_is_an_error() {
+/// Why a device with less than what the pictures need draws nothing: the one of a window is not opened by
+/// the renderer.
+fn refused() -> Error {
     let backends = wgpu::Backends::VULKAN;
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends,
@@ -175,8 +175,31 @@ fn a_device_that_lacks_something_is_an_error() {
         ..Default::default()
     };
     let (device, queue) = pollster::block_on(adapter.request_device(&less)).unwrap();
-    let error = Renderer::new(&device, &queue, COLOR_FORMAT).err().unwrap();
-    assert!(matches!(error, Error::Unsupported(_)), "{error}");
+    Renderer::new(&device, &queue, COLOR_FORMAT).err().unwrap()
+}
+
+#[test]
+fn a_device_that_lacks_something_is_an_error() {
+    let error = refused();
+    assert!(matches!(error, Error::Unsupported { .. }), "{error}");
+}
+
+#[test]
+fn an_error_of_the_device_is_one_line() {
+    let error = refused();
+    let said = error.to_string();
+    assert!(!said.contains(['\n', '\t']), "{said}");
+    assert!(
+        said.contains("max_bind_groups") || said.contains("bind group"),
+        "{said}"
+    );
+    assert!(!said.contains("Caused by"), "{said}");
+    // All that the library says is for the error output.
+    let whole = error.whole().expect("there is more");
+    assert!(
+        whole.contains("Caused by") && whole.lines().count() > 2,
+        "{whole}"
+    );
 }
 
 #[test]

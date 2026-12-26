@@ -44,20 +44,24 @@ fn stool(name: &str, rules: Option<&str>, cx: &mut TestAppContext) -> (Bench, Pa
         fs::write(folder.join(FILE), rules).unwrap();
     }
     let mut bench = Bench::starts(home, &folder, cx);
-    // The three lines are long enough to be read, and nothing is over them.
-    let whole = size(px(1600.0), px(1000.0));
-    bench.cx.simulate_resize(whole);
-    bench.library.update(&mut bench.cx, |library, cx| {
-        library
-            .view
-            .update(cx, |view, cx| view.turn_panel(false, cx));
-    });
-    bench.settle();
-    bench.press("s");
+    bench.shows_sizes();
     (bench, folder)
 }
 
 impl Bench {
+    /// The three lines are long enough to be read, and nothing is over them.
+    pub(super) fn shows_sizes(&mut self) {
+        let whole = size(px(1600.0), px(1000.0));
+        self.cx.simulate_resize(whole);
+        self.library.update(&mut self.cx, |library, cx| {
+            library
+                .view
+                .update(cx, |view, cx| view.turn_panel(false, cx));
+        });
+        self.settle();
+        self.press("s");
+    }
+
     /// What is read over the picture: the width, the depth, the height, then what is beside.
     pub(super) fn numbers(&self) -> Vec<String> {
         self.library
@@ -76,7 +80,7 @@ impl Bench {
     }
 
     /// The same, kept. The model is there, read again.
-    fn corrects(&mut self, side: &str, text: &str) {
+    pub(super) fn corrects(&mut self, side: &str, text: &str) {
         let before = self.reading();
         self.types_side(side, text);
         self.press("enter");

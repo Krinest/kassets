@@ -801,8 +801,8 @@ the second click lands where the first one did. Only a model that the list would
 it is in, its material and on how many objects of the model that one is, then [what changes
 it](#changing-a-part).
 
-Of a model of more than 24 parts, the objects come folded, but for those that hold [an
-occurrence](#the-occurrences-of-an-assembly), and the list has a search, which looks in
+When the list has more than 24 lines to choose, the objects come folded, but for those that hold [an
+occurrence](#the-occurrences-of-an-assembly), and it has a search, which looks in
 the names of the objects and of the materials, and in [the labels](#the-label-of-a-part). Escape goes from it
 to the list. When nothing is found, it says `“velvet” is not in chair`.
 
@@ -815,6 +815,10 @@ is the same, and what is missed: [`same.md`](same.md).
 
 Two parts of the same name are told apart as in [`changes.md`](changes.md): `leg` and `leg#2`. One
 without a name is `#1`.
+
+**A part is an object**, here as in `ka inspect` and in [the limits](kassets-toml.md#limits): a chair of 12 objects has
+`12 parts`, though the list has a line for each material of those that wear several. Those lines are chosen as the
+others, and are said by their name: `2 parts, 1 material`.
 
 What is chosen is of the model that is shown. It holds when that one is saved by another tool, for the
 parts that keep their names, and goes away with another model.
@@ -1521,7 +1525,9 @@ window: it is not among what [is not lost](#what-is-tried-is-not-lost).
 
 **Kept, it has the camera with it.** Chosen again, the view goes back there. Turning the model is no change of the
 reference: `Its camera` comes in the line, and goes back. What is changed since, its place, its opacity or its camera
-by `Take this camera`, is `Not saved` until `Save`. All of it is [two files of the project](references.md).
+by `Take this camera`, is `Not saved` until `Save`. The view goes with a model
+[whose size is corrected](references.md#on-a-model-whose-size-is-corrected), and that is no change of the reference.
+All of it is [two files of the project](references.md).
 
 Beside, the model and the picture have half of the view each, as two models that are
 [compared](#comparing-two-models), and a named view is framed for its half. Over, the model is in the middle of the
@@ -1540,6 +1546,13 @@ When the card is lost three times within a minute, without ten seconds of pictur
 the model may be what stops it. A page says so in the place of the picture, and nothing more is drawn there
 before `Try again`, or the next sleep. The list, the panel, the texts and the keys go on, and what is tried
 is kept.
+
+### Without Vulkan
+
+Where a window is refused Vulkan, it is drawn with OpenGL, which lacks what the light of a model needs: the driver
+of the card is not there, or the desktop itself draws without the card. A page says it once in the place of the
+picture, with the name of what draws. No small picture is made, and none says why. The list, the panel, the
+checks and the exports go on.
 
 ## Keyboards
 
