@@ -14,6 +14,9 @@ reach them because Kassets made, read or wrote them.
 - **What you put in them keeps its own licence**: a texture, a model or a script that somebody else made. Kassets does
   not know it, and does not say it.
 - **Code of Kassets that you copy** into your work stays under its licence.
+- **What Kassets writes for you to start from is given with no condition**, under
+  [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/): the script of `ka new`, and the types of
+  `ka api --luau`.
 
 ## The adapters for engines
 
