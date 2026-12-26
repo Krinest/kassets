@@ -1425,7 +1425,7 @@ def history(binary, folder, home, environment, mouse, theme=""):
         window.key("Escape")
         window.shot(f"undo-folded{theme}")
         drawn_by("the roughness", lambda: click(mouse, line, roughness))
-        mouse.move(WIDTH // 2, 120)
+        window.leave_line(mouse)
         changed = window.shot(f"undo-arrows{theme}")
         # What counts the changed parts lists them.
         mouse.move(WIDTH - 175, foot)
@@ -1578,13 +1578,13 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         time.sleep(5)
 
         drawn_by("the metal", lambda: click(mouse, line, metal))
-        mouse.move(WIDTH // 2, 120)
+        window.leave_line(mouse)
         window.shot(f"variant-changed{theme}")
         window.names(["ctrl", "shift"], "Metal seat", "-s", "500", "-k", "Return", "-s", "500").wait()
         until_kept(2)
         time.sleep(5)
         drawn_by("the roughness", lambda: click(mouse, line, roughness))
-        mouse.move(WIDTH // 2, 120)
+        window.leave_line(mouse)
         worn = window.shot(f"variant-second{theme}")
 
         click(mouse, pill, over)
@@ -1634,7 +1634,7 @@ def variants(binary, folder, home, environment, mouse, theme=""):
         mouse.move(WIDTH // 2, 120)
         window.shot(f"closing-opened{theme}")
         drawn_by("the metal of the model", lambda: click(mouse, line, metal))
-        mouse.move(WIDTH // 2, 120)
+        window.leave_line(mouse)
         window.shot(f"closing-tried{theme}")
         window.key("w", "ctrl")
         # The pictures are made one after the other.
@@ -1701,7 +1701,7 @@ def both_sides(binary, folder, home, environment, mouse, theme=""):
         window.shot(f"both-worn{theme}")
 
         drawn_by("the metal", lambda: click(mouse, line, metal))
-        mouse.move(WIDTH // 2, 120)
+        window.leave_line(mouse)
         tried = window.shot(f"both-tried{theme}")
         another_paints(file, "#a03030")
         time.sleep(3)
@@ -2020,7 +2020,7 @@ def textures(binary, folder, home, environment, mouse, theme=""):
         if share == 0:
             fail("the texture that is chosen is not worn")
         drawn_by("the pattern", lambda: click(mouse, WIDTH - PANEL + 130, pattern))
-        mouse.move(WIDTH // 2, 120)
+        window.leave_line(mouse)
         window.shot(f"texture-pattern{theme}")
         window.is_idle()
         screen(environment, 1100, 700, 1)
@@ -2577,7 +2577,7 @@ def shapes(binary, folder, home, environment, mouse, theme=""):
         window.key("p")
         window.shot(f"shape-written{theme}")
         drawn_by("a wider chair", lambda: click(mouse, line + 50, width))
-        mouse.move(WIDTH // 2, 120)
+        window.leave_line(mouse)
         window.shot(f"shape-wide{theme}")
         if (opened / "kassets").exists():
             fail("something is in the project before it was asked for")
@@ -5059,10 +5059,20 @@ class Kassets:
         """What the screen shows now: the caret of a field never lets the window be still."""
         subprocess.check_call(["grim", self.folder / f"{name}.png"], env=self.environment)
 
-    def shot(self, name):
-        """What the screen shows once nothing moves: its width, and its pixels."""
+    def is_drawn(self):
         # The small pictures of the list are drawn by the processor.
         until("the end of the drawing", 240, lambda: self.used(1) < 0.02)
+
+    def leave_line(self, mouse):
+        """Takes the mouse from the line of a setting to the view, once the line is let go. A line that is
+        held covers the window: what moves before the next image is not heard by the view, which gives its
+        outline back only when the mouse moves in it."""
+        self.is_drawn()
+        mouse.move(WIDTH // 2, 120)
+
+    def shot(self, name):
+        """What the screen shows once nothing moves: its width, and its pixels."""
+        self.is_drawn()
         subprocess.check_call(["grim", self.folder / f"{name}.png"], env=self.environment)
         raw = subprocess.check_output(["grim", "-t", "ppm", "-"], env=self.environment)
         kind, size, _, pixels = raw.split(b"\n", 3)
