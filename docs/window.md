@@ -798,7 +798,7 @@ the second click lands where the first one did. Only a model that the list would
 it is in, its material and on how many objects of the model that one is, then [what changes
 it](#changing-a-part).
 
-Of a model of more than 24 parts, the objects come folded and the list has a search, which looks in
+When the list has more than 24 lines to choose, the objects come folded and it has a search, which looks in
 the names of the objects and of the materials. Escape goes from it to the list. When nothing is
 found, it says `“velvet” is not in chair`.
 
@@ -811,6 +811,10 @@ is the same, and what is missed: [`same.md`](same.md).
 
 Two parts of the same name are told apart as in [`changes.md`](changes.md): `leg` and `leg#2`. One
 without a name is `#1`.
+
+**A part is an object**, here as in `ka inspect` and in [the limits](kassets-toml.md#limits): a chair of 12 objects has
+`12 parts`, though the list has a line for each material of those that wear several. Those lines are chosen as the
+others, and are said by their name: `2 parts, 1 material`.
 
 What is chosen is of the model that is shown. It holds when that one is saved by another tool, for the
 parts that keep their names, and goes away with another model.
