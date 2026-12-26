@@ -332,12 +332,15 @@ fn a_model_comes_with_the_zones_of_what_it_wears(cx: &mut TestAppContext) {
     assert_eq!(bench.greens(), 0);
     assert_eq!(bench.listed(), ["chair", CHAIR]);
 
-    // At the next start it is worn from the first picture.
-    bench.wears(Some(&green));
+    // One that is tried is there from the first picture at the next start.
+    bench.opens_the_page();
+    bench.clicks_the_seat();
+    bench.press("enter");
+    bench.tints();
     bench.rest();
     let folder = file.parent().unwrap().to_owned();
     let mut bench = Bench::starts(bench.close(), &folder, cx);
-    assert_eq!(bench.listed(), ["chair", CHAIR, "Seat"]);
+    assert_eq!(bench.listed(), ["chair", CHAIR, "Zone 1"]);
     bench.resize(1280.0, 800.0);
     assert!(
         bench.greens() > 500,
