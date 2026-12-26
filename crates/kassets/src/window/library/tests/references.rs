@@ -385,9 +385,12 @@ fn a_picture_that_is_tried_stays_on_a_model_that_is_corrected(cx: &mut TestAppCo
     let (mut bench, folder, file) = chair_with(&[], cx);
     bench.drops(&file);
     bench.enters();
+    bench.wait("the tab", |bench| {
+        let is_turning = |library: &Library, cx: &App| library.view.read(cx).is_turning();
+        !bench.library.read_with(&bench.cx, is_turning)
+    });
     bench.click("reference-way-over");
     bench.press("right");
-    bench.settle();
     let before = bench.looks().0;
     bench.project_says(&folder, "[scale]\n\"chair.glb\" = 100\n");
     let far = before.distance * 50.0;
