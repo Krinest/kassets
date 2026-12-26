@@ -1472,7 +1472,8 @@ window: it is not among what [is not lost](#what-is-tried-is-not-lost).
 
 **Kept, it has the camera with it.** Chosen again, the view goes back there. Turning the model is no change of the
 reference: `Its camera` comes in the line, and goes back. What is changed since, its place, its opacity or its camera
-by `Take this camera`, is `Not saved` until `Save`. All of it is [two files of the project](references.md).
+by `Take this camera`, is `Not saved` until `Save`. The picture stays on a model
+[whose size is corrected](references.md#on-a-model-whose-size-is-corrected), and that is no change of it. All of it is [two files of the project](references.md).
 
 Beside, the model and the picture have half of the view each, as two models that are
 [compared](#comparing-two-models), and a named view is framed for its half. Over, the model is in the middle of the

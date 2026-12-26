@@ -141,7 +141,7 @@ fn a_reference_is_kept_with_its_camera() {
             "version = 1\nname = \"From the window\"\nmodel = \"seats/chair.gltf\"\n\
              picture = \"{picture}\"\n\
              camera = {{ target = [0.31, 0.4123, 0.017], yaw = -32.71, pitch = 11.3, \
-             distance = 2.4517, field_of_view = 41.7 }}\n\
+             distance = 2.4517, field_of_view = 41.7, model_scale = 1 }}\n\
              place = \"over\"\nopacity = 0.4\nmove = [0.1, -0.25]\nscale = 1.5\n"
         )
     );
@@ -269,6 +269,54 @@ fn a_render_takes_the_camera_of_a_reference() {
     let render = ["render", "seats/chair.gltf"];
     let onto = [&render[..], &onto, &["--with-reference"]].concat();
     home.refused(&onto, 2);
+}
+
+/// How far a rendered model is looked at from.
+fn distance(told: &Value) -> f64 {
+    told["camera"]["distance"].as_f64().unwrap()
+}
+
+#[test]
+fn a_reference_lies_on_a_corrected_model() {
+    let home = Home::new();
+    home.put("photo.png", &bytes(&plain(8, 4, RED), ImageFormat::Png));
+    home.add("../photo.png", &[]);
+    let by = ["--reference", "photo"];
+    let (before, _, _) = home.render(&by);
+    let files = home.files();
+
+    let rules = "[scale]\n\"seats/chair.gltf\" = 100\n";
+    home.put("project/kassets.toml", rules.as_bytes());
+    let (after, _, told) = home.render(&by);
+    assert!((distance(&told) - 245.17).abs() < 1e-3, "{told}");
+    // The chair is where it was in the picture, but for what is drawn in metres.
+    let both = before.pixels().zip(after.pixels());
+    let moved = both.filter(|(a, b)| a.0.iter().zip(b.0).any(|(a, b)| a.abs_diff(b) > 24));
+    let moved = moved.count();
+    assert!(moved * 50 < before.pixels().len(), "{moved} pixels");
+    // The list gives the camera that is used, and what is kept is not written again.
+    let listed = document(&home.run(&["references", "--json"]));
+    assert_eq!(listed["references"][0]["camera"], told["camera"]);
+    assert_eq!(home.files(), files);
+}
+
+#[test]
+fn taking_the_correction_back_gives_the_same_place() {
+    let home = Home::new();
+    home.put("photo.png", &bytes(&plain(8, 4, RED), ImageFormat::Png));
+    home.add("../photo.png", &[]);
+    let (_, before, _) = home.render(&["--reference", "photo"]);
+    let rules = "[scale]\n\"seats/\" = 100\n";
+    home.put("project/kassets.toml", rules.as_bytes());
+    // One that is kept meanwhile is for the size of then.
+    home.add("../photo.png", &["--name", "Far"]);
+    let (_, _, told) = home.render(&["--reference", "Far"]);
+    assert!((distance(&told) - 2.4517).abs() < 1e-6, "{told}");
+
+    home.put("project/kassets.toml", b"");
+    assert!(home.render(&["--reference", "photo"]).1 == before);
+    let (_, _, told) = home.render(&["--reference", "Far"]);
+    assert!((distance(&told) - 0.024_517).abs() < 1e-8, "{told}");
 }
 
 #[test]

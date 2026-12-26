@@ -95,6 +95,7 @@ to the root of the project. `1` says that the file is right, for a model of a fo
 - The whole model is that many times larger, around its origin. All that is in metres is in the corrected
   ones: its size, the eye level, the length of a [pattern](changes.md#the-length-of-a-pattern).
 - The variants and the trials do not change: the lengths they say stay, on a model of another size.
+- The camera of a [reference](references.md#on-a-model-whose-size-is-corrected) follows the model.
 - A [script](scripts.md) is written in metres: no line applies to it, even through its folder.
 - A model reached through a link follows the place where it really is.
 - When the number would put a part farther than any file may, the model has the size its file says, and
