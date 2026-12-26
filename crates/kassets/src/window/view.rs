@@ -594,6 +594,9 @@ impl ModelView {
             // Before a new device is made: nothing may hold the old one.
             self.loses(moment(cx).now, cx);
         }
+        if let Some(shared) = &current {
+            self.is_drawn_by(shared.without_vulkan(), cx);
+        }
         if self.losing.is_given_up() {
             // The panel, the texts and the keys go on with the model that is wanted.
             if let Some(coming) = self.coming.take() {

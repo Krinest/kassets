@@ -136,7 +136,7 @@ impl Drawing {
         // The model is no longer used: its memory is given back now, not with the next one.
         let _ = device.poll(wgpu::PollType::Poll);
         match wrong {
-            Some(error) if drawn.is_ok() => Err(Error::Unsupported(error.to_string())),
+            Some(error) if drawn.is_ok() => Err(Error::unsupported(&error)),
             _ => drawn,
         }
     }

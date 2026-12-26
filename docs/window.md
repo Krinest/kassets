@@ -1492,6 +1492,13 @@ the model may be what stops it. A page says so in the place of the picture, and 
 before `Try again`, or the next sleep. The list, the panel, the texts and the keys go on, and what is tried
 is kept.
 
+### Without Vulkan
+
+Where a window is refused Vulkan, it is drawn with OpenGL, which lacks what the light of a model needs: the driver
+of the card is not there, or the desktop itself draws without the card. A page says it once in the place of the
+picture, with the name of what draws. No small picture is made, and none says why. The list, the panel, the
+checks and the exports go on.
+
 ## Keyboards
 
 The digits of a French keyboard work without Shift, but for 6, whose key is the minus.
