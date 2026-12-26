@@ -19,9 +19,8 @@ use gpui_kit::{
     Role, ScrollEvent, SharedString, StatefulInteractiveElement, Styled, TestSupportExt, Window,
     black, canvas, div, point, px, size, white,
 };
-use kassets_core::eyes::Sight;
 use kassets_core::pictures::Photo;
-use kassets_core::references::{Area, Placed, Reference, Taken, Way};
+use kassets_core::references::{Area, Placed, Reference, Stood, Taken, Way};
 use kassets_render::{Camera, Cut, Laid};
 
 use super::{ModelView, moment, pixels};
@@ -75,14 +74,14 @@ pub enum Writing {
         file: SharedString,
         name: SharedString,
         picture: Arc<Taken>,
-        sight: Sight,
+        stood: Stood,
         placed: Placed,
     },
     /// What was changed since it was kept.
     Save {
         file: SharedString,
         over: Arc<Reference>,
-        sight: Sight,
+        stood: Stood,
         placed: Placed,
     },
     Rename(Arc<Reference>, SharedString),
@@ -97,7 +96,7 @@ pub struct Laying {
     pub name: SharedString,
     pub placed: Placed,
     /// Where the model is looked at from. None for a trial, which takes the camera with its name.
-    pub sight: Option<Sight>,
+    pub stood: Option<Stood>,
     /// As it was kept.
     pub kept: Option<Arc<Reference>>,
 }
@@ -109,7 +108,7 @@ impl Laying {
             picture,
             name,
             placed: Placed::default(),
-            sight: None,
+            stood: None,
             kept: None,
         }
     }
@@ -120,7 +119,7 @@ impl Laying {
             picture,
             name: reference.name.clone().into(),
             placed: reference.placed,
-            sight: Some(reference.sight),
+            stood: Some(reference.stood),
             kept: Some(reference),
         }
     }
@@ -131,7 +130,7 @@ impl Laying {
     }
 
     fn is_as(&self, kept: &Reference) -> bool {
-        self.placed == kept.placed && self.sight == Some(kept.sight)
+        self.placed == kept.placed && self.stood == Some(kept.stood)
     }
 
     /// Whether the hand did something to one that is not kept.
@@ -152,7 +151,7 @@ pub struct Placing {
     changed: HashSet<SharedString>,
     seen: Option<Seen>,
     /// The camera to go to once the picture has its place, and the file of its model.
-    goes_to: Option<(SharedString, Sight)>,
+    goes_to: Option<(SharedString, Stood)>,
     /// The width that the panel takes, in shares of the height of the view.
     room: Motion,
     /// The key, and what had the keyboard when it was pressed.
@@ -372,7 +371,7 @@ impl Placing {
             if let Some(now) = &now {
                 laying.name = now.name.clone().into();
                 if laying.is_as(&kept) {
-                    (laying.placed, laying.sight) = (now.placed, Some(now.sight));
+                    (laying.placed, laying.stood) = (now.placed, Some(now.stood));
                 }
             }
             laying.kept = now;
@@ -417,8 +416,8 @@ impl ModelView {
             self.end_comparing(cx);
         }
         self.referring.is_asked = false;
-        if let Some(sight) = laying.sight {
-            self.look_from(file.clone(), sight, cx);
+        if let Some(stood) = laying.stood {
+            self.look_from(file.clone(), stood, cx);
         }
         // What takes the place of a trial does not throw it away in silence.
         let before = self.placing.on(&file).filter(|before| before.is_unkept());
@@ -436,8 +435,8 @@ impl ModelView {
     }
 
     /// Goes to the camera of a reference, if its model is shown.
-    pub fn look_from(&mut self, file: SharedString, sight: Sight, cx: &mut Context<Self>) {
-        self.placing.goes_to = Some((file, sight));
+    pub fn look_from(&mut self, file: SharedString, stood: Stood, cx: &mut Context<Self>) {
+        self.placing.goes_to = Some((file, stood));
         cx.notify();
     }
 
@@ -451,7 +450,7 @@ impl ModelView {
             return;
         }
         laying.name = kept.name.clone().into();
-        laying.sight.get_or_insert(kept.sight);
+        laying.stood.get_or_insert(kept.stood);
         laying.kept = Some(kept);
         self.placing.changed.insert(file.to_owned().into());
         cx.notify();
@@ -530,17 +529,17 @@ impl ModelView {
         };
         self.place(false, change, cx);
         if let Some(kept) = kept {
-            self.take_sight(kept.sight, cx);
+            self.stand_at(kept.stood, cx);
         }
     }
 
     /// The reference has this camera from now on, once it is saved.
-    pub(super) fn take_sight(&mut self, sight: Sight, cx: &mut Context<Self>) {
+    pub(super) fn stand_at(&mut self, stood: Stood, cx: &mut Context<Self>) {
         let Some(shown) = &self.shown else { return };
         if let Some(laying) = self.placing.laid.get_mut(&shown.file)
             && laying.kept.is_some()
         {
-            laying.sight = Some(sight);
+            laying.stood = Some(stood);
             self.placing.changed.insert(shown.file.clone());
             cx.notify();
         }
@@ -561,8 +560,14 @@ impl ModelView {
 
     /// Whether the camera of the reference is not the one that is looked with.
     pub(super) fn is_elsewhere(&self) -> bool {
-        let sight = self.laying().and_then(|laying| laying.sight);
-        sight.is_some_and(|sight| !self.pose.is_seen_by(&Camera::from(sight)))
+        let stood = self.laying().and_then(|laying| laying.stood);
+        stood.is_some_and(|stood| !self.pose.is_seen_by(&self.camera_of(&stood)))
+    }
+
+    /// The camera of a reference, for the size that the model has in the view.
+    fn camera_of(&self, stood: &Stood) -> Camera {
+        // Also while another size is tried.
+        stood.at(self.pose.factor.unwrap_or(1.0)).into()
     }
 
     /// Whether the mouse and the keys are for the picture.
@@ -892,10 +897,36 @@ impl ModelView {
     pub(super) fn go_to_reference(&mut self, cx: &App) {
         let at = moment(cx);
         let shown = self.shown.as_ref().map(|shown| &shown.file);
-        if let Some((file, sight)) = self.placing.goes_to.take()
+        if let Some((file, stood)) = self.placing.goes_to.take()
             && shown == Some(&file)
         {
-            self.pose.look_by(sight.into(), at);
+            self.pose.look_by(self.camera_of(&stood), at);
+        }
+    }
+
+    /// The model that was framed last is about to have another size, for which the camera waits. One
+    /// that is where the picture was taken from goes with the model: the picture lies on it all the same.
+    pub(super) fn stay_in_the_reference(&mut self) {
+        // The model may be on its way to the picture: it is known by its file.
+        let file = &self.pose.file;
+        let goes = self.placing.goes_to.as_ref();
+        if self.guesting.is_there() || goes.is_some_and(|(to, _)| to == file) {
+            return;
+        }
+        let Some(laying) = self.placing.on(file) else {
+            return;
+        };
+        let is_by_hand = !self.pose.is_at_eye_level() && self.pose.named().is_none();
+        let is_there = match laying.stood {
+            Some(stood) => self.pose.is_seen_by(&self.camera_of(&stood)),
+            // One that is not kept yet has the camera that it was laid with.
+            None => laying.placed.way == Way::Over && is_by_hand,
+        };
+        if is_there {
+            // What does not say the size it was for is said by the view.
+            let said = laying.stood.filter(|stood| stood.scale.is_some());
+            let stood = said.unwrap_or_else(|| self.pose.goes_to());
+            self.placing.goes_to = Some((file.clone(), stood));
         }
     }
 

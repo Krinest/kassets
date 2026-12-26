@@ -402,13 +402,15 @@ fn a_limit_is_written_and_the_rest_keeps_its_bytes() {
     assert!(!from.join("kassets.toml").exists());
 
     // What makes no sense is a wrong command, and nothing is written.
-    let wrong: [&[&str]; 14] = [
+    let wrong: [&[&str]; 16] = [
         &["set", "triangles", "-5"],
         &["set", "triangles", "many"],
         &["set", "triangles", "1.5"],
         &["set", "triangles", "1", "2"],
         &["set", "triangles"],
         &["set", "memory_mb", "inf"],
+        &["set", "stretch", "0.5"],
+        &["set", "stretch_share", "120"],
         &["set", "height", "1.4m", "40cm"],
         &["set", "height", "1.4m"],
         &["set", "height", "0.4", "1.4"],

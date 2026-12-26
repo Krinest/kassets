@@ -264,6 +264,7 @@ fn findings(
     let mut facts = script.facts(made)?;
     let over = allowed.judge(file, &facts, model, folder, on_card);
     let mut findings = mem::take(&mut facts.findings);
+    findings.retain(|finding| !allowed.replaces(finding));
     findings.extend(same_names(&facts.parts));
     findings.extend(over);
     Ok((findings, facts))

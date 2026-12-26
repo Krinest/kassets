@@ -1,6 +1,6 @@
 //! A device that is lost is replaced by the window, and the picture comes back by itself. One that is
 //! lost again and again may be lost by what is drawn: the picture is then no longer tried, until a
-//! hand asks for it. All the rest goes on.
+//! hand asks for it. All the rest goes on, as in a window that was refused Vulkan.
 
 use std::time::{Duration, Instant};
 
@@ -9,6 +9,7 @@ use gpui_design_system::{Button, EmptyState, Icon, fade, palette};
 use gpui_kit::{Context, IntoElement, ParentElement, SharedString, Styled, Window, div};
 
 use super::ModelView;
+use crate::output::shown;
 
 /// So many losses within this time, and no more is tried.
 const MOST: usize = 3;
@@ -25,11 +26,14 @@ pub struct Losing {
     /// When the device that is there first drew.
     drew: Option<Instant>,
     is_given_up: bool,
+    /// Who draws the window, when it is not with Vulkan.
+    without_vulkan: Option<SharedString>,
 }
 
 impl Losing {
+    /// Whether the models are not drawn.
     pub fn is_given_up(&self) -> bool {
-        self.is_given_up
+        self.is_given_up || self.without_vulkan.is_some()
     }
 
     pub fn draws(&mut self, now: Instant) {
@@ -60,6 +64,23 @@ impl ModelView {
         }
     }
 
+    /// The device that is there was asked who draws, when it is not with Vulkan.
+    pub(super) fn is_drawn_by(&mut self, without_vulkan: Option<String>, cx: &mut Context<Self>) {
+        let without_vulkan = without_vulkan.map(SharedString::from);
+        if self.losing.without_vulkan == without_vulkan {
+            return;
+        }
+        self.losing.without_vulkan = without_vulkan;
+        if self.losing.is_given_up()
+            && let Some(card) = self.card.take()
+        {
+            card.leave(cx);
+        }
+        // It may be while the window draws, which takes no notice then.
+        let view = cx.entity();
+        cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
+    }
+
     fn try_card_again(&mut self, cx: &mut Context<Self>) {
         self.losing = Losing::default();
         // It was for the picture that was not there.
@@ -73,6 +94,12 @@ impl ModelView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
+        let place = div().absolute().inset_0().bg(palette(cx).bg);
+        if let Some(who) = &self.losing.without_vulkan {
+            // What is wrong with a model is said in its turn.
+            let is_seen = self.shown.is_some() && self.page.is_none();
+            return is_seen.then(|| place.child(no_vulkan(who)));
+        }
         let shown = fade(
             "card-lost-there",
             self.losing.is_given_up,
@@ -92,9 +119,22 @@ impl ModelView {
             .line(SharedString::from(what))
             .line(SharedString::from(advice))
             .action(again);
-        let place = div().absolute().inset_0().bg(palette(cx).bg);
         Some(place.opacity(shown).child(said))
     }
+}
+
+/// There is nothing to try again: another start of the window is.
+fn no_vulkan(who: &str) -> EmptyState {
+    let title = "Kassets needs Vulkan to draw a model";
+    let what = format!(
+        "This window was given OpenGL instead, drawn by {}.",
+        shown(who)
+    );
+    let advice = "Install the Vulkan driver of the graphics card, or start Kassets on a desktop that \
+                  draws with the card. The list, the checks and the exports work without it.";
+    EmptyState::new("no-vulkan", Icon::Warning, title)
+        .line(what)
+        .line(advice)
 }
 
 #[cfg(test)]

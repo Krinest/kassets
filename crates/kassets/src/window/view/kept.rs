@@ -36,7 +36,8 @@ impl Seen {
 impl ModelView {
     /// None without a device to draw with.
     pub fn sitter(&self, file: &SharedString) -> Option<Sitter> {
-        let shared = (self.current)().filter(|shared| !shared.is_lost())?;
+        let shared =
+            (self.current)().filter(|it| !it.is_lost() && it.without_vulkan().is_none())?;
         let shown = self.shown.as_ref().filter(|shown| shown.file == *file);
         Some(Sitter {
             device: shared.device().clone(),
