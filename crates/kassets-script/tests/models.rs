@@ -372,6 +372,42 @@ fn a_wrong_name_proposes_the_right_one() {
 }
 
 #[test]
+fn a_colour_of_no_choice_is_an_error() {
+    for (colours, what) in [
+        (
+            "{ oka = '#b98f5d' }",
+            "\"colours\" of ka.choice has \"oka\", which is no choice of \"wood\": \"oak\"?",
+        ),
+        (
+            "{ '#b98f5d' }",
+            "\"colours\" of ka.choice has 1, which is no choice of \"wood\"",
+        ),
+        (
+            "{ oak = 'brown' }",
+            "the colour of \"oak\" in ka.choice is \"brown\": a colour is written \"#8a5a3c\"",
+        ),
+        (
+            "{ oak = true }",
+            "the colour of \"oak\" in ka.choice is true: a colour is written \"#8a5a3c\"",
+        ),
+    ] {
+        let script = format!(
+            "return ka.model({{ version = 1, make = error, settings = {{\n\
+             ka.choice('wood', 'oak', {{ 'oak', 'walnut' }}, {{ colours = {colours} }}) }} }})"
+        );
+        let error = Project::new(&[("main.luau", &script)])
+            .model("main.luau")
+            .unwrap_err();
+        println!("{error}");
+        assert_eq!(error.kind, ScriptErrorKind::Failed);
+        assert!(
+            error.line.is_some() && error.what.contains(what),
+            "{what}: {error}"
+        );
+    }
+}
+
+#[test]
 fn a_setting_says_what_is_wrong_with_it() {
     for (setting, what) in [
         (

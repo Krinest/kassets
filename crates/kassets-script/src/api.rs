@@ -196,6 +196,8 @@ pub enum Kind {
     Settings,
     /// A list of words.
     Words,
+    /// A colour for some words, by the word.
+    Colours,
     /// Files, by what they are for: see [`TEXTURES`].
     Textures,
     Material,
@@ -235,6 +237,7 @@ impl Kind {
             Self::Things => "a list of shapes and parts",
             Self::Settings => "a list of settings",
             Self::Words => "a list of words",
+            Self::Colours => "colours by word, as { oak = \"#b98f5d\" }",
             Self::Textures => "a list of files, as { color = \"./textures/oak.png\" }",
             Self::Material => "a material",
             Self::Function => "a function",
@@ -619,13 +622,27 @@ pub const FUNCTIONS: &[Function] = &[
                 "All of them, the one of the script too",
             ),
         ],
-        options: &[GROUP, NOTE],
+        options: &[
+            may(
+                "colours",
+                Kind::Colours,
+                "A colour for some of its words, by the word: only for the eye",
+            ),
+            GROUP,
+            NOTE,
+        ],
         gives: Gives::Setting,
         says: "A setting that is one of some words, as { \"star\", \"legs\" }.",
-        errors: &[mistake(
-            "ka.choice(\"base\", \"star\", { \"legs\", \"wheels\" })",
-            "the setting \"base\" is \"star\": one of \"legs\", \"wheels\" is asked for, by its own limits",
-        )],
+        errors: &[
+            mistake(
+                "ka.choice(\"base\", \"star\", { \"legs\", \"wheels\" })",
+                "the setting \"base\" is \"star\": one of \"legs\", \"wheels\" is asked for, by its own limits",
+            ),
+            mistake(
+                "ka.choice(\"wood\", \"oak\", { \"oak\", \"walnut\" }, { colours = { pine = \"#d9b77e\" } })",
+                "\"colours\" of ka.choice has \"pine\", which is no choice of \"wood\": there are \"oak\", \"walnut\"",
+            ),
+        ],
         example: SETTINGS_EXAMPLE,
         does: library::choice,
     },

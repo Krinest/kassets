@@ -232,11 +232,16 @@ two. What is done is done in the order it is written.
 | `ka.angle`, `ka.number` | Degrees, or a number without a unit. The same |
 | `ka.whole(name, value, options)` | A whole number. The limits may be absent |
 | `ka.switch(name, value, options)` | `true` or `false` |
-| `ka.choice(name, value, choices, options)` | One of a list of words |
+| `ka.choice(name, value, choices, options)` | One of a list of words. `colours` gives some a colour |
 | Options | `min`, `max`, `group`, `note` |
 
 - What is shown is made from the name: `back_height` is `Back height`. So are the words of a choice: `oiled_oak` is
   `Oiled oak` in the window, and `oiled_oak` everywhere else. A label beside it would be a second name to keep. `group` is a title over the settings that follow, `note` one line when it is pointed at.
+- A choice may say a colour for some of its words, whatever it is called:
+  `ka.choice("wood", "oak", { "oak", "walnut" }, { colours = { oak = "#b98f5d" } })`. A colour is written as for a
+  material. It is only for the eye: the word stays the only name, in the script, in `--set`, in the variants and in
+  the exports, and a colour changes no model. One for a word that is not a choice is an error. The words and their
+  colours are values like the others: a module can give them to many scripts. Kassets has no palette of its own.
 - **A setting that the script did not read is grey by itself.** Without armrests, nobody asked for their
   height. Kassets sees which ones `make` read, so there is no condition to write.
 - `s.widht` is an error that proposes `width`, and not an empty value.

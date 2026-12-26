@@ -1359,6 +1359,33 @@ fn occurrences(found: &Value) -> Vec<(&str, u64)> {
     own.collect()
 }
 
+/// The colours come from a module, as a palette shared by many scripts would.
+#[test]
+fn a_choice_says_its_colours() {
+    let woods = "return { words = { 'oak', 'walnut', 'black_ash' },\n\
+        colours = { oak = '#B98F5D', black_ash = '#2a2826' } }";
+    let script = "local woods = require('./woods')
+return ka.model({ version = 1,
+    settings = {
+        ka.choice('wood', 'oak', woods.words, { colours = woods.colours }),
+        ka.choice('foot', 'round', { 'round', 'square' }),
+    },
+    make = function(s)
+        return ka.part(s.wood .. '_' .. s.foot, { ka.box(1, 1, 1) })
+    end })";
+    let project = project(&[("woods.luau", woods), ("stool.luau", script)]);
+    let settings = inspected(project.path(), &["stool.luau"])["settings"].clone();
+    assert_eq!(
+        settings[0]["colours"],
+        json!({ "oak": "#b98f5d", "black_ash": "#2a2826" })
+    );
+    assert_eq!(settings[1]["colours"], Value::Null);
+    // The word stays the only name.
+    let args = ["stool.luau", "--set", "wood=black_ash"];
+    let found = inspected(project.path(), &args);
+    assert_eq!(found["settings"][0]["value"], "black_ash");
+}
+
 #[test]
 fn an_occurrence_says_its_script_and_settings() {
     let room = "\
