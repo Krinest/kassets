@@ -776,7 +776,7 @@ impl Street {
         self.put(
             "kassets/variants/oak-yard.toml",
             "version = 1\nname = \"Oak yard\"\nmodel = \"yard.luau\"\n\n\
-             [[change]]\non = { material = \"wood\" }\ntexture = { color = \"oak.png\" }\n\
+             [[change]]\non = { material = \"wood (wooden)\" }\ntexture = { color = \"oak.png\" }\n\
              pattern = 1\n",
         );
     }
