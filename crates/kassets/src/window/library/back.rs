@@ -37,6 +37,9 @@ use crate::window::tabs::LIBRARY;
 /// last gesture.
 const SETTLED: Duration = Duration::from_millis(400);
 
+/// How many folders are listed when the window starts without one.
+const MOST_RECENT: usize = 20;
+
 /// The toast of a state that is not written.
 const NOT_WRITTEN: &str = "state-not-written";
 
@@ -95,6 +98,23 @@ impl Keeper {
     fn opened(&self, root: &Path) {
         lock(&self.waiting).last = Some(root.to_owned());
         self.write();
+    }
+
+    /// The folders that were opened and are there, the last one first.
+    fn recent(&self) -> Vec<PathBuf> {
+        let (last, mut folders) = {
+            let _files = lock(&self.files);
+            let last = state::last_folder(&self.state);
+            let last = self.say("the last folder is not known", last).flatten();
+            (last, state::opened(&self.state))
+        };
+        // The others are by when something of them was last kept.
+        folders.retain(|folder| Some(folder) != last.as_ref());
+        let folders = last.into_iter().chain(folders);
+        folders
+            .filter(|folder| folder.is_dir())
+            .take(MOST_RECENT)
+            .collect()
     }
 
     /// The folder as it was left. None the first time.
@@ -321,6 +341,11 @@ impl Reader {
 
     pub fn folder(&self, root: &Path) -> Option<Box<FolderState>> {
         self.0.as_ref()?.folder(root).map(Box::new)
+    }
+
+    pub fn recent(&self) -> Vec<PathBuf> {
+        let keeper = self.0.as_ref();
+        keeper.map(|keeper| keeper.recent()).unwrap_or_default()
     }
 
     pub fn opened(&self, root: &Path) {
