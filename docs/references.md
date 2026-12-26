@@ -16,7 +16,7 @@ version = 1
 name = "Photo of the shop"
 model = "seats/chair.fbx"
 picture = "photo-of-the-shop-nhkd.jpg"
-camera = { target = [0.02, 0.43, 0], yaw = 32.5, pitch = 8.25, distance = 2.6, field_of_view = 40 }
+camera = { target = [0.02, 0.43, 0], yaw = 32.5, pitch = 8.25, distance = 2.6, field_of_view = 40, model_scale = 1 }
 place = "over"
 opacity = 0.5
 move = [0.04, -0.1]
@@ -29,18 +29,32 @@ scale = 1.2
 | `name` | Any text of 1 to 120 characters on one line. Two references of a model do not have the same one, whatever the case and the accents |
 | `model` | The path of the model, or of the script that makes it, from the root of the project |
 | `picture` | The picture, which is beside the file and has its name but for the end: `.png`, `.jpg`, `.jpeg` or `.webp` |
-| `camera` | The one of [`ka render --camera`](cli.md#render), with the same limits: the point looked at and the distance in metres, the angles in degrees. With the same size, the same pixels |
+| `camera` | The one of [`ka render --camera`](cli.md#render), with the same limits: the point looked at and the distance in metres, the angles in degrees. With the same size, the same pixels. `model_scale` is [below](#on-a-model-whose-size-is-corrected) |
 | `place` | `beside` the view, or `over` it |
 | `opacity` | Over the view, from 0 to 1 |
 | `move` | Over the view: how far the middle of the picture is from the one of the view, to the right then down, in shares of the height of the view. From -100 to 100 |
 | `scale` | Over the view: the height of the picture, 1 being the one of the view. From 0.01 to 100 |
 
-**All of them are written, and all of them have to be there**, those that are for a picture over the view
+**All of them are written, and all of them have to be there** but for `model_scale`, those that are for a picture over the view
 too: they wait for the day it is put there.
 
 [`ka references`](cli.md#references) lists them, adds, renames and deletes them.
 [`ka render --reference`](cli.md#a-reference-of-the-model) draws the model from the camera of one. The window
 [tries, keeps and changes them](window.md#a-picture-of-reference).
+
+## On a model whose size is corrected
+
+The lengths of a camera are in metres, and the project may [correct the size](kassets-toml.md#scale) of the
+model once the reference is kept. `model_scale` says how many times the size of its file the model had: when
+it has another one now, the point looked at and the distance are that many times farther, and the picture lies
+on the model as it did. The file is not written again, and once the correction is taken back, the camera is the
+one that it says.
+
+- It is the only key that may not be there: Kassets writes it since 1.1. Without it, nothing says the size the
+  model had, and the camera is the one that is written. `Take this camera`, in the window, writes it.
+- An older Kassets does not know it: it takes the lengths as they are written, which are right for the size of
+  then. When it keeps another camera, the key goes with the one of before.
+- When it would put the camera farther than any may be, the one that is written is taken.
 
 Nothing is measured between the picture and the model, and the camera is not found from the photograph: it is
 the one that was given.

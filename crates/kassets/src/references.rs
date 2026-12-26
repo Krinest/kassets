@@ -7,10 +7,11 @@ use std::path::{Path, PathBuf};
 use clap::{Args, Subcommand};
 use kassets_core::pictures::Photo;
 use kassets_core::references::{
-    KeptError, Listed, Placed, REFERENCES, Reference, ReferenceError, References, Taken, Way,
+    KeptError, Listed, Placed, REFERENCES, Reference, ReferenceError, References, Stood, Taken, Way,
 };
 use kassets_core::scripts::is_script;
-use kassets_core::{Folder, Limits, is_model};
+use kassets_core::sizes::Sizes;
+use kassets_core::{Folder, Limits, is_model, project};
 use kassets_render::{Camera, Prepared, Viewpoint};
 use serde::Serialize;
 
@@ -150,6 +151,8 @@ const UNCHANGED: &str = "unchanged";
 /// The references of a project, and how its files are said.
 struct Project<'a> {
     references: References,
+    /// None when they are not understood: every model has then the size its file says.
+    scales: Option<Sizes>,
     /// The folder that was given, or the current one.
     folder: Folder,
     given: Option<&'a Path>,
@@ -162,18 +165,20 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     }
     let given = options.folder.as_deref();
     let folder = listable(given)?;
-    let of = |opened: &Folder| {
+    let of = |opened: &Folder| -> Result<Project, Failure> {
         let references = References::of(opened);
-        references.map_err(|why| failed(Path::new(REFERENCES), &why, "unreadable"))
+        let failed = |why| failed(Path::new(REFERENCES), &why, "unreadable");
+        Ok(Project {
+            references: references.map_err(failed)?,
+            scales: project::sizes(opened).ok(),
+            folder: folder.clone(),
+            given,
+        })
     };
     let Some(change) = &options.change else {
         let model = options.model.as_deref();
         let model = model.map(|model| of_the_model(model, given)).transpose()?;
-        let project = Project {
-            references: of(model.as_ref().map_or(&folder, |(opened, _)| opened))?,
-            folder,
-            given,
-        };
+        let project = of(model.as_ref().map_or(&folder, |(opened, _)| opened))?;
         let listing = project.list(model.as_ref().map(|(_, real)| real.as_path()))?;
         warn(&listing);
         return Ok(if json {
@@ -185,20 +190,12 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
     let (project, reference, action) = match change {
         Change::Add(added) => {
             let (opened, _) = of_the_model(&added.model, given)?;
-            let project = Project {
-                references: of(&opened)?,
-                folder,
-                given,
-            };
+            let project = of(&opened)?;
             let reference = added.make(&project)?;
             (project, reference, "written")
         }
         Change::Rename { reference, name } => {
-            let project = Project {
-                references: of(&folder)?,
-                folder,
-                given,
-            };
+            let project = of(&folder)?;
             let was = project.one(reference)?;
             let renamed = project.references.rename(&was, name);
             let is = renamed.map_err(|why| project.failed(&was, &why, "unwritable"))?;
@@ -206,11 +203,7 @@ pub fn run(options: &Options, json: bool) -> Result<Code, Failure> {
             (project, is, action)
         }
         Change::Delete { reference } => {
-            let project = Project {
-                references: of(&folder)?,
-                folder,
-                given,
-            };
+            let project = of(&folder)?;
             let reference = project.one(reference)?;
             let deleted = project.references.delete(&reference, &Limits::default());
             deleted.map_err(|why| project.failed(&reference, &why, "unwritable"))?;
@@ -265,8 +258,8 @@ impl Added {
 
         let (opened, real) = of_the_model(&self.model, project.given)?;
         let (viewpoint, ..) = sight.viewpoint(&opened)?;
-        let camera = match viewpoint {
-            Viewpoint::Exact(camera) => camera,
+        let (camera, scale) = match viewpoint {
+            Viewpoint::Exact(camera) => (camera, project.scale_of(&real)),
             // The others are made for the size of the model.
             viewpoint => {
                 let asked = Asked {
@@ -278,7 +271,8 @@ impl Added {
                 };
                 let opened = asked.open(&limits)?;
                 let prepared = Prepared::new(&opened.folder, &opened.reading.model, &limits);
-                viewpoint.camera(&bounds(&prepared, &self.model)?, 1.0)
+                let camera = viewpoint.camera(&bounds(&prepared, &self.model)?, 1.0);
+                (camera, opened.scale())
             }
         };
         let name = match &self.name {
@@ -289,7 +283,8 @@ impl Added {
             }
         };
         let references = &project.references;
-        let added = references.add(&real, &name, &picture, camera.into(), placed);
+        let stood = Stood::new(camera.into(), scale);
+        let added = references.add(&real, &name, &picture, stood, placed);
         added.map_err(|why| failed(Path::new(&project.said(REFERENCES)), &why, "unwritable"))
     }
 }
@@ -305,6 +300,17 @@ impl Project<'_> {
         path.to_string_lossy().into_owned()
     }
 
+    /// How many times the size of its file the project gives to a model.
+    fn scale_of(&self, model: &Path) -> f64 {
+        if is_script(model) {
+            return 1.0;
+        }
+        self.scales
+            .as_ref()
+            .and_then(|it| it.of(model))
+            .map_or(1.0, |it| it.factor)
+    }
+
     fn entry(&self, reference: &Reference, is_removed: bool) -> Entry {
         let references = &self.references;
         Entry {
@@ -312,7 +318,7 @@ impl Project<'_> {
             file: file_of(reference),
             model: self.by_folder(reference.model.clone()),
             picture: reference.picture.clone(),
-            camera: Camera::from(reference.sight).into(),
+            camera: Camera::from(reference.stood.at(self.scale_of(&reference.model))).into(),
             place: reference.placed.way.key(),
             opacity: reference.placed.opacity,
             r#move: reference.placed.moved,
@@ -361,6 +367,8 @@ impl Project<'_> {
 pub struct Referred {
     references: References,
     reference: Reference,
+    /// How many times the size of its file the model has.
+    scale: f64,
 }
 
 impl Referred {
@@ -380,11 +388,12 @@ impl Referred {
         Ok(Self {
             references,
             reference,
+            scale: opened.scale(),
         })
     }
 
     pub fn viewpoint(&self) -> Viewpoint {
-        Viewpoint::Exact(self.reference.sight.into())
+        Viewpoint::Exact(self.reference.stood.at(self.scale).into())
     }
 
     /// Its picture, and where it is put.

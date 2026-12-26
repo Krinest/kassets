@@ -18,9 +18,7 @@ use gpui_kit::{
     KeyDownEvent, MouseButton, ParentElement, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement, Styled, TestSupportExt, Window, div, px,
 };
-use kassets_core::eyes::Sight;
-use kassets_core::references::{LONGEST_NAME, Placed, Reference, Way, folded, name_of};
-use kassets_render::Camera;
+use kassets_core::references::{LONGEST_NAME, Placed, Reference, Stood, Way, folded, name_of};
 
 use super::reference::{OnReference, Writing};
 use super::{ModelView, moment};
@@ -438,8 +436,8 @@ impl ModelView {
                     Some(Icon::Lucide("focus")),
                     move |window, cx| {
                         let _ = taking.update(cx, |view, cx| {
-                            let camera = view.pose.camera(moment(cx).now);
-                            view.take_sight(camera.into(), cx);
+                            let stood = view.pose.stood(moment(cx).now);
+                            view.stand_at(stood, cx);
                             view.close_references(window, cx);
                         });
                     },
@@ -553,7 +551,7 @@ impl ModelView {
         let over = laying.kept.clone()?;
         Some(Writing::Save {
             file: file.to_owned().into(),
-            sight: laying.sight.unwrap_or(over.sight),
+            stood: laying.stood.unwrap_or(over.stood),
             placed: laying.placed,
             over,
         })
@@ -564,14 +562,14 @@ impl ModelView {
         &self,
         file: &str,
         name: SharedString,
-        camera: Camera,
+        stood: Stood,
     ) -> Option<Writing> {
         let laying = self.placing.on(file)?;
         Some(Writing::Keep {
             file: file.to_owned().into(),
             name,
             picture: laying.picture.clone(),
-            sight: Sight::from(camera),
+            stood,
             placed: laying.placed,
         })
     }
@@ -608,8 +606,8 @@ impl ModelView {
                 // The same.
                 let _ = named.update(cx, |view, cx| {
                     let file = view.shown.as_ref().map(|shown| shown.file.clone());
-                    let camera = view.pose.camera(moment(cx).now);
-                    let writing = file.and_then(|file| view.reference_to_keep(&file, name, camera));
+                    let stood = view.pose.stood(moment(cx).now);
+                    let writing = file.and_then(|file| view.reference_to_keep(&file, name, stood));
                     if let Some(writing) = writing {
                         view.referring.proposed = SharedString::default();
                         cx.emit(OnReference::Write(writing));
@@ -670,10 +668,10 @@ impl ModelView {
                 .tooltip("Look from where it was kept")
                 .disabled(!is_elsewhere)
                 .on_click(cx.listener(|view, _, _, cx| {
-                    let sight = view.laying().and_then(|laying| laying.sight);
+                    let stood = view.laying().and_then(|laying| laying.stood);
                     let file = view.shown.as_ref().map(|shown| shown.file.clone());
-                    if let Some((sight, file)) = sight.zip(file) {
-                        view.look_from(file, sight, cx);
+                    if let Some((stood, file)) = stood.zip(file) {
+                        view.look_from(file, stood, cx);
                     }
                 }));
             div().flex_none().opacity(elsewhere).child(button)

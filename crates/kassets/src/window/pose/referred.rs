@@ -1,8 +1,11 @@
 //! The camera that a picture of reference was kept with, and the half of the view that the picture
 //! takes when it is beside the model.
 
+use std::time::Instant;
+
 use gpui_design_system::motion::{COVER, PANEL};
 use kassets_core::glam::Vec3;
+use kassets_core::references::Stood;
 use kassets_render::Camera;
 
 use super::aside::Place;
@@ -23,6 +26,14 @@ impl Pose {
         };
         self.travel(COVER, at);
         self.hold_in_the_middle(at);
+    }
+
+    /// Where the model is looked at from, for a reference to be kept with it.
+    pub fn stood(&self, now: Instant) -> Stood {
+        Stood {
+            sight: self.camera(now).into(),
+            scale: self.factor,
+        }
     }
 
     /// Nothing is done to the camera for what covers the view.
@@ -80,7 +91,7 @@ impl Pose {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use kassets_core::model::Bounds;
     use kassets_render::View;

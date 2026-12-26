@@ -17,7 +17,7 @@ use crate::folder::{FolderError, read_at_most};
 use crate::kept::{self, Files, HEAD, TRIES};
 use crate::pictures::{self, Photo};
 use crate::views::{number, said, utf8, written};
-use crate::{Folder, Limits, lfs, project};
+use crate::{Folder, Limits, lfs, project, sizes};
 
 pub use crate::kept::{KeptError, LONGEST_NAME, folded, name_of};
 
@@ -43,12 +43,17 @@ const YAW: &str = "yaw";
 const PITCH: &str = "pitch";
 const DISTANCE: &str = "distance";
 const FIELD_OF_VIEW: &str = "field_of_view";
+/// With the camera, for whoever writes another one without knowing it to take it away: it is said of
+/// these lengths only.
+const MODEL_SCALE: &str = "model_scale";
 
 const BESIDE: &str = "beside";
 const OVER: &str = "over";
 
 /// How the name of a picture may end. The first three are those that are written.
 const KINDS: [&str; 4] = ["png", "jpg", "webp", "jpeg"];
+
+const NOT_A_SCALE: &str = "model_scale is not a number from 0.000001 to 1000000";
 
 /// Farther than so many times the height of the view, a picture is lost.
 const FARTHEST: f32 = 100.0;
@@ -70,9 +75,53 @@ pub struct Reference {
     pub model: PathBuf,
     /// The name of its picture, in the same folder.
     pub picture: String,
-    pub sight: Sight,
+    pub stood: Stood,
     pub placed: Placed,
     bytes: Vec<u8>,
+}
+
+/// Where a model was looked at from, and the size it had then. The lengths are in metres, and the project
+/// may [correct](crate::sizes) the model otherwise since.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stood {
+    pub sight: Sight,
+    /// How many times the size of its file the model had. None when nothing says it.
+    pub scale: Option<f64>,
+}
+
+impl From<Sight> for Stood {
+    fn from(sight: Sight) -> Self {
+        Self { sight, scale: None }
+    }
+}
+
+impl Stood {
+    pub fn new(sight: Sight, scale: f64) -> Self {
+        let scale = Some(scale);
+        Self { sight, scale }
+    }
+
+    /// The same place around the model when it has so many times the size of its file. As it was written
+    /// when nothing says the size it had, and when no camera may be there.
+    pub fn at(&self, scale: f64) -> Sight {
+        let Some(before) = self.scale.filter(|before| *before != scale) else {
+            return self.sight;
+        };
+        let larger = |length: f32| (f64::from(length) * scale / before) as f32;
+        let sight = Sight {
+            target: self.sight.target.map(larger),
+            distance: larger(self.sight.distance),
+            ..self.sight
+        };
+        sight.check().map_or(self.sight, |()| sight)
+    }
+
+    /// Why a number cannot be used.
+    pub fn check(&self) -> Result<(), &'static str> {
+        self.sight.check()?;
+        let scale = self.scale.map_or(Ok(1.0), sizes::factor);
+        scale.map(|_| ()).map_err(|_| NOT_A_SCALE)
+    }
 }
 
 impl Reference {
@@ -384,11 +433,12 @@ impl References {
         model: &Path,
         name: &str,
         picture: &Taken,
-        sight: Sight,
+        stood: impl Into<Stood>,
         placed: Placed,
     ) -> Result<Reference, ReferenceError> {
         let name = name_of(name).ok_or(KeptError::NotAName)?;
-        sight.check().map_err(ReferenceError::Number)?;
+        let stood = stood.into();
+        stood.check().map_err(ReferenceError::Number)?;
         placed.check().map_err(ReferenceError::Number)?;
         let model = self.project.locate(model).map_err(ReferenceError::Model)?;
         self.is_free(&model, &name, None)?;
@@ -397,7 +447,7 @@ impl References {
             for _ in 0..TRIES {
                 let file = self.files.free(&name)?;
                 let beside = format!("{file}.{}", picture.photo.kind);
-                let text = text_of(&name, &written, &beside, &sight, &placed);
+                let text = text_of(&name, &written, &beside, &stood, &placed);
                 // Before it is there: what would not be read again is not written.
                 let reference = understood(self.root(), &file, text.into_bytes())?;
                 if self.place(&reference, &picture.bytes)? {
@@ -413,16 +463,17 @@ impl References {
     pub fn keep_over(
         &self,
         reference: &Reference,
-        sight: Sight,
+        stood: impl Into<Stood>,
         placed: Placed,
     ) -> Result<Reference, ReferenceError> {
-        sight.check().map_err(ReferenceError::Number)?;
+        let stood = stood.into();
+        stood.check().map_err(ReferenceError::Number)?;
         placed.check().map_err(ReferenceError::Number)?;
         self.files.is_as_read(&reference.file, &reference.bytes)?;
         // As the file says them, whatever was done to the reference since.
         let read = understood(self.root(), &reference.file, reference.bytes.clone())?;
-        let before = values_of(&read.sight, &read.placed);
-        let after = values_of(&sight, &placed).into_iter().zip(before);
+        let before = values_of(&read.stood, &read.placed);
+        let after = values_of(&stood, &placed).into_iter().zip(before);
         let changed = after.filter(|((_, now), (_, before))| now.to_string() != before.to_string());
         let changed: Vec<(&str, Value)> = changed.map(|(now, _)| now).collect();
         let text = match &changed[..] {
@@ -597,9 +648,10 @@ fn is_as(path: &Path, bytes: &[u8]) -> bool {
 }
 
 /// Where the model is looked at from, and where the picture is, as they are written.
-fn values_of(sight: &Sight, placed: &Placed) -> [(&'static str, Value); 5] {
+fn values_of(stood: &Stood, placed: &Placed) -> [(&'static str, Value); 5] {
     let list = |values: &[f32]| Value::from(values.iter().copied().map(written).collect::<Array>());
     let mut camera = InlineTable::new();
+    let sight = &stood.sight;
     camera.insert(TARGET, list(&sight.target));
     for (key, value) in [
         (YAW, sight.yaw),
@@ -608,6 +660,11 @@ fn values_of(sight: &Sight, placed: &Placed) -> [(&'static str, Value); 5] {
         (FIELD_OF_VIEW, sight.field_of_view),
     ] {
         camera.insert(key, written(value));
+    }
+    if let Some(scale) = stood.scale {
+        // With no point when it is whole, as a hand writes it.
+        let short = scale.to_string().parse();
+        camera.insert(MODEL_SCALE, short.unwrap_or_else(|_| scale.into()));
     }
     [
         (CAMERA, camera.into()),
@@ -618,11 +675,11 @@ fn values_of(sight: &Sight, placed: &Placed) -> [(&'static str, Value); 5] {
     ]
 }
 
-fn text_of(name: &str, model: &str, picture: &str, sight: &Sight, placed: &Placed) -> String {
+fn text_of(name: &str, model: &str, picture: &str, stood: &Stood, placed: &Placed) -> String {
     let names = [(NAME, name), (MODEL, model), (PICTURE, picture)];
     let names = names.map(|(key, name)| (key, text::on_one_line(name)));
     let mut text = format!("{VERSION_KEY} = {VERSION}\n");
-    for (key, value) in names.into_iter().chain(values_of(sight, placed)) {
+    for (key, value) in names.into_iter().chain(values_of(stood, placed)) {
         text.push_str(&format!("{key} = {}\n", value.to_string().trim()));
     }
     text
@@ -650,10 +707,13 @@ pub fn understood(root: &Path, file: &str, bytes: Vec<u8>) -> Result<Reference, 
         let picture = picture.map(str::to_owned);
         picture.ok_or("it is not the picture beside, which has the name of this file and ends with .png, .jpg, .jpeg or .webp")
     })?;
-    let sight = said(text, &document, CAMERA, |item| {
+    let stood = said(text, &document, CAMERA, |item| {
         let why = "it does not have target (3 numbers), yaw, pitch, distance and field_of_view";
         let sight = camera(item).ok_or(why)?;
-        sight.check().map(|()| sight)
+        let scale = item.as_table_like().and_then(|it| it.get(MODEL_SCALE));
+        let scale = scale.map(|it| exact(it).ok_or(NOT_A_SCALE)).transpose()?;
+        let stood = Stood { sight, scale };
+        stood.check().map(|()| stood)
     })?;
     let way = said(text, &document, PLACE, |item| match item.as_str() {
         Some(BESIDE) => Ok(Way::Beside),
@@ -680,7 +740,7 @@ pub fn understood(root: &Path, file: &str, bytes: Vec<u8>) -> Result<Reference, 
         name,
         model: root.join(model),
         picture,
-        sight,
+        stood,
         placed,
         bytes,
     })
@@ -703,6 +763,12 @@ fn camera(item: &Item) -> Option<Sight> {
         distance: of(DISTANCE)?,
         field_of_view: of(FIELD_OF_VIEW)?,
     })
+}
+
+/// A number to the last bit, with a point or without.
+fn exact(item: &Item) -> Option<f64> {
+    let whole = || Some(item.as_integer()? as f64);
+    item.as_float().or_else(whole)
 }
 
 fn numbers<const COUNT: usize>(item: &Item) -> Option<[f32; COUNT]> {

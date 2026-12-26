@@ -9,7 +9,7 @@ use gpui_kit::{
     Keystroke, ScrollDelta, ScrollEvent,
 };
 use kassets_core::eyes::Sight;
-use kassets_core::references::{Placed, Reference, References, Taken, Way};
+use kassets_core::references::{Placed, Reference, References, Stood, Taken, Way};
 use kassets_render::Picture;
 
 use super::*;
@@ -79,7 +79,7 @@ fn chair_with(kept: &[(&str, Placed)], cx: &mut TestAppContext) -> (Bench, PathB
     fs::write(&file, picture()).unwrap();
     let taken = Taken::of_file(&file, &Limits::default()).unwrap();
     for (name, placed) in kept {
-        let added = project(&folder).add(&model, name, &taken, SIGHT, *placed);
+        let added = project(&folder).add(&model, name, &taken, Stood::new(SIGHT, 1.0), *placed);
         added.unwrap();
     }
     let mut bench = Bench::starts(home, &folder, cx);
@@ -195,7 +195,7 @@ fn a_picture_dropped_on_the_view_is_a_trial(cx: &mut TestAppContext) {
     let kept = the_only(&folder);
     assert_eq!(kept.name, "Shop window");
     assert_eq!(kept.placed, Placed::default());
-    assert_eq!(kept.sight, Sight::from(bench.looks().0));
+    assert_eq!(kept.stood, Stood::new(bench.looks().0.into(), 1.0));
     let copy = fs::read(project(&folder).root().join(kept.picture_path()));
     assert_eq!(copy.unwrap(), fs::read(&file).unwrap());
     assert!(!bench.sees("reference-unsaved") && !bench.sees("reference-keep"));
@@ -314,13 +314,71 @@ fn a_change_of_a_reference_is_not_saved_by_itself(cx: &mut TestAppContext) {
     let saved = the_only(&folder);
     assert_eq!((&saved.file, &saved.name), (&kept.file, &kept.name));
     assert_eq!(saved.placed.opacity, 0.72);
-    assert_eq!((saved.sight, saved.placed.moved), (SIGHT, OVER.moved));
+    assert_eq!((saved.stood.sight, saved.placed.moved), (SIGHT, OVER.moved));
     assert!(!bench.sees("reference-unsaved"));
 
     // Taken back, it is on the disk as it was, to the byte, and what was tried is still there.
     bench.press("ctrl-z");
     assert_eq!(text_of(&folder, &kept), text);
     assert_eq!(bench.label("reference-unsaved"), "Not saved");
+}
+
+#[gpui_kit::test]
+fn a_picture_stays_on_a_model_that_is_corrected(cx: &mut TestAppContext) {
+    let (mut bench, folder, _) = chair_with(&[("Shop window", OVER)], cx);
+    let kept = the_only(&folder);
+    bench.looks_by(&kept);
+    assert_eq!(bench.looks().0, Camera::from(SIGHT));
+
+    bench.project_says(&folder, "[scale]\n\"chair.glb\" = 100\n");
+    let far = SIGHT.distance * 50.0;
+    bench.wait("the size", |bench| bench.looks().0.distance > far);
+    bench.lets_messages_go();
+    assert!(!bench.sees("reference-camera"), "the view left the picture");
+    assert!(!bench.sees("reference-unsaved"));
+    let again = |bench: &mut Bench| {
+        bench.click("reference-away");
+        bench.press("4");
+        let reference = the_only(&folder);
+        bench.looks_by(&reference);
+        bench.looks().0
+    };
+    assert_eq!(again(&mut bench), Camera::from(kept.stood.at(100.0)));
+    assert_eq!(the_only(&folder), kept);
+
+    // What is saved of it is what was changed.
+    bench.makes_opaque("72");
+    bench.click("reference-keep");
+    let saved = the_only(&folder);
+    assert_eq!((saved.stood, saved.placed.opacity), (kept.stood, 0.72));
+
+    bench.project_says(&folder, "");
+    bench.wait("the size", |bench| bench.looks().0.distance < far);
+    bench.lets_messages_go();
+    assert!(!bench.sees("reference-camera") && !bench.sees("reference-unsaved"));
+    assert_eq!(again(&mut bench), Camera::from(SIGHT));
+}
+
+#[gpui_kit::test]
+fn a_picture_that_is_tried_stays_on_a_model_that_is_corrected(cx: &mut TestAppContext) {
+    let (mut bench, folder, file) = chair_with(&[], cx);
+    bench.drops(&file);
+    bench.enters();
+    bench.click("reference-way-over");
+    bench.press("right");
+    bench.settle();
+    let before = bench.looks().0;
+    bench.project_says(&folder, "[scale]\n\"chair.glb\" = 100\n");
+    let far = before.distance * 50.0;
+    bench.wait("the size", |bench| bench.looks().0.distance > far);
+    bench.lets_messages_go();
+    let after = bench.looks().0;
+    let expected = Camera::from(Stood::new(before.into(), 1.0).at(100.0));
+    assert_eq!(after, expected);
+    bench.click("reference-keep");
+    bench.write("Shop window");
+    bench.press("enter");
+    assert_eq!(the_only(&folder).stood, Stood::new(after.into(), 100.0));
 }
 
 impl Bench {

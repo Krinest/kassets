@@ -13,7 +13,7 @@ use kassets_core::eyes::Sight;
 use kassets_core::folder::FolderError;
 use kassets_core::project;
 use kassets_core::references::{
-    KeptError, Placed, REFERENCES, Reference, ReferenceError, References, Taken, Way,
+    KeptError, Placed, REFERENCES, Reference, ReferenceError, References, Stood, Taken, Way,
 };
 use kassets_core::{Folder, Limits};
 
@@ -145,7 +145,7 @@ fn a_reference_is_read_as_it_was_written() {
         let added = references.add(&home.chair(), name, &picture, sight, OVER);
         let added = added.unwrap();
         assert_eq!(references.open(&added.file).unwrap(), added);
-        assert_eq!((added.sight, added.placed), (sight, OVER));
+        assert_eq!((added.stood.sight, added.placed), (sight, OVER));
         assert_eq!(added.model, home.chair());
         assert_eq!(added.picture, format!("{}.{kind}", added.file));
         let photo = references.photo(&added, &Limits::default()).unwrap();
@@ -169,7 +169,7 @@ fn a_reference_written_by_hand_keeps_what_is_not_known() {
     common::keep_as_seed(Path::new("text.references"), TEXT.as_bytes());
     let read = references.open("photo").unwrap();
     assert_eq!(
-        (read.sight.target, read.placed.scale),
+        (read.stood.sight.target, read.placed.scale),
         ([0.0, 1.0, 0.5], 2.0)
     );
     let renamed = references.rename(&read, "Shop").unwrap();
@@ -192,6 +192,8 @@ fn a_file_that_is_not_understood_is_said_and_left() {
         ("camera.yaw = 35\r\n", "", "camera"),
         ("camera.yaw = 35", "camera.yaw = nan", "camera"),
         ("[0, 1, 0.5]", "[0, 1]", "camera"),
+        ("camera.later = 1", "camera.model_scale = 0", "camera"),
+        ("camera.later = 1", "camera.model_scale = '2'", "camera"),
         ("'over'", "'under'", "place"),
         ("opacity = 1", "opacity = 1.5", "opacity"),
         ("[0, 0.5]", "[0, 1000]", "move"),
@@ -313,7 +315,7 @@ fn a_reference_is_kept_over_and_taken_back_to_the_byte() {
         ..OVER
     };
     let over = references.keep_over(&kept, SIGHT, placed).unwrap();
-    assert_eq!((over.placed, over.sight), (placed, SIGHT));
+    assert_eq!((over.placed, over.stood.sight), (placed, SIGHT));
     let written = fs::read_to_string(&path).unwrap();
     assert_eq!(written, text.replace("opacity = 0.4", "opacity = 0.7"));
     let turned = Sight { yaw: 12.5, ..SIGHT };
@@ -334,6 +336,64 @@ fn a_reference_is_kept_over_and_taken_back_to_the_byte() {
     // A new one goes with its picture and the folders that were made for it.
     references.take_back(&kept, None, &made, &limits).unwrap();
     assert!(!home.path("project/kassets").exists());
+}
+
+#[test]
+fn a_camera_is_the_same_place_around_a_model_of_another_size() {
+    let stood = Stood::new(SIGHT, 0.01);
+    assert_eq!(stood.at(0.01), SIGHT);
+    let larger = stood.at(1.0);
+    assert!((larger.distance / SIGHT.distance - 100.0).abs() < 1e-4);
+    for (larger, before) in larger.target.into_iter().zip(SIGHT.target) {
+        assert!((larger / before - 100.0).abs() < 1e-4);
+    }
+    assert_eq!(
+        (larger.yaw, larger.pitch, larger.field_of_view),
+        (SIGHT.yaw, SIGHT.pitch, SIGHT.field_of_view)
+    );
+    // No camera may be so far.
+    assert_eq!(Stood::new(SIGHT, 1e-6).at(1e6), SIGHT);
+
+    let home = Home::new();
+    let references = home.references();
+    let picture = taken(ImageFormat::Png);
+    let add = |stood: Stood| references.add(&home.chair(), "Photo", &picture, stood, OVER);
+    for wrong in [0.0, 1e7, f64::NAN] {
+        assert!(add(Stood::new(SIGHT, wrong)).is_err(), "{wrong}");
+    }
+    let kept = add(stood).unwrap();
+    assert_eq!(kept.stood, stood);
+    assert_eq!(references.open(&kept.file).unwrap(), kept);
+}
+
+#[test]
+fn a_reference_of_before_is_read_as_it_was() {
+    let home = Home::new();
+    let references = home.references();
+    let kept = home.add("Photo");
+    let path = home.path("project").join(kept.path());
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("model_scale"));
+    // Nothing says the size that its model had.
+    assert_eq!((kept.stood.scale, kept.stood.at(100.0)), (None, SIGHT));
+    let placed = Placed {
+        opacity: 0.7,
+        ..OVER
+    };
+    let saved = references.keep_over(&kept, kept.stood, placed).unwrap();
+    let written = fs::read_to_string(&path).unwrap();
+    assert_eq!(written, text.replace("opacity = 0.4", "opacity = 0.7"));
+
+    // Its next camera says it.
+    let stood = Stood::new(SIGHT, 100.0);
+    let saved = references.keep_over(&saved, stood, placed).unwrap();
+    assert_eq!(saved.stood, stood);
+    let with = "field_of_view = 41.7, model_scale = 100 }";
+    assert!(fs::read_to_string(&path).unwrap().contains(with));
+    // A Kassets of before writes the camera without it, and is read as it means it.
+    let turned = Sight { yaw: 12.5, ..SIGHT };
+    let saved = references.keep_over(&saved, turned, placed).unwrap();
+    assert_eq!(saved.stood, Stood::from(turned));
 }
 
 #[test]
