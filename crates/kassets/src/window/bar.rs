@@ -42,6 +42,7 @@ gpui_kit::assets::icon_assets!(
         EyeOff,
         FilePlus,
         CornerLeftUp,
+        Component,
         Star,
         StarFill,
         RotateCcwClock,

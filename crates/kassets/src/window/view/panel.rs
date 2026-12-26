@@ -970,6 +970,7 @@ impl ModelView {
                 .tooltip(what)
                 .on_click(cx.listener(|view, _, _, cx| view.see_alone(cx)))
         });
+        let around = self.around_line(cx);
         let occurrence = self.occurrence_lines(cx);
         let head = div()
             .relative()
@@ -995,6 +996,7 @@ impl ModelView {
                     .children(self.hide_button(cx)),
             )
             .children(place)
+            .child(around)
             .child(occurrence)
             .child(self.measure_part(true));
         div()

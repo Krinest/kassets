@@ -841,7 +841,7 @@ while it is held is a click: past that it turns the model, or its light with Ctr
 The list is in [the panel](#the-panel), over the picture. When it comes with a part, the model does not move:
 the second click lands where the first one did. Only a model that the list would cut
 [glides beside it](#beside-the-list). Under the list is what is chosen: its name, the objects
-it is in, its material and on how many objects of the model that one is, then [what changes
+it is in and [the occurrence](#the-occurrences-of-an-assembly) around it, its material and on how many objects of the model that one is, then [what changes
 it](#changing-a-part).
 
 When the list has more than 24 lines to choose, the objects come folded, but for those that hold [an
@@ -898,6 +898,7 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 | See it [alone](#seen-alone), as it is there | `Alone`, under its name | O |
 | Open the source of an occurrence | `Open`, beside it | Tab goes to it, then Enter |
 | All those of the same source | `All 10 of them`, beside it | The same |
+| Choose the occurrence that a part is in | The line under its name | The same |
 | Read what the whole model is made of | `Made of`, under its numbers | Tab goes from a source to the next |
 
 - **An occurrence comes folded**, however few parts there are, and so does all that holds none. What holds some is
@@ -909,6 +910,11 @@ A file, and a script that is made of itself alone, have nothing of what follows.
 - **`Open` opens the model of that script in its own tab**, as from the list, or shows the tab it has: its settings are
   then its own, not those of the occurrence. A source that stays in a script has no tab: its line is gone to, in the text.
   When the script is gone, or is not in the list of the opened folder, a message says so and nothing else happens.
+- **A part inside an occurrence says it**, on a line under its name, as the row of that occurrence does: the sign, its
+  label or its key, and its source, `lamp_2 · lamp.luau`. The source is the last thing that is cut. That line chooses the
+  occurrence, which then has `Open` and `All 10 of them`. The nearest one around is said; the one around that one is said
+  once it is chosen. Several parts, or a material, say one only when all of them are in it. A part that the script itself
+  makes says none.
 - **`All 10 of them` are those of one line of `Made of`**: the same source, given the same variant and the same settings. The same
   script with others is another one. They are chosen as if each was by hand: nothing is changed by it, and what is done then is
   done to each, in one step. There is no button when there is only one.
