@@ -1,5 +1,6 @@
 //! The view of a model: its picture, the panel of its parts and the bar under it.
 
+mod alone;
 mod changing;
 mod choosing;
 mod eyes;
@@ -60,6 +61,7 @@ use super::sizes::{Framing, Overlay};
 use super::tabs::{Id, LIBRARY};
 use super::trials::Trials;
 use crate::output::message_line;
+use alone::Lonely;
 use changing::Changing;
 use choosing::Choosing;
 use eyes::Eyeing;
@@ -182,6 +184,8 @@ pub struct ModelView {
     panel: Panel,
     /// What the last occurrence that was chosen came from, still said while its lines go away.
     occurrence: Option<Occurrence>,
+    /// What is chosen, seen alone.
+    lonely: Lonely,
     deciding: Deciding,
     scripting: Scripting,
     changing: Changing,
@@ -296,6 +300,7 @@ impl ModelView {
             trials: Trials::default(),
             panel: Panel::new(window, cx),
             occurrence: None,
+            lonely: Lonely::default(),
             deciding: Deciding::new(cx),
             scripting: Scripting::default(),
             changing: Changing::new(cx),
@@ -365,6 +370,8 @@ impl ModelView {
     /// Another tab is shown. Its model, asked for from now on, comes back as it was looked at.
     pub fn turn_to(&mut self, tab: Id, pose: Pose) {
         // What is on its way was for the tab before.
+        self.lonely.leave();
+        self.pose.forget_alone();
         self.zoning.give_up();
         self.choosing.leave();
         self.coming = None;
@@ -589,6 +596,8 @@ impl ModelView {
         self.waiting = None;
         self.page = None;
         self.is_gone = false;
+        self.lonely.leave();
+        self.pose.forget_alone();
         self.parts = Parts::default();
         self.stacking.leave();
         self.giving.leave();
@@ -679,6 +688,11 @@ impl ModelView {
         }
         self.comes_alone = self.shown.is_none();
         let before = self.shown.take().filter(|shown| shown.file == model.file);
+        if before.is_none() {
+            // It was a way of looking at the model before.
+            self.lonely.leave();
+            self.pose.forget_alone();
+        }
         let is_other = |it: &Model| it.settings.with != model.settings.with;
         let is_by_hand = before.as_ref().is_some_and(is_other);
         let is_other = |it: &Model| it.settings.with.typed != model.settings.with.typed;
@@ -721,7 +735,10 @@ impl ModelView {
         self.waiting = waiting.map(|_| Self::wait(cx));
         // What was pointed at was given back with the model before.
         match is_same {
-            true => self.try_again(cx),
+            true => {
+                self.try_again(cx);
+                self.follow_alone(cx);
+            }
             false => {
                 self.shut_textures(cx);
                 self.stacking.leave();
@@ -1139,7 +1156,12 @@ impl ModelView {
             true => self.trials.as_opened(),
             false => self.choosing.looks().or_else(|| self.trials.looks()),
         };
-        if let Some(looks) = looks.filter(|_| !self.zoning.is_worn_still) {
+        let looks = looks.filter(|_| !self.zoning.is_worn_still).cloned();
+        let looks = looks.map(|looks| self.seen_alone(looks));
+        let (Some(model), Some(card)) = (&self.shown, &mut self.card) else {
+            return;
+        };
+        if let Some(looks) = &looks {
             let dressed = card.dress(id, self.folder.as_ref(), looks);
             let troubles = self.texturing.troubles(dressed.wrong);
             let missing = self.stacking.troubles(&model.file, dressed.missing);
@@ -1293,6 +1315,7 @@ impl Render for ModelView {
         }
         self.settle_marks(window, cx);
         let hidden = self.all_hidden(window, cx);
+        let alone = self.alone_line(window, cx);
         let not_there = self.lost_card(window, cx);
         let unmet = self.unmet(cx);
         let strange = self.strange_card(window, cx);
@@ -1466,6 +1489,7 @@ impl Render for ModelView {
                     .children(notices.map(|notices| div().opacity(1.0 - late).child(notices)))
                     .children(gone)
                     .children(hidden)
+                    .children(alone)
                     .children((said > 0.0).then(|| {
                         let coming = said::coming(&self.name, id.is_some(), cx);
                         div().absolute().inset_0().opacity(said).child(coming)

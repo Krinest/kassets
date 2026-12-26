@@ -660,7 +660,7 @@ impl Tree {
     }
 
     /// Whether a part is another one, or in it.
-    fn is_in(&self, part: usize, other: usize) -> bool {
+    pub fn is_in(&self, part: usize, other: usize) -> bool {
         self.parts
             .get(other)
             .is_some_and(|it| (other..it.end).contains(&part))

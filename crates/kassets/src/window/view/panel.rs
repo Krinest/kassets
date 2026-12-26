@@ -392,6 +392,7 @@ impl ModelView {
             "escape" if self.leave_layer(window, cx) => {}
             "escape" if self.changing.has_keys(window, cx) => self.panel.focus(window, cx),
             "escape" if self.deciding.has_keys(window, cx) => self.panel.focus(window, cx),
+            "escape" if self.lonely.is_on() => self.leave_alone(cx),
             "escape" if self.parts.on().is_some() => {
                 self.parts.clear();
                 self.knowing.let_go();
@@ -427,6 +428,7 @@ impl ModelView {
                 self.choose_material(cx);
             }
             "a" if self.has_same() => self.choose_same(cx),
+            "o" if self.turn_alone(cx) => {}
             _ => return false,
         }
         true
@@ -958,6 +960,16 @@ impl ModelView {
             line(div()).child(place)
         });
         let same = self.same_count(said.same, window, cx);
+        // An occurrence has it beside `Open`.
+        let alone = (said.occurrence.is_none() && self.can_be_alone()).then(|| {
+            let what = match self.parts.chosen().len() {
+                1 => "Only it in the picture (O)",
+                _ => "Only them in the picture (O)",
+            };
+            Button::quiet("part-alone", "Alone")
+                .tooltip(what)
+                .on_click(cx.listener(|view, _, _, cx| view.see_alone(cx)))
+        });
         let occurrence = self.occurrence_lines(cx);
         let head = div()
             .relative()
@@ -976,6 +988,7 @@ impl ModelView {
                     .child(name)
                     .children(of)
                     .children(same)
+                    .children(alone)
                     .children(holder)
                     .children(lines)
                     .children(self.zone_button(cx))

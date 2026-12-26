@@ -393,6 +393,12 @@ impl Card {
         Some([scene.has_exact_light(), scene.has_masks()])
     }
 
+    /// What the model that is shown was dressed with last.
+    #[cfg(test)]
+    pub fn worn(&self) -> Option<&Arc<Looks>> {
+        self.worn.as_ref().map(|(_, looks)| looks)
+    }
+
     /// Puts the changes on a model that is there, unless it has them. Nothing of the model is sent.
     /// The textures are those of this folder, or from elsewhere: those that are not there yet are
     /// read in the background, and the model stays as it was until then.
