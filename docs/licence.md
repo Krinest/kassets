@@ -1,0 +1,32 @@
+# Licences
+
+## Kassets
+
+**AGPL-3.0-only**, whose text is in [`LICENSE`](../LICENSE): the window, the command line, the renderer, what reads
+and writes files, what runs the scripts, and the generators inside it.
+
+## What you make with it
+
+**Kassets claims no right on what its users make**: models, textures, scripts and other recipes, variants, assemblies,
+maps, pictures and exports. You choose their conditions: sold, given, or kept secret. The licence of Kassets does not
+reach them because Kassets made, read or wrote them.
+
+- **What you put in them keeps its own licence**: a texture, a model or a script that somebody else made. Kassets does
+  not know it, and does not say it.
+- **Code of Kassets that you copy** into your work stays under its licence.
+
+## The adapters for engines
+
+There is none yet. Each will be **MIT**, the one for Unity first, so that a studio may use it and change it in a project
+that is closed.
+
+- It is in a folder of its own, `adapters/<engine>`, with its `LICENSE`. Each of its files says
+  `SPDX-License-Identifier: MIT`, and what is outside of that folder is not concerned.
+- It is code of its own, that reads the files Kassets exports. It holds no code copied from the crates, does not link
+  to them, and does not start Kassets.
+
+## What comes from others
+
+- The models, textures and pictures of this repository are listed one by one in [`PROVENANCE.md`](../PROVENANCE.md).
+  The demo is under [CC0 1.0](../assets/demo/LICENSE).
+- The libraries that Kassets is built with keep their own licences: `Cargo.lock` names them.
