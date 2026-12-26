@@ -430,3 +430,41 @@ pub fn bar(
         .child(line)
         .into_any_element()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::*;
+
+    /// The names of the icons that the code of a folder asks for by the file that holds them.
+    fn asked(folder: &Path, names: &mut Vec<String>) {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                asked(&path, names);
+            } else {
+                let text = fs::read_to_string(&path).unwrap();
+                let each = text.split("Icon::Lucide(\"").skip(1);
+                names.extend(each.filter_map(|it| Some(it.split_once('"')?.0.to_owned())));
+            }
+        }
+    }
+
+    /// One that is in no list is drawn as nothing, without a word.
+    #[test]
+    fn every_icon_that_is_asked_for_is_there() {
+        let mut names = Vec::new();
+        let code = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        asked(&code, &mut names);
+        assert!(names.len() > 20, "{names:?}");
+        names.sort();
+        names.dedup();
+        names.retain(|name| {
+            let path = Icon::Lucide(name.clone().leak()).path();
+            Assets.load(&path).ok().flatten().is_none()
+        });
+        assert_eq!(names, Vec::<String>::new());
+    }
+}
