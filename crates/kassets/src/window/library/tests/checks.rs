@@ -10,7 +10,7 @@ use super::*;
 use crate::validate;
 
 /// A stool whose two legs have one name: only their order tells them apart.
-const STOOL: &str = "\
+pub(super) const STOOL: &str = "\
 local function leg(x)
 return ka.part('leg', { ka.box(0.1, 0.8, 0.1):move(x, 0.4, 0) })
 end
@@ -54,13 +54,13 @@ impl Bench {
         }
     }
 
-    fn until_said(&mut self, words: &str) {
+    pub(super) fn until_said(&mut self, words: &str) {
         self.until(words, |bench| bench.words_of(SAID).contains(words));
         self.settle();
     }
 
     /// Checks the project for the first time.
-    fn check(&mut self) {
+    pub(super) fn check(&mut self) {
         assert!(self.sees("column-checks"), "nothing leads to the checks");
         self.click("column-checks");
         // A file that has just been written may still change.
