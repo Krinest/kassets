@@ -47,7 +47,7 @@ menu of the desktop, and a folder can be dropped on it.
 
 ## What it needs
 
-`ka <folder>` opens the window on a folder of models, `ka` alone on the last one: it needs Wayland or
+`ka <folder>` opens the window on a folder of models, `ka` alone on the list of the last ones: it needs Wayland or
 X11, and a graphics card with a Vulkan driver. The command line needs no screen, and only
 `ka render` uses the card. Both are one file, which starts only where these libraries are, as on any
 desktop: xkbcommon and its X11 part, xcb, fontconfig, freetype, and the C++ library of GCC 11 or later.
